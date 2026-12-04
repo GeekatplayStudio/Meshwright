@@ -58,6 +58,11 @@ REPRESENTATIVE_POINTS = 12
 TAPER_RINGS = 3                 # neighbour rings the displacement is spread over
 EDGE_ON_COS = 0.05              # a surface met within 3 degrees of edge-on is not in the way
 MAX_HALVINGS = 3
+MAX_HOLDS = 6                   # rounds of holding objecting places still before shrinking a pass
+# A pass may leave this much newly thin surface for every part it fixes. On a sculpted
+# model of millions of faces a handful of rays always land differently after a move;
+# demanding none at all meant such a model was never thickened.
+HARM_SHARE = 0.02
 
 
 # --------------------------------------------------------------------------- preparing
@@ -456,12 +461,44 @@ def _displacement(mesh, thickness, far_face, thin, target, limit):
     return move, knife, cramped
 
 
-def _turned_over(before, after):
-    """Faces whose orientation reversed, or that collapsed to nothing, in the move."""
+def _turned_faces(before, after):
+    """Mask of faces whose orientation reversed, or that collapsed to nothing, in the move."""
     _, n0, a0, _ = _face_geometry(before)
     _, n1, a1, _ = _face_geometry(after)
     dot = np.einsum("ij,ij->i", n0, n1)
-    return int(((dot <= 0) & (a0 > 0) | (a1 < a0 * 1e-6)).sum())
+    return (dot <= 0) & (a0 > 0) | (a1 < a0 * 1e-6)
+
+
+def _turned_over(before, after):
+    """How many faces the move turned over or collapsed."""
+    return int(_turned_faces(before, after).sum())
+
+
+def _harmed(current, trial, new, old, tolerance):
+    """
+    Vertices to hold still so the rest of a pass can be kept: those of every face the
+    trial turned over, made thin when it was not, or made thinner than it was — and of
+    the face on the far side of each such wall, which is as likely to be the culprit.
+
+    On a sculpted model of millions of faces some corner always objects. Throwing the
+    whole pass away for it meant that such a model was never thickened at all.
+    """
+    bad = _turned_faces(current, trial)
+    if new["summary"] is not None:
+        was, now = old["thickness"], new["thickness"]
+        bad |= new["summary"]["thin"] & ~old["summary"]["thin"]
+        with np.errstate(invalid="ignore"):
+            bad |= new["summary"]["thin"] & (now < was - tolerance)
+    rows = np.flatnonzero(bad)
+    if not len(rows):
+        return np.zeros(0, np.int64)
+    far = new["far"][rows] if new["summary"] is not None else np.zeros(0, np.int64)
+    rows = np.unique(np.concatenate([rows, far[far >= 0]]))
+    hold = np.zeros(len(current.vertices), bool)
+    hold[np.asarray(current.faces, np.int64)[rows].ravel()] = True
+    graph, _ = _adjacency(current)
+    hold |= (graph @ hold.astype(np.float64)) > 0      # and their neighbours, which lean on them
+    return np.flatnonzero(hold)
 
 
 def _state(mesh, limit):
@@ -493,7 +530,12 @@ def _no_worse(new, old, tolerance):
     a, b = new["summary"], old["summary"]
     if a["thinnest_mm"] < b["thinnest_mm"] - tolerance:
         return False
-    return not np.any(a["thin"] & ~b["thin"])          # nothing that was fine is thin now
+    # Next to nothing that was fine may be thin now: none at all on a simple part, and
+    # no more than a sliver of what the pass put right on a model of millions of faces.
+    area = new["area"]
+    harmed = float(area[a["thin"] & ~b["thin"]].sum())
+    mended = float(area[b["thin"] & ~a["thin"]].sum())
+    return harmed <= HARM_SHARE * mended
 
 
 def thicken(mesh, min_wall_mm: float, max_passes: int = 6) -> tuple:
@@ -521,6 +563,7 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6) -> tuple:
 
     notes, passes = [], 0
     knife_seen = np.zeros(len(start), bool)
+    held = np.zeros(len(start), bool)
     cramped_seen = 0
     for _ in range(max(0, int(max_passes))):
         thin = state["summary"]["thin"]
@@ -537,15 +580,23 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6) -> tuple:
             break
         accepted = None
         scale = 1.0
-        for _ in range(MAX_HALVINGS + 1):
+        for attempt in range(MAX_HOLDS + MAX_HALVINGS + 1):
             trial = trimesh.Trimesh(vertices=np.asarray(current.vertices) + move * scale,
                                     faces=faces, process=False)
-            if not _turned_over(current, trial):
-                trial_state = _state(trial, limit)
-                if _no_worse(trial_state, state, tolerance):
-                    accepted = (trial, trial_state)
+            trial_state = _state(trial, limit)
+            if not _turned_over(current, trial) and _no_worse(trial_state, state, tolerance):
+                accepted = (trial, trial_state)
+                break
+            # First hold still the places that object and keep the rest; only when that
+            # has not been enough is the whole pass made smaller.
+            hold = _harmed(current, trial, trial_state, state, tolerance) if attempt < MAX_HOLDS else ()
+            if len(hold) and np.any(move[hold]):
+                move[hold] = 0.0
+                held[hold] = True
+                if not np.any(move):
                     break
-            scale *= 0.5
+            else:
+                scale *= 0.5
         if accepted is None:
             notes.append("A further pass would have turned faces over or made the model worse, "
                          "so it was stopped there.")
@@ -594,6 +645,10 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6) -> tuple:
         if cramped_seen:
             notes.append(f"Some walls have another surface close by on both sides and stop short: "
                          f"growing them further would have closed a gap narrower than {limit:g} mm.")
+    if changed and held.any() and state["summary"]["thin"].any():
+        notes.append("Some thin places were left as modelled: moving them would have turned faces "
+                     "over or thinned the wall beside them. These are usually the tips of spikes, "
+                     "teeth and claws, which a slicer simply prints a little blunter.")
     if knife_seen.any() and state["summary"]["thin"].any():
         notes.append(f"{int(knife_seen.sum())} points sit on a sharp edge where both sides of a thin "
                      "wall meet. An edge cannot be thickened by moving it, so they were left as modelled.")

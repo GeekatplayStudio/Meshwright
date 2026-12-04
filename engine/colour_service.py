@@ -21,6 +21,9 @@ from engine import validation as V
 MIN_COUNT, MAX_COUNT = 2, FC.MAX_FILAMENTS
 # With nothing else to go on: two lines of a 0.4 mm nozzle.
 DEFAULT_NOZZLE_MM = 0.4
+# A model whose longest side is under this many minimum walls is not a model with
+# thin walls; it is a model in the wrong units (8 mm across at the usual 0.8 mm).
+TOO_SMALL_WALLS = 10.0
 
 
 def _fail(message: str):
@@ -36,7 +39,9 @@ class ColourServiceMixin:
     #   swatch  which of the model's own colours (reduced to a few dozen) it is
     #   auto    the filament Meshwright first chose for it, which is what a brush
     #           set to "put back" restores
-    PAINT_LAYERS = ("slots", "swatch", "auto")
+    #   hand    1 where a person chose the filament (brush, fill, a colour rule);
+    #           there the paint, not the texture under it, is the model's colour
+    PAINT_LAYERS = ("slots", "swatch", "auto", "hand")
 
     def _layers(self, paint):
         """The paint's per-face data as one (F, layers) array, to be carried as one."""
@@ -140,7 +145,7 @@ class ColourServiceMixin:
 
     # ------------------------------------------------------------------ reduce
     def reduce_colours(self, count: int = 4, mode: str = "families", filaments=None,
-                       min_detail_mm: float = 0.8) -> dict:
+                       min_detail_mm: float = 0.8, priority: str = "area") -> dict:
         """
         Reduce the model's colours to at most `count` filaments, one per face.
 
@@ -148,12 +153,18 @@ class ColourServiceMixin:
         (the nearest colours by eye, no grouping) or "primary" (plain standard
         colours). `filaments` may list the hex colours of the spools actually owned.
         Patches of colour smaller than `min_detail_mm` across are repainted to match
-        their surroundings; 0 keeps every one.
+        their surroundings; 0 keeps every one. `priority` says what gives way when
+        there are too many colours: "area" the ones covering least surface,
+        "difference" the ones most alike (so a small but distinct colour is kept).
+
+        Where the model was already painted by hand, the paint is its colour: a red
+        mouth brushed on is red here too, whatever the texture underneath says.
         """
         with self.lock:
             st = self._require()
             count = int(V.number(count, "count", MIN_COUNT, MAX_COUNT, 4))
             mode = V.choice(mode, "mode", FC.MODES, "families")
+            priority = V.choice(priority, "priority", FC.PRIORITIES, "area")
             detail_mm = float(V.number(min_detail_mm, "min_detail_mm", 0.0, 20.0, 0.8))
             owned = []
             for value in list(filaments or [])[:MAX_COUNT]:
@@ -190,7 +201,13 @@ class ColourServiceMixin:
                     _fail("The colours could not be read off this model's surface. Try Unwrap UV "
                           "again in the Textures panel, or re-open the file.")
                 area = np.asarray(st.mesh.area_faces, dtype=np.float64)
-                result = FC.reduce(face_rgb, area, count=count, mode=mode, filaments=owned or None)
+                hand = self._hand(st)
+                if hand is not None:
+                    face_rgb = np.array(face_rgb, dtype=np.uint8)
+                    spools = np.array([FC.hex_to_rgb(e["hex"]) for e in st.paint["palette"]], dtype=np.uint8)
+                    face_rgb[hand] = spools[st.paint["slots"][hand].astype(np.int64) - 1]
+                result = FC.reduce(face_rgb, area, count=count, mode=mode, filaments=owned or None,
+                                   priority=priority)
                 speck, size_note = self._detail(st, detail_mm)
                 slots, repainted = FC.despeckle(st.mesh, result["slots"], speck)
                 if detail_mm > 0:
@@ -198,6 +215,11 @@ class ColourServiceMixin:
                     slots, teeth = FC.smooth_boundaries(st.mesh, slots)
                     slots, again = FC.despeckle(st.mesh, slots, speck)
                     repainted += teeth + again
+                if hand is not None:
+                    # What a person painted is not a speck to be tidied away.
+                    slots = np.array(slots)
+                    repainted = max(0, repainted - int((slots[hand] != result["slots"][hand]).sum()))
+                    slots[hand] = result["slots"][hand]
                 slots, palette = FC.compact(slots, FC.measure(slots, area, result["palette"]))
                 palette = FC.measure(slots, area, palette)
                 swatch, table = FC.swatches(face_rgb, area)
@@ -212,10 +234,15 @@ class ColourServiceMixin:
             if repainted:
                 notes.append(f"{repainted:,} faces in specks smaller than {speck:.3g} mm, or sticking out "
                              "of a colour's edge, were repainted to match their surroundings.")
-            paint = {"slots": slots, "palette": palette, "notes": notes, "mode": mode,
+            if hand is not None:
+                notes.append(f"{int(hand.sum()):,} faces you painted by hand were counted as the colour "
+                             "you gave them, not the colour of the texture underneath.")
+            paint = {"slots": slots, "palette": palette, "notes": notes, "mode": mode, "priority": priority,
                      "requested": count, "min_detail_mm": detail_mm, "repainted": int(repainted),
                      "filaments": owned, "source": source,
                      "swatch": swatch, "auto": slots, "swatches": table}
+            if hand is not None:
+                paint["hand"] = hand.astype(np.uint8)
             paint["swatches"] = self._swatch_table(paint, area)
             new = self._push_paint(st, paint, "reduce_colours",
                                    {"filaments": len(palette), "mode": mode})
@@ -385,6 +412,15 @@ class ColourServiceMixin:
             keep &= paint["slots"] == int(V.number(only["filament"], "filament", 1, len(paint["palette"]), 1))
         return keep
 
+    @staticmethod
+    def _hand(st):
+        """Which faces a person painted, as a mask, or None when there are none."""
+        paint = st.paint
+        if paint is None or "hand" not in paint or len(paint["hand"]) != len(st.mesh.faces):
+            return None
+        hand = paint["hand"].astype(bool) & (paint["slots"] >= 1) & (paint["slots"] <= len(paint["palette"]))
+        return hand if hand.any() else None
+
     def _slot(self, st, slot) -> int:
         """A filament number, where 0 means "whatever Meshwright first chose here"."""
         return int(V.number(slot, "slot", 0, len(st.paint["palette"]), 1))
@@ -408,7 +444,10 @@ class ColourServiceMixin:
             self.log(reason, "warn")
             return {"success": True, "unchanged": True, "reason": reason, "state_id": st.id,
                     "colours": self._colour_summary(st)}
-        new = self._push_paint(st, self._measured(st, dict(st.paint, slots=slots)), operation,
+        hand = (st.paint["hand"].copy() if "hand" in st.paint
+                else np.zeros(len(slots), dtype=np.uint8))
+        hand[mask] = 0 if slot == 0 else 1
+        new = self._push_paint(st, self._measured(st, dict(st.paint, slots=slots, hand=hand)), operation,
                                {"slot": slot, "faces": changed})
         target = "put back as first painted" if slot == 0 else \
             f"now filament {slot} ({new.paint['palette'][slot - 1]['name']})"
@@ -561,6 +600,33 @@ class ColourServiceMixin:
         # Two lines side by side is the thinnest wall a nozzle lays reliably.
         return round(asked or 2.0 * nozzle, 3)
 
+    def _too_small(self, st, limit: float):
+        """
+        What to say when the model is too small for its walls to mean anything, or None.
+
+        A file does not say what its numbers mean. One modelled in metres arrives a
+        fraction of a millimetre tall, and every wall on it measures as thin — not
+        because the walls are wrong but because the size is. Thickening would swell
+        it into a blob. The honest answer is the size, and the fix is to set it.
+        """
+        size = float(np.asarray(st.mesh.extents, dtype=np.float64).max())
+        if size <= 0 or size >= TOO_SMALL_WALLS * min(limit, 1.0):
+            return None
+        # The unit the numbers were most likely written in: the one that makes this a
+        # size people actually print.
+        guesses = [(name, round(size * factor, 1)) for name, factor in
+                   (("metres", 1000.0), ("inches", 25.4), ("centimetres", 10.0))
+                   if 20.0 <= size * factor <= 400.0]
+        likely = (f" If it was made in {guesses[0][0]}, it is {guesses[0][1]:g} mm." if guesses else "")
+        return {
+            "size_mm": round(size, 4),
+            "suggested_mm": guesses[0][1] if guesses else None,
+            "suggested_unit": guesses[0][0] if guesses else None,
+            "reason": (f"This model measures only {size:.3g} mm across, so every wall on it is thinner than "
+                       f"{limit:g} mm. The walls are not the problem — the size is: the file was probably "
+                       f"made in other units.{likely} Set its real size, then check the walls again."),
+        }
+
     def wall_check(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> dict:
         """
         Measure wall thickness against what the nozzle can print. Changes nothing.
@@ -572,6 +638,12 @@ class ColourServiceMixin:
         with self.lock:
             st = self._require()
             limit = self._wall_limit(min_wall_mm, nozzle_mm)
+            small = self._too_small(st, limit)
+            if small:
+                self.log(small["reason"], "warn")
+                return {"success": True, "state_id": st.id,
+                        "walls": {"available": False, "min_wall_mm": limit, "reason": small["reason"],
+                                  "too_small": small}}
             with self._job("walls", f"Measuring walls against {limit:g} mm", faces=len(st.mesh.faces)):
                 report = W.measure(st.mesh, limit)
             report.pop("thickness", None)
@@ -596,6 +668,9 @@ class ColourServiceMixin:
         with self.lock:
             st = self._require()
             limit = self._wall_limit(min_wall_mm, nozzle_mm)
+            small = self._too_small(st, limit)
+            if small:
+                _fail(small["reason"])
             with self._job("walls", f"Thickening walls to {limit:g} mm", faces=len(st.mesh.faces)):
                 try:
                     mesh, report = W.thicken(st.mesh, limit)

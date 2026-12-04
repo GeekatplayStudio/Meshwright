@@ -4,6 +4,35 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-04
+
+### Added
+- **Choose what is kept when there are too many colours.** Colour printing now asks: *the biggest
+  areas* (as before) or *the most different colours*. With the second, colours that look alike
+  are combined first, so a model with two large shades of blue and a small red comes out blue and
+  red, not two blues. Anything under a thousandth of the surface is still treated as noise.
+
+### Fixed
+- **The camera no longer jumps back to the home angle after every operation.** Repair, reduce
+  colours, set size, thicken, simplify and the rest now leave the view where you put it; if the
+  model changed size the camera only moves back far enough to see it, from the same direction.
+  Only opening a file frames it afresh.
+- **What you paint by hand is now the model's colour.** Reducing the colours again used to read
+  the texture and forget the brush: a mouth painted red went back to black. Painted areas are now
+  counted as the colour you gave them, are not tidied away as specks by the reduction, and the
+  result says how many faces that was. *Back to original colours* still clears them.
+- **A model in metres is no longer reported as "100% thin walls".** A file from an image-to-3D
+  service is often written in metres and arrives 0.15 mm tall, so *Check walls* said the thinnest
+  wall was 0.00 mm and offered to thicken it — which would have swollen it into a blob. The check
+  now says what is actually wrong (the size, not the walls), suggests the size the model most
+  likely is, and offers **Set size and check walls again**. Setting the size only scales the
+  model: colours, texture and faces are untouched, and Undo puts it back. *Thicken thin walls*
+  refuses on a model this small for the same reason.
+- **Thicken thin walls no longer gives up on large sculpted models.** One spot that could not be
+  moved safely used to cancel the whole pass, so a five-million-face figure was never thickened at
+  all. Those spots are now held still and the rest of the pass is kept; the card says that some
+  places (usually the tips of spikes, teeth and claws) were left as modelled.
+
 ## [1.8.0] - 2026-12-03
 
 ### Added

@@ -427,6 +427,57 @@ def test_a_stray_image_in_the_folder_does_not_replace_the_models_own_colours(ser
     assert [e["family"] for e in palette] == ["blue", "white", "red"]
 
 
+# ------------------------------------------------------------------ what gives way
+def two_blues_and_a_little_red():
+    """Two large shades of blue and a red covering half a percent of the surface."""
+    rgb = np.zeros((2000, 3), dtype=np.uint8)
+    rgb[:1000] = (40, 90, 200)
+    rgb[1000:1990] = (30, 60, 140)
+    rgb[1990:] = (205, 35, 35)
+    return rgb, np.ones(2000)
+
+
+@pytest.mark.parametrize("mode", ["closest", "families"])
+def test_by_difference_a_small_red_is_kept_ahead_of_a_second_blue(mode):
+    rgb, area = two_blues_and_a_little_red()
+    result = FC.reduce(rgb, area, count=2, mode=mode, priority="difference")
+    families = sorted(e["family"] for e in result["palette"])
+    assert families == ["blue", "red"], families
+    red = next(e["slot"] for e in result["palette"] if e["family"] == "red")
+    assert (result["slots"][1990:] == red).all() and (result["slots"][:1990] != red).all()
+
+
+def test_by_area_the_closest_match_spends_both_filaments_on_the_blues():
+    rgb, area = two_blues_and_a_little_red()
+    result = FC.reduce(rgb, area, count=2, mode="closest", priority="area")
+    assert [e["family"] for e in result["palette"]] == ["blue", "blue"]
+
+
+def test_by_difference_noise_is_still_not_a_colour():
+    rgb, area = two_blues_and_a_little_red()
+    rgb[1990:] = (40, 90, 200)
+    rgb[0] = (205, 35, 35)                                # one face in two thousand
+    result = FC.reduce(rgb, area, count=2, mode="closest", priority="difference")
+    assert [e["family"] for e in result["palette"]] == ["blue", "blue"]
+
+
+def test_what_was_painted_by_hand_is_the_colour_when_reducing_again(service, ball_file):
+    service.load(ball_file)
+    service.reduce_colours(3, min_detail_mm=0)
+    green = service.add_filament("#20a040")["colours"]["paint"]["count"]
+    centre = service.mesh.triangles_center
+    spot = centre[np.argmax(centre[:, 0])]
+    service.brush_colours([spot.tolist()], 3.0, green)
+    painted = service.current.paint["slots"] == green
+    assert 0 < painted.sum() < len(painted) * 0.05
+
+    again = service.reduce_colours(4, min_detail_mm=0.8, priority="difference")
+    palette = again["colours"]["paint"]["palette"]
+    slot = next(e["slot"] for e in palette if e["family"] == "green")
+    assert (service.current.paint["slots"][painted] == slot).all(), "the brushed patch is still green"
+    assert any("by hand" in note for note in again["colours"]["paint"]["notes"])
+
+
 # ------------------------------------------------------------------ walls
 @pytest.fixture
 def thin_plate_file(tmp_path):
@@ -465,6 +516,62 @@ def test_thickening_keeps_every_face_and_its_colour(service, thin_plate_file):
     assert service.thicken_walls().get("unchanged") is True
     service.undo()
     assert service.mesh.extents[2] == pytest.approx(0.4)
+
+
+@pytest.fixture
+def metres_file(tmp_path):
+    """A 150 mm box with 2 mm walls, written the way a metres file arrives: 0.15 across."""
+    outer = trimesh.creation.box(extents=[0.15, 0.08, 0.002])
+    for _ in range(3):
+        outer = outer.subdivide()
+    colours = np.tile(np.array([*BLUE, 255], dtype=np.uint8), (len(outer.vertices), 1))
+    colours[outer.vertices[:, 0] > 0] = [*RED, 255]
+    outer.visual.vertex_colors = colours
+    path = str(tmp_path / "metres.ply")
+    outer.export(path)
+    return path
+
+
+def test_a_model_in_metres_is_told_its_size_is_wrong_not_its_walls(service, metres_file):
+    import json
+
+    service.load(metres_file)
+    walls = service.wall_check()["walls"]
+    json.dumps(walls)
+    assert walls["available"] is False
+    small = walls["too_small"]
+    assert small["size_mm"] == pytest.approx(0.15) and small["suggested_mm"] == 150.0
+    assert small["suggested_unit"] == "metres" and "Set its real size" in walls["reason"]
+    with pytest.raises(ServiceError) as why:
+        service.thicken_walls()                      # swelling 0.15 mm into a blob is not a fix
+    assert "size" in str(why.value)
+
+
+def test_setting_the_size_keeps_faces_and_colours_and_makes_walls_measurable(service, metres_file):
+    service.load(metres_file)
+    service.reduce_colours(3, min_detail_mm=0)
+    slots, faces = service.current.paint["slots"].copy(), service.mesh.faces.copy()
+
+    result = service.set_size(150)
+    assert result["success"] and service.mesh.extents.max() == pytest.approx(150.0)
+    assert np.array_equal(service.mesh.faces, faces)
+    assert np.array_equal(service.current.paint["slots"], slots)
+    walls = service.wall_check()["walls"]
+    assert walls["available"] and walls["thinnest_mm"] == pytest.approx(2.0, abs=0.02)
+    assert walls["thin_share"] == 0
+    assert service.set_size(150).get("unchanged") is True
+    with pytest.raises(ServiceError):
+        service.set_size(0)
+    service.undo()
+    assert service.mesh.extents.max() == pytest.approx(0.15)
+
+
+def test_a_small_but_real_model_is_still_measured(service, tmp_path):
+    cube = trimesh.creation.box(extents=[12, 12, 12])
+    path = str(tmp_path / "cube.stl")
+    cube.export(path)
+    service.load(path)
+    assert service.wall_check()["walls"]["available"] is True
 
 
 def test_an_open_model_is_told_to_repair_first(service):

@@ -148,6 +148,14 @@ vertex colours, or parts in different materials.
      the same colour.
    - **Plain primary colours.** Standard red, blue, yellow, green, black, white.
    - **Only use filaments I own** — list your spools and only those colours are used.
+
+   **Which colours are kept** when the model has more than the printer holds: *the biggest areas*
+   (a small detail can lose its colour to a second shade of a large one) or *the most different
+   colours* (colours that look alike are combined first, so a small red is kept ahead of a second
+   blue). Choose the second when a small detail matters.
+
+   Anything you have already painted by hand counts as the colour you gave it, so you can paint a
+   detail and reduce again without losing it.
 3. **Smallest colour detail** — patches smaller than this are merged into what surrounds them.
    0.8 mm suits a 0.4 mm nozzle; set 0 to keep every speck.
 4. **Reduce colours.** The viewport shows the model as it will print, and the card lists each
@@ -184,6 +192,11 @@ two lines of a 0.4 mm nozzle. *Thicken thin walls* moves the surface outward onl
 thin; the colours do not move. If the model has open edges, run **Repair** first: a wall with a
 hole in it has no inside to measure. Razor-thin edges of a blade are left sharp, and the card
 says so if anything is still thin.
+
+If the card says **the model is too small to print, not too thin**, the file was made in metres or
+inches and has arrived a fraction of a millimetre tall. Type the size its longest side should be
+(a likely size is filled in for you) and press *Set size and check walls again*. Only the size
+changes; Undo puts it back.
 
 Then **export as 3MF**. Bambu Studio and Orca Slicer open it already painted, on the printer you
 have selected there, using its filaments in the order shown in the card — *load these in this

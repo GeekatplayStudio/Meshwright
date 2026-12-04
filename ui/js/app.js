@@ -98,7 +98,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 boundary_edges: b64ToBuffer(p.boundary_edges),
                 uvs: p.uvs ? b64ToBuffer(p.uvs) : null,
                 paint_slots: paintSlots(p),
-            }, res.shell_face_counts || null, view || null);
+            }, res.shell_face_counts || null,
+            // A file just opened is framed afresh; anything done to it afterwards leaves
+            // the camera where the person put it.
+            view || { fresh: /^(load|recover)/.test(String(res.operation || 'load')) });
             logLine(`Viewport updated in ${Math.round(performance.now() - t)} ms`, 'info');
         }
         $('emptyState').classList.add('hidden');

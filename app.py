@@ -256,9 +256,9 @@ class AppApi:
 
     @_guarded
     def reduce_colours(self, count: int = 4, mode: str = "families", filaments=None,
-                       min_detail_mm: float = 0.8) -> dict:
+                       min_detail_mm: float = 0.8, priority: str = "area") -> dict:
         return self.svc.reduce_colours(count=count, mode=mode, filaments=filaments,
-                                       min_detail_mm=min_detail_mm)
+                                       min_detail_mm=min_detail_mm, priority=priority)
 
     @_guarded
     def set_filament_colour(self, slot: int, colour: str) -> dict:
@@ -299,6 +299,10 @@ class AppApi:
     @_guarded
     def wall_check(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> dict:
         return self.svc.wall_check(min_wall_mm=min_wall_mm, nozzle_mm=nozzle_mm)
+
+    @_guarded
+    def set_size(self, longest_mm: float = 0.0) -> dict:
+        return self.svc.set_size(longest_mm)
 
     @_guarded
     def thicken_walls(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0, force: bool = False) -> dict:

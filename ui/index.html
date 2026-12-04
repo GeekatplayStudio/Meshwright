@@ -366,6 +366,16 @@
                                 <small>Snap to standard red, blue, yellow, black, white&hellip;</small></span></label>
                         </fieldset>
 
+                        <fieldset class="colour-field colour-modes">
+                            <legend class="colour-label">When there are too many colours, which should be kept?</legend>
+                            <label class="colour-mode"><input type="radio" name="colourPriority" value="area">
+                                <span><strong>The biggest areas</strong>
+                                <small>Colours that cover the most surface win. A small detail can lose its colour to a second shade of a large one.</small></span></label>
+                            <label class="colour-mode"><input type="radio" name="colourPriority" value="difference">
+                                <span><strong>The most different colours</strong>
+                                <small>Colours that look alike are combined first, so a small red is kept ahead of a second blue.</small></span></label>
+                        </fieldset>
+
                         <details class="colour-owned" id="colourOwnedFold">
                             <summary>Only use filaments I own</summary>
                             <label class="check"><input type="checkbox" id="chkColourOwned"><span>Choose only from these colours</span></label>

@@ -200,6 +200,7 @@
         } catch { prefs = { ...DEFAULTS }; }
         prefs.count = Math.min(7, Math.max(2, Math.round(Number(prefs.count)) || 4));
         if (!MODES.includes(prefs.mode)) prefs.mode = 'families';
+        if (prefs.priority !== 'difference') prefs.priority = 'area';
         prefs.detail = clampDetail(prefs.detail);
         prefs.owned = (Array.isArray(prefs.owned) ? prefs.owned : []).filter(h => HEX.test(h)).slice(0, MAX_OWNED);
         prefs.range = logic.cleanRange(prefs.range);
@@ -520,7 +521,7 @@
         $('colourDetail').value = prefs.detail;
         savePrefs();
         return run($('btnColourReduce'), 'Reducing…', async () => {
-            const res = await fn(prefs.count, prefs.mode, ownedToSend(), prefs.detail);
+            const res = await fn(prefs.count, prefs.mode, ownedToSend(), prefs.detail, prefs.priority);
             if (!res || !res.success) {
                 showError((res && res.error) || 'The colours could not be reduced. Try again, or try a different grouping.');
                 return;
@@ -1124,6 +1125,7 @@
 
     function showWallCheck(w) {
         const box = $('wallResult');
+        if (w && w.too_small) { showTooSmall(w); return; }
         if (!w || !w.available) {
             wallsThin = false;
             wallNote((w && w.reason) || 'The walls could not be measured. Run Repair first, then check again.');
@@ -1172,6 +1174,47 @@
             list.appendChild(item);
             box.appendChild(list);
         }
+    }
+
+    /* The model is in the wrong units: say so, and offer the one thing that fixes it. */
+    function showTooSmall(w) {
+        wallsThin = false;
+        const small = w.too_small, box = $('wallResult');
+        const guess = small.suggested_mm
+            ? `<p class="hint">${text(`${small.suggested_mm} mm is its size if it was made in ${small.suggested_unit}. Change it to the size you want to print.`)}</p>`
+            : '';
+        box.innerHTML = '<div class="print-verdict warn">The model is too small to print, not too thin</div>'
+            + `<div class="ring-note">${text(w.reason)}</div>`
+            + '<div class="colour-field"><label class="colour-inline" for="colourRealSize">'
+            + '<span>Longest side should be (mm)</span>'
+            + `<input type="number" id="colourRealSize" step="1" min="1" max="2000" value="${small.suggested_mm || ''}"></label></div>`
+            + guess
+            + '<button type="button" id="btnSetSize" class="btn wide">Set size and check walls again</button>';
+        $('btnSetSize').addEventListener('click', setSize);
+    }
+
+    function setSize() {
+        const fn = bridge('set_size');
+        if (!fn) { wallNote(MISSING); return; }
+        const size = parseFloat($('colourRealSize').value);
+        if (!Number.isFinite(size) || size <= 0) {
+            $('colourRealSize').focus();
+            if (app().setStatus) app().setStatus('Type the size in millimetres first, for example 150', 'error', 4000);
+            return;
+        }
+        let done = false;
+        return run($('btnSetSize'), 'Setting size…', async () => {
+            const res = await fn(size);
+            if (!res || !res.success) {
+                wallNote((res && res.error) || 'The size could not be set. Try again.');
+                return;
+            }
+            if (!res.unchanged) {
+                show(res);                       // a new size: frame the model afresh
+                if (app().setStatus) app().setStatus(`Model is now ${size} mm along its longest side. Undo puts it back.`, 'ok', 5000);
+            }
+            done = true;
+        }).then(() => (done ? checkWalls() : undefined));   // one job at a time: measure once this one is over
     }
 
     function showThicken(w, changed) {
@@ -1314,6 +1357,10 @@
         document.querySelectorAll('input[name="colourMode"]').forEach(r => {
             r.checked = r.value === prefs.mode;
             r.addEventListener('change', () => { if (r.checked) { prefs.mode = r.value; savePrefs(); } });
+        });
+        document.querySelectorAll('input[name="colourPriority"]').forEach(r => {
+            r.checked = r.value === prefs.priority;
+            r.addEventListener('change', () => { if (r.checked) { prefs.priority = r.value; savePrefs(); } });
         });
 
         const ownedFold = $('colourOwnedFold');

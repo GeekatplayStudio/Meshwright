@@ -240,17 +240,23 @@ class ModelViewer {
         if (this.gizmoOn) this.attachGizmo(true);
         const keep = opts.keepView === true
             || (opts.keepView === 'same-shape' && ModelViewer.sameBox(beforeBox, this.shapeBox));
-        if (!keep || !before) this.fit();
+        // Only a newly opened file is framed from the home angle. After a repair, a
+        // resize or anything else done to the model already on screen, the camera stays
+        // where the person put it: untouched if the model fills much the same box, and
+        // otherwise looking from the same direction, moved back just far enough to see it.
+        if (!before || opts.fresh) this.fit();
+        else if (!keep && !ModelViewer.sameBox(beforeBox, this.shapeBox, 0.02)) this.fit(true);
+        else this.requestRender();
         // Painting touches the model again within a second; have the tree ready by then.
         if (this.brush && typeof setTimeout === 'function') setTimeout(() => this.pickTree(), 30);
         return bEdges.length / 2;
     }
 
     /* Two boxes the same to within a hair of their size. */
-    static sameBox(a, b) {
+    static sameBox(a, b, tolerance) {
         if (!a || !b) return false;
         const size = Math.max(a.max.x - a.min.x, a.max.y - a.min.y, a.max.z - a.min.z, 1e-9);
-        const eps = size * 1e-5;
+        const eps = size * (tolerance || 1e-5);
         return ['x', 'y', 'z'].every(k => Math.abs(a.min[k] - b.min[k]) <= eps && Math.abs(a.max[k] - b.max[k]) <= eps);
     }
 
@@ -1306,14 +1312,18 @@ class ModelViewer {
         return s;
     }
 
-    fit() {
+    /* Frame the model. `keepDirection` looks at it from where the camera already is. */
+    fit(keepDirection) {
         if (!this.mesh) return;
         const s = this.worldSphere();
         const dist = s.radius / Math.sin((this.camera.fov * Math.PI / 180) / 2) * 1.15;
+        const from = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
+        const dir = (keepDirection === true && from.lengthSq() > 0)
+            ? from.normalize() : new THREE.Vector3(0.6, 0.5, 0.75);
         this.camera.near = Math.max(0.01, dist / 500);
         this.camera.far = dist * 20;
         this.camera.updateProjectionMatrix();
-        this.camera.position.set(s.center.x + dist * 0.6, s.center.y + dist * 0.5, s.center.z + dist * 0.75);
+        this.camera.position.copy(s.center).addScaledVector(dir, dist);
         this.controls.target.copy(s.center);
         this.controls.update();
         this.lightDist = s.radius * 4;

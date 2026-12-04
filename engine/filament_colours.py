@@ -29,6 +29,11 @@ from scipy.optimize import linear_sum_assignment
 from scipy.sparse import csgraph
 
 MODES = ("families", "closest", "primary")
+# What gives way when there are more colours than filaments:
+#   "area"        the colours covering least surface (a small red loses to a second blue)
+#   "difference"  the colours most alike (two blues become one, the small red is kept)
+PRIORITIES = ("area", "difference")
+MIN_DIFFERENT_SHARE = 0.001     # below this a colour is noise even when difference is what counts
 MIN_FILAMENTS, MAX_FILAMENTS = 2, 16
 
 # A family holding less of the surface than this is folded into its nearest
@@ -50,6 +55,7 @@ PRIMARY = {
     "brown": "#7A4A2B",
 }
 FAMILIES = tuple(PRIMARY)
+SWATCHES = 32
 
 
 # ------------------------------------------------------------------ colour space
@@ -341,7 +347,7 @@ def _spread(cluster: _Cluster, lab, weights) -> float:
     return float((((lab[cluster.bins] - cluster.mean) ** 2).sum(1) * weights[cluster.bins]).sum())
 
 
-def _by_family(lab, weights, count, split: bool):
+def _by_family(lab, weights, count, split: bool, different: bool = False):
     family = family_of(lab)
     total = float(weights.sum())
     clusters = []
@@ -358,7 +364,7 @@ def _by_family(lab, weights, count, split: bool):
     # Noise first: a family too small to be a colour joins whatever it is nearest to.
     while len(clusters) > 1:
         smallest = min(range(len(clusters)), key=lambda j: clusters[j].weight)
-        if clusters[smallest].weight / total >= MIN_FAMILY_SHARE:
+        if clusters[smallest].weight / total >= (MIN_DIFFERENT_SHARE if different else MIN_FAMILY_SHARE):
             break
         fold(smallest)
 
@@ -371,7 +377,10 @@ def _by_family(lab, weights, count, split: bool):
         # slate hide of a creature belongs with its black, not with its glow, even
         # though by the numbers slate sits nearer to mid blue than to black.
         mixed = (lead(a) in NEUTRAL) != (lead(b) in NEUTRAL)
-        return _ward(a, b) * (NEUTRAL_APART if mixed else 1.0)
+        # By difference, how much surface a colour covers is left out of it: the two
+        # that look most alike go together, however large or small they are.
+        apart = float(((a.mean - b.mean) ** 2).sum()) if different else _ward(a, b)
+        return apart * (NEUTRAL_APART if mixed else 1.0)
 
     while len(clusters) > count:
         pairs = [(cost(clusters[i], clusters[j]), i, j)
@@ -451,6 +460,41 @@ def _by_distance(lab, weights, count, merge_below: float = MIN_SPLIT_DISTANCE / 
     return clusters
 
 
+def _by_difference(lab, weights, count):
+    """
+    The N colours that differ most from one another, with no opinion about hue.
+
+    The model's colours are first brought down to a few dozen, anything too small to
+    be more than noise joins its nearest neighbour, and then the two that look most
+    alike are merged, again and again, until N are left. A small red among two large
+    blues survives: the blues are what is alike.
+    """
+    clusters = _by_distance(lab, weights, SWATCHES, merge_below=0.02)
+    total = float(weights.sum())
+
+    def nearest_pair(candidates):
+        return min((float(((clusters[i].mean - clusters[j].mean) ** 2).sum()), i, j)
+                   for i in candidates for j in range(len(clusters)) if i != j)
+
+    def join(i, j):
+        both = _merge(clusters[i], clusters[j], lab, weights)
+        return [c for k, c in enumerate(clusters) if k not in (i, j)] + [both]
+
+    while len(clusters) > 1:
+        smallest = min(range(len(clusters)), key=lambda k: clusters[k].weight)
+        if clusters[smallest].weight / total >= MIN_DIFFERENT_SHARE:
+            break
+        clusters = join(*nearest_pair([smallest])[1:])
+    while len(clusters) > count:
+        clusters = join(*nearest_pair(range(len(clusters)))[1:])
+    while len(clusters) > 1:
+        gap, i, j = nearest_pair(range(len(clusters)))
+        if gap >= (MIN_SPLIT_DISTANCE / 2) ** 2:
+            break
+        clusters = join(i, j)
+    return clusters
+
+
 def _bins(rgb, area):
     """
     Faces grouped by colour, five bits a channel: 32,768 possible bins, a few
@@ -465,9 +509,6 @@ def _bins(rgb, area):
     lab = np.column_stack([np.bincount(bin_of_face, weights=linear[:, c] * area) for c in range(3)])
     lab /= weights[:, None]
     return bin_of_face, lab, weights
-
-
-SWATCHES = 32
 
 
 def face_hsv(rgb) -> np.ndarray:
@@ -538,7 +579,8 @@ def swatches(face_rgb, face_area, limit: int = SWATCHES):
     return of_bin[bin_of_face], table
 
 
-def reduce(face_rgb, face_area, count: int = 4, mode: str = "families", filaments=None) -> dict:
+def reduce(face_rgb, face_area, count: int = 4, mode: str = "families", filaments=None,
+           priority: str = "area") -> dict:
     """
     Assign every face to one of at most `count` filaments.
 
@@ -548,6 +590,9 @@ def reduce(face_rgb, face_area, count: int = 4, mode: str = "families", filament
         "closest"   the N colours nearest to the original, by eye, with no grouping.
         "primary"   as "families", but each filament is a plain primary colour
                     (a standard red, not this model's brick red).
+    `priority`
+        What gives way when there are more colours than filaments: "area" merges the
+        colours covering least surface, "difference" the colours most alike.
     `filaments`
         Hex colours of the spools actually owned. Each filament chosen is then
         swapped for the nearest of these, no spool used twice while there are enough.
@@ -560,6 +605,9 @@ def reduce(face_rgb, face_area, count: int = 4, mode: str = "families", filament
         raise ValueError("There are no coloured faces to work from.")
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
+    if priority not in PRIORITIES:
+        raise ValueError(f"priority must be one of {PRIORITIES}")
+    different = priority == "difference"
     count = int(np.clip(count, 1, MAX_FILAMENTS))
     area = np.asarray(face_area, dtype=np.float64).reshape(-1)
     if len(area) != len(rgb):
@@ -570,9 +618,9 @@ def reduce(face_rgb, face_area, count: int = 4, mode: str = "families", filament
     total = float(weights.sum())
 
     if mode == "closest":
-        clusters = _by_distance(lab, weights, count)
+        clusters = _by_difference(lab, weights, count) if different else _by_distance(lab, weights, count)
     else:
-        clusters = _by_family(lab, weights, count, split=(mode == "families"))
+        clusters = _by_family(lab, weights, count, split=(mode == "families"), different=different)
 
     notes = []
     colours = []
@@ -633,7 +681,7 @@ def reduce(face_rgb, face_area, count: int = 4, mode: str = "families", filament
                         f"{'s' if len(palette) != 1 else ''}, so {len(palette)} filament"
                         f"{'s are' if len(palette) != 1 else ' is'} used rather than {count}.")
     return {"slots": slots, "palette": measure(slots, area, palette), "notes": notes,
-            "mode": mode, "requested": count}
+            "mode": mode, "requested": count, "priority": priority}
 
 
 def measure(slots, face_area, palette) -> list:

@@ -596,6 +596,33 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
                                 {"moved": picked, "offset": [round(float(v), 4) for v in shift]},
                                 guard=False, uv=st.uv)
 
+    def set_size(self, longest_mm) -> dict:
+        """
+        Scale the whole model evenly so its longest side measures `longest_mm`.
+
+        For a file made in metres or inches, which arrives a fraction of a millimetre
+        tall. Only the size changes: faces, their order, colours and texture
+        coordinates are exactly what they were.
+        """
+        with self.lock:
+            st = self._require()
+            target = float(V.number(longest_mm, "longest_mm", 0.0, 100000.0, 0.0))
+            if target <= 0:
+                raise ServiceError("Type the size the model should be, in millimetres, along its longest side.")
+            size = float(np.asarray(st.mesh.extents, float).max())
+            if size <= 0:
+                raise ServiceError("This model has no size to scale from.")
+            factor = target / size
+            if abs(factor - 1.0) < 1e-6:
+                return {"success": True, "unchanged": True, "state_id": st.id,
+                        "reason": f"The model already measures {target:g} mm."}
+            mesh = st.mesh.copy()
+            mesh.apply_scale(factor)
+            self.log(f"Model scaled {factor:.6g}x: longest side {size:.4g} mm → {target:g} mm")
+            return self._commit(mesh, "set_size",
+                                {"factor": round(factor, 6), "longest_mm": round(target, 4)},
+                                guard=False, uv=st.uv)
+
     def merge_pieces(self, indices) -> dict:
         """
         Fuse the chosen pieces into one solid where they touch.
