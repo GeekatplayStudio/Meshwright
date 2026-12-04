@@ -651,7 +651,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     /* ---------- keyboard shortcuts ---------- */
     const SHORTCUTS = [
-        ['Ctrl+O', 'Open model'], ['Ctrl+S', 'Export model'], ['Ctrl+Shift+S', 'Save JSON report'],
+        ['Ctrl+O', 'Open model'], ['Ctrl+S', 'Export model'], ['Ctrl+Shift+S', 'Save the report (JSON)'],
         ['Ctrl+Z', 'Undo'], ['Ctrl+Y / Ctrl+Shift+Z', 'Redo'], ['Ctrl+R', 'Repair mesh'], ['Ctrl+U', 'Re-analyse'],
         ['Click', 'Select a piece'], ['Shift+click', 'Add or remove a piece'],
         ['Ctrl+A', 'Select all pieces'], ['Alt+drag', 'Select pieces inside a box'],

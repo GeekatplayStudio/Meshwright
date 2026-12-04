@@ -16,7 +16,7 @@ from engine.mesh_analysis import analyze_mesh
 from engine.mesh_cleanup import fix_slivers
 from engine import filament_colours as FC
 from engine.colour_service import ColourServiceMixin
-from engine.mesh_exporter import EXPORT_FORMATS, export_painted, export_to_format
+from engine.mesh_exporter import EXPORT_FORMATS, export_coloured_stl, export_painted, export_to_format
 from engine.mesh_reducer import reduce_mesh
 from engine.mesh_repair import repair_mesh
 from engine.mesh_retopo import deviation, missing_engine_message, retopologize
@@ -805,11 +805,25 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             p = V.output_path(path, f".{fmt}")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
             painted = st.paint is not None and fmt in ("3mf", "obj")
-            if st.paint is not None and not painted:
+            # STL has no colour of its own, but there is room in it to remember one per
+            # triangle. Slicers do not read that; Meshwright does, when the file comes back.
+            stl_rgb = stl_palette = None
+            if fmt == "stl" and not p.lower().endswith(".stl_ascii"):
+                if st.paint is not None:
+                    stl_palette = np.array([FC.hex_to_rgb(e["hex"]) for e in st.paint["palette"]], dtype=np.uint8)
+                    stl_rgb = stl_palette[np.clip(st.paint["slots"].astype(np.int64) - 1, 0, len(stl_palette) - 1)]
+                elif self._colour_source(st) is not None:
+                    stl_rgb = self._face_colours(st)
+                    if stl_rgb is not None and len(stl_rgb) != len(st.mesh.faces):
+                        stl_rgb = None
+            if st.paint is not None and not painted and stl_rgb is None:
                 self.log(f"{fmt.upper()} cannot hold filament colours, so this file is the shape only. "
                          "Choose 3MF (Bambu Studio, Orca Slicer) or OBJ to keep the colours.", "warn")
             with self._job("export", f"Exporting {os.path.basename(p)}"):
-                if painted:
+                if stl_rgb is not None:
+                    res = export_coloured_stl(st.mesh, stl_rgb, p, stl_palette, scale_unit=unit,
+                                              align_origin=V.boolean(align_origin, True))
+                elif painted:
                     res = export_painted(st.mesh, st.paint["slots"], st.paint["palette"], p, fmt,
                                          scale_unit=unit, align_origin=V.boolean(align_origin, True))
                 else:
@@ -817,7 +831,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
                                            align_origin=V.boolean(align_origin, True),
                                            corner_uv=st.uv,
                                            material=self.materials.as_trimesh_material(corner_uv=st.uv))
-            if painted:
+            if stl_rgb is not None:
+                self.log("The STL remembers its colours: open it in Meshwright again and they are there. "
+                         "Slicers do not read colour from an STL — for a multi-colour print export 3MF.",
+                         "warn" if st.paint is not None else "info")
+            elif painted:
                 self.log(f"Wrote {res['filaments']} filament colours into the {fmt.upper()}: "
                          + ", ".join(f"{e['slot']} {e['name']}" for e in res["palette"]), "ok")
             if res.get("has_uv"):
@@ -872,7 +890,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             max_faces=self.preview_max_faces,
             shell_face_counts=[len(p.faces) for p in st.shells] if st.shells else None,
             detail=self.preview_detail,
-            face_slots=st.paint["slots"] if st.paint else None,
+            # Painted: the filaments. Not painted but coloured face by face: those
+            # colours, brought down to a few dozen the same way (see `_own_colours`).
+            face_slots=st.paint["slots"] if st.paint else (self._own_colours(st) or (None,))[0],
             cache=self._preview_cache,
         )
 

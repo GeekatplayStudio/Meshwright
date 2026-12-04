@@ -128,7 +128,14 @@
 
             <div class="panel-scroll">
 
-                <!-- Readiness -->
+                <!-- The panel reads in the order the work is done: look at the model, fix it,
+                     shape it, colour it, check it will print, export it. Every card folds on its
+                     title and remembers being open (panel.js; ring.js and colour.js for theirs). -->
+
+                <!-- ============================== Inspect ============================== -->
+                <div class="panel-group" role="heading" aria-level="2">Inspect</div>
+
+                <!-- Readiness: always shown, it is the verdict -->
                 <section class="card" id="cardHealth">
                     <div class="health">
                         <div class="ring" id="scoreRing"><span id="scoreValue">–</span></div>
@@ -140,200 +147,169 @@
                 </section>
 
                 <!-- Issues -->
-                <section class="card">
-                    <h2>Diagnostics <span class="count" id="issueCount"></span><span class="right links"><button id="btnReanalyse" class="link" disabled>Re-analyse</button><button id="btnReport" class="link" disabled>Save JSON</button></span></h2>
-                    <p class="hint" id="issueHint">Click an issue to locate it on the model.</p>
-                    <ul class="issues" id="issueList"><li class="muted">—</li></ul>
-                </section>
-
-                <!-- Shells -->
-                <section class="card hidden" id="cardShells">
-                    <h2>Separate pieces <span class="count" id="shellCount"></span></h2>
-                    <p class="hint">Click a piece in the view to select it. Shift-click adds or removes a piece; click empty space to clear. Selected pieces turn red. Drag to orbit, then use Remove selected to delete.</p>
-                    <ul class="shells" id="shellList"></ul>
-                    <div class="row three">
-                        <button id="btnShellsAll" class="btn wide">Select all</button>
-                        <button id="btnShellsHighlight" class="btn wide active">Highlight</button>
-                    </div>
-                    <button id="btnShellsRemove" class="btn wide" disabled>Remove selected</button>
-                </section>
-
-                <!-- Stats -->
-                <section class="card">
-                    <h2>Geometry</h2>
-                    <dl class="stats" id="statGrid">
-                        <dt>Faces</dt><dd id="sFaces">–</dd>
-                        <dt>Vertices</dt><dd id="sVerts">–</dd>
-                        <dt>Edges</dt><dd id="sEdges">–</dd>
-                        <dt>Shells</dt><dd id="sBodies">–</dd>
-                        <dt>Size</dt><dd id="sDims">–</dd>
-                        <dt>Volume</dt><dd id="sVolume">–</dd>
-                        <dt>Surface</dt><dd id="sArea">–</dd>
-                        <dt>Watertight</dt><dd id="sWater">–</dd>
-                        <dt>Winding</dt><dd id="sWinding">–</dd>
-                        <dt>Open edges</dt><dd id="sBoundary">–</dd>
-                        <dt>Non-manifold</dt><dd id="sNonMan">–</dd>
-                        <dt>Genus</dt><dd id="sGenus">–</dd>
-                    </dl>
-                </section>
-
-                <!-- Repair -->
-                <section class="card">
-                    <h2>Repair</h2>
-                    <label class="check"><input type="checkbox" id="chkStrict" checked><span>Force watertight (voxel rebuild as last resort)</span></label>
-                    <button id="btnRepair" class="btn btn-primary wide" disabled>Repair mesh</button>
-                    <button id="btnSlivers" class="btn wide hidden">Fix sliver triangles</button>
-                    <button id="btnRevert" class="link revert" disabled>Revert to original file</button>
-                    <div class="report hidden" id="report">
-                        <h3>What was fixed</h3>
-                        <ul id="fixList"></ul>
-                        <h3>Before → after</h3>
-                        <table id="changeTable"></table>
-                    </div>
-                </section>
-
-                <!-- Orientation -->
-                <section class="card">
-                    <h2>Orientation</h2>
-                    <p class="hint">Turn on <strong>Rotate</strong> in the viewport to drag the rings, or step 90° here. Applies to the exported STL.</p>
-                    <div class="row three">
-                        <button class="btn rot" data-axis="x" disabled>X +90°</button>
-                        <button class="btn rot" data-axis="y" disabled>Y +90°</button>
-                        <button class="btn rot" data-axis="z" disabled>Z +90°</button>
-                    </div>
-                </section>
-
-                <!-- Reduce -->
-                <section class="card">
-                    <h2>Reduce</h2>
-                    <div class="seg full" id="reduceMode">
-                        <button data-reduce="quadriflow" class="active" title="Rebuilds the surface as clean, evenly sized quads aligned to the shape. Best for organic and scanned models and true low-poly looks.">Smart retopo</button>
-                        <button data-reduce="quadric" title="Collapses edges while preserving topology and hard edges. Sharpest result.">Decimate</button>
-                        <button data-reduce="isotropic" title="Uniform triangles of equal size, then collapse to the target. Good for noisy scans.">Uniform</button>
-                    </div>
-                    <div class="row">
-                        <input type="range" id="sliderReduce" min="5" max="99.5" step="0.5" value="50" disabled>
-                        <span class="mono" id="reduceVal">50%</span>
-                    </div>
-                    <div class="row target">
-                        <span>Target</span>
-                        <input type="number" id="targetInput" class="mono" min="20" step="1" disabled>
-                        <span class="hint">faces</span>
-                    </div>
-                    <div class="presets">
-                        <button data-faces="500">500</button>
-                        <button data-faces="2000">2k</button>
-                        <button data-faces="10000">10k</button>
-                        <button data-faces="50000">50k</button>
-                    </div>
-                    <label class="check" id="rowSharp"><input type="checkbox" id="chkSharp" checked><span>Preserve sharp edges</span></label>
-                    <button id="btnReduce" class="btn wide" disabled>Reduce polygons</button>
-                    <div class="hint" id="reduceResult"></div>
-                </section>
-
-                <!-- Texture & PBR -->
-                <section class="card" id="cardTexture">
-                    <h2>Texture &amp; PBR</h2>
-                    <p class="hint">Unwrap UVs, derive PBR maps from image, edit in Photoshop, bake to GLB.</p>
-                    <div class="row two">
-                        <button id="btnUnwrapUV" class="btn" disabled>Unwrap UVs</button>
-                        <button id="btnViewUV" class="btn" disabled>2D UV View</button>
-                    </div>
-                    <div id="uvStats" class="hint hidden"></div>
-
-                    <p class="hint" style="margin-top:10px; font-weight:600;">PBR Map Generation</p>
-                    <button id="btnLoadTexture" class="btn wide" disabled>Load Image / Generate PBR</button>
-
-                    <div class="row"><span>Normal</span><input type="range" id="pbrNormalStr" min="0.5" max="5.0" step="0.1" value="2.0"><span class="mono" id="valNormalStr">2.0</span></div>
-                    <label class="check"><input type="checkbox" id="chkOpenGLNormal" checked><span>OpenGL Normal (+Y) / DirectX (-Y)</span></label>
-                    <label class="check"><input type="checkbox" id="chkTileable"><span title="Tick for a repeating material, leave off for a photo or a texture painted for this model">Image tiles seamlessly</span></label>
-                    <div class="row"><span>Roughness</span><input type="range" id="pbrRoughness" min="0.0" max="1.0" step="0.05" value="0.5"><span class="mono" id="valRoughness">0.5</span></div>
-                    <div class="row"><span>Metallic</span><input type="range" id="pbrMetallic" min="0.0" max="1.0" step="0.05" value="0.0"><span class="mono" id="valMetallic">0.0</span></div>
-                    <div class="row"><span title="Push the surface out along the height map. Needs a dense mesh to show detail.">Displace</span><input type="range" id="pbrDisplace" min="0" max="5" step="0.1" value="0" disabled><span class="mono" id="valDisplace">off</span></div>
-
-                    <p class="hint" style="margin-top:10px; font-weight:600;">Photoshop Round-Trip</p>
-                    <div class="row two">
-                        <button id="btnExportTex" class="btn" disabled title="Export maps + transparent UV guide PNG for Photoshop">Export Maps</button>
-                        <button id="btnReloadTex" class="btn" disabled title="Reload edited texture PNG files">Reload Maps</button>
-                    </div>
-                    <button id="btnBakeGLB" class="btn btn-primary wide" style="margin-top:6px;" disabled title="Export self-contained GLB with embedded PBR textures">Save Baked GLB</button>
-                </section>
-
-                <!-- Printer check -->
-                <!-- Jewellery: a small audience, so it stays shut until wanted -->
-                <section class="card card-fold" id="cardRing">
-                    <details id="ringFold">
-                        <summary><h2>Jewellery &mdash; rings for wax casting</h2></summary>
-                        <p class="hint">For a ring going to lost-wax casting. Meshwright measures it,
-                        then hands the geometry to Blender for a true, correctly sized comfort-fit
-                        bore and edges taken off without losing the engraving.</p>
-
-                        <div class="ring-blender" id="ringBlender">
-                            <span class="ring-blender-state" id="ringBlenderState">Looking for Blender&hellip;</span>
-                            <button id="btnFindBlender" class="btn small">Find Blender&hellip;</button>
+                <section class="card card-fold" id="cardIssues">
+                    <details id="issuesFold" data-fold="issues" open>
+                        <summary><h2>Diagnostics <span class="count" id="issueCount"></span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint" id="issueHint">Click an issue to locate it on the model.</p>
+                            <ul class="issues" id="issueList"><li class="muted">—</li></ul>
+                            <div class="card-links">
+                                <button id="btnReanalyse" class="link" disabled title="Run every check again on the model as it is now (Ctrl+U)">Re-analyse</button>
+                                <button id="btnReport" class="link" disabled title="Save the full report, every check and every change made, as a JSON file (Ctrl+Shift+S)">Save report (JSON)</button>
+                            </div>
                         </div>
-
-                        <button id="btnRingMeasure" class="btn wide" disabled>Measure this ring</button>
-                        <div id="ringReport"></div>
-
-                        <div class="row two">
-                            <label><span>Size system</span>
-                                <select id="ringSizeSystem">
-                                    <option value="us">US</option>
-                                    <option value="iso">ISO / EU (mm)</option>
-                                </select></label>
-                            <label><span id="ringSizeLabel">US size</span>
-                                <input type="number" id="ringSize" step="0.25" min="1" max="20" value="7"></label>
-                        </div>
-                        <div class="row two">
-                            <label><span>Minimum wall (mm)</span>
-                                <input type="number" id="ringMinWall" step="0.05" min="0" max="5" value="1.0"></label>
-                            <label><span>Soften edges (mm)</span>
-                                <input type="number" id="ringBevel" step="0.05" min="0" max="2" value="0.15"></label>
-                        </div>
-                        <div class="row two">
-                            <label><span>Print at (%)</span>
-                                <input type="number" id="ringScale" step="0.1" min="90" max="115" value="100"></label>
-                            <label class="check ring-check"><input type="checkbox" id="ringComfort" checked><span>Comfort fit</span></label>
-                        </div>
-                        <p class="hint" id="ringScaleNote">Shrinkage is yours to set &mdash; resin, investment,
-                        metal and kiln all change it. Dial it in with a test cast.</p>
-                        <label class="check"><input type="checkbox" id="ringRepairFirst" checked><span>Repair the mesh first</span></label>
-                        <button id="btnRingFix" class="btn btn-primary wide" disabled>Fix this ring</button>
-                        <div id="ringResult"></div>
                     </details>
                 </section>
 
-                <section class="card" id="cardPrinter">
-                    <h2>Print check &mdash; will it print?</h2>
-                    <p class="hint">Choose the printer this model is going to, and Meshwright measures whether the
-                    detail in it is something that machine can physically make &mdash; nozzle size on a
-                    filament printer, screen pixel on a resin one. Anything too fine is listed and can be
-                    clicked to light it up on the model. It reports only; it changes nothing.</p>
-                    <div class="row">
-                        <span>Maker</span>
-                        <select id="printerMaker"></select>
-                    </div>
-                    <div class="row">
-                        <span>Model</span>
-                        <select id="printerModel"></select>
-                    </div>
-                    <p class="hint" id="printerSpec">–</p>
-                    <div class="row two" id="printerTune">
-                        <label><span id="printerUnitLabel">Nozzle (mm)</span>
-                            <input type="number" id="printerUnit" step="0.01" min="0.01" max="500"></label>
-                        <label><span>Layer (mm)</span>
-                            <input type="number" id="printerLayer" step="0.01" min="0.01" max="2"></label>
-                    </div>
-                    <label class="check"><input type="checkbox" id="chkThorough"><span>Check every layer (slower, exact)</span></label>
-                    <button id="btnPrintCheck" class="btn btn-primary wide" disabled>Check this model</button>
-                    <div id="printResult"></div>
+                <!-- Stats -->
+                <section class="card card-fold" id="cardStats">
+                    <details id="statsFold" data-fold="stats">
+                        <summary><h2>Measurements</h2></summary>
+                        <div class="fold-body">
+                            <dl class="stats" id="statGrid">
+                                <dt>Faces</dt><dd id="sFaces">–</dd>
+                                <dt>Vertices</dt><dd id="sVerts">–</dd>
+                                <dt>Edges</dt><dd id="sEdges">–</dd>
+                                <dt title="Separate pieces the model is made of">Pieces</dt><dd id="sBodies">–</dd>
+                                <dt>Size</dt><dd id="sDims">–</dd>
+                                <dt>Volume</dt><dd id="sVolume">–</dd>
+                                <dt>Surface</dt><dd id="sArea">–</dd>
+                                <dt title="Closed all round, with no holes: what a slicer needs to fill it">Watertight</dt><dd id="sWater">–</dd>
+                                <dt title="Whether the faces all point the same way, outward">Winding</dt><dd id="sWinding">–</dd>
+                                <dt title="Edges with a face on one side only: the rims of holes">Open edges</dt><dd id="sBoundary">–</dd>
+                                <dt title="Edges shared by more than two faces, which a slicer cannot read as a solid">Non-manifold</dt><dd id="sNonMan">–</dd>
+                                <dt title="How many holes go right through the model, like the hole in a ring">Genus</dt><dd id="sGenus">–</dd>
+                            </dl>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- Shells: shown only when the model is in several pieces -->
+                <section class="card card-fold hidden" id="cardShells">
+                    <details id="shellsFold" data-fold="shells" open>
+                        <summary><h2>Separate pieces <span class="count" id="shellCount"></span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Click a piece in the view to select it. Shift-click adds or removes a piece; click empty space to clear. Selected pieces turn red. Drag to orbit, then use Remove selected to delete.</p>
+                            <ul class="shells" id="shellList"></ul>
+                            <div class="row two">
+                                <button id="btnShellsAll" class="btn">Select all</button>
+                                <button id="btnShellsHighlight" class="btn active">Highlight</button>
+                            </div>
+                            <button id="btnShellsRemove" class="btn wide" disabled>Remove selected</button>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- ============================== Fix & shape ============================== -->
+                <div class="panel-group" role="heading" aria-level="2">Fix &amp; shape</div>
+
+                <!-- Repair -->
+                <section class="card card-fold" id="cardRepair">
+                    <details id="repairFold" data-fold="repair" open>
+                        <summary><h2>Repair</h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Closes holes, turns faces the right way and mends broken edges, then lists what it changed. Undo takes it back.</p>
+                            <label class="check"><input type="checkbox" id="chkStrict" checked><span>Force watertight: as a last resort, rebuild the surface (softens fine detail)</span></label>
+                            <button id="btnRepair" class="btn btn-primary wide" disabled>Repair mesh</button>
+                            <button id="btnSlivers" class="btn wide hidden">Fix sliver triangles</button>
+                            <button id="btnRevert" class="link revert" disabled>Revert to original file</button>
+                            <div class="report hidden" id="report">
+                                <h3>What was fixed</h3>
+                                <ul id="fixList"></ul>
+                                <h3>Before → after</h3>
+                                <table id="changeTable"></table>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- Orientation -->
+                <section class="card card-fold" id="cardOrient">
+                    <details id="orientFold" data-fold="orient">
+                        <summary><h2>Orientation</h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Turn on <strong>Rotate</strong> in the viewport to drag the rings, or step 90° here. It turns the model itself, so every export comes out turned too.</p>
+                            <div class="row three">
+                                <button class="btn rot" data-axis="x" disabled>X +90°</button>
+                                <button class="btn rot" data-axis="y" disabled>Y +90°</button>
+                                <button class="btn rot" data-axis="z" disabled>Z +90°</button>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- Simplify: lowers the polygon count (not the colours; that is Colour printing) -->
+                <section class="card card-fold" id="cardSimplify">
+                    <details id="simplifyFold" data-fold="simplify">
+                        <summary><h2>Simplify <span class="card-sub">fewer polygons</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Lowers the number of polygons, for a smaller file or a low-poly look. The line under the button says how far the surface moved.</p>
+                            <div class="seg full" id="reduceMode">
+                                <button data-reduce="quadriflow" class="active" title="Rebuilds the surface as clean, evenly sized quads aligned to the shape. Best for organic and scanned models and true low-poly looks.">Smart retopo</button>
+                                <button data-reduce="quadric" title="Collapses edges while preserving topology and hard edges. Sharpest result.">Decimate</button>
+                                <button data-reduce="isotropic" title="Uniform triangles of equal size, then collapse to the target. Good for noisy scans.">Uniform</button>
+                            </div>
+                            <div class="row">
+                                <input type="range" id="sliderReduce" min="5" max="99.5" step="0.5" value="50" disabled>
+                                <span class="mono" id="reduceVal">50%</span>
+                            </div>
+                            <div class="row target">
+                                <span>Target</span>
+                                <input type="number" id="targetInput" class="mono" min="20" step="1" disabled>
+                                <span class="hint">faces</span>
+                            </div>
+                            <div class="presets">
+                                <button data-faces="500">500</button>
+                                <button data-faces="2000">2k</button>
+                                <button data-faces="10000">10k</button>
+                                <button data-faces="50000">50k</button>
+                            </div>
+                            <label class="check" id="rowSharp"><input type="checkbox" id="chkSharp" checked><span>Preserve sharp edges</span></label>
+                            <button id="btnReduce" class="btn wide" disabled>Reduce polygons</button>
+                            <div class="hint" id="reduceResult"></div>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- ============================== Surface & colour ============================== -->
+                <div class="panel-group" role="heading" aria-level="2">Surface &amp; colour</div>
+
+                <!-- Texture & PBR -->
+                <section class="card card-fold" id="cardTexture">
+                    <details id="textureFold" data-fold="texture">
+                        <summary><h2>Texture &amp; PBR</h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Lay out UVs, make PBR maps from a picture, edit them in Photoshop, and save a GLB with the maps built in.</p>
+                            <div class="row two">
+                                <button id="btnUnwrapUV" class="btn" disabled>Unwrap UVs</button>
+                                <button id="btnViewUV" class="btn" disabled>2D UV view</button>
+                            </div>
+                            <div id="uvStats" class="hint hidden"></div>
+
+                            <h3>PBR maps from a picture</h3>
+                            <button id="btnLoadTexture" class="btn wide" disabled>Load image and make PBR maps</button>
+
+                            <div class="row"><span>Normal</span><input type="range" id="pbrNormalStr" min="0.5" max="5.0" step="0.1" value="2.0"><span class="mono" id="valNormalStr">2.0</span></div>
+                            <label class="check"><input type="checkbox" id="chkOpenGLNormal" checked><span>OpenGL normal map (untick for DirectX)</span></label>
+                            <label class="check"><input type="checkbox" id="chkTileable"><span title="Tick for a repeating material, leave off for a photo or a texture painted for this model">Image tiles seamlessly</span></label>
+                            <div class="row"><span>Roughness</span><input type="range" id="pbrRoughness" min="0.0" max="1.0" step="0.05" value="0.5"><span class="mono" id="valRoughness">0.5</span></div>
+                            <div class="row"><span>Metallic</span><input type="range" id="pbrMetallic" min="0.0" max="1.0" step="0.05" value="0.0"><span class="mono" id="valMetallic">0.0</span></div>
+                            <div class="row"><span title="Push the surface out along the height map. Needs a dense mesh to show detail.">Displace</span><input type="range" id="pbrDisplace" min="0" max="5" step="0.1" value="0" disabled><span class="mono" id="valDisplace">off</span></div>
+
+                            <h3>Edit in Photoshop</h3>
+                            <div class="row two">
+                                <button id="btnExportTex" class="btn" disabled title="Export maps + transparent UV guide PNG for Photoshop">Export maps</button>
+                                <button id="btnReloadTex" class="btn" disabled title="Reload edited texture PNG files">Reload maps</button>
+                            </div>
+                            <button id="btnBakeGLB" class="btn btn-primary wide" disabled title="Export self-contained GLB with embedded PBR textures">Save baked GLB</button>
+                        </div>
+                    </details>
                 </section>
 
                 <!-- Colour printing: only for multi-filament printers, so it stays shut until wanted -->
                 <section class="card card-fold" id="cardColour">
                     <details id="colourFold">
-                        <summary><h2>Colour printing &mdash; several filaments</h2></summary>
+                        <summary><h2>Colour printing <span class="card-sub">several filaments</span></h2></summary>
                         <p class="hint">For a printer that holds more than one filament, such as a Bambu Lab
                         with an AMS. Meshwright reduces the model's colours to the filaments you will load,
                         shows the result on the model, and exports a 3MF that opens already painted.</p>
@@ -341,7 +317,7 @@
                         <p class="colour-source" id="colourSource" role="status">Open a model to start.</p>
 
                         <div class="colour-field">
-                            <span class="colour-label" id="colourCountLabel">Filaments</span>
+                            <span class="colour-label" id="colourCountLabel">How many filaments</span>
                             <div class="seg colour-count" id="colourCount" role="radiogroup" aria-labelledby="colourCountLabel">
                                 <button type="button" data-count="2" role="radio">2</button>
                                 <button type="button" data-count="3" role="radio">3</button>
@@ -354,7 +330,7 @@
                         </div>
 
                         <fieldset class="colour-field colour-modes">
-                            <legend class="colour-label">How should colours be grouped?</legend>
+                            <legend class="colour-label">How to group colours</legend>
                             <label class="colour-mode"><input type="radio" name="colourMode" value="families">
                                 <span><strong>Keep shades together</strong>
                                 <small>Light blue, dark blue and navy all become one blue.</small></span></label>
@@ -367,7 +343,8 @@
                         </fieldset>
 
                         <fieldset class="colour-field colour-modes">
-                            <legend class="colour-label">When there are too many colours, which should be kept?</legend>
+                            <legend class="colour-label">Which colours to keep</legend>
+                            <p class="hint colour-legend-hint">When the model has more colours than filaments.</p>
                             <label class="colour-mode"><input type="radio" name="colourPriority" value="area">
                                 <span><strong>The biggest areas</strong>
                                 <small>Colours that cover the most surface win. A small detail can lose its colour to a second shade of a large one.</small></span></label>
@@ -394,25 +371,25 @@
 
                         <div class="colour-actions" id="colourActions">
                             <button type="button" id="btnColourReduce" class="btn btn-primary" disabled>Reduce colours</button>
-                            <button type="button" id="btnColourClear" class="btn hidden"
-                                    title="Takes the filament colours off so the model shows its own colours again. Undo brings the filaments back.">Back to original colours</button>
                         </div>
                         <div id="colourError"></div>
 
                         <div class="colour-result hidden" id="colourResult">
                             <p class="colour-order" id="colourOrder"></p>
                             <ul class="colour-palette" id="colourPalette"></ul>
-                            <div class="colour-add">
-                                <input type="color" id="colourAddHex" value="#d22b2b" aria-label="Colour of the filament to add">
-                                <button type="button" id="btnColourAddFilament" class="btn small">Add filament</button>
-                                <span class="hint" id="colourAddHint">For a colour the model barely has, such as a red mouth.</span>
-                            </div>
                             <ul class="colour-notes" id="colourNotes"></ul>
                             <label class="check"><input type="checkbox" id="chkColourShow" checked><span>Show filament colours in the viewport</span></label>
                             <p class="hint hidden" id="colourPiecesNote">While you pick pieces in Separate pieces, their
                             colours show instead. Turn off Highlight there to see the filaments again.</p>
 
                             <!-- Choosing by hand. Each is shut until wanted; most people never need them. -->
+                            <h3 class="colour-step">Change it by hand <small>(optional)</small></h3>
+                            <div class="colour-add">
+                                <input type="color" id="colourAddHex" value="#d22b2b" aria-label="Colour of the filament to add">
+                                <button type="button" id="btnColourAddFilament" class="btn small">Add filament</button>
+                                <span class="hint" id="colourAddHint">For a colour the model barely has, such as a red mouth.</span>
+                            </div>
+
                             <details class="colour-sub" id="colourSwatchFold">
                                 <summary>Model colours &rarr; filaments</summary>
                                 <p class="hint">The model's own colours, grouped. The small number on each is the
@@ -506,63 +483,168 @@
                             <button type="button" id="btnColourTidy" class="btn wide" disabled>Tidy specks and edges</button>
                             <p class="hint" id="colourTidyHint"></p>
                             <p class="colour-edit-note hidden" id="colourEditNote" role="status"></p>
+                            <button type="button" id="btnColourClear" class="btn wide hidden"
+                                    title="Takes the filament colours off so the model shows its own colours again. Undo brings the filaments back.">Back to original colours</button>
                         </div>
 
-                        <h3>Walls</h3>
-                        <p class="hint">A wall thinner than two lines of plastic prints with gaps, or not at all.</p>
-                        <div class="colour-field">
-                            <label class="colour-inline" for="colourMinWall"><span>Thinnest wall allowed (mm)</span>
-                                <input type="number" id="colourMinWall" step="0.1" min="0" max="10"
-                                       placeholder="auto (0.8 mm for a 0.4 nozzle)"></label>
+                        <div class="colour-export">
+                            <p class="hint colour-export-hint">Export as <strong>3MF</strong> to open it already painted
+                            in Bambu Studio or Orca Slicer. OBJ keeps the colours for other programs. STL remembers them for Meshwright only: slicers do not read colour from an STL.</p>
+                            <button type="button" id="btnColourExport" class="btn wide" disabled>Export colour 3MF&hellip;</button>
                         </div>
-                        <div class="row two">
-                            <button type="button" id="btnWallCheck" class="btn" disabled>Check walls</button>
-                            <button type="button" id="btnWallThicken" class="btn" disabled
-                                    title="Check the walls first">Thicken thin walls</button>
-                        </div>
-                        <div id="wallResult"></div>
-
-                        <p class="hint colour-export-hint">Export as <strong>3MF</strong> to open it already painted
-                        in Bambu Studio or Orca Slicer. OBJ keeps the colours for other programs. STL has no colour.</p>
-                        <button type="button" id="btnColourExport" class="btn wide" disabled>Export colour 3MF&hellip;</button>
                     </details>
                 </section>
 
-                <!-- Export -->
-                <section class="card">
-                    <h2>Export</h2>
-                    <div class="row two">
-                        <label>Format
-                            <select id="selExportFormat">
-                                <option value="stl">STL</option>
-                                <option value="obj">OBJ</option>
-                                <option value="ply">PLY</option>
-                                <option value="off">OFF</option>
-                                <option value="glb">GLB</option>
-                                <option value="gltf">glTF</option>
-                                <option value="3mf">3MF</option>
-                                <option value="fbx" disabled>FBX (not available)</option>
-                            </select>
-                        </label>
-                        <label>Source units
-                            <select id="selUnit">
-                                <option value="mm">Millimetres</option>
-                                <option value="cm">Centimetres</option>
-                                <option value="in">Inches</option>
-                            </select>
-                        </label>
-                        <label class="check"><input type="checkbox" id="chkAlign" checked><span>Rest on build plate</span></label>
-                    </div>
-                    <p class="hint export-colour-note hidden" id="exportColourNote"></p>
-                    <button id="btnExport" class="btn btn-primary wide" disabled>Export</button>
+                <!-- ============================== Before you print ============================== -->
+                <div class="panel-group" role="heading" aria-level="2">Before you print</div>
+
+                <!-- Printer check -->
+                <section class="card card-fold" id="cardPrinter">
+                    <details id="printerFold" data-fold="printer">
+                        <summary><h2>Print check <span class="card-sub">will it print?</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Choose the printer this model is going to, and Meshwright measures whether the
+                            detail in it is something that machine can physically make &mdash; nozzle size on a
+                            filament printer, screen pixel on a resin one. Anything too fine is listed and can be
+                            clicked to light it up on the model. It reports only; it changes nothing.</p>
+                            <div class="row">
+                                <span>Maker</span>
+                                <select id="printerMaker"></select>
+                            </div>
+                            <div class="row">
+                                <span>Model</span>
+                                <select id="printerModel"></select>
+                            </div>
+                            <p class="hint" id="printerSpec">–</p>
+                            <div class="row two" id="printerTune">
+                                <label><span id="printerUnitLabel">Nozzle (mm)</span>
+                                    <input type="number" id="printerUnit" step="0.01" min="0.01" max="500"></label>
+                                <label><span>Layer (mm)</span>
+                                    <input type="number" id="printerLayer" step="0.01" min="0.01" max="2"></label>
+                            </div>
+                            <label class="check"><input type="checkbox" id="chkThorough"><span>Check every layer (slower, exact)</span></label>
+                            <button id="btnPrintCheck" class="btn btn-primary wide" disabled>Check this model</button>
+                            <div id="printResult"></div>
+                        </div>
+                    </details>
                 </section>
 
-                <!-- View -->
-                <section class="card">
-                    <h2>Light</h2>
-                    <div class="row"><span>Angle</span><input type="range" id="lightAz" min="0" max="360" value="45"></div>
-                    <div class="row"><span>Height</span><input type="range" id="lightEl" min="5" max="90" value="55"></div>
-                    <div class="row"><span>Power</span><input type="range" id="lightPow" min="0.2" max="2.5" step="0.1" value="1.2"></div>
+                <!-- Walls: for every print, coloured or not. The ids keep their colour- names
+                     because colour.js runs them. -->
+                <section class="card card-fold" id="cardWalls">
+                    <details id="wallsFold" data-fold="walls">
+                        <summary><h2>Wall thickness</h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">A wall thinner than two lines of plastic prints with gaps, or not at all.
+                            Check measures the model everywhere; Thicken pushes the surface out only where it is too
+                            thin, and leaves any colours where they are.</p>
+                            <label class="colour-inline" for="colourMinWall"><span>Thinnest wall allowed (mm)</span>
+                                <input type="number" id="colourMinWall" step="0.1" min="0" max="10"
+                                       placeholder="auto"></label>
+                            <p class="hint">Leave it empty for 0.8 mm, two lines of a 0.4 mm nozzle. For a wider
+                            nozzle, type twice its width.</p>
+                            <button type="button" id="btnWallCheck" class="btn btn-primary wide" disabled>Check walls</button>
+                            <button type="button" id="btnWallThicken" class="btn wide" disabled
+                                    title="Check the walls first">Thicken thin walls</button>
+                            <div id="wallResult"></div>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- Jewellery: a small audience, so it stays shut until wanted -->
+                <section class="card card-fold" id="cardRing">
+                    <details id="ringFold">
+                        <summary><h2>Jewellery <span class="card-sub">rings for wax casting</span></h2></summary>
+                        <p class="hint">For a ring going to lost-wax casting. Meshwright measures it,
+                        then hands the geometry to Blender for a true, correctly sized comfort-fit
+                        bore and edges taken off without losing the engraving.</p>
+
+                        <div class="ring-blender" id="ringBlender">
+                            <span class="ring-blender-state" id="ringBlenderState">Looking for Blender&hellip;</span>
+                            <button id="btnFindBlender" class="btn small">Find Blender&hellip;</button>
+                        </div>
+
+                        <button id="btnRingMeasure" class="btn wide" disabled>Measure this ring</button>
+                        <div id="ringReport"></div>
+
+                        <div class="row two">
+                            <label><span>Size system</span>
+                                <select id="ringSizeSystem">
+                                    <option value="us">US</option>
+                                    <option value="iso">ISO / EU (mm)</option>
+                                </select></label>
+                            <label><span id="ringSizeLabel">US size</span>
+                                <input type="number" id="ringSize" step="0.25" min="1" max="20" value="7"></label>
+                        </div>
+                        <div class="row two">
+                            <label><span>Minimum wall (mm)</span>
+                                <input type="number" id="ringMinWall" step="0.05" min="0" max="5" value="1.0"></label>
+                            <label><span>Soften edges (mm)</span>
+                                <input type="number" id="ringBevel" step="0.05" min="0" max="2" value="0.15"></label>
+                        </div>
+                        <div class="row two">
+                            <label><span>Print at (%)</span>
+                                <input type="number" id="ringScale" step="0.1" min="90" max="115" value="100"></label>
+                            <label class="check ring-check"><input type="checkbox" id="ringComfort" checked><span>Comfort fit</span></label>
+                        </div>
+                        <p class="hint" id="ringScaleNote">Shrinkage is yours to set &mdash; resin, investment,
+                        metal and kiln all change it. Dial it in with a test cast.</p>
+                        <label class="check"><input type="checkbox" id="ringRepairFirst" checked><span>Repair the mesh first</span></label>
+                        <button id="btnRingFix" class="btn btn-primary wide" disabled>Fix this ring</button>
+                        <div id="ringResult"></div>
+                    </details>
+                </section>
+
+                <!-- ============================== Export ============================== -->
+                <div class="panel-group" role="heading" aria-level="2">Export</div>
+
+                <section class="card card-fold" id="cardExport">
+                    <details id="exportFold" data-fold="export" open>
+                        <summary><h2>Export file</h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Saves the model as a new file, named so it does not replace the one you opened.</p>
+                            <div class="row two">
+                                <label>Format
+                                    <select id="selExportFormat">
+                                        <option value="stl">STL</option>
+                                        <option value="obj">OBJ</option>
+                                        <option value="ply">PLY</option>
+                                        <option value="off">OFF</option>
+                                        <option value="glb">GLB</option>
+                                        <option value="gltf">glTF</option>
+                                        <option value="3mf">3MF</option>
+                                        <option value="fbx" disabled>FBX (not available)</option>
+                                    </select>
+                                </label>
+                                <label title="The unit the file was made in, so the model comes out the right size">Model made in
+                                    <select id="selUnit">
+                                        <option value="mm">Millimetres</option>
+                                        <option value="cm">Centimetres</option>
+                                        <option value="in">Inches</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <label class="check"><input type="checkbox" id="chkAlign" checked><span>Rest on build plate</span></label>
+                            <p class="hint export-colour-note hidden" id="exportColourNote"></p>
+                            <button id="btnExport" class="btn btn-primary wide" disabled>Export</button>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- ============================== View ============================== -->
+                <!-- The light is a viewport setting, not a step, so it comes last and shut. -->
+                <div class="panel-group" role="heading" aria-level="2">View</div>
+
+                <section class="card card-fold" id="cardLight">
+                    <details id="lightFold" data-fold="light">
+                        <summary><h2>Lighting</h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Moves the light in the viewport, to show surface detail. It does not change the model or the file.</p>
+                            <div class="row"><span>Angle</span><input type="range" id="lightAz" min="0" max="360" value="45"></div>
+                            <div class="row"><span>Height</span><input type="range" id="lightEl" min="5" max="90" value="55"></div>
+                            <div class="row"><span>Power</span><input type="range" id="lightPow" min="0.2" max="2.5" step="0.1" value="1.2"></div>
+                        </div>
+                    </details>
                 </section>
 
             </div>
@@ -708,6 +790,7 @@
 <script src="js/viewer.js"></script>
 <script src="js/browser.js"></script>
 <script src="js/app.js"></script>
+<script src="js/panel.js"></script>
 <script src="js/texture_ui.js"></script>
 <script src="js/printer.js"></script>
 <script src="js/parts.js"></script>

@@ -16,6 +16,24 @@ Loading shows every step in the **Activity console** (top-right button, or <kbd>
 which parser is used, the triangle count, vertex merging, analysis and timings. A two-million-triangle
 model takes roughly 20 seconds.
 
+## The panel
+
+The cards on the right run in the order the work is done, under a heading for each step.
+
+| Step | Cards |
+|---|---|
+| **Inspect** | the readiness score · **Diagnostics** · **Measurements** · **Separate pieces** (shown only when the model is in pieces) |
+| **Fix & shape** | **Repair** · **Orientation** · **Simplify** (fewer polygons) |
+| **Surface & colour** | **Texture & PBR** · **Colour printing** |
+| **Before you print** | **Print check** · **Wall thickness** · **Jewellery** (rings for wax casting) |
+| **Export** | **Export file** |
+| **View** | **Lighting** |
+
+Click a card's title to fold it shut or open it again. Diagnostics, Repair, Export file and
+Separate pieces start open; the others start shut, so the panel stays short. Whatever you open
+stays open the next time you start Meshwright. A card opens by itself when a result arrives in it,
+so a repair started with <kbd>Ctrl</kbd>+<kbd>R</kbd> while Repair is shut still shows its report.
+
 ## Reading the diagnostics
 
 The score ring gives you the verdict at a glance. Below it, every issue is listed with a severity dot:
@@ -28,8 +46,11 @@ The score ring gives you the verdict at a glance. Below it, every issue is liste
 sphere for the general area so even a single bad triangle is findable. Click again, press
 <kbd>Esc</kbd>, or use **Clear** to dismiss.
 
-**Re-analyse** re-runs the checks on the current mesh at any time. **Save JSON** writes the full
-report — diagnostics plus every operation applied — for records or a client.
+**Re-analyse** (under the list) re-runs the checks on the current mesh at any time. **Save report
+(JSON)** writes the full report — diagnostics plus every operation applied — for records or a client.
+
+The **Measurements** card holds the numbers: faces, size, volume, whether it is watertight, and the
+rest. Point at a name such as *Genus* or *Non-manifold* for what it means.
 
 See [DIAGNOSTICS.md](DIAGNOSTICS.md) for what each check means.
 
@@ -63,12 +84,14 @@ You cannot remove every piece.
 ## Orientation
 
 Turn on **Rotate** in the viewport toolbar (<kbd>R</kbd>) and drag the rings, or use **X / Y / Z +90°**
-in the Orientation panel. Rotation is instant in the viewport and applies to the exported STL.
+in the Orientation card. Rotation is instant in the viewport and turns the model itself, so every
+export comes out turned.
 
-## Reducing polygons
+## Simplify — fewer polygons
 
-Pick an engine, set a target, press **Reduce polygons**. Presets go from 500 to 50k, or type an exact
-face count. The result line reports the surface deviation in millimetres — the honest measure of what
+The **Simplify** card lowers the polygon count. (It is not *Reduce colours*: that is in Colour
+printing and changes only the colours.) Pick an engine, set a target, press **Reduce polygons**.
+Presets go from 500 to 50k, or type an exact face count. The result line reports the surface deviation in millimetres — the honest measure of what
 you lost. Full guidance in [REDUCTION.md](REDUCTION.md).
 
 ## Textures
@@ -85,7 +108,7 @@ separate channels. It also looks in `textures/`, `images/`, `materials/` and `.f
 subfolders. If a file both declares a texture and has a stray image sitting beside it, the
 one the file declares wins.
 
-**Repair and Reduce keep the mapping.** Texture coordinates travel with the model through
+**Repair and Simplify keep the mapping.** Texture coordinates travel with the model through
 every operation, and the model stays a proper welded solid while they do — repairing or
 decimating a textured model does not turn it into a pile of pieces, and the diagnostics
 score reflects the real geometry. Worst-case drift after decimating to a fiftieth of the
@@ -104,7 +127,7 @@ still usable. Meshwright re-splits and retries automatically to get the evenness
 
 Dense models are fine: a 327,000-face model unwraps in about two seconds. If the
 unwrapper cannot produce a usable layout at all you get a message saying so, not a
-crash — **Reduce** the model first, then unwrap.
+crash — **Simplify** the model first, then unwrap.
 
 **If your textures look flat or missing**, check what came with the file. Some
 generators — Meshy and Hi3D among them — put a 2×2 placeholder inside the FBX and ship
@@ -113,7 +136,7 @@ uses the real files. And a model can simply have no UV coordinates: an untexture
 "generate" export from Meshy has none, and nothing can map a texture onto it until you
 **Unwrap UVs**.
 
-**Load Image / Generate PBR** derives normal, roughness, metallic, ambient-occlusion and
+**Load image and make PBR maps** derives normal, roughness, metallic, ambient-occlusion and
 height maps from any photo or texture.
 
 Tick **Image tiles seamlessly** if your source is a repeating material — the edges are
@@ -126,8 +149,11 @@ map.
 vertices, so it shows detail on a dense model and almost nothing on a low-poly one — the
 **Height** button in the viewport shows the map itself either way.
 
-**Export Maps** writes every channel plus a transparent UV guide you can open as a layer
-in Photoshop or GIMP; **Reload Maps** picks your edits back up. **Save Baked GLB** writes
+Tick **OpenGL normal map** for Blender, Unity and most other programs; untick it for
+DirectX-style maps (Unreal, 3ds Max).
+
+**Export maps** writes every channel plus a transparent UV guide you can open as a layer
+in Photoshop or GIMP; **Reload maps** picks your edits back up. **Save baked GLB** writes
 one self-contained file with the maps embedded.
 
 Anything Meshwright writes out has its seam gutters padded — the colour at the edge of
@@ -140,8 +166,10 @@ For printers that hold more than one filament — a Bambu Lab P3C with its seven
 printer with an AMS. Open the **Colour printing** card on a model that has colour: a texture,
 vertex colours, or parts in different materials.
 
-1. **Filaments** — how many the printer can use for this print, 2 to 7.
-2. **How colours are grouped:**
+The card reads top to bottom in the order you use it:
+
+1. **How many filaments** — how many the printer can use for this print, 2 to 7.
+2. **How to group colours:**
    - **Keep shades together** (the default). Light blue, dark blue and navy all become one blue.
      If there are filaments to spare, the colour with the most variety gets a second one.
    - **Closest match.** The nearest colours to the original, even if two of them are shades of
@@ -149,7 +177,7 @@ vertex colours, or parts in different materials.
    - **Plain primary colours.** Standard red, blue, yellow, green, black, white.
    - **Only use filaments I own** — list your spools and only those colours are used.
 
-   **Which colours are kept** when the model has more than the printer holds: *the biggest areas*
+   **Which colours to keep** when the model has more than the printer holds: *the biggest areas*
    (a small detail can lose its colour to a second shade of a large one) or *the most different
    colours* (colours that look alike are combined first, so a small red is kept ahead of a second
    blue). Choose the second when a small detail matters.
@@ -164,17 +192,17 @@ vertex colours, or parts in different materials.
 Click a colour to change it to the spool you will really load. **Merge** prints one filament's
 areas in another. Notes under the list say what was done for you: which colour was merged into
 which when there were too few filaments, and how many specks were tidied away. Undo works on
-all of it, and the colours stay in place through Repair, Reduce and rotation.
+all of it, and the colours stay in place through Repair, Simplify and rotation.
 
-**When the automatic result is not right.** Nothing here changes the model's own colours, so
-you can always press **Back to original colours** (beside *Reduce*) and start again, and every
-step can be undone. Four tools let you decide for yourself:
+**When the automatic result is not right**, the tools under **Change it by hand** let you decide
+for yourself. Nothing here changes the model's own colours, so you can always press **Back to
+original colours** (the last button in that section) and start again, and every step can be undone.
 
 - **Add filament** — a colour the model hardly has, such as red for a mouth or white for teeth.
   It starts unused; the tools below put it on the model.
 - **Model colours → filaments** — the model's colours reduced to at most 32. Each chip shows
   which filament it is printed in. Click the ones that belong together, choose a filament, and
-  press *Print selected in*. This is the quickest way to say "all of these greys are black".
+  press *Print the selected colours*. This is the quickest way to say "all of these greys are black".
 - **Colour range** — choose where the hue starts and ends (or press a preset such as *Blues*),
   how strong and how bright the colour must be, and a filament. *Apply to whole model* sends
   everything in that range to it.
@@ -186,28 +214,39 @@ step can be undone. Four tools let you decide for yourself:
 
 Finish with **Tidy specks and edges** to remove stray dots the printer could not lay down.
 
-**Walls.** *Check walls* measures how thick the model is everywhere and tells you the thinnest
-place and how much of the surface is under the limit — 0.8 mm unless you type another, which is
-two lines of a 0.4 mm nozzle. *Thicken thin walls* moves the surface outward only where it is too
-thin; the colours do not move. If the model has open edges, run **Repair** first: a wall with a
-hole in it has no inside to measure. Razor-thin edges of a blade are left sharp, and the card
-says so if anything is still thin.
+Before exporting, check the walls in the **Wall thickness** card (see below) — a coloured print
+needs them as much as any other.
+
+Then **export as 3MF** with **Export colour 3MF** at the bottom of the card. Bambu Studio and Orca Slicer open it already painted, on the printer you
+have selected there, using its filaments in the order shown in the card — *load these in this
+order: 1 blue, 2 white, 3 red*. If the slicer's colours look different, that is only its filament
+list: set them to match, or press **Sync** to read the real spools off the printer. OBJ keeps
+the colours for other programs. An STL saved here remembers its colours for Meshwright itself — open it again and they are back — but slicers do not read colour from an STL, so print from the 3MF.
+
+## Wall thickness
+
+In **Before you print**, for every model, coloured or not. A wall thinner than two lines of plastic
+prints with gaps, or not at all.
+
+**Check walls** measures how thick the model is everywhere and tells you the thinnest place and
+how much of the surface is under the limit. Leave **Thinnest wall allowed** empty for 0.8 mm, which
+is two lines of a 0.4 mm nozzle; for a wider nozzle, type twice its width. Click *Where the walls are
+too thin* to light those places up on the model.
+
+**Thicken thin walls** is offered once a check finds walls too thin. It moves the surface outward
+only where it is too thin, and any filament colours stay where they are. If the model has open
+edges, run **Repair** first: a wall with a hole in it has no inside to measure. Razor-thin edges of
+a blade are left sharp, and the card says so if anything is still thin.
 
 If the card says **the model is too small to print, not too thin**, the file was made in metres or
 inches and has arrived a fraction of a millimetre tall. Type the size its longest side should be
 (a likely size is filled in for you) and press *Set size and check walls again*. Only the size
 changes; Undo puts it back.
 
-Then **export as 3MF**. Bambu Studio and Orca Slicer open it already painted, on the printer you
-have selected there, using its filaments in the order shown in the card — *load these in this
-order: 1 blue, 2 white, 3 red*. If the slicer's colours look different, that is only its filament
-list: set them to match, or press **Sync** to read the real spools off the printer. OBJ keeps
-the colours for other programs. STL cannot hold colour at all.
-
 ## Exporting
 
-Pick the **format** — STL, OBJ, PLY, OFF, GLB, glTF or 3MF — and the **source units** of your file
-(mm, cm or in) so the model is scaled correctly, and leave **Rest on build plate** ticked to centre
+In the **Export file** card, pick the **format** — STL, OBJ, PLY, OFF, GLB, glTF or 3MF — and what
+the model was **made in** (millimetres, centimetres or inches) so it is scaled correctly, and leave **Rest on build plate** ticked to centre
 it in X/Y and drop it to Z = 0. **Export** (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes the file; STL is
 binary. Files are named `<original>-GS-<timestamp>-fixed.<ext>` by default, so an export never
 overwrites the model you started from.
@@ -245,7 +284,8 @@ read as a cavity comes out as a solid.
 **Shaded · Clay · Normals · X-ray** change the material. **Wire** overlays the wireframe, **Edges**
 highlights open boundary edges in red, **Plate** toggles the build plate grid.
 
-The **Light** panel moves the key light — useful for reading surface detail before printing.
+The **Lighting** card, last in the panel under *View*, moves the key light — useful for reading
+surface detail before printing. It changes only the picture, never the model or the file.
 
 Drag the divider between viewport and panel to resize; double-click it to reset. The width is remembered.
 
@@ -283,7 +323,7 @@ the **Detail** slider in the viewport toolbar up for the full mesh, or down if y
 want the view to spin more freely.
 
 This is the picture only. The diagnostics, repair, reduce, retopology and every export
-always use every triangle in the model — the number in the Geometry panel is the real
+always use every triangle in the model — the number in the Measurements card is the real
 one. While the view is simplified the open-edge overlay is switched off, because it
 would be marking edges of the simplified copy rather than of your model.
 

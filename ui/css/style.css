@@ -187,14 +187,17 @@ body.resizing #webgl { pointer-events: none; }
 .row label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
 .hint { color: var(--muted); font-size: 12px; }
 
-input[type=range] { flex: 1; -webkit-appearance: none; height: 3px; background: var(--line); border-radius: 2px; outline: none; }
+/* min-width 0: a slider gives up room to its label and value in a narrow panel,
+   instead of pushing the value out past the card's edge. */
+input[type=range] { flex: 1; min-width: 0; -webkit-appearance: none; height: 3px; background: var(--line); border-radius: 2px; outline: none; }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--text); border: 2px solid var(--bg-3); cursor: pointer; }
 input[type=range]:disabled::-webkit-slider-thumb { background: var(--muted); }
 select {
     background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; outline: none;
 }
-.check { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; cursor: pointer; }
-.check input { accent-color: var(--accent); width: 14px; height: 14px; }
+.check { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 12px; cursor: pointer; }
+/* Top-aligned, so a label that wraps to two lines keeps its box beside the first. */
+.check input { accent-color: var(--accent); width: 14px; height: 14px; margin-top: 2px; flex-shrink: 0; }
 .check span { color: var(--text); }
 
 /* Console drawer */
@@ -228,6 +231,10 @@ select {
 .shells input { accent-color: var(--bad); }
 .row.three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .row.two { gap: 6px; }
+/* Two columns stay two halves however narrow the panel: a select shrinks to fit
+   its column rather than overflowing the card. */
+.row.two > *, .row.three > * { min-width: 0; }
+.row.two label select { width: 100%; min-width: 0; }
 .btn.active { border-color: var(--accent); color: var(--accent-2); }
 
 /* Compass + preset views */
@@ -719,10 +726,13 @@ body.working { cursor: progress; }
     white-space: nowrap;
 }
 
-/* ------------------------------------------------------------------- Jewellery
-   A small audience, so the card stays shut until someone opens it — and then
-   stays open, because the person who wants it wants it every time. */
-.card-fold { padding-bottom: 8px; }
+/* ------------------------------------------------------------- Folding cards
+   Every card but the score folds shut on its title, so the panel is one line per
+   card until something is wanted (panel.js remembers which are open). A title is a
+   short name, with an optional plain-words subtitle that drops to a second line
+   cleanly when the panel is narrow rather than breaking mid-phrase. */
+.card-fold { padding-top: 10px; padding-bottom: 10px; }
+.card-fold:has(> details[open]) { padding-bottom: 12px; }
 .card-fold details > summary {
     list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
     margin: -2px 0 0; padding: 2px 0;
@@ -730,21 +740,45 @@ body.working { cursor: progress; }
 .card-fold details > summary::-webkit-details-marker { display: none; }
 .card-fold details > summary::before {
     content: "›"; color: var(--muted); font-size: 16px; line-height: 1;
-    transition: transform .15s; display: inline-block;
+    transition: transform .15s; display: inline-block; flex-shrink: 0;
 }
 .card-fold details[open] > summary::before { transform: rotate(90deg); }
-.card-fold details > summary h2 { margin: 0; }
+.card-fold details > summary h2 { margin: 0; flex: 1; min-width: 0; flex-wrap: wrap; row-gap: 2px; align-items: baseline; }
 .card-fold details > summary:hover::before { color: var(--accent); }
+.card-fold details > summary:hover h2 { color: var(--text); }
 .card-fold details > *:not(summary) { margin-top: 10px; }
+.card-sub { font-size: 11.5px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); }
+
+/* Group headings between the cards: the steps of the work, in order. */
+.panel-group {
+    display: flex; align-items: center; gap: 8px; margin: 6px 2px -3px;
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: var(--accent);
+}
+.panel-group::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.panel-group:first-child { margin-top: 0; }
+
+/* Re-analyse and Save report, under the list of issues. */
+.card-links { display: flex; justify-content: flex-end; gap: 14px; margin-top: 8px; }
+.card-links .link { font-size: 12px; }
+.card-links .link:disabled { opacity: .35; cursor: default; }
+
+/* The PBR sliders' names are longer than the usual row label. */
+#cardTexture .row > span:first-child { width: 72px; flex-shrink: 0; }
+#cardTexture h3 { margin-top: 12px; }
+
+/* ------------------------------------------------------------------- Jewellery
+   A small audience, so the card stays shut until someone opens it — and then
+   stays open, because the person who wants it wants it every time. */
 
 .ring-blender { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 7px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
-.ring-blender-state { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ring-blender-state { font-size: 12px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .ring-blender-state.ok { color: var(--good); }
 .ring-blender-state.missing { color: var(--warn); }
 .ring-blender .btn.small { height: 26px; padding: 0 10px; flex-shrink: 0; }
 #cardRing input[type=number], #cardRing select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12px; outline: none; width: 100%; }
 #cardRing input[type=number]:focus, #cardRing select:focus { border-color: var(--accent); }
-.ring-check { align-self: end; padding-bottom: 6px; }
+.row label.check.ring-check { flex-direction: row; align-items: center; align-self: end; padding-bottom: 8px; }
+.ring-check input { margin-top: 0; }
 #ringReport, #ringResult { margin-top: 10px; }
 .ring-facts { width: 100%; border-collapse: collapse; }
 .ring-facts td { padding: 3px 0; font-size: 12px; vertical-align: top; }
@@ -785,11 +819,12 @@ body.working { cursor: progress; }
 #cardColour input[type=color]::-webkit-color-swatch { border: 0; border-radius: 2px; }
 #cardColour input[type=color]:disabled { opacity: .4; cursor: default; }
 .colour-inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
-#cardColour input[type=number], #cardColour select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12px; outline: none; }
-#cardColour input[type=number] { width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
-#cardColour #colourMinWall { width: 100%; max-width: 210px; text-align: left; }
-.colour-inline:has(#colourMinWall) { flex-wrap: wrap; }
-#cardColour input[type=number]:focus, #cardColour select:focus { border-color: var(--accent); }
+#cardColour input[type=number], #cardColour select,
+#cardWalls input[type=number] { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12px; outline: none; }
+#cardColour input[type=number], #cardWalls input[type=number] { width: 72px; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#cardColour input[type=number]:focus, #cardColour select:focus,
+#cardWalls input[type=number]:focus { border-color: var(--accent); }
+#cardWalls #colourMinWall::placeholder { color: var(--muted); }
 .colour-result { margin-top: 12px; }
 .colour-order { font-weight: 600; padding: 7px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--accent); line-height: 1.5; }
 .colour-palette { list-style: none; display: flex; flex-direction: column; margin-top: 6px; }
@@ -812,13 +847,18 @@ body.working { cursor: progress; }
 .wall-facts td:last-child { font-variant-numeric: tabular-nums; }
 .wall-facts .doubt { color: var(--warn); font-size: 11px; }
 #wallResult .issues { margin-top: 6px; }
-.colour-export-hint { margin-top: 12px; }
+/* The 3MF export closes the card, set apart from the steps above it. */
+.colour-export { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.colour-export-hint { margin-top: 0; }
 .export-colour-note { margin-top: 6px; }
 .export-colour-note.warn { color: var(--warn); }
-/* Reduce and Back to original colours side by side once painted; Reduce alone before. */
-.colour-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
-.colour-actions:has(#btnColourClear.hidden) { grid-template-columns: 1fr; }
-.colour-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0 2px; border-top: 1px solid var(--line); }
+.colour-actions { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 10px; }
+/* "Which colours to keep" says when it applies just under its question. */
+.colour-modes .colour-legend-hint { margin: -3px 0 2px; }
+/* The hand tools start under their own heading, after the result. */
+.card .colour-step { margin: 14px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text); }
+.colour-step small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.colour-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 2px 0; }
 .colour-add .hint { font-size: 11px; flex: 1 1 140px; }
 
 /* The hand tools: shut until wanted, in the same idiom as "Only use filaments I own". */
@@ -885,6 +925,7 @@ input[type=range].hue-slider { height: 6px; background: linear-gradient(90deg, h
 .colour-brush-size .mono { min-width: 34px; text-align: right; color: var(--text); }
 #cardColour #colourBrushLimit { max-width: 170px; }
 #btnColourTidy { margin-top: 10px; }
+#btnColourClear { margin-top: 10px; }
 .colour-edit-note { margin-top: 8px; padding: 7px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--info); color: var(--text); font-size: 12px; line-height: 1.5; }
 
 /* The banner over the viewport while the brush is on. */

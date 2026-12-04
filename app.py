@@ -631,6 +631,13 @@ def _explain_window_failure(reason: str, detail: str = "") -> None:
         webbrowser.open(WEBVIEW2_URL)
 
 
+def _page_storage() -> str:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    folder = os.path.join(base, "Meshwright", "webview")
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -678,7 +685,10 @@ def main():
     window.events.loaded += on_loaded
     window.events.closing += on_closing
     try:
-        webview.start(debug=False)
+        # Choices made in the panels (filament count, grouping, printer...) live in the
+        # page's own storage, which pywebview throws away on exit unless told where
+        # to keep it.
+        webview.start(debug=False, private_mode=False, storage_path=_page_storage())
     except Exception as exc:
         # The window itself failed to open — almost always a missing web view
         # runtime rather than anything to do with meshes. Say which.

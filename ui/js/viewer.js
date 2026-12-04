@@ -1210,6 +1210,9 @@ class ModelViewer {
         const vMin = new THREE.Vector3(lo[0], lo[2], -hi[1]);
         const vMax = new THREE.Vector3(hi[0], hi[2], -lo[1]);
         this.modelOffset = new THREE.Vector3(-(vMin.x + vMax.x) / 2, -vMin.y, -(vMin.z + vMax.z) / 2);
+        // The box the next reload is compared with, so that the first repair after a
+        // turn does not look like a change of size and re-frame the camera.
+        this.shapeBox = new THREE.Box3(vMin.clone(), vMax.clone());
 
         // Rotation happened about a different centre than the backend's; fix with a pure translation.
         const g = this.mesh.geometry;

@@ -169,3 +169,88 @@ def write_obj(mesh, slots, palette, path: str) -> dict:
         for start in range(0, len(faces), BLOCK):
             out.write("".join(f"f {a} {b} {c}\n" for a, b, c in (faces[start:start + BLOCK] + 1).tolist()))
     return {"filaments": len(palette), "vertices": len(vertices)}
+
+
+# --------------------------------------------------------------------------- STL
+# STL has no colour in its specification. What it does have is two spare bytes after
+# every triangle, and a convention (VisCAM, SolidView, MeshLab) for putting a 15-bit
+# colour in them: bit 15 says "this is a colour", then five bits each of red, green
+# and blue. Slicers ignore it, so this is not how a printer learns its filaments —
+# 3MF is — but the file is a perfectly ordinary STL that still remembers its colours.
+#
+# Five bits a channel cannot hold a colour exactly, so the filament colours are also
+# written, in full, into the 80-byte header nobody reads. Opening the file here snaps
+# each triangle back to the exact colour it was saved with.
+STL_MARK = "MESHWRIGHT COLOUR STL 1 "
+_STL_RECORD = np.dtype([("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("colour", "<u2")])
+
+
+def _stl_header(palette_rgb) -> bytes:
+    text = STL_MARK
+    if palette_rgb is not None and 0 < len(palette_rgb) <= FC.MAX_FILAMENTS:
+        text += "pal=" + ",".join(FC.rgb_to_hex(c)[1:] for c in palette_rgb)
+    return text.encode("ascii")[:80].ljust(80, b" ")
+
+
+def write_stl(mesh, face_rgb, path: str, palette_rgb=None) -> dict:
+    """
+    Write `mesh` as a binary STL with one colour per triangle (`face_rgb`, (F, 3) uint8).
+
+    `palette_rgb`, when the colours are a handful of filaments, is written into the
+    header so that reading the file back gives those exact colours.
+    """
+    rgb = np.asarray(face_rgb, dtype=np.uint16).reshape(-1, 3)
+    if len(rgb) != len(mesh.faces):
+        raise ValueError("There must be one colour for every face.")
+    records = np.zeros(len(rgb), dtype=_STL_RECORD)
+    records["corners"] = np.asarray(mesh.triangles, dtype=np.float32)
+    records["normal"] = np.asarray(mesh.face_normals, dtype=np.float32)
+    records["colour"] = 0x8000 | ((rgb[:, 0] >> 3) << 10) | ((rgb[:, 1] >> 3) << 5) | (rgb[:, 2] >> 3)
+
+    folder = os.path.dirname(path)
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
+    with open(path, "wb") as out:
+        out.write(_stl_header(palette_rgb))
+        out.write(np.uint32(len(records)).tobytes())
+        for start in range(0, len(records), BLOCK):
+            out.write(records[start:start + BLOCK].tobytes())
+    return {"colours": int(len(np.unique(records["colour"])))}
+
+
+def read_stl_colours(path: str):
+    """
+    The colour of every triangle of a binary STL, (F, 3) uint8 in file order, or None
+    when the file carries none (most do not), is ASCII, or is not what it claims.
+    """
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as source:
+            header = source.read(80)
+            count = int(np.frombuffer(source.read(4), dtype="<u4")[0])
+            if count <= 0 or size != 84 + 50 * count:
+                return None
+            packed = np.fromfile(source, dtype=_STL_RECORD, count=count)["colour"]
+    except (OSError, ValueError, IndexError):
+        return None
+    marked = (packed & 0x8000) != 0
+    if not marked.all():
+        return None                                   # some other program's use of the bytes
+    five = np.column_stack([(packed >> 10) & 31, (packed >> 5) & 31, packed & 31]).astype(np.uint16)
+    rgb = ((five << 3) | (five >> 2)).astype(np.uint8)          # 5 bits spread over 8
+
+    text = header.decode("ascii", "ignore")
+    if text.startswith(STL_MARK) and "pal=" in text:
+        try:
+            exact = np.array([FC.hex_to_rgb("#" + h) for h in text.split("pal=", 1)[1].split()[0].split(",")],
+                             dtype=np.uint8)
+        except ValueError:
+            exact = None
+        if exact is not None and len(exact):
+            want = (exact.astype(np.int32) >> 3)
+            for row in np.unique(five, axis=0):
+                nearest = int(np.argmin(np.abs(want - row.astype(np.int32)).sum(axis=1)))
+                rgb[(five == row).all(axis=1)] = exact[nearest]
+    if (rgb == rgb[0]).all():
+        return None                                   # one flat colour is no colour information
+    return rgb

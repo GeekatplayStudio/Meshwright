@@ -429,6 +429,13 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     # multi-filament printer after the visual is gone.
     face_rgb = filament_colours.from_visual(mesh)
     mesh.visual = trimesh.visual.ColorVisuals()
+    if face_rgb is None and ext == ".stl":
+        # An STL saved by Meshwright (or MeshLab, SolidView...) with a colour tucked in
+        # beside every triangle. Only believed when it is still one colour per face.
+        from engine import colour_export
+        saved = colour_export.read_stl_colours(file_path)
+        if saved is not None and len(saved) == len(mesh.faces):
+            face_rgb = saved
     if face_rgb is not None:
         log(f"Keeping the model's own colours: one per face, {len(face_rgb):,} faces")
 

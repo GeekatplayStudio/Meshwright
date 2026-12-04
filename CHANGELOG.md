@@ -4,6 +4,49 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-04
+
+### Added
+- **An STL now remembers its colours.** STL has no colour in its specification, but it has two
+  spare bytes after every triangle, and Meshwright now writes each triangle's colour there (the
+  convention MeshLab and SolidView use), with the exact filament colours in the file's header.
+  Open the STL in Meshwright again and the colours are back, exactly as saved; every other
+  program sees an ordinary STL. Slicers do not read colour from an STL, so for a multi-colour
+  print the file to send is still the 3MF.
+- **A model with its own colours is shown in them as soon as it opens**, before any reduction.
+  A coloured PLY, or a coloured STL saved here, used to appear plain grey until *Reduce colours*.
+
+### Changed
+- **The side panel is in the order you work, and much shorter.** The cards now run top to bottom
+  under a heading for each step: *Inspect* (score, Diagnostics, Measurements, Separate pieces),
+  *Fix & shape* (Repair, Orientation, Simplify), *Surface & colour* (Texture & PBR, Colour
+  printing), *Before you print* (Print check, Wall thickness, Jewellery), *Export*, and *View*
+  (Lighting, now last). Every card folds shut on its title; Diagnostics, Repair and Export start
+  open, the rest start shut, and whatever you open stays open next time. A card opens by itself
+  when a result arrives in it, so nothing lands out of sight. Nothing works differently.
+- **Wall thickness has its own card.** *Check walls*, *Thicken thin walls* and *Set size* used to
+  sit inside Colour printing, where someone printing in one colour would never look. They are
+  now under *Before you print*, and work the same on a model with no colours at all.
+- **Clearer names.** The polygon card is now **Simplify — fewer polygons**, so it cannot be
+  mistaken for *Reduce colours*. *Geometry* is **Measurements** (its *Shells* row is **Pieces**,
+  matching the Separate pieces card), *Light* is **Lighting**, *Export* is **Export file** with
+  *Source units* now **Model made in**, and *Save JSON* is **Save report (JSON)**, moved under the
+  list of issues. Texture buttons are in plain sentence case (*Load image and make PBR maps*,
+  *Export maps*, *Save baked GLB*), and the normal-map box says *OpenGL normal map (untick for
+  DirectX)*. Long card titles have a short name and a plain subtitle that fits the panel.
+- **Colour printing reads as the steps you take**: how many filaments, how to group them, which to
+  keep, your own spools, smallest detail, *Reduce colours*, the result, then **Change it by hand**
+  (add a filament, model colours, colour range, brush, tidy, *Back to original colours*), and last
+  *Export colour 3MF*.
+- **No more squashed or spilling text.** The PBR slider names no longer crowd their sliders, the
+  wall-limit box no longer cuts off its hint, two-button rows and the export unit menu fit at the
+  narrowest panel width, and tick boxes stay beside the first line of a label that wraps.
+
+### Fixed
+- **Choices in the panels are remembered between sessions** — filament count, grouping, which
+  colours to keep, the spools you own. They were being discarded every time the window closed.
+- **Repair after turning the model no longer re-frames the view.**
+
 ## [1.9.0] - 2026-12-04
 
 ### Added

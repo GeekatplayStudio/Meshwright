@@ -1,6 +1,9 @@
 /*
  * The colour printing panel: reducing a model's colours to the filaments a
- * multi-filament printer holds, and making the walls thick enough to print.
+ * multi-filament printer holds. This file also runs the Wall thickness card
+ * (checking and thickening walls), which has its own card in the panel because
+ * thin walls matter to every print, coloured or not; its ids keep their colour-
+ * names, and a failure there is reported in that card, not this one.
  *
  * Shut by default. Most people print in one colour, and the few with an AMS or a
  * tool changer want this every time — so the card remembers being opened, and
@@ -57,6 +60,7 @@
     let prefs = { ...DEFAULTS };
     let colours = null;       // the engine's colour summary for the current state
     let busy = false;
+    let ownHidden = false;    // a shading mode was chosen over the model's own colours
     let keepWalls = false;    // the next refresh comes from this panel and leaves the geometry alone
     let takeOver = false;     // the next refresh should put the paint on screen over the piece colours
     let wallsThin = false;    // the last wall check, on this geometry, found walls too thin
@@ -291,7 +295,7 @@
         if (!colours) { line.textContent = 'Open a model with colours to start.'; return; }
         if (!colours.available) {
             line.textContent = 'This model has no colours. Open one with a texture or vertex colours, '
-                + 'or load its colour image with Load Image in the Texture & PBR card.';
+                + 'or load its colour image with "Load image and make PBR maps" in the Texture & PBR card.';
             line.classList.add('missing');
             return;
         }
@@ -383,6 +387,9 @@
         } else if (fmt === 'obj') {
             note.textContent = `OBJ keeps the ${n} filament colours for other programs. For Bambu Studio `
                 + 'or Orca Slicer, choose 3MF: it opens already painted.';
+        } else if (fmt === 'stl') {
+            note.textContent = 'The STL remembers its colours for Meshwright only: open it here again and '
+                + 'they are back. Slicers do not read colour from an STL, so for the print choose 3MF.';
         } else {
             note.textContent = `${fmt.toUpperCase()} has no colour, so this file will be the shape only. `
                 + 'Choose 3MF to keep the filament colours.';
@@ -405,8 +412,8 @@
         $('btnColourClear').disabled = !ready || !p;
         if (!busy) $('btnColourReduce').textContent = p ? 'Reduce again' : 'Reduce colours';
         if (p && colours.available) {
-            $('btnColourReduce').title = 'Starts again from the model\'s own colours. Changes made by hand '
-                + 'are replaced; Undo brings them back.';
+            $('btnColourReduce').title = 'Starts again from the model\'s own colours. What you painted by hand '
+                + 'is kept as the colour you gave it.';
         }
         $('chkColourShow').disabled = !p;
         $('colourPalette').querySelectorAll('input, select').forEach(el => {
@@ -466,6 +473,10 @@
         if (paint() && $('chkColourShow').checked) {
             if (claim && app().dropPieceHighlight) app().dropPieceHighlight();
             v.showPaint(palette());
+        } else if (!paint() && colours && Array.isArray(colours.own) && !ownHidden && v.hasPaint()) {
+            // Not reduced yet, but the model came with a colour on every face: show them.
+            stopBrush();
+            v.showPaint(colours.own);
         } else {
             // Painting on colours nobody can see would be guesswork.
             stopBrush();
@@ -487,9 +498,13 @@
     function showError(message) {
         $('colourError').innerHTML = message ? `<div class="ring-note">${text(message)}</div>` : '';
     }
+    const COLOUR_CARD = { name: 'Colour printing', show: showError };
+    const WALL_CARD = { name: 'Wall thickness', show: m => wallNote(m) };
 
-    /* One thing at a time. `button` (if any) says what is happening on its face. */
-    async function run(button, label, work) {
+    /* One thing at a time. `button` (if any) says what is happening on its face.
+       `where` is the card a failure is reported in: Colour printing, or the walls'
+       own card for the wall tools. */
+    async function run(button, label, work, where = COLOUR_CARD) {
         if (busy) return;
         busy = true;
         const was = button ? button.textContent : '';
@@ -498,8 +513,8 @@
         try {
             await work();
         } catch (e) {
-            showError(`${e && e.message ? e.message : e}. Try again; if it keeps happening, the Console has the details.`);
-            if (app().setStatus) app().setStatus('Colour printing: that did not work, see the card for why', 'error', 5000);
+            where.show(`${e && e.message ? e.message : e}. Try again; if it keeps happening, the Console has the details.`);
+            if (app().setStatus) app().setStatus(`${where.name}: that did not work, see the card for why`, 'error', 5000);
         } finally {
             busy = false;
             if (button) button.textContent = was;
@@ -1214,7 +1229,7 @@
                 if (app().setStatus) app().setStatus(`Model is now ${size} mm along its longest side. Undo puts it back.`, 'ok', 5000);
             }
             done = true;
-        }).then(() => (done ? checkWalls() : undefined));   // one job at a time: measure once this one is over
+        }, WALL_CARD).then(() => (done ? checkWalls() : undefined));   // one job at a time: measure once this one is over
     }
 
     function showThicken(w, changed) {
@@ -1258,7 +1273,7 @@
                 return;
             }
             showWallCheck(res.walls);
-        });
+        }, WALL_CARD);
     }
 
     function thicken(force) {
@@ -1282,7 +1297,7 @@
             show(res);
             showThicken(res.walls, true);
             if (app().setStatus) app().setStatus('Thin walls thickened', 'ok', 4000);
-        });
+        }, WALL_CARD);
     }
 
     /* ---------- export ---------- */
@@ -1298,6 +1313,11 @@
     /* ---------- following the model ---------- */
     function refresh(res) {
         const had = !!paint();
+        // A file just opened, or put back to its original colours, shows them again
+        // even if a shading mode had been chosen over the last one.
+        if (res && (/^(load|recover)/.test(String(res.operation || '')) || (had && !(res.colours && res.colours.paint)))) {
+            ownHidden = false;
+        }
         colours = (res && res.colours) || null;
         if (!keepWalls) clearWalls();
         keepWalls = false;
@@ -1313,6 +1333,7 @@
     function clear() {
         stopBrush();
         strokes.length = 0;
+        ownHidden = false;
         colours = null;
         keepWalls = takeOver = false;
         picked = new Set();
@@ -1327,6 +1348,7 @@
     function dropPaintView() {
         stopBrush();
         if (paint()) $('chkColourShow').checked = false;
+        else ownHidden = true;
         if (viewer()) viewer().hidePaint();
     }
 

@@ -301,7 +301,8 @@ def ball_file(tmp_path):
 
 def test_a_vertex_coloured_file_keeps_its_colours_on_opening(service, ball_file):
     result = service.load(ball_file)
-    assert result["colours"] == {"available": True, "source": "model", "paint": None}
+    own = result["colours"].pop("own")
+    assert own and result["colours"] == {"available": True, "source": "model", "paint": None}
     assert service.current.rgb.shape == (len(service.mesh.faces), 3)
 
 
@@ -372,7 +373,8 @@ def test_paint_follows_a_rotation_and_goes_with_a_revert(service, ball_file):
     slots = service.current.paint["slots"]
     service.rotate([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
     assert service.current.paint["slots"] is slots
-    assert service.revert()["colours"] == {"available": True, "source": "model", "paint": None}
+    reverted = service.revert()["colours"]
+    assert reverted["paint"] is None and reverted["source"] == "model" and reverted["own"]
 
 
 def test_export_writes_paint_to_3mf_and_warns_for_stl(service, ball_file, tmp_path):
@@ -389,7 +391,7 @@ def test_export_writes_paint_to_3mf_and_warns_for_stl(service, ball_file, tmp_pa
     assert set(re.findall(r'paint_color="(\w+)"', xml)) == {"8", "0C"}
 
     service.export_model(str(tmp_path / "ball.stl"), "stl")
-    assert any(level == "warn" and "cannot hold filament colours" in message for level, message in logged)
+    assert any(level == "warn" and "Slicers do not read colour from an STL" in message for level, message in logged)
 
     service.clear_colours()
     service.export_model(out, "3mf")
@@ -824,3 +826,61 @@ def test_painting_reuses_the_display_copy_between_strokes(painted):
     base = service._preview_cache["base"]
     service.brush_colours([[0, 0, -20.0]], 5.0, 1)
     assert service._preview_cache["base"] is base
+
+
+# ------------------------------------------------------------------ colour in an STL
+def test_an_stl_remembers_the_filament_colours_exactly(service, ball_file, tmp_path):
+    service.load(ball_file)
+    service.reduce_colours(3, min_detail_mm=0)
+    service.set_filament_colour(2, "#F3E9D7")                      # not a colour five bits can hold
+    palette = [e["hex"] for e in service.current.paint["palette"]]
+    shares = [e["share"] for e in service.current.paint["palette"]]
+    faces = len(service.mesh.faces)
+    path = str(tmp_path / "ball.stl")
+    result = service.export_model(path, "stl", align_origin=False)["result"]
+    assert result["stl_colours"] == 3
+    assert os.path.getsize(path) == 84 + 50 * faces, "an ordinary binary STL to everything else"
+    assert len(trimesh.load(path).faces) == faces
+
+    back = MeshService(autosave=False)
+    try:
+        loaded = back.load(path)
+        assert loaded["colours"]["source"] == "model"
+        found = {FC.rgb_to_hex(c) for c in np.unique(back.current.rgb, axis=0)}
+        assert found == set(palette)
+        again = back.reduce_colours(3, min_detail_mm=0)["colours"]["paint"]["palette"]
+        assert sorted(e["hex"] for e in again) == sorted(palette)
+        assert sorted(e["share"] for e in again) == pytest.approx(sorted(shares), abs=0.002)
+    finally:
+        back.close()
+
+
+def test_an_stl_keeps_a_models_own_colours_without_any_reduction(service, ball_file, tmp_path):
+    service.load(ball_file)
+    path = str(tmp_path / "own.stl")
+    service.export_model(path, "stl")
+    saved = CE.read_stl_colours(path)
+    assert saved is not None and len(saved) == len(service.mesh.faces)
+    assert np.abs(saved.astype(int) - service.current.rgb.astype(int)).max() <= 8      # five bits a channel
+
+
+def test_a_plain_stl_has_no_colours_to_read(tmp_path):
+    path = str(tmp_path / "plain.stl")
+    trimesh.creation.box().export(path)
+    assert CE.read_stl_colours(path) is None
+    ascii_path = str(tmp_path / "ascii.stl")
+    trimesh.creation.box().export(ascii_path, file_type="stl_ascii")
+    assert CE.read_stl_colours(ascii_path) is None
+
+
+def test_a_model_with_its_own_colours_is_shown_in_them_before_any_reduction(service, ball_file):
+    import base64
+
+    loaded = service.load(ball_file)
+    own = loaded["colours"]["own"]
+    assert {FC.name_of(FC.hex_to_rgb(e["hex"])) for e in own} >= {"blue", "white", "red"}
+    slots = np.frombuffer(base64.b64decode(loaded["preview"]["paint_slots"]), dtype=np.uint8)
+    assert set(np.unique(slots)) <= {e["slot"] for e in own}
+    reduced = service.reduce_colours(3)
+    assert "own" not in reduced["colours"], "once painted, the filaments are what is shown"
+    assert "own" in service.clear_colours()["colours"]

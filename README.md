@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-1.9.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.10.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#install)
@@ -133,7 +133,7 @@ Meshwright keeps whatever textures came with your model, and keeps them lined up
 
 **Check it against your printer.** Pick your machine in the panel — 216 of them, resin and filament, from Elegoo, Anycubic, Phrozen, Creality, Bambu Lab, Prusa and two dozen other makers — and Meshwright measures whether the detail in the model is something that machine can physically make. A resin printer is limited by its screen (an Elegoo Mars 4 Ultra is 153.4 mm across 8520 pixels, so one pixel is 18 µm); a filament printer is limited by its nozzle. The same model can be perfect on one and hopeless on the other. Anything too fine is listed and can be clicked to light up on the model, and where detail would be lost you are told the size at which none would be. It reports and points — it never changes the model, because what to do about it is your call. Nothing is claimed unless two independent measurements agree: what cannot be confirmed says so, because a printability check that quietly guesses is worse than none.
 
-**Unwrap, generate, paint, bake.** **Unwrap UVs** builds a layout without touching the geometry — a watertight model stays watertight and its score does not move. **Load Image / Generate PBR** derives normal, roughness, metallic, ambient-occlusion and height maps from any photo or texture. **Export Maps** writes every channel plus a transparent UV guide to open as a layer in Photoshop or GIMP; **Reload Maps** picks your edits back up; **Save Baked GLB** writes one self-contained file. Everything Meshwright writes has its seam gutters padded, so textures do not show dark fringes where the islands meet.
+**Unwrap, generate, paint, bake.** **Unwrap UVs** builds a layout without touching the geometry — a watertight model stays watertight and its score does not move. **Load image and make PBR maps** derives normal, roughness, metallic, ambient-occlusion and height maps from any photo or texture. **Export maps** writes every channel plus a transparent UV guide to open as a layer in Photoshop or GIMP; **Reload maps** picks your edits back up; **Save baked GLB** writes one self-contained file. Everything Meshwright writes has its seam gutters padded, so textures do not show dark fringes where the islands meet.
 
 <div align="center">
 <img src="docs/images/07-uv-2d.png" width="900" alt="The 2D UV island unfold view">
@@ -149,11 +149,12 @@ A model with millions of triangles takes a while to draw, so Meshwright shows a 
 <br><em>2,964,400 triangles drawn as 899,999 so it appears immediately — and it tells you, rather than quietly showing you something else.</em>
 </div>
 
-This is the picture only. The diagnostics, repair, reduce, retopology and every export always use every triangle in the model — the number in the Geometry panel is the real one.
+This is the picture only. The diagnostics, repair, reduce, retopology and every export always use every triangle in the model — the number in the Measurements card is the real one.
 
-### 5 · Reduce — smart retopology down to low-poly
+### 5 · Simplify — smart retopology down to low-poly
 
-Three engines, one absolute face target, presets from **500** to **50k**:
+The **Simplify** card lowers the polygon count (not to be confused with *Reduce colours*, which is
+colour printing). Three engines, one absolute face target, presets from **500** to **50k**:
 
 - **Smart retopo** — [QuadriFlow](https://github.com/hjwdzh/QuadriFlow), the quad remesher used inside Blender. Rebuilds the surface as clean, evenly sized, curvature-aligned quads. Best for sculpts, scans and true low-poly.
 - **Decimate** — quadric edge collapse. Sharpest; keeps hard edges.
@@ -296,11 +297,11 @@ he turns round from wherever he happens to be standing.
 
 Open a coloured model, say how many filaments the printer holds, and Meshwright gives every triangle to one of them. **Shades stay with their colour**: the light, dark and shadowed blues of a coat become one blue, not three, because the grouping is done by hue in a colour space built around what the eye sees (OKLab) — and the merge that costs least to look at is always the one taken, so a small red detail survives where a large near-duplicate grey does not. Prefer the *closest match* with no grouping, or *plain primary colours*, or *only the filaments I own*? Those are one click each.
 
-Specks of colour smaller than the nozzle can print are folded into their surroundings. Every filament's colour can be changed to the spool you will actually load, two can be merged, and it is all undoable. Colours are read from a texture, from vertex colours or from per-part materials, and they follow the model through Repair and Reduce.
+Specks of colour smaller than the nozzle can print are folded into their surroundings. Every filament's colour can be changed to the spool you will actually load, two can be merged, and it is all undoable. Colours are read from a texture, from vertex colours or from per-part materials, and they follow the model through Repair and Simplify.
 
 **And when the automatic answer is not yours**, decide by hand: see the model's colours reduced to 32 and send any of them to any filament, send a whole **hue range** to one filament, add a filament the model barely has, or **paint straight on the model** with a brush that can be limited to a colour range — so the mouth becomes red and the teeth white without touching the black around them. *Back to original colours* takes it all off again; the model's own colours are never changed.
 
-**Walls are checked against the nozzle**: anything thinner than two lines (0.8 mm on a 0.4 mm nozzle) is measured and reported, and *Thicken thin walls* pushes the surface out only where it is too thin — without adding or removing a face, so the colours stay put.
+**Walls are checked against the nozzle** in the **Wall thickness** card, which stands on its own because thin walls spoil a one-colour print just as surely: anything thinner than two lines (0.8 mm on a 0.4 mm nozzle) is measured and reported, and *Thicken thin walls* pushes the surface out only where it is too thin — without adding or removing a face, so any colours stay put.
 
 **Export 3MF and it opens already painted** in Bambu Studio or Orca Slicer, on the printer you already have set up, using its filaments 1, 2, 3… in the order Meshwright lists them. No slicing, no supports, no infill — that is the slicer's job. Meshwright hands it a closed, repaired, coloured model.
 
@@ -326,10 +327,28 @@ Meshwright checks the mesh as it writes it, and says so on screen when the file 
 - **Detail slider** — how much of a dense model is drawn, without changing it
 - **Overlays**: wireframe, red open-edge highlight, build plate
 - **XYZ compass** and one-click **Top / Front / Right / Iso / Bottom / Back / Left**
-- **Rotation gizmo** — drag rings or step 90°; applies to the exported STL
-- Movable key light, resizable panel (remembers its width)
+- **Rotation gizmo** — drag rings or step 90°; turns the model itself, so every export comes out turned
+- Movable key light (the **Lighting** card), resizable panel (remembers its width)
 
 It renders on demand rather than continuously, so an idle window costs the GPU nothing.
+
+## The panel
+
+The cards on the right are in the order the work is done, under a heading for each step:
+
+| Step | Cards |
+|---|---|
+| **Inspect** | readiness score · Diagnostics · Measurements · Separate pieces (only when the model is in pieces) |
+| **Fix & shape** | Repair · Orientation · Simplify (fewer polygons) |
+| **Surface & colour** | Texture & PBR · Colour printing |
+| **Before you print** | Print check · Wall thickness · Jewellery (rings for wax casting) |
+| **Export** | Export file |
+| **View** | Lighting |
+
+Every card folds shut on its title, so the panel is one line per card until you need it. Diagnostics,
+Repair, Export file and Separate pieces start open; the rest start shut, and whatever you open stays
+open next time. A card opens by itself when a result arrives in it — <kbd>Ctrl</kbd>+<kbd>R</kbd>
+with Repair shut still shows you the report.
 
 ## Keyboard
 
@@ -379,7 +398,7 @@ Every input is validated, every call is guarded and undoable. See **[docs/MCP.md
 
 ## Supported formats
 
-Blender projects require an installed Blender. Meshwright finds Blender on PATH or in standard Windows/macOS locations; set `MESHWRIGHT_BLENDER` to its executable for a custom installation. The active scene is imported with modifiers, object transforms, and glTF-compatible materials through a temporary GLB. Source files are left unchanged. Anything Blender would keep out of a render — a rig's controller widgets, objects switched off in the outliner — is left behind, and whatever remains is listed so you can open only the parts you want. Blender coordinates retain their numeric scale; choose the appropriate source units when exporting. The file browser lists Blender projects without generating a thumbnail.
+Blender projects require an installed Blender. Meshwright finds Blender on PATH or in standard Windows/macOS locations; set `MESHWRIGHT_BLENDER` to its executable for a custom installation. The active scene is imported with modifiers, object transforms, and glTF-compatible materials through a temporary GLB. Source files are left unchanged. Anything Blender would keep out of a render — a rig's controller widgets, objects switched off in the outliner — is left behind, and whatever remains is listed so you can open only the parts you want. Blender coordinates retain their numeric scale; choose the right unit under *Model made in* when exporting. The file browser lists Blender projects without generating a thumbnail.
 
 **In** — BLEND · OBJ · FBX · GLB · GLTF · STL · PLY · 3MF · DAE · OFF · 3DS
 **Out** — STL (binary) · OBJ · PLY · OFF · GLB · glTF · 3MF · JSON report · PBR texture pack

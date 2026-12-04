@@ -84,9 +84,27 @@ class ColourServiceMixin:
             return FC.from_texture(st.uv, self.materials.albedo)
         return st.rgb if source == "model" else None
 
+    def _own_colours(self, st):
+        """
+        A coloured-per-face model's colours as the viewport can draw them before any
+        filament is chosen: (number of each face, [{slot, hex}]), or None when the
+        model is painted already, textured, or has no colours of its own.
+        """
+        if st.paint is not None or st.rgb is None or len(st.rgb) != len(st.mesh.faces):
+            return None
+        kept = getattr(self, "_own_cache", None)
+        if kept is None or kept[0] is not st.rgb or kept[1] is not st.mesh:
+            numbers, table = FC.swatches(st.rgb, st.mesh.area_faces, limit=64)
+            kept = (st.rgb, st.mesh, numbers, [{"slot": e["id"], "hex": e["hex"]} for e in table])
+            self._own_cache = kept
+        return kept[2], kept[3]
+
     def _colour_summary(self, st) -> dict:
         source = self._colour_source(st)
         out = {"available": source is not None, "source": source, "paint": None}
+        own = self._own_colours(st)
+        if own is not None:
+            out["own"] = own[1]
         if st.paint is not None:
             out["paint"] = {key: value for key, value in st.paint.items() if key not in self.PAINT_LAYERS}
             out["paint"]["count"] = len(st.paint["palette"])

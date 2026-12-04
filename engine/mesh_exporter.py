@@ -179,6 +179,26 @@ def export_painted(mesh: trimesh.Trimesh, slots, palette, output_path: str, expo
     return out
 
 
+def export_coloured_stl(mesh: trimesh.Trimesh, face_rgb, output_path: str, palette_rgb=None,
+                        scale_unit: str = "mm", align_origin: bool = True) -> dict:
+    """
+    Export a binary STL that also remembers one colour per triangle.
+
+    It is an ordinary STL to every program that reads one; the colours ride in the two
+    spare bytes after each triangle (see `colour_export.write_stl`). Preparing the mesh
+    does not reorder faces, so the colour of face i is still `face_rgb[i]`.
+    """
+    from engine import colour_export
+
+    export_mesh = prepare_for_export(mesh, scale_unit, align_origin)
+    if len(export_mesh.faces) != len(face_rgb):
+        raise ValueError("The colours no longer match the model's faces. Reduce the colours again, then export.")
+    written = colour_export.write_stl(export_mesh, face_rgb, output_path, palette_rgb)
+    out = _summary(export_mesh, output_path, EXPORT_FORMATS["stl"][0], False, None)
+    out["stl_colours"] = written["colours"]
+    return out
+
+
 def _summary(export_mesh, output_path, label, textured, material) -> dict:
     solidity = solidity_report(export_mesh)
     file_size_bytes = os.path.getsize(output_path)
