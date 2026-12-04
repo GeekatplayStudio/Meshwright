@@ -249,6 +249,61 @@ class AppApi:
                                      pixel_um=pixel_um, nozzle_mm=nozzle_mm,
                                      layer_mm=layer_mm, thorough=thorough)
 
+    # ------------------------------------------------------------------ colour printing
+    @_guarded
+    def colour_info(self) -> dict:
+        return self.svc.colour_info()
+
+    @_guarded
+    def reduce_colours(self, count: int = 4, mode: str = "families", filaments=None,
+                       min_detail_mm: float = 0.8) -> dict:
+        return self.svc.reduce_colours(count=count, mode=mode, filaments=filaments,
+                                       min_detail_mm=min_detail_mm)
+
+    @_guarded
+    def set_filament_colour(self, slot: int, colour: str) -> dict:
+        return self.svc.set_filament_colour(slot, colour)
+
+    @_guarded
+    def merge_colours(self, slot: int, into: int) -> dict:
+        return self.svc.merge_colours(slot, into)
+
+    @_guarded
+    def clear_colours(self) -> dict:
+        return self.svc.clear_colours()
+
+    @_guarded
+    def add_filament(self, colour: str) -> dict:
+        return self.svc.add_filament(colour)
+
+    @_guarded
+    def recolour(self, slot: int, only=None) -> dict:
+        return self.svc.recolour(slot, only)
+
+    @_guarded
+    def assign_swatch(self, swatch: int, slot: int) -> dict:
+        return self.svc.assign_swatch(swatch, slot)
+
+    @_guarded
+    def brush_colours(self, points, radius: float, slot: int, only=None) -> dict:
+        return self.svc.brush_colours(points, radius, slot, only)
+
+    @_guarded
+    def fill_colours(self, point, slot: int) -> dict:
+        return self.svc.fill_colours(point, slot)
+
+    @_guarded
+    def tidy_colours(self, min_detail_mm: float = 0.8) -> dict:
+        return self.svc.tidy_colours(min_detail_mm=min_detail_mm)
+
+    @_guarded
+    def wall_check(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> dict:
+        return self.svc.wall_check(min_wall_mm=min_wall_mm, nozzle_mm=nozzle_mm)
+
+    @_guarded
+    def thicken_walls(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0, force: bool = False) -> dict:
+        return self.svc.thicken_walls(min_wall_mm=min_wall_mm, nozzle_mm=nozzle_mm, force=force)
+
     @_guarded
     def detect_comfyui(self) -> dict:
         from scripts.install_comfyui_nodes import detect_comfyui_installations

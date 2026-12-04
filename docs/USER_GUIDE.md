@@ -134,6 +134,63 @@ Anything Meshwright writes out has its seam gutters padded — the colour at the
 each UV island is bled outward into the empty space around it, so the texture does not
 show dark fringes along the seams when a renderer filters or mipmaps it.
 
+## Colour printing
+
+For printers that hold more than one filament — a Bambu Lab P3C with its seven heads, or any
+printer with an AMS. Open the **Colour printing** card on a model that has colour: a texture,
+vertex colours, or parts in different materials.
+
+1. **Filaments** — how many the printer can use for this print, 2 to 7.
+2. **How colours are grouped:**
+   - **Keep shades together** (the default). Light blue, dark blue and navy all become one blue.
+     If there are filaments to spare, the colour with the most variety gets a second one.
+   - **Closest match.** The nearest colours to the original, even if two of them are shades of
+     the same colour.
+   - **Plain primary colours.** Standard red, blue, yellow, green, black, white.
+   - **Only use filaments I own** — list your spools and only those colours are used.
+3. **Smallest colour detail** — patches smaller than this are merged into what surrounds them.
+   0.8 mm suits a 0.4 mm nozzle; set 0 to keep every speck.
+4. **Reduce colours.** The viewport shows the model as it will print, and the card lists each
+   filament with its colour, name and share of the surface.
+
+Click a colour to change it to the spool you will really load. **Merge** prints one filament's
+areas in another. Notes under the list say what was done for you: which colour was merged into
+which when there were too few filaments, and how many specks were tidied away. Undo works on
+all of it, and the colours stay in place through Repair, Reduce and rotation.
+
+**When the automatic result is not right.** Nothing here changes the model's own colours, so
+you can always press **Back to original colours** (beside *Reduce*) and start again, and every
+step can be undone. Four tools let you decide for yourself:
+
+- **Add filament** — a colour the model hardly has, such as red for a mouth or white for teeth.
+  It starts unused; the tools below put it on the model.
+- **Model colours → filaments** — the model's colours reduced to at most 32. Each chip shows
+  which filament it is printed in. Click the ones that belong together, choose a filament, and
+  press *Print selected in*. This is the quickest way to say "all of these greys are black".
+- **Colour range** — choose where the hue starts and ends (or press a preset such as *Blues*),
+  how strong and how bright the colour must be, and a filament. *Apply to whole model* sends
+  everything in that range to it.
+- **Paint on model** — choose a filament and a brush size, then drag on the model. Drag on
+  empty space to turn the view as usual. *Only paint over* limits the brush to a colour range,
+  the selected colours or one filament, so you can be careless with the edges. *Fill patch*
+  repaints one whole outlined area with a click. *Put back* is the eraser. Press
+  <kbd>Esc</kbd> to stop painting.
+
+Finish with **Tidy specks and edges** to remove stray dots the printer could not lay down.
+
+**Walls.** *Check walls* measures how thick the model is everywhere and tells you the thinnest
+place and how much of the surface is under the limit — 0.8 mm unless you type another, which is
+two lines of a 0.4 mm nozzle. *Thicken thin walls* moves the surface outward only where it is too
+thin; the colours do not move. If the model has open edges, run **Repair** first: a wall with a
+hole in it has no inside to measure. Razor-thin edges of a blade are left sharp, and the card
+says so if anything is still thin.
+
+Then **export as 3MF**. Bambu Studio and Orca Slicer open it already painted, on the printer you
+have selected there, using its filaments in the order shown in the card — *load these in this
+order: 1 blue, 2 white, 3 red*. If the slicer's colours look different, that is only its filament
+list: set them to match, or press **Sync** to read the real spools off the printer. OBJ keeps
+the colours for other programs. STL cannot hold colour at all.
+
 ## Exporting
 
 Pick the **format** — STL, OBJ, PLY, OFF, GLB, glTF or 3MF — and the **source units** of your file

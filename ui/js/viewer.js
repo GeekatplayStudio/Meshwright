@@ -27,6 +27,12 @@ class ModelViewer {
         this.lightAz = 45;
         this.lightEl = 55;
         this.lightDist = 300;
+        // Filament paint: one slot number per display vertex (from the engine), the
+        // colour each slot stands for, and whether the paint view is wanted.
+        this.paintSlots = null;
+        this.paintColours = null;
+        this.paintKey = '';
+        this.paintMode = false;
         this.init();
     }
 
@@ -58,6 +64,7 @@ class ModelViewer {
         this.needsRender = true;
         this.controls.addEventListener('change', () => { this.needsRender = true; });
         this.initPiecePicking();
+        this.initBrush();       // after piece picking: both listen in the capture phase
 
         this.scene.add(new THREE.HemisphereLight(linear(0xdfe6f0), linear(0x2a2420), 0.55 * LIGHT_SCALE));
         this.key = new THREE.DirectionalLight(linear(0xfff4e0), 1.2 * LIGHT_SCALE);
@@ -76,6 +83,8 @@ class ModelViewer {
             normals: new THREE.MeshNormalMaterial({ side: THREE.DoubleSide }),
             xray: new THREE.MeshBasicMaterial({ color: linear(0x9fc4ff), transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }),
             shells: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide }),
+            // Filament colours: plastic, a little glossier than the piece overlay.
+            paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.0, side: THREE.DoubleSide }),
             pbr: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide }),
             albedo: new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
             normal_map: new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
@@ -138,8 +147,22 @@ class ModelViewer {
         this.requestRender();
     }
 
-    /* Load indexed geometry: Float32 vertices, Uint32 faces, Uint32 boundary edge pairs. */
-    loadGeometry(preview, shellFaceCounts) {
+    /* Load indexed geometry: Float32 vertices, Uint32 faces, Uint32 boundary edge pairs.
+
+       `options.keepView` leaves the camera where it is instead of framing the model
+       afresh: `true` always, `'same-shape'` only when the new geometry fills exactly
+       the box the old one did (an undo that changed only the paint). A brush stroke
+       sends the whole geometry back — colour boundaries split vertices — and a view
+       that jumped home after every stroke would make painting impossible.
+
+       `options.paintOnly` says the faces are the ones already on screen, in the same
+       order and place, with only the paint changed. The search tree built for the old
+       geometry then still describes the new one and is carried over, rather than
+       costing a second or two to rebuild on the first touch after every stroke. */
+    loadGeometry(preview, shellFaceCounts, options) {
+        const opts = options || {};
+        const before = this.mesh ? { geometry: this.mesh.geometry, tree: this.mesh.geometry.boundsTree || null } : null;
+        const beforeBox = this.shapeBox || null;
         this.requestRender();
         this.clear();
         if (!preview.uvs) {
@@ -156,6 +179,7 @@ class ModelViewer {
         geometry.rotateX(-Math.PI / 2);
         geometry.computeBoundingBox();
         const bb = geometry.boundingBox;
+        this.shapeBox = bb.clone();
         const center = new THREE.Vector3();
         bb.getCenter(center);
         // Capture the offset first: translate() recomputes boundingBox in place.
@@ -173,11 +197,24 @@ class ModelViewer {
             geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
         }
 
+        // The filament of each display vertex, when the model has been painted. A
+        // new geometry never carries the old one's colours: the slots come with
+        // this preview or not at all.
+        const slots = preview.paint_slots;
+        this.paintSlots = (slots && ArrayBuffer.isView(slots) && slots.length === verts.length / 3)
+            ? slots : null;
+        if (slots && !this.paintSlots) {
+            console.warn('Filament colours were left off the view: they do not match this geometry.');
+        }
+
         this.shellFaceCounts = shellFaceCounts || null;
         this.modelGroup = new THREE.Group();
         this.scene.add(this.modelGroup);
         this.mesh = new THREE.Mesh(geometry, this.materials[this.mode]);
         this.modelGroup.add(this.mesh);
+        // A reload (undo, repair, a change of detail) keeps the paint view if it was
+        // on; the piece overlay, if that is up, is put back by its owner.
+        if (this.paintActive() && !this.shellMode) this.applyPaint();
 
         // The wireframe overlay is built on demand: a WireframeGeometry for a
         // multi-million-face mesh costs seconds to build and starves the CPU while
@@ -199,9 +236,53 @@ class ModelViewer {
             this.edgeLines.visible = this.showEdges;
             this.modelGroup.add(this.edgeLines);
         }
+        if (opts.paintOnly && before && before.tree) this.carryPickTree(before.geometry, before.tree);
         if (this.gizmoOn) this.attachGizmo(true);
-        this.fit();
+        const keep = opts.keepView === true
+            || (opts.keepView === 'same-shape' && ModelViewer.sameBox(beforeBox, this.shapeBox));
+        if (!keep || !before) this.fit();
+        // Painting touches the model again within a second; have the tree ready by then.
+        if (this.brush && typeof setTimeout === 'function') setTimeout(() => this.pickTree(), 30);
         return bEdges.length / 2;
+    }
+
+    /* Two boxes the same to within a hair of their size. */
+    static sameBox(a, b) {
+        if (!a || !b) return false;
+        const size = Math.max(a.max.x - a.min.x, a.max.y - a.min.y, a.max.z - a.min.z, 1e-9);
+        const eps = size * 1e-5;
+        return ['x', 'y', 'z'].every(k => Math.abs(a.min[k] - b.min[k]) <= eps && Math.abs(a.max[k] - b.max[k]) <= eps);
+    }
+
+    /* Give the new geometry the old one's search tree, when its faces are provably the
+       same triangles: same count, and a spread of them checked corner by corner. The
+       caller already promised this (paint-only); the check is the safety net that
+       keeps a wrong promise from sending every pick to the wrong place. */
+    carryPickTree(oldGeometry, tree) {
+        if (!this.mesh || !THREE.MeshBVH || !THREE.MeshBVH.serialize) return false;
+        const geometry = this.mesh.geometry;
+        const oldIndex = oldGeometry.getIndex(), newIndex = geometry.getIndex();
+        if (!oldIndex || !newIndex || oldIndex.count !== newIndex.count) return false;
+        const oldPos = oldGeometry.getAttribute('position').array, newPos = geometry.getAttribute('position').array;
+        const faces = newIndex.count / 3;
+        const radius = (geometry.boundingSphere && geometry.boundingSphere.radius) || 1;
+        const eps = radius * 1e-6;
+        const step = Math.max(1, Math.floor(faces / 97));
+        for (let f = 0; f < faces; f += step) {
+            for (let c = 0; c < 3; c++) {
+                const a = oldIndex.array[f * 3 + c] * 3, b = newIndex.array[f * 3 + c] * 3;
+                if (Math.abs(oldPos[a] - newPos[b]) > eps || Math.abs(oldPos[a + 1] - newPos[b + 1]) > eps
+                    || Math.abs(oldPos[a + 2] - newPos[b + 2]) > eps) return false;
+            }
+        }
+        try {
+            const data = THREE.MeshBVH.serialize(tree, { cloneBuffers: false });
+            geometry.boundsTree = THREE.MeshBVH.deserialize(data, geometry, { setIndex: false });
+            return true;
+        } catch {
+            geometry.boundsTree = null;   // built afresh on the next pick instead
+            return false;
+        }
     }
 
     /* Orbit and pan remain drags; only a primary-button click selects a piece. */
@@ -213,6 +294,8 @@ class ModelViewer {
             // Alt belongs to the area-select drag; a click that begins with it held
             // is the start of a rubber band, not a pick.
             if (e.altKey) { press = null; return; }
+            // While the colour brush is on, a click on the model paints; it never picks.
+            if (this.brush) { press = null; return; }
             if (this.gizmoOn && this.gizmo && (this.gizmo.axis || this.gizmo.dragging)) return;
             press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
         }, true);
@@ -235,6 +318,21 @@ class ModelViewer {
 
     pieceAt(clientX, clientY) {
         if (!this.mesh || !this.shellFaceCounts) return null;
+        const hit = this.hitAt(clientX, clientY);
+        if (!hit) return null;
+        // Preview faces are grouped by shell, including at reduced detail.
+        let end = 0;
+        for (let i = 0; i < this.shellFaceCounts.length; i++) {
+            end += this.shellFaceCounts[i];
+            if (hit.faceIndex < end) return i;
+        }
+        return null;
+    }
+
+    /* The nearest point of the model under a screen position, as Three.js reports
+       it (point in world space, faceIndex, face), with the ray that found it; or null. */
+    hitAt(clientX, clientY) {
+        if (!this.mesh) return null;
         const rect = this.renderer.domElement.getBoundingClientRect();
         if (!rect.width || !rect.height) return null;
         const pointer = new THREE.Vector2(
@@ -252,13 +350,289 @@ class ModelViewer {
         }
         const hit = ray.intersectObject(this.mesh, false)[0];
         if (!hit) return null;
-        // Preview faces are grouped by shell, including at reduced detail.
-        let end = 0;
-        for (let i = 0; i < this.shellFaceCounts.length; i++) {
-            end += this.shellFaceCounts[i];
-            if (hit.faceIndex < end) return i;
+        hit.direction = ray.ray.direction.clone();
+        return hit;
+    }
+
+    /* A point in viewer (world) space, in the model's own coordinates: the ones its
+       preview vertices arrive in and the engine works in. Undoes, in reverse order,
+       what has been done to them on the way to the screen — the turn of the model
+       group (an unsaved gizmo rotation), the recentring offset, and the quarter turn
+       from Z-up to Y-up. */
+    toModel(world) {
+        if (!this.mesh) return null;
+        this.mesh.updateWorldMatrix(true, false);
+        const v = this.mesh.worldToLocal(new THREE.Vector3(world.x, world.y, world.z));
+        if (this.modelOffset) v.sub(this.modelOffset);
+        // toViewer() turned the model's (x, y, z) into (x, z, -y); this turns it back.
+        return [v.x, -v.z, v.y];
+    }
+
+    /* The largest side of the box round the model on screen, in model units. */
+    modelSize() {
+        const geometry = this.mesh && this.mesh.geometry;
+        if (!geometry) return 0;
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        const size = new THREE.Vector3();
+        geometry.boundingBox.getSize(size);
+        return Math.max(size.x, size.y, size.z);
+    }
+
+    /* ---------- the colour brush ----------
+       While the colour panel's brush is on, a plain left press that lands on the
+       model paints instead of turning the view. Everything else is untouched: a
+       press on empty space still orbits, right and middle drags and the wheel do
+       what they always do, Shift/Ctrl/Alt-drags go to pan and the area select, and
+       a press on a gizmo or move handle belongs to that handle.
+
+       The arbitration is the one marquee.js uses: a capture-phase listener on the
+       canvas sees the press before OrbitControls and TransformControls (which listen
+       in the bubble phase on the same element) and stops it from reaching them only
+       when it is going to paint. Piece picking, also in the capture phase, stands
+       aside on its own while the brush is on.
+
+       The engine does the painting. This side samples where the stroke went — in
+       the model's coordinates — and shows a ring for the brush and a trail of discs
+       in the filament's colour, so the stroke is visible before the answer comes. */
+    initBrush() {
+        const canvas = this.renderer.domElement;
+        this.brush = null;
+        this.brushStroke = null;
+        let hoverFrame = 0, hoverAt = null;
+
+        const handleOwnsIt = () =>
+            (this.gizmoOn && this.gizmo && (this.gizmo.axis || this.gizmo.dragging)) ||
+            (this.mover && this.mover.object && (this.mover.axis || this.mover.dragging));
+
+        canvas.addEventListener('pointerdown', e => {
+            if (!this.brush || !this.mesh || this.brushStroke) return;
+            if (e.button !== 0 || e.isPrimary === false) return;
+            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            if (handleOwnsIt()) return;
+            const hit = this.brushHitAt(e.clientX, e.clientY);
+            if (!hit) return;                       // empty space: the view turns as usual
+            e.preventDefault();
+            e.stopPropagation();
+            this.beginStroke(e, hit);
+            try { canvas.setPointerCapture(e.pointerId); } catch { /* not fatal */ }
+        }, true);
+
+        canvas.addEventListener('pointermove', e => {
+            const stroke = this.brushStroke;
+            if (stroke && e.pointerId === stroke.id) {
+                e.stopPropagation();
+                this.continueStroke(e.clientX, e.clientY);
+                return;
+            }
+            if (!this.brush || e.buttons) return;   // a drag that is orbiting draws no ring
+            hoverAt = [e.clientX, e.clientY];
+            if (hoverFrame || typeof requestAnimationFrame !== 'function') return;
+            hoverFrame = requestAnimationFrame(() => {
+                hoverFrame = 0;
+                if (!this.brush || this.brushStroke || !hoverAt) return;
+                this.hoverBrush(hoverAt[0], hoverAt[1]);
+            });
+        }, true);
+
+        canvas.addEventListener('pointerup', e => {
+            const stroke = this.brushStroke;
+            if (!stroke || e.pointerId !== stroke.id) return;
+            e.stopPropagation();
+            try { canvas.releasePointerCapture(e.pointerId); } catch { /* already gone */ }
+            this.endStroke(true);
+        }, true);
+
+        const abandon = e => {
+            if (this.brushStroke && (!e || e.pointerId === this.brushStroke.id)) this.endStroke(false);
+        };
+        canvas.addEventListener('pointercancel', abandon, true);
+        canvas.addEventListener('lostpointercapture', abandon, true);
+        canvas.addEventListener('pointerleave', () => { hoverAt = null; if (!this.brushStroke) this.hideBrushRing(); });
+        if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('blur', () => abandon(null));
+    }
+
+    /* Turn the brush on, change it, or (null) turn it off.
+       `brush`: {mode: 'paint'|'fill', radius (model units), colour (hex),
+       onStroke(points), onFill(point)}. Only the keys given change. */
+    setBrush(brush) {
+        if (!brush) {
+            if (this.brushStroke) this.endStroke(false);
+            this.brush = null;
+            this.hideBrushRing();
+            this.clearBrushTrail();
+            this.renderer.domElement.style.cursor = '';
+            this.requestRender();
+            return;
         }
-        return null;
+        this.brush = { mode: 'paint', radius: 1, colour: '#ffffff', ...(this.brush || {}), ...brush };
+        if (this.brushRing && this.brushRing.visible) this.brushRing.scale.setScalar(this.brush.radius);
+        this.requestRender();
+    }
+
+    brushActive() { return !!this.brush; }
+
+    /* Where the brush would touch under a screen position: the point and the
+       surface's facing in world space, and the point in model coordinates. */
+    brushHitAt(clientX, clientY) {
+        const hit = this.hitAt(clientX, clientY);
+        if (!hit) return null;
+        const normal = hit.face ? hit.face.normal.clone().transformDirection(this.mesh.matrixWorld)
+            : hit.direction.clone().negate();
+        if (normal.dot(hit.direction) > 0) normal.negate();   // the side facing the camera
+        return { world: hit.point.clone(), normal, model: this.toModel(hit.point) };
+    }
+
+    /* Keep one more point of a stroke, if it is far enough from the last to matter.
+
+       Points are kept a quarter of the brush apart, which is close enough for the
+       circles to overlap into a solid band. A long stroke would pile up thousands,
+       so past `cap` every other one is dropped and the spacing doubled — but never
+       to more than the brush radius, beyond which the band would break into beads.
+       A stroke that long simply keeps growing, up to `most`, the engine's own limit.
+       Returns whether the point was kept. */
+    static sampleStroke(stroke, point, radius, cap = 500, most = 2000) {
+        const points = stroke.points;
+        if (points.length >= most) return false;
+        const last = points[points.length - 1];
+        if (last && Math.hypot(point[0] - last[0], point[1] - last[1], point[2] - last[2]) < stroke.spacing) return false;
+        points.push(point);
+        if (points.length > cap && stroke.spacing * 2 <= radius) {
+            const kept = points.filter((p, i) => i % 2 === 0);
+            if (kept[kept.length - 1] !== point) kept.push(point);
+            points.length = 0;
+            for (const p of kept) points.push(p);
+            stroke.spacing *= 2;
+        }
+        return true;
+    }
+
+    beginStroke(e, hit) {
+        this.brushStroke = {
+            id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
+            moved: false, first: hit, points: [], spacing: this.brush.radius * 0.25,
+        };
+        this.controls.enabled = false;
+        if (this.brush.mode === 'paint') this.addStrokeHit(hit);
+        this.showBrushRing(hit);
+        this.requestRender();
+    }
+
+    /* Follow the pointer, filling in between events: a fast flick moves tens of
+       pixels between two events, and the surface between is what was meant. */
+    continueStroke(clientX, clientY) {
+        const stroke = this.brushStroke;
+        if (!stroke || !this.brush) return;
+        if (Math.hypot(clientX - stroke.x, clientY - stroke.y) > 5) stroke.moved = true;
+        if (this.brush.mode !== 'paint') return;
+        const dx = clientX - stroke.lastX, dy = clientY - stroke.lastY;
+        const steps = Math.min(24, Math.max(1, Math.ceil(Math.hypot(dx, dy) / 6)));
+        let last = null;
+        for (let i = 1; i <= steps; i++) {
+            const hit = this.brushHitAt(stroke.lastX + dx * i / steps, stroke.lastY + dy * i / steps);
+            if (hit) { this.addStrokeHit(hit); last = hit; }
+        }
+        stroke.lastX = clientX; stroke.lastY = clientY;
+        if (last) this.showBrushRing(last); else this.hideBrushRing();
+        this.requestRender();
+    }
+
+    addStrokeHit(hit) {
+        const stroke = this.brushStroke;
+        if (!stroke || !hit.model) return;
+        if (ModelViewer.sampleStroke(stroke, hit.model, this.brush.radius)) this.addTrailDisc(hit);
+    }
+
+    /* `send` false abandons the stroke: nothing reaches the engine. */
+    endStroke(send) {
+        const stroke = this.brushStroke;
+        this.brushStroke = null;
+        this.controls.enabled = true;
+        if (!stroke) return;
+        const brush = this.brush;
+        if (!send || !brush) { this.clearBrushTrail(); this.requestRender(); return; }
+        if (brush.mode === 'fill') {
+            if (!stroke.moved && brush.onFill) brush.onFill(stroke.first.model);
+        } else if (stroke.points.length && brush.onStroke) {
+            brush.onStroke(stroke.points.slice());
+        }
+        this.requestRender();
+    }
+
+    hoverBrush(clientX, clientY) {
+        const hit = this.brushHitAt(clientX, clientY);
+        this.renderer.domElement.style.cursor = hit ? 'crosshair' : '';
+        if (hit) this.showBrushRing(hit); else this.hideBrushRing();
+        this.requestRender();
+    }
+
+    /* The ring that shows how big the brush is, lying on the surface under it.
+       Drawn over everything, light outside and dark inside, so it reads on a black
+       model and a white one alike. */
+    showBrushRing(hit) {
+        if (!this.brush) return;
+        if (!this.brushRing) {
+            const ring = new THREE.Group();
+            const outer = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 64),
+                new THREE.MeshBasicMaterial({ color: linear(0xf2f4f7), side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }));
+            const inner = new THREE.Mesh(new THREE.RingGeometry(0.88, 0.94, 64),
+                new THREE.MeshBasicMaterial({ color: linear(0x111315), side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.7 }));
+            outer.renderOrder = inner.renderOrder = 30;
+            ring.add(outer, inner);
+            this.brushRing = ring;
+            this.scene.add(ring);
+        }
+        const ring = this.brushRing;
+        ring.position.copy(hit.world).addScaledVector(hit.normal, this.brush.radius * 0.02);
+        ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), hit.normal);
+        ring.scale.setScalar(this.brush.radius);
+        ring.visible = true;
+        this.requestRender();
+    }
+
+    hideBrushRing() {
+        if (this.brushRing && this.brushRing.visible) {
+            this.brushRing.visible = false;
+            this.requestRender();
+        }
+    }
+
+    /* One disc of the stroke's trail, in the filament's colour. Instanced, so a
+       long stroke is one draw call; hidden behind the model like the paint will be. */
+    addTrailDisc(hit) {
+        const LIMIT = 2000;
+        if (!this.brushTrail) {
+            const material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6,
+                side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+            this.brushTrail = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 24), material, LIMIT);
+            this.brushTrail.count = 0;
+            this.brushTrail.frustumCulled = false;
+            this.brushTrail.renderOrder = 25;
+            this.scene.add(this.brushTrail);
+        }
+        const trail = this.brushTrail;
+        if (trail.count === 0) {
+            // A filament's swatch is sRGB; setStyle converts it for the renderer.
+            try { trail.material.color.setStyle(String(this.brush.colour || '#ffffff')); } catch { trail.material.color.setHex(0xffffff); }
+        }
+        if (trail.count >= LIMIT) return;
+        const place = new THREE.Matrix4().compose(
+            hit.world.clone().addScaledVector(hit.normal, this.brush.radius * 0.01),
+            new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), hit.normal),
+            new THREE.Vector3(this.brush.radius, this.brush.radius, this.brush.radius));
+        trail.setMatrixAt(trail.count, place);
+        trail.count += 1;
+        trail.instanceMatrix.needsUpdate = true;
+        trail.visible = true;
+        this.requestRender();
+    }
+
+    /* The trail is only a stand-in: it goes when the engine's repaint arrives. */
+    clearBrushTrail() {
+        if (this.brushTrail) {
+            this.brushTrail.count = 0;
+            this.brushTrail.visible = false;
+        }
+        this.requestRender();
     }
 
     /* The search tree over the model's triangles (three-mesh-bvh), which is what
@@ -338,6 +712,7 @@ class ModelViewer {
             }
         });
         geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geometry.userData.paintKey = null;   // the buffer holds piece colours now, not paint
         this.mesh.material = this.materials.shells;
         this.shellMode = true;
         this.requestRender();
@@ -345,7 +720,76 @@ class ModelViewer {
 
     hideShells() {
         this.shellMode = false;
-        if (this.mesh) this.mesh.material = this.materials[this.mode];
+        if (this.mesh) {
+            // With the pieces put away, the filament colours come back if they were on.
+            if (this.paintActive()) this.applyPaint();
+            else this.mesh.material = this.materials[this.mode];
+        }
+        this.requestRender();
+    }
+
+    /* ---------- filament colours ----------
+       Three display states share the one mesh: a shading mode, the piece overlay,
+       and the filament paint. The pieces win while someone is picking them; when
+       they are put away the paint returns if it was on; otherwise the shading mode
+       (texture included) shows. Paint and pieces both write the 'color' attribute,
+       so whichever is shown writes it afresh. */
+
+    /* Show the filament colours. `palette` is the engine's list of
+       {slot, hex}; leave it out to reuse the last one. Returns whether the paint
+       is now on screen (false when this geometry has no paint, or pieces are up). */
+    showPaint(palette) {
+        if (palette) {
+            const colours = [];
+            for (const entry of palette) {
+                const slot = Number(entry.slot);
+                if (!(slot >= 0 && slot < 256)) continue;
+                // A swatch is sRGB; the colour buffer is read as linear, and the
+                // renderer turns it back to sRGB on output. Color(string) converts.
+                const c = new THREE.Color();
+                try { c.setStyle(String(entry.hex || '#808080')); } catch { c.setHex(0x808080); }
+                colours[slot] = c;
+            }
+            this.paintColours = colours;
+            this.paintKey = palette.map(e => `${e.slot}:${e.hex}`).join(',');
+        }
+        this.paintMode = true;
+        const shown = this.paintActive() && !this.shellMode;
+        if (shown) this.applyPaint();
+        this.requestRender();
+        return shown;
+    }
+
+    hidePaint() {
+        this.paintMode = false;
+        if (this.mesh && !this.shellMode) this.mesh.material = this.materials[this.mode];
+        this.requestRender();
+    }
+
+    /* The geometry on screen carries filament paint (whether or not it is shown). */
+    hasPaint() { return !!(this.mesh && this.paintSlots); }
+
+    /* Paint view is wanted and there is something to show it with. */
+    paintActive() { return !!(this.paintMode && this.mesh && this.paintSlots && this.paintColours); }
+
+    /* Write the per-vertex colours from slots + palette and put the paint material on.
+       Skipped when this geometry already holds exactly these colours. */
+    applyPaint() {
+        if (!this.paintActive()) return;
+        const geometry = this.mesh.geometry;
+        const existing = geometry.getAttribute('color');
+        if (!existing || geometry.userData.paintKey !== this.paintKey) {
+            const slots = this.paintSlots, colours = this.paintColours;
+            const rgb = new Float32Array(slots.length * 3);
+            const blank = linear(0xb9bec6);   // a face no filament claims shows as plain grey
+            for (let v = 0; v < slots.length; v++) {
+                const c = colours[slots[v]] || blank;
+                rgb[v * 3] = c.r; rgb[v * 3 + 1] = c.g; rgb[v * 3 + 2] = c.b;
+            }
+            geometry.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+            geometry.userData.paintKey = this.paintKey;
+        }
+        this.mesh.material = this.materials.paint;
         this.requestRender();
     }
 
@@ -826,6 +1270,12 @@ class ModelViewer {
         this.shellMode = false;
         this.shellFaceCounts = null;
         this.modelOffset = null;
+        this.paintSlots = null;
+        this.paintColours = null;
+        this.paintKey = '';
+        this.paintMode = false;
+        this.shapeBox = null;
+        if (this.brush || this.brushStroke) this.setBrush(null);   // no model, nothing to paint
         this.setMode('shaded');
     }
 
@@ -880,7 +1330,8 @@ class ModelViewer {
     setMode(mode) {
         if (!this.materials[mode]) return;
         this.mode = mode;
-        if (this.mesh && !this.shellMode) this.mesh.material = this.materials[mode];
+        // The mode is remembered either way; it shows once pieces and paint are put away.
+        if (this.mesh && !this.shellMode && !this.paintActive()) this.mesh.material = this.materials[mode];
         this.requestRender();
     }
     buildWire() {
@@ -969,7 +1420,7 @@ class ModelViewer {
 
         if (this.mode === 'shaded') {
             this.setMode('pbr');
-        } else if (this.mesh && this.materials[this.mode]) {
+        } else if (this.mesh && this.materials[this.mode] && !this.paintActive()) {
             this.mesh.material = this.materials[this.mode];
         }
         this.requestRender();

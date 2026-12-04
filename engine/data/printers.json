@@ -110,6 +110,19 @@
   },
   {
    "maker": "Bambu Lab",
+   "model": "P3C",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    256,
+    256,
+    260
+   ],
+   "layer_mm": 0.2,
+   "filaments": 7
+  },
+  {
+   "maker": "Bambu Lab",
    "model": "X1 Carbon",
    "technology": "fdm",
    "nozzle_mm": 0.4,

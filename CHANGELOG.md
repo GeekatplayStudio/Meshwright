@@ -4,6 +4,79 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-03
+
+### Added
+- **Colour printing: a coloured model reduced to the filaments your printer holds.** A model from
+  an image-to-3D service arrives with a texture of thousands of shades, and a printer has four
+  spools, or seven. The new **Colour printing** card turns one into the other: choose how many
+  filaments (2 to 7), and every triangle is given to one of them.
+
+  The grouping is the point. It works in a colour space where distance means what the eye sees
+  (OKLab), and by default it **keeps shades together** — the light, dark and shadowed blues of a
+  coat become one blue rather than three blues fighting over three spools, and a small red detail
+  survives where a large near-duplicate grey does not. When there are spools to spare the colour
+  with the most variety in it gets the second one. Two other ways are on offer: **closest match**,
+  the nearest colours to the original with no opinion about hue, and **plain primary colours**,
+  which snaps to standard red, blue, yellow, black and white. You can also list the filaments you
+  actually own and have only those used. Asked for six on a model that has three colours, it uses
+  three and says so; when there are too few, it says which colour was merged into which.
+
+  Patches of colour smaller than the nozzle can lay — 0.8 mm by default — are repainted to match
+  their surroundings, so the printer does not change filament every layer for a dot nobody can
+  see. Each filament's colour can be changed afterwards to the spool you will load, two can be
+  merged, and all of it is undoable. The colours come from the model's texture, from vertex
+  colours (a painted scan, a coloured PLY) or from per-part material colours, and they follow the
+  model through Repair, Reduce and rotation.
+  Paint is one filament per triangle, so a model with few, large triangles and a detailed
+  texture — a logo on the side of a box — would lose the picture's outline. When the texture
+  holds more detail than the triangles can, they are split first (every triangle in four, until
+  edges are about 1 mm or 600,000 faces are reached), which changes the shape by nothing and
+  leaves the solid closed; the note under the palette says so. Single-triangle teeth along a
+  colour's edge are taken off as well.
+- **Colours chosen by hand, when the automatic pass is not what you wanted.** Once the colours
+  are reduced, four tools sit under the filament list, and **Back to original colours** beside
+  the Reduce button takes all of it off again — the model's own colours are never changed.
+  - **Model colours → filaments.** The model's colours brought down to at most 32, each shown
+    with the filament it currently goes to. Select some and send them to a filament: all the
+    slate greys to black, yellow and orange to the same spool as red.
+  - **Colour range.** Everything between two hues — with limits on how strong and how bright —
+    goes to one filament, over the whole model. Presets for reds, yellows, greens, blues,
+    purples, whites and darks.
+  - **Paint on model.** A brush for the viewport: drag across the model and the area under it
+    becomes the chosen filament. It can be limited to a colour range, to the selected colours, or
+    to what is currently one filament, so a stroke across a mouth changes only the reds inside it.
+    *Fill patch* claims a whole outlined area in one click, and *Put back* is the eraser: it
+    returns an area to what Meshwright first chose. Each stroke is one undo step.
+  - **Add filament.** A colour the model barely has — the red of a mouth, the white of teeth —
+    can be added and painted on.
+
+  *Tidy specks and edges* cleans up afterwards. A model that arrives in metres (0.15 "mm" tall)
+  no longer has its colours swallowed by the speck filter: details are judged against the
+  model's own size, and the note says so. Dark, barely-tinted colours — slate, charcoal — are now
+  greys rather than "blue", and a grey is merged into black before it is merged into a colour, so
+  a dark creature with a blue glow comes out black and blue.
+- **3MF export that opens already painted in Bambu Studio and Orca Slicer.** With filament colours
+  on the model, exporting 3MF writes the filament of every triangle the way those slicers' own
+  colour painting does. The model arrives centred on whichever printer you have set up, painted
+  with its filaments 1, 2, 3… in the order Meshwright lists them — checked by opening exported
+  files with two to seven filaments in Bambu Studio on a P3C. The file deliberately carries no
+  printer or spool settings: one that does makes Bambu Studio replace your printer with an unnamed
+  "customised preset" and ask whether its G-code is safe. OBJ keeps the colours on its vertices
+  for other programs; choosing STL says plainly that the colours will not be in it.
+- **Walls too thin to print are measured, and thickened if you ask.** *Check walls* fires a ray
+  inward from every face and reports the thinnest wall and how much of the surface is under the
+  limit — two nozzle widths, 0.8 mm for a 0.4 mm nozzle, unless you set another. A hit only counts
+  when it is the far side of the wall, facing back, so the curve of a sphere is not mistaken for
+  one; where the far side is too oblique to trust, nothing is claimed. *Thicken thin walls* moves
+  the surface outward only where it is thin, shares the growth between the two sides, never
+  narrows a gap below the same limit, and refuses any pass that would turn a face over or make
+  something else thin. No face is added or removed, so filament colours stay exactly where they
+  were. It measures at face centres along the surface normal: the very edge of a knife-thin blade
+  stays sharp, and it says so when something is still thin afterwards. A model with open edges is
+  told to run Repair first.
+- **Bambu Lab P3C** on the printer list: 256 × 256 × 260 mm, 0.4 mm nozzle, seven tool heads.
+
 ## [1.7.1] - 2026-11-27
 
 ### Fixed

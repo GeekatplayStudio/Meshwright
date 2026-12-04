@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-1.7.1-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.8.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#install)
@@ -292,11 +292,23 @@ rubber-hose walk read as drawn rather than as a sprite on rails. He keeps walkin
 as long as the work takes, and if you start something else while he is on his way out
 he turns round from wherever he happens to be standing.
 
-### 15 · Export
+### 15 · Colour printing — your model in four spools, or seven
+
+Open a coloured model, say how many filaments the printer holds, and Meshwright gives every triangle to one of them. **Shades stay with their colour**: the light, dark and shadowed blues of a coat become one blue, not three, because the grouping is done by hue in a colour space built around what the eye sees (OKLab) — and the merge that costs least to look at is always the one taken, so a small red detail survives where a large near-duplicate grey does not. Prefer the *closest match* with no grouping, or *plain primary colours*, or *only the filaments I own*? Those are one click each.
+
+Specks of colour smaller than the nozzle can print are folded into their surroundings. Every filament's colour can be changed to the spool you will actually load, two can be merged, and it is all undoable. Colours are read from a texture, from vertex colours or from per-part materials, and they follow the model through Repair and Reduce.
+
+**And when the automatic answer is not yours**, decide by hand: see the model's colours reduced to 32 and send any of them to any filament, send a whole **hue range** to one filament, add a filament the model barely has, or **paint straight on the model** with a brush that can be limited to a colour range — so the mouth becomes red and the teeth white without touching the black around them. *Back to original colours* takes it all off again; the model's own colours are never changed.
+
+**Walls are checked against the nozzle**: anything thinner than two lines (0.8 mm on a 0.4 mm nozzle) is measured and reported, and *Thicken thin walls* pushes the surface out only where it is too thin — without adding or removing a face, so the colours stay put.
+
+**Export 3MF and it opens already painted** in Bambu Studio or Orca Slicer, on the printer you already have set up, using its filaments 1, 2, 3… in the order Meshwright lists them. No slicing, no supports, no infill — that is the slicer's job. Meshwright hands it a closed, repaired, coloured model.
+
+### 16 · Export
 
 STL, OBJ, PLY, OFF, GLB, glTF or 3MF with source-unit scaling (mm / cm / in) and build-plate alignment, plus a **JSON report** of the diagnostics and every operation applied — good for client sign-off or a print-farm audit trail.
 
-OBJ, GLB and glTF carry your UV coordinates and PBR maps out with the model. STL, PLY, OFF and 3MF have no way to store them and are written as geometry only — which is what a slicer wants anyway.
+OBJ, GLB and glTF carry your UV coordinates and PBR maps out with the model. STL, PLY, OFF and 3MF have no way to store them and are written as geometry only — which is what a slicer wants anyway. A model with **filament colours** is the exception: 3MF then carries which filament each triangle is printed in, and OBJ carries the colours on its vertices.
 
 Meshwright checks the mesh as it writes it, and says so on screen when the file **is not a closed solid**: an open surface makes a slicer produce a single-wall shell with no infill, no matter what the slicer settings say. Inside-out models are turned the right way out on the way to the file.
 

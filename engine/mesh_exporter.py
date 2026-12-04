@@ -149,6 +149,37 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
         # file happens to store it, so stand it back up before measuring.
         axes.to_z_up(export_mesh)
 
+    return _summary(export_mesh, output_path, label, textured, material)
+
+
+def export_painted(mesh: trimesh.Trimesh, slots, palette, output_path: str, export_format: str = "3mf",
+                   scale_unit: str = "mm", align_origin: bool = True) -> dict:
+    """
+    Export a model whose faces have been assigned to filaments.
+
+    3MF carries the assignment itself, the way Bambu Studio and Orca Slicer paint a
+    model; OBJ carries the colours on its vertices for everything else. The mesh is
+    prepared exactly as for any other export. None of that reorders faces, so the
+    filament of face i is still `slots[i]` when it is written.
+    """
+    from engine import colour_export
+
+    export_mesh = prepare_for_export(mesh, scale_unit, align_origin)
+    if len(export_mesh.faces) != len(slots):
+        raise ValueError("The colours no longer match the model's faces. Reduce the colours again, then export.")
+    if export_format == "3mf":
+        written = colour_export.write_3mf(export_mesh, slots, palette, output_path)
+    elif export_format == "obj":
+        written = colour_export.write_obj(export_mesh, slots, palette, output_path)
+    else:
+        raise ValueError(f"{export_format.upper()} cannot hold filament colours. Use 3MF or OBJ.")
+    out = _summary(export_mesh, output_path, EXPORT_FORMATS[export_format][0], False, None)
+    out["filaments"] = written["filaments"]
+    out["palette"] = [{"slot": e["slot"], "hex": e["hex"], "name": e["name"]} for e in palette]
+    return out
+
+
+def _summary(export_mesh, output_path, label, textured, material) -> dict:
     solidity = solidity_report(export_mesh)
     file_size_bytes = os.path.getsize(output_path)
     bounds = export_mesh.bounds.tolist() if export_mesh.bounds is not None else [[0, 0, 0], [0, 0, 0]]

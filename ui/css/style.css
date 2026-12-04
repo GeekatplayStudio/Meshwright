@@ -754,3 +754,141 @@ body.working { cursor: progress; }
 .ring-verdict.good { color: var(--good); border-left-color: var(--good); }
 .ring-verdict.warn { color: var(--warn); border-left-color: var(--warn); }
 .ring-note { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--warn); color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+/* -------------------------------------------------------------- Colour printing
+   Shut until wanted, like the jewellery card: only people with a multi-filament
+   printer need it. The swatches are the one place colours outside the tokens
+   appear, because they are the filaments themselves. */
+.colour-source { font-size: 12px; color: var(--text); padding: 7px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; line-height: 1.5; }
+.colour-source.missing { color: var(--warn); }
+.colour-field { margin-top: 10px; }
+.colour-label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 5px; padding: 0; }
+.colour-count { display: grid; grid-template-columns: repeat(6, 1fr); margin-bottom: 4px; }
+.colour-count button { padding: 6px 0; font-variant-numeric: tabular-nums; }
+.colour-count button:focus-visible, .colour-palette button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.colour-modes { border: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.colour-mode { display: grid; grid-template-columns: 16px 1fr; gap: 6px; align-items: start; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
+.colour-mode:hover { border-color: #353a42; }
+.colour-mode input { accent-color: var(--accent); margin-top: 2px; }
+.colour-mode strong { display: block; font-weight: 600; font-size: 12px; color: var(--text); }
+.colour-mode small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.colour-mode:has(input:checked) { border-color: var(--accent); }
+.card-fold .colour-owned { margin-top: 10px; }
+.card-fold .colour-owned > summary { font-size: 12px; color: var(--text); }
+.card-fold .colour-owned > *:not(summary) { margin-top: 8px; }
+.colour-owned-list { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.colour-owned-list li { display: flex; align-items: center; gap: 2px; padding: 2px 2px 2px 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.colour-owned-list .link { font-size: 14px; line-height: 1; padding: 0 4px; }
+.card-fold .btn.small { height: 26px; padding: 0 10px; font-size: 12px; }
+#cardColour input[type=color] { width: 30px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); cursor: pointer; }
+#cardColour input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; }
+#cardColour input[type=color]::-webkit-color-swatch { border: 0; border-radius: 2px; }
+#cardColour input[type=color]:disabled { opacity: .4; cursor: default; }
+.colour-inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+#cardColour input[type=number], #cardColour select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12px; outline: none; }
+#cardColour input[type=number] { width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+#cardColour #colourMinWall { width: 100%; max-width: 210px; text-align: left; }
+.colour-inline:has(#colourMinWall) { flex-wrap: wrap; }
+#cardColour input[type=number]:focus, #cardColour select:focus { border-color: var(--accent); }
+.colour-result { margin-top: 12px; }
+.colour-order { font-weight: 600; padding: 7px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--accent); line-height: 1.5; }
+.colour-palette { list-style: none; display: flex; flex-direction: column; margin-top: 6px; }
+.colour-palette li { display: grid; grid-template-columns: 18px 32px 1fr auto; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+.colour-palette li:first-child { border-top: 0; }
+.colour-slot { font-family: var(--mono); font-weight: 600; color: var(--muted); text-align: center; }
+.colour-name { min-width: 0; }
+.colour-name b { font-weight: 500; }
+.colour-name .share { font-family: var(--mono); color: var(--muted); font-size: 11px; margin-left: 6px; }
+.colour-name small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#cardColour .colour-palette select { padding: 3px 4px; font-size: 11px; max-width: 112px; }
+.colour-notes { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 6px 0 8px; }
+.colour-notes:empty { display: none; }
+.colour-notes li { color: var(--muted); font-size: 12px; line-height: 1.5; padding-left: 10px; border-left: 2px solid var(--line); }
+#colourError:empty, #wallResult:empty { display: none; }
+#colourError, #wallResult { margin-top: 8px; }
+.wall-facts { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.wall-facts td { padding: 3px 0; font-size: 12px; vertical-align: top; }
+.wall-facts td:first-child { color: var(--muted); width: 118px; }
+.wall-facts td:last-child { font-variant-numeric: tabular-nums; }
+.wall-facts .doubt { color: var(--warn); font-size: 11px; }
+#wallResult .issues { margin-top: 6px; }
+.colour-export-hint { margin-top: 12px; }
+.export-colour-note { margin-top: 6px; }
+.export-colour-note.warn { color: var(--warn); }
+/* Reduce and Back to original colours side by side once painted; Reduce alone before. */
+.colour-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.colour-actions:has(#btnColourClear.hidden) { grid-template-columns: 1fr; }
+.colour-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0 2px; border-top: 1px solid var(--line); }
+.colour-add .hint { font-size: 11px; flex: 1 1 140px; }
+
+/* The hand tools: shut until wanted, in the same idiom as "Only use filaments I own". */
+.card-fold .colour-sub { margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); padding: 7px 10px; }
+.card-fold .colour-sub > summary { font-size: 12px; color: var(--text); font-weight: 600; }
+.card-fold .colour-sub > *:not(summary) { margin-top: 8px; }
+.card-fold .colour-sub[open] { padding-bottom: 10px; }
+
+/* Filament choosers: a row of chips, one per filament, plus "Put back". */
+.filament-pick { display: flex; flex-wrap: wrap; gap: 4px; }
+.filament-pick button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px 0 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.filament-pick button:hover:not(:disabled) { border-color: var(--muted); }
+.filament-pick button.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.filament-pick button:disabled { opacity: .4; cursor: default; }
+.filament-pick button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.filament-pick .fil-swatch { width: 16px; height: 16px; border-radius: 3px; border: 1px solid var(--line); flex-shrink: 0; }
+.filament-pick .fil-num { font-family: var(--mono); font-weight: 600; color: var(--muted); }
+.filament-pick .fil-erase { width: 16px; height: 16px; border-radius: 3px; border: 1px dashed var(--muted); flex-shrink: 0; }
+.colour-label small { font-size: 11px; color: var(--muted); }
+
+/* The model's own colours. */
+.swatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 5px; }
+.swatch-chip { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--muted); font: inherit; cursor: pointer; }
+.swatch-chip:hover:not(:disabled) { border-color: var(--muted); }
+.swatch-chip:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.swatch-chip.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.swatch-chip.in-range .swatch-colour { box-shadow: inset 0 0 0 2px var(--bg), inset 0 0 0 3px var(--text); }
+.swatch-chip:disabled { opacity: .5; cursor: default; }
+.swatch-colour { display: block; height: 24px; border-radius: 4px; }
+.swatch-share { font-family: var(--mono); font-size: 9.5px; line-height: 1.1; text-align: center; white-space: nowrap; }
+.swatch-fil { position: absolute; top: 0; right: 0; min-width: 15px; height: 15px; padding: 0 2px; border-radius: 0 5px 0 5px; background: var(--bg); border-left: 3px solid; color: var(--text); font-family: var(--mono); font-size: 9.5px; line-height: 15px; text-align: center; }
+.swatch-fil.split { font-style: italic; }
+.colour-apply { display: flex; flex-direction: column; gap: 6px; }
+.colour-apply-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.colour-apply-head .colour-label { margin: 0; }
+.colour-apply-head .link:disabled { opacity: .35; cursor: default; }
+.colour-apply .btn { width: 100%; height: auto; min-height: 32px; padding: 6px 12px; line-height: 1.3; }
+
+/* Colour range. The hue strip and sliders show the hues themselves, the one place
+   a spectrum stands in for tokens. */
+.colour-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.card-fold .colour-presets .btn.small { height: 24px; padding: 0 8px; font-size: 11.5px; }
+.hue-strip { position: relative; height: 12px; border-radius: 6px; border: 1px solid var(--line);
+    background: linear-gradient(90deg, hsl(0 85% 50%), hsl(60 85% 50%), hsl(120 85% 45%), hsl(180 85% 45%), hsl(240 85% 55%), hsl(300 85% 50%), hsl(360 85% 50%)); overflow: hidden; }
+.hue-dim { position: absolute; top: 0; bottom: 0; background: rgba(17, 19, 21, .78); }
+.hue-strip.off { opacity: .35; }
+.range-grid { display: grid; grid-template-columns: 34px 1fr 52px; gap: 4px 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.range-grid input[type=range] { width: 100%; }
+#cardColour .range-grid input[type=number] { width: 52px; padding: 3px 5px; }
+.range-grid .range-value { text-align: right; color: var(--text); font-size: 12px; }
+.range-grid.off { opacity: .4; }
+input[type=range].hue-slider { height: 6px; background: linear-gradient(90deg, hsl(0 85% 50%), hsl(60 85% 50%), hsl(120 85% 45%), hsl(180 85% 45%), hsl(240 85% 55%), hsl(300 85% 50%), hsl(360 85% 50%)); }
+.colour-match { font-size: 12px; color: var(--text); padding: 6px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--line); line-height: 1.45; }
+.colour-match:empty { display: none; }
+.colour-match .doubt { color: var(--warn); font-size: 11px; }
+
+/* Brush. */
+#btnColourBrush[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-2); background: var(--bg); }
+.colour-brush-mode { display: grid; grid-template-columns: 1fr 1fr; backdrop-filter: none; }
+.colour-brush-mode button { padding: 5px 0; }
+.colour-brush-size { gap: 8px; }
+.colour-brush-size label { white-space: nowrap; }
+.colour-brush-size input[type=range] { flex: 1; }
+.colour-brush-size .mono { min-width: 34px; text-align: right; color: var(--text); }
+#cardColour #colourBrushLimit { max-width: 170px; }
+#btnColourTidy { margin-top: 10px; }
+.colour-edit-note { margin-top: 8px; padding: 7px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--info); color: var(--text); font-size: 12px; line-height: 1.5; }
+
+/* The banner over the viewport while the brush is on. */
+.brush-banner { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 8px;
+    background: rgba(23,25,28,.94); border: 1px solid var(--accent); border-radius: 20px; padding: 4px 4px 4px 10px; font-size: 12px; color: var(--text); white-space: nowrap; }
+.brush-banner-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--line); flex-shrink: 0; }
+.brush-banner .btn.small { height: 24px; padding: 0 10px; font-size: 12px; border-radius: 14px; }

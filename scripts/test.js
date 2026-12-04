@@ -1,5 +1,5 @@
 /**
- * `npm test`: the Python tests, then the Node picking tests.
+ * `npm test`: the Python tests, then the Node viewport tests.
  *
  * pytest is run with the project's own .venv when there is one, so the tests see
  * the packages install.bat put there whether or not the venv is activated. A bare
@@ -25,4 +25,4 @@ function run(exe, args) {
 }
 
 run(python, ['-m', 'pytest', '--cov=engine', '--cov=app', 'tests/']);
-run(process.execPath, ['--test', 'tests/test_piece_picking.cjs']);
+run(process.execPath, ['--test', 'tests/test_piece_picking.cjs', 'tests/test_paint_view.cjs']);

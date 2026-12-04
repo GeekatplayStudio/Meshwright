@@ -3,7 +3,7 @@ import os
 import numpy as np
 import trimesh
 
-from engine import axes
+from engine import axes, filament_colours
 from engine.indexing import duplicate_mask
 from engine.texture.companion_detector import (
     decode_fbx_textures,
@@ -424,7 +424,13 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     # otherwise keep the real map out, then be discarded as a placeholder further
     # down, leaving a fully textured model looking as though it had none.
     embedded.update(fbx_maps)
+    # Vertex and face colours go the same way: one colour per face, held beside the
+    # geometry, so a painted scan or a coloured PLY can still be prepared for a
+    # multi-filament printer after the visual is gone.
+    face_rgb = filament_colours.from_visual(mesh)
     mesh.visual = trimesh.visual.ColorVisuals()
+    if face_rgb is not None:
+        log(f"Keeping the model's own colours: one per face, {len(face_rgb):,} faces")
 
     if corner_uv is not None:
         log(f"Carrying {len(corner_uv):,} face UVs beside the geometry, seams intact")
@@ -439,13 +445,15 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     # both up front looks tidier and is wrong: the first pass shortens the array, so
     # the second mask is then too long by however many faces the first one removed.
     def drop(keep):
-        """Apply a keep-mask to the faces and to the UV channel together."""
-        nonlocal corner_uv
+        """Apply a keep-mask to the faces, the UV channel and the colours together."""
+        nonlocal corner_uv, face_rgb
         keep = np.asarray(keep)
         if keep.dtype == bool and keep.all():
             return
         if corner_uv is not None:
             corner_uv = corner_uv[keep]
+        if face_rgb is not None:
+            face_rgb = face_rgb[keep]
         mesh.update_faces(keep)
 
     drop(mesh.nondegenerate_faces())
@@ -460,6 +468,7 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
 
     # Handed over in metadata so every existing caller of load_model() keeps working.
     mesh.metadata["corner_uv"] = corner_uv
+    mesh.metadata["face_rgb"] = face_rgb if face_rgb is not None and len(face_rgb) == len(mesh.faces) else None
     mesh.metadata["embedded_textures"] = embedded
 
     stats = get_mesh_stats(mesh, file_path) if with_stats else {}

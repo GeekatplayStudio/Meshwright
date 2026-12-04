@@ -13,6 +13,7 @@ import numpy as np
 import trimesh
 from trimesh.grouping import group_rows
 
+from engine import filament_colours as FC
 from engine.texture.uv_channel import split_for_gpu, transfer_fast, uv_of
 
 try:
@@ -90,19 +91,8 @@ def _reduce_for_display(vertices, faces, uvs, shell_face_counts, keep):
     return vertices, faces, uvs, out_counts
 
 
-def build_mesh_preview(mesh: trimesh.Trimesh, corner_uv=None, max_faces: int | None = None,
-                       shell_face_counts=None, detail: float | None = None) -> dict:
-    """
-    Serialize mesh geometry to base64 typed arrays for the Three.js client.
-
-    The mesh Meshwright holds is welded. A GPU vertex buffer cannot be: it needs one
-    UV per vertex. Decimation is performed on the welded geometry FIRST to keep topology
-    closed and eliminate UV seam tearing artifacts.
-
-    `detail` is the fraction of the model to draw, or None to derive one from
-    `max_faces`. What actually happened is reported back under "detail", so the
-    interface can say so rather than quietly showing something else.
-    """
+def _display_geometry(mesh, corner_uv, max_faces, shell_face_counts, detail):
+    """The display copy of `mesh`, before any paint: everything that depends on the mesh alone."""
     uv = uv_of(mesh, corner_uv)
 
     # Open edges are a property of the real topology, so they are found on the welded mesh.
@@ -153,6 +143,62 @@ def build_mesh_preview(mesh: trimesh.Trimesh, corner_uv=None, max_faces: int | N
             vertices, faces, split_uv, vertex_map = split_for_gpu(mesh, uv)
             boundary = vertex_map[boundary] if len(boundary) else boundary
 
+    return {"vertices": vertices, "faces": faces, "split_uv": split_uv, "boundary": boundary,
+            "shell_face_counts": shell_face_counts, "reduce_now": reduce_now,
+            "open_edges": len(groups), "total_faces": total_faces, "face_map": None}
+
+
+def build_mesh_preview(mesh: trimesh.Trimesh, corner_uv=None, max_faces: int | None = None,
+                       shell_face_counts=None, detail: float | None = None, face_slots=None, cache=None) -> dict:
+    """
+    Serialize mesh geometry to base64 typed arrays for the Three.js client.
+
+    The mesh Meshwright holds is welded. A GPU vertex buffer cannot be: it needs one
+    UV per vertex. Decimation is performed on the welded geometry FIRST to keep topology
+    closed and eliminate UV seam tearing artifacts.
+
+    `detail` is the fraction of the model to draw, or None to derive one from
+    `max_faces`. What actually happened is reported back under "detail", so the
+    interface can say so rather than quietly showing something else.
+
+    `face_slots` is the filament each face is painted with, if the model has been
+    prepared for colour printing. It comes back as "paint_slots", one byte per
+    display vertex, with vertices on a colour boundary duplicated so the edge is as
+    sharp on screen as it will be in plastic. The colours themselves are not sent:
+    the palette travels separately, so changing a spool repaints without new geometry.
+
+    `cache` is a dict the caller keeps between calls. Everything up to the paint —
+    the decimation, the UVs carried onto it, which real face lies under each display
+    face — depends only on the mesh, and on a five-million-face model is most of
+    the work. With it, a brush stroke redraws in the time it takes to send the result.
+    """
+    if face_slots is not None and len(face_slots) != len(mesh.faces):
+        face_slots = None
+    key = (max_faces, detail, tuple(shell_face_counts) if shell_face_counts else None)
+    base = cache.get("base") if cache is not None else None
+    if base is None or cache.get("mesh") is not mesh or cache.get("uv") is not corner_uv or cache.get("key") != key:
+        base = _display_geometry(mesh, corner_uv, max_faces, shell_face_counts, detail)
+        if cache is not None:
+            cache.clear()
+            cache.update(mesh=mesh, uv=corner_uv, key=key, base=base)
+    vertices, faces, split_uv, boundary = base["vertices"], base["faces"], base["split_uv"], base["boundary"]
+    shell_face_counts, reduce_now, total_faces = base["shell_face_counts"], base["reduce_now"], base["total_faces"]
+    if face_slots is not None and reduce_now:
+        # Display faces are not the model's faces any more; each takes the
+        # filament of the real face under its centre.
+        if base["face_map"] is None:
+            shown = np.asarray(vertices, dtype=np.float64)[np.asarray(faces, dtype=np.int64)]
+            base["face_map"] = FC.nearest_faces(mesh, shown.mean(axis=1))
+        face_slots = np.asarray(face_slots)[base["face_map"]]
+
+    paint_slots = None
+    if face_slots is not None:
+        # Both paths above keep the display faces in step with `face_slots`, and
+        # the split only appends vertices, so open-edge indices stay valid.
+        vertices, faces, paint_slots, origin = FC.split_vertices(vertices, faces, face_slots)
+        if split_uv is not None:
+            split_uv = np.asarray(split_uv)[origin]
+
     out = {
         "vertices": _b64(vertices, np.float32),
         "faces": _b64(faces, np.uint32),
@@ -163,11 +209,13 @@ def build_mesh_preview(mesh: trimesh.Trimesh, corner_uv=None, max_faces: int | N
             "faces_shown": len(faces),
             "faces_total": total_faces,
             "fraction": round(len(faces) / total_faces, 4) if total_faces else 1.0,
-            "open_edges_hidden": bool(reduce_now and len(groups) > 0),
+            "open_edges_hidden": bool(reduce_now and base["open_edges"] > 0),
         },
     }
     if reduce_now and shell_face_counts:
         out["shell_face_counts"] = [int(c) for c in shell_face_counts]
     if split_uv is not None:
         out["uvs"] = _b64(split_uv, np.float32)
+    if paint_slots is not None:
+        out["paint_slots"] = _b64(paint_slots, np.uint8)
     return out

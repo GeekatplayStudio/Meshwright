@@ -14,7 +14,9 @@ from engine.demo_model import DEMO_NAME, build_demo_mesh
 from engine.estimation import describe_duration, estimate_seconds
 from engine.mesh_analysis import analyze_mesh
 from engine.mesh_cleanup import fix_slivers
-from engine.mesh_exporter import EXPORT_FORMATS, export_to_format
+from engine import filament_colours as FC
+from engine.colour_service import ColourServiceMixin
+from engine.mesh_exporter import EXPORT_FORMATS, export_painted, export_to_format
 from engine.mesh_reducer import reduce_mesh
 from engine.mesh_repair import repair_mesh
 from engine.mesh_retopo import deviation, missing_engine_message, retopologize
@@ -46,12 +48,19 @@ class _State:
     geometry and texture coordinates together.
     """
 
-    def __init__(self, sid, mesh, analysis, operation, shells, uv=None):
+    def __init__(self, sid, mesh, analysis, operation, shells, uv=None, rgb=None, paint=None):
         self.id, self.mesh, self.analysis, self.operation, self.shells = sid, mesh, analysis, operation, shells
         self.uv = uv
+        # Colour, for a multi-filament printer. `rgb` is the file's own colour per
+        # face, (F, 3) uint8, when it came with vertex or face colours rather than a
+        # texture. `paint` is the result of reducing the colours to filaments:
+        # {"slots": (F,) uint8, "palette": [...], ...}. Both are one-per-face and
+        # follow the faces through every edit, exactly as `uv` does.
+        self.rgb = rgb
+        self.paint = paint
 
 
-class MeshService(TextureServiceMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin):
     def __init__(self, log=None, autosave: bool = True, progress=None):
         self.log = log or (lambda m, level="info": None)
         self._progress = progress or (lambda **kw: None)
@@ -65,12 +74,14 @@ class MeshService(TextureServiceMixin):
         self.history = []          # journal of accepted operations
         self.materials = MaterialManager()
         self._original_uv = None   # UV channel of the file as it was opened
+        self._original_rgb = None  # ...and its per-face colours, if it had any
         # How much of the model the viewport draws. None lets it choose, so a dense
         # model appears quickly; the interface can raise it to 1.0 on request. This
         # only ever affects what is drawn — never the mesh, the diagnostics or an
         # export.
         self.preview_detail: float | None = None
         self.preview_max_faces: int = DEFAULT_PREVIEW_FACES
+        self._preview_cache: dict = {}       # the display copy of the current mesh, see build_mesh_preview
 
     # ================================================================ state
     @property
@@ -220,9 +231,48 @@ class MeshService(TextureServiceMixin):
             self.log("Texture coordinates could not be carried across this change", "warn")
         return carried
 
+    def _carry_faces(self, values, prev_mesh, incoming, final_mesh, face_order, given: bool):
+        """
+        One-value-per-face data, brought onto the mesh about to be committed.
+
+        `given` means the values were made for `incoming` itself. Otherwise they
+        belong to the previous state: still exact if the operation left the faces
+        alone (moving a piece, thickening a wall), and read off the old surface at
+        each new face's centre if it did not (repair, simplify).
+        """
+        if values is None:
+            return None
+        same = given or (prev_mesh is not None and len(prev_mesh.faces) == len(incoming.faces)
+                         and np.array_equal(np.asarray(prev_mesh.faces), np.asarray(incoming.faces)))
+        if same:
+            if len(values) != len(final_mesh.faces):
+                return None
+            return np.ascontiguousarray(values[face_order]) if face_order is not None else values
+        return FC.carry(prev_mesh, values, final_mesh)
+
+    def _carry_paint(self, paint, layers, mesh):
+        """
+        The paint, on the mesh about to be committed. `layers` is its per-face data
+        (see `ColourServiceMixin._layers`) already carried onto that mesh.
+
+        Filaments are not renumbered here even if one ends up with no faces: a
+        filament added by hand and not yet painted with must survive a repair.
+        """
+        if paint is None or layers is None:
+            return None
+        out = dict(paint)
+        for column, key in enumerate(self.PAINT_LAYERS):
+            if key in paint:
+                out[key] = np.ascontiguousarray(layers[:, column])
+        out["palette"] = FC.measure(out["slots"], mesh.area_faces, paint["palette"])
+        if "swatches" in out:
+            out["swatches"] = self._swatch_table(out, mesh.area_faces)
+        return out
+
     def _commit(self, mesh: trimesh.Trimesh, operation: str, detail: dict | None = None,
-                force: bool = False, guard: bool = True, uv=_INHERIT) -> dict:
+                force: bool = False, guard: bool = True, uv=_INHERIT, rgb=_INHERIT) -> dict:
         prev_state = self.current
+        incoming = mesh
         if uv is _INHERIT:
             src_mesh = prev_state.mesh if prev_state else None
             src_uv = prev_state.uv if prev_state else None
@@ -241,7 +291,18 @@ class MeshService(TextureServiceMixin):
                 return {"success": False, "rejected": True, "reason": reason,
                         "would_be": {"verdict": analysis["verdict"], "score": analysis["score"]},
                         "state_id": prev.id}
-        st = _State(self._next_id, mesh, analysis, operation, shells, uv=new_uv)
+        prev_mesh = prev_state.mesh if prev_state else None
+        if rgb is _INHERIT:
+            new_rgb = self._carry_faces(prev_state.rgb if prev_state else None,
+                                        prev_mesh, incoming, mesh, face_order, given=False)
+            paint = prev_state.paint if prev_state else None
+            new_paint = self._carry_paint(paint, self._carry_faces(
+                self._layers(paint), prev_mesh, incoming, mesh, face_order, given=False), mesh)
+        else:
+            # A file just opened, or put back as it was: its own colours, no paint yet.
+            new_rgb = self._carry_faces(rgb, None, incoming, mesh, face_order, given=True)
+            new_paint = None
+        st = _State(self._next_id, mesh, analysis, operation, shells, uv=new_uv, rgb=new_rgb, paint=new_paint)
         self._next_id += 1
         self._states.append(st)
         if len(self._states) > UNDO_DEPTH:
@@ -274,6 +335,7 @@ class MeshService(TextureServiceMixin):
             out["shell_face_counts"] = [len(p.faces) for p in st.shells]
         out["preview"] = self._build_preview(st)
         out["has_uv"] = st.uv is not None
+        out["colours"] = self._colour_summary(st)
         if "shell_face_counts" in out["preview"]:
             # The viewport is drawing a decimated copy, so the piece sizes it needs
             # to colour by are the decimated ones.
@@ -315,6 +377,7 @@ class MeshService(TextureServiceMixin):
             t0 = time.perf_counter()
             mesh, _ = load_model(p, log=self.log, with_stats=False, keep=keep)
             corner_uv = mesh.metadata.pop("corner_uv", None)
+            face_rgb = mesh.metadata.pop("face_rgb", None)
             self.file_path = p
             self._states.clear()
             self._redo.clear()
@@ -325,7 +388,8 @@ class MeshService(TextureServiceMixin):
             mesh, corner_uv = self._detect_and_bind_textures(p, mesh, corner_uv)
             self.original = mesh.copy()
             self._original_uv = corner_uv
-            res = self._commit(mesh, "load", guard=False, uv=corner_uv)
+            self._original_rgb = face_rgb
+            res = self._commit(mesh, "load", guard=False, uv=corner_uv, rgb=face_rgb)
             elapsed = time.perf_counter() - t0
             self.progress(state="done", operation="load", label=f"Loaded {os.path.basename(p)}",
                           elapsed=round(elapsed, 2))
@@ -342,6 +406,7 @@ class MeshService(TextureServiceMixin):
             self.file_path = DEMO_NAME
             self.original = mesh.copy()
             self._original_uv = None
+            self._original_rgb = None
             self._states.clear()
             self._redo.clear()
             self.history.clear()
@@ -350,7 +415,7 @@ class MeshService(TextureServiceMixin):
                 self.store.set_source(DEMO_NAME)
             self.log("Loaded the built-in demo model: a sphere with a hole, "
                      "flipped faces and a loose second piece. Try Repair on it.", "ok")
-            res = self._commit(mesh, "load", guard=False)
+            res = self._commit(mesh, "load", guard=False, rgb=None)
             self.progress(state="done", operation="load", label="Loaded the demo model",
                           elapsed=round(time.perf_counter() - t0, 2))
             res["is_demo"] = True
@@ -368,6 +433,7 @@ class MeshService(TextureServiceMixin):
             self.file_path = None
             self.original = None
             self._original_uv = None
+            self._original_rgb = None
             self._states.clear()
             self._redo.clear()
             self.history.clear()
@@ -628,7 +694,7 @@ class MeshService(TextureServiceMixin):
             analysis["stats"] = analyze_mesh(mesh, self.file_path or "")["stats"]
             # A rigid transform leaves the topology alone, so the UV channel is
             # still exactly right — carry it, do not re-project it.
-            new = _State(self._next_id, mesh, analysis, "rotate", shells, uv=st.uv)
+            new = _State(self._next_id, mesh, analysis, "rotate", shells, uv=st.uv, rgb=st.rgb, paint=st.paint)
             self._next_id += 1
             self._states.append(new)
             if len(self._states) > UNDO_DEPTH:
@@ -670,7 +736,8 @@ class MeshService(TextureServiceMixin):
             if self.original is None:
                 raise ServiceError("No model loaded.")
             self.log("Reverting to the original file (explicit request)", "warn")
-            return self._commit(self.original.copy(), "revert", guard=False, uv=self._original_uv)
+            return self._commit(self.original.copy(), "revert", guard=False, uv=self._original_uv,
+                                rgb=self._original_rgb)
 
     def state_list(self) -> list:
         return [{"id": s.id, "operation": s.operation, "verdict": s.analysis["verdict"], "score": s.analysis["score"],
@@ -690,12 +757,13 @@ class MeshService(TextureServiceMixin):
             # Snapshots hold geometry only, so anything the previous model had loaded
             # would be applied to a mesh it does not belong to.
             self._original_uv = None
+            self._original_rgb = None
             self._states.clear()
             self._redo.clear()
             self.history.clear()
             self.materials.clear()
             self.log(f"Recovered state #{info['last']['id']} ({info['last']['operation']}) from session {session}", "ok")
-            res = self._commit(mesh, "recover", guard=False, uv=None)
+            res = self._commit(mesh, "recover", guard=False, uv=None, rgb=None)
             SessionStore.discard(session)
             return res
 
@@ -709,11 +777,22 @@ class MeshService(TextureServiceMixin):
             fmt = V.choice(export_format, "export_format", tuple(EXPORT_FORMATS), "stl")
             p = V.output_path(path, f".{fmt}")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
+            painted = st.paint is not None and fmt in ("3mf", "obj")
+            if st.paint is not None and not painted:
+                self.log(f"{fmt.upper()} cannot hold filament colours, so this file is the shape only. "
+                         "Choose 3MF (Bambu Studio, Orca Slicer) or OBJ to keep the colours.", "warn")
             with self._job("export", f"Exporting {os.path.basename(p)}"):
-                res = export_to_format(st.mesh, p, fmt, scale_unit=unit,
-                                       align_origin=V.boolean(align_origin, True),
-                                       corner_uv=st.uv,
-                                       material=self.materials.as_trimesh_material(corner_uv=st.uv))
+                if painted:
+                    res = export_painted(st.mesh, st.paint["slots"], st.paint["palette"], p, fmt,
+                                         scale_unit=unit, align_origin=V.boolean(align_origin, True))
+                else:
+                    res = export_to_format(st.mesh, p, fmt, scale_unit=unit,
+                                           align_origin=V.boolean(align_origin, True),
+                                           corner_uv=st.uv,
+                                           material=self.materials.as_trimesh_material(corner_uv=st.uv))
+            if painted:
+                self.log(f"Wrote {res['filaments']} filament colours into the {fmt.upper()}: "
+                         + ", ".join(f"{e['slot']} {e['name']}" for e in res["palette"]), "ok")
             if res.get("has_uv"):
                 self.log(f"Wrote UV coordinates and {res['texture_channels']} texture map(s) into the {fmt.upper()}", "ok")
             self.log(f"Saved {res['file_size_mb']} MB, {res['face_count']:,} faces", "ok")
@@ -766,6 +845,8 @@ class MeshService(TextureServiceMixin):
             max_faces=self.preview_max_faces,
             shell_face_counts=[len(p.faces) for p in st.shells] if st.shells else None,
             detail=self.preview_detail,
+            face_slots=st.paint["slots"] if st.paint else None,
+            cache=self._preview_cache,
         )
 
     def set_preview_detail(self, fraction=None) -> dict:

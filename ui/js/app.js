@@ -26,6 +26,10 @@ document.addEventListener('DOMContentLoaded', () => {
         return bytes.buffer;
     }
 
+    /* Filament of each display vertex, one byte each, when the model is painted. */
+    const paintSlots = (preview) => (preview && preview.paint_slots
+        ? new Uint8Array(b64ToBuffer(preview.paint_slots)) : null);
+
     /* Viewport detail. A dense model is drawn simplified so it appears quickly;
        the mesh itself, the diagnostics and every export use all of it. */
     const detailSlider = $('viewDetail'), detailSeg = $('segDetail'), detailValue = $('valDetail');
@@ -61,6 +65,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     faces: b64ToBuffer(res.preview.faces),
                     boundary_edges: b64ToBuffer(res.preview.boundary_edges),
                     uvs: res.preview.uvs ? b64ToBuffer(res.preview.uvs) : null,
+                    paint_slots: paintSlots(res.preview),
                 }, res.shell_face_counts || null);
                 if (shellHighlight) window.viewer.showShells(shellSelection);
             }
@@ -81,7 +86,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function showModel(res) {
+    /* `view` (optional) is passed to the viewer: {keepView, paintOnly}. Colour edits
+       keep the camera where it is; everything else frames the model as before. */
+    function showModel(res, view) {
         if (res.preview && window.viewer) {
             const t = performance.now();
             const p = res.preview;
@@ -90,7 +97,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 faces: b64ToBuffer(p.faces),
                 boundary_edges: b64ToBuffer(p.boundary_edges),
                 uvs: p.uvs ? b64ToBuffer(p.uvs) : null,
-            }, res.shell_face_counts || null);
+                paint_slots: paintSlots(p),
+            }, res.shell_face_counts || null, view || null);
             logLine(`Viewport updated in ${Math.round(performance.now() - t)} ms`, 'info');
         }
         $('emptyState').classList.add('hidden');
@@ -115,6 +123,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const summary = res.uv_layout ? { ...res.textures, uv_layout: res.uv_layout } : res.textures;
             window.meshwrightTexture.applyTextureState(summary);
         }
+
+        // The colour panel follows every model result: load, undo, redo, repair.
+        if (window.meshwrightColour) window.meshwrightColour.refresh(res);
     }
 
     /* ---------- toasts & progress ----------
@@ -329,7 +340,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await api()[which]();
             if (!res.success) { setStatus(res.error, 'error', 4000); return; }
             $('report').classList.add('hidden');
-            showModel(res);
+            // Undoing a brush stroke must not throw the view back home; undoing
+            // something that changed the model's size still frames it afresh.
+            showModel(res, { keepView: 'same-shape' });
             setStatus(`${which === 'undo' ? 'Undo' : 'Redo'} → state #${res.state_id} (${res.operation})`, 'ok', 3000);
         } catch (e) {
             setStatus(`${which} failed: ${e.message}`, 'error', 4000);
@@ -654,7 +667,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const VIEWS = ['top', 'front', 'right', 'iso', 'bottom', 'back', 'left'];
     window.addEventListener('keydown', e => {
         const tag = (e.target.tagName || '').toLowerCase();
-        if (tag === 'input' && e.target.type === 'text') return;
+        // Any box that takes typing keeps its keys: Backspace in a number box deletes a
+        // digit rather than offering to close the model, and "1" is a digit, not Top.
+        if (tag === 'input' && !['checkbox', 'radio', 'range', 'button'].includes(e.target.type)) return;
         if (tag === 'select' || tag === 'textarea') return;
         const ctrl = e.ctrlKey || e.metaKey;
         const k = e.key.toLowerCase();
@@ -968,6 +983,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('reduceResult').textContent = '';
         if (window.meshwrightPrinter) window.meshwrightPrinter.clear();
         if (window.meshwrightRing) window.meshwrightRing.clear();
+        if (window.meshwrightColour) window.meshwrightColour.clear();
         $('issueCount').textContent = '';
         $('issueList').innerHTML = '<li class="muted">—</li>';
         $('btnSlivers').classList.add('hidden');
@@ -1094,6 +1110,12 @@ document.addEventListener('DOMContentLoaded', () => {
     window.meshwright = {
         load: loadFile, log: logLine, offerRecovery, progress: onProgress, toast, showModel,
         setStatus,
+        // For results that change only the state, not the geometry (a filament's colour).
+        updateState: updateStateUI,
+        // The "change rejected" dialog, offering to apply anyway through `retry`.
+        handleRejected,
+        // Take the piece colours off the model so another view (filament paint) can show.
+        dropPieceHighlight: () => dropShellHighlight(),
         get hasModel() { return hasModel; },
         // Redraw the viewport from what the engine actually holds. Used after a
         // cancelled piece drag, where the buffer on screen was nudged about and no
@@ -1356,6 +1378,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('.viewport-tools button[data-mode]').forEach(x => x.classList.remove('active'));
         b.classList.add('active');
         dropShellHighlight();          // or the mode would light up and change nothing
+        if (window.meshwrightColour) window.meshwrightColour.dropPaintView();   // likewise
         window.viewer.setMode(b.dataset.mode);
     }));
     $('btnWire').addEventListener('click', e => {

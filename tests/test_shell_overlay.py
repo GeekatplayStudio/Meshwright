@@ -49,7 +49,7 @@ def test_the_overlay_really_does_block_a_shading_mode(viewer_js):
 
 
 def test_a_textured_model_opens_showing_its_texture(app_js):
-    show = app_js[app_js.index("function showModel(res) {"):]
+    show = app_js[app_js.index("function showModel(res"):]
     show = show[:show.index("\n    }")]
     assert "dropShellHighlight()" in show, \
         "a model that arrives with textures still opens under the piece-colour overlay"

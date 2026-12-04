@@ -1,0 +1,1460 @@
+/*
+ * The colour printing panel: reducing a model's colours to the filaments a
+ * multi-filament printer holds, and making the walls thick enough to print.
+ *
+ * Shut by default. Most people print in one colour, and the few with an AMS or a
+ * tool changer want this every time — so the card remembers being opened, and
+ * remembers the choices made in it.
+ *
+ * The engine does the work and keeps the result as part of the model's state, so
+ * undo, redo and repair carry the paint along. This panel only asks, shows the
+ * answer, and follows every model result through refresh(res). Which filament goes
+ * in which slot matters more than anything else here: the exported 3MF paints with
+ * the slicer's filament 1, 2, 3…, so the order is said in words, not left to a list.
+ *
+ * Once a model is painted, three tools change it by hand, each shut until wanted:
+ * the model's own colours as a list of chips to send to filaments, a colour range
+ * (hue, how strong, how bright) sent to one filament, and a brush that paints on
+ * the model itself. Every edit is one engine call and one undo step, and the
+ * camera stays where it is when its answer arrives.
+ */
+(function () {
+    'use strict';
+
+    const $ = id => document.getElementById(id);
+    const api = () => (window.pywebview && window.pywebview.api) || null;
+    const app = () => window.meshwright || {};
+    const viewer = () => window.viewer || null;
+    const REMEMBER_OPEN = 'meshwright.colour.open';
+    const REMEMBER = 'meshwright.colour.choices';
+    const MAX_OWNED = 16;
+    const MODES = ['families', 'closest', 'primary'];
+    const RANGE = { hueOn: true, hue: [330, 30], sat: [25, 100], bright: [0, 100] };
+    const DEFAULTS = {
+        count: 4, mode: 'families', detail: 0.8, ownedOnly: false, owned: [], ownedOpen: false,
+        range: RANGE, brushSize: 2, brushMode: 'paint', brushLimit: 'all',
+        open: { swatches: false, range: false, brush: false },
+    };
+    // Ready-made ranges for the colour range tool. Hue in degrees as a colour picker
+    // shows it; strength and brightness in percent.
+    const PRESETS = {
+        reds:    { hueOn: true, hue: [330, 20], sat: [45, 100], bright: [15, 100] },
+        yellows: { hueOn: true, hue: [20, 70], sat: [45, 100], bright: [15, 100] },
+        greens:  { hueOn: true, hue: [70, 170], sat: [45, 100], bright: [10, 100] },
+        blues:   { hueOn: true, hue: [170, 260], sat: [45, 100], bright: [10, 100] },
+        purples: { hueOn: true, hue: [260, 330], sat: [45, 100], bright: [10, 100] },
+        whites:  { hueOn: false, hue: [0, 360], sat: [0, 20], bright: [75, 100] },
+        darks:   { hueOn: false, hue: [0, 360], sat: [0, 100], bright: [0, 22] },
+    };
+    // Where the paint is in an edit's answer is the only thing that changed: keep the
+    // camera, and let the viewer keep its search tree for the same triangles.
+    const PAINT_VIEW = { keepView: true, paintOnly: true };
+    // Offered in turn when someone adds a spool, so each new row starts different.
+    const STARTERS = ['#ffffff', '#000000', '#d22b2b', '#1e5bc6', '#f5c518', '#2e9d4b', '#8a8f98', '#f07c1a'];
+    const MISSING = 'This copy of Meshwright cannot do colour printing yet: its desktop part is older '
+        + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
+
+    let prefs = { ...DEFAULTS };
+    let colours = null;       // the engine's colour summary for the current state
+    let busy = false;
+    let keepWalls = false;    // the next refresh comes from this panel and leaves the geometry alone
+    let takeOver = false;     // the next refresh should put the paint on screen over the piece colours
+    let wallsThin = false;    // the last wall check, on this geometry, found walls too thin
+    let liveFrame = 0;
+    // The hand tools.
+    const target = { swatch: 1, range: 1, brush: 1 };   // the filament each tool sends to; 0 = put back
+    let picked = new Set();   // ids of the model colours selected in the list
+    let pickedFrom = '';      // which colour list those ids belong to
+    let brushOn = false;
+    let painting = false;     // brush strokes are with the engine
+    const strokes = [];       // strokes made while an earlier one is still being painted
+
+    const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+        c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const mm = v => (v == null ? 'could not be measured' : `${Number(v).toFixed(2)} mm`);
+    const limitText = v => `${Number(v).toFixed(2).replace(/0$/, '')} mm`;
+    const pct = share => {
+        const p = Number(share || 0) * 100;
+        if (p === 0) return '0%';
+        if (p > 0 && p < 0.1) return 'under 0.1%';
+        return `${p < 10 ? p.toFixed(1) : Math.round(p)}%`;
+    };
+    const HEX = /^#[0-9a-f]{6}$/i;
+    const cleanHex = h => (HEX.test(String(h || '')) ? String(h).toLowerCase() : '#808080');
+
+    /* ---------- the rules, kept apart from the page so they can be tested ---------- */
+    const clampInt = (v, lo, hi, fallback) => {
+        const n = Math.round(Number(v));
+        return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+    };
+    const logic = {
+        /* The brush radius in model units, from a size given as a percentage of the
+           model's largest side. Models come in any unit — a figure 0.15 units tall is
+           common — so a size in millimetres would mean nothing. */
+        brushRadius(percent, modelSize) {
+            const p = Math.min(15, Math.max(0.5, Number(percent) || 2));
+            const size = Number(modelSize);
+            return Number.isFinite(size) && size > 0 ? size * p / 100 : 0;
+        },
+
+        /* A hue inside a clockwise range that may wrap through red: [330, 30] holds 350 and 10. */
+        inHue(hue, from, to) {
+            const h = ((Number(hue) % 360) + 360) % 360;
+            if (from <= to) return h >= from && h <= to;
+            return h >= from || h <= to;
+        },
+
+        /* A range as the engine's `only`, or null when it lets every colour through. */
+        rangeOnly(range) {
+            const r = range || RANGE;
+            const only = {};
+            if (r.hueOn) only.hue = [clampInt(r.hue[0], 0, 360, 0), clampInt(r.hue[1], 0, 360, 360)];
+            const pair = (v, fb) => {
+                const a = clampInt(v && v[0], 0, 100, fb[0]), b = clampInt(v && v[1], 0, 100, fb[1]);
+                return [Math.min(a, b), Math.max(a, b)];
+            };
+            const sat = pair(r.sat, [0, 100]), bright = pair(r.bright, [0, 100]);
+            if (sat[0] > 0 || sat[1] < 100) only.saturation = sat;
+            if (bright[0] > 0 || bright[1] < 100) only.brightness = bright;
+            return Object.keys(only).length ? only : null;
+        },
+
+        /* Whether one entry of the colour list falls inside a range. Only an estimate
+           for the model: a list entry is the average of many faces. */
+        swatchInRange(swatch, range) {
+            const only = logic.rangeOnly(range);
+            if (!only) return true;
+            const s = Number(swatch.saturation), b = Number(swatch.brightness), h = Number(swatch.hue);
+            if (only.hue && (!(s > 0) || !logic.inHue(h, only.hue[0], only.hue[1]))) return false;
+            if (only.saturation && (s < only.saturation[0] || s > only.saturation[1])) return false;
+            if (only.brightness && (b < only.brightness[0] || b > only.brightness[1])) return false;
+            return true;
+        },
+
+        /* The `only` for a brush stroke, from the "Only paint over" choice.
+           Returns {only} (null for everything) or {problem} saying what to do instead. */
+        brushOnly(limit, { range, swatches, filaments }) {
+            if (!limit || limit === 'all') return { only: null };
+            if (limit === 'range') {
+                const only = logic.rangeOnly(range);
+                return only ? { only } : { problem: 'The colour range takes in every colour, so it limits nothing. '
+                    + 'Narrow it under Colour range, or set "Only paint over" to everything.' };
+            }
+            if (limit === 'swatches') {
+                const ids = [...(swatches || [])].map(Number).filter(n => n > 0).sort((a, b) => a - b);
+                return ids.length ? { only: { swatches: ids } } : { problem: 'No model colours are selected. '
+                    + 'Select some under Model colours → filaments, or set "Only paint over" to everything.' };
+            }
+            const m = /^f:(\d+)$/.exec(String(limit));
+            if (m) {
+                const n = Number(m[1]);
+                return n >= 1 && n <= filaments ? { only: { filament: n } }
+                    : { problem: 'That filament is gone (the filaments were numbered afresh). Choose again under "Only paint over".' };
+            }
+            return { only: null };
+        },
+
+        /* The colour list in an order that reads like a colour wheel: colours by hue in
+           20-degree steps, lightest first within each; greys, white and black last. */
+        sortSwatches(list) {
+            const grey = s => !(Number(s.saturation) >= 12);
+            return [...(list || [])].sort((a, b) => {
+                const ga = grey(a), gb = grey(b);
+                if (ga !== gb) return ga ? 1 : -1;
+                if (!ga) {
+                    const ba = Math.floor((Number(a.hue) % 360) / 20), bb = Math.floor((Number(b.hue) % 360) / 20);
+                    if (ba !== bb) return ba - bb;
+                }
+                return (Number(b.brightness) - Number(a.brightness)) || (Number(a.id) - Number(b.id));
+            });
+        },
+
+        /* A remembered range, made safe to use. */
+        cleanRange(r) {
+            const src = r && typeof r === 'object' ? r : RANGE;
+            const pair = (v, lo, hi, fb) => [clampInt(v && v[0], lo, hi, fb[0]), clampInt(v && v[1], lo, hi, fb[1])];
+            return {
+                hueOn: src.hueOn !== false,
+                hue: pair(src.hue, 0, 360, RANGE.hue),
+                sat: pair(src.sat, 0, 100, RANGE.sat),
+                bright: pair(src.bright, 0, 100, RANGE.bright),
+            };
+        },
+    };
+
+    /* A bridge method, or null when this desktop build does not have it. */
+    function bridge(name) {
+        const a = api();
+        return a && typeof a[name] === 'function' ? a[name] : null;
+    }
+
+    const paint = () => (colours && colours.paint) || null;
+    const palette = () => (paint() && paint().palette) || [];
+    const hasModel = () => !!app().hasModel;
+
+    /* ---------- remembered choices ---------- */
+    function loadPrefs() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(REMEMBER) || '{}');
+            prefs = { ...DEFAULTS, ...saved };
+        } catch { prefs = { ...DEFAULTS }; }
+        prefs.count = Math.min(7, Math.max(2, Math.round(Number(prefs.count)) || 4));
+        if (!MODES.includes(prefs.mode)) prefs.mode = 'families';
+        prefs.detail = clampDetail(prefs.detail);
+        prefs.owned = (Array.isArray(prefs.owned) ? prefs.owned : []).filter(h => HEX.test(h)).slice(0, MAX_OWNED);
+        prefs.range = logic.cleanRange(prefs.range);
+        prefs.brushSize = Math.min(15, Math.max(0.5, Math.round((Number(prefs.brushSize) || 2) * 2) / 2));
+        if (!['paint', 'fill'].includes(prefs.brushMode)) prefs.brushMode = 'paint';
+        // A filament number belongs to one painting; only the kinds of limit carry over.
+        if (!['all', 'range', 'swatches'].includes(prefs.brushLimit)) prefs.brushLimit = 'all';
+        const open = prefs.open && typeof prefs.open === 'object' ? prefs.open : {};
+        prefs.open = { swatches: !!open.swatches, range: !!open.range, brush: !!open.brush };
+    }
+    function savePrefs() {
+        try { localStorage.setItem(REMEMBER, JSON.stringify(prefs)); } catch { /* a preference, not a requirement */ }
+    }
+    function clampDetail(v) {
+        const n = parseFloat(v);
+        if (!Number.isFinite(n)) return 0.8;
+        return Math.round(Math.min(5, Math.max(0, n)) * 10) / 10;
+    }
+
+    /* ---------- the choices ---------- */
+    function renderCount() {
+        $('colourCount').querySelectorAll('button').forEach(b => {
+            const on = Number(b.dataset.count) === prefs.count;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+        });
+    }
+    function chooseCount(n, focus) {
+        prefs.count = Math.min(7, Math.max(2, n));
+        savePrefs();
+        renderCount();
+        if (focus) {
+            const b = $('colourCount').querySelector(`button[data-count="${prefs.count}"]`);
+            if (b) b.focus();
+        }
+    }
+
+    function renderOwned() {
+        const list = $('colourOwnedList');
+        list.innerHTML = '';
+        prefs.owned.forEach((hex, i) => {
+            const li = document.createElement('li');
+            const swatch = document.createElement('input');
+            swatch.type = 'color';
+            swatch.value = cleanHex(hex);
+            swatch.setAttribute('aria-label', `Filament you own, number ${i + 1}`);
+            swatch.title = 'Click to change this colour';
+            // Edits in place: the list is not rebuilt while a colour is being picked.
+            swatch.addEventListener('input', () => { prefs.owned[i] = swatch.value; savePrefs(); });
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'link';
+            remove.innerHTML = '&times;';
+            remove.title = 'Remove this colour';
+            remove.setAttribute('aria-label', `Remove filament you own, number ${i + 1}`);
+            remove.addEventListener('click', () => {
+                prefs.owned.splice(i, 1);
+                if (!prefs.owned.length) prefs.ownedOnly = false;
+                savePrefs();
+                renderOwned();
+                const next = $('colourOwnedList').querySelectorAll('button')[Math.min(i, prefs.owned.length - 1)];
+                (next || $('btnColourAddOwned')).focus();
+            });
+            li.append(swatch, remove);
+            list.appendChild(li);
+        });
+        $('chkColourOwned').checked = !!prefs.ownedOnly && prefs.owned.length > 0;
+        $('btnColourAddOwned').disabled = prefs.owned.length >= MAX_OWNED;
+        $('btnColourAddOwned').title = prefs.owned.length >= MAX_OWNED
+            ? `That is the most there is room for (${MAX_OWNED}).` : '';
+    }
+
+    function ownedToSend() {
+        return prefs.ownedOnly && prefs.owned.length ? prefs.owned.map(cleanHex) : null;
+    }
+
+    /* ---------- what the model has ---------- */
+    function renderSource() {
+        const line = $('colourSource');
+        line.classList.remove('missing');
+        if (!hasModel()) { line.textContent = 'Open a model to start.'; return; }
+        if (api() && !bridge('reduce_colours')) {
+            line.textContent = MISSING;
+            line.classList.add('missing');
+            return;
+        }
+        if (!colours) { line.textContent = 'Open a model with colours to start.'; return; }
+        if (!colours.available) {
+            line.textContent = 'This model has no colours. Open one with a texture or vertex colours, '
+                + 'or load its colour image with Load Image in the Texture & PBR card.';
+            line.classList.add('missing');
+            return;
+        }
+        const from = colours.source === 'texture' ? 'Colours come from the texture.'
+            : 'Colours come from the model\'s own colours.';
+        const n = palette().length;
+        line.textContent = n ? `${from} Painted with ${n} filament${n === 1 ? '' : 's'}.` : from;
+    }
+
+    /* ---------- the result ---------- */
+    function familiesOf(entry) {
+        const seen = new Map();
+        for (const inc of entry.includes || []) {
+            seen.set(inc.family, (seen.get(inc.family) || 0) + Number(inc.share || 0));
+        }
+        return [...seen.entries()].sort((a, b) => b[1] - a[1]);
+    }
+
+    function renderResult() {
+        const p = paint();
+        $('colourResult').classList.toggle('hidden', !p);
+        if (!p) return;
+        const list = palette();
+
+        $('colourOrder').innerHTML = 'Load these in your printer in this order: '
+            + list.map(e => `<span class="mono">${text(e.slot)}</span> ${text(e.name)}`).join(', ') + '.';
+        $('colourOrder').title = 'The exported 3MF paints with the slicer\'s filament 1, 2, 3… in this order.';
+
+        const box = $('colourPalette');
+        box.innerHTML = '';
+        for (const entry of list) {
+            const slot = Number(entry.slot);
+            const li = document.createElement('li');
+
+            const number = document.createElement('span');
+            number.className = 'colour-slot';
+            number.textContent = slot;
+
+            const swatch = document.createElement('input');
+            swatch.type = 'color';
+            swatch.value = cleanHex(entry.hex);
+            swatch.dataset.slot = slot;
+            swatch.setAttribute('aria-label', `Colour of filament ${slot}, now ${entry.name}. Change it to match your spool.`);
+            swatch.title = 'Change this to the colour of the spool you will load';
+            swatch.addEventListener('input', () => previewSwatch(slot, swatch.value));
+            swatch.addEventListener('change', () => setColour(slot, swatch));
+
+            const name = document.createElement('span');
+            name.className = 'colour-name';
+            const fams = familiesOf(entry);
+            const covers = fams.length > 1
+                ? `<small title="${text(fams.map(([f, s]) => `${f} ${pct(s)}`).join(', '))}">covers `
+                  + `${text(fams.map(([f]) => f).join(', '))}</small>` : '';
+            name.innerHTML = `<b>${text(entry.name)}</b><span class="share">${pct(entry.share)}</span>${covers}`;
+
+            const merge = document.createElement('select');
+            merge.setAttribute('aria-label', `Print filament ${slot} (${entry.name}) in another filament instead`);
+            merge.title = 'Print this colour in another filament instead';
+            merge.innerHTML = '<option value="">Merge into…</option>' + list
+                .filter(o => Number(o.slot) !== slot)
+                .map(o => `<option value="${text(o.slot)}">${text(o.slot)} ${text(o.name)}</option>`).join('');
+            merge.disabled = list.length < 2;
+            merge.addEventListener('change', () => {
+                const into = Number(merge.value);
+                if (into) mergeInto(slot, into, merge);
+            });
+
+            li.append(number, swatch, name, merge);
+            box.appendChild(li);
+        }
+
+        const notes = $('colourNotes');
+        notes.innerHTML = (p.notes || []).map(n => `<li>${text(n)}</li>`).join('');
+        const shells = $('cardShells');
+        $('colourPiecesNote').classList.toggle('hidden', !shells || shells.classList.contains('hidden'));
+    }
+
+    function updateExportNote() {
+        const note = $('exportColourNote');
+        if (!note) return;
+        const n = palette().length;
+        if (!paint() || !hasModel()) { note.classList.add('hidden'); return; }
+        const fmt = $('selExportFormat').value;
+        note.classList.remove('hidden');
+        note.classList.toggle('warn', fmt !== '3mf' && fmt !== 'obj');
+        if (fmt === '3mf') {
+            note.textContent = `Opens already painted in Bambu Studio or Orca Slicer, with the ${n} filaments `
+                + 'in the order shown under Colour printing.';
+        } else if (fmt === 'obj') {
+            note.textContent = `OBJ keeps the ${n} filament colours for other programs. For Bambu Studio `
+                + 'or Orca Slicer, choose 3MF: it opens already painted.';
+        } else {
+            note.textContent = `${fmt.toUpperCase()} has no colour, so this file will be the shape only. `
+                + 'Choose 3MF to keep the filament colours.';
+        }
+    }
+
+    function updateButtons() {
+        const has = hasModel();
+        const ready = has && !busy;
+        const p = !!paint();
+        $('btnColourReduce').disabled = !ready || !(colours && colours.available);
+        $('btnColourReduce').title = has && colours && !colours.available
+            ? 'This model has no colours to reduce.' : '';
+        $('btnWallCheck').disabled = !ready;
+        $('btnWallThicken').disabled = !ready || !wallsThin;
+        $('btnWallThicken').title = wallsThin ? ''
+            : 'Check the walls first. This is offered once a check finds walls that are too thin.';
+        // Back to original colours sits beside Reduce, and only once there is paint to take off.
+        $('btnColourClear').classList.toggle('hidden', !p);
+        $('btnColourClear').disabled = !ready || !p;
+        if (!busy) $('btnColourReduce').textContent = p ? 'Reduce again' : 'Reduce colours';
+        if (p && colours.available) {
+            $('btnColourReduce').title = 'Starts again from the model\'s own colours. Changes made by hand '
+                + 'are replaced; Undo brings them back.';
+        }
+        $('chkColourShow').disabled = !p;
+        $('colourPalette').querySelectorAll('input, select').forEach(el => {
+            el.disabled = !ready || (el.tagName === 'SELECT' && palette().length < 2);
+        });
+        const exportButton = $('btnExport');
+        $('btnColourExport').disabled = !ready || !p || !exportButton || exportButton.disabled;
+        $('btnColourExport').title = p ? '' : 'Reduce the colours first.';
+
+        // The hand tools.
+        const full = palette().length >= MAX_OWNED;
+        $('btnColourAddFilament').disabled = !ready || !p || full;
+        $('colourAddHex').disabled = !ready || !p || full;
+        $('colourAddHint').textContent = full
+            ? `That is ${MAX_OWNED} filaments, the most there is room for. Merge two to make room.`
+            : 'For a colour the model barely has, such as a red mouth.';
+        document.querySelectorAll('#colourSwatchTarget button, #colourRangeTarget button, #colourBrushTarget button')
+            .forEach(b => { b.disabled = !p; });
+        $('colourSwatches').querySelectorAll('button').forEach(b => { b.disabled = !p; });
+
+        const n = picked.size;
+        const swatchTo = describeTarget(target.swatch);
+        $('btnColourSwatchApply').disabled = !ready || !n;
+        if (!busy) {
+            $('btnColourSwatchApply').textContent = n
+                ? `Print ${n} selected colour${n === 1 ? '' : 's'} ${target.swatch ? `in ${swatchTo}` : 'as first painted'}`
+                : 'Print the selected colours';
+        }
+        $('btnColourSwatchApply').title = n ? '' : 'Click colours in the list above to select them first.';
+        $('btnColourSwatchClear').disabled = !n;
+
+        const rangeOnly = logic.rangeOnly(prefs.range);
+        $('btnColourRangeApply').disabled = !ready || !rangeOnly;
+        $('btnColourRangeApply').title = rangeOnly ? ''
+            : 'This range takes in every colour. Narrow the hue, strength or brightness first.';
+
+        $('btnColourBrush').disabled = !has || !p || !viewer();
+        $('btnColourBrush').setAttribute('aria-pressed', brushOn ? 'true' : 'false');
+        $('btnColourBrush').textContent = brushOn ? 'Stop painting' : 'Paint on model';
+        $('btnColourTidy').disabled = !ready || !p;
+    }
+
+    function render() {
+        renderSource();
+        renderResult();
+        renderTools();
+        updateExportNote();
+        updateButtons();
+    }
+
+    /* ---------- the viewport ---------- */
+    /* Put the viewport in step with the panel. `claim` takes the piece colours off
+       first; without it the pieces keep the view while somebody is picking them. */
+    function syncViewport(claim) {
+        const v = viewer();
+        if (!v) return;
+        if (paint() && $('chkColourShow').checked) {
+            if (claim && app().dropPieceHighlight) app().dropPieceHighlight();
+            v.showPaint(palette());
+        } else {
+            // Painting on colours nobody can see would be guesswork.
+            stopBrush();
+            v.hidePaint();
+        }
+    }
+
+    /* While the colour picker is open: repaint locally, once per frame, no engine call. */
+    function previewSwatch(slot, hex) {
+        if (!$('chkColourShow').checked) return;
+        cancelAnimationFrame(liveFrame);
+        liveFrame = requestAnimationFrame(() => {
+            const v = viewer();
+            if (v) v.showPaint(palette().map(e => (Number(e.slot) === slot ? { ...e, hex } : e)));
+        });
+    }
+
+    /* ---------- running things ---------- */
+    function showError(message) {
+        $('colourError').innerHTML = message ? `<div class="ring-note">${text(message)}</div>` : '';
+    }
+
+    /* One thing at a time. `button` (if any) says what is happening on its face. */
+    async function run(button, label, work) {
+        if (busy) return;
+        busy = true;
+        const was = button ? button.textContent : '';
+        if (button) button.textContent = label;
+        updateButtons();
+        try {
+            await work();
+        } catch (e) {
+            showError(`${e && e.message ? e.message : e}. Try again; if it keeps happening, the Console has the details.`);
+            if (app().setStatus) app().setStatus('Colour printing: that did not work, see the card for why', 'error', 5000);
+        } finally {
+            busy = false;
+            if (button) button.textContent = was;
+            updateButtons();
+        }
+    }
+
+    /* `view` goes to the viewer; PAINT_VIEW for anything that changed only the paint. */
+    function show(res, view) {
+        if (app().showModel) app().showModel(res, view);
+        else refresh(res);
+    }
+
+    function reduce() {
+        const fn = bridge('reduce_colours');
+        if (!fn) { showError(api() ? MISSING : 'Meshwright is still starting. Try again in a moment.'); return; }
+        showError('');
+        prefs.detail = clampDetail($('colourDetail').value);
+        $('colourDetail').value = prefs.detail;
+        savePrefs();
+        return run($('btnColourReduce'), 'Reducing…', async () => {
+            const res = await fn(prefs.count, prefs.mode, ownedToSend(), prefs.detail);
+            if (!res || !res.success) {
+                showError((res && res.error) || 'The colours could not be reduced. Try again, or try a different grouping.');
+                return;
+            }
+            keepWalls = true;
+            takeOver = true;
+            $('chkColourShow').checked = true;
+            show(res, PAINT_VIEW);
+            const n = palette().length;
+            if (app().setStatus) app().setStatus(`Colours reduced to ${n} filament${n === 1 ? '' : 's'}`, 'ok', 4000);
+        });
+    }
+
+    async function setColour(slot, swatch) {
+        const fn = bridge('set_filament_colour');
+        const hex = cleanHex(swatch.value);
+        const putBack = () => {
+            const old = palette().find(e => Number(e.slot) === slot);
+            if (old) swatch.value = cleanHex(old.hex);
+            syncViewport(false);
+        };
+        if (!fn) { putBack(); showError(MISSING); return; }
+        if (busy) { putBack(); return; }
+        showError('');
+        busy = true;
+        updateButtons();
+        try {
+            const res = await fn(slot, hex);
+            if (!res || !res.success) {
+                putBack();
+                showError((res && res.error) || 'That colour could not be set. Try picking it again.');
+                return;
+            }
+            // Only the palette changed: no new geometry, just new colours on the old one.
+            if (res.colours) colours = res.colours;
+            if (app().updateState) app().updateState(res);
+            const entry = palette().find(e => Number(e.slot) === slot);
+            if (app().setStatus && entry) app().setStatus(`Filament ${slot} is now ${entry.name}`, 'ok', 3000);
+        } catch (e) {
+            putBack();
+            showError(`That colour could not be set: ${e && e.message ? e.message : e}.`);
+        } finally {
+            busy = false;
+            render();
+            syncViewport(false);
+        }
+    }
+
+    function mergeInto(slot, into, select) {
+        const fn = bridge('merge_colours');
+        if (!fn) { select.value = ''; showError(MISSING); return; }
+        if (busy) { select.value = ''; return; }
+        showError('');
+        const from = palette().find(e => Number(e.slot) === slot);
+        const to = palette().find(e => Number(e.slot) === into);
+        if (app().setStatus && from && to) app().setStatus(`Merging ${from.name} into ${to.name}…`);
+        return run(null, '', async () => {
+            const res = await fn(slot, into);
+            if (!res || !res.success) {
+                select.value = '';
+                showError((res && res.error) || 'Those two filaments could not be merged. Try again.');
+                if (app().setStatus) app().setStatus('The filaments were not merged', 'error', 4000);
+                return;
+            }
+            keepWalls = true;
+            takeOver = true;
+            show(res, PAINT_VIEW);
+            if (app().setStatus && from && to) {
+                app().setStatus(`${from.name} is now printed in ${to.name}. Filaments are numbered afresh.`, 'ok', 5000);
+            }
+        });
+    }
+
+    function clearColours() {
+        const fn = bridge('clear_colours');
+        if (!fn) { showError(MISSING); return; }
+        showError('');
+        stopBrush();
+        return run($('btnColourClear'), 'Putting back…', async () => {
+            const res = await fn();
+            if (!res || !res.success) {
+                showError((res && res.error) || 'The original colours could not be put back. Try again.');
+                return;
+            }
+            keepWalls = true;
+            show(res, PAINT_VIEW);
+            if (app().setStatus) app().setStatus('Back to the model\'s original colours. Undo brings the filaments back.', 'ok', 5000);
+        });
+    }
+
+    /* ---------- choosing by hand: shared pieces ---------- */
+    const PICKERS = { swatch: 'colourSwatchTarget', range: 'colourRangeTarget', brush: 'colourBrushTarget' };
+    const swatches = () => (paint() && Array.isArray(paint().swatches) ? paint().swatches : []);
+    const paletteKey = () => palette().map(e => `${e.slot}:${e.hex}:${e.name}`).join(',');
+    const entryOf = slot => palette().find(e => Number(e.slot) === Number(slot)) || null;
+
+    /* "filament 3 (Red)" for a filament, "as first painted" for 0. */
+    function describeTarget(slot) {
+        if (!slot) return 'as first painted';
+        const e = entryOf(slot);
+        return e ? `filament ${e.slot} (${e.name})` : `filament ${slot}`;
+    }
+
+    /* Keep every tool's filament a filament that exists (merging renumbers them). */
+    function clampTargets() {
+        const n = palette().length;
+        for (const key of Object.keys(target)) {
+            if (target[key] > n) target[key] = n ? 1 : 0;
+        }
+    }
+
+    /* A row of filament chips for one tool, rebuilt only when the filaments change;
+       a click only moves the highlight, so nothing under the pointer is replaced. */
+    function renderPicker(key) {
+        const box = $(PICKERS[key]);
+        const sig = paletteKey();
+        if (box.dataset.sig !== sig) {
+            box.innerHTML = '';
+            for (const e of palette()) {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.dataset.slot = e.slot;
+                b.setAttribute('role', 'radio');
+                b.title = `Filament ${e.slot}: ${e.name}`;
+                b.innerHTML = `<span class="fil-swatch" style="background:${cleanHex(e.hex)}"></span>`
+                    + `<span class="fil-num">${text(e.slot)}</span>${text(e.name)}`;
+                box.appendChild(b);
+            }
+            const erase = document.createElement('button');
+            erase.type = 'button';
+            erase.dataset.slot = '0';
+            erase.setAttribute('role', 'radio');
+            erase.title = 'Put it back as Meshwright first painted it, before any changes by hand';
+            erase.innerHTML = '<span class="fil-erase"></span>Put back';
+            box.appendChild(erase);
+            box.dataset.sig = sig;
+        }
+        box.querySelectorAll('button').forEach(b => {
+            const on = Number(b.dataset.slot) === target[key];
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+        });
+    }
+
+    function choose(key, slot, focus) {
+        target[key] = slot;
+        renderPicker(key);
+        if (focus) {
+            const b = $(PICKERS[key]).querySelector(`button[data-slot="${slot}"]`);
+            if (b) b.focus();
+        }
+        if (key === 'brush') { pushBrush(); renderBanner(); }
+        updateButtons();
+    }
+
+    function wirePicker(key) {
+        const box = $(PICKERS[key]);
+        box.addEventListener('click', e => {
+            const b = e.target.closest('button[data-slot]');
+            if (b && !b.disabled) choose(key, Number(b.dataset.slot), false);
+        });
+        box.addEventListener('keydown', e => {
+            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+            if (!step) return;
+            e.preventDefault();
+            const slots = [...box.querySelectorAll('button')].map(b => Number(b.dataset.slot));
+            const at = slots.indexOf(target[key]);
+            choose(key, slots[(at + step + slots.length) % slots.length], true);
+        });
+    }
+
+    /* Something changed nothing. Said gently, where the person is looking. */
+    function note(message) {
+        const el = $('colourEditNote');
+        el.textContent = message || '';
+        el.classList.toggle('hidden', !message);
+        if (message && app().setStatus) app().setStatus(message, 'ok', 5000);
+    }
+
+    /* The answer to any hand edit: an error, "nothing changed", or a new painting. */
+    function takeEdit(res, done) {
+        if (!res || !res.success) {
+            showError((res && res.error) || 'That change could not be made. Try again.');
+            if (app().setStatus) app().setStatus('Colour printing: that did not work, see the card for why', 'error', 5000);
+            return false;
+        }
+        if (res.unchanged) {
+            if (res.colours) colours = res.colours;
+            note(res.reason || 'Nothing needed to change.');
+            render();
+            return true;
+        }
+        note('');
+        keepWalls = true;
+        takeOver = true;
+        $('chkColourShow').checked = true;
+        show(res, PAINT_VIEW);
+        if (done && app().setStatus) app().setStatus(done, 'ok', 4000);
+        return true;
+    }
+
+    /* ---------- add a filament ---------- */
+    async function addFilament() {
+        const fn = bridge('add_filament');
+        if (!fn) { showError(MISSING); return; }
+        if (busy) return;
+        showError('');
+        note('');
+        const hex = cleanHex($('colourAddHex').value);
+        await run($('btnColourAddFilament'), 'Adding…', async () => {
+            const res = await fn(hex);
+            if (!res || !res.success) {
+                showError((res && res.error) || 'That filament could not be added. Try again.');
+                return;
+            }
+            // No new geometry: the new filament paints nothing yet.
+            if (res.colours) colours = res.colours;
+            if (app().updateState) app().updateState(res);
+            const added = palette()[palette().length - 1];
+            if (added) {
+                // Whatever comes next is most likely about this new colour.
+                for (const key of Object.keys(target)) target[key] = Number(added.slot);
+                if (app().setStatus) {
+                    app().setStatus(`Filament ${added.slot} (${added.name}) added. Paint with it using the brush, `
+                        + 'a colour range or the model colours list.', 'ok', 6000);
+                }
+            }
+        });
+        render();
+        syncViewport(false);
+        pushBrush();
+    }
+
+    /* ---------- model colours → filaments ---------- */
+    function renderSwatches() {
+        const list = logic.sortSwatches(swatches());
+        const grid = $('colourSwatches');
+        const listKey = swatches().map(s => `${s.id}:${s.hex}`).join(',');
+        if (listKey !== pickedFrom) { picked = new Set(); pickedFrom = listKey; }   // a new list: ids mean other colours
+        $('colourSwatchNone').classList.toggle('hidden', !paint() || list.length > 0);
+        $('colourSwatchApply').classList.toggle('hidden', !list.length);
+        const sig = list.map(s => `${s.id}:${s.hex}:${s.slot}:${s.split ? 1 : 0}:${s.share}`).join(',') + '|' + paletteKey();
+        if (grid.dataset.sig !== sig) {
+            grid.innerHTML = '';
+            for (const s of list) {
+                const slot = Number(s.slot);
+                const fil = entryOf(slot);
+                const share = Number(s.share || 0) * 100;
+                const shareText = share >= 1 ? `${Math.round(share)}%` : '<1%';
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'swatch-chip';
+                b.dataset.id = s.id;
+                const where = s.split
+                    ? `spread over several filaments, mostly ${fil ? `${fil.slot} (${fil.name})` : 'none'}`
+                    : (fil ? `prints in filament ${fil.slot} (${fil.name})` : 'not printed in any filament');
+                b.title = `${s.name || s.hex}: ${pct(s.share)} of the surface, ${where}. Click to select.`;
+                b.setAttribute('aria-label', b.title);
+                b.innerHTML = `<span class="swatch-colour" style="background:${cleanHex(s.hex)}"></span>`
+                    + `<span class="swatch-share">${shareText}</span>`
+                    + `<span class="swatch-fil${s.split ? ' split' : ''}" style="border-left-color:${fil ? cleanHex(fil.hex) : 'transparent'}">`
+                    + `${slot || '–'}${s.split ? '+' : ''}</span>`;
+                grid.appendChild(b);
+            }
+            grid.dataset.sig = sig;
+        }
+        markSwatches();
+    }
+
+    /* Selection and "inside the colour range" marks, changed in place. */
+    function markSwatches() {
+        const byId = new Map(swatches().map(s => [String(s.id), s]));
+        const rangeOpen = $('colourRangeFold').open;
+        $('colourSwatches').querySelectorAll('.swatch-chip').forEach(b => {
+            const on = picked.has(Number(b.dataset.id));
+            b.classList.toggle('selected', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            const s = byId.get(b.dataset.id);
+            b.classList.toggle('in-range', !!(rangeOpen && s && logic.rangeOnly(prefs.range) && logic.swatchInRange(s, prefs.range)));
+        });
+    }
+
+    function toggleSwatch(id) {
+        if (picked.has(id)) picked.delete(id); else picked.add(id);
+        markSwatches();
+        renderLimit();
+        updateButtons();
+    }
+
+    function applySwatches() {
+        const fn = bridge('recolour');
+        if (!fn) { showError(MISSING); return; }
+        if (!picked.size || busy) return;
+        showError('');
+        const ids = [...picked].sort((a, b) => a - b);
+        const slot = target.swatch;
+        const done = `${ids.length} colour${ids.length === 1 ? '' : 's'} now ${slot ? `print in ${describeTarget(slot)}` : 'as first painted'}. Undo takes it back.`;
+        return run($('btnColourSwatchApply'), 'Repainting…', async () => {
+            takeEdit(await fn(slot, { swatches: ids }), done);
+        });
+    }
+
+    /* ---------- colour range ---------- */
+    function setRange(range) {
+        prefs.range = logic.cleanRange(range);
+        savePrefs();
+        renderRange();
+        markSwatches();
+        updateButtons();
+    }
+
+    function renderRange() {
+        const r = prefs.range;
+        $('chkColourHue').checked = r.hueOn;
+        $('colourHueFrom').value = r.hue[0]; $('colourHueFromNum').value = r.hue[0];
+        $('colourHueTo').value = r.hue[1]; $('colourHueToNum').value = r.hue[1];
+        $('colourHueRows').classList.toggle('off', !r.hueOn);
+        $('colourHueStrip').classList.toggle('off', !r.hueOn);
+        ['colourHueFrom', 'colourHueFromNum', 'colourHueTo', 'colourHueToNum'].forEach(id => { $(id).disabled = !r.hueOn; });
+        // Dim what the range leaves out: one stretch when it wraps through red, else both ends.
+        const [f, t] = r.hue;
+        const dim = (el, from, to) => {
+            el.style.left = `${from / 3.6}%`;
+            el.style.width = `${Math.max(0, to - from) / 3.6}%`;
+        };
+        if (f <= t) { dim($('colourHueDimA'), 0, f); dim($('colourHueDimB'), t, 360); }
+        else { dim($('colourHueDimA'), t, f); dim($('colourHueDimB'), 0, 0); }
+        $('colourSatFrom').value = r.sat[0]; $('colourSatFromValue').textContent = r.sat[0];
+        $('colourSatTo').value = r.sat[1]; $('colourSatToValue').textContent = r.sat[1];
+        $('colourBrightFrom').value = r.bright[0]; $('colourBrightFromValue').textContent = r.bright[0];
+        $('colourBrightTo').value = r.bright[1]; $('colourBrightToValue').textContent = r.bright[1];
+
+        // How much of the model it would take, judged from the colour list.
+        const box = $('colourRangeMatch');
+        const list = swatches();
+        if (!logic.rangeOnly(r)) {
+            box.textContent = 'This range takes in every colour. Narrow the hue, strength or brightness to choose some.';
+        } else if (!list.length) {
+            box.textContent = '';
+        } else {
+            const hits = list.filter(s => logic.swatchInRange(s, r));
+            const share = hits.reduce((sum, s) => sum + Number(s.share || 0), 0);
+            box.innerHTML = hits.length
+                ? `Takes in ${hits.length} of the model's ${list.length} colours, about ${text(pct(share))} of the surface `
+                  + '<span class="doubt">(estimated from the colour list; Apply checks every face)</span>'
+                : 'None of the colours in the list fall in this range '
+                  + '<span class="doubt">(the list is a summary; Apply checks every face and may still find some)</span>';
+        }
+    }
+
+    function applyRange() {
+        const fn = bridge('recolour');
+        if (!fn) { showError(MISSING); return; }
+        const only = logic.rangeOnly(prefs.range);
+        if (!only || busy) return;
+        showError('');
+        const slot = target.range;
+        const done = `That colour range now ${slot ? `prints in ${describeTarget(slot)}` : 'prints as first painted'}. Undo takes it back.`;
+        return run($('btnColourRangeApply'), 'Repainting…', async () => {
+            takeEdit(await fn(slot, only), done);
+        });
+    }
+
+    /* ---------- the brush ---------- */
+    function brushRadius() {
+        const v = viewer();
+        return logic.brushRadius(prefs.brushSize, v && v.modelSize ? v.modelSize() : 0);
+    }
+
+    function renderLimit() {
+        const select = $('colourBrushLimit');
+        const sig = paletteKey();
+        if (select.dataset.sig !== sig) {
+            select.innerHTML = '<option value="all">Everything</option>'
+                + '<option value="range">The colour range (set under Colour range)</option>'
+                + '<option value="swatches"></option>'
+                + palette().map(e => `<option value="f:${text(e.slot)}">What is now filament ${text(e.slot)} (${text(e.name)})</option>`).join('');
+            select.dataset.sig = sig;
+        }
+        const pick = select.querySelector('option[value="swatches"]');
+        pick.textContent = picked.size
+            ? `The ${picked.size} selected model colour${picked.size === 1 ? '' : 's'}`
+            : 'Selected model colours (none selected yet)';
+        pick.disabled = !picked.size && prefs.brushLimit !== 'swatches';
+        if (![...select.options].some(o => o.value === prefs.brushLimit)) prefs.brushLimit = 'all';
+        select.value = prefs.brushLimit;
+        select.disabled = prefs.brushMode === 'fill';
+        select.title = prefs.brushMode === 'fill' ? 'Fill patch always fills the whole patch, so it has no limit.' : '';
+    }
+
+    function renderBrushMode() {
+        $('colourBrushMode').querySelectorAll('button').forEach(b => {
+            const on = b.dataset.mode === prefs.brushMode;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+        $('colourBrushModeHint').textContent = prefs.brushMode === 'fill'
+            ? 'Click a patch of one filament: all of it, out to where another filament starts, takes the colour below.'
+            : 'Drag over the model to paint a band as wide as the ring.';
+        $('colourBrushSize').value = prefs.brushSize;
+        $('colourBrushSizeValue').textContent = `${prefs.brushSize}%`;
+        $('colourBrushSize').title = `${prefs.brushSize}% of the model's largest side`;
+        $('colourBrushSize').disabled = prefs.brushMode === 'fill';
+    }
+
+    function renderBanner() {
+        const banner = $('brushBanner');
+        banner.classList.toggle('hidden', !brushOn);
+        if (!brushOn) return;
+        const slot = target.brush;
+        const e = entryOf(slot);
+        $('brushBannerDot').style.background = e ? cleanHex(e.hex) : 'transparent';
+        $('brushBannerDot').style.borderStyle = e ? 'solid' : 'dashed';
+        const waiting = strokes.length ? ` · ${strokes.length} more waiting` : '';
+        let says;
+        if (prefs.brushMode === 'fill') {
+            says = slot ? `Fill with ${describeTarget(slot)}: click a patch on the model`
+                : 'Put back as first painted: click a patch on the model';
+        } else {
+            says = slot ? `Painting with ${describeTarget(slot)}: drag on the model`
+                : 'Putting back as first painted: drag on the model';
+        }
+        $('brushBannerText').textContent = says + (painting ? ` · applying…${waiting}` : ' · Esc to stop');
+    }
+
+    /* Tell the viewer what the brush is now. */
+    function pushBrush() {
+        const v = viewer();
+        if (!brushOn || !v || !v.setBrush) return;
+        const e = entryOf(target.brush);
+        v.setBrush({
+            mode: prefs.brushMode,
+            radius: brushRadius(),
+            // The trail shows the filament's colour; "put back" draws a neutral light trail.
+            colour: e ? cleanHex(e.hex) : '#e6e8eb',
+            onStroke: points => paintStroke(points),
+            onFill: point => fillAt(point),
+        });
+    }
+
+    function startBrush() {
+        const v = viewer();
+        if (brushOn || !paint() || !v || !v.setBrush) return;
+        if (!bridge('brush_colours')) { showError(MISSING); return; }
+        showError('');
+        brushOn = true;
+        // The paint has to be on screen to paint on it, over any piece colours.
+        $('chkColourShow').checked = true;
+        syncViewport(true);
+        if (v.clearHighlight) v.clearHighlight();
+        pushBrush();
+        renderBanner();
+        updateButtons();
+        if (app().setStatus) app().setStatus('Brush on: drag on the model to paint. Esc stops.', 'ok', 4000);
+    }
+
+    function stopBrush() {
+        if (!brushOn) return;
+        brushOn = false;
+        const v = viewer();
+        if (v && v.setBrush) v.setBrush(null);
+        renderBanner();
+        if ($('btnColourBrush')) updateButtons();
+    }
+
+    /* Strokes go to the engine one at a time, in order. One made while the last is
+       still being painted waits its turn; only the final answer is drawn, since each
+       answer holds everything before it. */
+    function queueStroke(job) {
+        if (busy && !painting) {
+            const v = viewer();
+            if (v && v.clearBrushTrail) v.clearBrushTrail();
+            note('Meshwright is still busy with the last change. Paint again once it finishes.');
+            return;
+        }
+        strokes.push(job);
+        renderBanner();
+        if (!painting) drainStrokes();
+    }
+
+    async function drainStrokes() {
+        painting = true;
+        busy = true;
+        showError('');
+        updateButtons();
+        renderBanner();
+        let held = null;   // an answer not yet drawn because a newer one is coming
+        try {
+            while (strokes.length) {
+                const job = strokes.shift();
+                renderBanner();
+                let res;
+                try {
+                    res = await job.send();
+                } catch (e) {
+                    res = { success: false, error: `${e && e.message ? e.message : e}. Try the stroke again` };
+                }
+                if (!res || !res.success) {
+                    strokes.length = 0;
+                    if (held) { takeEdit(held, null); held = null; }
+                    takeEdit(res, null);
+                    break;
+                }
+                if (res.unchanged) { if (res.colours) colours = res.colours; note(res.reason || 'Nothing needed to change.'); continue; }
+                if (strokes.length) { held = res; continue; }
+                held = null;
+                takeEdit(res, job.done);
+            }
+            if (held) takeEdit(held, null);
+        } finally {
+            painting = false;
+            busy = false;
+            const v = viewer();
+            if (v && v.clearBrushTrail) v.clearBrushTrail();
+            render();
+        }
+    }
+
+    function paintStroke(points) {
+        const fn = bridge('brush_colours');
+        if (!fn) { showError(MISSING); return; }
+        const limit = prefs.brushLimit;
+        const { only, problem } = logic.brushOnly(limit, { range: prefs.range, swatches: picked, filaments: palette().length });
+        if (problem) {
+            const v = viewer();
+            if (v && v.clearBrushTrail) v.clearBrushTrail();
+            note(problem);
+            return;
+        }
+        const slot = target.brush, radius = brushRadius();
+        const done = slot ? `Painted in ${describeTarget(slot)}. Undo takes the stroke back.`
+            : 'Put back as first painted. Undo takes the stroke back.';
+        queueStroke({ send: () => fn(points, radius, slot, only), done });
+    }
+
+    function fillAt(point) {
+        const fn = bridge('fill_colours');
+        if (!fn) { showError(MISSING); return; }
+        const slot = target.brush;
+        const done = slot ? `That patch is now ${describeTarget(slot)}. Undo takes it back.`
+            : 'That patch is back as first painted. Undo takes it back.';
+        queueStroke({ send: () => fn(point, slot), done });
+    }
+
+    function toggleBrush() {
+        if (brushOn) stopBrush(); else startBrush();
+    }
+
+    /* ---------- tidy ---------- */
+    function renderTidyHint() {
+        const d = prefs.detail;
+        $('colourTidyHint').textContent = d > 0
+            ? `After changes by hand: repaints patches smaller than ${limitText(d)} (the smallest colour detail above) `
+              + 'to match what surrounds them, and smooths ragged edges.'
+            : 'After changes by hand: smooths ragged edges. Specks are kept, because the smallest colour detail above is 0.';
+    }
+
+    function tidy() {
+        const fn = bridge('tidy_colours');
+        if (!fn) { showError(MISSING); return; }
+        if (busy) return;
+        showError('');
+        prefs.detail = clampDetail($('colourDetail').value);
+        $('colourDetail').value = prefs.detail;
+        savePrefs();
+        return run($('btnColourTidy'), 'Tidying…', async () => {
+            takeEdit(await fn(prefs.detail), 'Specks and ragged edges tidied. Undo takes it back.');
+        });
+    }
+
+    function renderTools() {
+        if (!paint()) { stopBrush(); return; }
+        clampTargets();
+        Object.keys(PICKERS).forEach(renderPicker);
+        renderSwatches();
+        renderRange();
+        renderLimit();
+        renderBrushMode();
+        renderBanner();
+        renderTidyHint();
+    }
+
+    /* ---------- walls ---------- */
+    function minWall() {
+        const raw = $('colourMinWall').value.trim();
+        if (!raw) return 0;
+        const n = parseFloat(raw);
+        if (!Number.isFinite(n) || n < 0) { $('colourMinWall').value = ''; return 0; }
+        return Math.min(10, n);
+    }
+
+    function clearWalls() {
+        wallsThin = false;
+        $('wallResult').innerHTML = '';
+    }
+
+    function wallNote(message) {
+        $('wallResult').innerHTML = `<div class="ring-note">${text(message)}</div>`;
+    }
+
+    function showWallCheck(w) {
+        const box = $('wallResult');
+        if (!w || !w.available) {
+            wallsThin = false;
+            wallNote((w && w.reason) || 'The walls could not be measured. Run Repair first, then check again.');
+            return;
+        }
+        const limit = limitText(w.min_wall_mm);
+        const thin = Number(w.thin_share) > 0;
+        wallsThin = thin;
+        // What could not be confirmed is said beside the number it belongs to.
+        const partial = w.measured_share != null && w.measured_share < 0.98
+            ? ` <span class="doubt">of the ${pct(w.measured_share)} of the surface that could be measured</span>` : '';
+        const sampled = w.sampled ? ' <span class="doubt">(estimated from a sample of the surface)</span>' : '';
+        const verdict = thin
+            ? `Thinnest wall ${mm(w.thinnest_mm)}; ${pct(w.thin_share)} of the surface is thinner than ${limit}`
+            : `Every wall is at least ${limit}`;
+        box.innerHTML = `<div class="print-verdict ${thin ? 'warn' : 'good'}">${text(verdict)}</div>`
+            + '<table class="wall-facts">'
+            + `<tr><td>Thinnest wall</td><td>${mm(w.thinnest_mm)}</td></tr>`
+            + `<tr><td>Typical wall</td><td>${mm(w.typical_mm)}</td></tr>`
+            + `<tr><td>Thinner than ${text(limit)}</td><td>${pct(w.thin_share)}${partial}${sampled}</td></tr>`
+            + '</table>'
+            + (thin ? '<p class="hint" style="margin-top:6px">Thicken thin walls moves the surface outward '
+                + 'there, without changing the colours. You can undo it.</p>' : '');
+
+        const points = Array.isArray(w.points) ? w.points : [];
+        if (thin && points.length && viewer()) {
+            // The same shape as every other finding, so it lights up the same way.
+            const issue = {
+                id: 'thin_walls', severity: 'warning', title: 'Where the walls are too thin',
+                detail: `Click to show the thinnest places on the model (${points.length} shown).`,
+                count: w.thin_faces, location: { points, total: points.length },
+            };
+            const list = document.createElement('ul');
+            list.className = 'issues';
+            const item = document.createElement('li');
+            item.className = `${issue.severity} locatable`;
+            item.innerHTML = `<div><div class="t">${text(issue.title)}</div><div class="d">${text(issue.detail)}</div></div>`;
+            item.tabIndex = 0;
+            item.setAttribute('role', 'button');
+            const toggle = () => {
+                const on = item.classList.toggle('active');
+                if (on) viewer().highlight(issue.location); else viewer().clearHighlight();
+            };
+            item.addEventListener('click', toggle);
+            item.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+            list.appendChild(item);
+            box.appendChild(list);
+        }
+    }
+
+    function showThicken(w, changed) {
+        const box = $('wallResult');
+        const before = (w && w.before) || {}, after = (w && w.after) || {};
+        const notes = (w && w.notes) || [];
+        let verdict, cls;
+        if (changed) {
+            const left = Number(after.thin_share) > 0;
+            verdict = left ? 'Walls thickened, but some are still too thin' : 'Walls thickened';
+            cls = left ? 'warn' : 'good';
+            wallsThin = left;
+        } else {
+            const wasThin = Number(before.thin_share) > 0;
+            verdict = wasThin ? 'The thin walls could not be thickened' : 'No wall needed thickening';
+            cls = wasThin ? 'warn' : 'good';
+            wallsThin = false;
+        }
+        const rows = [['Thinnest wall', `${mm(before.thinnest_mm)}${changed ? ` → ${mm(after.thinnest_mm)}` : ''}`],
+            ['Too thin', `${before.thin_share == null ? 'could not be measured' : pct(before.thin_share)}`
+                + (changed ? ` → ${after.thin_share == null ? 'could not be measured' : pct(after.thin_share)}` : '')
+                + ' of the surface']];
+        if (changed) {
+            rows.push(['Points moved', `${Number(w.vertices_moved || 0).toLocaleString()}, at most ${mm(w.largest_move_mm)}`]);
+        }
+        box.innerHTML = `<div class="print-verdict ${cls}">${text(verdict)}</div>`
+            + `<table class="wall-facts">${rows.map(([k, v]) => `<tr><td>${text(k)}</td><td>${text(v)}</td></tr>`).join('')}</table>`
+            + (notes.length ? `<ul class="colour-notes">${notes.map(n => `<li>${text(n)}</li>`).join('')}</ul>` : '')
+            + (changed ? '<p class="hint">Undo puts the walls back as they were.</p>' : '');
+    }
+
+    function checkWalls() {
+        const fn = bridge('wall_check');
+        if (!fn) { wallNote(MISSING); return; }
+        if (viewer()) viewer().clearHighlight();
+        return run($('btnWallCheck'), 'Checking…', async () => {
+            const res = await fn(minWall(), 0);
+            if (!res || !res.success) {
+                wallsThin = false;
+                wallNote((res && res.error) || 'The walls could not be checked. Try again.');
+                return;
+            }
+            showWallCheck(res.walls);
+        });
+    }
+
+    function thicken(force) {
+        const fn = bridge('thicken_walls');
+        if (!fn) { wallNote(MISSING); return; }
+        if (viewer()) viewer().clearHighlight();
+        return run($('btnWallThicken'), 'Thickening…', async () => {
+            const res = await fn(minWall(), 0, !!force);
+            if (res && res.rejected && app().handleRejected) {
+                app().handleRejected(res, () => thicken(true));
+                wallNote('The change was not applied: it would have made the model worse in another way. '
+                    + 'Keep the model as it is, or choose Apply anyway in the box that opened.');
+                return;
+            }
+            if (!res || !res.success) {
+                wallNote((res && res.error) || 'The walls could not be thickened. Try Repair first, then again.');
+                return;
+            }
+            if (res.unchanged) { showThicken(res.walls, false); return; }
+            keepWalls = true;
+            show(res);
+            showThicken(res.walls, true);
+            if (app().setStatus) app().setStatus('Thin walls thickened', 'ok', 4000);
+        });
+    }
+
+    /* ---------- export ---------- */
+    function exportColour() {
+        const select = $('selExportFormat'), button = $('btnExport');
+        if (!select || !button || button.disabled) return;
+        // The Export card does the saving; this only chooses the format for it.
+        select.value = '3mf';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        button.click();
+    }
+
+    /* ---------- following the model ---------- */
+    function refresh(res) {
+        const had = !!paint();
+        colours = (res && res.colours) || null;
+        if (!keepWalls) clearWalls();
+        keepWalls = false;
+        const now = !!paint();
+        // New paint appears on screen; leaving it alone otherwise respects the switch.
+        if (!had && now) $('chkColourShow').checked = true;
+        const claim = takeOver || (!had && now);
+        takeOver = false;
+        render();
+        syncViewport(claim);
+    }
+
+    function clear() {
+        stopBrush();
+        strokes.length = 0;
+        colours = null;
+        keepWalls = takeOver = false;
+        picked = new Set();
+        pickedFrom = '';
+        clearWalls();
+        showError('');
+        note('');
+        render();
+    }
+
+    /* A shading mode was chosen in the viewport: the paint steps aside for it. */
+    function dropPaintView() {
+        stopBrush();
+        if (paint()) $('chkColourShow').checked = false;
+        if (viewer()) viewer().hidePaint();
+    }
+
+    /* ---------- wiring ---------- */
+    document.addEventListener('DOMContentLoaded', () => {
+        loadPrefs();
+
+        const fold = $('colourFold');
+        try { if (localStorage.getItem(REMEMBER_OPEN) === '1') fold.open = true; } catch { /* no memory, no matter */ }
+        fold.addEventListener('toggle', () => {
+            try { localStorage.setItem(REMEMBER_OPEN, fold.open ? '1' : '0'); } catch { /* fine */ }
+            if (fold.open) render();
+        });
+
+        // Filaments: a radio group of buttons; arrow keys move along it.
+        $('colourCount').addEventListener('click', e => {
+            const b = e.target.closest('button[data-count]');
+            if (b) chooseCount(Number(b.dataset.count), false);
+        });
+        $('colourCount').addEventListener('keydown', e => {
+            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+            if (step) { e.preventDefault(); chooseCount(prefs.count + step, true); }
+            else if (e.key === 'Home') { e.preventDefault(); chooseCount(2, true); }
+            else if (e.key === 'End') { e.preventDefault(); chooseCount(7, true); }
+        });
+        renderCount();
+
+        document.querySelectorAll('input[name="colourMode"]').forEach(r => {
+            r.checked = r.value === prefs.mode;
+            r.addEventListener('change', () => { if (r.checked) { prefs.mode = r.value; savePrefs(); } });
+        });
+
+        const ownedFold = $('colourOwnedFold');
+        ownedFold.open = !!prefs.ownedOpen || (prefs.ownedOnly && prefs.owned.length > 0);
+        ownedFold.addEventListener('toggle', () => { prefs.ownedOpen = ownedFold.open; savePrefs(); });
+        $('chkColourOwned').addEventListener('change', () => {
+            if ($('chkColourOwned').checked && !prefs.owned.length) {
+                // Ticking with nothing listed would quietly do nothing; start a list instead.
+                prefs.owned.push(STARTERS[0]);
+            }
+            prefs.ownedOnly = $('chkColourOwned').checked;
+            savePrefs();
+            renderOwned();
+        });
+        $('btnColourAddOwned').addEventListener('click', () => {
+            if (prefs.owned.length >= MAX_OWNED) return;
+            prefs.owned.push(STARTERS[prefs.owned.length % STARTERS.length]);
+            prefs.ownedOnly = true;
+            savePrefs();
+            renderOwned();
+            const swatches = $('colourOwnedList').querySelectorAll('input[type=color]');
+            if (swatches.length) swatches[swatches.length - 1].focus();
+        });
+        renderOwned();
+
+        $('colourDetail').value = prefs.detail;
+        $('colourDetail').addEventListener('change', () => {
+            prefs.detail = clampDetail($('colourDetail').value);
+            $('colourDetail').value = prefs.detail;
+            savePrefs();
+        });
+
+        $('btnColourReduce').addEventListener('click', reduce);
+        $('btnColourClear').addEventListener('click', clearColours);
+        $('chkColourShow').addEventListener('change', () => syncViewport(true));
+        $('btnWallCheck').addEventListener('click', checkWalls);
+        $('btnWallThicken').addEventListener('click', () => thicken(false));
+        $('colourMinWall').addEventListener('change', () => {
+            // A different limit makes the last check's answer about something else.
+            if (wallsThin || $('wallResult').innerHTML) {
+                clearWalls();
+                updateButtons();
+            }
+        });
+        $('btnColourExport').addEventListener('click', exportColour);
+        if ($('selExportFormat')) $('selExportFormat').addEventListener('change', updateExportNote);
+
+        // ---- the hand tools ----
+        $('btnColourAddFilament').addEventListener('click', addFilament);
+        Object.keys(PICKERS).forEach(wirePicker);
+
+        // Each section remembers being opened; shutting the brush's, or the card, ends painting.
+        const subs = { swatches: 'colourSwatchFold', range: 'colourRangeFold', brush: 'colourBrushFold' };
+        for (const [key, id] of Object.entries(subs)) {
+            const sub = $(id);
+            sub.open = !!prefs.open[key];
+            sub.addEventListener('toggle', () => {
+                prefs.open[key] = sub.open;
+                savePrefs();
+                if (key === 'range') markSwatches();
+                if (key === 'brush' && !sub.open) stopBrush();
+            });
+        }
+        fold.addEventListener('toggle', () => { if (!fold.open) stopBrush(); });
+
+        $('colourSwatches').addEventListener('click', e => {
+            const b = e.target.closest('.swatch-chip');
+            if (b && !b.disabled) toggleSwatch(Number(b.dataset.id));
+        });
+        $('btnColourSwatchApply').addEventListener('click', applySwatches);
+        $('btnColourSwatchClear').addEventListener('click', () => {
+            picked = new Set();
+            markSwatches();
+            renderLimit();
+            updateButtons();
+        });
+
+        // Colour range: sliders follow as they move; the number boxes on change, so
+        // a half-typed number is not snapped to something else under the cursor.
+        const pairOf = (key, i, value) => {
+            const r = { ...prefs.range, hue: [...prefs.range.hue], sat: [...prefs.range.sat], bright: [...prefs.range.bright] };
+            r[key][i] = Number(value);
+            return r;
+        };
+        [['colourHueFrom', 'hue', 0], ['colourHueTo', 'hue', 1], ['colourSatFrom', 'sat', 0], ['colourSatTo', 'sat', 1],
+         ['colourBrightFrom', 'bright', 0], ['colourBrightTo', 'bright', 1]].forEach(([id, key, i]) => {
+            $(id).addEventListener('input', () => setRange(pairOf(key, i, $(id).value)));
+        });
+        [['colourHueFromNum', 0], ['colourHueToNum', 1]].forEach(([id, i]) => {
+            $(id).addEventListener('change', () => setRange(pairOf('hue', i, $(id).value)));
+        });
+        $('chkColourHue').addEventListener('change', () => setRange({ ...prefs.range, hueOn: $('chkColourHue').checked }));
+        $('colourRangePresets').addEventListener('click', e => {
+            const b = e.target.closest('button[data-preset]');
+            if (b && PRESETS[b.dataset.preset]) setRange(PRESETS[b.dataset.preset]);
+        });
+        $('btnColourRangeApply').addEventListener('click', applyRange);
+
+        // Brush.
+        $('btnColourBrush').addEventListener('click', toggleBrush);
+        $('btnBrushStop').addEventListener('click', stopBrush);
+        $('colourBrushMode').addEventListener('click', e => {
+            const b = e.target.closest('button[data-mode]');
+            if (!b) return;
+            prefs.brushMode = b.dataset.mode;
+            savePrefs();
+            renderBrushMode();
+            renderLimit();
+            renderBanner();
+            pushBrush();
+        });
+        $('colourBrushSize').addEventListener('input', () => {
+            prefs.brushSize = Math.min(15, Math.max(0.5, Number($('colourBrushSize').value) || 2));
+            $('colourBrushSizeValue').textContent = `${prefs.brushSize}%`;
+            $('colourBrushSize').title = `${prefs.brushSize}% of the model's largest side`;
+            pushBrush();
+        });
+        $('colourBrushSize').addEventListener('change', savePrefs);
+        $('colourBrushLimit').addEventListener('change', () => {
+            prefs.brushLimit = $('colourBrushLimit').value;
+            // A filament number means something only in this painting; keep it, but do not remember it.
+            if (['all', 'range', 'swatches'].includes(prefs.brushLimit)) savePrefs();
+            renderLimit();
+        });
+        // Esc leaves the brush, unless something on top of it (a menu, a dialog) is what it closes.
+        document.addEventListener('keydown', e => {
+            if (e.key !== 'Escape' || !brushOn) return;
+            if (document.querySelector('.ctx-menu')) return;
+            const open = id => { const el = $(id); return el && !el.classList.contains('hidden'); };
+            if (open('modal') || open('about')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            stopBrush();
+            if (app().setStatus) app().setStatus('Brush off', 'ok', 2000);
+        }, true);
+
+        $('btnColourTidy').addEventListener('click', tidy);
+        $('colourDetail').addEventListener('change', renderTidyHint);
+
+        render();
+    });
+
+    window.meshwrightColour = { refresh, clear, dropPaintView, stopBrush, logic };
+})();

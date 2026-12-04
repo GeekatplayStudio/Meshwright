@@ -44,6 +44,12 @@ EXEMPT = {
     "pickTree",          # builds the search tree used by picks; nothing drawn changes
     "dropPickTree",      # forgets that tree; every caller has moved vertices and invalidates
     "piecesInBoxByTree", # piecesInBox answered through the tree: a query, like its caller
+    "initBrush",         # registers input handlers; every brush method they call invalidates
+    "hitAt",             # ray query shared by pieceAt and the brush; changes nothing drawn
+    "toModel",           # pure read: a world point in model coordinates
+    "modelSize",         # pure read: the size of the box round the model
+    "brushHitAt",        # ray query for the brush, as hitAt
+    "carryPickTree",     # hands the old search tree to identical new geometry; nothing drawn changes
 }
 
 

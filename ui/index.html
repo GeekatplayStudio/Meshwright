@@ -88,6 +88,13 @@
                 </div>
             </div>
 
+            <!-- Shown while the colour brush is on, so it is clear why a drag paints -->
+            <div class="brush-banner hidden" id="brushBanner" role="status">
+                <span class="brush-banner-dot" id="brushBannerDot"></span>
+                <span id="brushBannerText">Painting</span>
+                <button type="button" id="btnBrushStop" class="btn small">Stop painting</button>
+            </div>
+
             <div class="nav">
                 <canvas id="compass" width="72" height="72"></canvas>
                 <div class="views">
@@ -323,6 +330,194 @@
                     <div id="printResult"></div>
                 </section>
 
+                <!-- Colour printing: only for multi-filament printers, so it stays shut until wanted -->
+                <section class="card card-fold" id="cardColour">
+                    <details id="colourFold">
+                        <summary><h2>Colour printing &mdash; several filaments</h2></summary>
+                        <p class="hint">For a printer that holds more than one filament, such as a Bambu Lab
+                        with an AMS. Meshwright reduces the model's colours to the filaments you will load,
+                        shows the result on the model, and exports a 3MF that opens already painted.</p>
+
+                        <p class="colour-source" id="colourSource" role="status">Open a model to start.</p>
+
+                        <div class="colour-field">
+                            <span class="colour-label" id="colourCountLabel">Filaments</span>
+                            <div class="seg colour-count" id="colourCount" role="radiogroup" aria-labelledby="colourCountLabel">
+                                <button type="button" data-count="2" role="radio">2</button>
+                                <button type="button" data-count="3" role="radio">3</button>
+                                <button type="button" data-count="4" role="radio">4</button>
+                                <button type="button" data-count="5" role="radio">5</button>
+                                <button type="button" data-count="6" role="radio">6</button>
+                                <button type="button" data-count="7" role="radio">7</button>
+                            </div>
+                            <p class="hint">Bambu Lab P3C: up to 7. One AMS: 4.</p>
+                        </div>
+
+                        <fieldset class="colour-field colour-modes">
+                            <legend class="colour-label">How should colours be grouped?</legend>
+                            <label class="colour-mode"><input type="radio" name="colourMode" value="families">
+                                <span><strong>Keep shades together</strong>
+                                <small>Light blue, dark blue and navy all become one blue.</small></span></label>
+                            <label class="colour-mode"><input type="radio" name="colourMode" value="closest">
+                                <span><strong>Closest match</strong>
+                                <small>The nearest colours to the original, even if two are shades of the same colour.</small></span></label>
+                            <label class="colour-mode"><input type="radio" name="colourMode" value="primary">
+                                <span><strong>Plain primary colours</strong>
+                                <small>Snap to standard red, blue, yellow, black, white&hellip;</small></span></label>
+                        </fieldset>
+
+                        <details class="colour-owned" id="colourOwnedFold">
+                            <summary>Only use filaments I own</summary>
+                            <label class="check"><input type="checkbox" id="chkColourOwned"><span>Choose only from these colours</span></label>
+                            <p class="hint">Add the spools you have. Meshwright then matches the model to them
+                            instead of picking shades you would have to buy.</p>
+                            <ul class="colour-owned-list" id="colourOwnedList"></ul>
+                            <button type="button" id="btnColourAddOwned" class="btn small">Add a colour</button>
+                        </details>
+
+                        <div class="colour-field">
+                            <label class="colour-inline" for="colourDetail"><span>Smallest colour detail (mm)</span>
+                                <input type="number" id="colourDetail" step="0.1" min="0" max="5" value="0.8"></label>
+                            <p class="hint">Patches smaller than this are merged into their surroundings; a 0.4 mm
+                            nozzle cannot print smaller. 0 keeps every speck.</p>
+                        </div>
+
+                        <div class="colour-actions" id="colourActions">
+                            <button type="button" id="btnColourReduce" class="btn btn-primary" disabled>Reduce colours</button>
+                            <button type="button" id="btnColourClear" class="btn hidden"
+                                    title="Takes the filament colours off so the model shows its own colours again. Undo brings the filaments back.">Back to original colours</button>
+                        </div>
+                        <div id="colourError"></div>
+
+                        <div class="colour-result hidden" id="colourResult">
+                            <p class="colour-order" id="colourOrder"></p>
+                            <ul class="colour-palette" id="colourPalette"></ul>
+                            <div class="colour-add">
+                                <input type="color" id="colourAddHex" value="#d22b2b" aria-label="Colour of the filament to add">
+                                <button type="button" id="btnColourAddFilament" class="btn small">Add filament</button>
+                                <span class="hint" id="colourAddHint">For a colour the model barely has, such as a red mouth.</span>
+                            </div>
+                            <ul class="colour-notes" id="colourNotes"></ul>
+                            <label class="check"><input type="checkbox" id="chkColourShow" checked><span>Show filament colours in the viewport</span></label>
+                            <p class="hint hidden" id="colourPiecesNote">While you pick pieces in Separate pieces, their
+                            colours show instead. Turn off Highlight there to see the filaments again.</p>
+
+                            <!-- Choosing by hand. Each is shut until wanted; most people never need them. -->
+                            <details class="colour-sub" id="colourSwatchFold">
+                                <summary>Model colours &rarr; filaments</summary>
+                                <p class="hint">The model's own colours, grouped. The small number on each is the
+                                filament it prints in now (with + when it is spread over several). Click colours to
+                                select them, then pick a filament.</p>
+                                <div class="swatch-grid" id="colourSwatches" role="group" aria-label="The model's own colours"></div>
+                                <p class="hint hidden" id="colourSwatchNone">Reduce the colours again to see the list of
+                                this model's colours.</p>
+                                <div class="colour-apply" id="colourSwatchApply">
+                                    <div class="colour-apply-head">
+                                        <span class="colour-label" id="colourSwatchTargetLabel">Print the selected colours in</span>
+                                        <button type="button" id="btnColourSwatchClear" class="link" disabled>Clear selection</button>
+                                    </div>
+                                    <div class="filament-pick" id="colourSwatchTarget" role="radiogroup" aria-labelledby="colourSwatchTargetLabel"></div>
+                                    <button type="button" id="btnColourSwatchApply" class="btn btn-primary" disabled>Print the selected colours</button>
+                                </div>
+                            </details>
+
+                            <details class="colour-sub" id="colourRangeFold">
+                                <summary>Colour range</summary>
+                                <p class="hint">Send every part of the model in a range of colours to one filament:
+                                all the reds, say, or everything very dark.</p>
+                                <div class="colour-presets" id="colourRangePresets">
+                                    <button type="button" class="btn small" data-preset="reds">Reds</button>
+                                    <button type="button" class="btn small" data-preset="yellows">Yellows</button>
+                                    <button type="button" class="btn small" data-preset="greens">Greens</button>
+                                    <button type="button" class="btn small" data-preset="blues">Blues</button>
+                                    <button type="button" class="btn small" data-preset="purples">Purples</button>
+                                    <button type="button" class="btn small" data-preset="whites">Whites</button>
+                                    <button type="button" class="btn small" data-preset="darks">Darks</button>
+                                </div>
+                                <label class="check"><input type="checkbox" id="chkColourHue" checked><span>Only these hues</span></label>
+                                <div class="hue-strip" id="colourHueStrip" aria-hidden="true"><div class="hue-dim" id="colourHueDimA"></div><div class="hue-dim" id="colourHueDimB"></div></div>
+                                <div class="range-grid" id="colourHueRows">
+                                    <label for="colourHueFrom">From</label>
+                                    <input type="range" id="colourHueFrom" class="hue-slider" min="0" max="360" step="1">
+                                    <input type="number" id="colourHueFromNum" min="0" max="360" step="1" aria-label="Hue from, in degrees">
+                                    <label for="colourHueTo">To</label>
+                                    <input type="range" id="colourHueTo" class="hue-slider" min="0" max="360" step="1">
+                                    <input type="number" id="colourHueToNum" min="0" max="360" step="1" aria-label="Hue to, in degrees">
+                                </div>
+                                <p class="hint">Going past red wraps round: from 330 to 30 is all the reds. A hue never
+                                includes greys, white or black; use brightness for those.</p>
+                                <span class="colour-label">How strong the colour is <small>(0 grey, 100 pure colour)</small></span>
+                                <div class="range-grid">
+                                    <label for="colourSatFrom">From</label>
+                                    <input type="range" id="colourSatFrom" min="0" max="100" step="1">
+                                    <span class="mono range-value" id="colourSatFromValue"></span>
+                                    <label for="colourSatTo">To</label>
+                                    <input type="range" id="colourSatTo" min="0" max="100" step="1">
+                                    <span class="mono range-value" id="colourSatToValue"></span>
+                                </div>
+                                <span class="colour-label">Brightness <small>(0 black, 100 brightest)</small></span>
+                                <div class="range-grid">
+                                    <label for="colourBrightFrom">From</label>
+                                    <input type="range" id="colourBrightFrom" min="0" max="100" step="1">
+                                    <span class="mono range-value" id="colourBrightFromValue"></span>
+                                    <label for="colourBrightTo">To</label>
+                                    <input type="range" id="colourBrightTo" min="0" max="100" step="1">
+                                    <span class="mono range-value" id="colourBrightToValue"></span>
+                                </div>
+                                <p class="colour-match" id="colourRangeMatch" role="status"></p>
+                                <span class="colour-label" id="colourRangeTargetLabel">Print it in</span>
+                                <div class="filament-pick" id="colourRangeTarget" role="radiogroup" aria-labelledby="colourRangeTargetLabel"></div>
+                                <button type="button" id="btnColourRangeApply" class="btn btn-primary wide" disabled>Apply to whole model</button>
+                            </details>
+
+                            <details class="colour-sub" id="colourBrushFold">
+                                <summary>Brush</summary>
+                                <p class="hint">Paint straight onto the model, for the places no colour range can
+                                find on its own.</p>
+                                <button type="button" id="btnColourBrush" class="btn wide" aria-pressed="false" disabled>Paint on model</button>
+                                <div class="seg colour-brush-mode" id="colourBrushMode" role="radiogroup" aria-label="What a click on the model does">
+                                    <button type="button" data-mode="paint" role="radio">Brush</button>
+                                    <button type="button" data-mode="fill" role="radio">Fill patch</button>
+                                </div>
+                                <p class="hint" id="colourBrushModeHint"></p>
+                                <span class="colour-label" id="colourBrushTargetLabel">Paint with</span>
+                                <div class="filament-pick" id="colourBrushTarget" role="radiogroup" aria-labelledby="colourBrushTargetLabel"></div>
+                                <div class="colour-inline colour-brush-size">
+                                    <label for="colourBrushSize">Brush size</label>
+                                    <input type="range" id="colourBrushSize" min="0.5" max="15" step="0.5" value="2">
+                                    <span class="mono" id="colourBrushSizeValue">2%</span>
+                                </div>
+                                <label class="colour-inline" for="colourBrushLimit"><span>Only paint over</span>
+                                    <select id="colourBrushLimit"></select></label>
+                                <p class="hint">Drag on the model to paint; each stroke is one Undo. Drag on empty space
+                                to turn the view. Right-drag, the wheel and Shift-drag work as usual. Esc stops painting.</p>
+                            </details>
+
+                            <button type="button" id="btnColourTidy" class="btn wide" disabled>Tidy specks and edges</button>
+                            <p class="hint" id="colourTidyHint"></p>
+                            <p class="colour-edit-note hidden" id="colourEditNote" role="status"></p>
+                        </div>
+
+                        <h3>Walls</h3>
+                        <p class="hint">A wall thinner than two lines of plastic prints with gaps, or not at all.</p>
+                        <div class="colour-field">
+                            <label class="colour-inline" for="colourMinWall"><span>Thinnest wall allowed (mm)</span>
+                                <input type="number" id="colourMinWall" step="0.1" min="0" max="10"
+                                       placeholder="auto (0.8 mm for a 0.4 nozzle)"></label>
+                        </div>
+                        <div class="row two">
+                            <button type="button" id="btnWallCheck" class="btn" disabled>Check walls</button>
+                            <button type="button" id="btnWallThicken" class="btn" disabled
+                                    title="Check the walls first">Thicken thin walls</button>
+                        </div>
+                        <div id="wallResult"></div>
+
+                        <p class="hint colour-export-hint">Export as <strong>3MF</strong> to open it already painted
+                        in Bambu Studio or Orca Slicer. OBJ keeps the colours for other programs. STL has no colour.</p>
+                        <button type="button" id="btnColourExport" class="btn wide" disabled>Export colour 3MF&hellip;</button>
+                    </details>
+                </section>
+
                 <!-- Export -->
                 <section class="card">
                     <h2>Export</h2>
@@ -348,6 +543,7 @@
                         </label>
                         <label class="check"><input type="checkbox" id="chkAlign" checked><span>Rest on build plate</span></label>
                     </div>
+                    <p class="hint export-colour-note hidden" id="exportColourNote"></p>
                     <button id="btnExport" class="btn btn-primary wide" disabled>Export</button>
                 </section>
 
@@ -508,6 +704,7 @@
 <script src="js/context.js"></script>
 <script src="js/marquee.js"></script>
 <script src="js/ring.js"></script>
+<script src="js/colour.js"></script>
 <script src="js/walker.js"></script>
 </body>
 </html>
