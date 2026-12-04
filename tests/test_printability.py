@@ -50,6 +50,13 @@ def test_a_machine_is_listed_once_however_its_maker_spells_it():
     assert len(ids) == len(set(ids)), "the same printer is offered twice"
 
 
+def test_a_machine_is_named_with_its_maker_said_once():
+    """"Measured against AnyCubic Anycubic Photon P1" reads as a typo."""
+    assert printers.display_name({"maker": "AnyCubic", "model": "Anycubic Photon P1"}) == "Anycubic Photon P1"
+    assert printers.display_name({"maker": "Elegoo", "model": "Mars 4 Ultra"}) == "Elegoo Mars 4 Ultra"
+    assert printers.display_name({"maker": "", "model": "Saturn"}) == "Saturn"
+
+
 def test_a_resin_printers_finest_feature_comes_from_its_screen():
     mars = printers.profile(RESIN)
     assert mars["technology"] == "resin"

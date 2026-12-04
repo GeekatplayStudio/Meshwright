@@ -241,6 +241,21 @@ def _read_fbx(file_path: str, hold=None) -> tuple[trimesh.Trimesh | None, dict, 
         scene = None
 
 
+def _fbx_placements(u_m, pin) -> list:
+    """(3x3 matrix, translation) for every place a mesh stands in its scene; identity if none."""
+    placements = []
+    try:
+        for node in pin(u_m.instances):
+            matrix = pin(pin(node).geometry_to_world)
+            columns = [pin(getattr(matrix, name)) for name in ("c0", "c1", "c2", "c3")]
+            values = np.array([[c.x, c.y, c.z] for c in columns], dtype=np.float64)
+            if np.isfinite(values).all() and abs(np.linalg.det(values[:3].T)) > 1e-12:
+                placements.append((values[:3].T.copy(), values[3].copy()))
+    except Exception:
+        placements = []                      # an FBX whose nodes cannot be read still opens
+    return placements or [(np.eye(3), np.zeros(3))]
+
+
 def _read_fbx_scene(scene, file_path: str, pin) -> tuple[trimesh.Trimesh | None, dict, str | None]:
     """The body of _load_fbx: everything it reads goes through `pin` first."""
     mesh = None
@@ -278,15 +293,23 @@ def _read_fbx_scene(scene, file_path: str, pin) -> tuple[trimesh.Trimesh | None,
 
             sub_v_idx = (uniq_keys >> 32).astype(np.int64)
             sub_uv_idx = (uniq_keys & 0xFFFFFFFF).astype(np.int64)
-
-            all_verts.append(pos_vals[sub_v_idx])
-            all_uvs.append(uv_vals[sub_uv_idx])
-            all_faces.append(inv.reshape(-1, 3) + v_offset)
-            v_offset += len(sub_v_idx)
+            local, local_uv, local_faces = pos_vals[sub_v_idx], uv_vals[sub_uv_idx], inv.reshape(-1, 3)
         else:
-            all_verts.append(pos_vals)
-            all_faces.append(tri_v_idx.reshape(-1, 3) + v_offset)
-            v_offset += len(pos_vals)
+            local, local_uv, local_faces = pos_vals, None, tri_v_idx.reshape(-1, 3)
+
+        # The numbers stored in a mesh are in its own space; where it stands in the
+        # scene — turned, scaled, moved — is on the node that places it. Many exporters
+        # (Blender among them) write a figure lying down and put the quarter turn that
+        # stands it up on that node, so reading the mesh alone lays every such model on
+        # its back. One mesh placed several times is one copy per placement.
+        for rotate, shift in _fbx_placements(u_m, pin):
+            placed = local @ rotate.T + shift
+            faces_here = local_faces if np.linalg.det(rotate) > 0 else local_faces[:, ::-1]
+            all_verts.append(placed)
+            if local_uv is not None:
+                all_uvs.append(local_uv)
+            all_faces.append(faces_here + v_offset)
+            v_offset += len(placed)
 
     if all_verts:
         # vstack copies, so nothing handed back still points into ufbx's memory.

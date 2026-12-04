@@ -74,7 +74,7 @@
                 <div class="seg">
                     <button id="btnOpenUv" title="2D UV Island Unfold View" disabled>2D UVs</button>
                 </div>
-                <div class="seg detail-seg" id="segDetail" title="How much of the model the viewport draws. Repair, reduce and export always use all of it.">
+                <div class="seg detail-seg" id="segDetail" title="How much of the model the viewport draws. Repair, Simplify and export always use all of it.">
                     <span class="detail-label">Detail</span>
                     <input type="range" id="viewDetail" min="5" max="100" step="5" value="100" disabled>
                     <span class="mono detail-value" id="valDetail">100%</span>
@@ -315,6 +315,9 @@
                         shows the result on the model, and exports a 3MF that opens already painted.</p>
 
                         <p class="colour-source" id="colourSource" role="status">Open a model to start.</p>
+                        <!-- The one switch for colours in the viewport: the filaments once reduced,
+                             the model's own colours before that. colour.js names it for which. -->
+                        <label class="check colour-show hidden"><input type="checkbox" id="chkColourShow" checked><span>Show filament colours in the viewport</span></label>
 
                         <div class="colour-field">
                             <span class="colour-label" id="colourCountLabel">How many filaments</span>
@@ -378,7 +381,6 @@
                             <p class="colour-order" id="colourOrder"></p>
                             <ul class="colour-palette" id="colourPalette"></ul>
                             <ul class="colour-notes" id="colourNotes"></ul>
-                            <label class="check"><input type="checkbox" id="chkColourShow" checked><span>Show filament colours in the viewport</span></label>
                             <p class="hint hidden" id="colourPiecesNote">While you pick pieces in Separate pieces, their
                             colours show instead. Turn off Highlight there to see the filaments again.</p>
 
@@ -678,7 +680,7 @@
         <section>
             <h3>How it works</h3>
             <ol>
-                <li><strong>Load</strong> &mdash; BLEND (requires an installed Blender), OBJ, FBX, GLB/GLTF, STL, PLY, 3MF, DAE, OFF are read with trimesh (ufbx and MeshLab as fallbacks); materials are skipped and duplicate vertices merged.</li>
+                <li><strong>Load</strong> &mdash; BLEND (requires an installed Blender), OBJ, FBX, GLB/GLTF, STL, PLY, 3MF, DAE, OFF are read with trimesh (ufbx and MeshLab as fallbacks). Textures and per-face colours are kept beside the geometry, the model is stood upright when the file says which way is up, and duplicate vertices are merged.</li>
                 <li><strong>Diagnose</strong> &mdash; open holes, boundary and non-manifold edges, face winding, inside-out normals, degenerate, duplicate and sliver triangles, unused vertices, separate shells, scale, volume and genus. Every issue carries its location so it can be highlighted on the model. A 0&ndash;100 readiness score summarises the result.</li>
                 <li><strong>Repair</strong> &mdash; a staged pipeline where each stage is measured and kept only if it helps: cleanup &rarr; orientation &rarr; small-hole filling &rarr; MeshFix &rarr; MeshLab non-manifold repair &rarr; Manifold3D solid reconstruction &rarr; voxel remesh as last resort. It re-runs until the mesh stops changing, then re-analyses the final result.</li>
                 <li><strong>Refine</strong> &mdash; sliver triangles are merged into larger neighbours (needles collapsed, caps flipped); polygon count is reduced three ways &mdash; QuadriFlow smart retopology (clean curvature-aligned quads, true low-poly), uniform isotropic remeshing, or topology-preserving quadric collapse &mdash; always with the measured surface deviation; separate pieces can be highlighted and removed; the model can be rotated with a gizmo or in 90&deg; steps.</li>

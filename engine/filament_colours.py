@@ -34,6 +34,16 @@ MODES = ("families", "closest", "primary")
 #   "difference"  the colours most alike (two blues become one, the small red is kept)
 PRIORITIES = ("area", "difference")
 MIN_DIFFERENT_SHARE = 0.001     # below this a colour is noise even when difference is what counts
+# Judged by difference, a change of hue counts for this much more than a change of
+# lightness. By the plain numbers a mid grey is further from a light grey than from a
+# muted brown — but two greys are "the same colour, lighter", and the brown is not.
+DIFFERENT_HUE = 3.0
+
+
+def _apart(a, b) -> float:
+    """How different two OKLab colours look, with hue weighing more than lightness."""
+    d = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
+    return float(d[0] ** 2 + (DIFFERENT_HUE ** 2) * (d[1] ** 2 + d[2] ** 2))
 MIN_FILAMENTS, MAX_FILAMENTS = 2, 16
 
 # A family holding less of the surface than this is folded into its nearest
@@ -379,7 +389,7 @@ def _by_family(lab, weights, count, split: bool, different: bool = False):
         mixed = (lead(a) in NEUTRAL) != (lead(b) in NEUTRAL)
         # By difference, how much surface a colour covers is left out of it: the two
         # that look most alike go together, however large or small they are.
-        apart = float(((a.mean - b.mean) ** 2).sum()) if different else _ward(a, b)
+        apart = _apart(a.mean, b.mean) if different else _ward(a, b)
         return apart * (NEUTRAL_APART if mixed else 1.0)
 
     while len(clusters) > count:
@@ -473,7 +483,7 @@ def _by_difference(lab, weights, count):
     total = float(weights.sum())
 
     def nearest_pair(candidates):
-        return min((float(((clusters[i].mean - clusters[j].mean) ** 2).sum()), i, j)
+        return min((_apart(clusters[i].mean, clusters[j].mean), i, j)
                    for i in candidates for j in range(len(clusters)) if i != j)
 
     def join(i, j):

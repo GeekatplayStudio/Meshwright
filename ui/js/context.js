@@ -94,11 +94,11 @@
         if (n) {
             rows.push({ label: 'Move…', hint: 'drag handle', act: () => startMove(selected) });
             rows.push({
-                label: `Reduce detail`, submenu: [0.5, 0.25, 0.1].map(keep => ({
+                label: 'Simplify', submenu: [0.5, 0.25, 0.1].map(keep => ({
                     label: `Keep ${Math.round(keep * 100)}%`,
-                    act: () => run(`Reducing ${n} piece${many ? 's' : ''}`,
+                    act: () => run(`Simplifying ${n} piece${many ? 's' : ''}`,
                                    () => api().optimize_pieces(list, keep),
-                                   'Reduced — the rest of the model is untouched'),
+                                   'Simplified — the rest of the model is untouched'),
                 })),
             });
             if (many) {

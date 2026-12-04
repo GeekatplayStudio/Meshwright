@@ -48,7 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 // Toast bodies are plain text, so no markup here.
                 body: `${fmt(detail.faces_total)} triangles is a lot to draw, so the view is simplified `
                     + `to ${fmt(detail.faces_shown)} to keep things quick. Drag the Detail slider up for `
-                    + `the full mesh — diagnostics, repair, reduce and export always use every triangle.`,
+                    + `the full mesh — diagnostics, repair, Simplify and export always use every triangle.`,
                 ms: 14000 });
         }
     }
@@ -655,11 +655,11 @@ document.addEventListener('DOMContentLoaded', () => {
         ['Ctrl+Z', 'Undo'], ['Ctrl+Y / Ctrl+Shift+Z', 'Redo'], ['Ctrl+R', 'Repair mesh'], ['Ctrl+U', 'Re-analyse'],
         ['Click', 'Select a piece'], ['Shift+click', 'Add or remove a piece'],
         ['Ctrl+A', 'Select all pieces'], ['Alt+drag', 'Select pieces inside a box'],
-        ['Shift+click', 'Add or remove a piece'], ['Right-click', 'What can be done to this piece'], ['Delete', 'Remove selected pieces'], ['R', 'Rotation gizmo'],
+        ['Right-click', 'What can be done to this piece'], ['R', 'Rotation gizmo'],
         ['F', 'Fit view'], ['W', 'Wireframe'], ['E', 'Open-edge highlight'], ['G', 'Build plate'],
         ['1 – 7', 'Top · Front · Right · Iso · Bottom · Back · Left'], ['Esc', 'Clear highlight / close dialog'],
         ['Ctrl+`', 'Console'], ['Ctrl+N', 'Close model / start over'],
-        ['Del', 'Remove ticked pieces, or close the model'], ['?', 'This list'],
+        ['Del', 'Remove selected pieces, or close the model'], ['?', 'This list'],
     ];
     function showHelp() {
         openModal('Keyboard shortcuts',
@@ -781,6 +781,7 @@ document.addEventListener('DOMContentLoaded', () => {
         current = a;
         const s = a.stats;
         $('fileName').textContent = s.filename || '';
+        $('fileName').title = s.filename || '';      // the whole name, when the bar is too narrow for it
 
         // score ring
         const ring = $('scoreRing');
@@ -982,6 +983,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('shellList').innerHTML = '';
         $('shellCount').textContent = '';
         $('fileName').textContent = '';
+        $('fileName').title = '';
         $('stateBadge').textContent = '';
         $('reduceResult').textContent = '';
         if (window.meshwrightPrinter) window.meshwrightPrinter.clear();
@@ -1397,6 +1399,15 @@ document.addEventListener('DOMContentLoaded', () => {
     $('btnIssues').addEventListener('click', e => e.currentTarget.classList.toggle('active', window.viewer.toggleEdges()));
     $('btnGrid').addEventListener('click', e => e.currentTarget.classList.toggle('active', window.viewer.toggleGrid()));
     $('btnFit').addEventListener('click', () => window.viewer.fit());
+
+    // The toolbar wraps onto more rows in a narrow viewport; what sits under it
+    // (the brush banner) follows its height rather than a fixed guess.
+    const tools = document.querySelector('.viewport-tools');
+    if (tools && window.ResizeObserver) {
+        new ResizeObserver(() => {
+            $('dropZone').style.setProperty('--tools-h', `${tools.offsetHeight}px`);
+        }).observe(tools);
+    }
 
     const light = () => window.viewer.setLight(+$('lightAz').value, +$('lightEl').value, +$('lightPow').value);
     ['lightAz', 'lightEl', 'lightPow'].forEach(id => $(id).addEventListener('input', light));

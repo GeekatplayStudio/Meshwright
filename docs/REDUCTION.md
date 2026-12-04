@@ -1,6 +1,6 @@
 # Reducing polygons
 
-Meshwright offers three engines behind one **Reduce** panel. All of them target an
+Meshwright offers three engines behind one **Simplify** card. All of them target an
 **absolute face count**, and all of them report how far the result strays from the original.
 
 ## Choosing an engine

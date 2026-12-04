@@ -285,6 +285,33 @@ test('hue ranges wrap through red and never take in greys; the colour list sorts
     assert.deepEqual(sorted, [5, 3, 2, 4, 1]);
 });
 
+test('one switch shows the filaments once reduced, and the model\'s own colours before that', () => {
+    const painted = logic.viewSwitch(true, false);
+    assert.equal(painted.enabled, true);
+    assert.equal(painted.shows, 'paint');
+    assert.match(painted.label, /filament colours/);
+    // Painted wins: an own-colour list cannot be there alongside paint, but if it were, paint is what shows.
+    assert.equal(logic.viewSwitch(true, true).shows, 'paint');
+    const own = logic.viewSwitch(false, true);
+    assert.equal(own.enabled, true);
+    assert.equal(own.shows, 'own');
+    assert.match(own.label, /model's colours/);
+    const none = logic.viewSwitch(false, false);
+    assert.equal(none.enabled, false);
+    assert.equal(none.shows, null);
+});
+
+test('opening a file, new paint, or going back to the original colours ticks the switch; nothing else does', () => {
+    assert.equal(logic.showsAfter('load', false, false), true, 'a file just opened shows its colours');
+    assert.equal(logic.showsAfter('load_model', true, true), true);
+    assert.equal(logic.showsAfter('recover', false, false), true);
+    assert.equal(logic.showsAfter('reduce_colours', false, true), true, 'new paint shows');
+    assert.equal(logic.showsAfter('clear_colours', true, false), true, 'back to the model\'s own colours');
+    assert.equal(logic.showsAfter('repair', false, false), false, 'a hidden view stays hidden through a repair');
+    assert.equal(logic.showsAfter('brush_colours', true, true), false, 'or a brush stroke');
+    assert.equal(logic.showsAfter(undefined, false, false), false);
+});
+
 test('a paint result keeps the camera; a load or a changed shape frames the model', () => {
     const viewer = makeViewer();
     let fits = 0;

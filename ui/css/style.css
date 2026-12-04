@@ -31,17 +31,25 @@ body {
 .app { display: flex; flex-direction: column; height: 100vh; }
 
 /* Top bar */
+/* One line at any width the window allows: the buttons keep their size, the file
+   name gives up room first, and below 1100 px the studio name steps out of the way. */
 .topbar {
-    height: 48px; display: flex; align-items: center; justify-content: space-between;
+    height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
     padding: 0 16px; background: var(--bg-2); border-bottom: 1px solid var(--line); flex-shrink: 0;
 }
-.brand { display: flex; align-items: center; gap: 10px; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; padding: 4px 6px; margin-left: -6px; border-radius: 6px; }
+.brand { display: flex; align-items: center; gap: 10px; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; padding: 4px 6px; margin-left: -6px; border-radius: 6px; flex-shrink: 0; white-space: nowrap; }
 .brand:hover { background: var(--bg-3); }
 .brand-mark { width: 24px; height: 24px; border-radius: 6px; }
 .brand-name { font-weight: 600; font-size: 15px; letter-spacing: .2px; }
 .brand-studio { color: var(--muted); font-size: 12px; padding-left: 10px; border-left: 1px solid var(--line); }
-.topbar-actions { display: flex; align-items: center; gap: 14px; }
+.topbar-actions { display: flex; align-items: center; justify-content: flex-end; gap: 14px; flex: 1; min-width: 0; }
+.topbar-actions > * { flex-shrink: 0; white-space: nowrap; }
+.topbar-actions > .file-name { flex-shrink: 1; min-width: 0; }
 .file-name { color: var(--muted); font-family: var(--mono); font-size: 12px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) {
+    .brand-studio { display: none; }
+    .topbar-actions { gap: 10px; }
+}
 
 /* Layout */
 .workspace { flex: 1; display: grid; grid-template-columns: 1fr 6px 340px; min-height: 0; }
@@ -95,10 +103,25 @@ body.resizing #webgl { pointer-events: none; }
     background: rgba(217,164,65,.06); display: flex; align-items: center; justify-content: center;
     color: var(--accent-2); font-size: 15px; pointer-events: none; z-index: 5;
 }
-.viewport-tools { position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; z-index: 3; }
+/* The toolbar stops short of the compass column on the right (--nav-w wide), and
+   wraps onto another row rather than running under it or off the edge. */
+.viewport { --nav-w: 88px; container-type: inline-size; }
+.viewport-tools {
+    position: absolute; top: 12px; left: 12px; right: calc(var(--nav-w) + 24px);
+    display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px 8px; z-index: 3; pointer-events: none;
+}
+.viewport-tools > * { pointer-events: auto; }
 .seg { display: flex; background: rgba(23,25,28,.9); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; backdrop-filter: blur(6px); }
 .seg button {
     background: none; border: 0; color: var(--muted); padding: 6px 11px; font: inherit; font-size: 12px; cursor: pointer;
+    white-space: nowrap;
+}
+/* A narrow viewport (small window, or a wide panel) tightens the toolbar buttons
+   so it needs two rows rather than four. */
+@container (max-width: 820px) {
+    .viewport-tools .seg button { padding: 6px 7px; }
+    .viewport-tools .detail-seg { padding: 0 8px; gap: 6px; }
+    .viewport-tools .detail-seg input[type=range] { width: 64px; }
 }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button:hover { color: var(--text); background: var(--bg-3); }
@@ -192,9 +215,21 @@ body.resizing #webgl { pointer-events: none; }
 input[type=range] { flex: 1; min-width: 0; -webkit-appearance: none; height: 3px; background: var(--line); border-radius: 2px; outline: none; }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--text); border: 2px solid var(--bg-3); cursor: pointer; }
 input[type=range]:disabled::-webkit-slider-thumb { background: var(--muted); }
+/* Our own arrow, drawn in the padding on the right, so a long name stops with an
+   ellipsis before it instead of running underneath (the full name is the tooltip). */
 select {
-    background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; outline: none;
+    -webkit-appearance: none; appearance: none;
+    background-color: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 24px 6px 8px; font: inherit; outline: none; min-width: 0; max-width: 100%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+                      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%;
+    background-size: 4px 4px, 4px 4px;
+    background-repeat: no-repeat;
 }
+select:disabled { opacity: .5; }
+select option { background-color: var(--bg-2); color: var(--text); }
 .check { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 12px; cursor: pointer; }
 /* Top-aligned, so a label that wraps to two lines keeps its box beside the first. */
 .check input { accent-color: var(--accent); width: 14px; height: 14px; margin-top: 2px; flex-shrink: 0; }
@@ -238,10 +273,11 @@ select {
 .btn.active { border-color: var(--accent); color: var(--accent-2); }
 
 /* Compass + preset views */
-.nav { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+/* A column of its own, --nav-w wide, that the toolbar never reaches into. */
+.nav { position: absolute; top: 12px; right: 12px; z-index: 3; width: var(--nav-w); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 #compass { width: 72px; height: 72px; border-radius: 50%; background: rgba(23,25,28,.75); border: 1px solid var(--line); }
-.views { display: grid; grid-template-columns: repeat(4, auto); gap: 2px; background: rgba(23,25,28,.9); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px; }
-.views button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 10px; padding: 3px 7px; border-radius: 4px; cursor: pointer; }
+.views { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: rgba(23,25,28,.9); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px; }
+.views button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 10px; padding: 3px 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
 .views button:hover { color: var(--text); background: var(--bg-3); }
 .card h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; }
 .card h2 .links { display: flex; gap: 12px; }
@@ -308,6 +344,7 @@ select {
 .presets button { flex: 1; background: var(--bg-2); border: 1px solid var(--line); color: var(--muted); border-radius: 5px; font: inherit; font-size: 11px; padding: 3px 0; cursor: pointer; }
 .presets button:hover { color: var(--text); border-color: #353a42; }
 #reduceResult { margin-top: 6px; min-height: 14px; }
+#reduceResult:empty { display: none; }   /* no empty strip under the button before there is a result */
 #reduceResult .dev-ok { color: var(--good); }
 #reduceResult .dev-warn { color: var(--warn); }
 
@@ -649,6 +686,7 @@ body.working { cursor: progress; }
 #printerTune input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12px; outline: none; width: 100%; }
 #printerTune input:focus { border-color: var(--accent); }
 #printResult { margin-top: 10px; }
+#printResult .stats { margin-bottom: 8px; }
 .print-verdict { font-weight: 600; padding: 7px 10px; border-radius: 6px; border-left: 3px solid var(--line); background: var(--bg); }
 .print-verdict.good { color: var(--good); border-left-color: var(--good); }
 .print-verdict.warn { color: var(--warn); border-left-color: var(--warn); }
@@ -765,6 +803,8 @@ body.working { cursor: progress; }
 /* The PBR sliders' names are longer than the usual row label. */
 #cardTexture .row > span:first-child { width: 72px; flex-shrink: 0; }
 #cardTexture h3 { margin-top: 12px; }
+/* The two ticks between the sliders take the sliders' spacing, not none. */
+#cardTexture .check { margin-bottom: 6px; }
 
 /* ------------------------------------------------------------------- Jewellery
    A small audience, so the card stays shut until someone opens it — and then
@@ -775,7 +815,8 @@ body.working { cursor: progress; }
 .ring-blender-state.ok { color: var(--good); }
 .ring-blender-state.missing { color: var(--warn); }
 .ring-blender .btn.small { height: 26px; padding: 0 10px; flex-shrink: 0; }
-#cardRing input[type=number], #cardRing select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12px; outline: none; width: 100%; }
+#cardRing input[type=number], #cardRing select { background-color: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12px; outline: none; width: 100%; }
+#cardRing select { padding-right: 24px; }
 #cardRing input[type=number]:focus, #cardRing select:focus { border-color: var(--accent); }
 .row label.check.ring-check { flex-direction: row; align-items: center; align-self: end; padding-bottom: 8px; }
 .ring-check input { margin-top: 0; }
@@ -835,7 +876,7 @@ body.working { cursor: progress; }
 .colour-name b { font-weight: 500; }
 .colour-name .share { font-family: var(--mono); color: var(--muted); font-size: 11px; margin-left: 6px; }
 .colour-name small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#cardColour .colour-palette select { padding: 3px 4px; font-size: 11px; max-width: 112px; }
+#cardColour .colour-palette select { padding: 3px 20px 3px 4px; font-size: 11px; max-width: 112px; background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%; }
 .colour-notes { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 6px 0 8px; }
 .colour-notes:empty { display: none; }
 .colour-notes li { color: var(--muted); font-size: 12px; line-height: 1.5; padding-left: 10px; border-left: 2px solid var(--line); }
@@ -923,13 +964,17 @@ input[type=range].hue-slider { height: 6px; background: linear-gradient(90deg, h
 .colour-brush-size label { white-space: nowrap; }
 .colour-brush-size input[type=range] { flex: 1; }
 .colour-brush-size .mono { min-width: 34px; text-align: right; color: var(--text); }
-#cardColour #colourBrushLimit { max-width: 170px; }
+/* "Only paint over" stays on one line; the select gives up the room, not the label. */
+#cardColour #colourBrushLimit { flex: 0 1 170px; min-width: 0; max-width: 170px; }
+label[for="colourBrushLimit"] > span { white-space: nowrap; }
 #btnColourTidy { margin-top: 10px; }
 #btnColourClear { margin-top: 10px; }
 .colour-edit-note { margin-top: 8px; padding: 7px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--info); color: var(--text); font-size: 12px; line-height: 1.5; }
 
 /* The banner over the viewport while the brush is on. */
-.brush-banner { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 8px;
+/* Under the toolbar, however many rows it has wrapped to (app.js keeps --tools-h), and
+   centred in the toolbar's width so it stays clear of the compass column. */
+.brush-banner { position: absolute; top: calc(var(--tools-h, 30px) + 24px); left: calc(50% - (var(--nav-w) + 12px) / 2); transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 8px;
     background: rgba(23,25,28,.94); border: 1px solid var(--accent); border-radius: 20px; padding: 4px 4px 4px 10px; font-size: 12px; color: var(--text); white-space: nowrap; }
 .brush-banner-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--line); flex-shrink: 0; }
 .brush-banner .btn.small { height: 24px; padding: 0 10px; font-size: 12px; border-radius: 14px; }

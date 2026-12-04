@@ -98,6 +98,21 @@ def machine_id(machine: dict) -> str:
     return f"{maker}|{model}".lower()
 
 
+def display_name(machine: dict) -> str:
+    """
+    The machine as a person would say it: maker, then model, said once.
+
+    A slicer's own name for a printer usually starts with the maker already
+    ("Anycubic Photon P1" under vendor "AnyCubic"), and putting the maker in front
+    of that again reads as a typo: "AnyCubic Anycubic Photon P1".
+    """
+    maker = str(machine.get("maker", "")).strip()
+    model = str(machine.get("model", "")).strip()
+    if maker and model.lower().startswith(maker.lower()):
+        return model
+    return f"{maker} {model}".strip()
+
+
 def catalogue() -> dict:
     """Every machine on offer, and which of them this PC's slicer knows about."""
     machines = {machine_id(m): dict(m, id=machine_id(m)) for m in _embedded()}
@@ -138,7 +153,7 @@ def profile(printer_id: str = "", technology: str = "", pixel_um: float = 0.0,
         smallest = nozzle * FDM_MIN_NOZZLES
         basis = f"{nozzle:g} mm nozzle"
 
-    name = f"{machine.get('maker', '')} {machine.get('model', '')}".strip() or (
+    name = display_name(machine) or (
         "Resin printer" if technology == "resin" else "Filament printer")
     return {
         "id": machine.get("id", ""), "name": name, "technology": technology,

@@ -4,6 +4,25 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-04
+
+### Fixed
+- **FBX models no longer open lying on their back.** An FBX keeps where a mesh stands — turned,
+  scaled, moved — on the node that places it, and many exporters put the quarter turn that stands
+  a figure up there. Meshwright was reading the mesh alone. It now applies the placement, so the
+  model opens the way the file says it stands. A file that is itself saved lying down still opens
+  lying down; turn it with the Orientation card.
+- **"The most different colours" now puts hue ahead of lightness.** A grey model with small brown
+  and blue details came out as four greys; the muted details now get their own filaments.
+- Long printer names no longer run under the dropdown arrow, and a machine's maker is no longer
+  said twice ("AnyCubic Anycubic Photon P1").
+- The viewport toolbar wraps instead of cutting buttons off, never sits under the compass, and
+  the top bar stays on one line down to the smallest window.
+- A model's own colours hidden by a shading mode come back with a visible switch in Colour
+  printing, which also says when they are hidden.
+- The right-click menu says **Simplify**, like the card that does the same job.
+
+
 ## [1.10.0] - 2026-12-04
 
 ### Added

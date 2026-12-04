@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-1.10.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.11.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#install)
@@ -25,8 +25,8 @@ by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells you **what is wrong, exactly where it is on the model, what it did about it, and what the result actually measures** — and it never silently throws your work away.
 
 <div align="center">
-<img src="docs/images/06-pbr.png" width="900" alt="A 2.9-million-triangle textured model in Meshwright">
-<br><em>A 2,964,400-triangle AI-generated model with its full PBR material set. Loaded in 13 seconds; the viewport draws a simplified copy so it appears immediately, while every measurement, repair and export uses all of it.</em>
+<img src="docs/images/06-pbr.png" width="900" alt="A 4.8-million-triangle textured creature in Meshwright">
+<br><em>A 4,790,622-triangle AI-generated creature with its texture. It opens in under a minute; the viewport draws a simplified copy so it appears immediately, while every measurement, repair and export uses all of it.</em>
 </div>
 
 ---
@@ -127,8 +127,8 @@ Meshwright keeps whatever textures came with your model, and keeps them lined up
 **They stay put.** Texture coordinates are held per face corner, beside the mesh rather than inside it, so the geometry stays a properly welded solid while they travel with it. Repairing or decimating a textured model does not turn it into a pile of pieces, and the readiness score reflects the real geometry. Measured drift after decimating to a fiftieth of the original face count: under half a texel on a 2048px map.
 
 <div align="center">
-<img src="docs/images/14-reduced-wireframe.png" width="900" alt="A textured model reduced from 2.96 million to 40,000 faces">
-<br><em>2,964,400 → 40,000 triangles, 98.7% fewer, maximum surface deviation 0.025 mm — with the PBR material still mapped correctly.</em>
+<img src="docs/images/14-reduced-wireframe.png" width="900" alt="A textured model simplified from 4.79 million to 40,000 faces">
+<br><em>4,790,622 → 40,000 triangles, 99.2% fewer — with the texture still mapped correctly, and the deviation from the original measured and shown.</em>
 </div>
 
 **Check it against your printer.** Pick your machine in the panel — 216 of them, resin and filament, from Elegoo, Anycubic, Phrozen, Creality, Bambu Lab, Prusa and two dozen other makers — and Meshwright measures whether the detail in the model is something that machine can physically make. A resin printer is limited by its screen (an Elegoo Mars 4 Ultra is 153.4 mm across 8520 pixels, so one pixel is 18 µm); a filament printer is limited by its nozzle. The same model can be perfect on one and hopeless on the other. Anything too fine is listed and can be clicked to light up on the model, and where detail would be lost you are told the size at which none would be. It reports and points — it never changes the model, because what to do about it is your call. Nothing is claimed unless two independent measurements agree: what cannot be confirmed says so, because a printability check that quietly guesses is worse than none.
@@ -149,7 +149,7 @@ A model with millions of triangles takes a while to draw, so Meshwright shows a 
 <br><em>2,964,400 triangles drawn as 899,999 so it appears immediately — and it tells you, rather than quietly showing you something else.</em>
 </div>
 
-This is the picture only. The diagnostics, repair, reduce, retopology and every export always use every triangle in the model — the number in the Measurements card is the real one.
+This is the picture only. The diagnostics, Repair, Simplify and every export always use every triangle in the model — the number in the Measurements card is the real one.
 
 ### 5 · Simplify — smart retopology down to low-poly
 
@@ -181,7 +181,7 @@ Multi-part models rarely want the same treatment everywhere. Right-click any pie
 | | |
 |---|---|
 | **Move…** | A drag handle on the selection. Shift a piece clear of the body, space parts across the plate, release to commit. Escape cancels. |
-| **Reduce detail** | Keep 50%, 25% or 10% — of *those pieces only*. A chunky base thins down while the figure above it keeps every triangle. |
+| **Simplify** | Keep 50%, 25% or 10% of the polygons — of *those pieces only*. A chunky base thins down while the figure above it keeps every triangle. |
 | **Merge into one solid** | A boolean union, not a concatenation: two overlapping halves become one watertight body a slicer can fill. Pieces that do not touch say so rather than pretending to join. |
 | **Keep only these** / **Remove** | Isolate the parts you want, or drop the ones you don't. |
 
@@ -299,17 +299,37 @@ Open a coloured model, say how many filaments the printer holds, and Meshwright 
 
 Specks of colour smaller than the nozzle can print are folded into their surroundings. Every filament's colour can be changed to the spool you will actually load, two can be merged, and it is all undoable. Colours are read from a texture, from vertex colours or from per-part materials, and they follow the model through Repair and Simplify.
 
-**And when the automatic answer is not yours**, decide by hand: see the model's colours reduced to 32 and send any of them to any filament, send a whole **hue range** to one filament, add a filament the model barely has, or **paint straight on the model** with a brush that can be limited to a colour range — so the mouth becomes red and the teeth white without touching the black around them. *Back to original colours* takes it all off again; the model's own colours are never changed.
+<div align="center">
+<img src="docs/images/17-colour-reduce.png" width="900" alt="A grey robot reduced to four filaments: grey, black, brown and dark blue">
+<br><em>Four filaments, keeping <strong>the most different colours</strong>: the small brown and blue details get a spool each, ahead of a third shade of grey.</em>
+</div>
 
-**Walls are checked against the nozzle** in the **Wall thickness** card, which stands on its own because thin walls spoil a one-colour print just as surely: anything thinner than two lines (0.8 mm on a 0.4 mm nozzle) is measured and reported, and *Thicken thin walls* pushes the surface out only where it is too thin — without adding or removing a face, so any colours stay put.
+**You choose what gives way** when the model has more colours than the printer has spools: *the biggest areas* (a small detail can lose its colour to a second shade of a large one) or *the most different colours* (colours that look alike are combined first, and a change of hue counts for more than a change of lightness).
+
+**And when the automatic answer is not yours**, decide by hand: see the model's colours reduced to 32 and send any of them to any filament, send a whole **hue range** to one filament, add a filament the model barely has, or **paint straight on the model** with a brush that can be limited to a colour range — so the mouth becomes red and the teeth white without touching the black around them. *Back to original colours* takes it all off again; the model's own colours are never changed. What you paint by hand counts as the model's colour from then on, so you can paint a detail and reduce again without losing it.
+
+<div align="center">
+<img src="docs/images/18-colour-brush.png" width="900" alt="Painting an added red filament onto the model with the brush">
+<br><em>A filament the model never had, added and brushed on by hand.</em>
+</div>
+
+**Walls are checked against the nozzle** in the **Wall thickness** card, which stands on its own because thin walls spoil a one-colour print just as surely: anything thinner than two lines (0.8 mm on a 0.4 mm nozzle) is measured and reported, and *Thicken thin walls* pushes the surface out only where it is too thin — without adding or removing a face, so any colours stay put. A model that arrives a fraction of a millimetre tall — a file made in metres — is told apart from one with thin walls: the card says the size is the problem and sets it for you.
+
+<div align="center">
+<img src="docs/images/16-wall-thickness.png" width="900" alt="Wall thickness card saying the model is too small to print, not too thin, with a size to set">
+</div>
 
 **Export 3MF and it opens already painted** in Bambu Studio or Orca Slicer, on the printer you already have set up, using its filaments 1, 2, 3… in the order Meshwright lists them. No slicing, no supports, no infill — that is the slicer's job. Meshwright hands it a closed, repaired, coloured model.
+
+<div align="center">
+<img src="docs/images/19-export.png" width="900" alt="Export file card with 3MF selected for a painted model">
+</div>
 
 ### 16 · Export
 
 STL, OBJ, PLY, OFF, GLB, glTF or 3MF with source-unit scaling (mm / cm / in) and build-plate alignment, plus a **JSON report** of the diagnostics and every operation applied — good for client sign-off or a print-farm audit trail.
 
-OBJ, GLB and glTF carry your UV coordinates and PBR maps out with the model. STL, PLY, OFF and 3MF have no way to store them and are written as geometry only — which is what a slicer wants anyway. A model with **filament colours** is the exception: 3MF then carries which filament each triangle is printed in, and OBJ carries the colours on its vertices.
+OBJ, GLB and glTF carry your UV coordinates and PBR maps out with the model. STL, PLY, OFF and 3MF have no way to store them and are written as geometry only — which is what a slicer wants anyway. A model with **filament colours** is the exception: 3MF then carries which filament each triangle is printed in, and OBJ carries the colours on its vertices. An **STL remembers its colours too** — one per triangle, in the two spare bytes the format leaves after each, with the exact filament colours in the header — so opening it in Meshwright again brings them back exactly. Every other program sees an ordinary STL, and slicers do not read colour from one: for a multi-colour print, send the 3MF.
 
 Meshwright checks the mesh as it writes it, and says so on screen when the file **is not a closed solid**: an open surface makes a slicer produce a single-wall shell with no infill, no matter what the slicer settings say. Inside-out models are turned the right way out on the way to the file.
 
@@ -335,6 +355,10 @@ It renders on demand rather than continuously, so an idle window costs the GPU n
 ## The panel
 
 The cards on the right are in the order the work is done, under a heading for each step:
+
+<div align="center">
+<img src="docs/images/20-panel.png" width="900" alt="The side panel: Inspect, Fix and shape, Surface and colour, Before you print, Export">
+</div>
 
 | Step | Cards |
 |---|---|

@@ -60,7 +60,6 @@
     let prefs = { ...DEFAULTS };
     let colours = null;       // the engine's colour summary for the current state
     let busy = false;
-    let ownHidden = false;    // a shading mode was chosen over the model's own colours
     let keepWalls = false;    // the next refresh comes from this panel and leaves the geometry alone
     let takeOver = false;     // the next refresh should put the paint on screen over the piece colours
     let wallsThin = false;    // the last wall check, on this geometry, found walls too thin
@@ -173,6 +172,21 @@
             });
         },
 
+        /* The one switch for colours in the viewport. It shows the filaments once the
+           colours are reduced, and before that the colours the model came with, if any. */
+        viewSwitch(hasPaint, hasOwn) {
+            if (hasPaint) return { enabled: true, shows: 'paint', label: 'Show filament colours in the viewport' };
+            if (hasOwn) return { enabled: true, shows: 'own', label: 'Show the model\'s colours in the viewport' };
+            return { enabled: false, shows: null, label: 'Show filament colours in the viewport' };
+        },
+
+        /* Whether a new state ticks the switch: a file just opened, new paint, or the
+           paint taken off (the model's own colours come back). Anything else leaves
+           it as the person set it. */
+        showsAfter(operation, hadPaint, hasPaint) {
+            return /^(load|recover)/.test(String(operation || '')) || !!hadPaint !== !!hasPaint;
+        },
+
         /* A remembered range, made safe to use. */
         cleanRange(r) {
             const src = r && typeof r === 'object' ? r : RANGE;
@@ -194,6 +208,9 @@
 
     const paint = () => (colours && colours.paint) || null;
     const palette = () => (paint() && paint().palette) || [];
+    // The colours the model came with, one per face, before any reducing.
+    const own = () => (colours && Array.isArray(colours.own) && colours.own.length ? colours.own : null);
+    const viewSwitch = () => logic.viewSwitch(!!paint(), !!own());
     const hasModel = () => !!app().hasModel;
 
     /* ---------- remembered choices ---------- */
@@ -302,7 +319,15 @@
         const from = colours.source === 'texture' ? 'Colours come from the texture.'
             : 'Colours come from the model\'s own colours.';
         const n = palette().length;
-        line.textContent = n ? `${from} Painted with ${n} filament${n === 1 ? '' : 's'}.` : from;
+        if (n) {
+            line.textContent = `${from} Painted with ${n} filament${n === 1 ? '' : 's'}.`;
+        } else if (own() && !$('chkColourShow').checked) {
+            // Hidden by a shading mode, or by the switch: say so where the colours are described.
+            line.textContent = 'This model has its own colours, but they are hidden in the viewport. '
+                + 'Tick "Show the model\'s colours in the viewport" just below to see them again.';
+        } else {
+            line.textContent = from;
+        }
     }
 
     /* ---------- the result ---------- */
@@ -415,7 +440,11 @@
             $('btnColourReduce').title = 'Starts again from the model\'s own colours. What you painted by hand '
                 + 'is kept as the colour you gave it.';
         }
-        $('chkColourShow').disabled = !p;
+        const view = viewSwitch();
+        const show = $('chkColourShow');
+        show.disabled = !view.enabled;
+        show.closest('label').classList.toggle('hidden', !view.enabled);
+        show.nextElementSibling.textContent = view.label;
         $('colourPalette').querySelectorAll('input, select').forEach(el => {
             el.disabled = !ready || (el.tagName === 'SELECT' && palette().length < 2);
         });
@@ -470,13 +499,15 @@
     function syncViewport(claim) {
         const v = viewer();
         if (!v) return;
-        if (paint() && $('chkColourShow').checked) {
+        const shows = $('chkColourShow').checked ? viewSwitch().shows : null;
+        if (shows === 'paint') {
             if (claim && app().dropPieceHighlight) app().dropPieceHighlight();
             v.showPaint(palette());
-        } else if (!paint() && colours && Array.isArray(colours.own) && !ownHidden && v.hasPaint()) {
+        } else if (shows === 'own' && v.hasPaint()) {
             // Not reduced yet, but the model came with a colour on every face: show them.
             stopBrush();
-            v.showPaint(colours.own);
+            if (claim && app().dropPieceHighlight) app().dropPieceHighlight();
+            v.showPaint(own());
         } else {
             // Painting on colours nobody can see would be guesswork.
             stopBrush();
@@ -925,7 +956,10 @@
         if (![...select.options].some(o => o.value === prefs.brushLimit)) prefs.brushLimit = 'all';
         select.value = prefs.brushLimit;
         select.disabled = prefs.brushMode === 'fill';
-        select.title = prefs.brushMode === 'fill' ? 'Fill patch always fills the whole patch, so it has no limit.' : '';
+        // Otherwise the whole choice, for when the box is too narrow to show all of it.
+        const chosen = select.selectedOptions[0];
+        select.title = prefs.brushMode === 'fill' ? 'Fill patch always fills the whole patch, so it has no limit.'
+            : (chosen ? chosen.textContent : '');
     }
 
     function renderBrushMode() {
@@ -1313,17 +1347,14 @@
     /* ---------- following the model ---------- */
     function refresh(res) {
         const had = !!paint();
-        // A file just opened, or put back to its original colours, shows them again
-        // even if a shading mode had been chosen over the last one.
-        if (res && (/^(load|recover)/.test(String(res.operation || '')) || (had && !(res.colours && res.colours.paint)))) {
-            ownHidden = false;
-        }
         colours = (res && res.colours) || null;
         if (!keepWalls) clearWalls();
         keepWalls = false;
         const now = !!paint();
-        // New paint appears on screen; leaving it alone otherwise respects the switch.
-        if (!had && now) $('chkColourShow').checked = true;
+        // A file just opened, new paint, or the model put back to its original colours
+        // shows them, even if a shading mode had been chosen over the last ones.
+        // Leaving it alone otherwise respects the switch.
+        if (res && logic.showsAfter(res.operation, had, now)) $('chkColourShow').checked = true;
         const claim = takeOver || (!had && now);
         takeOver = false;
         render();
@@ -1333,7 +1364,7 @@
     function clear() {
         stopBrush();
         strokes.length = 0;
-        ownHidden = false;
+        $('chkColourShow').checked = true;
         colours = null;
         keepWalls = takeOver = false;
         picked = new Set();
@@ -1344,12 +1375,23 @@
         render();
     }
 
-    /* A shading mode was chosen in the viewport: the paint steps aside for it. */
+    /* A shading mode was chosen in the viewport: the colours step aside for it, and
+       the switch in Colour printing is what brings them back. */
     function dropPaintView() {
         stopBrush();
-        if (paint()) $('chkColourShow').checked = false;
-        else ownHidden = true;
+        const show = $('chkColourShow');
+        const ownWasShowing = show.checked && viewSwitch().shows === 'own';
+        show.checked = false;
         if (viewer()) viewer().hidePaint();
+        renderSource();
+        // Colour printing starts shut, so the switch may be out of sight: say where it is.
+        // Only for the model's own colours; reduced ones were put on screen from that card.
+        if (ownWasShowing && app().toast) {
+            app().toast('own-colours-hidden', {
+                kind: 'info', title: 'The model\'s colours are hidden', ms: 9000,
+                body: 'To see them again, open Colour printing and tick "Show the model\'s colours in the viewport".',
+            });
+        }
     }
 
     /* ---------- wiring ---------- */
@@ -1417,7 +1459,7 @@
 
         $('btnColourReduce').addEventListener('click', reduce);
         $('btnColourClear').addEventListener('click', clearColours);
-        $('chkColourShow').addEventListener('change', () => syncViewport(true));
+        $('chkColourShow').addEventListener('change', () => { syncViewport(true); renderSource(); });
         $('btnWallCheck').addEventListener('click', checkWalls);
         $('btnWallThicken').addEventListener('click', () => thicken(false));
         $('colourMinWall').addEventListener('change', () => {

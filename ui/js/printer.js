@@ -50,8 +50,16 @@
             + ` · plate ${machine.build_mm.join(' × ')} mm`;
     }
 
+    /* A long name ends in an ellipsis in the box; the tooltip carries all of it. */
+    function nameInTitle(box) {
+        const option = box.selectedOptions[0];
+        box.title = option ? option.textContent : '';
+    }
+
     function select(id) {
         chosen = machines.find(m => m.id === id) || null;
+        nameInTitle($('printerMaker'));
+        nameInTitle($('printerModel'));
         $('printerSpec').textContent = describe(chosen);
         if (!chosen) return;
         const resin = chosen.technology === 'resin';

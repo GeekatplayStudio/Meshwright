@@ -81,6 +81,10 @@ with triangle counts and sizes. Tick the ones you want gone — they turn red �
 
 You cannot remove every piece.
 
+**Right-click a piece** for what can be done to it on its own: **Move…**, **Simplify** (keep 50%,
+25% or 10% of the polygons of *those pieces only*), **Merge into one solid**, **Keep only these** and
+**Remove**. The menu's heading says which pieces it will act on.
+
 ## Orientation
 
 Turn on **Rotate** in the viewport toolbar (<kbd>R</kbd>) and drag the rings, or use **X / Y / Z +90°**
@@ -322,7 +326,7 @@ simplified version of it and tells you: *"Viewport showing 18% of this model"*. 
 the **Detail** slider in the viewport toolbar up for the full mesh, or down if you
 want the view to spin more freely.
 
-This is the picture only. The diagnostics, repair, reduce, retopology and every export
+This is the picture only. The diagnostics, Repair, Simplify and every export
 always use every triangle in the model — the number in the Measurements card is the real
 one. While the view is simplified the open-edge overlay is switched off, because it
 would be marking edges of the simplified copy rather than of your model.

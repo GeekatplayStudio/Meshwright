@@ -668,7 +668,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             st, picked, _ = self._chosen(indices, "reduce")
             keep = V.number(keep_fraction, "keep_fraction", 0.01, 0.99, 0.5)
             before = sum(len(st.shells[i].faces) for i in picked)
-            with self._job("simplify", f"Reducing {len(picked)} piece(s)", faces=before):
+            with self._job("simplify", f"Simplifying {len(picked)} piece(s)", faces=before):
                 rebuilt, after = [], 0
                 for index, shell in enumerate(st.shells):
                     if index not in set(picked):

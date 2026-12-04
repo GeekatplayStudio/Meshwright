@@ -884,3 +884,16 @@ def test_a_model_with_its_own_colours_is_shown_in_them_before_any_reduction(serv
     reduced = service.reduce_colours(3)
     assert "own" not in reduced["colours"], "once painted, the filaments are what is shown"
     assert "own" in service.clear_colours()["colours"]
+
+
+def test_by_difference_a_muted_accent_beats_another_shade_of_grey():
+    """A grey robot with a little muted brown: four greys is not 'the most different colours'."""
+    rgb = np.zeros((4000, 3), dtype=np.uint8)
+    rgb[:1000] = (22, 23, 25)
+    rgb[1000:2000] = (64, 64, 69)
+    rgb[2000:3000] = (108, 110, 116)
+    rgb[3000:3900] = (164, 167, 173)
+    rgb[3900:] = (128, 94, 74)
+    result = FC.reduce(rgb, np.ones(4000), count=4, mode="closest", priority="difference")
+    brown = np.unique(result["slots"][3900:])
+    assert len(brown) == 1 and not (result["slots"][:3900] == brown[0]).any(), "the brown has a filament of its own"
