@@ -981,3 +981,83 @@ label[for="colourBrushLimit"] > span { white-space: nowrap; }
     background: rgba(23,25,28,.94); border: 1px solid var(--accent); border-radius: 20px; padding: 4px 4px 4px 10px; font-size: 12px; color: var(--text); white-space: nowrap; }
 .brush-banner-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--line); flex-shrink: 0; }
 .brush-banner .btn.small { height: 24px; padding: 0 10px; font-size: 12px; border-radius: 14px; }
+/* Model pack */
+.pack-status { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--muted); word-break: break-word; }
+.pack-status:empty { display: none; }
+.pack-status.good { color: var(--text); }
+.pack-status.warn { padding: 8px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--warn); }
+.pack-status .btn { margin-top: 8px; }
+.pack-cover { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; background: rgba(17, 19, 21, 0.86); color: var(--text); font-weight: 600; }
+
+/* Batch fix: the dialog that asks what to fix, and the cover that shows it working */
+.batch-card { position: relative; width: 560px; }
+.batch-card h2 { font-size: 15px; font-weight: 600; padding-right: 28px; }
+.batch-card h3 { margin-top: 2px; }
+.batch-folder { color: var(--muted); font-size: 11px; margin: 2px 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal-card p.batch-lead { color: var(--text); line-height: 1.5; }
+.batch-always { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--text); margin: 4px 0 8px; }
+.batch-tick { color: var(--good); font-weight: 700; width: 14px; text-align: center; flex-shrink: 0; }
+.batch-card .check { margin-bottom: 8px; }
+.batch-field { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px 8px; margin: 4px 0 10px; }
+.batch-field legend { padding: 0 4px; color: var(--muted); font-size: 12px; }
+.batch-field .hint { margin-top: 4px; }
+.batch-radio { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: 12px; color: var(--text); cursor: pointer; }
+.batch-radio input[type=radio] { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; flex-shrink: 0; }
+.batch-radio input[type=number] { width: 96px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 12px; text-align: right; }
+.batch-radio.off input[type=number] { opacity: .5; }
+.batch-radio.off > span { color: var(--muted); }
+.modal-card .batch-sub { margin: -4px 0 8px 22px; line-height: 1.45; }
+.batch-format { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text); margin: 6px 0; }
+.batch-format select { flex: 0 1 220px; }
+.modal-card p.batch-note { margin-top: 10px; padding: 7px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--info); color: var(--text); font-size: 12px; line-height: 1.5; }
+.modal-card p.batch-error { padding: 8px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--bad); color: var(--text); font-size: 12px; line-height: 1.5; }
+
+/* Opaque: the view under it has stopped drawing, so there is nothing worth seeing through it.
+   Room is left at the bottom for the status line, which shows over it. */
+.batch-cover { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; padding: 24px 24px 56px; background: var(--bg); }
+.batch-panel { display: flex; flex-direction: column; gap: 10px; width: min(760px, 100%); max-height: 100%; min-height: 0;
+    background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+.batch-head { display: flex; align-items: center; gap: 10px; }
+.batch-head h2 { flex: 1; font-size: 15px; font-weight: 600; }
+.batch-state { font-size: 11px; color: var(--muted); background: var(--bg-3); border: 1px solid var(--line); border-radius: 10px; padding: 1px 9px; }
+.batch-state:empty { display: none; }
+.batch-state.running { color: var(--accent-2); }
+.batch-state.paused, .batch-state.stopping, .batch-state.stopped { color: var(--warn); border-color: var(--warn); }
+.batch-state.done { color: var(--good); border-color: var(--good); }
+.batch-panel .batch-folder { margin: -6px 0 0; }
+.batch-bar { height: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.batch-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s ease; }
+.batch-bar.paused i, .batch-bar.stopped i { background: var(--warn); }
+.batch-bar.done i { background: var(--good); }
+.batch-numbers { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.batch-count { color: var(--text); font-weight: 600; }
+.batch-now { display: flex; align-items: baseline; gap: 8px; min-height: 18px; font-size: 12px; color: var(--text); white-space: nowrap; }
+.batch-now:empty { display: none; }
+.batch-now-label { color: var(--muted); flex-shrink: 0; }
+.batch-now-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.batch-now-step { color: var(--accent-2); flex-shrink: 0; }
+.batch-now-time { color: var(--muted); flex-shrink: 0; }
+.batch-now-note { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.batch-summary { padding: 8px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--good); color: var(--text); font-size: 13px; line-height: 1.5; }
+.batch-summary.warn { border-left-color: var(--warn); }
+.batch-summary .hint { display: block; }
+.batch-list { position: relative; list-style: none; flex: 1 1 auto; min-height: 90px; overflow-y: auto; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); outline: none; }
+.batch-list:focus-visible { border-color: var(--accent); }
+.batch-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 8px; align-items: baseline; padding: 4px 6px; border-radius: 5px; font-size: 12px; }
+.batch-row.working { background: var(--bg-3); }
+.batch-mark { display: inline-flex; justify-content: center; font-weight: 700; color: var(--muted); }
+.batch-row.fixed .batch-mark { color: var(--good); }
+.batch-row.failed .batch-mark { color: var(--bad); }
+.batch-row.stopped .batch-mark { color: var(--warn); }
+.batch-row.waiting .batch-name { color: var(--muted); }
+.batch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-meta { color: var(--muted); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.batch-row.working .batch-meta { color: var(--accent-2); font-family: var(--font); }
+.batch-detail { grid-column: 2 / -1; color: var(--muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.batch-row.failed .batch-detail { color: var(--bad); }
+.batch-warn { grid-column: 2 / -1; color: var(--muted); font-size: 11px; line-height: 1.4; opacity: .85; overflow-wrap: anywhere; }
+.batch-warn b { color: var(--warn); margin-right: 4px; }
+.batch-spin { width: 10px; height: 10px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; align-self: center; }
+.batch-cover.paused .batch-spin { animation-play-state: paused; border-top-color: var(--warn); }
+.batch-actions { display: flex; justify-content: flex-end; gap: 8px; }

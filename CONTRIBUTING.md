@@ -39,6 +39,24 @@ npm run lint          # eslint (ui/js) + ruff (python)
 Everything must pass before a pull request. Add a test with every behaviour change — the suite is
 the reason the safety guarantees hold.
 
+## The installer
+
+`install.bat` → `install.ps1` is how most people get Meshwright, and they are not developers: every
+failure has to say what happened and what to do, in words someone who has never opened a terminal
+can follow, and the matching section in [docs/INSTALL.md](docs/INSTALL.md) has to exist. The checks
+of the computer live in `scripts/Prerequisites.ps1`, one small probe function each, so
+`tests/test_install_scripts.py` can replace a probe and show what a computer without that thing is told.
+
+- Keep `install.ps1`, `start.ps1`, `scripts/*.ps1` and the `.bat` files **plain ASCII**. Windows
+  PowerShell 5.1 and `cmd.exe` read them in the computer's code page; one typographic dash becomes
+  garbage on a Russian Windows. The tests enforce it.
+- To test a whole install, copy the repository's files (`git ls-files -co --exclude-standard`) to a
+  fresh folder **outside** `%TEMP%` — the installer rightly refuses to run from there, as that is what a
+  ZIP that was never extracted looks like — and run `install.bat -Unattended -NoShortcuts`. A folder
+  name with spaces and Cyrillic letters is a good habit.
+- Bumping the private Python means changing its version, URL and SHA-256 together in
+  `scripts/Prerequisites.ps1`; the installer refuses any file whose hash does not match.
+
 ## Architecture in one paragraph
 
 `engine/` holds all logic and knows nothing about any UI. `engine/service.py` is the single entry

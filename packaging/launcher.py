@@ -78,7 +78,7 @@ def main(argv):
 
     if "--mcp" in argv:
         import mcp_server
-        mcp_server.mcp.run()
+        mcp_server.main()
         return 0
 
     import app

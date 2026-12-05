@@ -42,6 +42,7 @@ WORKERS = {
     "quadriflow": ("engine._quadriflow_worker", "main"),
     "xatlas": ("engine.texture._xatlas_worker", "main"),
     "fbx": ("engine._fbx_worker", "main"),
+    "batch": ("engine._batch_worker", "main"),
 }
 
 

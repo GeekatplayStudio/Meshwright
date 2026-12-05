@@ -32,15 +32,27 @@ triangle soup; `Force watertight` will rebuild it via voxels as a last resort.
 ## Inconsistent face winding — *warning*
 
 Neighbouring triangles are wound in opposite directions, so normals flip across the surface.
-Slicers may treat regions as inverted.
+Slicers may treat regions as inverted. The finding says how many faces are turned (in each piece,
+every patch that disagrees with the piece's largest patch) and clicking it shows where they are.
 
-*Fix:* **Repair mesh** — the Orientation stage unifies winding.
+*Fix:* **Repair mesh** — the Orientation stage turns them round and says how many it turned.
 
 ## Inside-out mesh — *warning*
 
-All normals point inward (negative volume). A slicer treats the model as a cavity.
+All normals point inward (negative volume). A slicer treats the model as a cavity. Also reported
+for a model with small holes, as long as its holes are small enough for its volume to mean something.
 
 *Fix:* **Repair mesh** — the Orientation stage flips it.
+
+## Pieces inside out — *warning*
+
+One or more pieces of a model made of several point all their faces inward, while the rest are
+fine. The total volume barely changes, so this is invisible to a check of the whole model, but the
+slicer treats that piece as a hole and may leave it out. A piece inside another one (the inner wall
+of a hollow part) points inward on purpose and is not reported.
+
+*Fix:* **Repair mesh** — the Orientation stage turns each such piece the right way out, and leaves
+deliberate cavities as they are.
 
 ## Degenerate triangles — *warning*
 

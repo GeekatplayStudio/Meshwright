@@ -43,9 +43,10 @@ dist\Meshwright\Meshwright.exe --selftest-out report.json
 
 It is the only practical way to check a windowed program, and it exists because packaging failures
 are quiet ones. A helper process that cannot start does not raise: retopology just uses another
-engine and returns a good-looking mesh. So each step asserts *which* engine did the work. The 20
-steps cover the window stack, both helper processes, every mesh engine, texture processing, the file
-browser's previews, the printer check, all three export formats and the MCP server.
+engine and returns a good-looking mesh. So each step asserts *which* engine did the work. The 21
+steps cover the window stack, the helper processes, every mesh engine, texture processing, the file
+browser's previews, the printer check, all three export formats and the MCP server. `install.bat`
+ends by running the same self-test from source, so the ZIP route is proved the same way.
 
 It is also what to send to someone whose copy misbehaves: `report.json` says exactly what is present
 and what failed. From source, `python -m pytest tests/test_runtime_packaging.py` runs the same steps.

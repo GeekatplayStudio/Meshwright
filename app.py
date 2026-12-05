@@ -323,6 +323,26 @@ class AppApi:
             log(f"Failed to install ComfyUI custom nodes: {res.get('error')}", "error")
         return res
 
+    @_guarded
+    def mcp_setup(self) -> dict:
+        """How AI assistants start Meshwright here, and where Claude Desktop keeps its settings."""
+        from engine import mcp_setup as M
+        cmd = M.server_command()
+        return {"success": True, **cmd, **M.snippets(cmd), "claude_desktop": M.desktop_config_paths()}
+
+    @_guarded
+    def mcp_add_to_claude_desktop(self) -> dict:
+        from engine import mcp_setup as M
+        res = M.add_to_claude_desktop()
+        if res.get("success"):
+            for path in res["written"]:
+                log(f"Added Meshwright to Claude Desktop's settings: {path}", "ok")
+            for problem in res.get("failed", []):
+                log(f"Could not change {problem}", "warn")
+        else:
+            log(res.get("error", "Claude Desktop's settings were not changed"), "warn")
+        return res
+
     # ------------------------------------------------------------------ operations
     # ------------------------------------------------------------------ chosen pieces
     @_guarded
@@ -542,6 +562,93 @@ class AppApi:
         if not path:
             return {"success": False, "canceled": True}
         return self.svc.export_model(path, fmt, scale_unit, align_origin)
+
+    # ------------------------------------------------------------------ model pack
+    @_guarded
+    def pack_choose_folder(self) -> dict:
+        """Where the pack folder goes. The pack makes its own folder inside the one chosen."""
+        self.svc._require()
+        folder = self.select_folder_dialog()
+        if not folder:
+            return {"success": False, "canceled": True}
+        return {"success": True, "folder": folder}
+
+    # ------------------------------------------------------------------ batch fixing
+    @_guarded
+    def batch_choose_folder(self) -> dict:
+        """The folder of models to fix. Needs no open model."""
+        return {"success": True, "folder": self.select_folder_dialog() or None}
+
+    @_guarded
+    def batch_scan(self, folder: str) -> dict:
+        return self.svc.batch_scan(folder)
+
+    @_guarded
+    def batch_start(self, folder: str, subfolders: bool = False, options=None) -> dict:
+        return self.svc.batch_start(folder, subfolders, options or {})
+
+    @_guarded
+    def batch_status(self) -> dict:
+        return self.svc.batch_status()
+
+    @_guarded
+    def batch_pause(self) -> dict:
+        return self.svc.batch_pause()
+
+    @_guarded
+    def batch_resume(self) -> dict:
+        return self.svc.batch_resume()
+
+    @_guarded
+    def batch_stop(self) -> dict:
+        return self.svc.batch_stop()
+
+    @_guarded
+    def pack_start(self, folder: str, models: bool = True, web: bool = True) -> dict:
+        return self.svc.pack_start(folder, models=models, web=web)
+
+    @_guarded
+    def pack_picture(self, shape: str, view: str, data: str) -> dict:
+        return self.svc.pack_picture(shape, view, data)
+
+    @_guarded
+    def pack_video_begin(self, key: str, encoded: bool = False) -> dict:
+        return self.svc.pack_video_begin(key, encoded)
+
+    @_guarded
+    def pack_frame(self, key: str, data: str) -> dict:
+        return self.svc.pack_frame(key, data)
+
+    @_guarded
+    def pack_chunks(self, key: str, chunks: list) -> dict:
+        return self.svc.pack_chunks(key, chunks)
+
+    @_guarded
+    def pack_small_frame(self, key: str, data: str) -> dict:
+        return self.svc.pack_small_frame(key, data)
+
+    @_guarded
+    def pack_video_end(self, key: str, animations: bool = True, avcc: str = "") -> dict:
+        return self.svc.pack_video_end(key, animations, avcc or None)
+
+    @_guarded
+    def pack_finish(self, make_zip: bool = False) -> dict:
+        return self.svc.pack_finish(make_zip)
+
+    @_guarded
+    def pack_cancel(self) -> dict:
+        return self.svc.pack_cancel()
+
+    @_guarded
+    def open_folder(self, path: str) -> dict:
+        """Show a folder in Explorer — only one this session worked in (a model pack, the batch folder)."""
+        batch = self.svc._batch.folder if self.svc._batch is not None else None
+        ours = " - model pack" in os.path.basename(path or "") or (
+            batch and os.path.normcase(os.path.abspath(path or "")) == os.path.normcase(batch))
+        if not path or not os.path.isdir(path) or not ours:
+            return {"success": False, "error": "That folder is not there any more."}
+        os.startfile(path)                      # Windows Explorer, on a folder we made
+        return {"success": True}
 
     @_guarded
     def export_report(self) -> dict:

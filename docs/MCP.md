@@ -1,58 +1,129 @@
-# MCP server
+# MCP server — Meshwright for AI assistants
 
-Meshwright exposes its full engine over the [Model Context Protocol](https://modelcontextprotocol.io),
-so an AI assistant or editor can analyse and repair meshes directly. It is the *same*
-`engine.service.MeshService` the desktop app uses — same validation, same safety guard, same undo.
+Meshwright speaks the [Model Context Protocol](https://modelcontextprotocol.io), so an AI assistant such
+as Claude can open a model, look at it, fix it, check it against a printer, paint it for colour printing
+and save it. It is the *same* `engine.service.MeshService` the desktop app uses — same validation, same
+safety guard, same undo. The assistant starts its own copy of Meshwright in the background; a Meshwright
+window you have open is not affected.
 
-```bash
-run-mcp.bat                 # uses the project's .venv
-python mcp_server.py        # or your own environment
-```
+## Connect it — the easy way
 
-## Claude Desktop
+Open Meshwright, click **About** (top right), then **Connect an AI assistant**.
 
-`claude_desktop_config.json`:
+- **Claude Desktop:** click **Add to Claude Desktop**, then quit Claude Desktop completely (right-click its
+  icon by the clock → Quit) and open it again. Meshwright's settings are merged into Claude Desktop's; its
+  other settings are kept, and the old file is saved beside it as `claude_desktop_config.json.before-meshwright`.
+- **Claude Code:** click **Copy command** and run it once in a terminal.
+- **Cursor, VS Code, Windsurf, LM Studio and other MCP apps:** click **Copy settings** and paste into the
+  app's MCP settings.
+
+Then just ask, for example: *"Use Meshwright to fix D:\models\dragon.fbx for printing on my Bambu A1 and save a 3MF."*
+
+## Connect it by hand
+
+**Installed program** (from `Meshwright-Setup-x.y.z.exe`) — the program itself is the server:
 
 ```jsonc
+// Claude Desktop: Settings > Developer > Edit Config  (claude_desktop_config.json)
 {
   "mcpServers": {
     "meshwright": {
-      "command": "D:/path/to/Meshwright/.venv/Scripts/python.exe",
-      "args": ["D:/path/to/Meshwright/mcp_server.py"]
+      "command": "C:\\Users\\YOU\\AppData\\Local\\Programs\\Meshwright\\Meshwright.exe",
+      "args": ["--mcp"]
     }
   }
 }
 ```
 
-## Claude Code
-
 ```bash
-claude mcp add meshwright -- D:/path/to/Meshwright/.venv/Scripts/python.exe D:/path/to/Meshwright/mcp_server.py
+claude mcp add meshwright -- "C:\Users\YOU\AppData\Local\Programs\Meshwright\Meshwright.exe" --mcp
 ```
 
-Point the command at the project's `.venv` interpreter so the server gets the versions Meshwright
-was installed with.
+**From the ZIP / source** (after `install.bat`) — point at the project's own Python so the server gets the
+versions Meshwright was installed with:
+
+```jsonc
+{ "mcpServers": { "meshwright": {
+    "command": "D:\\path\\to\\Meshwright\\.venv\\Scripts\\python.exe",
+    "args": ["D:\\path\\to\\Meshwright\\mcp_server.py"] } } }
+```
+
+If you later move or rename the Meshwright folder, run `install.bat` once (it repairs the environment)
+and press **Add to Claude Desktop** again, so the assistant is given the new path.
+
+`run-mcp.bat` starts the same server by hand, for testing. The server needs the `mcp` package, version 2
+(`.venv\Scripts\python -m pip install "mcp>=2"`); `install.bat` installs it.
 
 ## Tools
 
+46 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+that `undo` takes back) or *saving* (writes a file).
+
+### Opening and looking
+
 | Tool | Arguments | Does |
 |---|---|---|
-| `load_model` | `path` | Load OBJ/FBX/GLB/GLTF/STL/PLY/3MF/DAE/OFF and return full diagnostics |
-| `analyze` | — | Re-run diagnostics on the current mesh |
+| `inspect_file` | `path` | List the objects, triangles and textures in a file without opening it |
+| `load_model` | `path`, `keep=[names]` | Open OBJ/FBX/GLB/GLTF/STL/PLY/3MF/DAE/OFF/BLEND (optionally only some objects) and return full diagnostics |
+| `load_demo` | — | Open the built-in test object |
+| `close_model` | — | Drop the model and its history |
+| `analyze` | — | Re-run diagnostics: issues with severity and locations, stats, readiness score |
+| `snapshot` | `view="iso"`, `size=768`, `save_to=""` | **A picture of the model** in the colours it would print in. Views: front, back, left, right, top, bottom, iso, iso-back |
+| `list_printers` | `search=""` | Printers Meshwright knows; search by maker or model to get ids |
+| `check_printer` | `printer_id` or `technology` + `nozzle_mm` / `pixel_um`, `layer_mm`, `thorough` | What is too fine for that printer, and whether it fits |
+| `check_walls` | `min_wall_mm`, `nozzle_mm` | Where walls are too thin |
+| `measure_ring` | — | Ring size (ISO/US), roundness, thinnest wall |
+| `colour_info` | — | The model's colours and filament painting |
+| `states` | — | The numbered states of this session |
+
+### Fixing
+
+| Tool | Arguments | Does |
+|---|---|---|
 | `repair` | `strict_watertight=true`, `force=false` | Staged repair pipeline, verified afterwards |
 | `fix_slivers` | `min_angle_deg=1.0`, `force=false` | Collapse needles, flip caps |
-| `simplify` | `keep_fraction=0.5`, `force=false` | Quadric decimation by ratio |
-| `retopologize` | `target_faces`, `method="quadriflow"`, `preserve_sharp=true`, `adaptive=true` | Smart retopology / aggressive reduction to an absolute face count |
-| `remove_shells` | `indices` | Delete disconnected pieces by index (0 is largest) |
-| `rotate` | `axis`, `degrees` | Rotate about the model centre |
-| `undo` / `redo` | — | Move between numbered states |
-| `revert` | — | Back to the file as loaded |
-| `states` | — | List states in this session |
-| `export_stl` | `path`, `scale_unit="mm"`, `align_origin=true` | Write a print-ready binary STL |
-| `export_report` | `path` | Write diagnostics + history as JSON |
+| `simplify` | `keep_fraction=0.5`, `force`, `rebake` | Quadric decimation by ratio; `rebake` re-paints the texture onto a fresh layout |
+| `retopologize` | `target_faces`, `method="quadriflow"`, `preserve_sharp`, `adaptive`, `rebake` | Smart retopology to a face count |
+| `remove_shells` / `keep_shells` | `indices` | Delete the listed pieces / keep only them (0 is the largest) |
+| `merge_shells` | `indices` | Fuse pieces into one solid |
+| `simplify_shells` | `indices`, `keep_fraction` | Reduce only those pieces |
+| `move_shells` | `indices`, `offset_mm=[x,y,z]` | Shift pieces |
+| `rotate` | `axis`, `degrees` | Rotate about the model centre (Z up) |
+| `set_size` | `longest_mm` | Scale evenly to a size |
+| `thicken_walls` | `min_wall_mm`, `nozzle_mm`, `force` | Thicken thin walls, a gentle step per call |
+| `fix_ring` | `target_us` or `target_iso`, `comfort`, `bevel_mm`, … | True a ring's bore to a size (needs Blender) |
+| `unwrap_uvs` | `force` | A fresh UV layout |
+| `make_textures` | `image_path`, `normal_strength`, `metallic`, … | A full PBR texture set from one image |
+| `reload_textures` | `folder` | Read edited texture maps back |
+| `reduce_colours` | `count=4`, `mode`, `filaments=[hex]`, `min_detail_mm`, `priority` | Paint in filament colours for a multi-colour printer |
+| `recolour` | `slot`, `hue=[from,to]`, `saturation`, `brightness`, `swatches`, `filament` | Send a colour range to one filament |
+| `set_filament_colour` / `add_filament` / `merge_colours` | … | Change, add or merge filaments |
+| `tidy_colours` / `clear_colours` | … | Remove specks / take the paint off |
+| `undo` / `redo` / `revert` | — | Move between states; back to the file as loaded |
 
-`method` for `retopologize`: `quadriflow` (clean curvature-aligned quads — best for organic and
-low-poly), `isotropic` (uniform triangles), `quadric` (topology-preserving collapse, keeps hard edges).
+### Saving
+
+| Tool | Arguments | Does |
+|---|---|---|
+| `export_model` | `path`, `format`, `scale_unit="mm"`, `align_origin=true` | stl, 3mf (keeps filament colours), obj, obj_quads, glb, gltf, ply, off. An empty format comes from the extension |
+| `export_stl` | `path`, `scale_unit`, `align_origin` | Print-ready binary STL |
+| `export_textures` | `folder` | Every texture map as PNG, plus a UV guide |
+| `make_model_pack` | `folder`, `model_files`, `web_preview`, `zip` | A "model pack" folder: GLB, OBJ, 3MF, STL, a web 3D preview, an index page, a zip. The pictures and turntable videos come from the app's Model pack card, because the app's 3D view draws them |
+| `export_report` | `path` | Diagnostics and history as JSON |
+
+### A whole folder
+
+| Tool | Arguments | Does |
+|---|---|---|
+| `batch_fix_folder` | `folder`, `subfolders=false`, `fix_small_triangles=true`, `strict_watertight=true`, `reduce="none"` / `"percent"` / `"faces"`, `reduce_value`, `quads=false`, `format="same"` | Starts fixing every model in the folder in the background, each in its own process, saved beside its original as `name-GS-date-time-fixed`. Returns at once; the open model is not touched |
+| `batch_status` | — | State, how many are done, the current model and step, each result, time left, and the CSV report's path at the end |
+| `batch_control` | `action` = pause / resume / stop | Pause suspends the current model mid-step; stop ends it at once without saving it |
+
+## Prompts
+
+Clients that show MCP prompts (Claude Desktop's **+** menu, `/` in Claude Code) offer two ready-made jobs:
+**Get a model ready to print** (`path`, `printer`, `height_mm`) and **Make a model pack for a website**
+(`path`, `folder`).
 
 ## Resource
 
@@ -60,7 +131,9 @@ low-poly), `isotropic` (uniform triangles), `quadric` (topology-preserving colla
 
 ## Result shape
 
-Every tool returns JSON. The binary mesh preview and the texture maps are both stripped, so a result stays under a kilobyte even on a model with a full 2048px PBR set. What remains of the texture block says which channels exist, not what is in them.
+Every tool but `snapshot` returns JSON. The binary mesh preview and texture pixels are stripped, so a
+result stays a few kilobytes even for a model of millions of faces. `snapshot` returns the PNG as an image
+plus a short JSON note.
 
 ```jsonc
 {
@@ -80,8 +153,14 @@ Every tool returns JSON. The binary mesh preview and the texture maps are both s
 }
 ```
 
-The `log` array is the same step-by-step trace the desktop console shows — useful for explaining
-to a user what actually happened.
+The `log` array is the same step-by-step trace the desktop console shows — useful for explaining to a
+person what actually happened. A mistake comes back as `{"success": false, "error": "..."}` in plain words.
+
+## Long steps
+
+Repair or retopology of a model with millions of faces takes minutes. While a tool runs the server sends a
+progress notification every five seconds ("Repairing… (45 s, expected about 2 minutes)"), which keeps
+clients from giving up on it and lets them show what is happening.
 
 ## Safety
 
@@ -97,12 +176,13 @@ A destructive result is refused rather than committed:
 }
 ```
 
-Pass `force=true` to apply it anyway — deliberately, never by accident. Nothing is destroyed either
-way: `undo` returns to the previous state, and every accepted state is snapshotted to disk.
+Pass `force=true` to apply it anyway — deliberately, never by accident. Nothing is destroyed either way:
+`undo` returns to the previous state.
 
 ## Notes
 
-- The server keeps one session. Loading a new model resets the state history.
+- One server, one model at a time. Loading a new model resets the state history.
 - Paths are validated: the file must exist, have a supported extension and be under 2 GB.
   Output paths must be in an existing folder.
-- Autosave snapshots live in `%LOCALAPPDATA%\Meshwright\sessions` and are removed on a clean exit.
+- Undo history is kept in memory for the life of the server (up to 30 states). The server writes no
+  crash-recovery snapshots: the source file is never changed, so an assistant can always start again.

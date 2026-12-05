@@ -93,6 +93,7 @@ hiddenimports = [
     "engine._quadriflow_worker",
     "engine.texture._xatlas_worker",
     "engine._fbx_worker",
+    "engine._batch_worker",
     # Imported lazily from app.py when the ComfyUI button is pressed.
     "scripts.install_comfyui_nodes",
     # pywebview picks its Windows backend by name.

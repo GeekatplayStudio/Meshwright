@@ -9,14 +9,14 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-1.12.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#install)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
 [![Tests](https://img.shields.io/badge/tests-automated%20suite-4cc38a.svg)](tests/)
 [![MCP](https://img.shields.io/badge/MCP-ready-b06bd0.svg)](docs/MCP.md)
 
-[**☕ Support development**](https://geekatplay.gumroad.com/coffee) · [Quick start](#quick-start) · [Features](#what-it-does) · [Docs](docs/) · [MCP server](docs/MCP.md) · [Troubleshooting](#troubleshooting)
+[**☕ Support development**](https://geekatplay.gumroad.com/coffee) · [**Install**](docs/INSTALL.md) · [Quick start](#quick-start) · [Features](#what-it-does) · [Docs](docs/) · [MCP server](docs/MCP.md) · [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -55,19 +55,26 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 
 ## Quick start
 
-1. Install **Python 3.10 or newer** from [python.org](https://www.python.org/downloads/windows/) —
-   tick **"Add python.exe to PATH"** in the installer. Python 3.12 is the version Meshwright is
-   tested against.
-2. Download Meshwright and **extract the ZIP to a normal folder** such as `C:\Meshwright`
-   (running it from inside the ZIP installs into a folder Windows later deletes).
-3. Run `install.bat`, then `start.bat`.
+**You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
+programming, no administrator account.
 
-```bash
-git clone https://github.com/GeekatplayStudio/Meshwright.git
-cd Meshwright
-install.bat          # or:  .\install.ps1
-start.bat            # or:  .\start.ps1
-```
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.0.0.exe`** from the
+[**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
+it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
+click **More info → Run anyway**.
+
+**Or from the ZIP** (always the newest code):
+
+1. Green **`<> Code`** button above → **Download ZIP**.
+2. Right-click the ZIP → **Extract All…** → type `C:\Meshwright` → **Extract**.
+   *(Do not run it from inside the ZIP.)*
+3. Open the folder and double-click **`install.bat`**. It checks your computer, installs anything
+   Windows is missing, downloads its own private copy of Python, and finishes by running
+   Meshwright's own self-test — so when it says **INSTALLATION COMPLETE**, it has proved it works.
+4. Start Meshwright from the **Meshwright** icon it puts on your desktop.
+
+📖 **[The step-by-step install guide](docs/INSTALL.md)** describes every screen, and has a fix for
+every message the installer can show.
 
 No model to hand? Press **Load demo model** on the empty screen — a small broken test object is
 built in memory, nothing is downloaded and nothing is written to disk.
@@ -76,14 +83,31 @@ built in memory, nothing is downloaded and nothing is written to disk.
 <img src="docs/images/01-empty.png" width="860" alt="Meshwright on first run">
 </div>
 
-### What the installer does
+### What install.bat does
 
-It builds an isolated `.venv` next to the program, so nothing on your machine changes. Required
-packages all ship ready-made wheels — no compiler needed. The heavier mesh engines are installed
-**one at a time** and any that fail are skipped, so a single missing build can never abort the
-installation. Whatever is absent is reported, and a method that needs it says so when you choose it
-rather than failing quietly — run `.venv\Scripts\python scripts\check_install.py` to see exactly what
-your copy has.
+1. **Checks the computer** — 64-bit Windows 10/11, free space, a sensible folder (not inside the ZIP,
+   not a path too long for Windows), the internet connection, and the three Microsoft components
+   Meshwright relies on. The **Visual C++ Runtime** and **Edge WebView2** are installed for you if
+   missing (only installers carrying Microsoft's signature are run); anything you must fix yourself
+   is explained before a single file changes.
+2. **Gets Python** — the official Python 3.12 from the Python Software Foundation, unpacked into
+   `.python` inside the Meshwright folder and checked against a pinned SHA-256. No installer, no
+   `PATH`, no registry, and any Python you already have is left alone. (`-SystemPython` uses yours
+   instead.)
+3. **Installs the packages** into an isolated `.venv`. The heavier mesh engines go in **one at a
+   time**, so one without a build for your machine is skipped instead of failing the install.
+4. **Proves it works** — the same 21-step self-test the Windows installer is built with: it loads,
+   repairs, retopologises, unwraps, exports and checks a model against two printers.
+5. **Adds shortcuts** to the desktop and Start menu, and offers to start Meshwright.
+
+Move or rename the folder afterwards and `start.bat` notices and repairs it. Developers:
+
+```bash
+git clone https://github.com/GeekatplayStudio/Meshwright.git
+cd Meshwright
+install.bat          # or:  .\install.ps1          (-Check reports, changes nothing)
+start.bat            # or:  .\start.ps1
+```
 
 ---
 
@@ -91,7 +115,7 @@ your copy has.
 
 ### 1 · Diagnose — 12 checks, every one locatable
 
-Open holes · boundary edges · non-manifold edges · face winding · inside-out normals · degenerate triangles · duplicate faces · duplicate vertices · unused vertices · sliver triangles · separate shells · unusual scale — plus volume, surface area, genus and bounding size.
+Open holes · boundary edges · non-manifold edges · faces turned the wrong way (counted and shown) · inside-out models and inside-out pieces · degenerate triangles · duplicate faces · duplicate vertices · unused vertices · sliver triangles · separate shells · unusual scale — plus volume, surface area, genus and bounding size.
 
 <div align="center">
 <img src="docs/images/02-diagnostics.png" width="900" alt="Diagnostics panel with a readiness score and located issues">
@@ -348,6 +372,14 @@ OBJ, GLB and glTF carry your UV coordinates and PBR maps out with the model. STL
 
 Meshwright checks the mesh as it writes it, and says so on screen when the file **is not a closed solid**: an open surface makes a slicer produce a single-wall shell with no infill, no matter what the slicer settings say. Inside-out models are turned the right way out on the way to the file.
 
+### 17 · Model pack — ready for your website
+
+One button makes a folder with everything a web page, shop listing or video needs: the fixed model (GLB and OBJ with textures, 3MF, STL), **4K pictures from nine sides** in landscape 16:9 and portrait 4:5 — on a transparent background if you like — a **360° turntable** as MP4 in 16:9 and 9:16 with animated GIF and WebP, a light 3D preview for web pages, and an overview page with the code to embed each piece. Zip it too, if you want one file. The pictures are drawn by Meshwright's own 3D view, so they show the model exactly as it looks on screen.
+
+### 18 · Batch fix — a whole folder at once
+
+**Batch fix…** fixes every model in a folder — and its subfolders, if you say so — one after another: repair and small triangles always, fewer triangles or quads only if you ask. Each is saved beside its original as `name-GS-date-time-fixed`; originals are never changed and earlier fixes are skipped. A progress panel shows every file and the time left; **Pause** and **Stop** act at once, even halfway through a long repair, and nothing half-saved is left behind. Each model runs in a process of its own, so memory is freed between models and the model you have open is not touched. A CSV report of every file lands in the folder at the end.
+
 
 ---
 
@@ -411,14 +443,22 @@ with Repair shut still shows you the report.
 
 The desktop app is a thin shell over one engine. The same engine is available to AI assistants, editors and scripts.
 
+**Connect Claude in one click:** About → **Connect an AI assistant** → **Add to Claude Desktop**. The same
+panel gives the command for Claude Code and the settings for Cursor, VS Code and other MCP apps. By hand,
+the installed program is its own server:
+
 ```jsonc
 // claude_desktop_config.json
 { "mcpServers": {
-    "meshwright": { "command": "python", "args": ["D:/path/to/Meshwright/mcp_server.py"] }
+    "meshwright": { "command": "C:\\Users\\YOU\\AppData\\Local\\Programs\\Meshwright\\Meshwright.exe", "args": ["--mcp"] }
 } }
 ```
 
-14 tools — `load_model, analyze, repair, fix_slivers, simplify, retopologize, remove_shells, rotate, undo, redo, revert, states, export_stl, export_report` — plus a `meshwright://report` resource.
+46 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+a scene), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
+retopologize, pieces, size, walls, printer check, colour painting, textures, rings, undo, and saving in every
+format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and
+making a pack; a `meshwright://report` resource holds the diagnostics.
 
 ```python
 from engine.service import MeshService
@@ -494,6 +534,7 @@ Meshwright is a careful integration of the best open mesh libraries. Full credit
 
 | | |
 |---|---|
+| [docs/INSTALL.md](docs/INSTALL.md) | Installing, step by step — and a fix for every message the installer shows |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Every panel, button and workflow |
 | [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md) | What each check means and how to fix it |
 | [docs/REDUCTION.md](docs/REDUCTION.md) | Choosing between retopology, decimation and remeshing |
@@ -512,41 +553,16 @@ detail keeps its promises, and what Meshwright does about the two native librari
 
 ## Troubleshooting
 
-### “Python was not found; run without arguments to install from the Microsoft Store”
+### Installation problems
 
-Windows ships a **placeholder** `python.exe` that only prints that message. It is on `PATH` out of
-the box, so it looks like Python is installed when nothing is. Any one of these fixes it:
+Every message the installer can show — *Windows protected your PC*, *running from a temporary
+folder*, *path too long*, *could not be written to*, no internet, the Visual C++ Runtime,
+WebView2, .NET, *DLL load failed*, *Engines left out*, a moved folder — has its own section in the
+**[install guide](docs/INSTALL.md#when-something-goes-wrong)**, written for people who have never
+installed anything from GitHub. Whatever the problem, fix it and run `install.bat` again: it
+carries on safely from where it was.
 
-- Install Python from [python.org](https://www.python.org/downloads/windows/) and tick
-  **“Add python.exe to PATH”** in the first screen of the installer. Then open a **new** window and
-  run `install.bat` again — an already-open window keeps the old `PATH`.
-- Or switch the placeholder off: **Settings → Apps → Advanced app settings → App execution
-  aliases**, turn off **python.exe** and **python3.exe**.
-- Already have Python somewhere unusual? Point the installer at it:
-  `install.bat -Python "C:\Path\to\python.exe"`
-
-`install.bat -Check` lists every interpreter Meshwright can find on the machine, which is the
-quickest way to see what is really there.
-
-### “[ERROR] Could not create the virtual environment”
-
-Older versions printed this straight after the message above, because they believed the
-placeholder was Python. The current installer tests each interpreter by running it, so this now
-means something else — the message says which:
-
-- **The folder cannot be written to.** Move Meshwright out of `Program Files`, out of a
-  read-only share, and preferably out of OneDrive, into something like `C:\Meshwright`.
-- **The install is running from inside the ZIP.** Extract it first: right-click the ZIP →
-  *Extract All…*. Double-clicking `install.bat` inside a ZIP unpacks a copy into a temporary
-  folder that Windows deletes later.
-- **A half-finished `.venv` is in the way.** Run `install.bat -Recreate`.
-
-### The install ends with “Engines skipped: …”
-
-That is not a failure. Those engines are compiled extensions, and a Python released a few weeks ago
-usually has no ready-made build for one or two of them yet. Meshwright runs and reports which
-repair or retopology methods are unavailable; installing **Python 3.12** and running
-`install.bat -Recreate` gets the complete set.
+`install.bat -Check` reports what the computer has and what is installed, and changes nothing.
 
 ### Meshwright opened, but there is no model
 
@@ -585,9 +601,9 @@ Two related cases the export warning also covers:
 
 ### Something else
 
-Every install writes `install-log.txt` next to `install.bat`, and
+Every install writes `install-log.txt` and `install-selftest.json` next to `install.bat`, and
 `.venv\Scripts\python scripts\check_install.py` prints exactly which engines your copy has. Those
-two outputs are what to attach to a bug report.
+are what to attach to a bug report.
 
 ---
 
@@ -615,7 +631,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
 That freezes Meshwright into a program that runs with no Python installed, proves it works by running
-its own 18-step self-test, and wraps it in `Meshwright-Setup-<version>.exe`. See
+its own 21-step self-test, and wraps it in `Meshwright-Setup-<version>.exe`. See
 [packaging/README.md](packaging/README.md) for the two editions (with and without the GPL-licensed
 engines) and how to test an installer without putting anyone's data at risk.
 

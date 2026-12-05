@@ -32,7 +32,9 @@ Run the Meshwright installer or in-app installer:
    ```cmd
    python scripts/install_comfyui_nodes.py
    ```
-3. Or during `./install.bat`, answer **Y** when prompted to install ComfyUI nodes.
+3. Or during `install.bat`: when it finds ComfyUI on the computer it asks whether to add the nodes;
+   type **Y** and press Enter. (`install.bat -ComfyUI "D:\ComfyUI"` installs them into a ComfyUI it
+   did not find by itself.)
 
 ### Manual Installation
 1. Copy this entire folder (`Geekatplay-3D-MeshFix`) into your ComfyUI custom nodes directory:

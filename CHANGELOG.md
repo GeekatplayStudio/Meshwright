@@ -2,7 +2,94 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-05
+
+Meshwright now installs for anyone: no Python, no setup, no guesswork. With batch fixing, model packs and
+an AI-assistant interface that can do everything the window can, it is the release to recommend.
+
+### Added
+- **An install anyone can do.** `install.bat` no longer needs Python on the computer: it downloads
+  Meshwright's own copy of the official Python 3.12 (14 MB, checked against a pinned SHA-256) into
+  a `.python` folder beside it — no installer, no administrator, no `PATH`, and any Python you
+  already have is left alone. The Microsoft Store placeholder, a missing Python and a Python too new
+  for the engines can no longer stop an install. `-SystemPython` keeps the old way.
+- **The install checks the computer first.** 64-bit Windows 10 or 11, free disk space, a folder
+  that will work (not still inside the ZIP, not a path too long for Windows, a warning for
+  OneDrive), the internet connection, the Microsoft Visual C++ Runtime, Edge WebView2 and .NET.
+  The Visual C++ Runtime — which `xatlas`, `rtree`, QuadriFlow, MeshLab and scikit-image need and
+  which a fresh Windows often lacks — and WebView2 are installed when missing, running only
+  installers that carry Microsoft's signature. Anything a person has to fix is explained, with the
+  exact steps, before a single file changes.
+- **The install proves it works.** It ends by running the same 21-step self-test the Windows
+  installer is built with — open, repair, retopologise, unwrap, export, check against a printer — and
+  says *INSTALLATION COMPLETE - Meshwright works on this computer* only when it passed.
+- It puts a **Meshwright** icon on the desktop and in the Start menu, and offers to start it.
+- **[docs/INSTALL.md](docs/INSTALL.md)**, a step-by-step guide for people who have never installed
+  anything from GitHub: both ways to install, every screen, updating, uninstalling, what changes on
+  the computer, and a section for every message the installer can show.
+- **Batch fix a whole folder.** *Batch fix…* in the toolbar takes a folder (and, if you like, its
+  subfolders) and fixes every model in it one after another: repair and small triangles, and only if
+  you ask, fewer triangles or quads. Each is saved beside its original as
+  `name-GS-date-time-fixed`, in the same format where Meshwright can write it (FBX, DAE and BLEND
+  become GLB so their textures survive); originals are never changed, and earlier fixed files are
+  skipped. A progress panel shows each file, the step it is on and the time left; **Pause** and
+  **Stop** work at once, even in the middle of a long repair, and nothing half-saved is left behind.
+  The 3D view rests while it runs, and the model you have open is not touched. A CSV report of every
+  file goes into the folder at the end.
+- **Model pack.** One button in the new Model pack card makes a folder with everything a website
+  or shop page needs: the fixed model (GLB and OBJ with textures, 3MF, STL), 4K pictures from nine
+  sides in landscape 16:9 and portrait 4:5 (transparent background if you like), a 360° turntable
+  as MP4 in 16:9 and 9:16 plus animated GIF and WebP, a light 3D preview for web pages, and an
+  overview page with the code to put each piece on a site. Optionally zipped. The pictures and the
+  turntable are drawn by the 3D view, so they look the way the model looks on screen.
+- **Pieces inside out are found and fixed.** One inside-out piece among several barely changes the
+  total volume, so the model check did not see it and Repair did not turn it round. Both now work
+  piece by piece; the inner wall of a deliberately hollow part is left alone.
+- Faces turned the wrong way are counted and can be shown on the model, and Repair says how many it
+  turned. An open model turned inside out is reported too.
+- **AI assistants can do everything.** The MCP server grew from 14 tools to 46: open part of a scene
+  file, set the size, thicken walls, check against a printer, keep, merge, move or simplify chosen
+  pieces, paint for colour printing, make textures from a photo, correct a ring, save in every
+  format, make a model pack, and fix a whole folder. A new `snapshot` tool hands the assistant a picture of the model
+  from any side, in the colours it would print in, so it can see what it is fixing. Long steps
+  report progress, so an assistant no longer gives up on a big repair after a minute. Two ready-made
+  prompts walk through printing and making a pack.
+- **Connect an AI assistant** in the About panel shows the exact setup for this PC, adds Meshwright to
+  Claude Desktop with one click (keeping its other settings, with a backup), and gives the command for
+  Claude Code and the lines for Cursor, VS Code and other MCP apps.
+
+### Changed
+- Moving or renaming the Meshwright folder after installing no longer breaks it for good: `start.bat`
+  notices and offers to run `install.bat`, which points the environment at the new place in seconds.
+- `start.bat` offers to run `install.bat` when Meshwright is not installed yet.
+- The install asks about ComfyUI nodes only when ComfyUI is on the computer.
+- **Thicken thin walls adds a little at a time, smoothly.** One press adds at most half the limit
+  (0.4 mm for the usual 0.8 mm, one nozzle line) to any wall, the movement is evened out between
+  neighbouring points and eased out at its edges, and no point moves more than 0.6 mm in one press.
+  Spikes, claws and fins get sturdier without turning into blunt, lumpy stubs. Press *Thicken again*
+  for more.
+
+### Fixed
+- **`install.bat` stopped at once with "Windows PowerShell was not found" on any computer without
+  PowerShell 7.** It asked `where` about PowerShell's full path, which `where` rejects as an invalid
+  pattern, and then looked only for PowerShell 7. It now checks the path itself.
+- `install.bat` reached people as GitHub's ZIP with Unix line endings, which `cmd.exe` misreads in
+  places; batch files now always ship with Windows line endings.
+- The installer read a Python's answers in the computer's code page, so one installed in a folder
+  with letters outside it (a Cyrillic user name on an English Windows) could be passed over.
+- The installer's failure message printed a stray "The system cannot find the file specified".
+- After a re-bake, or undoing one, the view showed the old texture scrambled over the new layout for
+  a moment; it now shows the model plain until the new texture arrives.
+- The view buttons for texture maps the model does not have (the normal map after a re-bake) are
+  greyed out, and a view left on such a map returns to full PBR instead of a blank white model.
+- The Simplify result line clears once the model is undone, redone or changed.
+- A closed, textured model saved as GLB or OBJ was reported as "not a closed solid" with thousands of
+  open edges. The file splits vertices along the texture seams, and the check counted each seam as a
+  hole; it now measures the geometry a slicer sees.
+- The MCP server left a crash-recovery snapshot of every model an assistant opened in Meshwright's
+  sessions folder, hundreds of megabytes for a big model, never cleared. It keeps undo in memory now.
+- The MCP server needs version 2 of the `mcp` package, but the requirements allowed version 1,
+  with which it could not start.
 
 ## [1.12.0] - 2026-12-04
 

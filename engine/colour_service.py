@@ -84,6 +84,16 @@ class ColourServiceMixin:
             return FC.from_texture(st.uv, self.materials.albedo)
         return st.rgb if source == "model" else None
 
+    def _shown_colours(self, st):
+        """One RGB colour per face as the model would print: the filament paint if it is
+        painted, otherwise its own colours or texture. None for a model without colour."""
+        if st.paint is not None:
+            palette = np.array([FC.hex_to_rgb(e["hex"]) for e in st.paint["palette"]], dtype=np.uint8)
+            return palette[np.clip(st.paint["slots"].astype(np.int64) - 1, 0, len(palette) - 1)]
+        if self._colour_source(st) is not None:
+            return self._face_colours(st)
+        return None
+
     def _own_colours(self, st):
         """
         A coloured-per-face model's colours as the viewport can draw them before any

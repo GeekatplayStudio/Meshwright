@@ -292,7 +292,9 @@ def run(out_path=None) -> int:
         finally:
             with contextlib.suppress(Exception):
                 mcp_server.service.close()
-        assert len(tools) >= 10, f"only {len(tools)} tools"
+        names = {t.name for t in tools}
+        assert len(tools) >= 40 and {"snapshot", "export_model", "make_model_pack"} <= names, \
+            f"only {len(tools)} tools"
         return f"{len(tools)} tools"
 
     steps = [

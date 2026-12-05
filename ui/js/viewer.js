@@ -118,7 +118,14 @@ class ModelViewer {
     }
 
     animate() {
+        // Idle (a batch fix is working in another process and a cover hides the view):
+        // no frames and no frame callbacks at all. setIdle(false) starts the loop again.
+        if (this.idle) { this.looping = false; return; }
+        this.looping = true;
         requestAnimationFrame(() => this.animate());
+        // While pictures are being taken the canvas is the camera's film: drawing the
+        // ordinary view into it between shots would only flash a stretched frame.
+        if (this.capture) return;
         const moved = this.controls ? this.controls.update() : false;
         if (moved || this.needsRender) {
             this.renderer.render(this.scene, this.camera);
@@ -136,6 +143,16 @@ class ModelViewer {
        happens to be moving. tests/test_viewport_invalidation.py holds the line. */
     requestRender() {
         this.needsRender = true;
+    }
+
+    /* Stop drawing altogether while something else has the machine's attention, and
+       start again afterwards. The model, the camera and every setting stay as they
+       are; anything asked for meanwhile is drawn in the first frame back. */
+    setIdle(on) {
+        this.idle = !!on;
+        if (this.idle) return;
+        this.requestRender();
+        if (!this.looping) this.animate();
     }
 
     resize() {
@@ -1452,6 +1469,157 @@ class ModelViewer {
     }
 
     hasHeightMap() { return !!this.materials.pbr.displacementMap; }
+
+    /* ---------- model pack: pictures and the turntable ----------
+       The model is drawn exactly as it shows now (textures, paint, light), at the size
+       asked for, on a plain background, with the grid, edges and markers put away. The
+       camera stays in front and the MODEL turns, the way a turntable works, so every
+       side is lit the same. Everything is put back by endCapture(). */
+    beginCapture() {
+        if (!this.mesh || this.capture) return false;
+        const size = new THREE.Vector2();
+        this.renderer.getSize(size);
+        const hidden = [this.grid, this.edgeLines, this.wire, this.highlightGroup,
+            this.brushRing, this.gizmo && this.gizmo.getHelper ? this.gizmo.getHelper() : this.gizmo]
+            .filter(o => o && o.visible !== undefined && o.visible);
+        this.capture = {
+            size, ratio: this.renderer.getPixelRatio(), background: this.scene.background,
+            quaternion: this.modelGroup.quaternion.clone(), hidden,
+            camera: new THREE.PerspectiveCamera(30, 1, 0.1, 20000),
+            samples: this.captureSamples(),
+        };
+        hidden.forEach(o => { o.visible = false; });
+        this.requestRender();
+        return true;
+    }
+
+    /* Up to 30,000 points of the model, in its own coordinates, for framing. */
+    captureSamples() {
+        const pos = this.mesh.geometry.attributes.position;
+        const step = Math.max(1, Math.floor(pos.count / 30000));
+        const out = [];
+        for (let i = 0; i < pos.count; i += step) out.push(new THREE.Vector3().fromBufferAttribute(pos, i));
+        return out;
+    }
+
+    /* Where the camera goes so `points` (world) fill `fill` of the frame, seen from `dir`. */
+    captureFit(points, dir, aspect, fill) {
+        const cam = this.capture.camera;
+        const tanV = Math.tan(cam.fov * Math.PI / 360), tanH = tanV * aspect;
+        const worldUp = Math.abs(dir.y) > 0.999 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+        const right = new THREE.Vector3().crossVectors(worldUp, dir).normalize();
+        const up = new THREE.Vector3().crossVectors(dir, right).normalize();
+        const box = new THREE.Box3().setFromPoints(points);
+        const centre = box.getCenter(new THREE.Vector3());
+        let dist = box.getSize(new THREE.Vector3()).length() / (2 * tanV) + 1e-6;
+        const v = new THREE.Vector3();
+        for (let pass = 0; pass < 6; pass++) {
+            const eye = centre.clone().addScaledVector(dir, dist);
+            let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+            for (const p of points) {
+                v.subVectors(p, eye);
+                const z = Math.max(1e-6, -v.dot(dir));
+                const x = v.dot(right) / (z * tanH), y = v.dot(up) / (z * tanV);
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+            centre.addScaledVector(right, (x0 + x1) / 2 * dist * tanH).addScaledVector(up, (y0 + y1) / 2 * dist * tanV);
+            dist *= Math.max((x1 - x0) / 2, (y1 - y0) / 2) / fill;
+        }
+        return { eye: centre.clone().addScaledVector(dir, dist), target: centre, up, dist };
+    }
+
+    /* Turn the model `turnDeg` about the upright axis and aim the camera; returns the canvas.
+       `framing` from captureFraming(); the frame is drawn but not yet read. */
+    captureDraw(width, height, turnDeg, framing, background) {
+        const c = this.capture;
+        this.renderer.setPixelRatio(1);
+        this.renderer.setSize(width, height, false);
+        this.scene.background = new THREE.Color(background);
+        const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turnDeg * Math.PI / 180);
+        this.modelGroup.quaternion.copy(turn).multiply(c.quaternion);
+        this.modelGroup.updateMatrixWorld(true);
+        const cam = c.camera;
+        cam.aspect = width / height;
+        cam.position.copy(framing.eye);
+        cam.up.copy(framing.up);
+        cam.lookAt(framing.target);
+        cam.near = Math.max(0.01, framing.dist / 200);
+        cam.far = framing.dist * 10;
+        cam.updateProjectionMatrix();
+        this.renderer.render(this.scene, cam);
+        this.requestRender();
+        return this.renderer.domElement;
+    }
+
+    /* Framing for one still (tight round the model as seen) or for the whole turn
+       (`turntable`: the same for every frame, so nothing jumps). */
+    captureFraming(width, height, turnDeg, elevationDeg, turntable) {
+        const c = this.capture;
+        const el = elevationDeg * Math.PI / 180;
+        const dir = new THREE.Vector3(0, Math.sin(el), Math.cos(el)).normalize();
+        const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turnDeg * Math.PI / 180);
+        const q = turn.multiply(c.quaternion);
+        const m = new THREE.Matrix4().makeRotationFromQuaternion(q).multiply(this.mesh.matrix);
+        const pts = c.samples.map(p => p.clone().applyMatrix4(m));
+        let use = pts;
+        if (turntable) {
+            // Every point the model can sweep through as it turns: a cylinder round the axis.
+            let r = 0, y0 = Infinity, y1 = -Infinity;
+            for (const p of pts) { r = Math.max(r, Math.hypot(p.x, p.z)); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+            use = [];
+            for (let i = 0; i < 48; i++) {
+                const a = i / 48 * Math.PI * 2;
+                use.push(new THREE.Vector3(r * Math.cos(a), y0, r * Math.sin(a)), new THREE.Vector3(r * Math.cos(a), y1, r * Math.sin(a)));
+            }
+        }
+        this.requestRender();
+        return this.captureFit(use, dir, width / height, turntable ? 0.9 : 0.86);
+    }
+
+    /* A still as a PNG data URL. `transparent` draws it twice, on black and on white, and
+       works out from the difference how much of each pixel is model — so soft edges stay soft. */
+    captureStill(width, height, turnDeg, elevationDeg, background, transparent) {
+        const framing = this.captureFraming(width, height, turnDeg, elevationDeg, false);
+        const out = document.createElement('canvas');
+        out.width = width; out.height = height;
+        const ctx = out.getContext('2d', { willReadFrequently: true });
+        if (!transparent) {
+            ctx.drawImage(this.captureDraw(width, height, turnDeg, framing, background), 0, 0);
+            this.requestRender();
+            return out.toDataURL('image/png');
+        }
+        ctx.drawImage(this.captureDraw(width, height, turnDeg, framing, '#000000'), 0, 0);
+        const black = ctx.getImageData(0, 0, width, height);
+        ctx.drawImage(this.captureDraw(width, height, turnDeg, framing, '#ffffff'), 0, 0);
+        const white = ctx.getImageData(0, 0, width, height).data;
+        const b = black.data;
+        for (let i = 0; i < b.length; i += 4) {
+            const gap = ((white[i] - b[i]) + (white[i + 1] - b[i + 1]) + (white[i + 2] - b[i + 2])) / 3;
+            const a = Math.max(0, Math.min(255, 255 - gap));
+            if (a > 0) {
+                const k = 255 / a;
+                b[i] = Math.min(255, b[i] * k); b[i + 1] = Math.min(255, b[i + 1] * k); b[i + 2] = Math.min(255, b[i + 2] * k);
+            }
+            b[i + 3] = a;
+        }
+        ctx.putImageData(black, 0, 0);
+        this.requestRender();
+        return out.toDataURL('image/png');
+    }
+
+    endCapture() {
+        const c = this.capture;
+        if (!c) return;
+        this.capture = null;
+        this.scene.background = c.background;
+        this.modelGroup.quaternion.copy(c.quaternion);
+        this.modelGroup.updateMatrixWorld(true);
+        c.hidden.forEach(o => { o.visible = true; });
+        this.renderer.setPixelRatio(c.ratio);
+        this.renderer.setSize(c.size.x, c.size.y);
+        this.resize();
+        this.requestRender();
+    }
 
     setEnvironment(rotationDeg = 0, exposure = 1.0) {
         this.renderer.toneMappingExposure = exposure;

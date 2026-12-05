@@ -11,12 +11,12 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
-".venv\Scripts\python.exe" -c "import mcp" 2>nul
+".venv\Scripts\python.exe" -c "import mcp.server.mcpserver" 2>nul
 if errorlevel 1 (
     echo.
-    echo   The MCP package is not installed in this environment.
+    echo   The MCP package, version 2 or newer, is not installed in this environment.
     echo   Install it with:
-    echo     .venv\Scripts\python -m pip install mcp
+    echo     .venv\Scripts\python -m pip install "mcp>=2"
     echo.
     pause
     exit /b 1

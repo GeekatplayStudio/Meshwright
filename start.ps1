@@ -1,4 +1,4 @@
-# Meshwright launcher — Geekatplay Studio.
+# Meshwright launcher - Geekatplay Studio. Plain ASCII on purpose.
 # Uses the isolated .venv the installer created; falls back to a discovered
 # system Python only if that .venv is missing, and says so.
 $root = $PSScriptRoot

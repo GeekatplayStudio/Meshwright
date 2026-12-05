@@ -227,8 +227,22 @@ def export_quads(mesh: trimesh.Trimesh, output_path: str, scale_unit: str = "mm"
     return out
 
 
+def _welded(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
+    """
+    The geometry with the texture's seam splits joined up again.
+
+    A textured file needs a vertex copy wherever a texture seam runs, so measured as
+    written every seam is an open edge: a closed 4.8M-face model was reported with
+    149,512 of them. A slicer welds those copies, so the question 'is it solid?' is
+    asked of the geometry, not of the file's vertex list.
+    """
+    geometry = trimesh.Trimesh(mesh.vertices, mesh.faces, process=False)
+    geometry.merge_vertices(merge_tex=True, merge_norm=True)
+    return geometry
+
+
 def _summary(export_mesh, output_path, label, textured, material) -> dict:
-    solidity = solidity_report(export_mesh)
+    solidity = solidity_report(_welded(export_mesh) if textured else export_mesh)
     file_size_bytes = os.path.getsize(output_path)
     bounds = export_mesh.bounds.tolist() if export_mesh.bounds is not None else [[0, 0, 0], [0, 0, 0]]
     extents = export_mesh.extents.tolist() if export_mesh.extents is not None else [0, 0, 0]

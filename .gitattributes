@@ -1,0 +1,5 @@
+# Batch files must reach Windows with CRLF line endings: cmd.exe misreads a .bat
+# with bare LF in places, and most people get Meshwright as GitHub's ZIP, which is
+# made straight from the repository without any line-ending conversion.
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -27,6 +27,8 @@ from engine.session_store import SessionStore
 from engine.texture import MaterialManager, unwrap_corner_uv
 from engine.texture import uv_channel as UV
 from engine.texture_service import TextureServiceMixin
+from engine.pack_service import PackServiceMixin
+from engine.batch import BatchServiceMixin
 
 MAX_SHELLS = 200
 REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it well enough without a bake
@@ -66,7 +68,7 @@ class _State:
         self.maps = None
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin):
     def __init__(self, log=None, autosave: bool = True, progress=None):
         self.log = log or (lambda m, level="info": None)
         self._progress = progress or (lambda **kw: None)
@@ -950,6 +952,37 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             "states": self.state_list(),
         }
 
+    def snapshot(self, view: str = "iso", size: int = 768) -> dict:
+        """
+        A PNG of the model from one side, drawn without the 3D view, in the colours it
+        would print in. For assistants and scripts that cannot see the window. Changes nothing.
+        """
+        from engine import snapshot as SN
+        with self.lock:
+            st = self._require()
+            view = V.choice(str(view or "iso").lower(), "view", tuple(SN.VIEWS), "iso")
+            size = int(V.number(size, "size", SN.MIN_SIZE, SN.MAX_SIZE, 768))
+            kept = getattr(self, "_snapshot_cache", None)
+            if kept is None or kept[0] is not st:
+                mesh, colours = st.mesh, self._shown_colours(st)
+                if len(mesh.faces) > SN.MAX_FACES:
+                    with self._job("snapshot", "Making a light copy to draw", faces=len(mesh.faces)):
+                        light, _ = reduce_mesh(mesh, target_faces=SN.MAX_FACES)
+                    colours = FC.carry(mesh, colours, light) if colours is not None else None
+                    mesh = light
+                kept = (st, np.asarray(mesh.vertices), np.asarray(mesh.faces), colours)
+                self._snapshot_cache = kept
+            _, vertices, faces, colours = kept
+            try:
+                image = SN.render(vertices, faces, colours, view, size)
+            except SN.SnapshotError as why:
+                raise ServiceError(str(why))
+            png = SN.png_bytes(image)
+            import base64
+            return {"success": True, "state_id": st.id, "view": view, "size": size,
+                    "faces_drawn": len(faces), "coloured": colours is not None,
+                    "png_base64": base64.b64encode(png).decode("ascii")}
+
     def export_report(self, path: str) -> dict:
         with self.lock:
             p = V.output_path(path, ".json")
@@ -1170,5 +1203,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             return {"success": True, "state_id": st.id, "report": report}
 
     def close(self):
+        if self._batch is not None:
+            # A batch helper outliving the window would go on working where no one can stop it.
+            self._batch.stop()
+            self._batch.wait(10)
         if self.store:
             self.store.close(delete=True)

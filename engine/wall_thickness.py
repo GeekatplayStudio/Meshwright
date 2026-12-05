@@ -34,8 +34,12 @@ sentence saying what to do, not measured.
 and the face order, is exactly what it was. Each thin face, and the face its ray
 struck on the far side, is pushed outward along its own normal by half the shortfall,
 so the wall grows equally from both sides and stays centred where it was modelled.
-Around the moved patch the displacement fades out over a short distance, so there is
-no ledge where the thickened part meets the rest. Before a vertex is moved, a ray is
+One Thicken adds at most one step (half the limit, one nozzle line) to any wall, so a
+spike stays a spike rather than becoming a stub; pressing it again adds the next.
+The push is evened out between neighbouring points, because faces side by side on a
+sculpted surface measure quite differently and following each one crumples it, and
+around the moved patch it eases out over a few times its own size, so there is no
+ledge where the thickened part meets the rest. Before a vertex is moved, a ray is
 fired along its path; if another surface is in the way, the move is cut short rather
 than driven through it, because two walls pushed into one another is a
 self-intersecting mesh no slicer will trust.
@@ -55,7 +59,16 @@ OPPOSED_COS = 0.5
 MAX_RECASTS = 6                 # same-facing hits stepped past before a ray gives up
 TARGET_MARGIN = 0.03            # aim 3 % past the limit, so rounding lands on the right side
 REPRESENTATIVE_POINTS = 12
-TAPER_RINGS = 3                 # neighbour rings the displacement is spread over
+TAPER_RINGS = 6                 # neighbour rings the displacement is spread over
+TAPER_REACH = 6.0               # the fade runs this many times the largest move from the patch
+SMOOTH_ROUNDS = 6               # rounds of evening out the move between neighbours
+# One Thicken adds at most this share of the limit to any wall. Half the limit is one
+# nozzle line: enough for a wall to print at all, without turning every spike and claw
+# into a blunt stub in one step. Pressing Thicken again adds the next step.
+GENTLE_SHARE = 0.5
+# ...and no point travels further than this many steps in one Thicken: a whole step
+# when the other side of the wall has no room, plus the corner correction.
+TOTAL_MOVE_SHARE = 1.5
 EDGE_ON_COS = 0.05              # a surface met within 3 degrees of edge-on is not in the way
 MAX_HALVINGS = 3
 MAX_HOLDS = 6                   # rounds of holding objecting places still before shrinking a pass
@@ -354,10 +367,47 @@ def _room(mesh, moving, heading, keep):
     return room
 
 
+def _evened(mesh, move, patch):
+    """
+    The move evened out between neighbouring points, so the thickened surface is as
+    smooth as the one it came from.
+
+    Only neighbours moving the same way are mixed. The two sides of a thin wall move
+    apart, and averaging across the wall would cancel the very growth being asked for;
+    a point that is not moving (a knife edge, or the surface beyond the patch) is left
+    to the fade, which eases the patch out to it.
+    """
+    from scipy import sparse
+
+    edges = np.asarray(mesh.edges_unique, np.int64)
+    a, b = edges[:, 0], edges[:, 1]
+    both = patch[a] & patch[b]
+    a, b = a[both], b[both]
+    if not len(a):
+        return move
+    heading = np.zeros_like(move)
+    size = np.linalg.norm(move, axis=1)
+    heading[patch] = move[patch] / size[patch, None]
+    weight = np.clip(np.einsum("ij,ij->i", heading[a], heading[b]), 0.0, 1.0) ** 2
+    keep = weight > 0
+    a, b, weight = a[keep], b[keep], weight[keep]
+    n = len(move)
+    w = sparse.csr_matrix((np.concatenate([weight, weight]), (np.concatenate([a, b]), np.concatenate([b, a]))),
+                          shape=(n, n))
+    total = np.asarray(w.sum(axis=1)).ravel()
+    rows = patch & (total > 0)
+    move = move.copy()
+    for _ in range(SMOOTH_ROUNDS):
+        mean = (w @ move)[rows] / total[rows, None]
+        move[rows] = 0.5 * move[rows] + 0.5 * mean
+    return move
+
+
 def _displacement(mesh, thickness, far_face, thin, target, limit):
     """
     How far, and which way, every vertex should move this pass.
 
+    `target` is the thickness to aim at: one number, or one per face.
     Returns (displacement, knife_vertices, cramped_walls).
     """
     faces = np.asarray(mesh.faces, np.int64)
@@ -369,7 +419,8 @@ def _displacement(mesh, thickness, far_face, thin, target, limit):
     own = np.flatnonzero(thin)
     far = far_face[own]
     has_far = far >= 0
-    shortfall = target - thickness[own]
+    goal = np.broadcast_to(np.asarray(target, np.float64), thickness.shape)
+    shortfall = np.maximum(goal[own] - thickness[own], 0.0)
 
     # Each side of the wall would ideally grow by half, so the wall stays centred where
     # it was modelled. But a side facing a narrow gap has little or no room, and then
@@ -421,29 +472,38 @@ def _displacement(mesh, thickness, far_face, thin, target, limit):
 
     # A corner where two thin faces meet at an angle must move further than either
     # face asks, along the average, for each face to get its full share: the classic
-    # offset-surface correction, capped at twice so a sharp corner does not shoot off.
-    needed = push / np.maximum(agree, 0.5)
-    magnitude = np.zeros(n)
-    np.maximum.at(magnitude, vid, needed)
+    # offset-surface correction, capped so a sharp corner does not shoot off. Each
+    # vertex takes the area-weighted mean of what its faces ask, not the largest: on a
+    # sculpted surface neighbouring faces measure quite differently, and following the
+    # largest of them made every vertex a little peak.
+    needed = push / np.maximum(agree, 0.6)
+    asked = np.zeros(n)
+    np.add.at(asked, vid, needed * weight)
+    magnitude = np.where(involved, asked / np.maximum(total, 1e-300), 0.0)
     magnitude[knife] = 0.0
     move = direction * magnitude[:, None]
     patch = magnitude > 0
+
+    graph = degree = None
+    if patch.any():
+        graph, degree = _adjacency(mesh)
+        move = _evened(mesh, move, patch)
 
     # Fade the move out around the patch so the thickened area does not end in a ledge.
     # The fade is spread along the mesh, then limited by real distance: a vertex joined
     # to the patch by one long edge should not be dragged along with it.
     if patch.any() and (~patch).any():
-        graph, degree = _adjacency(mesh)
         spread = move.copy()
         for _ in range(TAPER_RINGS):
             mean = (graph @ spread) / degree[:, None]
             spread[~patch] = mean[~patch]
-        reach = max(4.0 * float(magnitude.max()), limit)
-        fringe = np.flatnonzero(~patch & (np.linalg.norm(spread, axis=1) > 0))
+        reach = max(TAPER_REACH * float(np.linalg.norm(move, axis=1).max()), limit)
+        fringe = np.flatnonzero(~patch & ~knife & (np.linalg.norm(spread, axis=1) > 0))
         if len(fringe):
             from scipy.spatial import cKDTree
             distance, _ = cKDTree(vertices[patch]).query(vertices[fringe])
-            fade = np.clip(1.0 - distance / reach, 0.0, 1.0) ** 2
+            x = np.clip(1.0 - distance / reach, 0.0, 1.0)
+            fade = x * x * (3.0 - 2.0 * x)              # eases in and out: no crease at either end
             outward = np.einsum("ij,ij->i", spread[fringe], np.asarray(mesh.vertex_normals)[fringe]) > 0
             # Only ever outward: a fringe vertex pulled inward would carve material out
             # of the wall it is part of.
@@ -532,15 +592,24 @@ def _no_worse(new, old, tolerance):
         return False
     # Next to nothing that was fine may be thin now: none at all on a simple part, and
     # no more than a sliver of what the pass put right on a model of millions of faces.
+    # A thin wall made clearly thicker counts as put right, even if it is not yet at the
+    # limit: Thicken goes a step at a time, and a step that helps is not a failure.
     area = new["area"]
     harmed = float(area[a["thin"] & ~b["thin"]].sum())
-    mended = float(area[b["thin"] & ~a["thin"]].sum())
+    with np.errstate(invalid="ignore"):
+        grown = new["thickness"] > old["thickness"] + tolerance
+    mended = float(area[b["thin"] & (~a["thin"] | grown)].sum())
     return harmed <= HARM_SHARE * mended
 
 
-def thicken(mesh, min_wall_mm: float, max_passes: int = 6) -> tuple:
+def thicken(mesh, min_wall_mm: float, max_passes: int = 6, most_mm=None) -> tuple:
     """
-    A copy of the model with every wall thinner than `min_wall_mm` grown to at least that.
+    A copy of the model with its walls thinner than `min_wall_mm` grown toward that.
+
+    No wall grows by more than `most_mm` (half the limit when None, one nozzle line;
+    0 or less means no cap): a wall of 0.6 mm reaches a 0.8 mm limit in one go, while a
+    spike tip of 0.05 mm grows to 0.45 mm — printable, and still a spike. Calling it
+    again adds the next step.
 
     The faces array of the result is the input's, untouched; only vertices move.
     Raises ValueError, with the same sentence `measure` would give, when the model
@@ -551,7 +620,9 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6) -> tuple:
     if reason:
         raise ValueError(reason)
 
-    target = limit * (1.0 + TARGET_MARGIN)
+    most = limit * GENTLE_SHARE if most_mm is None else float(most_mm)
+    if not np.isfinite(most) or most <= 0:
+        most = np.inf
     tolerance = _step(joined)
     start = np.asarray(joined.vertices, np.float64).copy()
     faces = np.asarray(joined.faces, np.int64)
@@ -561,15 +632,39 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6) -> tuple:
         raise ValueError("No wall on this model could be measured. Run Repair first, then "
                          "check the walls again.")
 
+    # Each face's own goal: the limit, or its starting thickness plus one step, whichever
+    # is less. `enough` is what counts as done; `aim` is a little past it, so rounding
+    # lands on the right side. A face that could not be measured at the start aims at
+    # the limit, as before.
+    t0 = original["thickness"]
+    with np.errstate(invalid="ignore"):
+        enough = np.where(np.isfinite(t0), np.minimum(limit, t0 + most), limit)
+    aim = np.minimum(enough + limit * TARGET_MARGIN, limit * (1.0 + TARGET_MARGIN))
+
+    def wanting(st):
+        with np.errstate(invalid="ignore"):
+            return st["summary"]["thin"] & (np.nan_to_num(st["thickness"], nan=np.inf) < enough)
+
     notes, passes = [], 0
     knife_seen = np.zeros(len(start), bool)
     held = np.zeros(len(start), bool)
     cramped_seen = 0
     for _ in range(max(0, int(max_passes))):
-        thin = state["summary"]["thin"]
+        thin = wanting(state)
         if not thin.any():
             break
-        move, knife, cramped = _displacement(current, state["thickness"], state["far"], thin, target, limit)
+        move, knife, cramped = _displacement(current, state["thickness"], state["far"], thin, aim, limit)
+        if np.isfinite(most):
+            # However many passes it takes, no point travels further in one Thicken than
+            # a step, with room for the corner correction. A place whose measurement
+            # does not move as planned would otherwise be pushed again on every pass.
+            so_far = np.asarray(current.vertices, np.float64) - start
+            total = so_far + move
+            length = np.linalg.norm(total, axis=1)
+            cap = most * TOTAL_MOVE_SHARE
+            over = length > cap
+            if over.any():
+                move[over] = total[over] * (cap / length[over])[:, None] - so_far[over]
         knife_seen |= knife
         cramped_seen = max(cramped_seen, cramped)
         if not np.any(move):
@@ -601,11 +696,11 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6) -> tuple:
             notes.append("A further pass would have turned faces over or made the model worse, "
                          "so it was stopped there.")
             break
-        before_thin = int(state["summary"]["thin"].sum())
+        before_wanting = int(wanting(state).sum())
         before_thinnest = state["summary"]["thinnest_mm"]
         current, state = accepted
         passes += 1
-        if (int(state["summary"]["thin"].sum()) >= before_thin
+        if (int(wanting(state).sum()) >= before_wanting
                 and state["summary"]["thinnest_mm"] <= before_thinnest + tolerance):
             break                                       # moving, but no longer helping
 
@@ -639,9 +734,16 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6) -> tuple:
         largest = round(float(distance.max()), 4)
 
     remaining = state["summary"]["thin_share"]
-    if changed and remaining > 0:
+    # Walls that stopped short only because one Thicken adds at most one step.
+    stepped = bool(changed and np.isfinite(most) and (state["summary"]["thin"] & (enough < limit)).any())
+    if stepped:
+        notes.append(f"Each Thicken adds at most {most:g} mm to a wall, so spikes, claws and edges keep "
+                     f"their shape. The thinnest walls grew by that much and are still under "
+                     f"{limit:g} mm; Thicken again adds up to {most:g} mm more.")
+    elif changed and remaining > 0:
         notes.append(f"{remaining:.1%} of the surface is still thinner than {limit:g} mm "
                      f"after {passes} pass{'es' if passes != 1 else ''}.")
+    if changed and remaining > 0:
         if cramped_seen:
             notes.append(f"Some walls have another surface close by on both sides and stop short: "
                          f"growing them further would have closed a gap narrower than {limit:g} mm.")
@@ -660,5 +762,7 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6) -> tuple:
         "vertices_moved": moved_count,
         "largest_move_mm": largest,
         "passes": passes if changed else 0,
+        "step_mm": round(float(most), 4) if np.isfinite(most) else None,
+        "stepped": stepped,
         "notes": notes,
     }

@@ -6,6 +6,7 @@ import numpy as np
 import trimesh
 
 from engine.mesh_analysis import analyze_mesh, compare_analyses
+from engine.orientation import fix_orientation, wrong_way_faces
 
 try:
     import manifold3d as m3d
@@ -192,14 +193,19 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
     # Stage 2: orientation
     log("Stage 2: unifying face orientation")
     s = snapshot()
-    trimesh.repair.fix_winding(work)
-    trimesh.repair.fix_inversion(work)
-    trimesh.repair.fix_normals(work)
+    wrong_way = int(wrong_way_faces(work).sum()) if not s["is_winding_consistent"] else 0
+    trimesh.repair.fix_normals(work)                    # the whole model, as before
+    pieces = fix_orientation(work)["inside_out_pieces"]  # then piece by piece
     n = snapshot()
-    if (not s["is_winding_consistent"] and n["is_winding_consistent"]):
-        fixes.append({"stage": "Orientation", "description": "Unified face winding so all normals agree"})
+    if not s["is_winding_consistent"] and n["is_winding_consistent"]:
+        fixes.append({"stage": "Orientation",
+                      "description": (f"Turned {wrong_way:,} wrong-way faces round so all normals agree" if wrong_way
+                                      else "Unified face winding so all normals agree")})
     if s["inverted_normals"] and not n["inverted_normals"]:
         fixes.append({"stage": "Orientation", "description": "Flipped inside-out mesh to point normals outward"})
+    elif pieces:
+        fixes.append({"stage": "Orientation",
+                      "description": f"Turned {pieces} inside-out piece{'s' if pieces != 1 else ''} the right way out"})
 
     # Stage 3: hole filling (trimesh, small holes only)
     if not work.is_watertight:
@@ -306,5 +312,12 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
         except Exception as e:
             log(f"Voxel remesh unavailable: {e}", "error")
 
+    # The heavier stages rebuild the surface and orient it as a whole; a piece of
+    # several can still come out inside out, so the last word is piece by piece.
     trimesh.repair.fix_normals(work)
+    late = fix_orientation(work)
+    if late["inside_out_pieces"] and not any(f["stage"] == "Orientation" for f in fixes):
+        fixes.append({"stage": "Orientation",
+                      "description": f"Turned {late['inside_out_pieces']} inside-out piece"
+                                     f"{'s' if late['inside_out_pieces'] != 1 else ''} the right way out"})
     return work, fixes, method

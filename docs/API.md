@@ -59,6 +59,7 @@ MeshService(log=None, autosave=True, progress=None)
 | `export_model(path, export_format="stl", scale_unit="mm", align_origin=True)` | `{"result": {...}}` — format is stl, obj, ply, off, glb, gltf or 3mf |
 | `export_stl(path, scale_unit="mm", align_origin=True)` | The same, fixed to STL |
 | `report()` / `export_report(path)` | The full JSON report |
+| `snapshot(view="iso", size=768)` | `png_base64`: a picture of the model from front, back, left, right, top, bottom, iso or iso-back, in the colours it would print in. Changes nothing |
 
 ### What an export returns
 

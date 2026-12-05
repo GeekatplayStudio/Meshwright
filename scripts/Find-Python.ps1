@@ -1,4 +1,4 @@
-# Meshwright — Python discovery helpers (dot-source this file).
+# Meshwright - Python discovery helpers (dot-source this file). Plain ASCII on purpose.
 # Geekatplay Studio, Vladimir Chopine
 #
 # Windows ships a fake "python.exe" in WindowsApps that only prints
@@ -30,6 +30,10 @@ function Invoke-MWNative {
 
     $outFile = [System.IO.Path]::GetTempFileName()
     $errFile = [System.IO.Path]::GetTempFileName()
+    # A Python writing to a file uses the computer's code page unless told otherwise, so a
+    # path such as C:\Users\Vladimir in Cyrillic came back garbled. Ask for UTF-8, read UTF-8.
+    $oldEncoding = $env:PYTHONIOENCODING
+    $env:PYTHONIOENCODING = 'utf-8'
     try {
         $splat = @{ FilePath = $Exe; NoNewWindow = $true; PassThru = $true;
                     RedirectStandardOutput = $outFile; RedirectStandardError = $errFile;
@@ -43,6 +47,8 @@ function Invoke-MWNative {
     } catch {
         Remove-Item $outFile, $errFile -ErrorAction SilentlyContinue
         return [pscustomobject]@{ Output = $_.Exception.Message; ExitCode = -1; TimedOut = $false }
+    } finally {
+        $env:PYTHONIOENCODING = $oldEncoding
     }
 
     $finished = $proc.WaitForExit($TimeoutSeconds * 1000)
@@ -61,7 +67,7 @@ function Invoke-MWNative {
 
     $text = ''
     foreach ($f in @($outFile, $errFile)) {
-        $content = Get-Content $f -Raw -ErrorAction SilentlyContinue
+        $content = Get-Content -LiteralPath $f -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
         if ($content) { $text += $content }
     }
     Remove-Item $outFile, $errFile -ErrorAction SilentlyContinue
@@ -197,11 +203,12 @@ function Find-MWPython {
 function Get-MWPythonHelp {
     <#  The message shown when no usable interpreter exists. #>
     return @(
-        "Meshwright needs Python 3.10 or newer (3.12 is the version we test against).",
+        "install.bat normally downloads Meshwright's own copy of Python, so you do not",
+        "need one. If that download keeps failing, install Python 3.12 yourself:",
         "",
         "  1. Download it from  https://www.python.org/downloads/windows/",
         "  2. In the installer, tick  [x] Add python.exe to PATH  before pressing Install.",
-        "  3. Close this window, open a NEW one, and run install.bat again.",
+        "  3. Close this window, open a NEW one, and run  install.bat -SystemPython",
         "",
         "If Windows printed 'Python was not found; run without arguments to install from",
         "the Microsoft Store', that is a placeholder shortcut, not Python. Turn it off in",

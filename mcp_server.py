@@ -1,33 +1,64 @@
 """
 Meshwright MCP server — Geekatplay Studio, Vladimir Chopine
 
-Exposes the mesh engine to MCP clients (Claude Desktop, Claude Code, IDEs…)
-over stdio. Same engine.service.MeshService as the desktop app, so every
-call is validated, guarded against regressions and undoable.
+Exposes the mesh engine to MCP clients (Claude Desktop, Claude Code, IDEs, agents)
+over stdio. Same engine.service.MeshService as the desktop app, so every call is
+validated, guarded against regressions and undoable.
 
-Run:            python mcp_server.py
-Claude Desktop: add to claude_desktop_config.json
-  "meshwright": {"command": "python", "args": ["D:/path/to/mcp_server.py"]}
+Installed program:  Meshwright.exe --mcp
+From source:        .venv\\Scripts\\python mcp_server.py      (or run-mcp.bat)
+Setup for Claude:   Meshwright's About panel shows the exact lines for this PC, and can
+                    add them to Claude Desktop itself. See docs/MCP.md.
 """
+import base64
+import contextlib
 import json
 import os
 import sys
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mcp.server.mcpserver import MCPServer
+try:
+    import anyio
+    from mcp.server.mcpserver import Context, MCPServer
+    from mcp.server.mcpserver.utilities.types import Image
+    from mcp.types import ToolAnnotations
+except ImportError as missing:                       # pragma: no cover - depends on the install
+    sys.stderr.write(
+        "Meshwright's MCP server needs the 'mcp' package, version 2 or newer.\n"
+        "Install it with:  .venv\\Scripts\\python -m pip install \"mcp>=2\"\n"
+        f"({missing})\n")
+    raise SystemExit(1)
 
 from engine.service import MeshService, ServiceError
 from engine.validation import ValidationError
 from engine.version import __version__
 
-mcp = MCPServer("Meshwright", version=__version__, instructions=(
-    "Mesh analysis and repair for 3D printing by Geekatplay Studio. "
-    "Load a model, inspect diagnostics, repair, simplify, rotate, remove shells, then export STL. "
-    "Every change is a numbered state; undo/redo/revert are available and bad results are rejected automatically."
-))
+INSTRUCTIONS = """\
+Meshwright checks and fixes 3D models for printing, and saves them for printers, games and the web.
+It works on one model at a time, in millimetres with Z up. Every change is a numbered state:
+undo, redo and revert are always available, and a change that would make the model measurably
+worse is refused (pass force=true only when the person asks for it).
+
+A good order of work:
+1. load_model (or inspect_file first for a file with many objects), then read the issues and score.
+2. snapshot to look at it. You cannot see Meshwright's window; this is how you see the model.
+3. repair, then fix what is left: fix_slivers, remove_shells / keep_shells, set_size,
+   check_walls + thicken_walls, check_printer for one machine.
+4. For a lighter model: simplify (by fraction) or retopologize (to a face count); rebake=true keeps the texture.
+5. For multi-colour printing: colour_info, reduce_colours, then recolour / merge_colours / set_filament_colour.
+6. Save: export_model (stl, 3mf, obj, obj_quads, glb, gltf, ply, off), export_textures, make_model_pack.
+A whole folder: batch_fix_folder starts it in the background; check batch_status every so often.
+Results are JSON with success, a state_id and a short log of what was done. Big models take
+minutes for repair and retopology; progress is reported while they run.
+"""
+
+mcp = MCPServer("Meshwright", version=__version__, instructions=INSTRUCTIONS)
 
 _log_lines: list[str] = []
+_status: dict = {}
+_one_at_a_time = threading.Lock()                   # each result carries its own log
 
 
 def _log(message: str, level: str = "info"):
@@ -36,7 +67,16 @@ def _log(message: str, level: str = "info"):
         del _log_lines[:-500]
 
 
-service = MeshService(log=_log, autosave=True)
+def _progress(**kw):
+    if kw.get("state") == "start":
+        _status.update(label=kw.get("label"), eta=kw.get("eta_text"))
+    elif kw.get("state") in ("done", "error"):
+        _status.update(label=None, eta=None)
+
+
+# No crash-recovery snapshots: an assistant's session is not the person's unsaved work,
+# and a server ended by its client never gets to tidy them away. Undo is kept in memory.
+service = MeshService(log=_log, autosave=False, progress=_progress)
 
 
 def _strip(res: dict) -> dict:
@@ -49,8 +89,8 @@ def _strip(res: dict) -> dict:
     summary that remains says what exists without the pixels.
     """
     res = dict(res)
-    res.pop("preview", None)
-    res.pop("uv_layout", None)
+    for key in ("preview", "uv_layout", "png_base64", "shell_face_counts"):
+        res.pop(key, None)
     textures = res.get("textures")
     if isinstance(textures, dict):
         res["textures"] = {k: v for k, v in textures.items()
@@ -58,65 +98,249 @@ def _strip(res: dict) -> dict:
     return res
 
 
+def _call_raw(fn, *args, **kwargs) -> dict:
+    with _one_at_a_time:
+        _log_lines.clear()
+        try:
+            out = fn(*args, **kwargs)
+        except (ServiceError, ValidationError) as e:
+            out = {"success": False, "error": str(e)}
+        except Exception as e:                       # noqa: BLE001 - an engine fault must not end the conversation
+            out = {"success": False, "error": f"Meshwright hit an unexpected problem ({type(e).__name__}: {e}). "
+                                              "The model is as it was before this step; undo is still available."}
+        out = dict(out) if isinstance(out, dict) else {"success": True, "result": out}
+        out["log"] = list(_log_lines)
+        return out
+
+
 def _call(fn, *args, **kwargs) -> str:
-    _log_lines.clear()
-    try:
-        out = _strip(fn(*args, **kwargs))
-    except (ServiceError, ValidationError) as e:
-        out = {"success": False, "error": str(e)}
-    out["log"] = list(_log_lines)
-    return json.dumps(out, indent=1)
+    return json.dumps(_strip(_call_raw(fn, *args, **kwargs)), indent=1, default=str)
 
 
-@mcp.tool()
-def load_model(path: str) -> str:
-    """Load a 3D model (OBJ, FBX, GLB/GLTF, STL, PLY, 3MF, DAE, OFF) and return full diagnostics."""
-    return _call(service.load, path)
+HEARTBEAT_S = 5.0
 
 
-@mcp.tool()
-def analyze() -> str:
-    """Re-run diagnostics on the current mesh: issues with severity and locations, stats, readiness score."""
-    return _call(service.analyze)
+async def _run(ctx, fn, *args, raw=False, **kwargs):
+    """
+    Run an engine call off the event loop, telling the client it is still working.
+
+    Repair on a model of millions of faces takes minutes, and clients give up on a
+    silent tool after about a minute. Progress notifications every few seconds keep
+    the call alive and show the person what is happening.
+    """
+    done = anyio.Event()
+
+    async def heartbeat():
+        beats = 0
+        while not done.is_set():
+            with anyio.move_on_after(HEARTBEAT_S):
+                await done.wait()
+            if done.is_set() or ctx is None:
+                return
+            beats += 1
+            label = _status.get("label") or "Working"
+            eta = _status.get("eta")
+            message = f"{label} ({beats * HEARTBEAT_S:.0f} s" + (f", expected {eta})" if eta else ")")
+            with contextlib.suppress(Exception):     # a client that cannot take progress still gets the result
+                await ctx.report_progress(beats, None, message)
+
+    worker = _call_raw if raw else _call
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(heartbeat)
+        try:
+            return await anyio.to_thread.run_sync(lambda: worker(fn, *args, **kwargs))
+        finally:
+            done.set()
 
 
-@mcp.tool()
-def repair(strict_watertight: bool = True, force: bool = False) -> str:
+def _hints(title, read_only=False, destructive=False, idempotent=False):
+    return {"title": title, "annotations": ToolAnnotations(
+        title=title, read_only_hint=read_only, destructive_hint=destructive,
+        idempotent_hint=idempotent, open_world_hint=False)}
+
+
+LOOK = {"read_only": True, "idempotent": True}      # reports; changes nothing
+EDIT = {}                                           # a new state; undo takes it back
+SAVE = {"destructive": True, "idempotent": True}    # writes a file, replacing one of the same name
+
+
+# ====================================================================== opening
+@mcp.tool(**_hints("Inspect a file before opening", **LOOK))
+async def inspect_file(path: str, ctx: Context) -> str:
+    """List what is inside a model file (objects, triangles, textures) without opening it.
+    Use before load_model on a scene file with many objects, then pass the names to keep."""
+    return await _run(ctx, service.inspect_parts, path)
+
+
+@mcp.tool(**_hints("Open a model", **EDIT))
+async def load_model(path: str, ctx: Context, keep: list[str] | None = None) -> str:
+    """Open a 3D model (OBJ, FBX, GLB/GLTF, STL, PLY, 3MF, DAE, OFF, BLEND) and return full diagnostics:
+    issues with severity, stats, pieces ('shells'), and a 0-100 readiness score. `keep` opens only
+    the named objects (names from inspect_file). Replaces the current model and its history."""
+    return await _run(ctx, service.load, path, keep)
+
+
+@mcp.tool(**_hints("Open the demo model", **EDIT))
+async def load_demo(ctx: Context) -> str:
+    """Open Meshwright's built-in test object: a sphere with a hole and a loose cube. Useful to try things out."""
+    return await _run(ctx, service.load_demo)
+
+
+@mcp.tool(**_hints("Close the model", destructive=True, idempotent=True))
+async def close_model(ctx: Context) -> str:
+    """Drop the open model and its undo history. Files on disk are not touched."""
+    return await _run(ctx, service.clear)
+
+
+# ====================================================================== looking
+@mcp.tool(**_hints("Check the model", **LOOK))
+async def analyze(ctx: Context) -> str:
+    """Re-run diagnostics on the current model: issues with severity and locations, stats, readiness score."""
+    return await _run(ctx, service.analyze)
+
+
+@mcp.tool(**_hints("Picture of the model", **LOOK))
+async def snapshot(ctx: Context, view: str = "iso", size: int = 768, save_to: str = "") -> list:
+    """Draw the model from one side and return the picture, in the colours it would print in.
+    view: front, back, left, right, top, bottom, iso, iso-back. size: 256-2048 pixels.
+    save_to: optionally also write the PNG to this path. A check picture, not a beauty shot;
+    the Model pack card in the app makes the high-resolution textured pictures."""
+    out = await _run(ctx, service.snapshot, view, size, raw=True)
+    png = out.pop("png_base64", None)
+    if not png:
+        return [json.dumps(_strip(out), indent=1)]
+    data = base64.b64decode(png)
+    if save_to:
+        def save():
+            from engine import validation as V
+            target = V.output_path(save_to, ".png")
+            with open(target, "wb") as fh:
+                fh.write(data)
+            return target
+        try:
+            out["saved_to"] = await anyio.to_thread.run_sync(save)
+        except (ValidationError, OSError) as e:
+            out["save_error"] = str(e)
+    return [Image(data=data, format="png"), json.dumps(_strip(out), indent=1)]
+
+
+@mcp.tool(**_hints("Printers Meshwright knows", **LOOK))
+async def list_printers(ctx: Context, search: str = "") -> str:
+    """The printers check_printer can measure against. With no search: the makers. With a search
+    (maker or model, e.g. 'bambu a1' or 'saturn'): one line per matching machine, starting with its id."""
+    def line(m):
+        tech = (f"FDM, {m['nozzle_mm']} mm nozzle" if m.get("technology") == "fdm"
+                else f"resin, {m.get('pixel_um')} um pixels")
+        build = "x".join(f"{v:g}" for v in m.get("build_mm") or [])
+        return f"{m['id']} = {m['maker']} {m['model']} ({tech}, build {build} mm)"
+
+    def pick():
+        cat = service.printers()
+        machines = cat.get("machines", [])
+        if not search.strip():
+            return {"success": True, "count": len(machines), "makers": sorted({m["maker"] for m in machines}),
+                    "hint": "Call list_printers with a search, e.g. 'bambu' or 'elegoo saturn', to get ids."}
+        words = search.lower().split()
+        found = [m for m in machines if all(w in f"{m['maker']} {m['model']}".lower() for w in words)]
+        return {"success": True, "count": len(found), "printers": [line(m) for m in found[:60]],
+                **({"more": f"{len(found) - 60} more; search more narrowly"} if len(found) > 60 else {})}
+    return await _run(ctx, pick)
+
+
+@mcp.tool(**_hints("Check against a printer", **LOOK))
+async def check_printer(ctx: Context, printer_id: str = "", technology: str = "", nozzle_mm: float = 0.0,
+                        pixel_um: float = 0.0, layer_mm: float = 0.0, thorough: bool = False) -> str:
+    """Measure the model against one printer: what is too fine to print, and whether it fits.
+    Give a printer_id from list_printers, or technology ('fdm' or 'resin') with nozzle_mm or pixel_um."""
+    return await _run(ctx, service.printability, printer_id, technology, pixel_um, nozzle_mm, layer_mm, thorough)
+
+
+@mcp.tool(**_hints("Measure wall thickness", **LOOK))
+async def check_walls(ctx: Context, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> str:
+    """Measure wall thickness and report where it is thinner than min_wall_mm (or what nozzle_mm can print)."""
+    return await _run(ctx, service.wall_check, min_wall_mm, nozzle_mm)
+
+
+@mcp.tool(**_hints("Measure a ring", **LOOK))
+async def measure_ring(ctx: Context) -> str:
+    """For a ring: inside diameter, ISO and US size, how round the bore is, and the thinnest wall."""
+    return await _run(ctx, service.measure_ring)
+
+
+@mcp.tool(**_hints("Colours of the model", **LOOK))
+async def colour_info(ctx: Context) -> str:
+    """What colour the model carries (texture or its own colours) and its filament painting, if any."""
+    return await _run(ctx, service.colour_info)
+
+
+@mcp.tool(**_hints("List states", **LOOK))
+async def states(ctx: Context) -> str:
+    """List the numbered states in this session, newest last."""
+    return await _run(ctx, lambda: {"success": True, "states": service.state_list()})
+
+
+# ====================================================================== fixing
+@mcp.tool(**_hints("Repair", **EDIT))
+async def repair(ctx: Context, strict_watertight: bool = True, force: bool = False) -> str:
     """Run the staged repair pipeline (cleanup, orientation, hole filling, MeshFix, MeshLab, Manifold3D,
     voxel remesh as last resort). Rejected automatically if it would make things worse unless force=True."""
-    return _call(service.repair, strict_watertight, force)
+    return await _run(ctx, service.repair, strict_watertight, force)
 
 
-@mcp.tool()
-def fix_slivers(min_angle_deg: float = 1.0, force: bool = False) -> str:
+@mcp.tool(**_hints("Fix sliver triangles", **EDIT))
+async def fix_slivers(ctx: Context, min_angle_deg: float = 1.0, force: bool = False) -> str:
     """Collapse needle triangles and flip cap triangles thinner than min_angle_deg degrees."""
-    return _call(service.fix_slivers, min_angle_deg, force)
+    return await _run(ctx, service.fix_slivers, min_angle_deg, force)
 
 
-@mcp.tool()
-def simplify(keep_fraction: float = 0.5, force: bool = False, rebake: bool = False) -> str:
+@mcp.tool(**_hints("Simplify", **EDIT))
+async def simplify(ctx: Context, keep_fraction: float = 0.5, force: bool = False, rebake: bool = False) -> str:
     """Quadric decimation. keep_fraction=0.5 keeps half of the faces. rebake=True gives a textured
     model a fresh UV layout and bakes its texture onto it from the detailed surface."""
-    return _call(service.simplify, keep_fraction, force, rebake)
+    return await _run(ctx, service.simplify, keep_fraction, force, rebake)
 
 
-@mcp.tool()
-def retopologize(target_faces: int, method: str = "quadriflow", preserve_sharp: bool = True, adaptive: bool = True,
-                 rebake: bool = False) -> str:
+@mcp.tool(**_hints("Retopologize", **EDIT))
+async def retopologize(target_faces: int, ctx: Context, method: str = "quadriflow", preserve_sharp: bool = True,
+                       adaptive: bool = True, rebake: bool = False) -> str:
     """Smart retopology / aggressive low-poly reduction to an absolute face count.
     method: quadriflow (clean curvature-aligned quads, best for organic/low-poly), isotropic (uniform triangles),
     quadric (topology-preserving collapse, keeps hard edges). Reports surface deviation in mm."""
-    return _call(service.retopo, target_faces, method, preserve_sharp, adaptive, rebake)
+    return await _run(ctx, service.retopo, target_faces, method, preserve_sharp, adaptive, rebake)
 
 
-@mcp.tool()
-def remove_shells(indices: list[int]) -> str:
+@mcp.tool(**_hints("Remove pieces", **EDIT))
+async def remove_shells(indices: list[int], ctx: Context) -> str:
     """Delete disconnected pieces by index (see 'shells' in the last result; 0 is the largest)."""
-    return _call(service.remove_shells, indices)
+    return await _run(ctx, service.remove_shells, indices)
 
 
-@mcp.tool()
-def rotate(axis: str, degrees: float) -> str:
+@mcp.tool(**_hints("Keep only these pieces", **EDIT))
+async def keep_shells(indices: list[int], ctx: Context) -> str:
+    """Keep only the listed pieces and delete every other one (the opposite of remove_shells)."""
+    return await _run(ctx, service.isolate_pieces, indices)
+
+
+@mcp.tool(**_hints("Merge pieces", **EDIT))
+async def merge_shells(indices: list[int], ctx: Context) -> str:
+    """Fuse the listed pieces into one solid where they touch or overlap."""
+    return await _run(ctx, service.merge_pieces, indices)
+
+
+@mcp.tool(**_hints("Simplify some pieces", **EDIT))
+async def simplify_shells(indices: list[int], ctx: Context, keep_fraction: float = 0.5) -> str:
+    """Reduce only the listed pieces, leaving the rest at full detail."""
+    return await _run(ctx, service.optimize_pieces, indices, keep_fraction)
+
+
+@mcp.tool(**_hints("Move pieces", **EDIT))
+async def move_shells(indices: list[int], offset_mm: list[float], ctx: Context) -> str:
+    """Shift the listed pieces by offset_mm = [x, y, z] in millimetres."""
+    return await _run(ctx, service.move_pieces, indices, offset_mm)
+
+
+@mcp.tool(**_hints("Rotate", **EDIT))
+async def rotate(axis: str, degrees: float, ctx: Context) -> str:
     """Rotate the model about its centre around axis 'x', 'y' or 'z' (model space, Z up)."""
     import numpy as np
     import trimesh
@@ -124,56 +348,246 @@ def rotate(axis: str, degrees: float) -> str:
     if ax is None:
         return json.dumps({"success": False, "error": "axis must be x, y or z"})
     r = trimesh.transformations.rotation_matrix(np.radians(float(degrees)), ax)[:3, :3]
-    return _call(service.rotate, r.tolist())
+    return await _run(ctx, service.rotate, r.tolist())
 
 
-@mcp.tool()
-def undo() -> str:
+@mcp.tool(**_hints("Set the size", **EDIT))
+async def set_size(longest_mm: float, ctx: Context) -> str:
+    """Scale the whole model evenly so its longest side is longest_mm millimetres."""
+    return await _run(ctx, service.set_size, longest_mm)
+
+
+@mcp.tool(**_hints("Thicken thin walls", **EDIT))
+async def thicken_walls(ctx: Context, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0, force: bool = False) -> str:
+    """Thicken walls thinner than min_wall_mm by moving the surface outward there, a gentle step per
+    call (call again for more). Faces are not added or removed, so colours stay where they are."""
+    return await _run(ctx, service.thicken_walls, min_wall_mm, nozzle_mm, force)
+
+
+@mcp.tool(**_hints("Correct a ring", **EDIT))
+async def fix_ring(ctx: Context, target_us: float = 0.0, target_iso: float = 0.0, comfort: bool = True,
+                   bevel_mm: float = 0.15, min_thickness_mm: float = 0.0, scale_percent: float = 100.0,
+                   repair_first: bool = True) -> str:
+    """Repair a ring and true its bore to a size (US or ISO), with a comfort fit and softened edges.
+    Needs Blender installed."""
+    return await _run(ctx, service.fix_ring, target_iso, target_us, comfort, bevel_mm, min_thickness_mm,
+                      scale_percent, repair_first)
+
+
+@mcp.tool(**_hints("New UV layout", **EDIT))
+async def unwrap_uvs(ctx: Context, force: bool = False) -> str:
+    """Give the model a fresh UV layout (texture coordinates)."""
+    return await _run(ctx, service.unwrap_uvs, force)
+
+
+@mcp.tool(**_hints("Textures from a photo", **EDIT))
+async def make_textures(image_path: str, ctx: Context, normal_strength: float = 2.5, metallic: float = 0.0,
+                        min_roughness: float = 0.2, max_roughness: float = 0.85, tileable: bool = False) -> str:
+    """Make a full PBR texture set (colour, normal, roughness, metallic, AO, height) from one image file."""
+    return await _run(ctx, service.generate_pbr_textures, image_path, normal_strength, True, min_roughness,
+                      max_roughness, metallic, 1.0, tileable)
+
+
+@mcp.tool(**_hints("Reload edited textures", **EDIT))
+async def reload_textures(ctx: Context, folder: str = "") -> str:
+    """Read the texture maps back from the folder export_textures wrote, after they were edited."""
+    return await _run(ctx, service.reload_texture_pack, folder or None)
+
+
+# ---------------------------------------------------------------------- colour printing
+@mcp.tool(**_hints("Reduce to filament colours", **EDIT))
+async def reduce_colours(ctx: Context, count: int = 4, mode: str = "families", filaments: list[str] | None = None,
+                         min_detail_mm: float = 0.8, priority: str = "area") -> str:
+    """Paint the model in at most `count` filament colours, one per face, for a multi-colour printer.
+    mode: families (shades merge), closest, or primary. filaments: hex colours of the spools owned.
+    priority: area (small colours give way) or difference (distinct colours are kept)."""
+    return await _run(ctx, service.reduce_colours, count, mode, filaments, min_detail_mm, priority)
+
+
+@mcp.tool(**_hints("Repaint a colour range", **EDIT))
+async def recolour(slot: int, ctx: Context, hue: list[float] | None = None, saturation: list[float] | None = None,
+                   brightness: list[float] | None = None, swatches: list[int] | None = None,
+                   filament: int = 0) -> str:
+    """Print every face matching a colour range of the model's own colours in filament `slot`.
+    hue is [from, to] in degrees (wraps: [330, 30] is reds); saturation and brightness are [from, to] in
+    percent; swatches are entry numbers from colour_info; filament limits it to faces now printed in
+    that filament. Several limits together must all hold. slot 0 puts those faces back as first painted."""
+    only = {k: v for k, v in (("hue", hue), ("saturation", saturation), ("brightness", brightness),
+                              ("swatches", swatches), ("filament", filament)) if v}
+    return await _run(ctx, service.recolour, slot, only or None)
+
+
+@mcp.tool(**_hints("Change a filament colour", **EDIT))
+async def set_filament_colour(slot: int, colour: str, ctx: Context) -> str:
+    """Change filament `slot` (1 = first) to `colour` (hex like #c0392b)."""
+    return await _run(ctx, service.set_filament_colour, slot, colour)
+
+
+@mcp.tool(**_hints("Add a filament", **EDIT))
+async def add_filament(colour: str, ctx: Context) -> str:
+    """Add a filament colour (hex) that reduce_colours did not choose, ready for recolour."""
+    return await _run(ctx, service.add_filament, colour)
+
+
+@mcp.tool(**_hints("Merge two filaments", **EDIT))
+async def merge_colours(slot: int, into: int, ctx: Context) -> str:
+    """Print everything in filament `slot` in filament `into` instead, and drop `slot`."""
+    return await _run(ctx, service.merge_colours, slot, into)
+
+
+@mcp.tool(**_hints("Tidy colour specks", **EDIT))
+async def tidy_colours(ctx: Context, min_detail_mm: float = 0.8) -> str:
+    """Repaint colour specks smaller than min_detail_mm across to match what surrounds them."""
+    return await _run(ctx, service.tidy_colours, min_detail_mm)
+
+
+@mcp.tool(**_hints("Remove filament paint", **EDIT))
+async def clear_colours(ctx: Context) -> str:
+    """Take the filament paint off and go back to the model's own colours."""
+    return await _run(ctx, service.clear_colours)
+
+
+# ---------------------------------------------------------------------- history
+@mcp.tool(**_hints("Undo", **EDIT))
+async def undo(ctx: Context) -> str:
     """Go back one state."""
-    return _call(service.undo)
+    return await _run(ctx, service.undo)
 
 
-@mcp.tool()
-def redo() -> str:
+@mcp.tool(**_hints("Redo", **EDIT))
+async def redo(ctx: Context) -> str:
     """Go forward one state."""
-    return _call(service.redo)
+    return await _run(ctx, service.redo)
 
 
-@mcp.tool()
-def revert() -> str:
+@mcp.tool(**_hints("Revert to the file", **EDIT))
+async def revert(ctx: Context) -> str:
     """Discard every change and return to the file as loaded."""
-    return _call(service.revert)
+    return await _run(ctx, service.revert)
 
 
-@mcp.tool()
-def states() -> str:
-    """List the numbered states in the current session."""
-    return json.dumps({"success": True, "states": service.state_list()}, indent=1)
-
-
-@mcp.tool()
-def export_stl(path: str, scale_unit: str = "mm", align_origin: bool = True) -> str:
+# ====================================================================== saving
+@mcp.tool(**_hints("Save as STL", **SAVE))
+async def export_stl(path: str, ctx: Context, scale_unit: str = "mm", align_origin: bool = True) -> str:
     """Write the current mesh as a print-ready binary STL. scale_unit: mm, cm or in (source units).
 
     The result reports is_solid and any warnings: an open surface is sliced by a
     printer as a single-wall shell with no infill, so repair it before printing."""
-    return _call(service.export_stl, path, scale_unit, align_origin)
+    return await _run(ctx, service.export_stl, path, scale_unit, align_origin)
 
 
-@mcp.tool()
-def export_report(path: str) -> str:
-    """Write the diagnostics + operation history as JSON."""
-    return _call(service.export_report, path)
+@mcp.tool(**_hints("Save the model", **SAVE))
+async def export_model(path: str, ctx: Context, format: str = "", scale_unit: str = "mm",
+                       align_origin: bool = True) -> str:
+    """Save the model. format: stl, 3mf (keeps filament colours, for the slicer), obj (with texture),
+    obj_quads (four-sided faces, for sculpting and game tools), glb or gltf (with texture, for the web
+    and game engines), ply, off. Empty format takes it from the file extension."""
+    fmt = (format or os.path.splitext(path)[1].lstrip(".") or "stl").lower()
+    return await _run(ctx, service.export_model, path, fmt, scale_unit, align_origin)
 
 
+@mcp.tool(**_hints("Save the textures", **SAVE))
+async def export_textures(folder: str, ctx: Context) -> str:
+    """Write every texture map as a PNG into `folder`, with a UV guide, for editing in an image editor."""
+    return await _run(ctx, service.export_texture_pack, folder)
+
+
+@mcp.tool(**_hints("Make a model pack", destructive=False))
+async def make_model_pack(folder: str, ctx: Context, model_files: bool = True, web_preview: bool = True,
+                          zip: bool = False) -> str:
+    """Make a new '<model> - model pack' folder inside `folder`: the model as GLB, OBJ, 3MF and STL,
+    a light 3D preview page for websites, an index page, and a zip if asked. The pictures from every
+    side and the turntable videos are drawn by the app's 3D view, so they come from the Model pack
+    card in the app; use snapshot with save_to for quick pictures here."""
+    def make():
+        try:
+            started = service.pack_start(folder, model_files, web_preview)
+            finished = service.pack_finish(zip)
+        except Exception:
+            service.pack_cancel()
+            raise
+        result = finished.get("result", {})
+        return {"success": True, "folder": started["pack"]["folder"], "models": started["pack"]["models"],
+                "web": started["pack"].get("web"), "size_mb": result.get("size_mb"), "zip": result.get("zip")}
+    return await _run(ctx, make)
+
+
+@mcp.tool(**_hints("Fix a whole folder", destructive=False))
+async def batch_fix_folder(folder: str, ctx: Context, subfolders: bool = False, fix_small_triangles: bool = True,
+                           strict_watertight: bool = True, reduce: str = "none", reduce_value: float = 0,
+                           quads: bool = False, format: str = "same") -> str:
+    """Start fixing every model in `folder` (and its subfolders if asked) in the background, one at a time:
+    repair, small triangles, and only if asked reduce ('percent' or 'faces' with reduce_value) or save as
+    quads. Each is saved beside its original as name-GS-date-time-fixed; originals never change.
+    format: same (FBX/DAE/BLEND become GLB), stl, 3mf, obj, glb. Returns at once: follow with batch_status.
+    Does not touch the open model."""
+    options = {"slivers": fix_small_triangles, "strict_watertight": strict_watertight, "reduce": reduce,
+               "quads": quads, "format": format}
+    if reduce_value:
+        options["reduce_value"] = reduce_value
+    return await _run(ctx, service.batch_start, folder, subfolders, options)
+
+
+@mcp.tool(**_hints("Batch progress", **LOOK))
+async def batch_status(ctx: Context) -> str:
+    """Progress of the folder batch: state, how many are done, the current model and step, each result,
+    and the CSV report's path when it ends."""
+    return await _run(ctx, service.batch_status)
+
+
+@mcp.tool(**_hints("Pause, resume or stop the batch"))
+async def batch_control(action: str, ctx: Context) -> str:
+    """action: pause, resume or stop. Stop ends the current model at once without saving it."""
+    act = {"pause": service.batch_pause, "resume": service.batch_resume, "stop": service.batch_stop}.get(
+        str(action).lower())
+    if act is None:
+        return json.dumps({"success": False, "error": "action must be pause, resume or stop"})
+    return await _run(ctx, act)
+
+
+@mcp.tool(**_hints("Save the report", **SAVE))
+async def export_report(path: str, ctx: Context) -> str:
+    """Write the diagnostics and operation history as JSON."""
+    return await _run(ctx, service.export_report, path)
+
+
+# ====================================================================== resources and prompts
 @mcp.resource("meshwright://report")
 def current_report() -> str:
     """The current diagnostics and history as JSON."""
     try:
-        return json.dumps(service.report(), indent=1)
+        return json.dumps(service.report(), indent=1, default=str)
     except ServiceError as e:
         return json.dumps({"error": str(e)})
 
 
+@mcp.prompt(title="Get a model ready to print")
+def prepare_for_print(path: str, printer: str = "", height_mm: str = "") -> str:
+    """Open a model, fix it, check it against a printer and save it for the slicer."""
+    return (f"Use the Meshwright tools to get {path} ready to print"
+            + (f" on {printer}" if printer else "")
+            + (f" at {height_mm} mm on its longest side" if height_mm else "") + ".\n"
+            "Load it and look at it with snapshot. Repair it, then deal with what the check still reports "
+            "(loose pieces, slivers, thin walls). Check it against the printer"
+            + (" (find its id with list_printers)" if printer else "") + ". Look again with snapshot, "
+            "then save a 3MF next to the original. Tell me what was wrong, what you changed and anything "
+            "you left for me to decide. Never pass force=true unless I ask.")
+
+
+@mcp.prompt(title="Make a model pack for a website")
+def pack_for_web(path: str, folder: str) -> str:
+    """Fix a model and save everything a web page or shop listing needs."""
+    return (f"Use the Meshwright tools: open {path}, repair it, check it with snapshot from the front and "
+            f"iso views, then make_model_pack into {folder} with a zip. Save snapshot pictures from the "
+            "front, back, left, right and iso views into the pack's folder too. Tell me where everything is.")
+
+
+def main():
+    try:
+        mcp.run()
+    finally:
+        service.close()
+
+
 if __name__ == "__main__":
-    mcp.run()
+    main()

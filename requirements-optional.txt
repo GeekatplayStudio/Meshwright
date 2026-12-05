@@ -19,4 +19,4 @@ fast-simplification>=0.1.7 # fast quadric decimation
 pyQuadriFlow>=0.0.4        # smart quad retopology (QuadriFlow)
 scikit-image>=0.22,<0.27   # marching cubes for the voxel remesh fallback
 ufbx>=0.0.5                # FBX fallback loader (source-only on the newest Pythons)
-mcp>=1.0                   # MCP server (mcp_server.py) for AI assistants
+mcp>=2.0,<3                # MCP server (mcp_server.py) for AI assistants; 1.x lacks MCPServer

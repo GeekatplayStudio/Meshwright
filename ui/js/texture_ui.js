@@ -233,6 +233,10 @@
             mapsVersion = summary.texture_version !== undefined ? summary.texture_version : -1;
             if (window.viewer) window.viewer.clearTextures();
         } else if (summary.texture_version !== mapsVersion) {
+            // The geometry has already been swapped, and with new maps it usually has a
+            // new layout too (a re-bake, or undoing one). The old pictures on the new
+            // layout are scrambled, so the model is shown plain until the new ones arrive.
+            if (mapsVersion !== -1 && window.viewer) window.viewer.clearTextures();
             try {
                 const res = await api().get_texture_maps();
                 if (res && res.success) applyMaps(res.maps, res.texture_version);
@@ -252,6 +256,11 @@
 
         if (window.viewer) {
             window.viewer.applyPBRTextures(textureMaps);
+            // New maps are shown in full PBR, and the button says so — so the view must
+            // be in PBR too. Left in a single-map view, a map the new set does not have
+            // (a re-bake drops the normal map) showed a blank white model under a
+            // highlighted PBR button.
+            window.viewer.setMode('pbr');
             document.querySelectorAll('.viewport-tools button[data-mode]').forEach(b => b.classList.remove('active'));
             const pbrBtn = document.querySelector('.viewport-tools button[data-mode="pbr"]');
             if (pbrBtn) pbrBtn.classList.add('active');
@@ -287,8 +296,24 @@
                 if (window.viewer) window.viewer.setDisplacement(0);
             }
         }
-        const heightBtn = document.querySelector('.viewport-tools button[data-mode="height_map"]');
-        if (heightBtn) heightBtn.disabled = !hasHeight;
+        // Each map view is offered only while that map exists: a re-bake drops the
+        // normal map, and a view of a map that is not there shows a blank model.
+        const views = { albedo: 'albedo', normal_map: 'normal', roughness_map: 'roughness',
+                        metallic_map: 'metallic', ao_map: 'ao', height_map: 'height' };
+        let lostActive = false;
+        for (const [mode, channel] of Object.entries(views)) {
+            const btn = document.querySelector(`.viewport-tools button[data-mode="${mode}"]`);
+            if (!btn) continue;
+            const has = hasTextures && !!(textureMaps && textureMaps[channel]);
+            if (btn.dataset.title === undefined) btn.dataset.title = btn.title;
+            btn.disabled = !has;
+            btn.title = has ? btn.dataset.title : `${btn.dataset.title} (this model has no such map)`;
+            if (!has && btn.classList.contains('active')) lostActive = true;
+        }
+        if (lostActive) {
+            const pbr = document.querySelector('.viewport-tools button[data-mode="pbr"]');
+            if (pbr && !pbr.disabled) pbr.click();
+        }
     }
 
     /* The UV wireframe is a large array and only the 2D view needs it. */

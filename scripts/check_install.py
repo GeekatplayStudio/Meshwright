@@ -83,12 +83,13 @@ def main():
     print(f"Platform    {platform.platform()}")
     print("-" * 60)
 
-    missing_required = []
+    missing_required, dll_errors = [], []
     for name, what in REQUIRED:
         ok, info = _probe(name)
         print(f"  {'[OK]     ' if ok else '[MISSING]'} {name:<20} {info:<12} {what}")
         if not ok:
             missing_required.append(name)
+            dll_errors.append(info)
 
     print("  " + "-" * 58)
     missing_optional = []
@@ -97,6 +98,12 @@ def main():
         print(f"  {'[OK]     ' if ok else '[skipped]'} {name:<20} {info:<12} {what}")
         if not ok:
             missing_optional.append(name)
+            dll_errors.append(info)
+
+    if any("DLL load failed" in why for why in dll_errors):
+        print("  [!]       'DLL load failed' means a Windows component is missing - almost always")
+        print("            the Microsoft Visual C++ Runtime. Run install.bat again: it installs it.")
+        print("            Or get it from https://aka.ms/vs/17/release/vc_redist.x64.exe")
 
     note = _webview2_note()
     if note:

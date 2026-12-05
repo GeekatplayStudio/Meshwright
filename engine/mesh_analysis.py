@@ -9,6 +9,7 @@ import trimesh
 from trimesh.grouping import group_rows
 
 from engine.indexing import duplicate_mask, quantise, unique_rows
+from engine.orientation import bodies as body_labels, inside_out_bodies, wrong_way_faces
 
 MAX_LOCATION_POINTS = 1500
 
@@ -101,12 +102,21 @@ def analyze_mesh(mesh: trimesh.Trimesh, file_path: str = "") -> dict:
     unref_mask[referenced] = False
     unreferenced = int(unref_mask.sum())
 
-    # Bodies / orientation
+    # Bodies / orientation. Inside out is judged piece by piece: one inside-out piece
+    # among several barely moves the total volume, and was missed when only the total
+    # was looked at.
     try:
-        bodies = int(mesh.body_count)
+        bodies, face_body = body_labels(mesh)
+        wrong_pieces = inside_out_bodies(mesh, face_body, bodies, boundary_idx)
     except Exception:
-        bodies = 1
-    inverted = bool(is_watertight and mesh.volume < 0)
+        bodies, face_body, wrong_pieces = 1, np.zeros(f_count, np.int64), np.zeros(0, np.int64)
+    whole_inverted = bool(len(wrong_pieces) and len(wrong_pieces) == bodies)
+    inverted = bool((is_watertight and mesh.volume < 0) or whole_inverted)
+    inside_out_mask = (np.isin(face_body, wrong_pieces) if len(wrong_pieces) and not inverted
+                       else np.zeros(f_count, bool))
+    inside_out_shells = 0 if inverted else int(len(wrong_pieces))
+    turned_mask = wrong_way_faces(mesh, face_body) if not is_winding else np.zeros(f_count, bool)
+    turned_faces = int(turned_mask.sum())
 
     # Thin triangles (sliver) — aspect check by min-angle
     try:
@@ -144,6 +154,8 @@ def analyze_mesh(mesh: trimesh.Trimesh, file_path: str = "") -> dict:
         "unreferenced_vertices": unreferenced,
         "sliver_faces": slivers,
         "inverted_normals": inverted,
+        "inside_out_shells": inside_out_shells,
+        "wrong_way_faces": turned_faces,
         "euler_number": euler,
         "genus": genus,
         "dimensions_mm": [round(x, 2) for x in extents],
@@ -182,11 +194,24 @@ def analyze_mesh(mesh: trimesh.Trimesh, file_path: str = "") -> dict:
             f"{nonmanifold_edges} edges are shared by three or more faces. These create ambiguous solids.", nonmanifold_edges,
             locate(mesh.vertices[nm_verts]))
     if not is_winding and f_count > 0:
-        add("winding", "warning", "Inconsistent face winding",
-            "Neighbouring triangles point in opposite directions; normals will flip across the surface.")
+        if turned_faces:
+            add("winding", "warning", f"{turned_faces:,} face{'s' if turned_faces != 1 else ''} turned the wrong way",
+                "These faces point the opposite way to the faces around them, so the slicer cannot tell "
+                "inside from outside there. Repair turns them round.", turned_faces,
+                locate(face_centers[turned_mask]))
+        else:
+            add("winding", "warning", "Inconsistent face winding",
+                "Neighbouring triangles point in opposite directions; normals will flip across the surface. "
+                "Repair turns them round.")
     if inverted:
         add("inverted", "warning", "Inside-out mesh",
-            "All normals point inward. The slicer would treat the model as a cavity.")
+            "All normals point inward. The slicer would treat the model as a cavity. Repair turns it the right way out.")
+    if inside_out_shells:
+        add("inside_out", "warning",
+            f"{inside_out_shells} piece{'s are' if inside_out_shells != 1 else ' is'} inside out",
+            f"Every face of {'these pieces' if inside_out_shells != 1 else 'this piece'} points inward, so the "
+            "slicer treats it as a hole instead of solid and may leave it out. Repair turns it the right way out.",
+            inside_out_shells, locate(face_centers[inside_out_mask]))
     if degenerate:
         add("degenerate", "warning", "Degenerate triangles",
             f"{degenerate} zero-area triangles (collapsed or collinear points).", degenerate,
@@ -223,7 +248,7 @@ def analyze_mesh(mesh: trimesh.Trimesh, file_path: str = "") -> dict:
     for it in issues:
         score -= {"critical": 35, "warning": 12, "info": 3}[it["severity"]]
     score = max(0, min(100, score))
-    if is_watertight and is_winding and not inverted:
+    if is_watertight and is_winding and not inverted and not inside_out_shells:
         score = max(score, 80)
 
     if not issues:
@@ -257,6 +282,8 @@ def compare_analyses(before: dict, after: dict) -> list:
     diff("duplicate_vertices", "Duplicate vertices")
     diff("unreferenced_vertices", "Unused vertices")
     diff("sliver_faces", "Sliver faces")
+    diff("wrong_way_faces", "Faces turned the wrong way")
+    diff("inside_out_shells", "Pieces inside out")
     if b.get("is_watertight") != a.get("is_watertight"):
         lines.append({"label": "Watertight", "before": b.get("is_watertight"), "after": a.get("is_watertight"),
                       "improved": bool(a.get("is_watertight"))})

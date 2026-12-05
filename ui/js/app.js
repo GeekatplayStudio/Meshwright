@@ -110,7 +110,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (res.analysis) renderAnalysis(res.analysis);
         renderShells(res.shells || null);
         updateStateUI(res);
-        for (const id of ['btnRepair', 'btnReduce', 'btnExport', 'sliderReduce', 'targetInput', 'btnUnwrapUV', 'btnLoadTexture', 'btnOpenUv', 'btnPrintCheck', 'btnRingMeasure']) {
+        for (const id of ['btnRepair', 'btnReduce', 'btnExport', 'btnPack', 'sliderReduce', 'targetInput', 'btnUnwrapUV', 'btnLoadTexture', 'btnOpenUv', 'btnPrintCheck', 'btnRingMeasure']) {
             if ($(id)) $(id).disabled = false;
         }
         document.querySelectorAll('.rot').forEach(b => b.disabled = false);
@@ -333,8 +333,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* ---------- state / undo / redo ---------- */
+    // The Simplify result line describes one state of the model. Once the model is
+    // anything else — undone, redone, repaired — the line would be describing a
+    // reduction that is not on screen, so it goes.
+    let reduceLineState = null;
     function updateStateUI(res) {
         if (res.state_id != null) $('stateBadge').textContent = `state #${res.state_id}`;
+        if (res.state_id != null && reduceLineState != null && res.state_id !== reduceLineState) {
+            $('reduceResult').textContent = '';
+            reduceLineState = null;
+        }
         if ('can_undo' in res) $('btnUndo').disabled = !res.can_undo;
         if ('can_redo' in res) $('btnRedo').disabled = !res.can_redo;
     }
@@ -654,6 +662,84 @@ document.addEventListener('DOMContentLoaded', () => {
     $('btnComfyUI').addEventListener('click', showComfyUIInstaller);
     const btnAboutComfy = $('btnAboutComfyUI');
     if (btnAboutComfy) btnAboutComfy.addEventListener('click', showComfyUIInstaller);
+
+    /* ---------- connecting AI assistants (MCP) ---------- */
+    const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    async function copyText(id, label) {
+        const box = $(id);
+        if (!box) return;
+        // Copying the selection answers at once; the clipboard API can wait indefinitely for
+        // permission in WebView2, so it is only the fallback, and only for a moment.
+        box.focus(); box.select();
+        let copied = false;
+        try { copied = document.execCommand('copy'); } catch { copied = false; }
+        if (!copied && navigator.clipboard) {
+            const late = new Promise(resolve => setTimeout(() => resolve(false), 800));
+            copied = await Promise.race([navigator.clipboard.writeText(box.value).then(() => true, () => false), late]);
+        }
+        toast('mcp-copy', copied
+            ? { kind: 'ok', title: 'Copied', body: `${label} copied. Paste it into the assistant's settings.`, ms: 4000 }
+            : { kind: 'warn', title: 'Select and copy', body: 'The text is selected: press Ctrl+C to copy it.' });
+    }
+
+    async function showMcpSetup() {
+        if ($('about')) closeAbout();
+        let info = null;
+        try { info = await api().mcp_setup(); } catch (e) { info = { success: false, error: e.message }; }
+        if (!info || !info.success) {
+            toast('mcp-err', { kind: 'error', title: 'Could not prepare the setup', body: (info && info.error) || 'Unknown error' });
+            return;
+        }
+        const box = 'width:100%;box-sizing:border-box;padding:8px 10px;background:rgba(255,255,255,0.06);color:inherit;border:1px solid rgba(255,255,255,0.15);border-radius:4px;font-family:monospace;font-size:12px;resize:vertical;';
+        const found = info.claude_desktop || [];
+        const body = `
+            <p>Let an AI assistant use Meshwright: it can open a model, look at it, repair it, check it against your
+            printer, paint it for colour printing and save it &mdash; with the same safety checks and undo as here.
+            The assistant starts its own copy of Meshwright in the background; this window is not affected.</p>
+            ${info.ready ? '' : `<p class="hint" style="color:#f0b04a;">${escapeHtml(info.problem)}</p>`}
+            <h4 style="margin:14px 0 6px;">Claude Desktop</h4>
+            <p class="hint">${found.length
+                ? 'Claude Desktop is installed. This puts Meshwright in its settings (the old settings are kept as a backup); then restart Claude Desktop.'
+                : 'Claude Desktop was not found on this PC. Install it from claude.ai/download and open it once, or use one of the other ways below.'}</p>
+            ${found.length && info.ready ? '<p style="margin:8px 0 0;"><button id="btnMcpAdd" class="btn btn-primary">Add to Claude Desktop</button></p>' : ''}
+            <details style="margin-top:14px;">
+                <summary style="cursor:pointer;font-weight:600;">Claude Code</summary>
+                <p class="hint">Run this once in a terminal:</p>
+                <textarea id="mcpClaudeCode" readonly rows="3" style="${box}">${escapeHtml(info.claude_code)}</textarea>
+                <p style="margin:6px 0 0;"><button id="btnCopyMcpCode" class="btn">Copy command</button></p>
+            </details>
+            <details style="margin-top:10px;">
+                <summary style="cursor:pointer;font-weight:600;">Other AI apps (Cursor, VS Code, Windsurf, LM Studio&hellip;)</summary>
+                <p class="hint">Paste this into the app's MCP settings file:</p>
+                <textarea id="mcpJson" readonly rows="8" style="${box}">${escapeHtml(info.json)}</textarea>
+                <p style="margin:6px 0 0;"><button id="btnCopyMcpJson" class="btn">Copy settings</button></p>
+            </details>
+            <p class="hint" style="margin-top:14px;">Then ask, for example: <em>&ldquo;Use Meshwright to fix D:\\models\\dragon.fbx for printing on my Bambu A1 and save a 3MF.&rdquo;</em></p>`;
+        openModal('Connect an AI assistant', body, [{ label: 'Close' }]);
+        $('btnCopyMcpCode').addEventListener('click', () => copyText('mcpClaudeCode', 'The Claude Code command'));
+        $('btnCopyMcpJson').addEventListener('click', () => copyText('mcpJson', 'The MCP settings'));
+        const add = $('btnMcpAdd');
+        if (add) add.addEventListener('click', async () => {
+            closeModal();
+            let res;
+            try { res = await api().mcp_add_to_claude_desktop(); } catch (e) { res = { success: false, error: e.message }; }
+            if (res && res.success) {
+                const already = !res.written.length;
+                toast('mcp-ok', {
+                    kind: 'ok', ms: 15000,
+                    title: already ? 'Claude Desktop already has Meshwright' : 'Added to Claude Desktop',
+                    body: res.next,
+                });
+                setStatus(already ? 'Claude Desktop already has Meshwright' : 'Meshwright added to Claude Desktop', 'ok', 6000);
+            } else {
+                toast('mcp-fail', { kind: 'warn', title: 'Claude Desktop was not changed', body: (res && res.error) || 'Unknown error', ms: 15000 });
+            }
+        });
+    }
+
+    const btnAboutMcp = $('btnAboutMcp');
+    if (btnAboutMcp) btnAboutMcp.addEventListener('click', showMcpSetup);
 
     /* ---------- keyboard shortcuts ---------- */
     const SHORTCUTS = [
@@ -1029,7 +1115,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         for (const id of ['btnRepair', 'btnReduce', 'btnExport', 'sliderReduce', 'targetInput',
                           'btnUndo', 'btnRedo', 'btnRevert', 'btnReanalyse', 'btnReport',
-                          'btnShellsRemove', 'viewDetail', 'btnPrintCheck', 'btnRingMeasure', 'btnRingFix']) {
+                          'btnShellsRemove', 'viewDetail', 'btnPrintCheck', 'btnRingMeasure', 'btnRingFix', 'btnPack']) {
             if ($(id)) $(id).disabled = true;
         }
         if (detailSeg) detailSeg.classList.remove('reduced');
@@ -1138,6 +1224,9 @@ document.addEventListener('DOMContentLoaded', () => {
     window.meshwright = {
         load: loadFile, log: logLine, offerRecovery, progress: onProgress, toast, showModel,
         setStatus,
+        // The app's one small dialog: a title, some HTML and a row of buttons
+        // ({label, primary, action}). Batch fix asks "Stop the batch?" through it.
+        openModal,
         // For results that change only the state, not the geometry (a filament's colour).
         updateState: updateStateUI,
         // The "change rejected" dialog, offering to apply anyway through `retry`.
@@ -1149,6 +1238,11 @@ document.addEventListener('DOMContentLoaded', () => {
         // cancelled piece drag, where the buffer on screen was nudged about and no
         // longer matches the model.
         refreshViewport: () => applyDetail(detailSlider ? +detailSlider.value : 100),
+        // The model pack draws its pictures from every triangle, then puts the slider back.
+        detail: {
+            get: () => (detailSlider ? +detailSlider.value : 100),
+            set: percent => applyDetail(percent),
+        },
         pieces: {
             selected: () => new Set(shellSelection),
             all: () => shellList.map(sh => sh.index),
@@ -1373,6 +1467,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 (i.rebake ? ` · texture re-baked at ${i.rebake.size}×${i.rebake.size}` : '') +
                 (reduceMode === 'quadriflow' && /quadriflow/.test(i.method_used)
                     ? '<br>Built from quads. To keep them, export as <strong>OBJ — quads</strong>.' : '');
+            reduceLineState = res.state_id;
             setStatus(`Reduced ${i.reduction_percentage}% → ${fmt(i.final_faces)} faces`, 'ok', 4000);
         } catch (e) {
             setStatus(`Reduction failed: ${e.message}`, 'error', 6000);

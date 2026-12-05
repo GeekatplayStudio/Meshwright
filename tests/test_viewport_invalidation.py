@@ -50,6 +50,7 @@ EXEMPT = {
     "modelSize",         # pure read: the size of the box round the model
     "brushHitAt",        # ray query for the brush, as hitAt
     "carryPickTree",     # hands the old search tree to identical new geometry; nothing drawn changes
+    "captureSamples",    # pure read: points of the model, for framing a picture
 }
 
 

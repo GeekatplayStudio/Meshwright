@@ -1197,7 +1197,8 @@
             + `<tr><td>Thinner than ${text(limit)}</td><td>${pct(w.thin_share)}${partial}${sampled}</td></tr>`
             + '</table>'
             + (thin ? '<p class="hint" style="margin-top:6px">Thicken thin walls moves the surface outward '
-                + 'there, without changing the colours. You can undo it.</p>'
+                + `there, smoothly and at most ${text(limitText(w.min_wall_mm / 2))} at a time, so spikes and claws keep their shape. `
+                + 'Colours stay where they are, and you can undo it.</p>'
                 + '<button type="button" class="btn btn-primary wide" data-thicken>Thicken thin walls</button>' : '');
         wireThicken(box);
 
@@ -1281,7 +1282,9 @@
         let verdict, cls;
         if (changed) {
             const left = Number(after.thin_share) > 0;
-            verdict = left ? 'Walls thickened, but some are still too thin' : 'Walls thickened';
+            verdict = !left ? 'Walls thickened'
+                : w.stepped ? `Walls thickened by up to ${mm(w.step_mm)}; some are still under the limit`
+                    : 'Walls thickened, but some are still too thin';
             cls = left ? 'warn' : 'good';
             wallsThin = left;
         } else {
@@ -1302,7 +1305,8 @@
             + (notes.length ? `<ul class="colour-notes">${notes.map(n => `<li>${text(n)}</li>`).join('')}</ul>` : '')
             + (changed ? '<p class="hint">Undo puts the walls back as they were.</p>' : '')
             + (changed && wallsThin
-                ? '<button type="button" class="btn wide" data-thicken>Thicken again</button>' : '');
+                ? `<button type="button" class="btn wide" data-thicken>${w.stepped && w.step_mm
+                    ? text(`Thicken again (up to ${mm(w.step_mm)} more)`) : 'Thicken again'}</button>` : '');
         wireThicken(box);
     }
 

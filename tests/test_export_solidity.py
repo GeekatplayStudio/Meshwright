@@ -87,3 +87,13 @@ def test_units_and_grounding_still_apply(tmp_path):
     assert res["dimensions_mm"] == [25.4, 50.8, 76.2]
     assert res["bounds_min"][2] == 0.0
     assert np.isclose(res["volume_cm3"], 25.4 * 50.8 * 76.2 / 1000.0, rtol=1e-3)
+
+def test_a_closed_textured_model_is_solid_although_its_file_splits_the_seams(tmp_path):
+    """A textured file needs vertex copies along every texture seam; that is not a hole."""
+    from engine.texture import unwrap_corner_uv
+    sphere = trimesh.creation.icosphere(subdivisions=3, radius=20.0)
+    uv, _ = unwrap_corner_uv(sphere)
+    for fmt in ("glb", "obj"):
+        out = export_to_format(sphere, str(tmp_path / f"ball.{fmt}"), fmt, corner_uv=uv)
+        assert out["has_uv"] and out["vertex_count"] > len(sphere.vertices)     # the seams are split
+        assert out["is_solid"] and out["is_watertight"] and not out["warnings"], out["warnings"]

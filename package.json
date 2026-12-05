@@ -1,6 +1,6 @@
 {
   "name": "meshwright",
-  "version": "1.12.0",
+  "version": "2.0.0",
   "description": "Meshwright - mesh analysis, repair and STL preparation for 3D printing",
   "main": "app.py",
   "scripts": {

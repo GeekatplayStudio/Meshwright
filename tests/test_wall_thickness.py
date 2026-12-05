@@ -191,7 +191,7 @@ def test_split_texture_seams_neither_block_the_measurement_nor_tear_when_thicken
     assert report["available"] is True
     assert report["thinnest_mm"] == pytest.approx(0.3, abs=0.003)
 
-    thicker, info = W.thicken(split, LIMIT)
+    thicker, info = W.thicken(split, LIMIT, most_mm=0)
     assert info["changed"] is True
     assert np.array_equal(thicker.faces, split.faces)
     assert len(thicker.vertices) == len(split.vertices)
@@ -250,7 +250,7 @@ def test_the_places_pointed_at_cover_separate_problems():
 
 # ------------------------------------------------------------------ thickening
 def test_a_thin_plate_is_thickened_to_the_limit_with_its_faces_untouched(plate):
-    thicker, info = W.thicken(plate, LIMIT)
+    thicker, info = W.thicken(plate, LIMIT, most_mm=0)
     assert info["changed"] is True
     assert np.array_equal(thicker.faces, plate.faces), "per-face colours ride on this array"
     assert thicker.is_watertight and thicker.volume > plate.volume
@@ -265,6 +265,48 @@ def test_a_thin_plate_is_thickened_to_the_limit_with_its_faces_untouched(plate):
     json.dumps(info)
 
 
+def test_one_thicken_adds_a_step_not_everything_and_says_how_to_add_more():
+    """A 0.1 mm sheet: one Thicken takes it to about 0.5 mm (printable), not straight to 0.8."""
+    sheet = trimesh.creation.box(extents=(20, 20, 0.1))
+    once, info = W.thicken(sheet, LIMIT)
+    assert info["changed"] and info["stepped"] and info["step_mm"] == pytest.approx(LIMIT / 2)
+    first = W.measure(once, LIMIT)["thinnest_mm"]
+    assert 0.1 + LIMIT / 2 - 0.005 <= first < LIMIT
+    assert any("Thicken again" in note for note in info["notes"])
+    assert info["largest_move_mm"] <= LIMIT / 2 * W.TOTAL_MOVE_SHARE + 1e-9
+
+    twice, info = W.thicken(once, LIMIT)
+    assert info["changed"] and not info["stepped"]
+    assert W.measure(twice, LIMIT)["thinnest_mm"] >= LIMIT
+
+
+def test_a_wall_close_to_the_limit_reaches_it_in_one_step(plate):
+    """0.4 mm needs 0.4 mm more: exactly one step, so one press is enough."""
+    thicker, info = W.thicken(plate, LIMIT)
+    assert info["changed"] and not info["stepped"]
+    assert W.measure(thicker, LIMIT)["thinnest_mm"] >= LIMIT - 1e-6
+
+
+def test_an_uneven_thin_shell_is_thickened_smoothly():
+    """A sculpted-looking shell, its wall varying from 0.2 to 0.5 mm: the surface must not crumple."""
+    rng = np.random.default_rng(3)
+    outer = trimesh.creation.icosphere(subdivisions=4, radius=10)
+    inner = outer.copy()
+    inner.vertices *= 1.0 - (0.2 + 0.3 * rng.random(len(inner.vertices)))[:, None] / 10.0
+    inner.invert()
+    shell = trimesh.util.concatenate([outer, inner])
+
+    thicker, info = W.thicken(shell, LIMIT)
+    assert info["changed"] and W._turned_over(shell, thicker) == 0
+    shift = thicker.vertices - shell.vertices
+    edges = outer.edges_unique                                   # the outer surface, as seen
+    step = np.linalg.norm(shift[edges[:, 0]] - shift[edges[:, 1]], axis=1)
+    moved = np.linalg.norm(shift[:len(outer.vertices)], axis=1)
+    assert moved.max() > 0
+    # Neighbours move nearly together: no point stands proud of the ones around it.
+    assert np.percentile(step, 99) < 0.35 * moved.max()
+
+
 def test_a_thick_sphere_is_returned_exactly_as_it_was():
     ball = trimesh.creation.icosphere(subdivisions=4, radius=10)
     same, info = W.thicken(ball, LIMIT)
@@ -277,7 +319,7 @@ def test_a_thick_sphere_is_returned_exactly_as_it_was():
 
 
 def test_a_hollow_shell_with_a_0_3_mm_wall_is_thickened_and_stays_closed(shell):
-    thicker, info = W.thicken(shell, LIMIT)
+    thicker, info = W.thicken(shell, LIMIT, most_mm=0)
     assert info["changed"] is True
     assert np.array_equal(thicker.faces, shell.faces)
     assert thicker.is_watertight and thicker.is_winding_consistent
@@ -291,7 +333,7 @@ def test_a_hollow_shell_with_a_0_3_mm_wall_is_thickened_and_stays_closed(shell):
 
 
 def test_only_the_thin_side_of_an_off_centre_shell_moves_and_without_a_ledge(off_centre_shell):
-    thicker, info = W.thicken(off_centre_shell, LIMIT)
+    thicker, info = W.thicken(off_centre_shell, LIMIT, most_mm=0)
     assert info["changed"] is True and info["after"]["thin_share"] == 0.0
     moved = np.linalg.norm(thicker.vertices - off_centre_shell.vertices, axis=1)
     # The wall is 0.8 mm where cos(angle) * 1.2 mm of offset makes it so; the far half is 1.5 mm and up.
@@ -315,7 +357,7 @@ def test_a_slot_between_two_thin_walls_is_left_open():
     spine.apply_translation([-10.5, 0, 0.3])
     comb = trimesh.boolean.union([lower, upper, spine])
 
-    thicker, info = W.thicken(comb, LIMIT)
+    thicker, info = W.thicken(comb, LIMIT, most_mm=0)
     assert info["changed"] is True
     assert info["after"]["thinnest_mm"] >= LIMIT
     assert W._turned_over(comb, thicker) == 0
@@ -343,7 +385,7 @@ def test_a_thin_fin_grows_without_dragging_the_block_it_stands_on():
     fin.apply_translation([20, 0, 0])
     model = trimesh.boolean.union([block, fin])
 
-    thicker, info = W.thicken(model, LIMIT)
+    thicker, info = W.thicken(model, LIMIT, most_mm=0)
     assert info["changed"] is True and info["after"]["thinnest_mm"] >= LIMIT
     away = model.vertices[:, 0] < 14
     assert np.array_equal(thicker.vertices[away], model.vertices[away])
@@ -354,7 +396,7 @@ def test_a_wall_still_thin_after_the_last_pass_is_reported():
     t = np.tan(np.radians(5))
     wedge = trimesh.creation.extrude_polygon(Polygon([[0, 0], [10, -10 * t], [10, 10 * t]]), 10)
     wedge = wedge.subdivide().subdivide().subdivide()
-    thicker, info = W.thicken(wedge, LIMIT, max_passes=1)
+    thicker, info = W.thicken(wedge, LIMIT, max_passes=1, most_mm=0)
     assert info["changed"] is True and info["passes"] == 1
     assert info["after"]["thin_share"] > 0
     assert any("still thinner" in note for note in info["notes"])

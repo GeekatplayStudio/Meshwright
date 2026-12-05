@@ -1,5 +1,9 @@
 # User guide
 
+Not installed yet? **[docs/INSTALL.md](INSTALL.md)** takes you through it step by step, with no
+Python or other setup needed. If anything goes wrong during installation, its *When something goes
+wrong* section explains each message.
+
 ## Opening a model
 
 Drag a file onto the window, or press <kbd>Ctrl</kbd>+<kbd>O</kbd>.
@@ -253,9 +257,13 @@ is two lines of a 0.4 mm nozzle; for a wider nozzle, type twice its width. Click
 too thin* to light those places up on the model.
 
 **Thicken thin walls** is offered once a check finds walls too thin. It moves the surface outward
-only where it is too thin, and any filament colours stay where they are. If the model has open
-edges, run **Repair** first: a wall with a hole in it has no inside to measure. Razor-thin edges of
-a blade are left sharp, and the card says so if anything is still thin.
+only where it is too thin, and any filament colours stay where they are. It works a step at a
+time: one press adds at most half the limit (0.4 mm with the usual 0.8 mm limit, one nozzle line)
+to any wall, and the movement is smoothed and eased out at its edges, so spikes, claws and fins get
+sturdier without turning into blunt stubs. A wall that was nearly thick enough reaches the limit in
+one press; for the very thin ones the card offers **Thicken again**. If the model has open edges,
+run **Repair** first: a wall with a hole in it has no inside to measure. Razor-thin edges of a blade
+are left sharp, and the card says so if anything is still thin.
 
 If the card says **the model is too small to print, not too thin**, the file was made in metres or
 inches and has arrived a fraction of a millimetre tall. Type the size its longest side should be
@@ -288,6 +296,74 @@ is sliced as a single-wall shell — one perimeter thick, no infill — whatever
 
 Inside-out models are turned the right way out on the way to the file, so a mesh a slicer used to
 read as a cavity comes out as a solid.
+
+## Model pack — everything for a website in one folder
+
+When the model is finished, the **Model pack** card (under Export file) makes one new folder with
+everything a web page, shop listing or video needs. Tick what you want, choose a background, press
+**Make model pack…** and pick where the folder goes. It is named `<model> - model pack`, and a
+second pack never overwrites the first.
+
+| Folder | What is in it |
+|---|---|
+| `model/` | The fixed model as GLB and OBJ with their textures, 3MF for slicers and STL |
+| `pictures/` | 4K pictures from nine sides (front, back, both sides, four corners and the top), landscape 16:9 (3840 × 2160) and portrait 4:5 (2160 × 2700) |
+| `turntable/` | A full 8-second turn as MP4, 16:9 for YouTube and web pages and 9:16 for Shorts, Reels and TikTok, plus the same turn as animated WebP and GIF |
+| `web/` | A light copy of the model for 3D viewers on web pages, and `preview-3d.html` to try it by double-clicking |
+| `index.html` | All of it on one page, with the code to put each piece on your own site |
+
+The pictures and the turntable are drawn by the 3D view, so they show the model exactly as it looks
+on screen: textures, filament colours and the light you set. While they are being drawn the view is
+covered; leave the model as it is until the pack is done. On a large model the pack takes a few
+minutes. **Cancel** stops it and removes the half-made folder.
+
+With **transparent background** ticked, the pictures have no background at all — ready to drop on
+any page — and the colour you choose is used for the turntable. Tick **Also make a .zip** for one
+file to send or upload.
+
+## Batch fix — a whole folder at once
+
+**Batch fix…** in the top bar fixes every model in a folder, one after another, without you opening
+each one. Choose the folder; if it has subfolders, Meshwright shows how many models each choice
+holds and asks whether to include them. Then choose what to do:
+
+| Option | What it does |
+|---|---|
+| Repair | Always: closes holes, turns faces the right way, mends broken edges — the same as **Repair mesh** |
+| Fix small triangles | Sliver triangles merged away (on unless you untick it) |
+| Force watertight | As the Repair card: rebuild the surface as a last resort, softening fine detail |
+| Reduce | Off unless you ask: keep a percentage of the triangles, or reduce to a number of triangles |
+| Save as quads | An OBJ of four-sided faces. For real quads all over, also choose *Reduce to … triangles*: that uses Smart retopology |
+| Save as | The same format as the original where Meshwright can write it (FBX, DAE and BLEND become GLB, which keeps their textures), or STL, 3MF, OBJ or GLB for all |
+
+Each fixed model is saved **beside its original** as `name-GS-date-time-fixed`. Originals are never
+changed, and files Meshwright fixed before are skipped, so running the same folder again does not
+fix the fixes. If a step would make a model worse it is left out and the model's row says so; a file
+that cannot be opened is marked failed and the batch carries on with the next.
+
+While it runs, a panel shows every file with its result, the one being worked on and its step, and
+the time left. **Pause** holds everything at once, even in the middle of a long repair; **Resume**
+carries on from there. **Stop** ends at once: the model being worked on is not saved, the finished
+ones are kept. The 3D view rests while the batch runs, and the model you had open is left exactly as
+it was. At the end a report, `Meshwright batch report <date>.csv`, goes into the folder — it opens
+in Excel — with every file's triangles and score before and after.
+
+## Working with an AI assistant
+
+An AI assistant such as Claude can use Meshwright for you: open a model, look at it, repair it, check it
+against your printer, paint it for colour printing and save it, with the same safety checks and undo as
+the app. Click **About**, then **Connect an AI assistant**:
+
+- **Claude Desktop** — click **Add to Claude Desktop**, then quit Claude Desktop completely (right-click
+  its icon by the clock → Quit) and open it again.
+- **Claude Code** — copy the command and run it once in a terminal.
+- **Other apps** (Cursor, VS Code, Windsurf, LM Studio…) — copy the settings into the app's MCP settings.
+
+Then ask in plain words: *"Use Meshwright to fix D:\models\dragon.fbx for printing on my Bambu A1 at
+120 mm tall and save a 3MF next to it."* The assistant runs its own copy of Meshwright in the background,
+so a Meshwright window you have open is not touched, and your original file is never changed. It can
+see the model through pictures it asks Meshwright for. The Model pack's pictures and turntable videos
+still come from this window. Everything it can do is listed in [MCP.md](MCP.md).
 
 ## The viewport
 

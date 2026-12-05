@@ -29,6 +29,7 @@
             <button id="btnComfyUI" class="btn" title="Install custom nodes into ComfyUI">ComfyUI Nodes</button>
             <button id="btnHelp" class="btn" title="Keyboard shortcuts (?)">?</button>
             <button id="btnConsole" class="btn" title="Show activity log (Ctrl+`)">Console</button>
+            <button id="btnBatch" class="btn" title="Fix every model in a folder, one after another, and save each fixed copy next to its original">Batch fix…</button>
             <button id="btnOpen" class="btn btn-primary" title="Open model (Ctrl+O)">Open model</button>
         </div>
     </header>
@@ -115,6 +116,33 @@
                     <div><button id="btnConsoleClear" class="link">Clear</button><button id="btnConsoleClose" class="link">Close</button></div>
                 </div>
                 <div class="console-body" id="consoleBody"></div>
+            </div>
+
+            <!-- Batch fix at work (batch.js). It covers the view, which stops drawing meanwhile;
+                 it sits before the status line and the toasts so they still show over it. -->
+            <div class="batch-cover hidden" id="batchCover" role="region" aria-labelledby="batchCoverTitle">
+                <div class="batch-panel">
+                    <div class="batch-head">
+                        <h2 id="batchCoverTitle">Batch fix</h2>
+                        <span class="batch-state" id="batchState" aria-live="polite"></span>
+                    </div>
+                    <p class="batch-folder mono" id="batchCoverFolder"></p>
+                    <div class="batch-bar" id="batchBar" role="progressbar" aria-label="Models finished"
+                         aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><i id="batchBarFill"></i></div>
+                    <div class="batch-numbers">
+                        <span class="batch-count" id="batchCount"></span>
+                        <span id="batchTimes"></span>
+                    </div>
+                    <p class="batch-now" id="batchNow"></p>
+                    <p class="batch-summary hidden" id="batchSummary" role="status"></p>
+                    <ol class="batch-list" id="batchList" aria-label="Models in this batch" tabindex="0"></ol>
+                    <div class="batch-actions">
+                        <button type="button" class="btn" id="btnBatchPause">Pause</button>
+                        <button type="button" class="btn" id="btnBatchStop">Stop</button>
+                        <button type="button" class="btn hidden" id="btnBatchOpenFolder">Open the folder</button>
+                        <button type="button" class="btn btn-primary hidden" id="btnBatchClose">Close</button>
+                    </div>
+                </div>
             </div>
 
             <div class="status hidden" id="status"><span class="dot"></span><span id="statusText"></span></div>
@@ -635,6 +663,35 @@
                     </details>
                 </section>
 
+                <section class="card card-fold" id="cardPack">
+                    <details id="packFold" data-fold="pack">
+                        <summary><h2>Model pack</h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Everything a website or shop page needs, in one new folder: the fixed model
+                            with its textures, pictures from every side and a turntable video. The pictures are drawn
+                            from the view as the model looks now.</p>
+                            <label class="check"><input type="checkbox" id="chkPackModels" checked><span>Model files: GLB and OBJ with textures, 3MF, STL</span></label>
+                            <label class="check"><input type="checkbox" id="chkPackPictures" checked><span>Pictures from 9 sides: landscape 16:9 and portrait 4:5, 4K</span></label>
+                            <label class="check"><input type="checkbox" id="chkPackVideo" checked><span>Turntable: MP4 in 16:9 and 9:16, with GIF and WebP</span></label>
+                            <label class="check"><input type="checkbox" id="chkPackWeb" checked><span>Light 3D preview for web pages</span></label>
+                            <div class="row two">
+                                <label>Background
+                                    <select id="selPackBg">
+                                        <option value="white">White</option>
+                                        <option value="light" selected>Light grey</option>
+                                        <option value="dark">Dark</option>
+                                        <option value="black">Black</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <label class="check"><input type="checkbox" id="chkPackTransparent" checked><span>Pictures on a transparent background</span></label>
+                            <label class="check"><input type="checkbox" id="chkPackZip"><span>Also make a .zip of the folder</span></label>
+                            <button id="btnPack" class="btn btn-primary wide" disabled>Make model pack…</button>
+                            <div id="packStatus" class="pack-status" aria-live="polite"></div>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- ============================== View ============================== -->
                 <!-- The light is a viewport setting, not a step, so it comes last and shut. -->
                 <div class="panel-group" role="heading" aria-level="2">View</div>
@@ -699,9 +756,11 @@
 
         <section>
             <h3>Integrations</h3>
-            <p>The same engine is available to AI assistants and editors through an MCP server (<span class="mono">python mcp_server.py</span>),
-            directly from Python (<span class="mono">engine.service.MeshService</span>), and as custom nodes for <strong>ComfyUI</strong>.</p>
-            <p style="margin-top: 8px;"><button id="btnAboutComfyUI" class="btn">Install ComfyUI Custom Nodes</button></p>
+            <p>AI assistants such as <strong>Claude</strong> can open, check, fix, picture and save models with Meshwright
+            through its MCP server &mdash; the same engine, the same safety checks and undo. The same engine is also
+            available directly from Python (<span class="mono">engine.service.MeshService</span>) and as custom nodes for <strong>ComfyUI</strong>.</p>
+            <p style="margin-top: 8px;"><button id="btnAboutMcp" class="btn btn-primary">Connect an AI assistant</button>
+            <button id="btnAboutComfyUI" class="btn">Install ComfyUI Custom Nodes</button></p>
         </section>
 
         <a class="donate" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee">&#9749; Buy me a coffee &mdash; geekatplay.gumroad.com/coffee</a>
@@ -714,6 +773,75 @@
         <h3 id="modalTitle"></h3>
         <div id="modalBody"></div>
         <div class="modal-actions" id="modalActions"></div>
+    </div>
+</div>
+
+<!-- Batch fix: which models in a folder, and what to do to each (batch.js) -->
+<div class="modal hidden" id="batchDialog" role="dialog" aria-modal="true" aria-labelledby="batchDialogTitle">
+    <div class="modal-card batch-card">
+        <button type="button" class="about-close" id="btnBatchDialogClose" title="Close (Esc)">&times;</button>
+        <h2 id="batchDialogTitle">Batch fix</h2>
+        <p class="batch-folder mono" id="batchDialogFolder"></p>
+
+        <!-- Nothing in the folder to fix -->
+        <div class="batch-step hidden" id="batchNone">
+            <p class="batch-lead" id="batchNoneText"></p>
+            <p class="hint" id="batchNoneHint"></p>
+            <div class="modal-actions">
+                <button type="button" class="btn" id="btnBatchNoneClose">Close</button>
+                <button type="button" class="btn btn-primary" id="btnBatchNoneAgain">Choose another folder…</button>
+            </div>
+        </div>
+
+        <!-- The folder has subfolders with models in them -->
+        <div class="batch-step hidden" id="batchScope">
+            <h3>Include subfolders?</h3>
+            <p class="batch-lead" id="batchCounts"></p>
+            <p class="hint" id="batchScopeNote"></p>
+            <div class="modal-actions">
+                <button type="button" class="btn" id="btnBatchScopeCancel">Cancel</button>
+                <button type="button" class="btn" id="btnBatchHere">Only this folder</button>
+                <button type="button" class="btn btn-primary" id="btnBatchAll">Include subfolders</button>
+            </div>
+        </div>
+
+        <!-- What to do to every model -->
+        <div class="batch-step hidden" id="batchOptions">
+            <p class="batch-lead" id="batchChosen"></p>
+            <p class="batch-always"><span class="batch-tick" aria-hidden="true">✓</span><span>Repair: holes, wrong-way faces, broken edges <span class="hint">(always)</span></span></p>
+            <label class="check"><input type="checkbox" id="chkBatchSlivers" checked><span>Fix small (sliver) triangles</span></label>
+            <label class="check"><input type="checkbox" id="chkBatchStrict" checked><span>Force watertight as a last resort (softens fine detail)</span></label>
+
+            <fieldset class="batch-field">
+                <legend>Reduce polygons</legend>
+                <label class="batch-radio"><input type="radio" name="batchReduce" value="none" id="radBatchReduceNone"><span>None: keep every triangle</span></label>
+                <label class="batch-radio"><input type="radio" name="batchReduce" value="percent" id="radBatchReducePercent"><span>Keep</span>
+                    <input type="number" id="numBatchPercent" min="1" max="99" step="1" value="50" aria-label="Percentage of the triangles to keep"><span>% of the triangles</span></label>
+                <label class="batch-radio"><input type="radio" name="batchReduce" value="faces" id="radBatchReduceFaces"><span>Reduce to</span>
+                    <input type="number" id="numBatchFaces" min="20" step="1000" value="100000" aria-label="Number of triangles to reduce each model to"><span>triangles</span></label>
+                <p class="hint">Reducing makes smaller files and moves the surface a little. None changes only what is broken.</p>
+            </fieldset>
+
+            <label class="check"><input type="checkbox" id="chkBatchQuads"><span>Save as quads (OBJ)</span></label>
+            <p class="hint batch-sub" id="batchQuadsHint"></p>
+            <div class="batch-format">
+                <label for="selBatchFormat">Save as</label>
+                <select id="selBatchFormat">
+                    <option value="same">Same as the original</option>
+                    <option value="stl">STL</option>
+                    <option value="3mf">3MF</option>
+                    <option value="obj">OBJ</option>
+                    <option value="glb">GLB</option>
+                </select>
+            </div>
+            <p class="hint batch-sub" id="batchFormatHint"></p>
+            <p class="batch-note" id="batchNameNote">Saved next to each original as <span class="mono">name-GS-date-time-fixed</span>. Originals are never changed.</p>
+            <p class="batch-error hidden" id="batchStartError" role="alert"></p>
+            <div class="modal-actions">
+                <button type="button" class="btn" id="btnBatchCancel">Cancel</button>
+                <button type="button" class="btn btn-primary" id="btnBatchStart">Start</button>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -803,5 +931,7 @@
 <script src="js/ring.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/walker.js"></script>
+<script src="js/pack.js"></script>
+<script src="js/batch.js"></script>
 </body>
 </html>
