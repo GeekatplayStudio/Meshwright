@@ -456,7 +456,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const card = $('cardShells');
         shellSelection = new Set();
         window.viewer.onPiecePick = null;
-        if (!shells || shells.length < 2) { card.classList.add('hidden'); window.viewer.hideShells(); return; }
+        if (!shells || shells.length < 2) {
+            card.classList.add('hidden');
+            $('shellCount').textContent = '';
+            $('shellList').innerHTML = '';
+            window.viewer.hideShells();
+            return;
+        }
         card.classList.remove('hidden');
         $('shellCount').textContent = shells.length;
         const list = $('shellList');
@@ -800,6 +806,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const list = $('issueList');
         list.innerHTML = '';
         $('issueCount').textContent = a.issues.length || '';
+        $('issueCount').classList.toggle('count-bad', crit > 0);
+        $('issueCount').classList.toggle('count-warn', crit === 0 && warn > 0);
+        // Markers left from the last analysis point at problems that may be gone.
+        if (window.viewer.clearHighlight) window.viewer.clearHighlight();
+        // Problems must never land in a card somebody shut on an earlier model.
+        if (a.issues.length && window.meshwrightPanel) window.meshwrightPanel.reveal(list);
         if (a.issues.length === 0) {
             list.innerHTML = '<li class="ok"><div><div class="t">No problems found</div><div class="d">Mesh is watertight, manifold and correctly oriented.</div></div></li>';
         }
@@ -819,6 +831,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     window.viewer.highlight(loc);
                     logLine(`Located ${it.title}: ${loc.total} spot(s) around (${loc.center.join(', ')}) mm`);
                 });
+            }
+            if (it.id === 'slivers') {
+                // The fix, beside the finding that asks for it.
+                const fix = document.createElement('button');
+                fix.type = 'button';
+                fix.className = "btn issue-fix";
+                fix.textContent = 'Fix slivers';
+                fix.addEventListener('click', e => { e.stopPropagation(); $('btnSlivers').click(); });
+                li.firstElementChild.appendChild(fix);
             }
             list.appendChild(li);
         }
@@ -903,7 +924,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         setStatus(`Loading ${name}…`);
-        openConsole(true);
+        wantedFaces = 0;                       // a target chosen for the last model is not one for this
+        $('reduceResult').textContent = '';
         $('report').classList.add('hidden');
         setLoadingUI(true, `Loading ${name}…`);
         isModelLoading = true;
@@ -1056,7 +1078,8 @@ document.addEventListener('DOMContentLoaded', () => {
     $('btnDemo').addEventListener('click', async () => {
         if (!api()) { setStatus('Desktop bridge not available', 'error', 4000); return; }
         setStatus('Building the demo model…');
-        openConsole(true);
+        wantedFaces = 0;
+        $('reduceResult').textContent = '';
         $('report').classList.add('hidden');
         setLoadingUI(true, 'Building demo model…');
         isModelLoading = true;
@@ -1286,6 +1309,10 @@ document.addEventListener('DOMContentLoaded', () => {
     let reduceMode = 'quadriflow';
 
     function currentFaces() { return current ? current.stats.face_count : 0; }
+    // The face count the person asked for. The slider is a share of whatever model
+    // is loaded now, so without this the field was recomputed from the slider after
+    // every change: reduce to 50,000 at 99% and it then read 500.
+    let wantedFaces = 0;
     function setTargetFromSlider() {
         if (!current) return;
         const keep = 1 - slider.value / 100;
@@ -1304,13 +1331,17 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateTarget() {
         if (!current) return;
         targetInput.max = currentFaces();
-        setTargetFromSlider();
+        if (wantedFaces) setTargetFaces(wantedFaces); else setTargetFromSlider();
     }
-    slider.addEventListener('input', setTargetFromSlider);
-    targetInput.addEventListener('change', () => setTargetFaces(+targetInput.value || 20));
+    slider.addEventListener('input', () => { setTargetFromSlider(); wantedFaces = +targetInput.value || 0; });
+    targetInput.addEventListener('change', () => {
+        wantedFaces = Math.max(20, Math.round(+targetInput.value || 20));
+        setTargetFaces(wantedFaces);
+    });
     document.querySelectorAll('.presets button').forEach(b => b.addEventListener('click', () => {
         if (!current) return;
-        setTargetFaces(+b.dataset.faces);
+        wantedFaces = +b.dataset.faces;
+        setTargetFaces(wantedFaces);
     }));
     document.querySelectorAll('#reduceMode button').forEach(b => b.addEventListener('click', () => {
         document.querySelectorAll('#reduceMode button').forEach(x => x.classList.remove('active'));
@@ -1327,7 +1358,8 @@ document.addEventListener('DOMContentLoaded', () => {
         $('reduceResult').textContent = '';
         $('btnReduce').disabled = true;
         try {
-            const res = await api().retopologize(target, reduceMode, $('chkSharp').checked, true);
+            const rebake = $('chkRebake').checked && !$('chkRebake').disabled;
+            const res = await api().retopologize(target, reduceMode, $('chkSharp').checked, true, rebake);
             if (!res.success) { setStatus(res.error, 'error', 6000); return; }
             showModel(res);
             const i = res.info, d = i.deviation;
@@ -1337,7 +1369,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 ms: 12000 });
             const cls = d.relative_pct < 2 ? 'dev-ok' : 'dev-warn';
             $('reduceResult').innerHTML = `${fmt(i.initial_faces)} → <strong>${fmt(i.final_faces)}</strong> faces (${i.method_used}) · ` +
-                `<span class="${cls}">deviation max ${d.max_mm} mm (${d.relative_pct}% of size), mean ${d.mean_mm} mm</span>`;
+                `<span class="${cls}">deviation max ${d.max_mm} mm (${d.relative_pct}% of size), mean ${d.mean_mm} mm</span>` +
+                (i.rebake ? ` · texture re-baked at ${i.rebake.size}×${i.rebake.size}` : '') +
+                (reduceMode === 'quadriflow' && /quadriflow/.test(i.method_used)
+                    ? '<br>Built from quads. To keep them, export as <strong>OBJ — quads</strong>.' : '');
             setStatus(`Reduced ${i.reduction_percentage}% → ${fmt(i.final_faces)} faces`, 'ok', 4000);
         } catch (e) {
             setStatus(`Reduction failed: ${e.message}`, 'error', 6000);

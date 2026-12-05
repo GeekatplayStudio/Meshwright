@@ -1197,7 +1197,9 @@
             + `<tr><td>Thinner than ${text(limit)}</td><td>${pct(w.thin_share)}${partial}${sampled}</td></tr>`
             + '</table>'
             + (thin ? '<p class="hint" style="margin-top:6px">Thicken thin walls moves the surface outward '
-                + 'there, without changing the colours. You can undo it.</p>' : '');
+                + 'there, without changing the colours. You can undo it.</p>'
+                + '<button type="button" class="btn btn-primary wide" data-thicken>Thicken thin walls</button>' : '');
+        wireThicken(box);
 
         const points = Array.isArray(w.points) ? w.points : [];
         if (thin && points.length && viewer()) {
@@ -1223,6 +1225,12 @@
             list.appendChild(item);
             box.appendChild(list);
         }
+    }
+
+    /* The fix is offered in the answer itself, where the eye already is. */
+    function wireThicken(box) {
+        const again = box.querySelector('[data-thicken]');
+        if (again) again.addEventListener('click', () => thicken(false));
     }
 
     /* The model is in the wrong units: say so, and offer the one thing that fixes it. */
@@ -1292,7 +1300,10 @@
         box.innerHTML = `<div class="print-verdict ${cls}">${text(verdict)}</div>`
             + `<table class="wall-facts">${rows.map(([k, v]) => `<tr><td>${text(k)}</td><td>${text(v)}</td></tr>`).join('')}</table>`
             + (notes.length ? `<ul class="colour-notes">${notes.map(n => `<li>${text(n)}</li>`).join('')}</ul>` : '')
-            + (changed ? '<p class="hint">Undo puts the walls back as they were.</p>' : '');
+            + (changed ? '<p class="hint">Undo puts the walls back as they were.</p>' : '')
+            + (changed && wallsThin
+                ? '<button type="button" class="btn wide" data-thicken>Thicken again</button>' : '');
+        wireThicken(box);
     }
 
     function checkWalls() {
@@ -1567,5 +1578,5 @@
         render();
     });
 
-    window.meshwrightColour = { refresh, clear, dropPaintView, stopBrush, logic };
+    window.meshwrightColour = { refresh, clear, dropPaintView, stopBrush, logic, checkWalls };
 })();

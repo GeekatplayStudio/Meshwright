@@ -245,7 +245,7 @@
                         <div class="fold-body">
                             <p class="hint">Lowers the number of polygons, for a smaller file or a low-poly look. The line under the button says how far the surface moved.</p>
                             <div class="seg full" id="reduceMode">
-                                <button data-reduce="quadriflow" class="active" title="Rebuilds the surface as clean, evenly sized quads aligned to the shape. Best for organic and scanned models and true low-poly looks.">Smart retopo</button>
+                                <button data-reduce="quadriflow" class="active" title="Rebuilds the surface as clean, evenly sized quads aligned to the shape. Best for organic and scanned models and true low-poly looks. Meshwright works in triangles, so each quad is split in two; export as OBJ — quads to get the quads back.">Smart retopo</button>
                                 <button data-reduce="quadric" title="Collapses edges while preserving topology and hard edges. Sharpest result.">Decimate</button>
                                 <button data-reduce="isotropic" title="Uniform triangles of equal size, then collapse to the target. Good for noisy scans.">Uniform</button>
                             </div>
@@ -265,6 +265,7 @@
                                 <button data-faces="50000">50k</button>
                             </div>
                             <label class="check" id="rowSharp"><input type="checkbox" id="chkSharp" checked><span>Preserve sharp edges</span></label>
+                            <label class="check" id="rowRebake" title="Gives the reduced model a fresh texture layout and paints a new texture for it from the detailed model, pixel by pixel. Use it for a heavy reduction of a textured model. The normal map is not carried over. Undo brings the old texture back."><input type="checkbox" id="chkRebake"><span>Re-bake the texture <span class="hint">for a textured model reduced a lot</span></span></label>
                             <button id="btnReduce" class="btn wide" disabled>Reduce polygons</button>
                             <div class="hint" id="reduceResult"></div>
                         </div>
@@ -534,7 +535,7 @@
                 <!-- Walls: for every print, coloured or not. The ids keep their colour- names
                      because colour.js runs them. -->
                 <section class="card card-fold" id="cardWalls">
-                    <details id="wallsFold" data-fold="walls">
+                    <details id="wallsFold" data-fold="walls" open>
                         <summary><h2>Wall thickness</h2></summary>
                         <div class="fold-body">
                             <p class="hint">A wall thinner than two lines of plastic prints with gaps, or not at all.
@@ -610,6 +611,7 @@
                                     <select id="selExportFormat">
                                         <option value="stl">STL</option>
                                         <option value="obj">OBJ</option>
+                                        <option value="obj_quads">OBJ — quads (for modelling)</option>
                                         <option value="ply">PLY</option>
                                         <option value="off">OFF</option>
                                         <option value="glb">GLB</option>

@@ -57,7 +57,10 @@
     }
 
     function select(id) {
+        const before = chosen;
         chosen = machines.find(m => m.id === id) || null;
+        // An answer about another printer is not an answer about this one.
+        if (before && chosen !== before) clear();
         nameInTitle($('printerMaker'));
         nameInTitle($('printerModel'));
         $('printerSpec').textContent = describe(chosen);
@@ -123,6 +126,29 @@
             list.appendChild(item);
         }
         if (report.issues.length) box.appendChild(list);
+
+        // Thin detail has a fix, and it lives in another card: take them to it.
+        if (report.issues.some(i => i.id === 'unprintable_detail' || i.id === 'fragile_detail')
+                && window.meshwrightColour && window.meshwrightColour.checkWalls) {
+            const fix = document.createElement('button');
+            fix.type = 'button';
+            fix.className = 'btn wide';
+            fix.textContent = 'Check and thicken thin walls';
+            fix.title = 'Opens Wall thickness, measures the walls and offers to thicken the thin ones';
+            fix.addEventListener('click', () => {
+                const card = $('cardWalls');
+                if (window.meshwrightPanel) window.meshwrightPanel.reveal($('wallResult'));
+                if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                // Measured against this printer: two lines of its nozzle, the least
+                // a wall can be and still print solid. Shown in the box, so it can be changed.
+                const nozzle = printer.technology === 'resin' ? 0 : Number(printer.unit_mm) || 0;
+                if (nozzle > 0 && $('colourMinWall')) {
+                    $('colourMinWall').value = (nozzle * 2).toFixed(2).replace(/\.?0+$/, '');
+                }
+                window.meshwrightColour.checkWalls();
+            });
+            box.appendChild(fix);
+        }
 
         if (report.suggested_scale && report.suggested_scale > 1) {
             const fits = report.suggested_scale_fits;
@@ -211,6 +237,9 @@
         });
         $('printerModel').addEventListener('change', () => select($('printerModel').value));
         $('btnPrintCheck').addEventListener('click', run);
+        ['printerUnit', 'printerLayer', 'chkThorough'].forEach(id => {
+            if ($(id)) $(id).addEventListener('change', clear);
+        });
 
         const ready = setInterval(() => {
             if (api()) { clearInterval(ready); load(); }

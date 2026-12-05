@@ -44,7 +44,7 @@ def test_export_report(tmp_path):
     from engine.service import MeshService
     svc = MeshService(autosave=False)
     p = str(tmp_path / "c.stl")
-    trimesh.creation.box().export(p)
+    trimesh.creation.box(extents=(20, 20, 20)).export(p)
     svc.load(p)
     svc.fix_slivers()
     out = str(tmp_path / "r.json")

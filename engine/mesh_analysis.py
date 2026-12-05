@@ -39,6 +39,9 @@ def _boundary_loops(mesh: trimesh.Trimesh, boundary_idx=None) -> int:
     return len(np.unique(labels[used]))
 
 
+TINY_MODEL_MM = 1.5             # at or under this, the file's numbers are almost certainly not millimetres
+
+
 def analyze_mesh(mesh: trimesh.Trimesh, file_path: str = "") -> dict:
     """
     Returns a full diagnostic report:
@@ -207,9 +210,13 @@ def analyze_mesh(mesh: trimesh.Trimesh, file_path: str = "") -> dict:
     if bodies > 1:
         add("bodies", "info", f"{bodies} separate shells",
             "The model consists of multiple disconnected pieces. Verify this is intended.", bodies)
-    if max_dim > 0 and (max_dim < 1.0 or max_dim > 1000.0):
+    # A model exactly one unit long is the signature of a file written in metres (or
+    # normalised by the service that made it), so the test is "about a millimetre or
+    # less", not "under one": 1.0000001 is not a different case from 0.9999999.
+    if max_dim > 0 and (max_dim < TINY_MODEL_MM or max_dim > 1000.0):
         add("scale", "info", "Unusual scale",
-            f"Largest dimension is {round(max_dim, 2)} mm. The source file may use different units.")
+            f"Largest dimension is {round(max_dim, 2)} mm. The source file may use different units. "
+            "Open Wall thickness and check the walls to set its real size.")
 
     # Score
     score = 100

@@ -373,12 +373,13 @@ class AppApi:
         return self.svc.fix_slivers(min_angle_deg, force)
 
     @_guarded
-    def reduce_mesh_quality(self, reduction_factor: float = 0.5, force: bool = False) -> dict:
-        return self.svc.simplify(reduction_factor, force)
+    def reduce_mesh_quality(self, reduction_factor: float = 0.5, force: bool = False, rebake: bool = False) -> dict:
+        return self.svc.simplify(reduction_factor, force, rebake)
 
     @_guarded
-    def retopologize(self, target_faces: int, method: str = "quadriflow", preserve_sharp: bool = True, adaptive: bool = True) -> dict:
-        return self.svc.retopo(target_faces, method, preserve_sharp, adaptive)
+    def retopologize(self, target_faces: int, method: str = "quadriflow", preserve_sharp: bool = True,
+                     adaptive: bool = True, rebake: bool = False) -> dict:
+        return self.svc.retopo(target_faces, method, preserve_sharp, adaptive, rebake)
 
     @_guarded
     def remove_shells(self, indices: list) -> dict:
@@ -529,13 +530,14 @@ class AppApi:
             "stl": ("STL", "*.stl"), "obj": ("Wavefront OBJ", "*.obj"),
             "ply": ("PLY", "*.ply"), "off": ("OFF", "*.off"),
             "glb": ("Binary glTF", "*.glb"), "gltf": ("glTF", "*.gltf"),
-            "3mf": ("3MF", "*.3mf"),
+            "3mf": ("3MF", "*.3mf"), "obj_quads": ("Wavefront OBJ, quads", "*.obj"),
         }
         fmt = str(export_format).lower()
         if fmt not in export_formats:
             raise ValidationError("Export format is not supported.")
         label, pattern = export_formats[fmt]
-        path = self._save_dialog(self.svc.default_fixed_export_name(f".{fmt}"),
+        extension = ".obj" if fmt == "obj_quads" else f".{fmt}"
+        path = self._save_dialog(self.svc.default_fixed_export_name(extension),
                                  (f'{label} ({pattern})', 'All files (*.*)'))
         if not path:
             return {"success": False, "canceled": True}

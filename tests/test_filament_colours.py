@@ -57,6 +57,8 @@ def test_oklab_round_trip_is_exact_for_every_colour_tried():
     ("#FFFFFF", "white"), ("#101010", "black"), ("#808080", "grey"),
     ("#8B4513", "brown"), ("#FFD700", "yellow"), ("#008000", "green"),
     ("#FFA500", "orange"), ("#800080", "purple"), ("#00CED1", "cyan"), ("#FFC0CB", "light pink"),
+    # Dull warm colours are chosen as greys but must not be called grey.
+    ("#60453E", "dark brown"), ("#805E4A", "brown"), ("#5A5F66", "dark grey"), ("#3E4A60", "dark grey"),
 ])
 def test_colours_are_named_the_way_a_person_would(colour, name):
     assert FC.name_of(FC.hex_to_rgb(colour)) == name

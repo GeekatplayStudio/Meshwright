@@ -98,6 +98,21 @@ printing and changes only the colours.) Pick an engine, set a target, press **Re
 Presets go from 500 to 50k, or type an exact face count. The result line reports the surface deviation in millimetres — the honest measure of what
 you lost. Full guidance in [REDUCTION.md](REDUCTION.md).
 
+**Quads.** Meshwright holds every model as triangles, because that is what a printer needs, so
+each quad Smart retopo builds is split in two. To get them back for Blender, ZBrush or Maya, export
+as **OBJ — quads**: triangles are joined again wherever two of them make a flat, square-cornered
+face. After Smart retopo that is nearly all of them; on any other mesh it joins what honestly makes
+a quad and leaves the rest as triangles, and the log says how many of each were written. Nothing is
+moved — this is not a remesh. Only OBJ can hold quads; STL, 3MF and glTF are triangles by definition.
+
+**Re-bake the texture.** A reduction keeps a texture by carrying the old texture coordinates onto
+the new faces. That is exact for a light reduction and smears on a heavy one, where one large new
+face covers several islands of the old layout. Tick **Re-bake the texture** and the reduced model is
+given a fresh layout of its own, and a new texture is painted for it pixel by pixel from the detailed
+model. Colour, roughness, metallic and occlusion maps are baked; a normal map is not, because its
+colours only mean something on the layout it was made for. It adds under a minute on a five-million
+face model, and Undo brings the old texture back with the old model.
+
 ## Textures
 
 Meshwright keeps whatever textures came with your model, and keeps them lined up through
@@ -249,7 +264,7 @@ changes; Undo puts it back.
 
 ## Exporting
 
-In the **Export file** card, pick the **format** — STL, OBJ, PLY, OFF, GLB, glTF or 3MF — and what
+In the **Export file** card, pick the **format** — STL, OBJ, OBJ as quads, PLY, OFF, GLB, glTF or 3MF — and what
 the model was **made in** (millimetres, centimetres or inches) so it is scaled correctly, and leave **Rest on build plate** ticked to centre
 it in X/Y and drop it to Z = 0. **Export** (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes the file; STL is
 binary. Files are named `<original>-GS-<timestamp>-fixed.<ext>` by default, so an export never

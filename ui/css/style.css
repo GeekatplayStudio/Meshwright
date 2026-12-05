@@ -148,6 +148,9 @@ body.resizing #webgl { pointer-events: none; }
 .card h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
 .card h3 { font-size: 11px; font-weight: 600; color: var(--muted); margin: 10px 0 6px; }
 .count { background: var(--line); color: var(--text); border-radius: 10px; padding: 0 7px; font-size: 10px; }
+.count.count-bad { background: var(--bad); color: #fff; }
+.count.count-warn { background: var(--warn); color: #111; }
+.issue-fix { margin-top: 6px; padding: 3px 10px; font-size: 11px; }
 
 /* Health */
 .health { display: flex; align-items: center; gap: 14px; }

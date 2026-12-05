@@ -16,18 +16,20 @@ from engine.mesh_analysis import analyze_mesh
 from engine.mesh_cleanup import fix_slivers
 from engine import filament_colours as FC
 from engine.colour_service import ColourServiceMixin
-from engine.mesh_exporter import EXPORT_FORMATS, export_coloured_stl, export_painted, export_to_format
+from engine.mesh_exporter import (EXPORT_FORMATS, QUAD_FORMAT, export_coloured_stl, export_painted,
+                                  export_quads, export_to_format)
 from engine.mesh_reducer import reduce_mesh
 from engine.mesh_repair import repair_mesh
 from engine.mesh_retopo import deviation, missing_engine_message, retopologize
 from engine.model_loader import load_model
 from engine.preview import DEFAULT_PREVIEW_FACES, build_mesh_preview
 from engine.session_store import SessionStore
-from engine.texture import MaterialManager
+from engine.texture import MaterialManager, unwrap_corner_uv
 from engine.texture import uv_channel as UV
 from engine.texture_service import TextureServiceMixin
 
 MAX_SHELLS = 200
+REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it well enough without a bake
 UNDO_DEPTH = 30
 SEVERITY_RANK = {"critical": 2, "warning": 1, "info": 0}
 
@@ -58,6 +60,10 @@ class _State:
         # follow the faces through every edit, exactly as `uv` does.
         self.rgb = rgb
         self.paint = paint
+        # The texture maps that belong to `uv`. Almost every state shares the ones
+        # the file came with; a re-bake makes new ones for a new layout, and undoing
+        # it has to bring the old ones back with the old layout.
+        self.maps = None
 
 
 class MeshService(TextureServiceMixin, ColourServiceMixin):
@@ -303,6 +309,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             new_rgb = self._carry_faces(rgb, None, incoming, mesh, face_order, given=True)
             new_paint = None
         st = _State(self._next_id, mesh, analysis, operation, shells, uv=new_uv, rgb=new_rgb, paint=new_paint)
+        st.maps = dict(self.materials.maps)
         self._next_id += 1
         self._states.append(st)
         if len(self._states) > UNDO_DEPTH:
@@ -321,6 +328,50 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
         self.log(f"State #{st.id} ({operation}): {analysis['verdict']} (score {analysis['score']}), "
                  f"{analysis['stats']['face_count']:,} faces", "ok" if analysis["score"] >= 80 else "warn")
         return self._result(st)
+
+    def _use_maps(self, maps) -> None:
+        """Make `maps` the texture set in use, if it is not already."""
+        if maps is None:
+            return
+        now = self.materials.maps
+        if all(now.get(name) is maps.get(name) for name in now):
+            return
+        for name in now:
+            setattr(self.materials, name, maps.get(name))
+        self.materials._touch()
+
+    def _rebake(self, st: _State, reduced: trimesh.Trimesh):
+        """
+        A fresh layout for `reduced` and the texture baked onto it from `st`.
+
+        Returns (corner_uv, info), having put the new maps in use, or None when there
+        is nothing to bake or it could not be done — the caller then carries the old
+        coordinates across as it always has.
+        """
+        from engine.texture import rebake as RB
+        from engine.texture.uv_unwrapper import UnwrapError
+
+        if st.uv is None or not self.materials.has_textures():
+            self.log("Re-bake skipped: this model has no texture to bake.", "warn")
+            return None
+        if len(reduced.faces) > REBAKE_MAX_FACES:
+            self.log(f"Re-bake skipped: at {len(reduced.faces):,} faces the result is still detailed enough "
+                     f"for its texture to follow it. It is for results under {REBAKE_MAX_FACES:,} faces.", "warn")
+            return None
+        try:
+            with self._job("unwrap", "Laying out the reduced model", faces=len(reduced.faces)):
+                new_uv, _ = unwrap_corner_uv(reduced)
+            with self._job("rebake", "Baking the texture onto it", faces=len(st.mesh.faces)):
+                maps, info = RB.bake(st.mesh, st.uv, self.materials.maps, reduced, new_uv)
+        except (RB.BakeError, UnwrapError) as exc:
+            self.log(f"Re-bake could not be done ({exc}). The old texture coordinates were carried across instead.", "warn")
+            return None
+        self._use_maps(maps)
+        self.log(f"Texture re-baked at {info['size']}×{info['size']}: {', '.join(info['channels'])}", "ok")
+        if info["dropped_normal"]:
+            self.log("The normal map was not carried over: it only makes sense on the layout it was made for. "
+                     "Generate a new one from the baked colour in Texture & PBR if you want one.", "warn")
+        return new_uv, info
 
     def _result(self, st: _State, extra: dict | None = None) -> dict:
         out = {"success": True, "state_id": st.id, "operation": st.operation,
@@ -388,6 +439,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             mesh, corner_uv = self._detect_and_bind_textures(p, mesh, corner_uv)
             self.original = mesh.copy()
             self._original_uv = corner_uv
+            self._original_maps = dict(self.materials.maps)
             self._original_rgb = face_rgb
             res = self._commit(mesh, "load", guard=False, uv=corner_uv, rgb=face_rgb)
             elapsed = time.perf_counter() - t0
@@ -480,7 +532,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             res["info"] = info
             return res
 
-    def simplify(self, keep_fraction=0.5, force=False) -> dict:
+    def simplify(self, keep_fraction=0.5, force=False, rebake=False) -> dict:
         with self.lock:
             st = self._require()
             keep = V.number(keep_fraction, "keep_fraction", 0.01, 0.99, 0.5)
@@ -492,7 +544,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             # Decimation is an explicit request to drop geometry, so the regression guard is
             # advisory here: we warn if new problems appeared instead of refusing the result.
             before = st.analysis
-            res = self._commit(reduced, "simplify", info, guard=False)
+            baked = self._rebake(st, reduced) if V.boolean(rebake, False) else None
+            if baked:
+                info["rebake"] = baked[1]
+                res = self._commit(reduced, "simplify", info, guard=False, uv=baked[0])
+            else:
+                res = self._commit(reduced, "simplify", info, guard=False)
             bc = sum(1 for i in before["issues"] if i["severity"] == "critical")
             ac = sum(1 for i in res["analysis"]["issues"] if i["severity"] == "critical")
             if ac > bc:
@@ -501,7 +558,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             res["info"] = info
             return res
 
-    def retopo(self, target_faces, method="quadriflow", preserve_sharp=True, adaptive=True) -> dict:
+    def retopo(self, target_faces, method="quadriflow", preserve_sharp=True, adaptive=True, rebake=False) -> dict:
         """Smart retopology / aggressive reduction to an absolute face count."""
         with self.lock:
             st = self._require()
@@ -521,7 +578,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             self.log(f"{info['initial_faces']:,} → {info['final_faces']:,} faces ({info['method_used']}); "
                      f"surface deviation max {dev['max_mm']} mm ({dev['relative_pct']}% of size), mean {dev['mean_mm']} mm",
                      "ok" if dev["relative_pct"] < 2 else "warn")
-            res = self._commit(out, "retopo", info, guard=False)
+            baked = self._rebake(st, out) if V.boolean(rebake, False) else None
+            if baked:
+                info["rebake"] = baked[1]
+                res = self._commit(out, "retopo", info, guard=False, uv=baked[0])
+            else:
+                res = self._commit(out, "retopo", info, guard=False)
             res["info"] = info
             return res
 
@@ -746,6 +808,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             self._redo.append(st)
             self.log(f"Undo: back to state #{self.current.id} ({self.current.operation})", "warn")
             self.history.append({"operation": "undo", "to_state": self.current.id, "time": time.strftime("%H:%M:%S")})
+            self._use_maps(self.current.maps)
             return self._result(self.current)
 
     def redo(self) -> dict:
@@ -756,6 +819,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             self._states.append(st)
             self.log(f"Redo: forward to state #{st.id} ({st.operation})", "ok")
             self.history.append({"operation": "redo", "to_state": st.id, "time": time.strftime("%H:%M:%S")})
+            self._use_maps(st.maps)
             return self._result(st)
 
     def revert(self) -> dict:
@@ -763,6 +827,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
             if self.original is None:
                 raise ServiceError("No model loaded.")
             self.log("Reverting to the original file (explicit request)", "warn")
+            self._use_maps(getattr(self, "_original_maps", None))
             return self._commit(self.original.copy(), "revert", guard=False, uv=self._original_uv,
                                 rgb=self._original_rgb)
 
@@ -801,9 +866,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
     def export_model(self, path: str, export_format="stl", scale_unit="mm", align_origin=True) -> dict:
         with self.lock:
             st = self._require()
-            fmt = V.choice(export_format, "export_format", tuple(EXPORT_FORMATS), "stl")
-            p = V.output_path(path, f".{fmt}")
+            fmt = V.choice(export_format, "export_format", tuple(EXPORT_FORMATS) + (QUAD_FORMAT,), "stl")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
+            if fmt == QUAD_FORMAT:
+                return self._export_quads(st, V.output_path(path, ".obj"), unit, V.boolean(align_origin, True))
+            p = V.output_path(path, f".{fmt}")
             painted = st.paint is not None and fmt in ("3mf", "obj")
             # STL has no colour of its own, but there is room in it to remember one per
             # triangle. Slicers do not read that; Meshwright does, when the file comes back.
@@ -845,6 +912,27 @@ class MeshService(TextureServiceMixin, ColourServiceMixin):
                 self.log(w, "warn")
             self.history.append({"operation": f"export_{fmt}", "path": p, "time": time.strftime("%H:%M:%S")})
             return {"success": True, "result": res}
+
+    def _export_quads(self, st: _State, p: str, unit: str, align: bool) -> dict:
+        """An OBJ of four-sided faces, for a modelling program rather than a slicer."""
+        with self._job("export", f"Exporting {os.path.basename(p)} as quads"):
+            res = export_quads(st.mesh, p, scale_unit=unit, align_origin=align, corner_uv=st.uv,
+                               material=self.materials.as_trimesh_material(corner_uv=st.uv))
+        q = res["quads"]
+        share = f"{q['quad_share']:.0%}"
+        self.log(f"Wrote {q['quads']:,} quads and {q['triangles']:,} triangles ({share} quads)",
+                 "ok" if q["quad_share"] >= 0.9 else "warn")
+        if q["quad_share"] < 0.9:
+            self.log("Triangles were joined only where two of them make a flat, square-cornered face. "
+                     "For a model that is nearly all quads, run Simplify with Smart retopo first, then export again.",
+                     "warn")
+        if st.paint is not None:
+            self.log("Filament colours are not written into a quad OBJ. Export 3MF for the printer.", "warn")
+        if q["texture_written"]:
+            self.log("Wrote the texture beside it as a PNG, with an MTL file that names it", "ok")
+        self.log(f"Saved {res['file_size_mb']} MB", "ok")
+        self.history.append({"operation": "export_obj_quads", "path": p, "time": time.strftime("%H:%M:%S")})
+        return {"success": True, "result": res}
 
     def report(self) -> dict:
         st = self._require()

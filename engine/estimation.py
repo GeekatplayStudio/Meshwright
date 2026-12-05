@@ -25,6 +25,8 @@ def estimate_seconds(operation: str, faces: int) -> float:
         "fix_ring": 3 * f + 3.0,
         "pbr_gen": 3.0,
         "bake_glb": 6 * f + 2.0,
+        # Nearly all of it is finding, for each pixel, the nearest spot on the detailed model.
+        "rebake": 8 * f + 12.0,
     }.get(operation, 5 * f + 0.5)
 
 

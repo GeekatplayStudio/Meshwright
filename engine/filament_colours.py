@@ -163,6 +163,14 @@ def name_of(rgb) -> str:
     lab = srgb_to_oklab(np.asarray(rgb).reshape(1, 3))
     family = FAMILIES[int(family_of(lab)[0])]
     light = float(lab[0, 0])
+    # A dull warm colour is sorted with the greys when colours are being chosen, since
+    # it behaves like one beside a bright colour. Its name is another matter: a spool
+    # of walnut brown called "dark grey" sends someone to the wrong shelf.
+    chroma = float(np.hypot(lab[0, 1], lab[0, 2]))
+    hue = float(np.degrees(np.arctan2(lab[0, 2], lab[0, 1])) % 360.0)
+    if (family in ("black", "grey") and 20.0 <= hue < 100.0
+            and chroma >= 0.035 and chroma / max(light, 1e-6) >= 0.07):
+        return "dark brown" if light < 0.45 else "brown"
     if family in ("black", "white"):
         return family
     if family == "grey":

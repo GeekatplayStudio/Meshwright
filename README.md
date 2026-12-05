@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-1.11.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.12.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#install)
@@ -161,6 +161,21 @@ colour printing). Three engines, one absolute face target, presets from **500** 
 - **Uniform** — isotropic remesh to equal-size triangles, then collapse. Best for noisy scans.
 
 Every reduction reports how far the result strays from the original, in millimetres and as a percentage of model size. No guessing.
+
+**Quads.** Meshwright holds every model as triangles, because that is what a printer needs, so
+each quad Smart retopo builds is split in two. To get them back for Blender, ZBrush or Maya, export
+as **OBJ — quads**: triangles are joined again wherever two of them make a flat, square-cornered
+face. After Smart retopo that is nearly all of them; on any other mesh it joins what honestly makes
+a quad and leaves the rest as triangles, and the log says how many of each were written. Nothing is
+moved — this is not a remesh. Only OBJ can hold quads; STL, 3MF and glTF are triangles by definition.
+
+**Re-bake the texture.** A reduction keeps a texture by carrying the old texture coordinates onto
+the new faces. That is exact for a light reduction and smears on a heavy one, where one large new
+face covers several islands of the old layout. Tick **Re-bake the texture** and the reduced model is
+given a fresh layout of its own, and a new texture is painted for it pixel by pixel from the detailed
+model. Colour, roughness, metallic and occlusion maps are baked; a normal map is not, because its
+colours only mean something on the layout it was made for. It adds under a minute on a five-million
+face model, and Undo brings the old texture back with the old model.
 
 > Remeshers can open holes on topologically complex shapes. Meshwright checks the result of every piece and repairs it with MeshFix — or falls back to a different engine — so a reduction never hands back a worse mesh than it was given. QuadriFlow itself runs in a child process on a two-minute budget: it is native code that can abort or stall unpredictably, and neither should ever take your session with it.
 
@@ -327,7 +342,7 @@ Specks of colour smaller than the nozzle can print are folded into their surroun
 
 ### 16 · Export
 
-STL, OBJ, PLY, OFF, GLB, glTF or 3MF with source-unit scaling (mm / cm / in) and build-plate alignment, plus a **JSON report** of the diagnostics and every operation applied — good for client sign-off or a print-farm audit trail.
+STL, OBJ, OBJ as quads, PLY, OFF, GLB, glTF or 3MF with source-unit scaling (mm / cm / in) and build-plate alignment, plus a **JSON report** of the diagnostics and every operation applied — good for client sign-off or a print-farm audit trail.
 
 OBJ, GLB and glTF carry your UV coordinates and PBR maps out with the model. STL, PLY, OFF and 3MF have no way to store them and are written as geometry only — which is what a slicer wants anyway. A model with **filament colours** is the exception: 3MF then carries which filament each triangle is printed in, and OBJ carries the colours on its vertices. An **STL remembers its colours too** — one per triangle, in the two spare bytes the format leaves after each, with the exact filament colours in the header — so opening it in Meshwright again brings them back exactly. Every other program sees an ordinary STL, and slicers do not read colour from one: for a multi-colour print, send the 3MF.
 

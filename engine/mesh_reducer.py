@@ -14,6 +14,17 @@ except ImportError:
     HAS_PYMESHLAB = False
 
 
+WORKING_SIZE = 100.0            # longest side the simplifier is shown, whatever the file's units
+
+
+def _working_frame(vertices):
+    """Centre and scale factor that bring a model to WORKING_SIZE about the origin."""
+    v = np.asarray(vertices, dtype=np.float64)
+    lo, hi = v.min(axis=0), v.max(axis=0)
+    size = float((hi - lo).max())
+    return (lo + hi) / 2.0, (WORKING_SIZE / size if size > 0 else 1.0)
+
+
 def reduce_mesh(mesh: trimesh.Trimesh, target_factor: float = 0.5, target_faces: int = 0,
                 log=None) -> tuple[trimesh.Trimesh, dict]:
     """
@@ -48,7 +59,14 @@ def reduce_mesh(mesh: trimesh.Trimesh, target_factor: float = 0.5, target_faces:
         try:
             # fast_simplification.simplify accepts target_reduction fraction (e.g. 0.5 = remove 50%)
             reduction_fraction = 1.0 - target_ratio
-            sim_v, sim_f = fs.simplify(mesh.vertices, mesh.faces, target_reduction=reduction_fraction)
+            # The simplifier works in single precision with fixed tolerances, so it is
+            # handed the model at a working size about the origin and the answer is put
+            # back. A file written in metres arrives a millimetre tall, and decimated at
+            # that size it came out with several times the folded and doubled faces.
+            centre, factor = _working_frame(mesh.vertices)
+            sim_v, sim_f = fs.simplify((mesh.vertices - centre) * factor, mesh.faces,
+                                       target_reduction=reduction_fraction)
+            sim_v = np.asarray(sim_v, dtype=np.float64) / factor + centre
             if len(sim_f) > 0:
                 cand = trimesh.Trimesh(vertices=sim_v, faces=sim_f, process=True)
                 if not HAS_PYMESHLAB or initial_faces > 100000 or _nonmanifold(cand) <= _nonmanifold(mesh):

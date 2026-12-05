@@ -94,17 +94,19 @@ def fix_slivers(min_angle_deg: float = 1.0, force: bool = False) -> str:
 
 
 @mcp.tool()
-def simplify(keep_fraction: float = 0.5, force: bool = False) -> str:
-    """Quadric decimation. keep_fraction=0.5 keeps half of the faces."""
-    return _call(service.simplify, keep_fraction, force)
+def simplify(keep_fraction: float = 0.5, force: bool = False, rebake: bool = False) -> str:
+    """Quadric decimation. keep_fraction=0.5 keeps half of the faces. rebake=True gives a textured
+    model a fresh UV layout and bakes its texture onto it from the detailed surface."""
+    return _call(service.simplify, keep_fraction, force, rebake)
 
 
 @mcp.tool()
-def retopologize(target_faces: int, method: str = "quadriflow", preserve_sharp: bool = True, adaptive: bool = True) -> str:
+def retopologize(target_faces: int, method: str = "quadriflow", preserve_sharp: bool = True, adaptive: bool = True,
+                 rebake: bool = False) -> str:
     """Smart retopology / aggressive low-poly reduction to an absolute face count.
     method: quadriflow (clean curvature-aligned quads, best for organic/low-poly), isotropic (uniform triangles),
     quadric (topology-preserving collapse, keeps hard edges). Reports surface deviation in mm."""
-    return _call(service.retopo, target_faces, method, preserve_sharp, adaptive)
+    return _call(service.retopo, target_faces, method, preserve_sharp, adaptive, rebake)
 
 
 @mcp.tool()

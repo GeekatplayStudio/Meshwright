@@ -86,3 +86,18 @@ seconds but tears the surface, and MeshFix sews it closed in eleven while keepin
 of the triangles. End to end on the same model that is 27 seconds instead of 82, and
 the finished retopology deviated 4.95% from the original rather than 9.68%. MeshLab
 still runs when that chain cannot produce a manifold.
+
+## Quads, and what Tripo's "Smart Mesh" is
+
+Smart retopo builds quads, Meshwright stores triangles, and **OBJ — quads** in the Export file card
+gives the quads back: two triangles are joined wherever they make a flat face with square corners
+and do not straddle a texture seam. On a Smart retopo result that recovers the quad mesh almost
+whole. On a decimated mesh expect a third to a half — decimation does not make quads, and joining
+triangles cannot invent an edge flow that is not there.
+
+Tripo's Smart Mesh is a different thing: a generative model that builds low-poly topology as the
+model is made, on their servers. Nothing like it runs on a home PC without a large graphics card,
+and the research models that can be downloaded stop at a few thousand faces. What Meshwright does
+instead is the classical route — a curvature-aligned quad field, a fresh texture layout, and the
+texture baked across — which is honest about what it is and runs on any Windows machine. It does
+not place edge loops around eyes and joints the way an artist or a trained model would.

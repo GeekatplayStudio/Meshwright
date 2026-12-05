@@ -213,10 +213,14 @@ def _pre_decimate(mesh: trimesh.Trimesh, target_faces: int, log) -> trimesh.Trim
 
     if HAS_FAST_SIMPLIFY:
         try:
-            verts = np.ascontiguousarray(mesh.vertices, dtype=np.float32)
+            # At a working size, for the reason given in mesh_reducer._working_frame.
+            from engine.mesh_reducer import _working_frame
+            centre, factor = _working_frame(mesh.vertices)
+            verts = np.ascontiguousarray((mesh.vertices - centre) * factor, dtype=np.float32)
             faces = np.ascontiguousarray(mesh.faces, dtype=np.int32)
             reduced_v, reduced_f = fastsim.simplify(
                 verts, faces, target_reduction=1.0 - target_faces / len(faces))
+            reduced_v = np.asarray(reduced_v, dtype=np.float64) / factor + centre
             fast = trimesh.Trimesh(reduced_v, reduced_f, process=False)
 
             if _is_manifold(fast):

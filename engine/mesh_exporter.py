@@ -199,6 +199,34 @@ def export_coloured_stl(mesh: trimesh.Trimesh, face_rgb, output_path: str, palet
     return out
 
 
+QUAD_FORMAT = "obj_quads"       # an OBJ of four-sided faces; not a trimesh file type
+
+
+def export_quads(mesh: trimesh.Trimesh, output_path: str, scale_unit: str = "mm", align_origin: bool = True,
+                 corner_uv=None, material=None) -> dict:
+    """
+    Export an OBJ whose faces are quads wherever two triangles make one.
+
+    Prepared like every other export except that the winding is left alone: turning a
+    face over would also have to turn its texture coordinates, and a model whose
+    winding needs fixing should go through Repair, not be patched on the way out.
+    """
+    from engine import quads
+
+    export_mesh = mesh.copy()
+    factor = {"mm": 1.0, "cm": 10.0, "in": 25.4}[scale_unit]
+    if factor != 1.0:
+        export_mesh.apply_scale(factor)
+    if align_origin and export_mesh.bounds is not None:
+        lo, hi = export_mesh.bounds
+        export_mesh.apply_translation([-(lo[0] + hi[0]) / 2.0, -(lo[1] + hi[1]) / 2.0, -lo[2]])
+    textured = UV.is_valid(mesh, corner_uv)
+    written = quads.write_obj(export_mesh, output_path, corner_uv if textured else None, material)
+    out = _summary(export_mesh, output_path, "OBJ (quads)", textured, material)
+    out["quads"] = written
+    return out
+
+
 def _summary(export_mesh, output_path, label, textured, material) -> dict:
     solidity = solidity_report(export_mesh)
     file_size_bytes = os.path.getsize(output_path)

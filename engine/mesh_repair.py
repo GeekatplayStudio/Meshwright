@@ -122,6 +122,27 @@ def repair_mesh(mesh: trimesh.Trimesh, strict_watertight: bool = True, voxel_pit
             break
 
     after = analyze_mesh(work)
+
+    # Closing a hole can leave a few needle-thin triangles in the patch. A repair
+    # should not hand back more of them than it was given, so those are merged away
+    # — and only kept if the mesh is otherwise exactly as sound as it was.
+    if after["stats"]["sliver_faces"] > before["stats"]["sliver_faces"]:
+        try:
+            from engine.mesh_cleanup import fix_slivers
+            log("The repair left a few thin triangles behind; merging them away")
+            tidied, _ = fix_slivers(work, log=log)
+            check = analyze_mesh(tidied)
+            serious = lambda a: sorted(i["id"] for i in a["issues"] if i["severity"] != "info")
+            if (check["stats"]["sliver_faces"] < after["stats"]["sliver_faces"]
+                    and serious(check) == serious(after)
+                    and check["stats"]["is_watertight"] == after["stats"]["is_watertight"]):
+                fixes.append({"stage": "slivers",
+                              "description": f"Merged {after['stats']['sliver_faces'] - check['stats']['sliver_faces']} "
+                                             "thin triangles left by the repair"})
+                work, after = tidied, check
+        except Exception as exc:
+            log(f"Sliver tidy after repair skipped: {exc}", "warn")
+
     report = {
         "before": before,
         "after": after,

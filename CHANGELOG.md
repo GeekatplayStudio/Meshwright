@@ -4,6 +4,43 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-04
+
+### Added
+- **Quads.** A new export format, **OBJ — quads**, for taking a model into Blender, ZBrush or Maya.
+  Triangles are joined back into four-sided faces wherever two of them make a flat, square-cornered
+  one; after Smart retopo that is nearly the whole model. Texture coordinates and the colour map go
+  with it. The log says how many quads and triangles were written.
+- **Re-bake the texture** when simplifying. A heavily reduced model gets a fresh texture layout and
+  a new texture painted for it from the detailed model, instead of old coordinates stretched over
+  large faces. Undo restores the old texture with the old model.
+
+### Fixed
+- Repair no longer hands back more sliver triangles than it was given: the few left by closing a
+  hole are merged away.
+- The Simplify target keeps the number you chose. It was recomputed from the slider after every
+  change, so 50,000 became 500 once the model had been reduced.
+- The Print check's jump to Wall thickness measures against that printer: two lines of its nozzle.
+- **Problems found in a model can no longer hide in a shut card.** Since the panel began
+  remembering which cards are folded, a Diagnostics card shut once stayed shut for every later
+  model, with only a small grey number to say anything was wrong. It now opens whenever a check
+  finds something, and its count turns red or amber.
+- **Thickening thin walls is offered where the answer is.** A wall check that finds thin walls now
+  has the Thicken button in the result itself, the Wall thickness card starts open, and a Print
+  check that finds thin detail has a button that takes you there.
+- **Simplify no longer roughens models saved in metres.** A file a millimetre long in its own
+  units came out of Simplify with several times the folded faces, slivers and loose shells of the
+  same model at a normal size. The model is now simplified at a working size and put back.
+- A model exactly one unit long is now flagged as an unusual scale when it opens, not only after
+  an edit.
+- The Print check answer is cleared when the printer or its settings change, instead of
+  describing the previous machine.
+- The Activity console no longer opens over the model on every load; it still opens on an error.
+- Markers from a located problem are cleared when the model is analysed again, and the Separate
+  pieces list is emptied when a model is in one piece.
+- Sliver triangles can be fixed from their own row in Diagnostics.
+- A dull brown filament is no longer named "grey" or "dark grey".
+
 ## [1.11.0] - 2026-12-04
 
 ### Fixed
