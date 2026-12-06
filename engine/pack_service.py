@@ -46,13 +46,20 @@ class PackServiceMixin:
             try:
                 if V.boolean(models, True):
                     model_dir = writer.folder("model")
-                    for fmt, label in MODEL_FORMATS:
-                        if fmt == "obj":
-                            target = os.path.join(writer.folder("model", "obj"), f"{writer.name}.obj")
-                        else:
-                            target = os.path.join(model_dir, f"{writer.name}.{fmt}")
-                        self.export_model(target, fmt)
-                        writer.note_model(label, target)
+                    # The copies inside the pack are part of the pack, not four separate
+                    # saves: listing each in the Open dialog's history would bury the
+                    # models the person actually saved.
+                    remembering, self.remember_saves = self.remember_saves, False
+                    try:
+                        for fmt, label in MODEL_FORMATS:
+                            if fmt == "obj":
+                                target = os.path.join(writer.folder("model", "obj"), f"{writer.name}.obj")
+                            else:
+                                target = os.path.join(model_dir, f"{writer.name}.{fmt}")
+                            self.export_model(target, fmt)
+                            writer.note_model(label, target)
+                    finally:
+                        self.remember_saves = remembering
                 if V.boolean(web, True):
                     path = os.path.join(writer.folder("web"), f"{writer.name}-preview.glb")
                     faces = self._web_preview(st, path)

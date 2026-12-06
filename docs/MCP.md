@@ -90,6 +90,8 @@ that `undo` takes back) or *saving* (writes a file).
 | `move_shells` | `indices`, `offset_mm=[x,y,z]` | Shift pieces |
 | `rotate` | `axis`, `degrees` | Rotate about the model centre (Z up) |
 | `set_size` | `longest_mm` | Scale evenly to a size |
+| `scale_info` | — | Size now, whether it looks like the wrong units, and the likely fixes (changes nothing) |
+| `fix_scale` | `fix` (`cm`, `m`, `in`, `mm-from-cm`, `mm-from-in`, `mm-from-m`) or `factor` | Put right a model made in other units |
 | `thicken_walls` | `min_wall_mm`, `nozzle_mm`, `force` | Thicken thin walls, a gentle step per call |
 | `fix_ring` | `target_us` or `target_iso`, `comfort`, `bevel_mm`, … | True a ring's bore to a size (needs Blender) |
 | `unwrap_uvs` | `force` | A fresh UV layout |

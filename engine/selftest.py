@@ -31,6 +31,9 @@ from engine.version import __version__
 CORE = [
     ("numpy", "numpy"), ("scipy", "scipy"), ("trimesh", "trimesh"), ("PIL", "pillow"),
     ("webview", "pywebview"), ("xatlas", "xatlas"), ("rtree", "rtree"),
+    # The resource monitor reads processor and memory through it; it is in
+    # requirements.txt, so a build without it is a packaging mistake worth failing on.
+    ("psutil", "psutil"),
 ]
 # Every one of these is detected at run time; a build may leave some out.
 ENGINES = [
@@ -108,6 +111,7 @@ def run(out_path=None) -> int:
     run_ = _Run()
     work = tempfile.mkdtemp(prefix="meshwright-selftest-")
     svc = MeshService(log=run_.log, autosave=False)
+    svc.remember_saves = False       # its test files are not the person's saves
 
     def demo():
         r = svc.load_demo()

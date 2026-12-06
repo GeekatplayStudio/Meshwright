@@ -44,7 +44,8 @@ worse is refused (pass force=true only when the person asks for it).
 A good order of work:
 1. load_model (or inspect_file first for a file with many objects), then read the issues and score.
 2. snapshot to look at it. You cannot see Meshwright's window; this is how you see the model.
-3. repair, then fix what is left: fix_slivers, remove_shells / keep_shells, set_size,
+3. repair, then fix what is left: fix_slivers, remove_shells / keep_shells, scale_info + fix_scale
+   (a file made in cm, m or inches) or set_size,
    check_walls + thicken_walls, check_printer for one machine.
 4. For a lighter model: simplify (by fraction) or retopologize (to a face count); rebake=true keeps the texture.
 5. For multi-colour printing: colour_info, reduce_colours, then recolour / merge_colours / set_filament_colour.
@@ -355,6 +356,22 @@ async def rotate(axis: str, degrees: float, ctx: Context) -> str:
 async def set_size(longest_mm: float, ctx: Context) -> str:
     """Scale the whole model evenly so its longest side is longest_mm millimetres."""
     return await _run(ctx, service.set_size, longest_mm)
+
+
+@mcp.tool(**_hints("Fix the scale (wrong units)", **EDIT))
+async def fix_scale(ctx: Context, fix: str = "", factor: float = 0.0) -> str:
+    """Put right a model that came in using the wrong units. Call scale_info first: it gives the
+    size now and the likely fixes. fix is one of: cm, m, in (the file was made in centimetres,
+    metres or inches: x10, x1000, x25.4), mm-from-cm, mm-from-in, mm-from-m (it came in that
+    many times too large). Or leave fix empty and give factor, e.g. 10 or 0.1."""
+    return await _run(ctx, service.fix_scale, fix, factor)
+
+
+@mcp.tool(**_hints("Size and likely units", **LOOK))
+async def scale_info(ctx: Context) -> str:
+    """The model's size in mm, whether that looks like the wrong units, and the fixes that would
+    make it a printable size, best first. Changes nothing."""
+    return await _run(ctx, service.scale_info)
 
 
 @mcp.tool(**_hints("Thicken thin walls", **EDIT))

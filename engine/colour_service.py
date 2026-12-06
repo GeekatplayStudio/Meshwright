@@ -14,6 +14,7 @@ import time
 import numpy as np
 
 from engine import filament_colours as FC
+from engine import units as UNITS
 from engine import validation as V
 
 # Bambu's AMS takes four spools and chains to sixteen; a tool changer such as the
@@ -650,15 +651,15 @@ class ColourServiceMixin:
         if size <= 0 or size >= TOO_SMALL_WALLS * min(limit, 1.0):
             return None
         # The unit the numbers were most likely written in: the one that makes this a
-        # size people actually print.
-        guesses = [(name, round(size * factor, 1)) for name, factor in
-                   (("metres", 1000.0), ("inches", 25.4), ("centimetres", 10.0))
-                   if 20.0 <= size * factor <= 400.0]
+        # size people actually print. The same guess Fix scale offers (engine/units.py).
+        guesses = [(UNITS.UNITS[g["key"]][0], g["largest_mm"]) for g in UNITS.suggestions(size)
+                   if g["key"] in UNITS.UNITS]
         likely = (f" If it was made in {guesses[0][0]}, it is {guesses[0][1]:g} mm." if guesses else "")
         return {
             "size_mm": round(size, 4),
             "suggested_mm": guesses[0][1] if guesses else None,
             "suggested_unit": guesses[0][0] if guesses else None,
+            "suggested_fix": UNITS.suggestions(size)[0]["key"] if guesses else None,
             "reason": (f"This model measures only {size:.3g} mm across, so every wall on it is thinner than "
                        f"{limit:g} mm. The walls are not the problem — the size is: the file was probably "
                        f"made in other units.{likely} Set its real size, then check the walls again."),

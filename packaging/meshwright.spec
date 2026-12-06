@@ -66,6 +66,9 @@ datas += tree(os.path.join(ROOT, "comfyui_nodes"), "comfyui_nodes", skip=("__pyc
 datas += collect_data_files("trimesh")
 # The printer table, read by engine.printers so the check works with no slicer installed.
 datas += [(os.path.join(ROOT, "engine", "data", "printers.json"), os.path.join("engine", "data"))]
+# The script that runs the next Meshwright-Setup once this program has closed (engine.updater).
+# It is a file on disk, not Python, so the analysis cannot find it.
+datas += [(os.path.join(ROOT, "scripts", "Run-SetupUpdate.ps1"), "scripts")]
 
 # importlib.metadata needs the .dist-info folders for the About panel's version table.
 for dist in ("trimesh", "numpy", "scipy", "pymeshlab", "manifold3d", "pymeshfix", "fast_simplification",
@@ -103,6 +106,13 @@ hiddenimports = [
     "pythonnet",
     "_cffi_backend",
     "mcp_server",
+    # Imported lazily from app.py when the resource monitor first asks; named here so a
+    # change to that import cannot quietly drop psutil from the build.
+    "engine.resources",
+    "psutil",
+    # Imported lazily from app.py the first time the page asks about updates.
+    "engine.updater",
+    "engine.update_helper",
 ]
 # Only trimesh is swept: it loads its file-format handlers by name. The others are
 # reached by ordinary imports, which the analysis follows on its own — and sweeping

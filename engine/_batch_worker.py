@@ -63,6 +63,7 @@ def run(job: dict) -> dict:
                                             "Repair could not close every gap; open it on its own to look."))
 
     svc = MeshService(log=note, autosave=False)
+    svc.remember_saves = False       # a batch's copies stay out of the Open dialog's history
     result = {"success": False, "warnings": warnings, "log": log_lines}
     try:
         step("Opening")

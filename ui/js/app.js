@@ -115,6 +115,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         document.querySelectorAll('.rot').forEach(b => b.disabled = false);
         if (window.meshwrightRing) window.meshwrightRing.refresh();
+        if (window.meshwrightScale) window.meshwrightScale.refresh(res);
         updateTarget();
 
         // A textured model opens showing its texture, not the piece colours.
@@ -399,7 +400,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const s = sessions[0];
         const name = s.source_file ? s.source_file.split(/[\\/]/).pop() : 'unknown file';
         openModal('Recover previous session?',
-            `<p>Meshwright did not close cleanly last time. A snapshot of <strong>${name}</strong>
+            `<p>${s.reason === 'update' ? 'Meshwright closed to update itself, and kept your model.'
+                : 'Meshwright did not close cleanly last time.'} A snapshot of <strong>${name}</strong>
              (state #${s.last.id}, ${s.last.operation}, ${fmt(s.last.faces)} faces, ${s.last.verdict || ''}) is available.</p>
              ${sessions.length > 1 ? `<p>${sessions.length - 1} older session(s) will be discarded.</p>` : ''}`,
             [{ label: 'Recover', primary: true, action: async () => {
@@ -750,6 +752,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ['Right-click', 'What can be done to this piece'], ['R', 'Rotation gizmo'],
         ['F', 'Fit view'], ['W', 'Wireframe'], ['E', 'Open-edge highlight'], ['G', 'Build plate'],
         ['1 – 7', 'Top · Front · Right · Iso · Bottom · Back · Left'], ['Esc', 'Clear highlight / close dialog'],
+        ['[  ]  or  Shift+wheel', 'Colour brush smaller / larger, while painting'],
         ['Ctrl+`', 'Console'], ['Ctrl+N', 'Close model / start over'],
         ['Del', 'Remove selected pieces, or close the model'], ['?', 'This list'],
     ];
@@ -806,7 +809,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const MIN_W = 280, MAX_W = 640;
     let panelW = MIN_W + 60;
     try { const s = parseInt(localStorage.getItem('mw.panelW')); if (s >= MIN_W && s <= MAX_W) panelW = s; } catch { /* ignore */ }
-    const applyPanel = () => { workspace.style.gridTemplateColumns = `1fr 6px ${panelW}px`; };
+    // Only the panel's width: the columns themselves are in style.css, where the
+    // resource monitor (resources.js) has the first one.
+    const applyPanel = () => { workspace.style.setProperty('--panel-w', `${panelW}px`); };
     applyPanel();
     $('splitter').addEventListener('pointerdown', e => {
         e.preventDefault();
@@ -854,6 +859,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                     if (res.stats && current) { current.stats = res.stats; renderStats(res.stats); }
                     updateStateUI(res);
+                    // Turning swaps which side is which; the Fix scale card shows the sides.
+                    if (window.meshwrightScale) window.meshwrightScale.refresh(res);
                     document.querySelectorAll('#issueList li').forEach(x => x.classList.remove('active'));
                 } else if (res) {
                     setStatus(res.error, 'error', 5000);
@@ -1049,6 +1056,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 elapsed: elapsed
             });
             setStatus(`Analysed ${name}`, 'ok', 2500);
+            // A picture of it for the Open dialog's history, once the view has settled.
+            if (window.meshwrightBrowser) window.meshwrightBrowser.pictureOfOpened(path);
         } catch (e) {
             isModelLoading = false;
             onProgress({ state: 'error', operation: 'load', label: `Failed loading ${name}`, error: e.message });
@@ -1081,6 +1090,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setLoadingUI(false);
         hideGlobalProgress(true);
         if (walker()) walker().reset();
+        if (window.meshwrightScale) window.meshwrightScale.refresh(null);
 
         if (window.viewer) window.viewer.reset();
         if (window.meshwrightTexture) window.meshwrightTexture.resetTextureState();
@@ -1222,7 +1232,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // The actual file path arrives via the Python-side drop handler (see app.py),
     // which calls window.meshwright.load(path).
     window.meshwright = {
-        load: loadFile, log: logLine, offerRecovery, progress: onProgress, toast, showModel,
+        load: loadFile, log: logLine, offerRecovery, progress: onProgress, toast, dismissToast, showModel,
         setStatus,
         // The app's one small dialog: a title, some HTML and a row of buttons
         // ({label, primary, action}). Batch fix asks "Stop the batch?" through it.
@@ -1501,6 +1511,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!res.success) { setStatus(res.error, 'error', 6000); return; }
             setStatus(`Saved ${res.result.filename} (${res.result.file_size_mb} MB)`, 'ok', 4000);
             showExportWarnings(res.result);
+            if (window.meshwrightBrowser) window.meshwrightBrowser.pictureOfSaved(res.result.output_path);
         } catch (e) {
             setStatus(`Export failed: ${e.message}`, 'error', 6000);
         } finally {

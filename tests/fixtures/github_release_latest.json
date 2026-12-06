@@ -1,0 +1,37 @@
+{
+  "url": "https://api.github.com/repos/GeekatplayStudio/Meshwright/releases/471292927",
+  "assets_url": "https://api.github.com/repos/GeekatplayStudio/Meshwright/releases/471292927/assets",
+  "upload_url": "https://uploads.github.com/repos/GeekatplayStudio/Meshwright/releases/471292927/assets{?name,label}",
+  "html_url": "https://github.com/GeekatplayStudio/Meshwright/releases/tag/v2.1.0",
+  "id": 471292927,
+  "node_id": "RE_kwDOUAAYDc4cF1v_",
+  "tag_name": "v2.1.0",
+  "target_commitish": "main",
+  "name": "Meshwright 2.1.0",
+  "draft": false,
+  "immutable": false,
+  "prerelease": false,
+  "created_at": "2026-12-06T15:19:08Z",
+  "updated_at": "2026-12-06T15:19:30Z",
+  "published_at": "2026-12-06T15:19:19Z",
+  "assets": [
+    {
+      "url": "https://api.github.com/repos/GeekatplayStudio/Meshwright/releases/assets/841426076",
+      "id": 841426076,
+      "node_id": "RA_kwDOUAAYDc4yJySc",
+      "name": "Meshwright-Setup-2.1.0.exe",
+      "label": "",
+      "content_type": "application/octet-stream",
+      "state": "uploaded",
+      "size": 123588755,
+      "digest": "sha256:c10284d65dc0c3bd496e60bcc6440d50069be0bab97ccd04b7bf68f31f929384",
+      "download_count": 2,
+      "created_at": "2026-12-06T15:19:20Z",
+      "updated_at": "2026-12-06T15:19:30Z",
+      "browser_download_url": "https://github.com/GeekatplayStudio/Meshwright/releases/download/v2.1.0/Meshwright-Setup-2.1.0.exe"
+    }
+  ],
+  "tarball_url": "https://api.github.com/repos/GeekatplayStudio/Meshwright/tarball/v2.1.0",
+  "zipball_url": "https://api.github.com/repos/GeekatplayStudio/Meshwright/zipball/v2.1.0",
+  "body": "Swap one colour for another by painting over it, without touching anything around it.\n\n## Install\n\nDownload **Meshwright-Setup-2.1.0.exe** below and run it. Step-by-step help, including what to do if Windows warns you: [docs/INSTALL.md](https://github.com/GeekatplayStudio/Meshwright/blob/main/docs/INSTALL.md).\n\nUpdating from 2.0.0: run the new Setup.exe, which replaces the old version. If you installed from the ZIP, extract the new ZIP (Source code, below) to a **new** folder, run `install.bat` there, and delete the old folder once the new one works. See [Updating to a new version](https://github.com/GeekatplayStudio/Meshwright/blob/main/docs/INSTALL.md#updating-to-a-new-version).\n\n## Added\n\n- **Replace colour brush.** The colour brush has a new mode beside *Brush* and *Fill patch*: choose a colour under **Replace** and another under **With**, and paint. Only faces in the *Replace* colour change. Grey patches on a yellow model turn yellow while the yellow around them, and any other colour the brush passes over, is left exactly as it was. A stroke that misses the colour says so instead of silently doing nothing.\n\nFull history: [CHANGELOG.md](https://github.com/GeekatplayStudio/Meshwright/blob/main/CHANGELOG.md)."
+}

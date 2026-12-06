@@ -19,6 +19,7 @@ REQUIRED = [
     ("PIL", "texture images"),
     ("xatlas", "UV unwrapping"),
     ("rtree", "exact UV transfer after repair and reduction"),
+    ("psutil", "the resource monitor (processor and memory use)"),
 ]
 
 OPTIONAL = [

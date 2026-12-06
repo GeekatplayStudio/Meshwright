@@ -229,8 +229,10 @@ def test_the_3mf_paints_every_triangle_with_its_filament(tmp_path):
 
     with zipfile.ZipFile(path) as archive:
         # No printer or filament settings on purpose: a file carrying them makes
-        # Bambu Studio swap the user's printer for a "customised preset".
-        assert sorted(archive.namelist()) == ["3D/3dmodel.model", "[Content_Types].xml", "_rels/.rels"]
+        # Bambu Studio swap the user's printer for a "customised preset". The one
+        # extra entry is Meshwright's own palette, which no slicer reads.
+        assert sorted(archive.namelist()) == ["3D/3dmodel.model", CE.PALETTE_ENTRY,
+                                              "[Content_Types].xml", "_rels/.rels"]
         xml = archive.read("3D/3dmodel.model").decode("utf-8")
     assert '<metadata name="Application">BambuStudio-' in xml
     assert 'name="Tom &amp; Jerry"' in xml

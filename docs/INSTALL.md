@@ -40,7 +40,7 @@ just as automatic.
 
 1. **Open the download page:**
    [github.com/GeekatplayStudio/Meshwright/releases/latest](https://github.com/GeekatplayStudio/Meshwright/releases/latest)
-2. Scroll down to **Assets** and click **`Meshwright-Setup-2.1.0.exe`** (the number may be
+2. Scroll down to **Assets** and click **`Meshwright-Setup-2.2.0.exe`** (the number may be
    higher). It is about 120 MB. Your browser saves it in your **Downloads** folder.
    - If the browser warns that the file *"isn't commonly downloaded"*, choose **Keep**
      (in Edge: the **…** menu next to the warning → **Keep** → **Keep anyway**).
@@ -140,6 +140,28 @@ the window. STL, OBJ, 3MF, GLB, FBX, PLY and more are supported.
 ---
 
 ## Updating to a new version
+
+**Way 0: Meshwright tells you (version 2.2.0 and later).** A few seconds after it starts, at most
+once a day, Meshwright asks GitHub whether a newer version is out. If there is one, a small notice
+appears in the bottom-left corner. Click **Update now**. Meshwright downloads the new version,
+checks it against the fingerprint (SHA-256) GitHub publishes for it, closes, installs it and starts
+again by itself. A download that does not match is deleted, never run. You can also check at any
+time: **About** → **Check for updates**.
+
+- Installed with **Meshwright-Setup** (Way 1): the installer runs with a progress bar and asks
+  nothing. Windows may ask for permission if you chose "all users" when you first installed. The
+  log is `%LOCALAPPDATA%\Meshwright\updates\update-log.txt`.
+- Installed from the **ZIP** (Way 2): a black window copies the new files in and installs anything
+  new they need, which can take a few minutes. Your `.venv`, `.python` and your own files are not
+  touched. If any step fails, every file is put back as it was and the old version starts again.
+  The log is `update-log.txt` in the Meshwright folder.
+- A **git clone**: Meshwright only tells you the version. Run `git pull`, then `install.bat`.
+
+Either way, when Meshwright starts again it says whether the update worked. If a model was open,
+Meshwright asks first, and offers the model's shape back when it starts again. Colours, textures
+and undo history are not kept, so export the model first if you need them.
+
+If you used an older version, or the automatic update stops, update by hand:
 
 **Way 1:** download the new `Meshwright-Setup-….exe` from the
 [download page](https://github.com/GeekatplayStudio/Meshwright/releases/latest) and run it.

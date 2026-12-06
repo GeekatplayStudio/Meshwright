@@ -14,20 +14,48 @@ The rules it follows are the ones a file dialog is judged by:
   files in it, so "empty" is never mistaken for "broken".
 * What you did last time is remembered — the last folder and the last files —
   because the whole point is not having to navigate there again.
+
+The history the dialog opens on lives here too: the models worked on, the files
+saved from Meshwright, and a small picture of each taken from the 3D view. It
+is kept in the same browser.json as before. The old flat `recent` list is still
+written, so an older Meshwright reading the file finds what it expects, and is
+read when there is nothing newer, so nobody loses their list on upgrading.
 """
+import base64
+import hashlib
 import json
 import os
+import tempfile
+import threading
+import time
 
-from engine.quicklook import size_text
+from engine.quicklook import READERS, size_text
 from engine.validation import LOAD_EXTENSIONS
 
 MAX_RECENT = 24
 MAX_ENTRIES = 5000          # a folder larger than this is listed in part, and says so
 
+MAX_OPENED = 50             # models worked on, kept in the history
+MAX_SAVED = 50              # files saved from Meshwright, kept in the history
+THUMB_LIMIT_BYTES = 8 * 1024 ** 2     # all the history pictures together; about 400 of them
+THUMB_MAX_ONE = 512 * 1024            # one picture larger than this is not a thumbnail
+REMOTE_WAIT = 0.4           # seconds a network drive gets to say whether a file is there
+
+GROUPS = ("opened", "saved")
+
+# What the person chose in the Export card, in the words they chose it by.
+SAVE_KINDS = {"stl": "STL", "obj": "OBJ", "obj_quads": "OBJ, quads", "ply": "PLY", "off": "OFF",
+              "glb": "GLB", "gltf": "glTF", "3mf": "3MF", "glb_baked": "GLB, textures baked in"}
+
 _FILE_ATTRIBUTE_HIDDEN = 0x2
 _FILE_ATTRIBUTE_SYSTEM = 0x4
 
 _DRIVE_REMOVABLE, _DRIVE_FIXED, _DRIVE_REMOTE, _DRIVE_CDROM = 2, 3, 4, 5
+
+# The window's threads and the engine's export both write browser.json. Each change
+# is read, altered and written back whole, so two at once would lose one of them.
+_lock = threading.RLock()
+_UNREACHABLE = object()
 
 
 def state_file() -> str:
@@ -37,36 +65,160 @@ def state_file() -> str:
     return os.path.join(folder, "browser.json")
 
 
+class _Unreadable(dict):
+    """
+    An empty state standing in for a browser.json that exists but could not be read.
+
+    The window and the AI assistant's server are two processes that both write the
+    file, so a read can land on one being replaced. Read as "no history", writing it
+    back would erase the history and sweeping the pictures would delete every one; so
+    neither is done from this.
+    """
+
+
 def _read_state() -> dict:
     try:
-        with open(state_file(), "r", encoding="utf-8") as f:
-            state = json.load(f)
-        return state if isinstance(state, dict) else {}
-    except (OSError, ValueError):
-        return {}
+        path = state_file()
+    except OSError:
+        return {}                  # no folder for it at all, so no history to protect
+    for attempt in range(4):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                state = json.load(f)
+            return state if isinstance(state, dict) else _Unreadable()
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            if attempt < 3:
+                time.sleep(0.05)       # another process is replacing it; give it a moment
+    return _Unreadable()
 
 
 def _write_state(state: dict):
+    if isinstance(state, _Unreadable):
+        return
     try:
-        with open(state_file(), "w", encoding="utf-8") as f:
+        target = state_file()
+    except OSError:
+        return                     # remembering is a convenience, never a reason to fail
+    # Written beside it and swapped in whole, so nobody ever reads half a file.
+    temp = f"{target}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(temp, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=1)
+        for attempt in range(4):
+            try:
+                os.replace(temp, target)
+                return
+            except PermissionError:
+                if attempt == 3:
+                    raise
+                time.sleep(0.05)   # the other process has it open for a moment
     except OSError:
         pass                       # remembering is a convenience, never a reason to fail
+    try:
+        os.remove(temp)
+    except OSError:
+        pass
 
 
 # --------------------------------------------------------------------------- remembering
+def _full(path) -> str | None:
+    try:
+        return os.path.abspath(str(path)) if path else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _same(a: str, b: str) -> bool:
+    return os.path.normcase(a) == os.path.normcase(b)
+
+
+def _entries(state: dict, group: str) -> list[dict]:
+    """
+    One group of the history, as a list of entries that can be trusted.
+
+    Before there was a history there was only `recent`, a list of paths. When no
+    `opened` list has been written yet, that is where the models worked on come
+    from — with no time, because none was ever recorded.
+    """
+    raw = state.get(group)
+    if group == "opened" and not isinstance(raw, list):
+        raw = state.get("recent", [])
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, str):
+            item = {"path": item}
+        if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"]:
+            out.append(dict(item))
+    return out
+
+
+def _push(items: list[dict], entry: dict, cap: int) -> list[dict]:
+    """Put `entry` first, dropping any older entry for the same file."""
+    return ([entry] + [e for e in items if not _same(e["path"], entry["path"])])[:cap]
+
+
+def _is_scratch(path: str) -> bool:
+    """
+    True for a file Meshwright writes for its own use: a batch fix's working copy,
+    the self-test, a Blender conversion. They all live in a "meshwright-" folder in
+    the temporary folder, and none of them is something the person saved.
+    """
+    try:
+        temp = os.path.normcase(os.path.abspath(tempfile.gettempdir()))
+    except OSError:
+        return False
+    here = os.path.normcase(path)
+    if not here.startswith(temp + os.sep):
+        return False
+    folders = here[len(temp) + 1:].split(os.sep)[:-1]
+    return any(part.startswith("meshwright-") for part in folders)
+
+
 def remember(path: str):
     """Record a file that was actually opened, and the folder it came from."""
-    try:
-        full = os.path.abspath(path)
-    except (OSError, ValueError):
+    full = _full(path)
+    if not full:
         return
-    state = _read_state()
-    recent = [r for r in state.get("recent", [])
-              if isinstance(r, str) and os.path.normcase(r) != os.path.normcase(full)]
-    state["recent"] = ([full] + recent)[:MAX_RECENT]
-    state["folder"] = os.path.dirname(full)
-    _write_state(state)
+    with _lock:
+        state = _read_state()
+        recent = [r for r in state.get("recent", [])
+                  if isinstance(r, str) and not _same(r, full)]
+        state["recent"] = ([full] + recent)[:MAX_RECENT]
+        opened = _entries(state, "opened")
+        entry = {"path": full, "when": time.time()}
+        earlier = next((e for e in opened if _same(e["path"], full)), None)
+        if earlier and earlier.get("thumb"):
+            entry["thumb"] = earlier["thumb"]          # still right if the file has not changed
+        state["opened"] = _push(opened, entry, MAX_OPENED)
+        state["folder"] = os.path.dirname(full)
+        _write_state(state)
+        _tidy_thumbs(state)
+
+
+def remember_save(path: str, fmt: str = "", source: str | None = None, source_name: str | None = None):
+    """
+    Record a file Meshwright has just written for the person: its format, and the
+    model it was made from. Never raises — a history that cannot be written must
+    not turn a successful save into a failed one.
+    """
+    full = _full(path)
+    if not full or _is_scratch(full):
+        return
+    try:
+        with _lock:
+            state = _read_state()
+            entry = {"path": full, "when": time.time(), "format": str(fmt or "")}
+            if source:
+                entry["source"] = str(source)
+            if source_name or source:
+                entry["source_name"] = str(source_name or os.path.basename(str(source)))
+            state["saved"] = _push(_entries(state, "saved"), entry, MAX_SAVED)
+            _write_state(state)
+            _tidy_thumbs(state)
+    except Exception:                                    # noqa: BLE001 - see above
+        pass
 
 
 def recent_files() -> list[dict]:
@@ -85,9 +237,305 @@ def recent_files() -> list[dict]:
 
 
 def forget_all():
+    """Clear history: every model worked on, every file saved, and their pictures."""
+    with _lock:
+        state = _read_state()
+        state["recent"] = []
+        for group in GROUPS:
+            state[group] = []
+        _write_state(state)
+        _tidy_thumbs(state)
+
+
+def forget(path: str, group: str = "") -> int:
+    """
+    Take one file out of the history — out of `group` only, or out of both when no
+    group is named. The file itself is not touched. Returns how many entries went.
+    """
+    full = _full(path)
+    if not full:
+        return 0
+    groups = (group,) if group in GROUPS else GROUPS
+    gone = 0
+    with _lock:
+        state = _read_state()
+        for name in groups:
+            items = _entries(state, name)
+            kept = [e for e in items if not _same(e["path"], full)]
+            gone += len(items) - len(kept)
+            state[name] = kept
+        if "opened" in groups:
+            state["recent"] = [r for r in state.get("recent", [])
+                               if isinstance(r, str) and not _same(r, full)]
+        _write_state(state)
+        _tidy_thumbs(state)
+    return gone
+
+
+# --------------------------------------------------------------------------- the history
+def _remote(path: str, kinds: dict) -> bool:
+    """
+    True for a file on a network drive. Asking whether one of those is there can
+    take half a minute when the server has gone, so they are asked separately.
+    """
+    if path.startswith(("\\\\", "//")):
+        return True
+    if os.name != "nt" or len(path) < 2 or path[1] != ":":
+        return False
+    letter = path[0].upper()
+    if letter not in kinds:
+        try:
+            import ctypes
+            kinds[letter] = ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(f"{letter}:\\"))
+        except (OSError, AttributeError):
+            kinds[letter] = 0
+    return kinds[letter] == _DRIVE_REMOTE
+
+
+def _quick_stats(paths) -> dict:
+    """
+    path -> os.stat result, None for a file that is not there, or _UNREACHABLE for
+    one on a network drive that did not answer in time.
+
+    Files on this computer are asked directly: that costs microseconds even for a
+    hundred of them. Files on network drives are asked in threads of their own
+    and given REMOTE_WAIT between them, so one dead share cannot hold the Open
+    dialog shut. A thread still waiting is left to finish by itself; it is a
+    daemon, so it never keeps Meshwright from closing.
+    """
+    out, slow, kinds = {}, [], {}
+    for path in paths:
+        if _remote(path, kinds):
+            slow.append(path)
+            continue
+        try:
+            out[path] = os.stat(path)
+        except (OSError, ValueError):
+            out[path] = None
+    if slow:
+        answers = {}
+
+        def ask(p):
+            try:
+                answers[p] = os.stat(p)
+            except (OSError, ValueError):
+                answers[p] = None
+
+        threads = [threading.Thread(target=ask, args=(p,), daemon=True) for p in slow]
+        for t in threads:
+            t.start()
+        deadline = time.monotonic() + REMOTE_WAIT
+        for t in threads:
+            t.join(max(0.0, deadline - time.monotonic()))
+        for p in slow:
+            out[p] = answers.get(p, _UNREACHABLE)
+    return out
+
+
+def _describe(entry: dict, group: str, stats: dict, thumbs: set) -> dict:
+    """One history entry, as the Open dialog draws it."""
+    path = entry["path"]
+    stat = stats.get(path)
+    unreachable = stat is _UNREACHABLE
+    missing = stat is None
+    ext = os.path.splitext(path)[1].lower()
+    thumb = entry.get("thumb") if entry.get("thumb") in thumbs else None
+    if thumb and not missing and not unreachable and thumb.split(".")[0] != thumb_key(path, stat):
+        thumb = None                     # the file has changed since its picture was taken
+    when = entry.get("when")
+    out = {"group": group, "path": path, "name": os.path.basename(path), "folder": os.path.dirname(path),
+           "ext": ext, "when": float(when) if isinstance(when, (int, float)) else None,
+           "missing": missing, "unreachable": unreachable,
+           "size": None, "size_text": "", "modified": None, "picture": ""}
+    if not missing and not unreachable:
+        out.update(size=stat.st_size, size_text=size_text(stat.st_size), modified=stat.st_mtime)
+    # A token for the picture, so the window can keep one it already has and ask
+    # again only when there is a different one to be had.
+    if thumb:
+        out["picture"] = "c:" + thumb
+    elif not missing and not unreachable and ext in READERS:
+        out["picture"] = f"l:{stat.st_size}:{int(stat.st_mtime)}"
+    if group == "saved":
+        fmt = str(entry.get("format") or "")
+        out["format"] = SAVE_KINDS.get(fmt, ext[1:].upper())
+        out["source_name"] = entry.get("source_name") or (
+            os.path.basename(entry["source"]) if entry.get("source") else "")
+    return out
+
+
+def history() -> dict:
+    """
+    What the Open dialog shows first: the models worked on and the files saved,
+    newest first, including the ones since moved or deleted (marked so). Fast by
+    construction — one read of browser.json, one look at each file's size and
+    date, no file is opened.
+    """
     state = _read_state()
-    state["recent"] = []
-    _write_state(state)
+    groups = {g: _entries(state, g) for g in GROUPS}
+    paths = {e["path"] for items in groups.values() for e in items}
+    stats = _quick_stats(paths)
+    thumbs = _thumb_names()
+    return {g: [_describe(e, g, stats, thumbs) for e in items] for g, items in groups.items()}
+
+
+# --------------------------------------------------------------------------- history pictures
+def thumbs_dir() -> str:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    folder = os.path.join(base, "Meshwright", "thumbs")
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+def thumb_key(path: str, stat) -> str:
+    """
+    The name a picture of this file is kept under. The size and the time it was
+    last written are part of it, so a file changed by another program no longer
+    matches its old picture, and the dialog draws it afresh instead.
+    """
+    raw = f"{os.path.normcase(os.path.abspath(path))}|{stat.st_size}|{int(stat.st_mtime)}"
+    return hashlib.sha1(raw.encode("utf-8", "replace")).hexdigest()[:24]
+
+
+def _thumb_names() -> set:
+    try:
+        with os.scandir(thumbs_dir()) as found:
+            return {f.name for f in found if f.is_file()}
+    except OSError:
+        return set()
+
+
+def _image_kind(data: bytes) -> str | None:
+    if data[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def _decode_picture(picture) -> bytes | None:
+    """A data URL (what a canvas gives) or plain bytes; None if it is neither."""
+    if isinstance(picture, (bytes, bytearray)):
+        return bytes(picture)
+    if not isinstance(picture, str) or "," not in picture or len(picture) > THUMB_MAX_ONE * 2:
+        return None
+    try:
+        return base64.b64decode(picture.split(",", 1)[1], validate=True)
+    except (ValueError, TypeError):
+        return None
+
+
+def keep_thumbnail(path: str, picture) -> str | None:
+    """
+    Keep a picture of a file in the history, taken from the 3D view while the model
+    was on screen. Returns the name it was kept under, or None when it was not kept:
+    the picture is not one, the file is not in the history, or it cannot be written.
+    """
+    full = _full(path)
+    data = _decode_picture(picture)
+    if not full or not data or len(data) > THUMB_MAX_ONE:
+        return None
+    kind = _image_kind(data)
+    if not kind:
+        return None
+    try:
+        name = thumb_key(full, os.stat(full)) + kind
+    except OSError:
+        return None
+    with _lock:
+        state = _read_state()
+        touched = False
+        for group in GROUPS:
+            items = _entries(state, group)
+            for e in items:
+                if _same(e["path"], full):
+                    e["thumb"] = name
+                    touched = True
+            state[group] = items
+        if not touched:
+            return None                  # a picture nothing points at would only be swept up again
+        try:
+            target = os.path.join(thumbs_dir(), name)
+            with open(target + ".tmp", "wb") as f:
+                f.write(data)
+            os.replace(target + ".tmp", target)
+        except OSError:
+            return None
+        _write_state(state)
+        _tidy_thumbs(state)
+    return name
+
+
+def _tidy_thumbs(state: dict):
+    """
+    Remove pictures nothing in the history points at any more — of a file
+    forgotten, pushed off the end, or changed since — and then, if what is left is
+    still more than THUMB_LIMIT_BYTES, the oldest of those too.
+    """
+    if isinstance(state, _Unreadable):
+        return                     # not knowing what is wanted is no reason to delete it
+    try:
+        folder = thumbs_dir()
+        with os.scandir(folder) as found:
+            files = [f for f in found if f.is_file()]
+    except OSError:
+        return
+    wanted = {e.get("thumb") for g in GROUPS for e in _entries(state, g)}
+    kept = []
+    for f in files:
+        try:
+            if f.name not in wanted:
+                os.remove(f.path)
+            else:
+                s = f.stat()
+                kept.append((s.st_mtime, s.st_size, f.path))
+        except OSError:
+            continue
+    total = sum(size for _, size, _ in kept)
+    for _, size, path in sorted(kept):
+        if total <= THUMB_LIMIT_BYTES:
+            break
+        try:
+            os.remove(path)
+            total -= size
+        except OSError:
+            continue
+
+
+def history_picture(path: str) -> dict:
+    """
+    The picture for one history entry: the one taken from the 3D view if it still
+    fits the file, otherwise the quick look engine.quicklook draws (and keeps on
+    disk). A file that has gone keeps the picture taken of it, so it can still be
+    recognised before it is forgotten.
+    """
+    full = _full(path)
+    if not full:
+        return {"picture": None, "from": None}
+    state = _read_state()
+    thumbs = [e["thumb"] for g in GROUPS for e in _entries(state, g)
+              if e.get("thumb") and _same(e["path"], full)]
+    try:
+        stat = os.stat(full)
+    except OSError:
+        stat = None
+    for name in thumbs:
+        if stat is not None and name.split(".")[0] != thumb_key(full, stat):
+            continue
+        try:
+            with open(os.path.join(thumbs_dir(), name), "rb") as f:
+                data = f.read()
+        except OSError:
+            continue
+        kind = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}.get(
+            os.path.splitext(name)[1], "image/jpeg")
+        return {"picture": f"data:{kind};base64," + base64.b64encode(data).decode("ascii"), "from": "viewport"}
+    if stat is None:
+        return {"picture": None, "from": None}
+    from engine import quicklook
+    looked = quicklook.look(full)
+    return {"picture": looked.get("picture"), "from": "look" if looked.get("picture") else None}
 
 
 # --------------------------------------------------------------------------- where to look
@@ -136,7 +584,8 @@ def places() -> dict:
     else:
         start = home
     return {"folders": folders, "drives": _drives(), "home": home,
-            "start": start, "recent_count": len(state.get("recent", []))}
+            "start": start, "recent_count": len(state.get("recent", [])),
+            "history_count": sum(len(_entries(state, g)) for g in GROUPS)}
 
 
 def crumbs(path: str) -> list[dict]:

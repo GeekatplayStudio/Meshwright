@@ -383,9 +383,62 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     # honoured has to fail and say so. Letting it fall through to the loaders that
     # cannot filter would quietly hand back the whole scene — the studio floor and
     # all — which is the exact thing the choosing was for.
+    #
+    # A 3MF's objects are listed by Meshwright's own reader (scene_parts.list_parts), so
+    # the names chosen are its names, and the same reader opens them, colours and all.
+    # A file it cannot follow was listed by trimesh, and assemble() opens that instead.
+    file_rgb = None                     # one colour per face, straight from the file
     if mesh is None and keep is not None:
-        from engine.scene_parts import assemble
-        mesh = assemble(file_path, keep)
+        reader_trouble = None
+        if ext == ".3mf":
+            from engine import threemf
+            try:
+                log("Parsing 3MF (the chosen objects)")
+                read = threemf.read(file_path, log, keep=keep)
+                mesh = trimesh.Trimesh(vertices=read.vertices, faces=read.faces, process=False)
+                file_rgb = read.face_rgb
+                if read.note:
+                    log(read.note)
+            except threemf.NotInFile:
+                raise
+            except Exception as e:
+                reader_trouble = e
+                log(f"Meshwright's 3MF reader could not follow this file ({e}); opening the chosen "
+                    "objects the standard way, without their colours.", "warn")
+                mesh = None
+        if mesh is None:
+            from engine.scene_parts import assemble
+            try:
+                mesh = assemble(file_path, keep)
+            except ValueError:
+                if reader_trouble is None:
+                    raise
+                # The list came from Meshwright's reader, so the names chosen are its names,
+                # which the standard reader does not use. Say what to do instead of
+                # "not in this file" about objects the person can see in the list.
+                raise ValueError(
+                    "Meshwright could not open just the chosen objects from this 3MF "
+                    f"({reader_trouble}). Open the whole file instead (tick every object), "
+                    "then remove what you do not need.") from reader_trouble
+
+    # 3MF is read by Meshwright's own reader, because trimesh drops every colour a 3MF
+    # can carry — a model painted in Bambu Studio would open grey — and reading the
+    # colours beside trimesh's geometry would leave no way to tell which triangle each
+    # belongs to. It is also several times quicker on a large file. Anything it does
+    # not follow goes on to trimesh exactly as before, only without colours.
+    if mesh is None and ext == ".3mf":
+        from engine import threemf
+        try:
+            log("Parsing 3MF")
+            read = threemf.read(file_path, log)
+            mesh = trimesh.Trimesh(vertices=read.vertices, faces=read.faces, process=False)
+            file_rgb = read.face_rgb
+            if read.note:
+                log(read.note)
+        except Exception as e:
+            log(f"Meshwright's 3MF reader could not follow this file ({e}). Reading it the "
+                "standard way instead, which opens the shape but not its colours.", "warn")
+            mesh = None
 
     # Strategy 2: Standard Trimesh loader (handles STL, OBJ, GLB, GLTF, PLY, 3MF, DAE, OFF, etc.)
     if mesh is None:
@@ -459,6 +512,8 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
         saved = colour_export.read_stl_colours(file_path)
         if saved is not None and len(saved) == len(mesh.faces):
             face_rgb = saved
+    if face_rgb is None and file_rgb is not None and len(file_rgb) == len(mesh.faces):
+        face_rgb = file_rgb             # a 3MF's own colours, read with its geometry above
     if face_rgb is not None:
         log(f"Keeping the model's own colours: one per face, {len(face_rgb):,} faces")
 

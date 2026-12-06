@@ -36,6 +36,74 @@
 
     <main class="workspace">
 
+        <!-- Resource monitor (resources.js): a column of its own at the left edge, so
+             opening it makes the 3D view narrower rather than covering any of it.
+             Closed, only the tab shows; its colour and its label say how heavy the load is. -->
+        <aside class="resmon" id="resMonitor">
+            <button type="button" class="resmon-tab" id="resTab" data-level="none"
+                    aria-controls="resPanel" aria-expanded="false"
+                    title="Resource use: not measured yet. Click to show resource use."
+                    aria-label="Resource use: not measured yet. Click to show resource use.">
+                <span class="resmon-tab-light" aria-hidden="true"></span>
+                <span class="resmon-tab-label" aria-hidden="true">Resources</span>
+            </button>
+            <div class="resmon-panel" id="resPanel" role="region" aria-labelledby="resTitle" inert>
+                <div class="resmon-inner">
+                    <div class="resmon-head">
+                        <h2 id="resTitle">Resource use</h2>
+                        <button type="button" class="link" id="resClose" title="Hide resource use (Esc)">Hide</button>
+                    </div>
+                    <p class="hint">What Meshwright and its 3D view are using on this computer right now.</p>
+                    <p class="resmon-level" id="resLevel" role="status" aria-live="polite">Measuring…</p>
+
+                    <div class="resmon-row" id="resRowCpu">
+                        <span class="resmon-label">Processor (CPU)</span>
+                        <span class="resmon-value mono" id="resCpu">–</span>
+                        <svg class="resmon-spark" id="resCpuSpark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg>
+                        <small class="resmon-note" id="resCpuNote"></small>
+                    </div>
+                    <div class="resmon-row" id="resRowRam">
+                        <span class="resmon-label">Memory (RAM)</span>
+                        <span class="resmon-value mono" id="resRam">–</span>
+                        <svg class="resmon-spark" id="resRamSpark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg>
+                        <small class="resmon-note" id="resRamNote"></small>
+                    </div>
+                    <div class="resmon-row" id="resRowGpu">
+                        <span class="resmon-label">Graphics card (GPU)</span>
+                        <span class="resmon-value mono" id="resGpu">–</span>
+                        <svg class="resmon-spark" id="resGpuSpark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg>
+                        <small class="resmon-note" id="resGpuNote"></small>
+                    </div>
+                    <div class="resmon-row" id="resRowVram">
+                        <span class="resmon-label">Graphics memory (VRAM)</span>
+                        <span class="resmon-value mono" id="resVram">–</span>
+                        <svg class="resmon-spark" id="resVramSpark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg>
+                        <small class="resmon-note" id="resVramNote"></small>
+                    </div>
+
+                    <h3 class="resmon-sub">Whole computer</h3>
+                    <dl class="resmon-facts">
+                        <dt>Processor</dt><dd class="mono" id="resSysCpu">–</dd>
+                        <dt>Memory</dt><dd class="mono" id="resSysRam">–</dd>
+                        <dt>Graphics memory</dt><dd class="mono" id="resSysVram">–</dd>
+                    </dl>
+
+                    <div class="hidden" id="resModel">
+                        <h3 class="resmon-sub">This model</h3>
+                        <dl class="resmon-facts">
+                            <dt>Faces</dt><dd class="mono" id="resModelFaces">–</dd>
+                            <dt>Vertices</dt><dd class="mono" id="resModelVerts">–</dd>
+                            <dt>Memory (estimate)</dt><dd class="mono" id="resModelMem"
+                                title="Added up from the model's geometry, every undo step, texture coordinates, colours and texture images. Python's own overheads come on top.">–</dd>
+                        </dl>
+                        <small class="resmon-note" id="resModelVersions"></small>
+                    </div>
+
+                    <small class="resmon-note resmon-cost" id="resCost"></small>
+                </div>
+            </div>
+        </aside>
+
         <section class="viewport" id="dropZone">
             <div class="global-progress hidden" id="globalProgress">
                 <div class="global-progress-bar" id="globalProgressBar"></div>
@@ -262,6 +330,29 @@
                                 <button class="btn rot" data-axis="y" disabled>Y +90°</button>
                                 <button class="btn rot" data-axis="z" disabled>Z +90°</button>
                             </div>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- Fix scale: a file made in cm, metres or inches, read as millimetres -->
+                <section class="card card-fold" id="cardScale">
+                    <details id="scaleFold" data-fold="scale">
+                        <summary><h2>Fix scale <span class="card-sub" id="scaleSub"></span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">A model file does not say which units its numbers are in, so Meshwright reads them as millimetres, as slicers do. If the model came in far too small or too large, say how it was made.</p>
+                            <div class="scale-now" id="scaleNow" role="status">Open a model to see its size.</div>
+                            <label class="colour-inline" for="scaleFix"><span>The model</span>
+                                <select id="scaleFix" disabled></select>
+                            </label>
+                            <label class="colour-inline hidden" id="scaleFactorRow" for="scaleFactor"><span>Times larger</span>
+                                <input type="number" id="scaleFactor" class="mono" min="0.0001" max="10000" step="any" value="10" disabled>
+                            </label>
+                            <div class="scale-after mono" id="scaleAfter"></div>
+                            <button type="button" id="btnFixScale" class="btn btn-primary wide" disabled>Fix scale</button>
+                            <label class="colour-inline scale-longest" for="scaleLongest"><span>Or make the longest side (mm)</span>
+                                <input type="number" id="scaleLongest" class="mono" min="0.1" max="100000" step="any" disabled>
+                            </label>
+                            <button type="button" id="btnScaleLongest" class="btn wide" disabled>Set size</button>
                         </div>
                     </details>
                 </section>
@@ -735,6 +826,17 @@
         </div>
         <a class="donate" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee">&#9749; Buy me a coffee &mdash; support Meshwright development</a>
 
+        <!-- Updates (updater.js): the version, a check on demand, and the daily check's switch -->
+        <section class="about-updates" id="aboutUpdates">
+            <h3>Updates</h3>
+            <p>This is version <span class="mono" id="aboutUpdateVersion"></span>.
+               <span class="update-state" id="aboutUpdateState"></span></p>
+            <div class="update-row">
+                <button id="btnUpdateCheck" class="btn">Check for updates</button>
+                <label class="check"><input type="checkbox" id="chkUpdateAuto" checked><span>Automatically check for updates <span class="hint">(at most once a day, when Meshwright starts)</span></span></label>
+            </div>
+        </section>
+
         <section>
             <h3>What it does</h3>
             <p>Meshwright takes any common 3D model, tells you exactly why it would fail on a 3D printer, fixes it while
@@ -870,7 +972,8 @@
     <div class="modal-card browser-card">
         <div class="browser-head">
             <h2>Open model</h2>
-            <p class="hint">Pick a file to see what is in it before it is opened.</p>
+            <p class="hint browse-hint-folder">Pick a file to see what is in it before it is opened.</p>
+            <p class="hint browse-hint-history">Click a model to open it again. Folders and drives are on the left.</p>
             <div class="browser-head-actions">
                 <button id="btnBrowseWindows" class="btn small" title="Use the standard Windows file dialog instead">Windows dialog…</button>
                 <button class="about-close" id="btnBrowserClose" title="Close (Esc)">&times;</button>
@@ -892,6 +995,7 @@
         <div class="browser-foot">
             <label class="check"><input type="checkbox" id="browserShowAll"><span>Show every file</span></label>
             <span class="muted" id="browserCount"></span>
+            <button id="btnBrowserClearHistory" class="btn small hidden" title="Empties this list. Your files are not touched.">Clear history</button>
             <span class="browser-spacer"></span>
             <button id="btnBrowserCancel" class="btn">Cancel</button>
             <button id="btnBrowserOpen" class="btn btn-primary" disabled>Open</button>
@@ -934,9 +1038,12 @@
 <script src="js/context.js"></script>
 <script src="js/marquee.js"></script>
 <script src="js/ring.js"></script>
+<script src="js/scale.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/walker.js"></script>
 <script src="js/pack.js"></script>
 <script src="js/batch.js"></script>
+<script src="js/updater.js"></script>
+<script src="js/resources.js"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@ from engine.estimation import describe_duration, estimate_seconds
 from engine.mesh_analysis import analyze_mesh
 from engine.mesh_cleanup import fix_slivers
 from engine import filament_colours as FC
+from engine import units as UNITS
 from engine.colour_service import ColourServiceMixin
 from engine.mesh_exporter import (EXPORT_FORMATS, QUAD_FORMAT, export_coloured_stl, export_painted,
                                   export_quads, export_to_format)
@@ -69,6 +70,10 @@ class _State:
 
 
 class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin):
+    # Whether files this service saves go into the Open dialog's history. A batch
+    # fix and the self-test turn it off: what they write was never the person's choice.
+    remember_saves = True
+
     def __init__(self, log=None, autosave: bool = True, progress=None):
         self.log = log or (lambda m, level="info": None)
         self._progress = progress or (lambda **kw: None)
@@ -687,6 +692,63 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                 {"factor": round(factor, 6), "longest_mm": round(target, 4)},
                                 guard=False, uv=st.uv)
 
+    def scale_info(self) -> dict:
+        """
+        The model's size now, whether it looks like millimetres, and the fixes that would
+        make it a printable size. Changes nothing.
+        """
+        with self.lock:
+            st = self._require()
+            extents = [round(float(v), 4) for v in np.asarray(st.mesh.extents, float)]
+            largest = max(extents) if extents else 0.0
+            return {
+                "success": True,
+                "dimensions_mm": extents,
+                "largest_mm": round(largest, 4),
+                "looks_wrong": UNITS.looks_wrong(largest),
+                "suggestions": UNITS.suggestions(largest),
+                "fixes": [{"key": k, "label": label, "factor": f} for k, label, f in UNITS.FIXES],
+            }
+
+    def fix_scale(self, fix: str = "", factor: float = 0.0) -> dict:
+        """
+        Put right a model that came in using the wrong units.
+
+        `fix` is one of the keys in engine/units.py FIXES ("cm", "m", "in", and
+        "mm-from-cm"... for one that came in too large); otherwise `factor` scales by
+        any amount from 0.0001 to 10000. The whole model scales evenly about the origin,
+        as with set_size: faces, their order, colours and texture coordinates stay
+        exactly as they were, and Undo puts it back.
+        """
+        with self.lock:
+            st = self._require()
+            key = str(fix or "").strip()
+            if key:
+                if key not in UNITS.FIX_FACTORS:
+                    raise ServiceError("That scale fix is not one Meshwright knows. Choose one from the list.")
+                scale = UNITS.FIX_FACTORS[key]
+            else:
+                scale = float(V.number(factor, "factor", 0.0, 10000.0, 0.0))
+                if scale < 0.0001:
+                    raise ServiceError("Type how many times larger the model should be, for example 10 "
+                                       "(or 0.1 to make it ten times smaller).")
+            if abs(scale - 1.0) < 1e-9:
+                return {"success": True, "unchanged": True, "state_id": st.id,
+                        "reason": "A scale of 1 leaves the model as it is."}
+            before = float(np.asarray(st.mesh.extents, float).max())
+            after = before * scale
+            if after > 100000.0 or after < 0.001:
+                raise ServiceError(f"That would make the model {after:.4g} mm along its longest side, "
+                                   "which no printer can make. Check the unit you chose.")
+            mesh = st.mesh.copy()
+            mesh.apply_scale(scale)
+            how = UNITS.describe_factor(scale)
+            self.log(f"Scale fixed {how}: longest side {before:.4g} mm → {after:.4g} mm")
+            return self._commit(mesh, "fix_scale",
+                                {"factor": round(scale, 8), "fix": key or None,
+                                 "longest_mm_before": round(before, 4), "longest_mm": round(after, 4)},
+                                guard=False, uv=st.uv)
+
     def merge_pieces(self, indices) -> dict:
         """
         Fuse the chosen pieces into one solid where they touch.
@@ -913,7 +975,29 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             for w in res.get("warnings", []):
                 self.log(w, "warn")
             self.history.append({"operation": f"export_{fmt}", "path": p, "time": time.strftime("%H:%M:%S")})
+            self._remember_save(p, fmt)
             return {"success": True, "result": res}
+
+    def _remember_save(self, path: str, fmt: str):
+        """
+        Put a file just written into the Open dialog's history, under "Saved from
+        Meshwright", with the model it came from.
+
+        This is the one place every save from the window or an AI assistant goes
+        through, so it is recorded here rather than by each button. Saves nobody
+        chose to keep stay out: a batch fix and the self-test switch
+        `remember_saves` off, and a model pack switches it off while it writes the
+        copies inside its folder.
+        """
+        if not self.remember_saves:
+            return
+        try:
+            from engine import browse
+            demo = self.file_path == DEMO_NAME
+            name = "the demo model" if demo else (os.path.basename(self.file_path) if self.file_path else None)
+            browse.remember_save(path, fmt, source=None if demo else self.file_path, source_name=name)
+        except Exception:                                # noqa: BLE001 - the file is saved; that is what matters
+            pass
 
     def _export_quads(self, st: _State, p: str, unit: str, align: bool) -> dict:
         """An OBJ of four-sided faces, for a modelling program rather than a slicer."""
@@ -934,6 +1018,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.log("Wrote the texture beside it as a PNG, with an MTL file that names it", "ok")
         self.log(f"Saved {res['file_size_mb']} MB", "ok")
         self.history.append({"operation": "export_obj_quads", "path": p, "time": time.strftime("%H:%M:%S")})
+        self._remember_save(p, "obj_quads")
         return {"success": True, "result": res}
 
     def report(self) -> dict:
@@ -1202,10 +1287,19 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 self.log(f"Not confirmed: {doubt}", "warn")
             return {"success": True, "state_id": st.id, "report": report}
 
-    def close(self):
+    def close(self, keep_recovery: bool = False):
+        """
+        End the session. A clean close deletes its snapshots: nothing was lost, so there is
+        nothing to offer back. `keep_recovery` is for Meshwright closing itself to update -
+        the person did not choose to put the model away, so the snapshots stay and the next
+        start offers the model back, exactly as it would after a crash.
+        """
         if self._batch is not None:
             # A batch helper outliving the window would go on working where no one can stop it.
             self._batch.stop()
             self._batch.wait(10)
         if self.store:
-            self.store.close(delete=True)
+            if keep_recovery and self._states:
+                self.store.leave_for_recovery("update")
+            else:
+                self.store.close(delete=True)

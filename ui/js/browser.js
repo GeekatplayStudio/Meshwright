@@ -17,6 +17,16 @@
  *     row thumbnails are fetched in a queue that stops the moment the folder
  *     changes — a folder of two hundred models never becomes two hundred
  *     outstanding calls.
+ *
+ * When there is any, the dialog opens on the history rather than a folder: the
+ * models worked on and the files saved from Meshwright, as cards with a picture
+ * of each. Most of the time the file wanted is one of those, and finding it again
+ * should be one click. The pictures are taken from the 3D view itself, a moment
+ * after a model is opened and again right after it is saved (pictureOfOpened,
+ * pictureOfSaved below), so a card looks like the model did on screen, textures
+ * and colours included. A file with no such picture yet gets the engine's quick
+ * look instead. The same two rules hold: the cards appear at once, and their
+ * pictures are fetched one at a time, only for the cards scrolled into view.
  */
 (function () {
     'use strict';
@@ -32,8 +42,8 @@
     let selected = -1;
     let folder = '';
     let parent = null;
-    let atRecent = false;
-    let token = 0;                  // bumped on every navigation: older answers are stale
+    let atHistory = false;
+    let token = 0;                 // bumped on every navigation: older answers are stale
     let lookToken = 0;
     let thumbRun = 0;
     let places = null;
@@ -66,16 +76,16 @@
         if (!places) return;
         const item = (label, path, kind, active) =>
             `<button class="place${active ? ' active' : ''}" data-path="${text(path)}" data-kind="${kind}">
-                ${kind === 'recent' ? '&#9733;' : kind === 'drive' ? '&#128190;' : '&#128193;'}
+                ${kind === 'history' ? '&#9733;' : kind === 'drive' ? '&#128190;' : '&#128193;'}
                 <span>${text(label)}</span>
              </button>`;
-        const parts = [item('Recent', '', 'recent', atRecent)];
-        for (const f of places.folders) parts.push(item(f.label, f.path, 'folder', !atRecent && sameFolder(f.path, folder)));
+        const parts = [item('History', '', 'history', atHistory)];
+        for (const f of places.folders) parts.push(item(f.label, f.path, 'folder', !atHistory && sameFolder(f.path, folder)));
         if (places.drives.length) parts.push('<div class="place-head">This PC</div>');
-        for (const d of places.drives) parts.push(item(d.label, d.path, 'drive', !atRecent && sameFolder(d.path, folder)));
+        for (const d of places.drives) parts.push(item(d.label, d.path, 'drive', !atHistory && sameFolder(d.path, folder)));
         $('browserPlaces').innerHTML = parts.join('');
         for (const b of $('browserPlaces').querySelectorAll('.place')) {
-            b.addEventListener('click', () => b.dataset.kind === 'recent' ? showRecent() : go(b.dataset.path));
+            b.addEventListener('click', () => b.dataset.kind === 'history' ? showHistory() : go(b.dataset.path));
         }
     }
 
@@ -114,9 +124,8 @@
         }
         const models = entries.filter(e => !e.is_dir).length;
         const folders = entries.length - models;
-        $('browserCount').textContent = atRecent
-            ? `${count(models)} recently opened`
-            : `${count(models)} model${models === 1 ? '' : 's'}${folders ? `, ${count(folders)} folder${folders === 1 ? '' : 's'}` : ''}`;
+        $('browserCount').textContent =
+            `${count(models)} model${models === 1 ? '' : 's'}${folders ? `, ${count(folders)} folder${folders === 1 ? '' : 's'}` : ''}`;
     }
 
     function select(index) {
@@ -250,7 +259,7 @@
     async function go(path) {
         const mine = ++token;
         thumbRun++;
-        atRecent = false;
+        leaveHistory();
         looked = new Map();
         $('browserList').innerHTML = '<p class="browse-empty">Reading the folder…</p>';
         let listed;
@@ -299,33 +308,387 @@
         }
     }
 
-    async function showRecent() {
+    /* ---------- history: what was worked on, and what was saved ---------- */
+    const GROUPS = [
+        { id: 'opened', title: 'Recently worked on',
+          empty: 'Nothing opened yet. Models you open appear here.' },
+        { id: 'saved', title: 'Saved from Meshwright',
+          empty: 'Nothing saved yet. Files you export appear here, with the model each one came from.' },
+    ];
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const PICTURES_KEPT = 300;      // pictures held in memory between openings of the dialog
+    const THUMB_W = 256, THUMB_H = 192;
+
+    let hist = [];                  // every card in the history view; a forgotten one is marked `gone`
+    let historyRun = 0;             // bumped whenever the cards change: pictures still on their way are dropped
+    let watcher = null;             // notices cards scrolled into view, so only those fetch a picture
+    const pictures = new Map();     // path|picture token -> data URL, or '' for "there is none"
+    let clearArmed = 0;
+
+    /* "Opened 5 minutes ago", "Saved yesterday at 14:05", "Opened on 3 Nov". `when` is
+       in seconds, as the engine keeps it; entries from before the history kept a time
+       have none, and say so without inventing one. */
+    function whenText(when, now = Date.now(), verb = 'Opened') {
+        if (typeof when !== 'number' || !isFinite(when)) return `${verb} earlier`;
+        const then = new Date(when * 1000), today = new Date(now);
+        const ago = (now - then.getTime()) / 1000;
+        if (ago < 60) return `${verb} just now`;
+        if (ago < 3600) {
+            const m = Math.floor(ago / 60);
+            return `${verb} ${m} minute${m === 1 ? '' : 's'} ago`;
+        }
+        const dayStart = back => new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime();
+        const clock = `${String(then.getHours()).padStart(2, '0')}:${String(then.getMinutes()).padStart(2, '0')}`;
+        if (then.getTime() >= dayStart(0)) return `${verb} today at ${clock}`;
+        if (then.getTime() >= dayStart(1)) return `${verb} yesterday at ${clock}`;
+        if (then.getTime() >= dayStart(6)) return `${verb} on ${DAYS[then.getDay()]}`;
+        const year = then.getFullYear() === today.getFullYear() ? '' : ` ${then.getFullYear()}`;
+        return `${verb} on ${then.getDate()} ${MONTHS[then.getMonth()]}${year}`;
+    }
+
+    /* The small lines under a card's name. */
+    function cardLines(e, now = Date.now()) {
+        const saved = e.group === 'saved';
+        const lines = [whenText(e.when, now, saved ? 'Saved' : 'Opened') + (e.size_text ? ` · ${e.size_text}` : '')];
+        if (saved) {
+            const kind = e.format || (e.ext || '').replace('.', '').toUpperCase();
+            lines.push(`${kind}${e.source_name ? ` · from ${e.source_name}` : ''}`);
+        }
+        return lines;
+    }
+
+    function cardNote(e) {
+        if (e.missing) return 'Moved or deleted';
+        if (e.unreachable) return 'Its network drive is not answering right now';
+        return '';
+    }
+
+    const canOpen = e => !!e && !e.gone && !e.missing;
+    const matches = (e, filter) => !filter
+        || String(e.name || '').toLowerCase().includes(filter)
+        || String(e.folder || '').toLowerCase().includes(filter);
+    const pictureKey = e => `${e.path}|${e.picture}`;
+
+    function cardHtml(e, i) {
+        const note = cardNote(e);
+        return `<div class="history-card${e.missing ? ' missing' : ''}" data-k="${i}" role="button" title="${text(e.path)}">
+                    <div class="history-shot">${MODEL_ICON}</div>
+                    <div class="history-info">
+                        <div class="history-name">${text(e.name)}</div>
+                        <div class="history-folder">${text(e.folder)}</div>
+                        ${cardLines(e).map(l => `<div class="history-meta">${text(l)}</div>`).join('')}
+                        ${note ? `<div class="history-gone">${text(note)}</div>` : ''}
+                        ${e.missing ? '<button class="btn small history-forget-text" data-forget="1" title="Take it off this list">Forget</button>' : ''}
+                    </div>
+                    ${e.missing ? '' : '<button class="history-forget" data-forget="1" title="Forget this one. The file itself stays where it is.">&times;</button>'}
+                </div>`;
+    }
+
+    function keepPicture(key, picture) {
+        pictures.delete(key);
+        pictures.set(key, picture);
+        while (pictures.size > PICTURES_KEPT) pictures.delete(pictures.keys().next().value);
+    }
+
+    function paintCard(card, picture) {
+        if (!picture) return;
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = picture;
+        card.querySelector('.history-shot').replaceChildren(img);
+    }
+
+    function stopHistoryPictures() {
+        historyRun++;
+        if (watcher) { watcher.disconnect(); watcher = null; }
+    }
+
+    function leaveHistory() {
+        if (!atHistory) return;
+        atHistory = false;
+        stopHistoryPictures();
+        disarmClear();
+        $('browser').classList.remove('at-history');
+        $('btnBrowserClearHistory').classList.add('hidden');
+    }
+
+    /* Pictures for the cards on screen, fetched one at a time and only once scrolled
+       near: a history of a hundred files costs a handful of calls, not a hundred. */
+    function watchPictures(run) {
+        const list = $('browserList');
+        const queue = [];
+        let busy = false;
+        const pump = async () => {
+            if (busy) return;
+            busy = true;
+            try {
+                while (queue.length) {
+                    if (run !== historyRun) return;
+                    while (waiting > 0) {                   // someone is waiting; they go first
+                        await pause(60);
+                        if (run !== historyRun) return;
+                    }
+                    const card = queue.shift();
+                    const e = hist[+card.dataset.k];
+                    if (!e || e.gone) continue;
+                    const key = pictureKey(e);
+                    if (pictures.has(key)) { paintCard(card, pictures.get(key)); continue; }
+                    let got = null;
+                    try {
+                        got = await api().browse_history_picture(e.path);
+                    } catch (err) {
+                        got = null;
+                    }
+                    if (run !== historyRun) return;
+                    keepPicture(key, (got && got.picture) || '');
+                    paintCard(card, got && got.picture);
+                }
+            } finally {
+                busy = false;
+            }
+        };
+        const wanted = [...list.querySelectorAll('.history-card')].filter(card => {
+            const e = hist[+card.dataset.k];
+            return e && e.picture && !e.unreachable && !pictures.has(pictureKey(e));
+        });
+        if (typeof IntersectionObserver === 'undefined') {
+            queue.push(...wanted);
+            pump();
+            return;
+        }
+        watcher = new IntersectionObserver((seen, me) => {
+            for (const s of seen) {
+                if (!s.isIntersecting) continue;
+                me.unobserve(s.target);                     // each card asks once
+                queue.push(s.target);
+            }
+            pump();
+        }, { root: list, rootMargin: '240px' });
+        for (const card of wanted) watcher.observe(card);
+    }
+
+    function updateHistoryCount() {
+        const live = hist.filter(e => !e.gone);
+        const opened = live.filter(e => e.group === 'opened').length;
+        $('browserCount').textContent = `${count(opened)} worked on · ${count(live.length - opened)} saved`;
+        $('btnBrowserClearHistory').classList.toggle('hidden', !atHistory || !live.length);
+    }
+
+    function drawHistory() {
+        stopHistoryPictures();
+        const run = historyRun;
+        const list = $('browserList');
+        if (!hist.some(e => !e.gone)) {
+            list.innerHTML = `<p class="browse-empty">Nothing here yet.<br>
+                <span class="muted">Models you open and files you save appear here, with a picture of each.<br>
+                Pick a folder on the left to find a model.</span></p>`;
+            selected = -1;
+            $('btnBrowserOpen').disabled = true;
+            updateHistoryCount();
+            return;
+        }
+        list.innerHTML = GROUPS.map(g => {
+            const cards = [];
+            hist.forEach((e, i) => { if (e.group === g.id && !e.gone) cards.push(cardHtml(e, i)); });
+            return `<section class="history-group" data-group="${g.id}">
+                        <h3 class="history-head">${text(g.title)}</h3>
+                        <div class="history-grid">${cards.join('')}</div>
+                        <p class="history-empty${cards.length ? ' hidden' : ''}">${text(g.empty)}</p>
+                    </section>`;
+        }).join('');
+        for (const card of list.querySelectorAll('.history-card')) {
+            const known = pictures.get(pictureKey(hist[+card.dataset.k]));
+            if (known) paintCard(card, known);                  // already in hand: no call at all
+        }
+        filterHistory();
+        updateHistoryCount();
+        watchPictures(run);
+    }
+
+    /* Typing in the filter hides cards rather than redrawing them, so pictures
+       already shown stay put and a click in progress is not lost. */
+    function filterHistory() {
+        const filter = $('browserFilter').value.trim().toLowerCase();
+        for (const section of $('browserList').querySelectorAll('.history-group')) {
+            let any = 0, shown = 0;
+            for (const card of section.querySelectorAll('.history-card')) {
+                any++;
+                const ok = matches(hist[+card.dataset.k], filter);
+                card.classList.toggle('hidden', !ok);
+                if (ok) shown++;
+                else if (+card.dataset.k === selected) historySelect(-1);
+            }
+            const note = section.querySelector('.history-empty');
+            const group = GROUPS.find(g => g.id === section.dataset.group);
+            note.textContent = any ? 'Nothing here matches that.' : group.empty;
+            note.classList.toggle('hidden', shown > 0);
+        }
+    }
+
+    function historyCard(i) {
+        return $('browserList').querySelector(`.history-card[data-k="${i}"]`);
+    }
+
+    function historySelect(i) {
+        selected = i;
+        for (const card of $('browserList').querySelectorAll('.history-card.selected')) card.classList.remove('selected');
+        const card = i >= 0 ? historyCard(i) : null;
+        if (card) {
+            card.classList.add('selected');
+            card.scrollIntoView({ block: 'nearest' });
+        }
+        $('btnBrowserOpen').disabled = !canOpen(hist[i]);
+    }
+
+    /* Arrow keys move through the cards as they are laid out: left and right along
+       the reading order, up and down to the nearest card in the row above or below. */
+    function historyMove(dx, dy) {
+        const cards = [...$('browserList').querySelectorAll('.history-card:not(.hidden)')];
+        if (!cards.length) return;
+        const at = cards.findIndex(c => +c.dataset.k === selected);
+        if (at < 0) return historySelect(+cards[0].dataset.k);
+        let next = at;
+        if (dx) {
+            next = Math.min(cards.length - 1, Math.max(0, at + dx));
+        } else {
+            const here = cards[at].getBoundingClientRect();
+            let best = -1, bestScore = Infinity;
+            cards.forEach((c, n) => {
+                const r = c.getBoundingClientRect();
+                const ahead = dy > 0 ? r.top - here.top : here.top - r.top;
+                if (ahead <= 4) return;
+                const score = ahead * 1000 + Math.abs(r.left - here.left);   // nearest row, then nearest column
+                if (score < bestScore) { bestScore = score; best = n; }
+            });
+            if (best >= 0) next = best;
+        }
+        historySelect(+cards[next].dataset.k);
+    }
+
+    async function forgetCard(i) {
+        const e = hist[i];
+        if (!e || e.gone) return;
+        let res = null;
+        try {
+            res = await foreground(() => api().browse_forget(e.path, e.group));
+        } catch (err) {
+            res = null;
+        }
+        if (!res || res.success === false) {
+            $('browserCount').textContent = `${e.name} could not be taken off the list just now. Try again in a moment.`;
+            return;
+        }
+        e.gone = true;
+        const card = historyCard(i);
+        if (selected === i) {
+            const cards = [...$('browserList').querySelectorAll('.history-card:not(.hidden)')];
+            const at = cards.indexOf(card);
+            const neighbour = cards[at + 1] || cards[at - 1];
+            historySelect(neighbour ? +neighbour.dataset.k : -1);
+        }
+        if (!hist.some(x => !x.gone)) { drawHistory(); return; }
+        const section = card && card.closest('.history-group');
+        if (card) card.remove();
+        if (section) filterHistory();
+        updateHistoryCount();
+    }
+
+    function disarmClear() {
+        if (clearArmed) clearTimeout(clearArmed);
+        clearArmed = 0;
+        const b = $('btnBrowserClearHistory');
+        b.textContent = 'Clear history';
+        b.classList.remove('armed');
+    }
+
+    /* Asked twice, in place: the first click says what the second will do. */
+    async function clearHistory() {
+        const b = $('btnBrowserClearHistory');
+        if (!clearArmed) {
+            b.textContent = 'Click again to clear it all';
+            b.classList.add('armed');
+            clearArmed = setTimeout(disarmClear, 4000);
+            return;
+        }
+        disarmClear();
+        let res = null;
+        try {
+            res = await foreground(() => api().browse_forget_recent());
+        } catch (err) {
+            res = null;
+        }
+        if (!res || res.success === false) {
+            $('browserCount').textContent = 'The history could not be cleared just now. Try again in a moment.';
+            return;
+        }
+        for (const e of hist) e.gone = true;
+        drawHistory();
+    }
+
+    async function showHistory() {
         const mine = ++token;
         thumbRun++;
-        atRecent = true;
-        looked = new Map();
+        atHistory = true;
+        stopHistoryPictures();
+        disarmClear();
+        $('browser').classList.add('at-history');
         $('browserList').innerHTML = '<p class="browse-empty">Looking…</p>';
         let res;
         try {
-            res = await foreground(() => api().browse_recent());
+            res = await foreground(() => api().browse_history());
         } catch (e) {
-            res = { files: [] };
+            res = null;
         }
         if (mine !== token) return;
-        entries = res.files || [];
+        hist = [];
+        for (const g of GROUPS) {
+            for (const e of (res && res[g.id]) || []) hist.push(Object.assign({}, e, { group: g.id }));
+        }
+        entries = [];
         selected = -1;
         folder = '';
         parent = null;
         $('btnBrowserOpen').disabled = true;
         $('btnBrowseUp').disabled = true;
-        $('browserCrumbs').innerHTML = '<span class="crumb-current">Recently opened</span>';
-        draw();
+        $('browserCrumbs').innerHTML = '<span class="crumb-current">History</span>';
         drawPlaces();
-        showPreview(null);
-        if (!entries.length) {
-            $('browserList').innerHTML = '<p class="browse-empty">Nothing opened yet.<br><span class="muted">Files you open appear here.</span></p>';
+        if (!res || res.success === false) {
+            $('browserList').innerHTML = `<p class="browse-empty">The history could not be read just now.<br>
+                <span class="muted">Your files are untouched. Pick a folder on the left to find a model.</span></p>`;
+            $('browserCount').textContent = '';
+            return;
         }
-        fillThumbs(++thumbRun);
+        drawHistory();
+    }
+
+    /* ---------- pictures for the history, taken from the 3D view ---------- */
+    let onScreen = 0;               // bumped each time a different model is put on screen
+
+    function pictureLater(path, delay, generation) {
+        setTimeout(() => requestAnimationFrame(() => {
+            if (generation !== onScreen) return;            // another model has the view now
+            const mw = window.meshwright, view = window.viewer;
+            if (!api() || !view || typeof view.thumbnail !== 'function' || (mw && !mw.hasModel)) return;
+            const picture = view.thumbnail(THUMB_W, THUMB_H);
+            if (!picture) return;
+            Promise.resolve(api().browse_keep_picture(path, picture)).catch(() => {});
+        }), delay);
+    }
+
+    /* Called once a model just opened is on screen. Taken twice: once the first frame
+       has settled, and again after the textures, which arrive after the model, have
+       had time to be drawn. */
+    function pictureOfOpened(path) {
+        if (!path) return;
+        const generation = ++onScreen;
+        pictureLater(path, 1200, generation);
+        pictureLater(path, 6000, generation);
+    }
+
+    /* Called right after a save: what is on screen is what was saved. */
+    function pictureOfSaved(path) {
+        if (path) pictureLater(path, 60, onScreen);
     }
 
     /* ---------- opening ---------- */
@@ -341,6 +704,8 @@
         token++;
         thumbRun++;
         lookToken++;
+        stopHistoryPictures();
+        disarmClear();
         $('browser').classList.add('hidden');
     }
 
@@ -357,19 +722,45 @@
             places = { folders: [], drives: [], start: '' };
         }
         drawPlaces();
-        await go(places.start || '');
+        // The history first, when there is one: the file wanted is usually in it.
+        if (places.history_count > 0) await showHistory();
+        else await go(places.start || '');
         $('browserList').focus();
+    }
+
+    function openChosen() {
+        if (atHistory) {
+            if (canOpen(hist[selected])) openFile(hist[selected].path);
+        } else if (entries[selected]) {
+            openFile(entries[selected].path);
+        }
     }
 
     /* ---------- wiring ---------- */
     document.addEventListener('DOMContentLoaded', () => {
         $('btnBrowserClose').addEventListener('click', close);
         $('btnBrowserCancel').addEventListener('click', close);
-        $('btnBrowserOpen').addEventListener('click', () => { if (entries[selected]) openFile(entries[selected].path); });
+        $('btnBrowserOpen').addEventListener('click', openChosen);
         $('btnBrowseUp').addEventListener('click', () => { if (parent) go(parent); });
-        $('browserShowAll').addEventListener('change', () => { if (!atRecent) go(folder); });
-        $('browserFilter').addEventListener('input', () => { selected = -1; draw(); $('btnBrowserOpen').disabled = true; });
+        $('browserShowAll').addEventListener('change', () => { if (!atHistory) go(folder); });
+        $('browserFilter').addEventListener('input', () => {
+            if (atHistory) { filterHistory(); return; }
+            selected = -1; draw(); $('btnBrowserOpen').disabled = true;
+        });
         $('browser').addEventListener('click', e => { if (e.target === $('browser')) close(); });
+        $('btnBrowserClearHistory').addEventListener('click', clearHistory);
+
+        // One listener for every card, however often the cards are drawn: a card
+        // redrawn between press and release would otherwise swallow the click.
+        $('browserList').addEventListener('click', e => {
+            if (!atHistory) return;
+            const card = e.target.closest('.history-card');
+            if (!card) return;
+            const i = +card.dataset.k;
+            if (e.target.closest('[data-forget]')) { e.stopPropagation(); forgetCard(i); return; }
+            historySelect(i);
+            if (canOpen(hist[i])) openFile(hist[i].path);
+        });
 
         $('btnBrowseWindows').addEventListener('click', async () => {
             close();
@@ -382,6 +773,23 @@
             if (!isOpen()) return;
             const typing = e.target === $('browserFilter');
             if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); return; }
+            if (atHistory) {
+                const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+                const step = arrows[e.key];
+                if (step && !(typing && step[0])) {         // left and right still move the caret in the filter
+                    e.stopPropagation(); e.preventDefault(); historyMove(step[0], step[1]); return;
+                }
+                if (e.key === 'Enter') {
+                    e.stopPropagation(); e.preventDefault();
+                    if (selected < 0) historyMove(0, 0); else openChosen();
+                    return;
+                }
+                if (e.key === 'Delete' && !typing) {
+                    e.stopPropagation(); e.preventDefault();
+                    if (selected >= 0) forgetCard(selected);
+                    return;
+                }
+            }
             if (e.key === 'ArrowDown') { e.stopPropagation(); e.preventDefault(); move(1); return; }
             if (e.key === 'ArrowUp') { e.stopPropagation(); e.preventDefault(); move(-1); return; }
             if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); if (selected >= 0) activate(selected); return; }
@@ -394,5 +802,9 @@
         }, true);
     });
 
-    window.meshwrightBrowser = { open, close, isOpen };
+    window.meshwrightBrowser = {
+        open, close, isOpen, pictureOfOpened, pictureOfSaved,
+        // The wording of the history cards, without the page. tests/test_history_view.cjs.
+        words: { whenText, cardLines, cardNote, canOpen, matches },
+    };
 })();

@@ -189,6 +189,15 @@ def list_parts(path: str, log=None) -> dict:
             return _finish(found.get("parts") or [], found.get("armatures"), found.get("scene", ""))
         if ext in (".glb", ".gltf"):
             return _gltf_parts(path)
+        if ext == ".3mf":
+            # Listed by the reader that opens it (engine/threemf.py), so the counts are the
+            # model's own — trimesh counts a two-part slicer object twice — and the names
+            # chosen are the ones load_model hands back to it.
+            from engine import threemf
+            try:
+                return _finish(threemf.list_objects(path))
+            except Exception as trouble:
+                log(f"Listing the 3MF's objects the standard way ({trouble})", "info")
         return _scene_parts(path)
     except Exception as trouble:
         # Being unable to list the parts is not a reason to refuse the file; it just

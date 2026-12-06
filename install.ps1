@@ -21,6 +21,9 @@
     install.bat -ComfyUI "D:\ComfyUI"  also install the ComfyUI custom nodes there
     install.bat -SkipComfyUI           do not offer the ComfyUI custom nodes
     install.bat -Global                install into a system Python (not recommended)
+    install.ps1 -Update                used by Meshwright's own updater after it has copied in
+                                       new files: no questions, no shortcuts, no ComfyUI,
+                                       no self-test; installs whatever packages are new
 
   Plain ASCII on purpose: Windows PowerShell reads this file in the computer's own code
   page, and a typographic dash turns into garbage on a Russian Windows.
@@ -35,10 +38,19 @@ param(
     [switch]$NoShortcuts,
     [switch]$Unattended,
     [string]$ComfyUI = "",
-    [switch]$SkipComfyUI
+    [switch]$SkipComfyUI,
+    [switch]$Update
 )
 
 $ErrorActionPreference = "Stop"
+
+# The updater runs this in a window of its own while nobody is necessarily watching, and
+# the person already has their shortcuts and their answer about ComfyUI from the first install.
+if ($Update) {
+    $Unattended = $true
+    $NoShortcuts = $true
+    $SkipComfyUI = $true
+}
 
 $root = $PSScriptRoot
 if (-not $root) { $root = Split-Path -Parent $MyInvocation.MyCommand.Definition }
@@ -425,18 +437,26 @@ if ($checkResult.ExitCode -ne 0) {
 }
 
 $problems = @()
-Say "      Running Meshwright's self-test: it opens, repairs, reduces and saves" Gray
-Say "      test models exactly as you would. This takes a minute or two ..." Gray
-$selftestReport = Join-Path $root "install-selftest.json"
-Remove-Item -LiteralPath $selftestReport -Force -ErrorAction SilentlyContinue
-$code = "import os, sys; os.chdir(sys.argv[1]); sys.path.insert(0, sys.argv[1]); from engine import selftest; sys.exit(selftest.run(sys.argv[2]))"
-$r = Invoke-MWNative -Exe $py -Arguments @('-c', $code, $root, $selftestReport) -TimeoutSeconds 1800
-Note $r.Output
 $report = $null
-try { $report = Get-Content -LiteralPath $selftestReport -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
+if ($Update) {
+    # The check just above already proved Meshwright starts; the full self-test would keep
+    # the person waiting another minute or two for Meshwright to come back.
+    Say "      Self-test skipped (-Update)." DarkGray
+} else {
+    Say "      Running Meshwright's self-test: it opens, repairs, reduces and saves" Gray
+    Say "      test models exactly as you would. This takes a minute or two ..." Gray
+    $selftestReport = Join-Path $root "install-selftest.json"
+    Remove-Item -LiteralPath $selftestReport -Force -ErrorAction SilentlyContinue
+    $code = "import os, sys; os.chdir(sys.argv[1]); sys.path.insert(0, sys.argv[1]); from engine import selftest; sys.exit(selftest.run(sys.argv[2]))"
+    $r = Invoke-MWNative -Exe $py -Arguments @('-c', $code, $root, $selftestReport) -TimeoutSeconds 1800
+    Note $r.Output
+    try { $report = Get-Content -LiteralPath $selftestReport -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
+}
 if (-not $report) {
-    $tail = (($r.Output -split "`n") | Where-Object { $_.Trim() } | Select-Object -Last 4) -join ' / '
-    $problems += "The self-test did not finish: $tail"
+    if (-not $Update) {
+        $tail = (($r.Output -split "`n") | Where-Object { $_.Trim() } | Select-Object -Last 4) -join ' / '
+        $problems += "The self-test did not finish: $tail"
+    }
 } else {
     $passed = @($report.steps | Where-Object { $_.status -eq 'passed' }).Count
     $skip = @($report.steps | Where-Object { $_.status -eq 'skipped' }).Count

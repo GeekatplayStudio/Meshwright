@@ -276,6 +276,22 @@ test('replace colour limits the stroke to the colour being replaced, or says wha
     assert.match(logic.replaceOnly(4, 1, 3).problem, /Choose the colour to replace/, 'a filament merged away');
 });
 
+test('[ ] and Shift + wheel step the brush size on the slider grid, inside its range', () => {
+    assert.equal(logic.brushStep(2, 1), 2.5, 'half a percent while small');
+    assert.equal(logic.brushStep(2.5, -1), 2);
+    assert.equal(logic.brushStep(3, 1), 4, 'a whole percent once large');
+    assert.equal(logic.brushStep(4, -1), 3);
+    assert.equal(logic.brushStep(3, -1), 2.5, 'and back down the same way');
+    assert.equal(logic.brushStep(15, 1), 15, 'never past the largest');
+    assert.equal(logic.brushStep(0.5, -1), 0.5, 'never below the smallest');
+    assert.equal(logic.brushStep(7.3, 1), 8.5, 'an odd value lands back on the half-percent grid');
+    assert.equal(logic.brushStep(5, 0), 5, 'no direction, no change');
+    // Up and down retrace each other, so a key held then released ends where it began.
+    for (let p = 0.5; p <= 14; p += 0.5) {      // from 14.5 the step up is cut short at 15
+        assert.equal(logic.brushStep(logic.brushStep(p, 1), -1), p, `up then down from ${p}`);
+    }
+});
+
 test('hue ranges wrap through red and never take in greys; the colour list sorts like a colour wheel', () => {
     assert.equal(logic.inHue(350, 330, 30), true);
     assert.equal(logic.inHue(10, 330, 30), true);

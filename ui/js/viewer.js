@@ -1607,6 +1607,40 @@ class ModelViewer {
         return out.toDataURL('image/png');
     }
 
+    /* A small JPEG of the view as it is now, for the Open dialog's history; null when
+       there is nothing worth a picture. The canvas keeps no copy of its last frame —
+       preserveDrawingBuffer stays off, so every ordinary frame costs what it always
+       did — so this draws one frame of its own and copies it out at once, before the
+       browser clears it. The plate grid is left out of that frame, and the whole
+       view is shrunk into the picture rather than cropped, so a long model keeps
+       both ends. One extra frame, only when a model is opened or saved. */
+    thumbnail(width = 256, height = 192) {
+        if (!this.mesh || this.capture || this.idle) return null;
+        const source = this.renderer.domElement;
+        const sw = source.width, sh = source.height;
+        if (!sw || !sh) return null;
+        const gridWas = this.grid ? this.grid.visible : false;
+        try {
+            if (this.grid) this.grid.visible = false;
+            this.renderer.render(this.scene, this.camera);
+            const out = document.createElement('canvas');
+            out.width = width; out.height = height;
+            const ctx = out.getContext('2d');
+            const bg = this.scene.background;
+            ctx.fillStyle = bg && bg.isColor ? `#${bg.getHexString()}` : 'black';
+            ctx.fillRect(0, 0, width, height);
+            const scale = Math.min(width / sw, height / sh);
+            const w = sw * scale, h = sh * scale;
+            ctx.drawImage(source, (width - w) / 2, (height - h) / 2, w, h);
+            return out.toDataURL('image/jpeg', 0.85);
+        } catch (e) {
+            return null;
+        } finally {
+            if (this.grid) this.grid.visible = gridWas;
+            this.requestRender();
+        }
+    }
+
     endCapture() {
         const c = this.capture;
         if (!c) return;

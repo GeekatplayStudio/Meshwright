@@ -200,9 +200,50 @@ class AppApi:
 
     @_guarded
     def browse_forget_recent(self) -> dict:
+        """Clear history: everything opened and saved, and the pictures of them."""
         from engine import browse
         browse.forget_all()
         return {"success": True}
+
+    @_guarded
+    def browse_history(self) -> dict:
+        """What the Open dialog shows first: models worked on, and files saved from here."""
+        from engine import browse
+        return {"success": True, **browse.history()}
+
+    @_guarded
+    def browse_forget(self, path: str, group: str = "") -> dict:
+        """Take one file out of the history. The file itself is left alone."""
+        from engine import browse
+        return {"success": True, "forgotten": browse.forget(path, group)}
+
+    @_guarded
+    def browse_history_picture(self, path: str) -> dict:
+        from engine import browse
+        return {"success": True, **browse.history_picture(path)}
+
+    @_guarded
+    def browse_keep_picture(self, path: str, picture: str) -> dict:
+        """
+        A picture of the model on screen, taken just after it was opened or saved.
+
+        The window takes it a moment later, so by then a different model may be
+        showing. It is kept only if `path` is the file now open or one saved from
+        it since, so a card never carries a picture of some other model.
+        """
+        from engine import browse
+
+        def same(other) -> bool:
+            try:
+                return bool(other) and os.path.normcase(os.path.abspath(other)) == os.path.normcase(os.path.abspath(path))
+            except (TypeError, ValueError):
+                return False
+        on_screen = same(self.svc.file_path) or any(
+            str(step.get("operation", "")).startswith("export") and same(step.get("path"))
+            for step in list(self.svc.history))
+        if not on_screen:
+            return {"success": True, "kept": None}
+        return {"success": True, "kept": browse.keep_thumbnail(path, picture)}
 
     @_guarded
     def browse_look(self, path: str, px: int = 0) -> dict:
@@ -303,6 +344,14 @@ class AppApi:
     @_guarded
     def set_size(self, longest_mm: float = 0.0) -> dict:
         return self.svc.set_size(longest_mm)
+
+    @_guarded
+    def scale_info(self) -> dict:
+        return self.svc.scale_info()
+
+    @_guarded
+    def fix_scale(self, fix: str = "", factor: float = 0.0) -> dict:
+        return self.svc.fix_scale(fix=fix, factor=factor)
 
     @_guarded
     def thicken_walls(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0, force: bool = False) -> dict:
@@ -537,6 +586,73 @@ class AppApi:
         webbrowser.open(url)
         return {"success": True}
 
+    # ------------------------------------------------------------------ updates
+    # engine.updater does the work; these only connect it to the window. Every one of
+    # them answers {success, ...}: the updater words its own failures for the person.
+    _updater = None
+    _closing_for_update = False
+
+    def _update_manager(self):
+        # Private, so pywebview does not offer the manager itself to the page.
+        if self._updater is None:
+            from engine.updater import UpdateManager
+            self._updater = UpdateManager(busy=self._update_blocker, has_model=lambda: bool(self.svc._states),
+                                          quit_app=self._close_for_update)
+        return self._updater
+
+    def _update_blocker(self):
+        """Why an update cannot start now, or None. Closing would stop a batch half-way through."""
+        batch = self.svc._batch
+        if batch is not None and batch.state in ("running", "paused", "stopping"):
+            return ("A batch fix is running. Let it finish, or stop it, then choose Update again. "
+                    "Closing Meshwright now would leave the model it is working on unfinished.")
+        return None
+
+    def _close_for_update(self):
+        # on_closing (in main) sees this and keeps the open model's snapshots for recovery.
+        self._closing_for_update = True
+        window = self._window
+        if window is not None:
+            window.destroy()
+
+    @_guarded
+    def update_check(self, force: bool = False) -> dict:
+        """Ask GitHub whether there is a newer version. Unforced: at most once a day, and only if turned on."""
+        return self._update_manager().check(force=bool(force))
+
+    @_guarded
+    def update_start(self, confirmed: bool = False) -> dict:
+        """Download, verify and install the newer version. With a model open, asks first (needs_confirm)."""
+        return self._update_manager().start(confirmed=bool(confirmed))
+
+    @_guarded
+    def update_status(self, previous: bool = False) -> dict:
+        """Progress of the update under way; with `previous`, also how the last one ended (told once)."""
+        out = self._update_manager().status()
+        if previous:
+            from engine.updater import take_outcome
+            out["previous"] = take_outcome()
+        return out
+
+    @_guarded
+    def update_cancel(self) -> dict:
+        return self._update_manager().cancel()
+
+    @_guarded
+    def update_settings(self, auto_check=None, skip_version=None) -> dict:
+        """Change what was given (None leaves it); return all of it. An empty skip_version clears it."""
+        from engine.updater import change_settings
+        return {"success": True, "current": __version__, **change_settings(auto_check, skip_version)}
+
+    @_guarded
+    def update_open_page(self, url: str = "") -> dict:
+        """A page of Meshwright's own releases, in the browser. Nothing else can be opened this way."""
+        import webbrowser
+
+        from engine.updater import PAGE_PREFIX, RELEASES_PAGE
+        webbrowser.open(url if isinstance(url, str) and url.startswith(PAGE_PREFIX) else RELEASES_PAGE)
+        return {"success": True}
+
     # ------------------------------------------------------------------ export
     @_guarded
     def export_stl_file(self, scale_unit: str = "mm", align_origin: bool = True) -> dict:
@@ -658,6 +774,19 @@ class AppApi:
         if not path:
             return {"success": False, "canceled": True}
         return self.svc.export_report(path)
+
+    # ------------------------------------------------------------------ resource monitor
+    @_guarded
+    def resource_usage(self, panel_open: bool = True) -> dict:
+        """The latest reading of what Meshwright is using (engine/resources.py).
+
+        Free to call: a background thread takes the readings, and asking is what keeps
+        it going — once a second while the panel is open, every five seconds for the
+        closed tab's colour, and not at all once nothing has asked for half a minute.
+        """
+        from engine import resources
+        monitor = resources.monitor_for(self, model=lambda: resources.model_footprint(self.svc))
+        return monitor.latest(panel_open=bool(panel_open))
 
 
 def _set_window_icon(title: str, ico_path: str):
@@ -789,7 +918,10 @@ def main():
             window.evaluate_js(f"window.meshwright.offerRecovery({json.dumps(sessions)})")
 
     def on_closing():
-        api.svc.close()
+        from engine import resources
+        resources.stop_for(api)                 # the resource monitor's thread, if it ran
+        # Closing to update was not the person's choice: their model is kept for recovery.
+        api.svc.close(keep_recovery=api._closing_for_update)
 
     window.events.loaded += on_loaded
     window.events.closing += on_closing

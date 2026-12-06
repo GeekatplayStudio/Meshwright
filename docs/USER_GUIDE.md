@@ -11,6 +11,23 @@ For `.blend` files, install Blender or set `MESHWRIGHT_BLENDER` to its executabl
 
 Supported: **BLEND, OBJ, FBX, GLB, GLTF, STL, PLY, 3MF, DAE, OFF, 3DS**.
 
+**Open model** (or <kbd>Ctrl</kbd>+<kbd>O</kbd>) opens on your **History** once you have opened
+something, so the model you were working on is one click away. It has two groups:
+
+- **Recently worked on**: models you opened, newest first.
+- **Saved from Meshwright**: files you exported, with their format and the model each came from.
+
+Each card shows a picture of the model as it looked in the 3D view, its name and folder, when you
+last opened or saved it, and its size. Click a card, or pick it with the arrow keys and press
+<kbd>Enter</kbd>, to open it. The **×** on a card (or <kbd>Delete</kbd>) takes it off the list;
+the file itself is not touched. A file that has been moved or deleted stays on the list, dimmed
+and marked *Moved or deleted*, until you click **Forget**. **Clear history**, at the bottom,
+empties the list; click it twice to confirm.
+
+Your folders and drives are down the left as before, and **Windows dialog…** at the top right
+opens the standard Windows one instead. The files a batch fix writes and the copies inside a model
+pack are not added to the history.
+
 Meshwright ships no 3D models — it is a workshop for files you already have, so nothing has to be
 downloaded and no model folder has to be configured. To try it without a file of your own, click
 **Load demo model** in the empty viewport: a small object is built in memory with a hole in it, a
@@ -27,7 +44,7 @@ The cards on the right run in the order the work is done, under a heading for ea
 | Step | Cards |
 |---|---|
 | **Inspect** | the readiness score · **Diagnostics** · **Measurements** · **Separate pieces** (shown only when the model is in pieces) |
-| **Fix & shape** | **Repair** · **Orientation** · **Simplify** (fewer polygons) |
+| **Fix & shape** | **Repair** · **Orientation** · **Fix scale** · **Simplify** (fewer polygons) |
 | **Surface & colour** | **Texture & PBR** · **Colour printing** |
 | **Before you print** | **Print check** · **Wall thickness** · **Jewellery** (rings for wax casting) |
 | **Export** | **Export file** |
@@ -94,6 +111,26 @@ You cannot remove every piece.
 Turn on **Rotate** in the viewport toolbar (<kbd>R</kbd>) and drag the rings, or use **X / Y / Z +90°**
 in the Orientation card. Rotation is instant in the viewport and turns the model itself, so every
 export comes out turned.
+
+## Fix scale — a model in the wrong units
+
+A model file does not say which units its numbers are in. Meshwright reads them as millimetres,
+as slicers do, so a model made in **centimetres** opens ten times too small, one made in
+**metres** a thousand times too small, and one made in **inches** 25.4 times too small. Some come
+the other way, ten or a thousand times too large.
+
+The **Fix scale** card (under *Fix & shape*) shows the size now. Choose how the model was made —
+*Made in centimetres (×10)*, *Made in metres (×1000)*, *Made in inches (×25.4)*, *10 times too
+large (÷10)*… or *Another amount…* — and the line under the list shows the size it will become.
+**Fix scale** applies it. Only the size changes: the faces, the colours and the textures stay
+exactly as they were, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> puts it back.
+
+When a model opens at a size that cannot be millimetres — 1.5 mm or less along its longest side,
+or over a metre — the card opens by itself, says what the model probably is (*"If it was made in
+metres, it is 150 mm along its longest side"*) and has that choice ready, marked *Likely*. To give an exact size
+instead, type it under **Or make the longest side (mm)** and press **Set size**.
+
+Do this first, before repairing or checking walls: every measurement after it depends on the size.
 
 ## Simplify — fewer polygons
 
@@ -189,6 +226,12 @@ For printers that hold more than one filament — a Bambu Lab P3C with its seven
 printer with an AMS. Open the **Colour printing** card on a model that has colour: a texture,
 vertex colours, or parts in different materials.
 
+A 3MF opens in its colours too: one painted in Bambu Studio, Orca Slicer, Creality Print or
+PrusaSlicer shows each filament in the spool colour saved in the project, and one with colours
+or materials from a design program shows those. If a painted 3MF does not say what colour its
+filaments are, each filament is shown in a stand-in colour of its own so you can still see
+which parts are which.
+
 The card reads top to bottom in the order you use it:
 
 1. **How many filaments** — how many the printer can use for this print, 2 to 7.
@@ -230,7 +273,9 @@ original colours** (the last button in that section) and start again, and every 
   how strong and how bright the colour must be, and a filament. *Apply to whole model* sends
   everything in that range to it.
 - **Paint on model** — choose a filament and a brush size, then drag on the model. Drag on
-  empty space to turn the view as usual. *Only paint over* limits the brush to a colour range,
+  empty space to turn the view as usual. While painting, <kbd>[</kbd> and <kbd>]</kbd> make
+  the brush smaller and larger, and so does holding <kbd>Shift</kbd> while turning the mouse
+  wheel; the ring on the model shows the new size at once. *Only paint over* limits the brush to a colour range,
   the selected colours or one filament, so you can be careless with the edges. *Fill patch*
   repaints one whole outlined area with a click. *Put back* is the eraser. Press
   <kbd>Esc</kbd> to stop painting.
@@ -249,7 +294,8 @@ needs them as much as any other.
 Then **export as 3MF** with **Export colour 3MF** at the bottom of the card. Bambu Studio and Orca Slicer open it already painted, on the printer you
 have selected there, using its filaments in the order shown in the card — *load these in this
 order: 1 blue, 2 white, 3 red*. If the slicer's colours look different, that is only its filament
-list: set them to match, or press **Sync** to read the real spools off the printer. OBJ keeps
+list: set them to match, or press **Sync** to read the real spools off the printer. Open the
+3MF in Meshwright again and it shows the colours you exported it with. OBJ keeps
 the colours for other programs. An STL saved here remembers its colours for Meshwright itself — open it again and they are back — but slicers do not read colour from an STL, so print from the 3MF.
 
 ## Wall thickness
@@ -402,6 +448,62 @@ can follow a long run without watching the window.
 
 Estimates scale with the model: repairing two million faces is announced as "about 1–2 minutes",
 while a small part is "a moment".
+
+### Resource use
+
+The thin **Resources** tab along the left edge, just under the top bar, shows how hard Meshwright is
+working your computer. Its colour is the short answer:
+
+- **Green**: light. Nothing to worry about.
+- **Amber**: heavy. Meshwright is using a large share of the memory, graphics memory or processor,
+  or the computer itself is running short of memory.
+- **Red**: very heavy. The computer may slow down, or a big model may fail to open.
+- **Grey**: not measured yet.
+
+Hover over the tab to read which one it is and what helps. Click it (or press <kbd>Enter</kbd> on
+it) to open the full panel; the 3D view moves over to make room. The panel shows Meshwright's
+processor, memory (RAM), graphics card (GPU) and graphics memory (VRAM) use, with the last minute
+as a small graph, the same figures for the whole computer, and the open model's faces, vertices and
+an estimate of the memory it holds, undo steps included. Click **Hide** or press <kbd>Esc</kbd> to
+close it. Meshwright remembers whether you left it open.
+
+The figures count everything Meshwright runs, including the parts of Windows that draw the 3D view.
+If Windows does not report graphics card use (over Remote Desktop, or with some older graphics
+drivers), the graphics rows say **Not available** and why, instead of showing a misleading zero.
+Measuring costs a few milliseconds a second, and the panel says exactly how much at the bottom.
+
+## Updates
+
+Meshwright tells you when a newer version is out. A few seconds after it starts, at most once a day,
+it asks GitHub, where Meshwright is published, for the latest version. It sends nothing about you or
+your models, only its own version number. If there is a newer one, a small notice appears in the
+bottom-left corner:
+
+- **What's new** opens the list of changes.
+- **Update now** downloads the new version and checks it against the fingerprint (SHA-256) GitHub
+  publishes for it. A download that does not match is deleted and never used. Meshwright then closes,
+  installs the new version and starts again by itself. A progress bar shows the download.
+- **Not now** hides the notice. It comes back with the next daily check.
+- **Skip this version** stops the notice for this version. You hear again when a newer one comes out.
+
+If a model is open, Meshwright asks before it closes. It keeps a recovery copy of the model's shape
+after your last change, and offers it back when it starts again. Colours, textures and the undo
+history are not part of that copy, so export the model first if you need them. While a batch fix is
+running, Update waits: let the batch finish, or stop it, first.
+
+How the update is installed depends on how you installed Meshwright:
+
+- **Meshwright-Setup**: the new installer runs with a progress bar and asks nothing.
+- **The ZIP and install.bat**: a black window copies the new files in and installs anything new they
+  need. If any step fails, it puts every file back and starts the old version again. The log is
+  `update-log.txt` in the Meshwright folder.
+- **A git clone**: Meshwright only tells you the new version number. Run `git pull` yourself.
+
+When Meshwright starts again it tells you whether the update worked.
+
+**About** has an **Updates** section: the version you have, a **Check for updates** button, and the
+**Automatically check for updates** switch. With the switch off, Meshwright never asks GitHub on its
+own; the button still works.
 
 ## Safety
 

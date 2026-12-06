@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.1.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.2.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -58,7 +58,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.1.0.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.2.0.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -282,7 +282,9 @@ Anything too fine is listed, counted and clickable — it lights up on the model
 
 ### 11 · Open a file and see what it is
 
-Windows draws 3D thumbnails through Microsoft's 3D Viewer, which is no longer part of Windows 11 — so the standard Open dialog shows a row of identical blank icons and a filename to guess from. **Open model** therefore opens Meshwright's own browser instead: highlight a file and it draws the model, and reports the format, size, triangle count, dimensions, whether it carries textures, and roughly how long it will take to open. Pictures fill in beside the rows, so a folder can be read at a glance, and files you opened before are one click away under **Recent**.
+Windows draws 3D thumbnails through Microsoft's 3D Viewer, which is no longer part of Windows 11 — so the standard Open dialog shows a row of identical blank icons and a filename to guess from. **Open model** therefore opens Meshwright's own browser instead: highlight a file and it draws the model, and reports the format, size, triangle count, dimensions, whether it carries textures, and roughly how long it will take to open. Pictures fill in beside the rows, so a folder can be read at a glance.
+
+Once you have opened something, **Open model** starts on your **History**: the models you worked on recently and the files you saved from Meshwright, each as a card with a picture taken from the 3D view, its folder, when you last used it and its size. Saved files also say their format and which model they came from. One click opens a card; × forgets it without touching the file. A file that has been moved or deleted is dimmed and marked *Moved or deleted* rather than causing an error.
 
 Nothing is loaded to make a picture — each file is sampled and lit, so a 249 MB five-million-face STL is drawn in about 0.7 s and a 67 MB GLB in about 0.2 s, against the 7.7 s that opening that GLB actually takes. The Windows dialog is still one click away, and drag-and-drop is unchanged.
 
@@ -380,6 +382,18 @@ One button makes a folder with everything a web page, shop listing or video need
 
 **Batch fix…** fixes every model in a folder — and its subfolders, if you say so — one after another: repair and small triangles always, fewer triangles or quads only if you ask. Each is saved beside its original as `name-GS-date-time-fixed`; originals are never changed and earlier fixes are skipped. A progress panel shows every file and the time left; **Pause** and **Stop** act at once, even halfway through a long repair, and nothing half-saved is left behind. Each model runs in a process of its own, so memory is freed between models and the model you have open is not touched. A CSV report of every file lands in the folder at the end.
 
+### 19 · Fix scale — models made in centimetres, metres or inches
+
+No model file says what its numbers mean, so a model made in centimetres opens ten times too small and one made in metres a thousand times. The **Fix scale** card shows the size now, offers *Made in centimetres (×10)*, *Made in metres (×1000)*, *Made in inches (×25.4)* or *10 times too large (÷10)*… with the size it will become, and fixes it in one undoable step — colours and textures untouched. When a model opens at a size that cannot be millimetres, the card opens by itself and suggests the likely unit.
+
+### 20 · See what it costs your computer
+
+A thin **Resources** tab on the left edge, under the top bar, turns green, amber or red with how hard Meshwright is working your computer, and its tooltip says why and what helps. Click it and a panel slides out — the 3D view moves over, nothing is covered — with Meshwright's processor, memory (RAM), graphics card (GPU) and graphics memory (VRAM) use and a one-minute graph of each, the same figures for the whole computer, and the open model's faces, vertices and roughly how much memory it holds. Where Windows does not report graphics use (Remote Desktop, some older drivers) it says so instead of showing zero. Measuring costs a few milliseconds a second and stops when nothing is looking.
+
+### 21 · Keeps itself up to date
+
+A few seconds after it starts, at most once a day, Meshwright asks GitHub whether a newer version is out — sending nothing but its own version number — and shows a small notice with what's new and **Update now · Not now · Skip this version**. Update now downloads the new version, checks it against GitHub's SHA-256 fingerprint, closes, installs and starts again; an open model is offered back after the restart. About → **Check for updates** does the same on demand, and the automatic check can be switched off there.
+
 
 ---
 
@@ -410,7 +424,7 @@ The cards on the right are in the order the work is done, under a heading for ea
 | Step | Cards |
 |---|---|
 | **Inspect** | readiness score · Diagnostics · Measurements · Separate pieces (only when the model is in pieces) |
-| **Fix & shape** | Repair · Orientation · Simplify (fewer polygons) |
+| **Fix & shape** | Repair · Orientation · Fix scale · Simplify (fewer polygons) |
 | **Surface & colour** | Texture & PBR · Colour printing |
 | **Before you print** | Print check · Wall thickness · Jewellery (rings for wax casting) |
 | **Export** | Export file |
@@ -429,7 +443,9 @@ with Repair shut still shows you the report.
 | <kbd>Ctrl</kbd>+<kbd>Y</kbd> Redo | <kbd>Ctrl</kbd>+<kbd>R</kbd> Repair | <kbd>Ctrl</kbd>+<kbd>U</kbd> Re-analyse | <kbd>Ctrl</kbd>+<kbd>A</kbd> Select pieces |
 | <kbd>Ctrl</kbd>+<kbd>N</kbd> Close model | <kbd>Del</kbd> Remove pieces / close | <kbd>R</kbd> Gizmo | <kbd>F</kbd> Fit |
 | <kbd>W</kbd> Wireframe | <kbd>E</kbd> Open edges | <kbd>G</kbd> Plate | <kbd>1</kbd>–<kbd>7</kbd> Views |
-| <kbd>Ctrl</kbd>+<kbd>`</kbd> Console | <kbd>Esc</kbd> Clear / close | <kbd>?</kbd> Help | |
+| <kbd>Ctrl</kbd>+<kbd>`</kbd> Console | <kbd>Esc</kbd> Clear / close | <kbd>?</kbd> Help | <kbd>[</kbd> <kbd>]</kbd> Brush size |
+
+**While painting colour:** <kbd>[</kbd> and <kbd>]</kbd>, or <kbd>Shift</kbd>+mouse wheel, make the brush smaller and larger.
 
 **In the viewport:** click a piece to select it, <kbd>Shift</kbd>+click to add or remove one, **<kbd>Alt</kbd>+drag** to rubber-band a box over several (<kbd>Shift</kbd> as well to add them to what is already chosen), and **right-click** for what can be done to the selection.
 
@@ -541,6 +557,7 @@ Meshwright is a careful integration of the best open mesh libraries. Full credit
 | [docs/MCP.md](docs/MCP.md) | MCP server setup and every tool |
 | [docs/API.md](docs/API.md) | Python API reference |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the engine is put together |
+| [docs/design/MODEL_TABS.md](docs/design/MODEL_TABS.md) | Design proposal: several models open as tabs, with measurements (not built yet) |
 | [docs/LICENSES.md](docs/LICENSES.md) | Third-party licences in full |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, tests, style |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |

@@ -6,6 +6,7 @@ Everything here works with the per-corner UV channel held on the current state
 engine/texture/uv_channel.py for why that distinction matters.
 """
 import os
+import time
 
 from engine import validation as V
 from engine.texture import (
@@ -159,6 +160,8 @@ class TextureServiceMixin:
             with self._job("bake_glb", f"Baking PBR materials to {os.path.basename(p)}"):
                 res = self.materials.bake_and_export_glb(st.mesh, p, st.uv)
             self.log(f"Saved baked GLB ({res['size_mb']} MB) to {p}", "ok")
+            self.history.append({"operation": "export_glb_baked", "path": p, "time": time.strftime("%H:%M:%S")})
+            self._remember_save(p, "glb_baked")
             return res
 
     def _detect_and_bind_textures(self, path: str, mesh, corner_uv=None):

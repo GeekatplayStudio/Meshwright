@@ -101,6 +101,18 @@
             return Number.isFinite(size) && size > 0 ? size * p / 100 : 0;
         },
 
+        /* One step of [ ] or the Shift-wheel: half a percent while the brush is small, where
+           half a percent is a visible change, a whole percent once it is large. Always lands
+           on the slider's own half-percent grid and inside its 0.5-15 range. */
+        brushStep(percent, direction) {
+            const p = Math.min(15, Math.max(0.5, Number(percent) || 2));
+            const dir = Math.sign(Number(direction) || 0);
+            if (!dir) return p;
+            const step = (dir > 0 ? p >= 3 : p > 3) ? 1 : 0.5;
+            const next = Math.round((p + dir * step) * 2) / 2;
+            return Math.min(15, Math.max(0.5, next));
+        },
+
         /* A hue inside a clockwise range that may wrap through red: [330, 30] holds 350 and 10. */
         inHue(hue, from, to) {
             const h = ((Number(hue) % 360) + 360) % 360;
@@ -1003,7 +1015,8 @@
         $('colourBrushTargetLabel').textContent = replacing ? 'With' : 'Paint with';
         $('colourBrushSize').value = prefs.brushSize;
         $('colourBrushSizeValue').textContent = `${prefs.brushSize}%`;
-        $('colourBrushSize').title = `${prefs.brushSize}% of the model's largest side`;
+        $('colourBrushSize').title = `${prefs.brushSize}% of the model's largest side. `
+            + 'While painting, [ and ] or Shift + mouse wheel change it.';
         $('colourBrushSize').disabled = prefs.brushMode === 'fill';
     }
 
@@ -1026,7 +1039,8 @@
             says = slot ? `Painting with ${describeTarget(slot)}: drag on the model`
                 : 'Putting back as first painted: drag on the model';
         }
-        $('brushBannerText').textContent = says + (painting ? ` · applying…${waiting}` : ' · Esc to stop');
+        const resize = prefs.brushMode === 'fill' ? '' : ' · [ ] resize';
+        $('brushBannerText').textContent = says + (painting ? ` · applying…${waiting}` : `${resize} · Esc to stop`);
     }
 
     /* Tell the viewer what the brush is now. */
@@ -1591,13 +1605,50 @@
             renderBanner();
             pushBrush();
         });
-        $('colourBrushSize').addEventListener('input', () => {
-            prefs.brushSize = Math.min(15, Math.max(0.5, Number($('colourBrushSize').value) || 2));
+        function setBrushSize(percent) {
+            prefs.brushSize = Math.min(15, Math.max(0.5, Number(percent) || 2));
+            $('colourBrushSize').value = prefs.brushSize;
             $('colourBrushSizeValue').textContent = `${prefs.brushSize}%`;
-            $('colourBrushSize').title = `${prefs.brushSize}% of the model's largest side`;
+            $('colourBrushSize').title = `${prefs.brushSize}% of the model's largest side. `
+                + 'While painting, [ and ] or Shift + mouse wheel change it.';
             pushBrush();
-        });
+        }
+        $('colourBrushSize').addEventListener('input', () => setBrushSize($('colourBrushSize').value));
         $('colourBrushSize').addEventListener('change', savePrefs);
+
+        // [ and ] and Shift + mouse wheel change the size while the brush is on, the way
+        // painting programs do, so the ring can be fitted to a patch without leaving it.
+        // Fill patch has no ring, so they do nothing there.
+        let sizeSaveTimer = 0;
+        function stepBrushSize(direction) {
+            if (!brushOn || prefs.brushMode === 'fill') return false;
+            const next = logic.brushStep(prefs.brushSize, direction);
+            if (next !== prefs.brushSize) {
+                setBrushSize(next);
+                clearTimeout(sizeSaveTimer);
+                sizeSaveTimer = setTimeout(savePrefs, 600);
+            }
+            if (app().setStatus) app().setStatus(`Brush size ${prefs.brushSize}%`, 'ok', 1200);
+            return true;
+        }
+        document.addEventListener('keydown', e => {
+            if ((e.key !== '[' && e.key !== ']') || e.ctrlKey || e.altKey || e.metaKey) return;
+            const t = e.target;
+            if (t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName)
+                || (t.tagName === 'INPUT' && !/^(range|radio|checkbox|button)$/.test(t.type)))) return;
+            if (stepBrushSize(e.key === ']' ? 1 : -1)) e.preventDefault();
+        });
+        // Captured on the viewport before the camera sees it, so Shift + wheel resizes the
+        // ring instead of zooming. Windows turns Shift + wheel into sideways scrolling, so
+        // the step comes from whichever of the two deltas moved.
+        $('dropZone').addEventListener('wheel', e => {
+            if (!e.shiftKey || !brushOn || prefs.brushMode === 'fill') return;
+            const delta = e.deltaY || e.deltaX;
+            if (!delta) return;
+            e.preventDefault();
+            e.stopPropagation();
+            stepBrushSize(delta < 0 ? 1 : -1);
+        }, { capture: true, passive: false });
         $('colourBrushLimit').addEventListener('change', () => {
             prefs.brushLimit = $('colourBrushLimit').value;
             // A filament number means something only in this painting; keep it, but do not remember it.

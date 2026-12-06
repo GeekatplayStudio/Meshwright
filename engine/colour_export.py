@@ -17,6 +17,7 @@ filaments.
 Neither holds supports, infill or anything else a slicer decides. This is the model,
 its colours, and which spool each belongs to.
 """
+import json
 import os
 import zipfile
 from xml.sax.saxutils import quoteattr
@@ -34,7 +35,16 @@ CONTENT_TYPES = (
     '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n'
     ' <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n'
     ' <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n'
+    ' <Default Extension="json" ContentType="application/json"/>\n'
     '</Types>\n')
+
+# Where write_3mf keeps the filament colours for Meshwright to read back. A file of
+# Meshwright's own, which nothing in the package refers to: the slicers read the
+# parts they know by name and pass over the rest, so this tells them nothing — which
+# is the point, since a 3MF that names its filaments in the slicer's own settings is
+# opened as a project (see write_3mf). Without it, reopening an export would know
+# which filament paints each triangle but not what colour that filament was.
+PALETTE_ENTRY = "Metadata/meshwright_palette.json"
 
 RELS = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -86,6 +96,9 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "") -> dict:
     printer's filaments 1, 2, 3... in the order of the palette. Which colour goes in
     which position is for Meshwright to say and for the spools to decide: the
     slicer's own "Sync" reads the real colours off the machine anyway.
+
+    The colours are still kept, for Meshwright alone, in PALETTE_ENTRY — so opening
+    the file here again shows each filament in the colour it was exported with.
     """
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64)
@@ -135,6 +148,15 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "") -> dict:
                     for (a, b, c), slot in zip(block, paint)))
             put('    </triangles>\n   </mesh>\n  </object>\n </resources>\n'
                 ' <build>\n  <item objectid="1" printable="1"/>\n </build>\n</model>\n')
+        # Filament n is palette[n - 1], whatever the entries' own slot numbers say,
+        # because that is how the paint codes above were assigned.
+        archive.writestr(PALETTE_ENTRY, json.dumps({
+            "written_by": "Meshwright",
+            "about": "Filament colours of this model's painted triangles, for Meshwright to read back.",
+            "filaments": [{"slot": number, "hex": FC.rgb_to_hex(FC.hex_to_rgb(entry["hex"])),
+                           "name": str(entry.get("name", ""))}
+                          for number, entry in enumerate(palette, start=1)],
+        }, indent=1))
     return {"filaments": len(palette), "painted_faces": int((slots != 1).sum())}
 
 

@@ -224,7 +224,7 @@ def test_a_shortcut_points_at_start_bat_with_the_icon(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["install.ps1", "scripts/Prerequisites.ps1", "scripts/Find-Python.ps1",
-                                  "start.ps1", "install.bat", "start.bat"])
+                                  "start.ps1", "install.bat", "start.bat", "scripts/Run-SetupUpdate.ps1"])
 def test_installer_scripts_are_plain_ascii(name):
     """Windows PowerShell 5.1 and cmd.exe read these in the computer's code page."""
     with open(os.path.join(ROOT, name), "rb") as fh:

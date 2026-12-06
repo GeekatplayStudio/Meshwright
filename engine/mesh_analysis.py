@@ -241,7 +241,7 @@ def analyze_mesh(mesh: trimesh.Trimesh, file_path: str = "") -> dict:
     if max_dim > 0 and (max_dim < TINY_MODEL_MM or max_dim > 1000.0):
         add("scale", "info", "Unusual scale",
             f"Largest dimension is {round(max_dim, 2)} mm. The source file may use different units. "
-            "Open Wall thickness and check the walls to set its real size.")
+            "Use Fix scale (under Fix & shape) to set its real size.")
 
     # Score
     score = 100

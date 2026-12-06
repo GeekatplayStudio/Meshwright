@@ -89,6 +89,25 @@ About 415 MB installed and a 112 MB installer (full edition, measured). Almost a
 of Qt), OpenCV (83 MB) and SciPy (70 MB with its libraries). OpenCV stays deliberately: filling the gutters
 of a 4096 px texture takes 1.5 s with it and 18 s without. Only its 30 MB video codec is dropped.
 
+## Publishing a release
+
+Meshwright updates itself from GitHub's *latest release* (`engine/updater.py`), and the install guide
+sends beginners there for the installer, so a version pushed without a release leaves everyone on the
+old one. Each release needs:
+
+1. The version in `engine/version.py` (and `package.json`), the CHANGELOG section and the README badge.
+2. A tag `v<x.y.z>` on the release commit, matching `engine/version.py` exactly. The updater refuses
+   a source ZIP whose `engine/version.py` says something else.
+3. Two assets on the GitHub Release:
+   - `Meshwright-Setup-<x.y.z>.exe`, from `build.ps1`. Installer installs update with it.
+   - `Meshwright-<x.y.z>-source.zip`, from
+     `git archive --format=zip --prefix=Meshwright-<x.y.z>/ -o dist/Meshwright-<x.y.z>-source.zip v<x.y.z>`.
+     ZIP installs (`install.bat`) update with it.
+
+GitHub records a SHA-256 `digest` for every uploaded asset. The updater downloads only an asset that has
+one, and throws the download away if it does not match. A release without the ZIP still works for
+installer installs; ZIP installs are told to download by hand.
+
 ## Testing the installer safely
 
 **Do not test an installer or uninstaller against your real `%LOCALAPPDATA%\Meshwright`.** That folder

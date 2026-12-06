@@ -142,6 +142,7 @@
                     const res = await api().export_baked_glb();
                     if (res && res.success) {
                         toast('bake', { kind: 'ok', title: 'Baked Model Saved', body: `GLB (${res.size_mb} MB) with embedded PBR textures` });
+                        if (window.meshwrightBrowser) window.meshwrightBrowser.pictureOfSaved(res.path);
                     } else if (res && !res.canceled) {
                         toast('bake', { kind: 'error', title: 'Bake Failed', body: res.error || 'Could not write GLB' });
                     }

@@ -2,6 +2,65 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.2.0] - 2026-12-06
+
+Meshwright keeps itself up to date, remembers what you worked on, and shows what it costs your computer.
+
+### Added
+- **Meshwright updates itself.** A few seconds after it starts, at most once a day, it asks GitHub
+  whether a newer version is out. It sends nothing but its version number, and the check can be
+  turned off in About. A small notice shows the new version, what's new, and **Update now** /
+  **Not now** / **Skip this version**. Update now downloads the new installer (or, for a ZIP
+  install, the new files), checks them against GitHub's SHA-256 fingerprint, closes, installs and
+  starts again. A ZIP install puts every file back if any step fails. An open model is offered back
+  after the restart, and a git checkout is only told to `git pull`. About → **Check for updates**
+  does the same on demand. The first update it can do by itself is from 2.2.0 to the next version.
+- **Open model starts with your history.** Once you have opened something, the Open dialog shows
+  the models you worked on recently and the files you saved from Meshwright, each as a card with a
+  picture taken from the 3D view, its folder, when you last opened or saved it, and its size. Saved
+  files also say their format and which model they came from. One click opens a card; × forgets it
+  without touching the file; **Clear history** empties the list. A file that has been moved or
+  deleted is dimmed and marked *Moved or deleted* instead of causing an error. Batch-fix outputs
+  and the copies inside a model pack are left out. Folders, drives and the Windows dialog are still
+  one click away.
+- **Resource monitor.** A thin *Resources* tab on the left edge, under the top bar, turns green,
+  amber or red with how hard Meshwright is working your computer, and its tooltip says why and
+  what helps. Click it to open a panel (the 3D view moves over; nothing is covered) showing
+  Meshwright's processor, memory (RAM), graphics card (GPU) and graphics memory (VRAM) use with a
+  one-minute graph, the same figures for the whole computer, and the open model's faces, vertices
+  and estimated memory. Where Windows doesn't report graphics use, it says so instead of showing
+  zero. Measuring costs a few milliseconds a second and stops when nothing is looking.
+- **Fix scale.** A new card under *Fix & shape* for models made in other units: choose *It was
+  made in centimetres (×10)*, *metres (×1000)*, *inches (×25.4)*, *It is 10 times too large (÷10)*
+  and the rest, or another amount, and see the size it will become before applying it. Only the
+  size changes (colours and textures stay), and Undo puts it back. When a model opens at a size
+  that cannot be millimetres, the card opens by itself and suggests the likely unit — the same
+  guess the wall check makes. *Or make the longest side* sets an exact size. AI assistants get
+  `scale_info` and `fix_scale`.
+- **Brush size from the keyboard and mouse.** While painting colour, <kbd>[</kbd> and <kbd>]</kbd>
+  make the brush smaller and larger, and so does <kbd>Shift</kbd> + mouse wheel over the model; the
+  ring shows the new size at once. The brush banner and the <kbd>?</kbd> shortcut list say so.
+- **Design for model tabs.** [docs/design/MODEL_TABS.md](docs/design/MODEL_TABS.md) measures what
+  one model costs in memory today and proposes how several could be open at once without holding
+  them all in memory. Not built yet.
+
+### Fixed
+- **A 3MF opens in its colours.** Painting and filament colours from Bambu Studio, Orca Slicer,
+  Creality Print and PrusaSlicer projects, and colours and materials from design programs, now
+  show when the file is opened. A colour 3MF exported from Meshwright comes back in exactly the
+  colours it was saved with (it now carries its palette in a small extra file that slicers ignore);
+  one exported by an earlier version shows each filament in a distinct stand-in colour, and the log
+  says so. A two-part object from a slicer project no longer comes in with both parts twice.
+- **3MF files open several times faster**: a five-million-triangle file in about 25 seconds
+  instead of 77.
+- **Choosing objects from a 3MF project keeps their colours.** The "this file holds N objects"
+  list now shows each object once, under the name it has in the slicer, with its real triangle
+  count; the objects you tick open in their colours, and only those.
+
+### Changed
+- `psutil` is now listed in `requirements.txt` (it was already installed alongside other packages);
+  the install check and the self-test look for it.
+
 ## [2.1.0] - 2026-12-06
 
 Swap one colour for another by painting over it, without touching anything around it.

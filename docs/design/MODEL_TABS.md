@@ -1,0 +1,525 @@
+# Model tabs: design
+
+**Status:** proposal, researched 2026-12-06. Nothing here is built yet.
+
+**The request:** several models open at once as tabs. Inactive models must not all sit in memory, and switching must stay fast.
+
+The measurement scripts lived in a scratch folder and are not part of the repo. Every number below was measured, not estimated. The machine is described in section 2.
+
+---
+
+## 0. Summary
+
+1. **Tabs are not the main memory problem. Today one model is.**
+   - Meshwright keeps every undo state as a full `trimesh.Trimesh` with all of trimesh's derived caches. It also keeps a second copy of the geometry in `_State.shells`, and those copies have caches of their own.
+   - A 1.3 M-face model uses **838–931 MB per geometry state**.
+   - Load it and make three edits, and the process sits at **4–5.3 GB**. At 5.2 M faces it is **15.7–20.6 GB**.
+   - On an 8 GB machine, one dense model with a little history already swaps.
+   - A simulated cache "diet" brings the same 1.3 M textured session from **3.4 GB to 330 MB** of held arrays. That is Phase 0, and it is worth shipping even without tabs.
+2. **Parking an inactive tab to disk is cheap. Re-opening it from the source file is not.**
+   - A full tab bundle as plain uncompressed `.npy` files writes in **0.02–0.08 s** and reads in **0.01–0.08 s** at 1.3 M faces (0.2 s / 0.09 s at 5.2 M) on NVMe.
+   - Re-opening from the file costs **7.5–14 s** at 1.3 M and **52–57 s** at 5.2 M, because analysis, shell splitting and the decimated viewport copy are all redone.
+   - So the bundle must hold the **analysis, the per-piece summary and the viewport display copy**, not only the geometry.
+3. **The viewport bridge is the largest part of a switch.**
+   - pywebview's return path runs `json.dumps`, escapes the result twice (`js_bridge_call`, then `Window.evaluate_js` → `escape_string`), and finally `eval`s a string inside a string.
+   - For a 1.3 M painted, textured model that costs **~0.75 s in the page plus ~0.27 s in Python**.
+   - The same arrays as raw binary over loopback HTTP cost **~0.2 s**.
+4. **Recommended: (b) + (c) + the memory diet.**
+   - One `MeshService` per tab, under a new `Workspace`.
+   - A memory-budgeted LRU keeps a few tabs "hot" and parks the rest to a raw-`.npy` bundle. The same bundle format becomes the crash-recovery format.
+   - The viewer keeps GPU geometry for the 1–3 most recent tabs, so switching back is instant even while the engine side is still restoring.
+5. **Option (d), a worker process per tab, is rejected for now.**
+   - Each process costs +1.2 s to start and +127 MB at baseline, and every API call (100+) would have to be proxied.
+   - Its only unique benefit is that all memory goes back to Windows. In-process clearing left about 15% resident.
+
+---
+
+## 1. Current state: what one model is today
+
+### 1.1 Engine: `engine/service.py` `MeshService` and its mixins
+
+| Attribute | What it is | Per tab? |
+|---|---|---|
+| `file_path`, `original` (a `Trimesh` copy for revert), `_original_uv`, `_original_rgb`, `_original_maps` | The file as opened. `revert()` commits `original.copy()` | yes |
+| `_states` (up to `UNDO_DEPTH`=30 `_State`), `_redo`, `_next_id`, `history` | The undo stack and the operation journal | yes |
+| `_State`: `id, mesh, analysis, operation, shells, uv (F,3,2 f32), rgb (F,3 u8), paint {slots, swatch, auto, hand: F×u8 each, palette, swatches, notes…}, maps` | One accepted state. `shells` is a list of **submesh copies** (`mesh.submesh(...)` in `_prepare`). Paint-only states (`ColourServiceMixin._push_paint`) share `mesh`, `analysis`, `shells` and `uv` with the previous state | yes |
+| `materials` (`engine/texture/material_manager.py` `MaterialManager`) | Up to 6 full-resolution PIL images. Its `version` counter is **per instance and starts at 0** | yes |
+| `preview_detail`, `preview_max_faces` (`DEFAULT_PREVIEW_FACES`=900 000), `_preview_cache` | Viewport detail and the display copy (`engine/preview.py` `build_mesh_preview`, cached on mesh/uv identity) | yes |
+| `_own_cache`, `_hsv_cache`, `_centre_cache` (a cKDTree of face centres), `_snapshot_cache` | Caches for the colour panel, the brush and MCP pictures | yes |
+| `store` (`engine/session_store.py` `SessionStore`) | Crash recovery: one session folder per run, `journal.json`, and a `state_NNNN.npz` per geometry commit (`np.savez_compressed`, vertices f64, faces i64) on a one-thread pool. **Geometry only**: recovery drops UV, colours, paint and textures. Paint-only states are never written. `KEEP_STATES`=30 | yes (one per tab) |
+| `_pack`, `_pack_summary` (`pack_service.py`) | A model pack in progress, driven by the viewer | yes, and it pins the tab |
+| `_batch` (`batch.py` `BatchRunner`) | Folder batch. Each model runs in a helper process (`_batch_worker.py`) and is independent of the open model | **no: workspace-wide** |
+| `lock` (RLock), `log`, `_progress` | | lock per tab; callbacks shared but tagged with the tab |
+| Settings (Blender path), printer catalogue | | global |
+
+Findings from reading the code:
+
+- **`MeshService.clear()` leaves caches behind.** It does not clear `_preview_cache`, `_own_cache`, `_hsv_cache`, `_centre_cache`, `_snapshot_cache` or `_original_maps`. At 1.3 M faces, **517 MB stays in `_preview_cache` after `clear()`**, because it still references the last mesh and its trimesh cache.
+- **`MaterialManager.get_ui_payload()` re-encodes every time.** It encodes the maps to PNG on every call: **1.0 s for a real 4k texture set**, with nothing remembered between calls for the same version.
+- **Texture versions would collide across tabs.** The texture UI (`ui/js/texture_ui.js` `applyTextureState`) compares `texture_version` without knowing which model it belongs to. Per-tab `MaterialManager`s each start at 0, so two tabs would collide.
+
+### 1.2 UI
+
+| Where | Per-model state |
+|---|---|
+| `ui/js/viewer.js` `ModelViewer` | `mesh` (BufferGeometry + `boundsTree` BVH), `wire`, `edgeLines`, `modelGroup` (may hold an unbaked gizmo rotation), `modelOffset`, `shapeBox`, `shellFaceCounts`, `shellMode`, `paintSlots/paintColours/paintKey/paintMode`, PBR textures **on the shared `this.materials`**, `textureData`, `displaceMm`, `mode`, camera position and target, brush, `highlightGroup` |
+| `ui/js/app.js` | `current`, `hasModel`, `shellSelection`, `shellList`, `shellHighlight`, `reduceLineState`, `wantedFaces`, `reduceMode`, the detail slider, the report panel, `#fileName`, `#stateBadge`, `rotateSync`. `showModel(res)` rebuilds every panel from one engine result, which is the hook tabs need |
+| `ui/js/colour.js` | `colours`, `picked`, `pickedFrom`, `brushOn`, `painting`, `wallsThin`, `keepWalls`, `takeOver` (`prefs` are global, in localStorage) |
+| `ui/js/texture_ui.js` | `uvData`, `textureMaps`, `channelImages`, `mapsVersion`, `uvStateId`, `hasUv`, `activeChannel`, UV zoom and pan |
+| `ui/js/printer.js`, `ui/js/ring.js` | The last report or measurement (the chosen printer is a global preference) |
+| Global | `batch.js`, `browser.js`, `pack.js` (busy flag), `walker.js`, toasts, panel widths, all localStorage preferences |
+
+How geometry reaches the page today:
+
+1. `MeshService._result()` → `build_mesh_preview()` base64-encodes the Float32 vertices, Uint32 faces, boundary edges, UVs and paint slots.
+2. pywebview's `util.js_bridge_call` runs `json.dumps`, then `.replace('\\','\\\\').replace("'", "\\'")`.
+3. `Window.evaluate_js` wraps that in `eval("…escape_string(script)…")`, which is a second five-pass escape. It then goes through pythonnet to `ExecuteScriptAsync`.
+4. V8 parses the outer script and `eval`s the inner string. Then come `JSON.parse` and `b64ToBuffer` (`atob` plus a per-byte loop in `app.js`).
+5. `viewer.loadGeometry` runs `computeVertexNormals`, builds the BVH and uploads to the GPU.
+
+### 1.3 Everything a tab must own
+
+**Engine:** one complete `MeshService` without `_batch`. That means:
+- the file, the original, undo, redo and history;
+- the `MaterialManager`;
+- preview detail and its cache;
+- the colour, brush and snapshot caches;
+- the `SessionStore`;
+- any model pack in progress.
+
+**UI:**
+- camera pose, view mode and detail value;
+- the `showModel` result without the base64 (analysis, shells, colour summary, texture summary);
+- shell selection and highlight, reduce target and mode;
+- colour-panel picks, texture-panel channel and UV view;
+- printer and ring results;
+- an optional GPU slot (group, textures and BVH), a thumbnail and a busy flag.
+
+---
+
+## 2. Measurements
+
+**Machine:** AMD Ryzen 9 9900X (12 cores / 24 threads), 96 GB RAM, Windows 11 Pro, RTX 3090.
+- Scratch files were on an NVMe SSD (Samsung 990 PRO); the repo was on a SATA hard disk.
+- Python 3.12.10, numpy 2.5.5, trimesh 5.2.2, pywebview 6.2.1, three r187.
+- Node 24 (V8) stood in for WebView2's V8.
+
+**Test models:**
+- Icospheres with two small extra shells (3 pieces) at 84 480, 1 313 280 and 5 245 440 faces, written as STL, GLB (UV plus a 1024² texture), OBJ (UV) and PLY (vertex colours).
+- A real AI-generated GLB: 694 078 faces, 4096² albedo, roughness, metallic and AO maps plus a 2048² normal map, about 108 MB of images in memory.
+
+**Method:** timings are best-of-N. File loads used a warm OS file cache; cold reads were measured separately with `FILE_FLAG_NO_BUFFERING`.
+- Icosphere face arrays are very regular, so they compress better (2.5×) than the real model (1.9×).
+- `lz4` and `zstandard` are not installed. zlib level 1 (stdlib) stands in for them; zstd or lz4 would compress about 3–10× faster.
+
+### 2.1 Opening from the original file
+
+`load_model` is the parser alone (`with_stats=False`). `MeshService.load` is the whole open: parse, texture binding, shell split, `analyze_mesh` and the viewport preview. Times are in seconds.
+
+| Model | Faces | `load_model` | `MeshService.load` total | of which preview (cold) |
+|---|---:|---:|---:|---:|
+| sphere STL | 84 480 | 0.10 | 0.31 | 0.01 |
+| sphere GLB (UV) | 84 480 | 0.06 | 0.32 | 0.04 |
+| sphere STL | 1 313 280 | 1.79 | **7.47** | 0.87 |
+| sphere GLB (UV) | 1 313 280 | 0.76 | **9.48** | 3.74 |
+| sphere OBJ (UV) | 1 313 280 | 4.90 | **14.21** | 1.65 |
+| sphere PLY (vertex colours) | 1 313 280 | 1.41 | **11.35** | 4.96 |
+| real GLB, 4k maps | 694 078 | 1.53 | **5.68** | 0.52 |
+| sphere STL | 5 245 440 | 13.9 | **52.4** | 7.2 |
+| sphere GLB (UV) | 5 245 440 | 8.1 | **56.6** | 15.7 |
+
+Two other figures:
+- A Python helper process (`import engine.service`) takes **1.2 s** to start and holds **127 MB** at baseline.
+- Undo today at 1.3 M faces takes **1.4–3.0 s**, mostly rebuilding the preview.
+
+### 2.2 RAM per model as Meshwright holds it
+
+"Session" means: load, then `rotate`, `set_size` and `move_pieces`, then three paint states. "One geometry state" is the numpy and PIL bytes held by one state, each shared buffer counted once. RSS figures are above the 128 MB baseline after imports. Peak is for the whole process.
+
+| Model | One geometry state | of which trimesh cache | RSS after load | RSS for the session | Peak working set |
+|---|---:|---:|---:|---:|---:|
+| sphere 84k STL | 54 MB | 29 MB | 116 MB | 239 MB | 389 MB |
+| sphere 1.3M STL | **838 MB** | 447 MB | 2 071 MB | **3 962 MB** | 4 670 MB |
+| sphere 1.3M GLB | **931 MB** | 507 MB | 1 893 MB | **5 278 MB** | 6 246 MB |
+| sphere 1.3M PLY | 842 MB | 447 MB | 1 904 MB | 5 415 MB | 6 127 MB |
+| real 694k GLB (incl. 108 MB maps) | 503 MB | 236 MB | 924 MB | 2 694 MB | 2 999 MB |
+| sphere 5.2M STL | **3 347 MB** | 1 783 MB | 8 244 MB | **15 699 MB** | 17 014 MB |
+| sphere 5.2M GLB | **3 710 MB** | 2 024 MB | 7 378 MB | **20 605 MB** | 21 782 MB |
+
+What a 1.3 M current state is made of:
+
+| Part | Size |
+|---|---:|
+| vertices + faces | 45 MB |
+| trimesh cache, total | 447 MB |
+| …`triangles` | 90 MB |
+| …`edges`, `edges_sorted` | 60 MB each |
+| …`face_normals`, `edges_face`, `triangles_cross`, `face_angles`, `edges_unique_inverse`, `edges_unique`, `triangles_center` | 30 MB each |
+| …`edges_unique_idx` | 15 MB |
+| …`area_faces` | 10 MB |
+| shells: geometry copy | 45 MB |
+| shells: their own caches (`is_watertight` and `volume`, computed in `_result`) | 301 MB |
+| paint-only state | 5 MB (20 MB at 5.2 M) |
+
+**Diet simulation.** Old states keep only vertices and faces. The current state keeps only `face_normals`, `area_faces` and the scalar properties. Shells become face-count ranges.
+- The 1.3 M GLB session (two geometry edits, three paint states) drops to **330 MB of held arrays (was 3 425 MB)** and **685 MB RSS (was 5 278 MB)**.
+- Undo afterwards (paint → paint) took 0.39 s.
+- Trimming only the old states' caches gave 2 253 → 1 089 MB, and a geometry undo afterwards took 2.6 s (today: 1.4–3.0 s).
+
+**Memory is not fully returned to Windows.**
+- On a 1.3 M model, `clear()` followed by gc left 859 MB above baseline; 517 MB of that was `_preview_cache`.
+- After clearing the caches as well, **334 MB stayed resident**. That is allocator retention from the roughly 2.2 GB the load used.
+
+### 2.3 Park and restore formats (one tab's current state)
+
+The bundle holds:
+- vertices f64, faces u32, uv f32 (F,3,2), rgb u8 and the paint layers (F,4) u8;
+- the viewport display copy: `pv_vertices` f32, `pv_faces` u32, `pv_uv` and `pv_face_map`;
+- a small JSON (analysis, history, shell counts, palette), under 0.1 MB, which reads and writes in about 1 ms.
+
+Cells below are write seconds / read seconds (warm) / size in MB.
+
+| Format | 1.3M GLB (87 MB raw) | real 694k GLB (52 MB raw) | 5.2M GLB (282 MB raw) |
+|---|---|---|---|
+| **Today's snapshot**: `savez_compressed`, geometry only, f64/i64 | 1.31 / 0.083 / 12.5 *(geometry only)* | 0.82 / 0.046 / 7.7 | 5.36 / 0.30 / 50 |
+| npz, uncompressed, full bundle | 0.075 / 0.076 / 87 | 0.035 / 0.028 / 52 | 0.185 / 0.14 / 282 |
+| npz, zlib-6 | 3.28 / 0.20 / 34 | 2.15 / 0.14 / 27 | 10.4 / 0.70 / 101 |
+| **raw `.npy` per array, `np.load`** | **0.047 / 0.037** / 87 | **0.019 / 0.018** / 52 | **0.19 / 0.09** / 282 |
+| raw `.npy`, `mmap_mode='r'`, open only | – / 0.001 | – / 0.001 | – / 0.001 |
+| raw `.npy`, mmap + copy to RAM | – / 0.053 | – / 0.030 | – / 0.17 |
+| pickle protocol 5, dict of arrays | 0.036 / 0.028 / 87 | 0.020 / 0.016 / 52 | 0.16 / 0.08 / 282 |
+| pickle of the live `Trimesh` with its caches | 0.39 / 0.13 / **552** | 0.12 / 0.06 / 260 | 1.59 / 0.63 / **2 204** |
+| zlib-1 per array (stand-in for lz4/zstd) | 0.89 / 0.21 / 35 | 0.87 / 0.15 / 28 | 2.86 / 0.63 / 103 |
+
+For the 1.3 M STL (no UV, 54 MB raw), `.npy` writes in 0.019 s and reads in 0.014 s. Today's snapshot takes 1.41 s to write and 0.087 s to read.
+
+Cold, unbuffered reads:
+- NVMe: **5.3–5.7 GB/s**. The 87 MB bundle reads in 16 ms; the 282 MB bundle in 50 ms.
+- SATA hard disk: **133 MB/s**. A 67 MB GLB took 0.48 s, so a 1 M bundle on a hard disk would take about **0.4–0.65 s**.
+
+From arrays in RAM to a ready `_State` and engine result, in seconds:
+
+| Step | 1.3M STL | 1.3M GLB | 1.3M PLY | 694k real | 5.2M GLB |
+|---|---:|---:|---:|---:|---:|
+| `Trimesh(process=False)` | 0.004 | 0.009 | 0.011 | 0.002 | 0.020 |
+| rebuild shells from ranges (`submesh`) | 0.49 | 0.77 | 1.10 | 0.29 | 2.79 |
+| shell properties `_result` asks for | 0.89 | 1.00 | 1.70 | 0.28 | 4.43 |
+| **preview rebuilt from scratch** (painted) | 3.99 | 9.38 | 6.45 | 0.76 | **21.5** |
+| **preview from the parked display copy** | 0.24 | 0.36 | 0.35 | 0.36 | 0.38 |
+
+The remaining ~0.25–0.38 s is the paint vertex split and the base64 encoding. Storing the post-split arrays too would leave only the encoding.
+
+### 2.4 Getting geometry into the viewer
+
+Python steps are in seconds; page steps in milliseconds (V8 under Node).
+
+| | 1.3M STL | 1.3M GLB, painted | 694k real GLB | 84k GLB |
+|---|---:|---:|---:|---:|
+| faces sent (capped by `DEFAULT_PREVIEW_FACES`) | 899 996 | 899 996 | 694 078 | 84 480 |
+| JSON payload / raw binary equivalent | 20.6 / 15.4 MB | **52.9 / 39.7 MB** | 24.1 / 18.0 MB | 2.4 / 1.8 MB |
+| `_result()` with the preview cached (s) | 0.042 | 0.38–0.48 | 0.049 | 0.005 |
+| `json.dumps` + both pywebview escapes (s) | 0.10 | **0.27** | 0.10 | ~0.005 |
+| V8: evaluate the nested-eval script (ms) | 111 | **549** | 169 | 4* |
+| `JSON.parse` / base64 decode (ms) | 8 / 20 | 18 / 52 | 11 / 27 | 2 / 4 |
+| three.js BufferGeometry + normals (ms) | 64 | 134 | 72 | 15 |
+| **Page total today (ms)** | **203** | **753** | **279** | 25 |
+| **Binary alternative**: loopback `fetch` → ArrayBuffer + build (ms) | 30 + 66 = **96** | 73 + 125 = **198** | 38 + 73 = **111** | 27 |
+
+\* single escape only.
+
+**Not measured:** pythonnet's conversion to a UTF-16 .NET string, WebView2's IPC and the GPU upload. These come on top of today's path, so the true figure is probably higher.
+
+**Payload size:**
+- The payload does not grow with model size at default detail: 5.2 M models are also capped at 900 k display faces.
+- At detail 1.0, a 5 M model is about 147 MB of base64 (see docs/ARCHITECTURE.md).
+- Texture maps for the UI: `get_ui_payload` takes 1.0 s for the 4k set (about 6.6 MB of base64 PNG at 1024 px).
+
+---
+
+## 3. Options compared
+
+Switch latency is at 1.3 M faces.
+
+| | RAM per inactive tab (1.3 M) | Switch to it | Notes |
+|---|---|---|---|
+| **(a) every tab hot, today's structures** | 0.9–3.4 GB+ | 0.3–1.3 s (cached preview + bridge) | 8 GB machine: one model; 16 GB: two. Not viable |
+| **(a′) every tab hot, after the diet** | 0.25–0.7 GB | same as (a) | Works on 32 GB+ for a handful of tabs; still unbounded |
+| **(b) LRU of hot tabs + park to `.npy`** | parked: ~0 (metadata + thumbnail); hot: as (a′) | hot: 0.3–1.3 s. Parked: +0.02–0.08 s read (NVMe), +0.01 s construct, +0.25–0.36 s preview from park → **0.35–1.4 s today, 0.2–0.6 s with binary transport** | +0.4–0.65 s read on a hard disk |
+| **(c) GPU geometry kept for recent tabs** | JS heap + VRAM ≈ 40–80 MB per 900 k-face slot, plus textures | **< 20 ms** (scene swap), even while the engine side is still restoring | Bounded by a slot budget; risk of WebGL context loss on weak integrated GPUs |
+| **(d) worker process per tab** | 127 MB baseline + model; memory fully returned on close | first open +1.2 s; switching needs geometry IPC ≈ the binary path | Proxy 100+ `AppApi` methods, progress, log and dialogs; a heavy refactor |
+| **(e1) memory diet**: trim caches on inactive states, shells as ranges, fix `clear()` | divides (a)–(d) by 5–10× | unchanged; old-state undo about as fast as today | Ships alone and helps single-model users today |
+| **(e2) undo spill**: old undo states parked to disk | old undo states ~0 | undo into a spilled state +0.05–0.4 s | Same format and code as (b) |
+| **(e3) crash snapshot = park bundle** | – | parking ≈ flush + small JSON (the arrays are already on disk) | Crash recovery gains UV, colours, paint and history |
+| **(e4) binary preview transport** | – | removes 0.1–0.8 s from every switch, load and undo | Independent of tabs |
+
+**Verdict: e1 + (b) + e2 + e3 + (c), with e4 when convenient. (d) waits.** Batch, QuadriFlow and xatlas already run their heavy work in helper processes, so (d) would gain little.
+
+---
+
+## 4. Recommended design
+
+### 4.1 Data model
+
+New `engine/workspace.py`:
+
+```python
+class Tab:                # one model
+    id: str               # "t3", stable for the session
+    svc: MeshService      # autosave=True in the app, False in MCP; progress/log bound to this tab id
+    name: str             # basename(file_path) or "demo"
+    status: str           # "hot" | "parking" | "parked" | "restoring"
+    last_used: float
+    pinned: bool          # pack in progress, operation running
+    park_dir: str         # <session>/tab-<id>/
+    resident_bytes: int   # from MeshService.resident_bytes(), refreshed after each commit
+
+class Workspace:
+    tabs: dict[str, Tab]; order: list[str]; active: str | None
+    batch: BatchRunner    # moved off MeshService: workspace-wide
+    policy: MemoryPolicy
+    heavy: threading.Semaphore(1)   # one heavy operation at a time across tabs
+    def open(path, keep=None) -> (tab, result); open_demo(); switch(tab_id) -> result
+    def close(tab_id); park(tab_id); restore(tab_id); enforce_budget(reason)
+```
+
+**One `MeshService` per tab** is deliberately the least invasive choice. Every mixin (`TextureServiceMixin`, `ColourServiceMixin`, `PackServiceMixin`) keeps working unchanged against `self`. Only `BatchServiceMixin._batch` moves to the workspace.
+
+**`_State` gains lazy fields that can spill to disk** (new `engine/park.py`, with `ParkMixin` and `StateRef`):
+- `mesh`, `uv`, `rgb`, `paint` and `maps` become properties over private fields. When a field is `None` but has a `_ref` (bundle path plus array keys), it is loaded with `np.load` on first access.
+- `shells` becomes `ShellRanges(counts)`: a sequence that builds each `submesh` lazily and keeps the cache only for the current state.
+- A stored `shell_summary` (faces, watertight, size_mm, volume_cm3) lets `_result` skip 0.9–4.4 s of shell properties.
+
+### 4.2 Memory diet (Phase 0, no UI change)
+
+- In `_commit`, `rotate` and `_push_paint`, call `self._trim_history()` after appending a state. It does this:
+  - Every state except the current one: `mesh._cache.clear()`, and shells reduced to ranges.
+  - The current state: once `_result` has run, keep only the keys in `KEEP_CACHE = {"face_normals", "area_faces", "bounds", "extents", "is_watertight", "is_winding_consistent", "is_volume", "area", "mass_properties", "euler_number"}`.
+  - `original._cache.clear()`.
+- In `_prepare` and `_result`: compute `shell_summary` once, store it on the `_State`, then clear the shell caches.
+- `clear()`: also reset `_preview_cache`, `_own_cache`, `_hsv_cache`, `_centre_cache`, `_snapshot_cache` and `_original_maps`.
+- Add `MeshService.resident_bytes()`, one correct accounting covering shells, all paint layers, the original, maps and caches. `engine/resources.py` `model_footprint()` should call it.
+- Share faces between states: if `np.array_equal(prev.faces, new.faces)` (rotate, set_size, move, thicken), keep the previous array object. This saves 24 bytes per face per state.
+
+Expected result at 1.3 M: about **170 MB for the current state plus 15–45 MB per extra geometry state**, against about 840 MB per state today.
+
+### 4.3 Park and restore format (also the new crash snapshot)
+
+One folder per tab, under the existing session root:
+
+```
+%LOCALAPPDATA%\Meshwright\sessions\<session>\workspace.json     tab order, active, names (written on every tab change)
+                                          \tab-t3\tab.json        schema 2; written LAST (the commit marker)
+                                          \tab-t3\g7.vertices.npy (f64)  g7.faces.npy (u32 if V < 2^32 else i64)
+                                          \tab-t3\u2.npy (F,3,2 f32)  c1.npy (F,3 u8)  p9.npy (F,4 u8: slots,swatch,auto,hand)
+                                          \tab-t3\m4.albedo.npy (H,W,C u8) …       raw, not PNG (PNG encoding takes seconds)
+                                          \tab-t3\pv.vertices.npy pv.faces.npy pv.uv.npy pv.slots.npy pv.boundary.npy
+                                          \tab-t3\thumb.jpg
+```
+
+**`tab.json`** holds:
+- `file_path`, `history`, `next_id`, `preview_detail`, `redo` and the `original` refs;
+- `materials`: `version`, `last_export_dir`, map refs and `loaded_from_source: bool`;
+- `states`. Each entry has `id`, `operation`, `analysis`, `shell_counts`, `shell_summary`, the paint metadata (palette, swatches, notes…) and refs `{geometry: "g7", uv: "u2", rgb: "c1", paint: "p9", maps: "m4"}`.
+
+Arrays are deduplicated by object identity, so a paint-only state stores only its `p*.npy`, and a shared UV array is written once.
+
+**Why raw `.npy`:**
+- It was the fastest measured.
+- It can be memory-mapped, so undo states can load lazily.
+- It is safe to load (`allow_pickle=False`) and readable by any tool.
+- The alternatives lost: pickle matched it on speed but is unsafe to load and fragile across versions. npz cannot be memory-mapped and does not deduplicate across states. zlib-6 is 40–60× slower to write.
+
+**Atomicity:** write `*.tmp`, then `os.replace`, then write `tab.json` last.
+
+**Restore** takes about **0.06–0.45 s of engine time at 1.3 M**, against 7.5–14 s to re-open the file:
+1. `np.load` the current state's arrays.
+2. Build `Trimesh(process=False)`, with faces `.astype(np.int64)`.
+3. Put the `pv.*` arrays into `_preview_cache` under the right key.
+4. Leave the undo states as refs; each is loaded when undo reaches it.
+
+**Maps:** stored as raw `.npy`; a 4096² RGB map is 48 MB and writes in about 10 ms on NVMe. If `loaded_from_source` is true and the version is unchanged, store a reference and re-decode from the source file instead, to save disk.
+
+**Compression:** none for the current state and the last two states. A low-priority background compactor may convert older undo states to zlib-1, which makes them about 2.5× smaller (adding `zstandard` would make it much faster). Only run it when there is free disk space.
+
+**Crash recovery (e3):** the `SessionStore` writer (`_write_state`) writes this bundle format instead of `savez_compressed`.
+- Background CPU per commit at 1.3 M drops from 1.3 s to about 0.05 s.
+- Disk use rises: a 1.3 M textured state is 87 MB uncompressed, against 12.5 MB of compressed geometry today. Deduplication brings typical edits to 15–45 MB.
+- Paint-only states get a debounced write (after about 2 s idle) of their `p*.npy`.
+- **Parking becomes: flush the writer, write `tab.json` and `pv.*`, drop the references.**
+- `SessionStore.restore_session` keeps reading the old schema-1 folders (`state_NNNN.npz`).
+
+### 4.4 Memory policy and eviction (`MemoryPolicy`)
+
+**Inputs:** total and available RAM (`psutil.virtual_memory()`), each tab's `resident_bytes`, and `last_used`.
+
+**Budget for inactive hot tabs:**
+
+| Total RAM | Hot budget | Max hot tabs incl. active | GPU slots |
+|---|---:|---:|---:|
+| 8 GB | ~1.35 GB | 2 | 2 |
+| 16 GB | ~2.95 GB | 3 | 3 |
+| 32 GB | ~6.15 GB | 5 | 3 |
+| 96 GB | 12 GB | 5 | 3 |
+
+Formula: `hot_budget = clamp(0.20 × total − 0.25 GB, 0.75 GB, 12 GB)`.
+
+**When `enforce_budget()` runs:**
+- after a switch, once the new tab is shown;
+- after each commit, because the tab grew;
+- on a low-memory signal (available < max(1 GB, 12% of total)), polled by the resource monitor's existing thread;
+- on `batch_start`: park every inactive tab, and the active one too if it is over 1 M faces, because the batch cover hides it and the batch helper needs the RAM;
+- before a heavy operation starts on another tab.
+
+**What gets parked:**
+- The least recently used tab that is neither active nor pinned (busy, or a pack in progress). Parking runs on a background thread under the tab's lock.
+- Demotion happens in two steps:
+  1. On switch-away, a tab is **trimmed**: `_centre_cache`, `_hsv_cache`, `_snapshot_cache` and the rest of the current state's trimesh cache are dropped, but the preview cache stays so it can be shown again quickly.
+  2. It is **parked** only when the budget needs the room.
+- Parked tabs cost a few KB plus the thumbnail. There is **no limit on parked tabs** beyond disk space.
+
+**Undo per tab:**
+- Hot tab:
+  - the current state is full;
+  - the last two geometry states stay in RAM, trimmed;
+  - older states are refs to the bundle the autosave already wrote;
+  - paint-only states stay in RAM up to about 64 MB per tab, then spill.
+- Parked tab: everything is on disk, and undo/redo after a restore are lazy.
+- `UNDO_DEPTH` and `KEEP_STATES` stay at 30, with a per-tab disk cap (for example 4 GB; open question 6).
+
+### 4.5 UI behaviour
+
+**Tab strip:** a new `<nav id="tabStrip">` at the top of `section.viewport` in `ui/index.html`, replacing `#fileName`.
+- Each tab shows the name, a modified dot (state ≠ 1), a spinner while busy and a subtle "parked" mark. The tooltip shows faces and memory.
+- Middle-click closes a tab, dragging reorders, and "+" opens Meshwright's browser.
+
+**Shortcuts:** Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9, Ctrl+W to close a tab. Ctrl+O opens into a new tab. What the current "Ctrl+N = close model" should become is open question 3.
+
+**Opening:**
+- Open or drop makes a new tab by default.
+- A pristine tab (still at state #1) may be replaced.
+- Opening a file that is already open focuses its tab.
+
+**New `ui/js/tabs.js`:** holds one `TabView` per tab: `{id, name, camera:{position,target}, mode, detail, shellSelection, shellHighlight, wantedFaces, reduceMode, lastResult (no base64), colourPanel, texturePanel, gpu: slot|null, thumb}`.
+
+On switch:
+1. Save the outgoing view and take a thumbnail (`renderer.domElement.toDataURL('image/jpeg', .7)` right after a render).
+2. If a GPU slot exists for `(tab, state_id, detail)`: `viewer.attachModel(slot)`, then `showModel(lastResult, {keepView:true, noGeometry:true})`. This is **instant**.
+3. Otherwise call `api().tab_switch(id)`, then `showModel(res)`.
+4. Restore the camera pose and panel state. While the engine is `restoring`, the buttons that change the model are disabled, and a `tabEvent {ready}` re-enables them.
+
+**`viewer.js`:**
+- `detachModel()` returns a slot `{modelGroup, mesh, wire, edgeLines, shapeBox, modelOffset, shellFaceCounts, paint*, textures, textureData}` without disposing anything, and `attachModel(slot)` puts one back.
+- A slot LRU, sized by the table above, disposes geometry, BVH and textures on eviction.
+- PBR textures move from the shared `this.materials` onto the slot and are re-assigned on attach.
+
+**Stale results guard:** every engine result, progress and log event carries `tab_id`. If it isn't the active tab, `showModel` stores it as that tab's `lastResult`, marks the tab "updated" and draws nothing.
+
+**Locks:** the tab strip is disabled while `pack.js` is busy (the viewer is its camera) and while the batch cover is up.
+
+### 4.6 API changes
+
+**`app.py` `AppApi`:**
+- `self.ws = Workspace(log=log, progress=progress)`.
+- `svc` becomes a property, `self.ws.active_service()`. With no tabs it returns an empty service, so today's "No model loaded." errors stay as they are.
+- New methods:
+  - `tabs_list()` → `[{id, name, file_path, faces, state_id, modified, status, busy}]`
+  - `tab_open(file_path, keep=None)`, `tab_open_demo()`
+  - `tab_switch(tab_id, gpu_key=None)` returns `_result(current)`, without the base64 preview when `gpu_key` matches the tab's `(state_id, detail)`
+  - `tab_close(tab_id)`, `tab_reorder(ids)`, `tab_thumbnail(tab_id, data)`
+  - `workspace_memory()`: the budget, totals, and each tab's bytes and status (for the resource panel)
+- Changed methods:
+  - `load_model_file(path, keep, target="new"|"replace")`
+  - `close_model()` closes the active tab
+  - `batch_*` use `self.ws.batch`
+  - `resource_usage` uses `ws.footprint()`
+  - `recoverable_sessions` and `recover_session` return and restore all tabs, as parked tabs (instant)
+- Push events from Python: `window.meshwright.tabEvent({tab_id, status})`. `progress(**ev)` gains `tab_id`, and its label is prefixed with the tab name when the tab isn't active.
+- `on_closing`: `ws.close(keep_recovery=api._closing_for_update)` keeps every tab for the updater's restart.
+
+**Engine:**
+- `MeshService.park(dir)`, `unpark()`, `resident_bytes()` and `trim()`, in `engine/park.py`.
+- `_result` adds `tab_id` (set by the workspace) and uses `shell_summary`.
+- `MaterialManager.version` comes from a module-level `itertools.count()`, so it is unique across tabs.
+- `get_ui_payload()` is remembered per version, and saved as `maps_ui.json` when the tab is parked.
+
+**`mcp_server.py`:**
+- `service` becomes a `Workspace`: autosave off, park root `tempfile.mkdtemp(prefix="meshwright-mcp-")`, deleted at exit, stale folders older than a day swept at start.
+- Existing tools act on the active model, unchanged, and add `model_id` and `model_name` to their results.
+- New tools: `list_models`, `open_model(path, keep)` (a new tab, which becomes active), `use_model(model_id)` and `close_model(model_id="")`. `load_model` keeps its meaning: replace the active model.
+- Update docs/MCP.md, which currently says "One server, one model at a time". The MCP server is a separate process from the window, so it never sees the window's tabs (open question 8).
+
+**Optional binary transport (e4):**
+- A token-protected loopback endpoint (a small `http.server` thread, or a route beside pywebview's own server) serves `GET /preview/<tab>/<state>/<detail>?t=<token>` as one ArrayBuffer plus a JSON layout.
+- `_result` returns `preview_url` and the layout instead of base64, and falls back to base64 if the fetch fails.
+- Gain: 0.1–0.55 s of page time per geometry update, plus 0.1–0.27 s of Python encoding.
+
+### 4.7 Cross-cutting
+
+**Batch:** runs in helper processes and is unaffected. Starting a batch parks inactive tabs (see 4.4), and batch output never opens tabs.
+
+**Texture engine:** per tab.
+- Re-bake and unwrap run under `ws.heavy`.
+- Maps are parked raw.
+- The UI's texture cache is keyed on `(tab_id, version)`.
+
+**Concurrency:** pywebview runs each API call on its own thread, so per-tab locks alone would allow two repairs at once: two peaks of several GB.
+- Heavy entry points take `ws.heavy`: `repair`, `simplify`, `retopo`, `reduce_colours`, `unwrap_uvs`, `fix_ring`, `merge_pieces`, `thicken_walls` and `load`.
+- A second heavy request waits, with a "queued" toast. Viewing, switching and light edits stay free.
+
+**8 GB machines:**
+- Today, one 1.3 M model with three edits (4–5 GB RSS) is already beyond comfort.
+- After Phase 0 the same model is about 0.35–0.7 GB, so two hot tabs plus any number of parked tabs fit in the 1.35 GB budget.
+- 5 M-face models: one hot at a time; the others are parked and restore in about 0.2 s (NVMe) to about 2.5 s (hard disk, 282 MB).
+
+---
+
+## 5. Phases (each one ships on its own)
+
+| Phase | Scope | Main files | Effort |
+|---|---|---|---|
+| **P0 Memory diet** | `_trim_history`, `KEEP_CACHE`, shells as ranges with `shell_summary`, face sharing, the `clear()` cache reset, `resident_bytes()`; correctness tests for undo, redo, revert, UV and paint after trimming | `engine/service.py`, `engine/colour_service.py`, `engine/resources.py`, `tests/test_engine.py`, new `tests/test_memory_diet.py` | 3–4 days |
+| **P1 Park format + lazy states (undo spill)** | `engine/park.py` (`ParkMixin`, `StateRef`, lazy `_State` fields, `ShellRanges`), bundle writer and reader, display-copy injection, spilling undo states beyond two; round-trip tests for geometry, uv, rgb, paint layers, maps, history, and undo/redo after restore | `engine/park.py`, `engine/service.py`, `engine/texture/material_manager.py` | 4–5 days |
+| **P2 Workspace backend** | `engine/workspace.py`, `MemoryPolicy`, `ws.heavy`, batch moved to the workspace, `AppApi.svc` as a property, `tab_*` methods, `tab_id` on results and progress, `tabEvent`; the UI still shows one tab | `engine/workspace.py`, `engine/batch.py`, `app.py`, `tests/test_app_api.py` | 3–4 days |
+| **P3 Tab strip UI** | `ui/js/tabs.js`, per-tab view state, the stale-result guard, shortcuts, open and drop targets, a close confirmation for modified tabs; switching rebuilds geometry (no GPU cache yet) | `ui/index.html`, `ui/css/style.css`, `ui/js/app.js`, `ui/js/colour.js`, `ui/js/texture_ui.js`, `ui/js/viewer.js` | 5–6 days |
+| **P4 GPU slots + thumbnails** | `detachModel`/`attachModel`, slot LRU, textures per slot, the `gpu_key` handshake, thumbnails | `ui/js/viewer.js`, `ui/js/tabs.js` | 3–4 days |
+| **P5 Crash recovery v2** | Autosave writes park bundles (including paint, debounced), `workspace.json`, every tab restored parked, the v1 reader kept, `leave_for_recovery` adapted | `engine/session_store.py`, `app.py`, `ui/js/app.js` `offerRecovery` | 3–4 days |
+| **P6 MCP multi-model** | The workspace in `mcp_server.py`, four tools, a temp park root, docs | `mcp_server.py`, `docs/MCP.md`, `tests/test_mcp_server.py` | 1–2 days |
+| **P7 Binary preview transport** (independent, any time after P0) | Loopback endpoint with a token, `preview_url`, base64 fallback | `engine/preview.py`, `app.py`, `ui/js/app.js` | 2–3 days |
+| **P8 Optional compactor / zstd** | Compress older undo bundles; evaluate adding `zstandard` | `engine/park.py`, `requirements.txt` | 1–2 days |
+
+**Total: about 25–34 developer-days.** P0 alone removes 80–90% of the RAM a model holds today.
+
+---
+
+## 6. Risks
+
+- **Lazy state access.** Code that reaches into old states (`revert`, `_carry_uv`, `_carry_faces`, `_rebake`, `_use_maps`) must go through the properties. Mitigation: properties rather than bare attributes, and tests that park and restore around every operation.
+- **Stale or out-of-order results across tabs.** Mitigation: `tab_id` on every result, and a request sequence number per tab.
+- **Disk use of uncompressed bundles.** A 1.3 M textured state is 87 MB at worst, 5.2 M is 282 MB. Mitigation: face and UV deduplication, the per-tab cap and the P8 compactor.
+- **Allocator retention.** About 15% of a large load's memory stays resident after clearing. Parking frees most of it but not all; only process isolation (d) fixes that fully.
+- **`texture_version` collisions** across tabs (fixed in P1), and the 1.0 s map re-encode (fixed by remembering it per version).
+- **GPU slots on integrated GPUs** risk WebGL context loss. Mitigation: cap the slots, and on `webglcontextlost` drop every slot and rebuild only the active one.
+- **Antivirus scanning** of new `.npy` files on write and first read may add latency on users' machines. Measure on a stock Windows Defender install. The fallback is fewer files: one blob per state with offsets.
+- **A park folder on a hard disk.** `%LOCALAPPDATA%` is usually on the system SSD, but at 133 MB/s a 1 M restore takes about 0.4–0.65 s longer.
+- **pywebview's two-level escape and eval** grows with payload size. At detail 1.0 on 5 M faces (147 MB), today's path could take several seconds. P7 removes it.
+
+## 7. Open questions
+
+1. Should there be a cap on open tabs, or none, given that parked tabs cost almost no RAM?
+2. Should Open and drag-and-drop always make a new tab, or replace the current tab while it is still unmodified (state #1)? Should opening the same file twice focus the existing tab, or allow a duplicate?
+3. What should "New" and Ctrl+N mean now: close the tab, or make an empty tab? Is Ctrl+W acceptable?
+4. Should tabs come back after a normal restart, as browser tabs do, or only after a crash or an update?
+5. May a long operation in one tab run while the person edits another? The proposal allows viewing and light edits, and queues heavy operations.
+6. How much of `%LOCALAPPDATA%` may park and undo files use? Proposed: 4 GB per tab, with a warning under 10 GB free.
+7. Should a parked tab keep its full 30-step undo, or be trimmed (say to 10) to save disk?
+8. MCP: should an AI assistant one day work on the window's own tabs (a shared process), or keep its own separate workspace as now?
+9. May `zstandard` be added to `requirements.txt`? (`psutil` was added in 2.2.0 for the resource monitor.)
+
+## Critical files
+
+- `engine/service.py`: `_State`, `_commit`, `_prepare`, `_result`, `clear`, `undo`/`redo`/`revert`, `_build_preview`
+- `engine/session_store.py`: the new bundle writer and recovery v2
+- `app.py`: `AppApi.svc`, routing to the workspace, events, `on_closing`
+- `ui/js/viewer.js` (`loadGeometry`, `clear`/`reset`, slots) and `ui/js/app.js` (`showModel`, `loadFile`, `clearWorkspaceUI`)
+- `engine/preview.py` and `engine/texture/material_manager.py`: display-copy injection, version, remembered payload
+- New: `engine/workspace.py`, `engine/park.py`, `ui/js/tabs.js`. Also touches `mcp_server.py` and `engine/resources.py`.

@@ -124,6 +124,18 @@ class SessionStore:
         if delete:
             self.delete()
 
+    def leave_for_recovery(self, reason: str):
+        """
+        Stop writing, with every queued snapshot on disk, and leave the session unfinished so
+        the next start offers it back. `reason` lets that offer say why (e.g. "update"),
+        rather than talk about a crash that did not happen.
+        """
+        self.flush()
+        with self._lock:
+            self.journal["reason"] = reason
+            self._write_journal()
+        self._pool.shutdown(wait=True)
+
     def delete(self):
         try:
             for name in os.listdir(self.dir):
@@ -153,7 +165,7 @@ class SessionStore:
             if not os.path.exists(os.path.join(root, name, last["file"])):
                 continue
             found.append({"session": name, "source_file": j.get("source_file"), "last": last,
-                          "states": len(j["states"])})
+                          "states": len(j["states"]), "reason": j.get("reason")})
         return found
 
     @classmethod
