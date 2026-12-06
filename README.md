@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.0.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.1.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -58,7 +58,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.0.0.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.1.0.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -345,7 +345,7 @@ Specks of colour smaller than the nozzle can print are folded into their surroun
 
 **You choose what gives way** when the model has more colours than the printer has spools: *the biggest areas* (a small detail can lose its colour to a second shade of a large one) or *the most different colours* (colours that look alike are combined first, and a change of hue counts for more than a change of lightness).
 
-**And when the automatic answer is not yours**, decide by hand: see the model's colours reduced to 32 and send any of them to any filament, send a whole **hue range** to one filament, add a filament the model barely has, or **paint straight on the model** with a brush that can be limited to a colour range — so the mouth becomes red and the teeth white without touching the black around them. *Back to original colours* takes it all off again; the model's own colours are never changed. What you paint by hand counts as the model's colour from then on, so you can paint a detail and reduce again without losing it.
+**And when the automatic answer is not yours**, decide by hand: see the model's colours reduced to 32 and send any of them to any filament, send a whole **hue range** to one filament, add a filament the model barely has, or **paint straight on the model** with a brush that can be limited to a colour range — so the mouth becomes red and the teeth white without touching the black around them. The brush's **Replace colour** mode swaps one colour for another only where you paint: grey patches on a yellow model become yellow, and the yellow around them is never touched. *Back to original colours* takes it all off again; the model's own colours are never changed. What you paint by hand counts as the model's colour from then on, so you can paint a detail and reduce again without losing it.
 
 <div align="center">
 <img src="docs/images/18-colour-brush.png" width="900" alt="Painting an added red filament onto the model with the brush">

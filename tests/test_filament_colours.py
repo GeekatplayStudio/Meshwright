@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 import trimesh
 from PIL import Image
+from scipy.spatial import cKDTree
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -757,6 +758,51 @@ def test_a_filament_can_be_added_and_brushed_on(painted):
     back = service.brush_colours([top], 6.0, 0)
     assert shares(back)[4] == 0
     assert (service.current.paint["slots"] == service.current.paint["auto"]).all()
+
+
+def test_replace_colour_changes_only_that_colour_under_the_brush(painted):
+    """Brushing across where white meets blue, replacing white with green: every white face the
+    brush covers turns green; the blue under the very same stroke, and everything else, stays."""
+    service, paint = painted
+    white = next(e["slot"] for e in paint["palette"] if e["family"] == "white")
+    blue = next(e["slot"] for e in paint["palette"] if e["family"] == "blue")
+    green = service.add_filament("#00C000")["colours"]["paint"]["palette"][-1]["slot"]
+    before = service.current.paint["slots"].copy()
+    centres = np.asarray(service.mesh.triangles_center)
+
+    # A white face that touches the blue: the stroke covers some of both.
+    blue_tree = cKDTree(centres[before == blue])
+    whites = np.flatnonzero(before == white)
+    edge = centres[whites[np.argmin(blue_tree.query(centres[whites])[0])]]
+    radius = 6.0
+    under = np.linalg.norm(centres - edge, axis=1) <= radius
+    assert (before[under] == white).any() and (before[under] == blue).any(), "the stroke must cross the edge"
+
+    result = service.brush_colours([edge.tolist()], radius, green, {"filament": white})
+    after = service.current.paint["slots"]
+    changed = after != before
+    assert changed.any() and result["repainted"] == int(changed.sum())
+    assert (before[changed] == white).all() and (after[changed] == green).all(), "only white became green"
+    assert (after[before == blue] == blue).all(), "not one blue face changed, even under the brush"
+    assert not changed[~under].any(), "nothing outside the brush changed"
+    assert not (after[under] == white).any(), "no white is left inside the brush"
+    service.undo()
+    assert (service.current.paint["slots"] == before).all(), "one stroke, one undo"
+
+
+def test_a_replace_stroke_that_misses_the_colour_says_so(painted):
+    service, paint = painted
+    white = next(e["slot"] for e in paint["palette"] if e["family"] == "white")
+    blue = next(e["slot"] for e in paint["palette"] if e["family"] == "blue")
+    centres = np.asarray(service.mesh.triangles_center)
+    slots = service.current.paint["slots"]
+    # The middle of the blue, well away from any white.
+    blues = np.flatnonzero(slots == blue)
+    far = centres[blues[np.argmax(cKDTree(centres[slots == white]).query(centres[blues])[0])]]
+    result = service.brush_colours([far.tolist()], 1.0, blue, {"filament": white})
+    name = paint["palette"][white - 1]["name"]
+    assert result["unchanged"] and f"did not pass over any {name} (filament {white})" in result["reason"]
+    assert (service.current.paint["slots"] == slots).all()
 
 
 def test_a_tiny_brush_still_paints_the_face_under_it(painted):

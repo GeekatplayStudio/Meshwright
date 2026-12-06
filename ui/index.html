@@ -495,9 +495,14 @@
                                 <button type="button" id="btnColourBrush" class="btn wide" aria-pressed="false" disabled>Paint on model</button>
                                 <div class="seg colour-brush-mode" id="colourBrushMode" role="radiogroup" aria-label="What a click on the model does">
                                     <button type="button" data-mode="paint" role="radio">Brush</button>
+                                    <button type="button" data-mode="replace" role="radio">Replace colour</button>
                                     <button type="button" data-mode="fill" role="radio">Fill patch</button>
                                 </div>
                                 <p class="hint" id="colourBrushModeHint"></p>
+                                <div id="colourReplaceRow" class="hidden">
+                                    <span class="colour-label" id="colourReplaceFromLabel">Replace</span>
+                                    <div class="filament-pick" id="colourReplaceFrom" role="radiogroup" aria-labelledby="colourReplaceFromLabel"></div>
+                                </div>
                                 <span class="colour-label" id="colourBrushTargetLabel">Paint with</span>
                                 <div class="filament-pick" id="colourBrushTarget" role="radiogroup" aria-labelledby="colourBrushTargetLabel"></div>
                                 <div class="colour-inline colour-brush-size">
@@ -505,7 +510,7 @@
                                     <input type="range" id="colourBrushSize" min="0.5" max="15" step="0.5" value="2">
                                     <span class="mono" id="colourBrushSizeValue">2%</span>
                                 </div>
-                                <label class="colour-inline" for="colourBrushLimit"><span>Only paint over</span>
+                                <label class="colour-inline" id="colourBrushLimitRow" for="colourBrushLimit"><span>Only paint over</span>
                                     <select id="colourBrushLimit"></select></label>
                                 <p class="hint">Drag on the model to paint; each stroke is one Undo. Drag on empty space
                                 to turn the view. Right-drag, the wheel and Shift-drag work as usual. Esc stops painting.</p>

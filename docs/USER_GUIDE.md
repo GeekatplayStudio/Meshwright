@@ -234,6 +234,12 @@ original colours** (the last button in that section) and start again, and every 
   the selected colours or one filament, so you can be careless with the edges. *Fill patch*
   repaints one whole outlined area with a click. *Put back* is the eraser. Press
   <kbd>Esc</kbd> to stop painting.
+- **Replace colour** — the brush's second mode, for grey patches on a yellow model and the
+  like. Choose the colour to take away under **Replace** and the new one under **With**, then
+  paint over the patches. Only faces in the *Replace* colour change, however wide the brush:
+  the yellow around each patch, and every other colour under the brush, stays exactly as it
+  is. A stroke that passes over none of that colour says so and changes nothing. Each stroke
+  is one Undo.
 
 Finish with **Tidy specks and edges** to remove stray dots the printer could not lay down.
 

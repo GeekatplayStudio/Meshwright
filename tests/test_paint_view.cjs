@@ -267,6 +267,15 @@ test('the brush limit picks the right `only`, or says what to do instead', () =>
         /every colour/);
 });
 
+test('replace colour limits the stroke to the colour being replaced, or says what to choose', () => {
+    const plain = v => JSON.parse(JSON.stringify(v));
+    assert.deepEqual(plain(logic.replaceOnly(2, 1, 3)), { only: { filament: 2 } });
+    assert.deepEqual(plain(logic.replaceOnly(3, 0, 3)), { only: { filament: 3 } }, 'replace with "put back" is fine');
+    assert.match(logic.replaceOnly(2, 2, 3).problem, /same colour/);
+    assert.match(logic.replaceOnly(0, 1, 3).problem, /Choose the colour to replace/);
+    assert.match(logic.replaceOnly(4, 1, 3).problem, /Choose the colour to replace/, 'a filament merged away');
+});
+
 test('hue ranges wrap through red and never take in greys; the colour list sorts like a colour wheel', () => {
     assert.equal(logic.inHue(350, 330, 30), true);
     assert.equal(logic.inHue(10, 330, 30), true);

@@ -2,6 +2,17 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.1.0] - 2026-12-06
+
+Swap one colour for another by painting over it, without touching anything around it.
+
+### Added
+- **Replace colour brush.** The colour brush has a new mode beside *Brush* and *Fill patch*:
+  choose a colour under **Replace** and another under **With**, and paint. Only faces in the
+  *Replace* colour change. Grey patches on a yellow model turn yellow while the yellow around
+  them, and any other colour the brush passes over, is left exactly as it was. A stroke that
+  misses the colour says so instead of silently doing nothing.
+
 ## [2.0.0] - 2026-12-05
 
 Meshwright now installs for anyone: no Python, no setup, no guesswork. With batch fixing, model packs and

@@ -961,8 +961,8 @@ input[type=range].hue-slider { height: 6px; background: linear-gradient(90deg, h
 
 /* Brush. */
 #btnColourBrush[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-2); background: var(--bg); }
-.colour-brush-mode { display: grid; grid-template-columns: 1fr 1fr; backdrop-filter: none; }
-.colour-brush-mode button { padding: 5px 0; }
+.colour-brush-mode { display: grid; grid-template-columns: repeat(3, 1fr); backdrop-filter: none; }
+.colour-brush-mode button { padding: 5px 2px; white-space: nowrap; }
 .colour-brush-size { gap: 8px; }
 .colour-brush-size label { white-space: nowrap; }
 .colour-brush-size input[type=range] { flex: 1; }

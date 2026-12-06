@@ -568,6 +568,15 @@ class ColourServiceMixin:
             limit = self._only(st, only)
             if limit is not None:
                 mask &= limit
+                if not mask.any():
+                    # The colour may well be on the model, just not under this stroke.
+                    filament = only.get("filament") if isinstance(only, dict) else None
+                    what = (f"any {st.paint['palette'][int(filament) - 1]['name']} (filament {int(filament)})"
+                            if filament is not None else f"anything matching {self._describe(only)}")
+                    reason = f"The stroke did not pass over {what}, so nothing changed."
+                    self.log(reason, "warn")
+                    return {"success": True, "unchanged": True, "reason": reason, "state_id": st.id,
+                            "colours": self._colour_summary(st)}
             return self._repaint(st, mask, slot, "brush_colours", self._describe(only))
 
     def fill_colours(self, point, slot: int) -> dict:

@@ -65,7 +65,8 @@
     let wallsThin = false;    // the last wall check, on this geometry, found walls too thin
     let liveFrame = 0;
     // The hand tools.
-    const target = { swatch: 1, range: 1, brush: 1 };   // the filament each tool sends to; 0 = put back
+    // The filament each tool sends to; 0 = put back. `replace` is the one Replace colour takes away.
+    const target = { swatch: 1, range: 1, brush: 1, replace: 2 };
     let picked = new Set();   // ids of the model colours selected in the list
     let pickedFrom = '';      // which colour list those ids belong to
     let brushOn = false;
@@ -157,6 +158,20 @@
             return { only: null };
         },
 
+        /* The `only` for a Replace colour stroke: the brush changes nothing but faces
+           printed in filament `from`. Returns {only} or {problem} saying what to do. */
+        replaceOnly(from, to, filaments) {
+            const f = Number(from), t = Number(to);
+            if (!(Number.isInteger(f) && f >= 1 && f <= filaments)) {
+                return { problem: 'Choose the colour to replace, under Replace.' };
+            }
+            if (f === t) {
+                return { problem: 'Replace and With are the same colour, so nothing would change. '
+                    + 'Choose a different colour under With.' };
+            }
+            return { only: { filament: f } };
+        },
+
         /* The colour list in an order that reads like a colour wheel: colours by hue in
            20-degree steps, lightest first within each; greys, white and black last. */
         sortSwatches(list) {
@@ -226,7 +241,7 @@
         prefs.owned = (Array.isArray(prefs.owned) ? prefs.owned : []).filter(h => HEX.test(h)).slice(0, MAX_OWNED);
         prefs.range = logic.cleanRange(prefs.range);
         prefs.brushSize = Math.min(15, Math.max(0.5, Math.round((Number(prefs.brushSize) || 2) * 2) / 2));
-        if (!['paint', 'fill'].includes(prefs.brushMode)) prefs.brushMode = 'paint';
+        if (!['paint', 'replace', 'fill'].includes(prefs.brushMode)) prefs.brushMode = 'paint';
         // A filament number belongs to one painting; only the kinds of limit carry over.
         if (!['all', 'range', 'swatches'].includes(prefs.brushLimit)) prefs.brushLimit = 'all';
         const open = prefs.open && typeof prefs.open === 'object' ? prefs.open : {};
@@ -659,7 +674,8 @@
     }
 
     /* ---------- choosing by hand: shared pieces ---------- */
-    const PICKERS = { swatch: 'colourSwatchTarget', range: 'colourRangeTarget', brush: 'colourBrushTarget' };
+    const PICKERS = { swatch: 'colourSwatchTarget', range: 'colourRangeTarget', brush: 'colourBrushTarget',
+                      replace: 'colourReplaceFrom' };
     const swatches = () => (paint() && Array.isArray(paint().swatches) ? paint().swatches : []);
     const paletteKey = () => palette().map(e => `${e.slot}:${e.hex}:${e.name}`).join(',');
     const entryOf = slot => palette().find(e => Number(e.slot) === Number(slot)) || null;
@@ -677,6 +693,8 @@
         for (const key of Object.keys(target)) {
             if (target[key] > n) target[key] = n ? 1 : 0;
         }
+        // The colour to replace has to be a filament: there is no "put back" to take away.
+        if (target.replace < 1 && n) target.replace = 1;
     }
 
     /* A row of filament chips for one tool, rebuilt only when the filaments change;
@@ -696,13 +714,15 @@
                     + `<span class="fil-num">${text(e.slot)}</span>${text(e.name)}`;
                 box.appendChild(b);
             }
-            const erase = document.createElement('button');
-            erase.type = 'button';
-            erase.dataset.slot = '0';
-            erase.setAttribute('role', 'radio');
-            erase.title = 'Put it back as Meshwright first painted it, before any changes by hand';
-            erase.innerHTML = '<span class="fil-erase"></span>Put back';
-            box.appendChild(erase);
+            if (key !== 'replace') {
+                const erase = document.createElement('button');
+                erase.type = 'button';
+                erase.dataset.slot = '0';
+                erase.setAttribute('role', 'radio');
+                erase.title = 'Put it back as Meshwright first painted it, before any changes by hand';
+                erase.innerHTML = '<span class="fil-erase"></span>Put back';
+                box.appendChild(erase);
+            }
             box.dataset.sig = sig;
         }
         box.querySelectorAll('button').forEach(b => {
@@ -720,7 +740,7 @@
             const b = $(PICKERS[key]).querySelector(`button[data-slot="${slot}"]`);
             if (b) b.focus();
         }
-        if (key === 'brush') { pushBrush(); renderBanner(); }
+        if (key === 'brush' || key === 'replace') { pushBrush(); renderBanner(); }
         updateButtons();
     }
 
@@ -789,8 +809,11 @@
             if (app().updateState) app().updateState(res);
             const added = palette()[palette().length - 1];
             if (added) {
-                // Whatever comes next is most likely about this new colour.
-                for (const key of Object.keys(target)) target[key] = Number(added.slot);
+                // Whatever comes next is most likely about this new colour. Not the colour to
+                // replace, though: a brand-new filament covers nothing yet, so it is the "With".
+                for (const key of Object.keys(target)) {
+                    if (key !== 'replace') target[key] = Number(added.slot);
+                }
                 if (app().setStatus) {
                     app().setStatus(`Filament ${added.slot} (${added.name}) added. Paint with it using the brush, `
                         + 'a colour range or the model colours list.', 'ok', 6000);
@@ -956,6 +979,8 @@
         if (![...select.options].some(o => o.value === prefs.brushLimit)) prefs.brushLimit = 'all';
         select.value = prefs.brushLimit;
         select.disabled = prefs.brushMode === 'fill';
+        // Replace colour has its own limit: the colour chosen under Replace.
+        $('colourBrushLimitRow').classList.toggle('hidden', prefs.brushMode === 'replace');
         // Otherwise the whole choice, for when the box is too narrow to show all of it.
         const chosen = select.selectedOptions[0];
         select.title = prefs.brushMode === 'fill' ? 'Fill patch always fills the whole patch, so it has no limit.'
@@ -968,9 +993,14 @@
             b.classList.toggle('active', on);
             b.setAttribute('aria-checked', on ? 'true' : 'false');
         });
-        $('colourBrushModeHint').textContent = prefs.brushMode === 'fill'
-            ? 'Click a patch of one filament: all of it, out to where another filament starts, takes the colour below.'
-            : 'Drag over the model to paint a band as wide as the ring.';
+        const replacing = prefs.brushMode === 'replace';
+        $('colourBrushModeHint').textContent = {
+            fill: 'Click a patch of one filament: all of it, out to where another filament starts, takes the colour below.',
+            replace: 'Paint over the model: only the colour under Replace changes to the one under With. '
+                + 'Every other colour inside the ring stays exactly as it is.',
+        }[prefs.brushMode] || 'Drag over the model to paint a band as wide as the ring.';
+        $('colourReplaceRow').classList.toggle('hidden', !replacing);
+        $('colourBrushTargetLabel').textContent = replacing ? 'With' : 'Paint with';
         $('colourBrushSize').value = prefs.brushSize;
         $('colourBrushSizeValue').textContent = `${prefs.brushSize}%`;
         $('colourBrushSize').title = `${prefs.brushSize}% of the model's largest side`;
@@ -990,6 +1020,8 @@
         if (prefs.brushMode === 'fill') {
             says = slot ? `Fill with ${describeTarget(slot)}: click a patch on the model`
                 : 'Put back as first painted: click a patch on the model';
+        } else if (prefs.brushMode === 'replace') {
+            says = `Replacing ${describeTarget(target.replace)} with ${describeTarget(slot)}: drag on the model`;
         } else {
             says = slot ? `Painting with ${describeTarget(slot)}: drag on the model`
                 : 'Putting back as first painted: drag on the model';
@@ -1003,7 +1035,8 @@
         if (!brushOn || !v || !v.setBrush) return;
         const e = entryOf(target.brush);
         v.setBrush({
-            mode: prefs.brushMode,
+            // To the viewer, replacing is painting: what changes is decided by the engine.
+            mode: prefs.brushMode === 'fill' ? 'fill' : 'paint',
             radius: brushRadius(),
             // The trail shows the filament's colour; "put back" draws a neutral light trail.
             colour: e ? cleanHex(e.hex) : '#e6e8eb',
@@ -1093,8 +1126,10 @@
     function paintStroke(points) {
         const fn = bridge('brush_colours');
         if (!fn) { showError(MISSING); return; }
-        const limit = prefs.brushLimit;
-        const { only, problem } = logic.brushOnly(limit, { range: prefs.range, swatches: picked, filaments: palette().length });
+        const replacing = prefs.brushMode === 'replace';
+        const { only, problem } = replacing
+            ? logic.replaceOnly(target.replace, target.brush, palette().length)
+            : logic.brushOnly(prefs.brushLimit, { range: prefs.range, swatches: picked, filaments: palette().length });
         if (problem) {
             const v = viewer();
             if (v && v.clearBrushTrail) v.clearBrushTrail();
@@ -1102,8 +1137,13 @@
             return;
         }
         const slot = target.brush, radius = brushRadius();
-        const done = slot ? `Painted in ${describeTarget(slot)}. Undo takes the stroke back.`
+        let done = slot ? `Painted in ${describeTarget(slot)}. Undo takes the stroke back.`
             : 'Put back as first painted. Undo takes the stroke back.';
+        if (replacing) {
+            const from = describeTarget(target.replace);
+            done = `${from.charAt(0).toUpperCase()}${from.slice(1)} replaced with ${describeTarget(slot)} where you painted; `
+                + 'nothing else changed. Undo takes the stroke back.';
+        }
         queueStroke({ send: () => fn(points, radius, slot, only), done });
     }
 
