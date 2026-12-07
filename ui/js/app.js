@@ -76,7 +76,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     boundary_edges: b64ToBuffer(res.preview.boundary_edges),
                     uvs: res.preview.uvs ? b64ToBuffer(res.preview.uvs) : null,
                     paint_slots: paintSlots(res.preview),
-                }, res.shell_face_counts || null);
+                }, res.shell_face_counts || null, { gpuKey: res.gpu_key || null, detail: res.detail || null });
                 if (shellHighlight) window.viewer.showShells(shellSelection);
             }
             showDetail(res.detail);
@@ -99,7 +99,8 @@ document.addEventListener('DOMContentLoaded', () => {
     /* `view` (optional) is passed to the viewer: {keepView, paintOnly}. Colour edits
        keep the camera where it is; everything else frames the model as before.
        `view.tabSwitch`: a tab is being shown again, so what was said when it opened
-       is not said again.
+       is not said again. `view.attached`: its model was put back from the graphics card
+       (tabs.js), so the result carries no geometry; `view.detail` is what that copy shows.
 
        A result about a model whose tab is not on screen is not drawn: tabs.js keeps it
        with that tab and says so (the stale-result guard, MODEL_TABS.md §4.5). Returns
@@ -118,15 +119,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 boundary_edges: b64ToBuffer(p.boundary_edges),
                 uvs: p.uvs ? b64ToBuffer(p.uvs) : null,
                 paint_slots: paintSlots(p),
-            }, res.shell_face_counts || null,
-            // A file just opened is framed afresh; anything done to it afterwards leaves
-            // the camera where the person put it.
-            view || { fresh: /^(load|recover)/.test(String(res.operation || 'load')) });
+            }, res.shell_face_counts || null, {
+                // A file just opened is framed afresh; anything done to it afterwards
+                // leaves the camera where the person put it.
+                ...(view || { fresh: /^(load|recover)/.test(String(res.operation || 'load')) }),
+                // Which copy this is: a tab left keeps it on the graphics card under it.
+                gpuKey: res.gpu_key || null, detail: p.detail || null,
+            });
             logLine(`Viewport updated in ${Math.round(performance.now() - t)} ms`, 'info');
         }
         $('emptyState').classList.add('hidden');
         hasModel = true;
         if (res.preview && res.preview.detail) showDetail(res.preview.detail, quiet);
+        else if (view && view.attached && view.detail) showDetail(view.detail, true);
         if (res.analysis) renderAnalysis(res.analysis);
         renderShells(res.shells || null, quiet);
         updateStateUI(res);

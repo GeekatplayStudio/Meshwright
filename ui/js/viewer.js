@@ -97,7 +97,28 @@ class ModelViewer {
         this.displaceMm = 0;
 
         new ResizeObserver(() => this.resize()).observe(this.container);
+        this.watchContext();
         this.animate();
+    }
+
+    /* A weak or busy graphics card can take the 3D view's drawing surface back
+       (WebGL "context lost": a driver reset, too much graphics memory in use, the
+       computer waking from sleep). preventDefault() asks for it to be given back;
+       when it is, everything kept on the card is gone, so whoever keeps models there
+       (tabs.js) lets go of them and draws the model on screen afresh. */
+    watchContext() {
+        const canvas = this.renderer.domElement;
+        this.contextLost = false;
+        canvas.addEventListener('webglcontextlost', e => {
+            e.preventDefault();
+            this.contextLost = true;
+            if (typeof this.onContextLost === 'function') this.onContextLost();
+        });
+        canvas.addEventListener('webglcontextrestored', () => {
+            this.contextLost = false;
+            this.needsRender = true;
+            if (typeof this.onContextRestored === 'function') this.onContextRestored();
+        });
     }
 
     /* Three.js has needed WebGL 2 since r163. Without it the viewport would just be
@@ -178,6 +199,10 @@ class ModelViewer {
        costing a second or two to rebuild on the first touch after every stroke. */
     loadGeometry(preview, shellFaceCounts, options) {
         const opts = options || {};
+        // Which copy of the model this is (the engine's gpu_key, [state id, detail]),
+        // and the detail it was drawn at: a tab left keeps it on the graphics card
+        // under that key (detachModel). Unknown key: never reused.
+        this.drawn = { key: Array.isArray(opts.gpuKey) ? opts.gpuKey.slice() : null, detail: opts.detail || null };
         const before = this.mesh ? { geometry: this.mesh.geometry, tree: this.mesh.geometry.boundsTree || null } : null;
         const beforeBox = this.shapeBox || null;
         this.requestRender();
@@ -1170,6 +1195,7 @@ class ModelViewer {
         }
         position.needsUpdate = true;
         this.dropPickTree();
+        this.drawn = null;                 // no longer exactly the copy the engine sent
         this.mesh.geometry.computeBoundingSphere();
         // The open-edge overlay and the wireframe are built from the geometry as it
         // was; they catch up when the move is committed and the preview is rebuilt.
@@ -1195,6 +1221,7 @@ class ModelViewer {
         const q = new THREE.Quaternion().setFromAxisAngle(v, THREE.MathUtils.degToRad(degrees));
         this.modelGroup.quaternion.premultiply(q);
         this.modelGroup.updateMatrixWorld(true);
+        this.drawn = null;                 // turned here, not as the engine sent it
         this.requestRender();
         if (this.onRotate) this.onRotate(this.modelMatrix());
     }
@@ -1219,6 +1246,7 @@ class ModelViewer {
         }
         this.dropPickTree();
         this.clearHighlight();
+        this.drawn = null;                 // baked here: no longer a copy the engine sent
         this.modelGroup.quaternion.identity();
         this.modelGroup.updateMatrixWorld(true);
 
@@ -1346,12 +1374,20 @@ class ModelViewer {
         this.camera.position.copy(s.center).addScaledVector(dir, dist);
         this.controls.target.copy(s.center);
         this.controls.update();
+        this.sizeStage(s);
+        this.requestRender();
+    }
+
+    /* The key light's distance and the plate's size, for a model of sphere `s`. */
+    sizeStage(s) {
         this.lightDist = s.radius * 4;
         this.updateLight();
         const gridSize = Math.max(100, Math.ceil(s.radius * 3 / 50) * 50);
+        if (this.grid && this.grid.userData.size === gridSize) { this.requestRender(); return; }
         this.scene.remove(this.grid);
         this.grid.dispose();
         this.grid = ModelViewer.makeGrid(gridSize, Math.round(gridSize / 10));
+        this.grid.userData.size = gridSize;
         this.grid.visible = this.gridVisible !== false;
         this.scene.add(this.grid);
         this.requestRender();
@@ -1668,6 +1704,157 @@ class ModelViewer {
         return true;
     }
 
+    /* ---------- model tabs: a model kept on the graphics card ----------
+       detachModel() takes the model off the screen without freeing anything: the
+       geometry, its search tree, the overlays, the paint and the textures, with the
+       copy's key. attachModel() puts such a slot back, as it was, in a few ms; the
+       camera is the caller's (tabs.js puts the tab's own back). disposeSlot() frees
+       one for good. The shared materials never hold a kept slot's textures, so the
+       viewer's own clearTextures() can never free them by accident. */
+    static MAP_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'displacementMap'];
+
+    detachModel() {
+        if (!this.mesh || !this.modelGroup || this.capture) return null;
+        this.clearHighlight();
+        if (this.gizmo) this.gizmo.detach();
+        if (this.brushStroke || this.brush) this.clearBrushTrail();
+        // A turn not yet sent to the engine belongs to this visit only, as before tabs.
+        const turned = !this.modelGroup.quaternion.equals(new THREE.Quaternion());
+        this.modelGroup.quaternion.identity();
+        this.modelGroup.updateMatrixWorld(true);
+        this.scene.remove(this.modelGroup);
+        const maps = {};
+        for (const [name, m] of Object.entries(this.materials)) {
+            for (const slot of ModelViewer.MAP_SLOTS) {
+                if (!m[slot]) continue;
+                (maps[name] = maps[name] || {})[slot] = m[slot];
+                m[slot] = null;
+            }
+            m.needsUpdate = true;
+        }
+        const pbr = this.materials.pbr;
+        const slot = {
+            key: turned || !this.drawn ? null : this.drawn.key,
+            detail: this.drawn ? this.drawn.detail : null,
+            modelGroup: this.modelGroup, mesh: this.mesh, wire: this.wire, edgeLines: this.edgeLines,
+            shapeBox: this.shapeBox, modelOffset: this.modelOffset, shellFaceCounts: this.shellFaceCounts,
+            paintSlots: this.paintSlots, paintColours: this.paintColours, paintKey: this.paintKey, paintMode: this.paintMode,
+            maps, textureData: this.textureData, displaceMm: this.displaceMm,
+            pbr: { roughness: pbr.roughness, metalness: pbr.metalness, aoMapIntensity: pbr.aoMapIntensity,
+                   normalScale: pbr.normalScale ? pbr.normalScale.clone() : null,
+                   displacementScale: pbr.displacementScale, displacementBias: pbr.displacementBias },
+        };
+        slot.bytes = ModelViewer.slotBytes(slot);
+        // The viewer is empty now; the shared materials are back to plain.
+        this.mesh = this.wire = this.edgeLines = this.modelGroup = null;
+        this.shapeBox = this.modelOffset = this.shellFaceCounts = null;
+        this.paintSlots = this.paintColours = null;
+        this.paintKey = '';
+        this.shellMode = false;
+        this.textureData = null;
+        this.drawn = null;
+        pbr.roughness = 0.5;
+        pbr.metalness = 0.05;
+        pbr.displacementScale = 0;
+        pbr.displacementBias = 0;
+        this.requestRender();
+        return slot;
+    }
+
+    /* Put a slot from detachModel() back on screen. Whatever was on screen is freed. */
+    attachModel(slot) {
+        if (!slot || !slot.mesh) return false;
+        this.clear();
+        this.clearTextures();
+        for (const [name, set] of Object.entries(slot.maps || {})) {
+            const m = this.materials[name];
+            if (!m) continue;
+            for (const [key, tex] of Object.entries(set)) m[key] = tex;
+            m.needsUpdate = true;
+        }
+        const pbr = this.materials.pbr;
+        Object.assign(pbr, { roughness: slot.pbr.roughness, metalness: slot.pbr.metalness,
+            aoMapIntensity: slot.pbr.aoMapIntensity, displacementScale: slot.pbr.displacementScale,
+            displacementBias: slot.pbr.displacementBias });
+        if (slot.pbr.normalScale) pbr.normalScale = slot.pbr.normalScale.clone();
+        pbr.needsUpdate = true;
+        this.textureData = slot.textureData || null;
+        this.displaceMm = slot.displaceMm || 0;
+        this.modelGroup = slot.modelGroup;
+        this.mesh = slot.mesh;
+        this.wire = slot.wire || null;
+        this.edgeLines = slot.edgeLines || null;
+        this.shapeBox = slot.shapeBox;
+        this.modelOffset = slot.modelOffset;
+        this.shellFaceCounts = slot.shellFaceCounts || null;
+        this.paintSlots = slot.paintSlots || null;
+        this.paintColours = slot.paintColours || null;
+        this.paintKey = slot.paintKey || '';
+        this.paintMode = !!slot.paintMode;
+        this.shellMode = false;
+        this.drawn = { key: slot.key ? slot.key.slice() : null, detail: slot.detail || null };
+        this.scene.add(this.modelGroup);
+        // The viewer's own switches may have changed while this model was away.
+        if (this.paintActive()) this.applyPaint();
+        else this.mesh.material = this.materials[this.mode];
+        if (this.wire) this.wire.visible = this.showWire;
+        else if (this.showWire) this.buildWire();
+        if (this.edgeLines) this.edgeLines.visible = this.showEdges;
+        if (this.gizmoOn) this.attachGizmo(true);
+        this.sizeStage(this.worldSphere());
+        this.requestRender();
+        return true;
+    }
+
+    /* Free a kept slot: its geometry, search tree, overlays and textures. */
+    static disposeSlot(slot) {
+        if (!slot) return;
+        for (const o of [slot.mesh, slot.wire, slot.edgeLines]) {
+            if (!o) continue;
+            if (o.parent) o.parent.remove(o);
+            o.geometry.boundsTree = null;
+            o.geometry.dispose();
+            // The overlays have materials of their own; the model's are shared.
+            if (o !== slot.mesh && o.material && o.material.dispose) o.material.dispose();
+        }
+        const seen = new Set();
+        for (const set of Object.values(slot.maps || {})) {
+            for (const tex of Object.values(set)) {
+                if (tex && !seen.has(tex)) { seen.add(tex); tex.dispose(); }
+            }
+        }
+        slot.mesh = slot.wire = slot.edgeLines = slot.modelGroup = null;
+        slot.maps = {};
+    }
+
+    /* Roughly what a slot holds on the graphics card and in memory, in bytes: its
+       buffers, its search tree, and its textures with their smaller copies (mipmaps). */
+    static slotBytes(slot) {
+        let bytes = 0;
+        const geometryBytes = g => {
+            if (!g) return 0;
+            let n = g.index ? g.index.array.byteLength : 0;
+            for (const a of Object.values(g.attributes)) n += a.array ? a.array.byteLength : 0;
+            const tree = g.boundsTree;
+            if (tree && Array.isArray(tree._roots)) for (const r of tree._roots) n += r.byteLength || 0;
+            if (tree && tree._indirectBuffer) n += tree._indirectBuffer.byteLength || 0;
+            return n;
+        };
+        for (const o of [slot.mesh, slot.wire, slot.edgeLines]) if (o) bytes += geometryBytes(o.geometry);
+        const seen = new Set();
+        for (const set of Object.values(slot.maps || {})) {
+            for (const tex of Object.values(set)) {
+                if (!tex || seen.has(tex)) continue;
+                seen.add(tex);
+                const img = tex.image;
+                const w = (img && (img.naturalWidth || img.width)) || 1024;
+                const h = (img && (img.naturalHeight || img.height)) || 1024;
+                bytes += Math.round(w * h * 4 * 4 / 3);
+            }
+        }
+        return bytes;
+    }
+
     endCapture() {
         const c = this.capture;
         if (!c) return;
@@ -1692,5 +1879,8 @@ class ModelViewer {
     }
 }
 
+// A class at the top of a script is not a property of window; tabs.js frees kept
+// slots through it (ModelViewer.disposeSlot).
+window.ModelViewer = ModelViewer;
 window.viewer = null;
 document.addEventListener('DOMContentLoaded', () => { window.viewer = new ModelViewer('webgl'); });

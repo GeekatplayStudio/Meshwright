@@ -312,3 +312,82 @@ def test_the_queued_notice_names_both_jobs_and_both_models_in_plain_words(two):
         ws.close()
     assert queued_words("Simplify", None, "another job", None) == (
         "Queued: Simplify", "It starts by itself as soon as another job has finished.")
+
+
+# ====================================================================== the graphics card's copy (P4)
+def test_a_switch_back_to_the_copy_the_window_holds_sends_no_geometry(two):
+    """The window names the copy it kept ([state id, detail]); the same copy: no mesh."""
+    a, b = two
+    api = _api()
+    try:
+        first = api.load_model_file(a, None, "new_tab")
+        key = first["gpu_key"]
+        assert key == [first["state_id"], None], "every result with geometry says which copy it is"
+        api.load_model_file(b, None, "new_tab")
+        back = api.tab_switch("t1", key)
+        assert back["success"] and back["tab_id"] == "t1"
+        assert "preview" not in back and back["preview_omitted"], "the window still has it"
+        assert "gpu_key" not in back
+        assert back["state_id"] == key[0] and back["analysis"], "everything else still comes"
+        api.tab_switch("t2", None)
+        # A key as it comes back through JSON (a list) or as a tuple: the same.
+        assert api.tab_switch("t1", tuple(key))["preview_omitted"]
+    finally:
+        api.ws.close()
+
+
+def test_a_copy_that_is_not_the_models_state_gets_the_geometry(two):
+    a, b = two
+    api = _api()
+    try:
+        first = api.load_model_file(a, None, "new_tab")
+        old = first["gpu_key"]
+        changed = api.set_size(55.0)                      # a new state while on screen
+        assert changed["gpu_key"] == [changed["state_id"], None] and changed["gpu_key"] != old
+        api.load_model_file(b, None, "new_tab")
+        stale = api.tab_switch("t1", old)
+        assert "preview" in stale and not stale.get("preview_omitted"), "an older state: the geometry"
+        assert stale["gpu_key"] == changed["gpu_key"], "and the key of the copy it now is"
+        api.tab_switch("t2", None)
+        # The same state at another detail is another copy.
+        detail = api.set_preview_detail(0.5)
+        assert detail["gpu_key"] == [detail["state_id"], 0.5]
+        api.tab_switch("t1", None)
+        assert "preview" in api.tab_switch("t2", [detail["state_id"], None])
+        api.tab_switch("t1", None)
+        assert api.tab_switch("t2", [detail["state_id"], 0.5])["preview_omitted"]
+        # Nothing kept, or a key that is not one: the geometry, as before tabs.
+        for nonsense in (None, [], ["x", None], [detail["state_id"]], "4,0.5"):
+            api.tab_switch("t1", None)
+            assert "preview" in api.tab_switch("t2", nonsense), nonsense
+    finally:
+        api.ws.close()
+
+
+def test_undo_back_to_a_kept_state_reuses_its_copy(two):
+    """Undo lands on the state the window kept: the same triangles, so no geometry."""
+    a, b = two
+    api = _api()
+    try:
+        first = api.load_model_file(a, None, "new_tab")
+        api.set_size(55.0)
+        api.undo()                                         # back on the first state
+        api.load_model_file(b, None, "new_tab")
+        assert api.tab_switch("t1", first["gpu_key"])["preview_omitted"]
+    finally:
+        api.ws.close()
+
+
+def test_a_parked_tab_brought_back_still_honours_the_key(two):
+    a, b = two
+    api = _api()
+    try:
+        first = api.load_model_file(a, None, "new_tab")
+        api.load_model_file(b, None, "new_tab")
+        api.ws.tabs["t1"].svc.park()
+        assert api.ws.tabs["t1"].status == "parked"
+        back = api.tab_switch("t1", first["gpu_key"])
+        assert back["success"] and back["preview_omitted"] and back.get("restored_in", 0) >= 0
+        assert api.ws.tabs["t1"].status == "hot"
+    finally:
+        api.ws.close()

@@ -261,6 +261,11 @@
     let pendingSeq = 0;
     let listTimer = null;
     let shownBefore = 0;         // how many tabs the strip last had (their widths follow it)
+    let onScreen = null;         // the tab whose model the viewer holds now (may lag `active`)
+    // Models of tabs not on screen, kept on the graphics card (slots.js, MODEL_TABS.md §4.5).
+    const slots = window.meshwrightSlots
+        ? new window.meshwrightSlots.SlotCache({ dispose: s => { if (window.ModelViewer) window.ModelViewer.disposeSlot(s); } })
+        : null;
     let strip = null, track = null, plus = null, arrowL = null, arrowR = null, card = null;
     const els = new Map();       // id -> tab element, reused (a strip rebuilt on every click loses the clicks)
 
@@ -452,7 +457,7 @@
         }
         for (const id of [...views.keys()]) {
             const v = views.get(id);
-            if (!seen.has(id) && !v.pending) views.delete(id);
+            if (!seen.has(id) && !v.pending) { views.delete(id); forget(id); }
         }
         const pendings = order.filter(id => views.has(id) && views.get(id).pending);
         order = res.tabs.map(t => t.id);
@@ -472,6 +477,7 @@
         const v = views.get(ev.tab_id);
         if (ev.status === 'closed') {
             if (v && !v.pending) { views.delete(ev.tab_id); order = order.filter(x => x !== ev.tab_id); render(); }
+            forget(ev.tab_id);
             return;
         }
         if (v) {
@@ -482,8 +488,36 @@
         scheduleList(ev.status === 'opened' ? 0 : 300);
     }
 
+    /* ---------- the graphics card: models kept for tabs not on screen ---------- */
+    /* Take the model on screen off the viewer and keep it, under its tab, before
+       anything else is drawn; `except`: the tab about to be shown (its own model stays). */
+    function stash(except) {
+        const vw = viewer();
+        const owner = onScreen;
+        if (!vw || !owner || owner === except || !vw.mesh || !vw.detachModel) return;
+        onScreen = null;
+        if (!views.has(owner) || !slots) return;        // closed: the next draw frees it
+        const texture = window.meshwrightTexture && window.meshwrightTexture.current
+            ? window.meshwrightTexture.current() : null;
+        const slot = vw.detachModel();
+        if (!slot) return;
+        // The maps on the materials are this tab's only if the texture panel says so.
+        slot.texture = texture && texture.tab === owner && texture.maps ? texture : null;
+        const kept = slots.put(owner, slot.key, slot, slot.bytes);
+        const v = views.get(owner);
+        if (v) v.onCard = kept;
+    }
+
+    /* A tab closed, or the copy it kept is of no more use. */
+    function forget(id) {
+        if (slots) slots.drop(id);
+        const v = views.get(id);
+        if (v) v.onCard = false;
+        if (onScreen === id) onScreen = null;
+    }
+
     /* ---------- leaving a tab: what to come back to ---------- */
-    function leave(id) {
+    function leave(id, opts = {}) {
         const v = views.get(id);
         const vw = viewer();
         // Half-done things belong to the model they were started on.
@@ -503,6 +537,7 @@
             stateId: v.info ? v.info.state_id : null,
         };
         // A small picture for the tab's card, taken right after a frame of its own.
+        if (opts.picture === false) return;
         const picture = snap(() => vw.thumbnail(160, 120, 0.7));
         if (picture) {
             v.thumb = picture;
@@ -512,13 +547,37 @@
     }
 
     /* ---------- coming back to a tab ---------- */
-    async function present(id, res) {
+    async function present(id, res, slot = null) {
         const v = views.get(id);
         const saved = v && v.view;
         if (window.meshwrightBrowser && window.meshwrightBrowser.otherModel) window.meshwrightBrowser.otherModel();
-        // Framed afresh (plate, light and clipping sized for this model), then the camera
-        // goes back to where it was when this tab was left.
-        const drawn = app().showModel ? app().showModel(res, { fresh: true, tabSwitch: true }) : false;
+        // The model that was on screen goes to the graphics card's keeping first.
+        stash(id);
+        const vw0 = viewer();
+        let drawn;
+        if (slot && vw0 && vw0.attachModel(slot)) {
+            // Back from the graphics card: nothing to build. Its maps are already on it.
+            if (slot.texture && window.meshwrightTexture && window.meshwrightTexture.adopt) {
+                window.meshwrightTexture.adopt(id, slot.texture.version, slot.texture.maps);
+            }
+            onScreen = id;
+            drawn = app().showModel ? app().showModel(res, { tabSwitch: true, attached: true, detail: slot.detail }) : false;
+        } else {
+            if (slot && window.ModelViewer) window.ModelViewer.disposeSlot(slot);
+            if (slots) slots.drop(id);       // a copy still kept for it is not what comes now
+            if (res.preview_omitted && !res.preview) {
+                // The kept copy could not be put back after all: the geometry, then.
+                const a = bridge();
+                const full = a ? await a.tab_switch(id, null) : null;
+                if (!full || !full.success || full.busy || active !== id) return;
+                res = full;
+            }
+            // Framed afresh (plate, light and clipping sized for this model), then the
+            // camera goes back to where it was when this tab was left.
+            drawn = app().showModel ? app().showModel(res, { fresh: true, tabSwitch: true }) : false;
+            if (drawn !== false) onScreen = id;
+        }
+        if (v) v.onCard = false;
         if (drawn === false) return;
         if (v) { v.last = logic.strip(res); v.updated = false; }
         const kept = (v && v.kept) || [];
@@ -562,7 +621,10 @@
     function setWaiting(id, why) {
         waiting = id;
         clearTimeout(waitTimer);
-        // Nothing of the model left behind may stay on screen under this tab's name.
+        // Nothing of the model left behind may stay on screen under this tab's name
+        // (kept on the graphics card for its own tab, though).
+        stash(id);
+        onScreen = null;
         if (app().clearWorkspace) app().clearWorkspace({ waiting: true });
         const box = $('tabWait');
         if (box) {
@@ -595,20 +657,41 @@
     }
 
     /* Ask the engine for a tab and draw it. Runs inside `serial`. */
-    async function fetchTab(id) {
+    async function fetchTab(id, opts = {}) {
         const a = bridge();
         if (!a || active !== id) return;
         holdButtons(true);
         paint(id);
+        // A copy still on the graphics card is named, and the engine leaves the geometry
+        // out of its answer if that copy is still the model's current state.
+        const kept = !opts.fresh && slots ? slots.peek(id) : null;
+        const key = kept ? kept.key : null;
         let res;
+        const ask = async gpu => {
+            try {
+                return await a.tab_switch(id, gpu);
+            } catch (e) {
+                return { success: false, error: e && e.message ? e.message : String(e) };
+            }
+        };
+        let slot = null;
         try {
-            res = await a.tab_switch(id, null);
-        } catch (e) {
-            res = { success: false, error: e && e.message ? e.message : String(e) };
+            res = await ask(key);
+            if (res && res.success && !res.busy) {
+                if (res.preview_omitted) {
+                    slot = slots ? slots.take(id, key) : null;
+                    if (!slot) res = await ask(null);      // let go of meanwhile: the geometry after all
+                } else if (kept) {
+                    forget(id);                              // the model has moved on: that copy is old
+                }
+            }
         } finally {
             holdButtons(false);
         }
-        if (active !== id) return;
+        if (active !== id) {
+            if (slot && slots) slots.put(id, key, slot, slot.bytes);   // not shown after all: keep it
+            return;
+        }
         if (!res || !res.success) {
             stopWaiting();
             toast('tab-switch', { kind: 'error', title: `Could not show ${nameOf(id)}`, body: (res && res.error) || 'Try its tab again.', ms: 9000 });
@@ -617,7 +700,7 @@
         }
         if (res.busy) { setWaiting(id); paint(id); return; }
         stopWaiting();
-        await present(id, res);
+        await present(id, res, slot);
         render();
         revealActive();
         scheduleList(400);
@@ -644,6 +727,7 @@
         if (!res) return;
         if (!res.active || !order.length) {
             active = null;
+            onScreen = null;
             stopWaiting();
             if (app().clearWorkspace) app().clearWorkspace();
             render();
@@ -704,7 +788,10 @@
                 if (fileName) v.name = fileName;
                 if (v.info) v.info = { name: v.name, status: v.info.status };
                 follow(v, res);
+                stash(id);
+                forget(id);                  // any copy kept for this tab is of the old file
                 if (draw) await draw();
+                onScreen = id;
             }
             render();
             revealActive();
@@ -750,11 +837,14 @@
         }
         const name = nameOf(id);
         views.delete(id);
+        forget(id);
         order = order.filter(x => x !== id);
         const els1 = els.get(id);
         if (els1) { els1.remove(); els.delete(id); }
         if (!order.filter(x => views.has(x) && !views.get(x).pending).length) {
             active = null;
+            onScreen = null;
+            if (slots) slots.clear();
             stopWaiting();
             if (app().clearWorkspace) app().clearWorkspace();
             status('Workspace cleared — open a model to start', 'ok', 3000);
@@ -1147,6 +1237,7 @@
         const greet = async () => {
             if (greeted || !guardApi()) return;
             greeted = true;
+            sizeSlots();
             const res = await refreshList();
             if (res && res.active && !active && views.has(res.active)
                 && !order.some(id => views.get(id) && views.get(id).pending)) {
@@ -1166,6 +1257,42 @@
             if (cover) new MutationObserver(watch).observe(cover, { attributes: true, attributeFilter: ['class'] });
         }
         window.addEventListener('resize', () => { hideCard(); sizeTabs(); arrows(); revealActive(true); });
+        watchGraphics();
+    }
+
+    /* How many models the graphics card keeps, from the computer's memory (§4.4). */
+    async function sizeSlots() {
+        const a = bridge();
+        if (!slots || !a || typeof a.workspace_memory !== 'function') return;
+        try {
+            const res = await a.workspace_memory();
+            if (res && res.success && res.total) slots.setLimits(window.meshwrightSlots.logic.limits(res.total));
+        } catch { /* the middle row stays */ }
+    }
+
+    /* The graphics card took the view back and gave it again: everything it kept is
+       gone, so the copies are forgotten and the model on screen is drawn afresh. */
+    function watchGraphics() {
+        const hook = () => {
+            const vw = viewer();
+            if (!vw) { setTimeout(hook, 200); return; }
+            vw.onContextLost = () => {
+                if (slots) slots.clear();
+                for (const v of views.values()) v.onCard = false;
+                status('The graphics card stopped drawing for a moment. Meshwright is getting the view back…', 'busy');
+            };
+            vw.onContextRestored = () => {
+                if (!active) { status('', 'ok'); return; }
+                const id = active;
+                serial(async () => {
+                    if (active !== id || waiting === id) return;
+                    leave(id, { picture: false });
+                    await fetchTab(id, { fresh: true });
+                    status('The view is back', 'ok', 3000);
+                });
+            };
+        };
+        hook();
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
@@ -1191,5 +1318,7 @@
         locked: () => !!lockReason(),
         explainLock,
         guard: guardApi,
+        // What the graphics card keeps for tabs not on screen (for checks and the console).
+        slots: () => (slots ? slots.stats() : null),
     };
 })();

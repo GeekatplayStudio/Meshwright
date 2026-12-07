@@ -787,6 +787,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             out["shell_face_counts"] = list(st.shells.counts)
         if preview:
             out["preview"] = self._build_preview(st)
+            # Which copy this is, for the window to hand back when it shows the model
+            # again (a tab switched back to): it keeps the copy on the graphics card.
+            out["gpu_key"] = self.gpu_key(st)
         else:
             out["preview_omitted"] = True
         out["has_uv"] = st.uv is not None
@@ -808,6 +811,16 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         # a stroke of paint; trimming here treats every one of those paths the same.
         self._trim_history()
         return out
+
+    def gpu_key(self, st: _State) -> list:
+        """
+        What the viewport's copy of `st` is: [state id, detail]. The same key means the
+        same triangles on screen, so a window that still holds a copy under it is sent
+        no geometry (Workspace.switch). State ids only grow for as long as a service is
+        one tab, a new file opened into it included (only `clear()`, closing the tab,
+        starts them again), so with the tab's id a key never names another model's copy.
+        """
+        return [st.id, self.preview_detail]
 
     @staticmethod
     def _shell_summary(st: _State) -> list:
@@ -1725,7 +1738,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.log(f"Viewport now drawing {detail['faces_shown']:,} of "
                      f"{detail['faces_total']:,} triangles "
                      f"({detail['fraction'] * 100:.0f}%)", "ok")
-            out = {"success": True, "state_id": st.id, "preview": preview, "detail": detail}
+            out = {"success": True, "state_id": st.id, "preview": preview, "detail": detail,
+                   "gpu_key": self.gpu_key(st)}
             if "shell_face_counts" in preview:
                 out["shell_face_counts"] = preview["shell_face_counts"]
             elif st.shells:

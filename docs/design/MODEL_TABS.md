@@ -718,6 +718,62 @@ the one on screen or several are open; the strip keeps the tab on screen in view
 called with `gpu_key=null`, so each switch sends the full preview); tabs after a normal restart (P5);
 thumbnails appear only in the hover card (the history keeps its own).
 
+## 5e. Phase 4 as built (2026-12-07)
+
+**The key.** Every result that carries geometry also carries `gpu_key = [state_id, detail]`
+(`MeshService.gpu_key`, from `_result` and `set_preview_detail`); `detail` is the service's
+`preview_detail` (null when Meshwright chose it). State ids only grow while a service is one tab
+(a file opened into an untouched tab continues the count; only `clear()` restarts it, and a closed
+tab's id is never reused), so a key together with its tab id names exactly one set of triangles.
+`Workspace.switch(tab, gpu_key)` (P2) leaves the geometry out (`preview_omitted`) when the key is
+the tab's current state at its current detail. Undo back to a kept state matches too.
+
+**The page.**
+- `ui/js/viewer.js`: `loadGeometry(…, {gpuKey, detail})` records which copy it drew
+  (`viewer.drawn`). Anything that changes the triangles in place (a turn with the gizmo or the
+  90° buttons, baking it, dragging pieces) clears it, so such a copy is never reused.
+  `detachModel()` takes the model off the scene without freeing anything and moves its PBR maps
+  off the shared materials onto the slot (with the PBR settings, paint slots, piece counts, the
+  wire and open-edge overlays and the search tree); an unsent gizmo turn is dropped, as a switch
+  always did. `attachModel(slot)` frees whatever is on screen, puts the slot back and resizes the
+  plate and light (`sizeStage`, split out of `fit`); the camera is the tab's own. Because the
+  shared materials never hold a kept slot's maps, the viewer's own `clearTextures()` cannot free
+  them. `ModelViewer.disposeSlot` frees geometry, overlays and each map once; `slotBytes`
+  estimates buffers, search tree and maps (with mipmaps).
+- `ui/js/slots.js` (new, `window.meshwrightSlots`): `SlotCache`, one slot per tab, oldest first.
+  Limits from §4.4's table, which counts the tab on screen: at most 1 kept slot within ~384 MB up
+  to 12 GB of RAM, 2 within ~768 MB up to 24 GB, 2 within ~1.5 GB above (read from
+  `workspace_memory().total`). The newest slot is kept even alone over the size, unless it is
+  over twice the budget.
+- `ui/js/tabs.js`: leaving a tab snapshots the view and takes the thumbnail (P3) while the model
+  is still drawn; the model goes into the cache (`stash`) only when something else is about to be
+  drawn, so the old model stays on screen while the engine answers. `fetchTab` sends the kept key;
+  `preview_omitted` → `attachModel` + `showModel(res, {attached, detail})` (no geometry, detail
+  slider from the slot); geometry in the answer → the kept copy is old and freed. A tab closed, a
+  file opened into a tab, or the last tab closed frees its slots.
+- `ui/js/texture_ui.js`: `current()` / `adopt(tab, version, maps)`, so maps that came back with
+  their model are taken as the ones shown and nothing is fetched or decoded again.
+- **Context loss.** `viewer.watchContext()` calls `preventDefault()` on `webglcontextlost`; tabs.js
+  then frees every slot and says so on the status line, and on `webglcontextrestored` re-fetches the
+  tab on screen without a key (camera and panels kept).
+
+**Measured** (scratch scripts, `sphere13`: 1 313 280 faces, 899 996 drawn; best of three):
+
+| switch to | engine (`tab_switch`) | answer | page |
+|---|---:|---:|---|
+| hot tab, slot kept | 0.001 s (0.04 s while the tab just left is trimmed in the background) | 0 MB | attach 0.1–0.3 ms |
+| hot tab, slot let go | 0.087 s, 0.116 s with JSON | 26.4 MB | JSON.parse 7 ms + build 0.8 s + pick tree 0.4 s on first touch |
+| parked tab, slot kept | 0.066 s (restore 0.021 s) | 0 MB | attach as above |
+| parked tab, slot let go | 0.112 s, 0.141 s with JSON | 26.4 MB | as for a hot tab |
+
+The page figures are Node with the shipped Three.js bundle, without the GPU upload or WebView2's
+bridge, which come on top of the rebuild path only. A kept 900 k-face slot was estimated at 32 MB
+without textures.
+
+**Not done here:** tabs after a normal restart (P5); a slot is not kept for a copy that was turned
+or moved on screen until the engine's next preview replaces it; textures still decode once per tab
+visit when a tab is drawn without a slot (as before).
+
 ---
 
 ## 6. Risks

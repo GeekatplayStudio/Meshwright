@@ -17,6 +17,9 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
   - A dot on a tab means the model has changed; closing it (×, Ctrl+W or a middle-click) then asks
     first. A spinner means it is busy, and a small arrow that it has been put away on disk to save
     memory. Hover a tab for its file, triangles, memory and a small picture.
+  - Going back to a tab you looked at recently is instant, even for a model of over a million
+    triangles: its model waits on the graphics card instead of being sent and rebuilt, which took
+    about a second.
   - Drag tabs to reorder them; with many open the row scrolls, with arrows at its ends. There is no
     limit on how many models you open, and the Resources panel shows how much memory they take
     together.

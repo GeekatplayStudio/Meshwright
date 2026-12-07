@@ -601,10 +601,32 @@
         }
     }
 
+    /* Which tab's maps, at which version, are on the materials now: a tab left keeps
+       them on the graphics card with its model (tabs.js, viewer.detachModel). */
+    function current() {
+        return { tab: mapsTab, version: mapsVersion, maps: textureMaps };
+    }
+
+    /* A tab's model came back from the graphics card with its maps already on it:
+       take them as the ones shown, so the summary that follows loads nothing. */
+    function adopt(tab, version, maps) {
+        if (!maps) return;
+        textureMaps = maps;
+        mapsVersion = version;
+        mapsTab = tab;
+        channelImages = {};
+        ['albedo', 'normal', 'roughness', 'metallic', 'ao', 'height'].forEach(ch => {
+            if (!textureMaps[ch]) return;
+            const img = new Image();
+            img.src = textureMaps[ch];
+            channelImages[ch] = img;
+        });
+    }
+
     document.addEventListener('DOMContentLoaded', init);
     window.meshwrightTexture = {
         applyTextureState: applyTracked, resetTextureState, runUnwrap,
         openUvModal, closeUvModal, renderUvCanvas,
-        snapshot, restore, whenReady: () => lastApply,
+        snapshot, restore, whenReady: () => lastApply, current, adopt,
     };
 })();
