@@ -19,6 +19,7 @@ import contextlib
 import importlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -336,6 +337,9 @@ def run(out_path=None) -> int:
     result["ok"] = not any(s["status"] == "FAILED" for s in run_.steps)
     with contextlib.suppress(Exception):
         svc.close()
+    # Its test models and exports are of no use afterwards; left, one folder per run
+    # piled up in %TEMP%.
+    shutil.rmtree(work, ignore_errors=True)
 
     target = out_path or os.path.join(tempfile.gettempdir(), "meshwright-selftest.json")
     with open(target, "w", encoding="utf-8") as handle:

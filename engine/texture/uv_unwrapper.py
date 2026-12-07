@@ -96,9 +96,11 @@ def _run_worker(vertices, faces, groups):
                 f"The UV unwrapper stopped unexpectedly on this model ({len(faces):,} faces). "
                 "Reducing the model first usually gets it through.")
 
-        data = np.load(out_path)
-        return (data["uvs"], data["indices"], data["uv_offsets"],
-                data["charts"], tuple(int(x) for x in data["atlas_size"]))
+        # Closed before the clean-up below: an .npz read lazily keeps its file open, and
+        # Windows will not delete an open file, which left a folder in %TEMP% per unwrap.
+        with np.load(out_path, allow_pickle=False) as data:
+            return (data["uvs"], data["indices"], data["uv_offsets"],
+                    data["charts"], tuple(int(x) for x in data["atlas_size"]))
     finally:
         for path in (in_path, out_path):
             try:

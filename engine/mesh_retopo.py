@@ -98,8 +98,10 @@ def _run_quadriflow(mesh: trimesh.Trimesh, quads: int, seed: int, sharp: bool, a
                 f"({reason[:110]}); using uniform remeshing for it instead", "warn")
             return None
 
-        data = np.load(out_path)
-        return np.asarray(data["vertices"], dtype=float), np.asarray(data["faces"])
+        # Closed before the clean-up below: an .npz read lazily keeps its file open, and
+        # Windows will not delete an open file, which left a folder in %TEMP% per run.
+        with np.load(out_path, allow_pickle=False) as data:
+            return np.asarray(data["vertices"], dtype=float), np.asarray(data["faces"])
     finally:
         for path in (in_path, out_path):
             try:
