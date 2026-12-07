@@ -29,6 +29,9 @@
 **Immutable states.** Every accepted result becomes a numbered `_State` holding its mesh, its
 analysis and its shells. Undo and redo move between states; nothing else ever moves backwards.
 This is why "it reverted my work" cannot happen — a revert is an explicit, undoable operation.
+States far from the current one hand their arrays to a park folder and read them back when undo
+reaches them (`engine/park.py`); their fields are properties, so nothing that reads a state needs
+to know where it is.
 
 **Measure, do not predict.** Repair stages record a fix only when the diagnostics actually change,
 and the report is a fresh analysis of the returned mesh. Reduction reports real sampled deviation.
@@ -55,6 +58,7 @@ expectations, never to decide anything.
 | `engine/service.py` | The API. Validation, state stack, safety guard, autosave, history, previews, progress events |
 | `engine/validation.py` | Path, number, choice, index-list and rotation-matrix sanitising |
 | `engine/session_store.py` | Background snapshots, journal, crash-recovery discovery |
+| `engine/park.py` | Undo steps spilled to raw `.npy` files, display copies kept for undo, a whole model parked and restored |
 | `engine/model_loader.py` | Format loading with trimesh → ufbx → MeshLab fallbacks |
 | `engine/mesh_analysis.py` | The 12 checks, issue locations, readiness score, before/after diffs |
 | `engine/mesh_repair.py` | Six-stage repair pipeline, repeated until stable, then verified |

@@ -520,6 +520,65 @@ On switch:
 - The +0.4 s comes from recomputing `face_adjacency` for UV charts on the restored state. Keeping it would cost about 60 MB per step at 1.3 M.
 - P1's parked display copy (`pv.*`) removes the preview rebuild from undo entirely: about 4 s down to about 0.3 s.
 
+## 5b. Phase 1 as built (2026-12-06)
+
+**What it is:**
+- `engine/park.py`:
+  - `ParkStore`: one raw `.npy` per array (`allow_pickle=False`), written as `*.tmp` then `os.replace`.
+    Arrays are recognised by their memory (data pointer, shape, strides, dtype), so an array several
+    steps share is written once, and a paint-only step writes only its `p*` layers. Images are stored
+    raw (H, W, C u8). Meshes are stored as vertices, faces, metadata and loader attribute arrays.
+  - `pack`/`unpack`: an exact codec. Tuples, OrderedDicts, numpy scalars and bytes come back as the
+    same types. Anything it cannot hold exactly is refused (`Unspillable`) and stays in memory.
+  - `read_bundle`: `tab.json` (schema 2) is written last and is the commit marker. A missing,
+    truncated or other-schema marker, or a missing array file, is refused with a sentence.
+  - `ParkMixin`:
+    - The spill policy.
+    - Display copies kept per geometry (`pv{gid}.*`). Undo and redo inject the stored copy instead
+      of rebuilding it; a turn derives its copy from the previous one, as the viewer does.
+    - `park()` / `unpark()`.
+    - The 4 GB cap per model, with a plain log line.
+    - A warning once when the drive has under 10 GB free.
+    - Temp folders for autosave-off, with a sweep of stale folders older than a day.
+- `engine/service.py`:
+  - `_State` fields (mesh, uv, rgb, paint, maps) are lazy properties; `peek` never reads from disk.
+  - `original` and `_original_*` are a `_State` (id 0), so Revert's copy spills too.
+  - `_share_per_face` and `_share_origin` remove a byte-identical UV copy per multi-piece step.
+- `MaterialManager.version` comes from a counter shared by every instance. `get_ui_payload()` is
+  remembered per version.
+- Tests: `tests/test_park.py`.
+
+**Policy:**
+- The current step stays full, plus the last two geometry steps on either side.
+- Paint-only steps stay in memory up to 64 MB.
+- The rest goes to `park/` in the session folder, or to a `meshwright-park-*` temp folder when
+  autosave is off.
+- Models under 100 k faces never touch the disk.
+
+**Measured** on the §5a session, 1.3 M-face sphere, one run each after the last change:
+
+| | P0 | P1 |
+|---|---:|---:|
+| GLB: held arrays after the session | 419 MB | 309 MB |
+| GLB: held after undo all / redo all | 370 / 377 MB | 150 / 162 MB |
+| GLB: RSS after the session | 989 MB | 870 MB |
+| GLB: RSS after Revert | 1 034 MB | 812 MB |
+| GLB: geometry undo/redo | 2.7–4.4 s | 0.05–0.11 s |
+| GLB: paint undo/redo | 0.18–0.21 s | 0.19–0.23 s |
+| STL: held after the session | 164 MB | 148 MB |
+| STL: held after undo all / redo all | 122 / 122 MB | 106 / 106 MB |
+| STL: geometry undo/redo | 1.2–1.45 s | 0.04–0.07 s |
+| STL: peak working set | 3 148 MB | 2 323 MB |
+| GLB: park / unpark | — | 0.045 s, 209 MB in 25 files / 0.05 s restore + 0.20 s result |
+| STL: park / unpark | — | 0.024 s, 135 MB in 16 files / 0.03 s restore + 0.04 s result |
+| `resident_bytes()` while parked | — | 0 |
+
+**Disk per state** at 1.3 M faces:
+- A geometry step: 15.8 MB of vertices. Faces are written once and shared.
+- The UV channel: 31.5 MB, once.
+- A paint-only step: about 5.3 MB of layers.
+- A display copy: 18–25 MB per geometry.
+
 ---
 
 ## 6. Risks

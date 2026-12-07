@@ -534,25 +534,48 @@ def held_bytes(service) -> int:
             held += loose_bytes(dict(cache))
         return held
 
-    states = list(getattr(service, "_states", []) or [])
-    redo = list(getattr(service, "_redo", []) or [])
-    for st in states + redo:
-        total += mesh_bytes(st.mesh)
+    def field(st, name):
+        # Only what is in memory: a step spilled to disk (engine/park.py) costs
+        # nothing here, and asking it for its mesh would read it back — from the
+        # monitor's thread, without the engine's lock.
+        peek = getattr(st, "peek", None)
+        return peek(name) if callable(peek) else getattr(st, name, None)
+
+    def state_bytes(st) -> int:
+        held = mesh_bytes(field(st, "mesh"))
         shells = getattr(st, "shells", None)
         built = getattr(shells, "built", None)
         for shell in (built() if callable(built) else list(shells or [])):
-            total += mesh_bytes(shell)
+            held += mesh_bytes(shell)
         for name in ("uv", "rgb"):
-            total += _array_bytes(getattr(st, name, None), seen)
-        paint = getattr(st, "paint", None)
+            held += _array_bytes(field(st, name), seen)
+        paint = field(st, "paint")
         if isinstance(paint, dict):
-            total += loose_bytes(paint)          # every paint layer, not only the filament per face
-        for image in list((getattr(st, "maps", None) or {}).values()):
-            total += _array_bytes(image, seen)
-    total += mesh_bytes(getattr(service, "original", None))
-    for name in ("_original_uv", "_original_rgb", "_original_maps", "_preview_cache", "_own_cache",
-                 "_hsv_cache", "_centre_cache", "_snapshot_cache"):
+            held += loose_bytes(paint)          # every paint layer, not only the filament per face
+        for image in list((field(st, "maps") or {}).values()):
+            held += _array_bytes(image, seen)
+        pending = getattr(st, "pending", None)
+        if callable(pending):
+            # Spilled, but still holding an array something else in memory shares.
+            for value in list(pending()):
+                held += _array_bytes(value, seen)
+        return held
+
+    states = list(getattr(service, "_states", []) or [])
+    redo = list(getattr(service, "_redo", []) or [])
+    for st in states + redo:
+        total += state_bytes(st)
+    origin = getattr(service, "_origin", None)
+    if origin is not None:
+        total += state_bytes(origin)            # the file as opened, kept for Revert
+    elif not hasattr(service, "_origin"):
+        total += mesh_bytes(getattr(service, "original", None))
+        for name in ("_original_uv", "_original_rgb", "_original_maps"):
+            total += loose_bytes(getattr(service, name, None))
+    for name in ("_preview_cache", "_own_cache", "_hsv_cache", "_centre_cache", "_snapshot_cache"):
         total += loose_bytes(getattr(service, name, None))
+    for entry in list((getattr(service, "_displays", None) or {}).values()):
+        total += loose_bytes(entry.get("base"))        # display copies kept for undo and redo
     materials = getattr(service, "materials", None)
     if materials is not None:
         # Usually the same images as the current step's; a texture loaded by hand
@@ -573,12 +596,20 @@ def model_footprint(service) -> dict | None:
         if not states:
             return None
         redo = list(getattr(service, "_redo", []) or [])
-        mesh = states[-1].mesh
+        top = states[-1]
+        peek = getattr(top, "peek", None)
+        mesh = peek("mesh") if callable(peek) else top.mesh
         count = getattr(service, "resident_bytes", None)
         total = count() if callable(count) else held_bytes(service)
+        if mesh is not None:
+            faces, vertices = len(mesh.faces), len(mesh.vertices)
+        else:
+            # A model put away on disk: its analysis says how big it is.
+            stats = top.analysis["stats"]
+            faces, vertices = int(stats["face_count"]), int(stats["vertex_count"])
         return {
-            "faces": len(mesh.faces),
-            "vertices": len(mesh.vertices),
+            "faces": faces,
+            "vertices": vertices,
             "versions": len(states) + len(redo),
             "bytes": int(total),
         }

@@ -23,7 +23,8 @@ from engine.mesh_reducer import reduce_mesh
 from engine.mesh_repair import repair_mesh
 from engine.mesh_retopo import deviation, missing_engine_message, retopologize
 from engine.model_loader import load_model
-from engine.preview import DEFAULT_PREVIEW_FACES, build_mesh_preview
+from engine.park import ParkMixin, sweep_once
+from engine.preview import DEFAULT_PREVIEW_FACES, build_mesh_preview, display_key
 from engine.session_store import SessionStore
 from engine.texture import MaterialManager, unwrap_corner_uv
 from engine.texture import uv_channel as UV
@@ -170,10 +171,15 @@ class Shells:
     `summary`, so showing a state does not need the pieces at all.
 
     Paint-only steps share one of these with the step before, as they share the mesh.
+
+    When its step's mesh has gone to disk (engine/park.py), the pieces let go of it
+    too and keep a way to fetch it (`detach`); it is read back only if a piece is
+    actually asked for, and comes back as the very mesh the step itself reads.
     """
 
     def __init__(self, mesh, counts, built=None):
-        self.mesh = mesh
+        self._mesh = mesh
+        self._source = None
         self.counts = tuple(int(c) for c in counts)
         self.starts = np.concatenate([[0], np.cumsum(self.counts, dtype=np.int64)]).astype(np.int64)
         self.summary = None
@@ -181,9 +187,29 @@ class Shells:
         # Rebuilding a piece is only exact while the pieces really are consecutive
         # runs that cover the mesh. If they somehow are not, keep what was given and
         # never let it go, rather than build the wrong piece later.
-        self._fixed = bool(self.counts) and int(self.starts[-1]) != len(mesh.faces)
+        self._fixed = bool(self.counts) and mesh is not None and int(self.starts[-1]) != len(mesh.faces)
         if built:
             self._built = dict(enumerate(built))
+
+    @property
+    def mesh(self):
+        if self._mesh is None and self._source is not None:
+            self._mesh = self._source()
+        return self._mesh
+
+    @mesh.setter
+    def mesh(self, value):
+        self._mesh = value
+
+    def held_mesh(self):
+        """The mesh if it is in memory right now, without reading it back."""
+        return self._mesh
+
+    def detach(self, source) -> None:
+        """Let go of the mesh; `source()` brings the same one back when a piece is needed."""
+        self._source = source
+        self._mesh = None
+        self.release()
 
     @classmethod
     def of(cls, mesh, shells):
@@ -277,32 +303,117 @@ class Shells:
         return out
 
 
+def _field(name):
+    """A `_State` attribute that may be on disk; reading it brings it back."""
+    return property(lambda st: st._get(name), lambda st, value: st._set(name, value),
+                    doc=f"The state's {name}, read back from its park folder if it was spilled.")
+
+
 class _State:
     """One accepted mesh, plus the UV channel that belongs to it.
 
     `uv` is an (F, 3, 2) per-face-corner array or None. It travels with the state
     rather than inside the mesh so that undo, redo and the safety guard all restore
     geometry and texture coordinates together.
+
+    Colour, for a multi-filament printer: `rgb` is the file's own colour per face,
+    (F, 3) uint8, when it came with vertex or face colours rather than a texture.
+    `paint` is the result of reducing the colours to filaments: {"slots": (F,)
+    uint8, "palette": [...], ...}. Both are one-per-face and follow the faces
+    through every edit, exactly as `uv` does.
+
+    `maps` are the texture maps that belong to `uv`. Almost every state shares the
+    ones the file came with; a re-bake makes new ones for a new layout, and undoing
+    it has to bring the old ones back with the old layout.
+
+    Those five are properties because an old undo step may have handed them to its
+    park folder (`spill`, engine/park.py): reading one reads it back, so code that
+    reaches into an old step — revert, undo, the colour and texture panels — needs
+    no idea whether it was in memory. What stays in memory always is small: the id,
+    the analysis, the operation, the pieces' face counts and summary. Code that
+    only wants to know what is in memory, without reading anything (the memory
+    count, trimming, the resource monitor on its own thread), uses `peek`.
+
+    `gid` names the geometry: steps that share a mesh and its UVs (paint steps share
+    the step before them) share a gid, and with it the viewport's display copy.
     """
 
-    def __init__(self, sid, mesh, analysis, operation, shells, uv=None, rgb=None, paint=None):
-        self.id, self.mesh, self.analysis, self.operation = sid, mesh, analysis, operation
+    FIELDS = ("mesh", "uv", "rgb", "paint", "maps")
+    # File names in the park folder: g7.vertices.npy, u7.npy, c7.npy, p7.slots.npy...
+    PREFIX = {"mesh": "g", "uv": "u", "rgb": "c", "paint": "p", "maps": "m"}
+
+    mesh = _field("mesh")
+    uv = _field("uv")
+    rgb = _field("rgb")
+    paint = _field("paint")
+    maps = _field("maps")
+
+    def __init__(self, sid, mesh, analysis, operation, shells, uv=None, rgb=None, paint=None, gid=None):
+        self.id, self.analysis, self.operation = sid, analysis, operation
+        self.gid = sid if gid is None else gid
+        self._held = {"mesh": mesh, "uv": uv, "rgb": rgb, "paint": paint, "maps": None}
+        self._away = {}          # field -> what `engine.park.pack` made of it
+        self._store = None       # the ParkStore those references are in
         self.shells = Shells.of(mesh, shells)
-        self.uv = uv
-        # Colour, for a multi-filament printer. `rgb` is the file's own colour per
-        # face, (F, 3) uint8, when it came with vertex or face colours rather than a
-        # texture. `paint` is the result of reducing the colours to filaments:
-        # {"slots": (F,) uint8, "palette": [...], ...}. Both are one-per-face and
-        # follow the faces through every edit, exactly as `uv` does.
-        self.rgb = rgb
-        self.paint = paint
-        # The texture maps that belong to `uv`. Almost every state shares the ones
-        # the file came with; a re-bake makes new ones for a new layout, and undoing
-        # it has to bring the old ones back with the old layout.
-        self.maps = None
+
+    def _get(self, name):
+        tree = self._away.get(name)
+        if tree is None:
+            return self._held[name]
+        from engine.park import unpack
+        value = unpack(tree, self._store)
+        self._held[name] = value
+        self._away.pop(name, None)
+        return value
+
+    def _set(self, name, value):
+        self._held[name] = value
+        self._away.pop(name, None)
+
+    def peek(self, name):
+        """The field if it is in memory, else None. Never reads from disk."""
+        return None if name in self._away else self._held.get(name)
+
+    @property
+    def spilled(self) -> bool:
+        return bool(self._away)
+
+    def load(self) -> None:
+        """Bring every spilled field back now (before undo moves to this state)."""
+        for name in list(self._away):
+            self._get(name)
+
+    def spill(self, store, inline: bool = False) -> None:
+        """
+        Hand every field to `store` as a reference. Nothing is written yet: what is
+        still held elsewhere in memory stays a reference to it, and the rest is
+        written by `ParkStore.materialise`. A value the format cannot hold exactly
+        stays in memory, or with `inline` (parking) is kept by the store.
+        """
+        from engine.park import Unspillable, pack
+        for name in self.FIELDS:
+            value = self._held[name]
+            if name in self._away or value is None:
+                continue
+            try:
+                tree = pack(value, store, f"{self.PREFIX[name]}{self.id}")
+            except Unspillable:
+                if not inline:
+                    continue
+                tree = store.inline(value)
+            self._away[name] = tree
+            self._held[name] = None
+            self._store = store
+
+    def pending(self):
+        """Arrays and images its references still hold in memory (for counting them)."""
+        if self._store is None:
+            return
+        for tree in list(self._away.values()):
+            yield from self._store.pending(tree)
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, ParkMixin):
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
@@ -317,6 +428,16 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         self._progress = progress or (lambda **kw: None)
         self.lock = threading.RLock()
         self.store = SessionStore() if autosave else None
+        # The file as it was opened, for Revert: a state of its own so that it can go
+        # to disk like any old undo step (see the `original` property).
+        self._origin = None
+        # Display copies of recent geometry, keyed (gid, display key): the current
+        # one and its neighbours in memory, older ones on disk (see ParkMixin).
+        self._displays = {}
+        self._park = None
+        self._parked = False
+        # Temporary undo folders a crashed MCP server or batch helper left behind.
+        sweep_once()
         self.file_path = None
         self.original = None
         self._states = []          # undo stack (oldest .. current)
@@ -346,6 +467,24 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
     def current(self) -> _State | None:
         return self._states[-1] if self._states else None
 
+    # The file as opened, kept for Revert. Held on a state of its own (`_origin`, id
+    # 0) so that it spills to disk like an old undo step: Revert is rare, and at
+    # 1.3 M faces the copy is tens of megabytes held for it.
+    def _origin_set(self, name, value):
+        if self._origin is None:
+            if value is None:
+                return
+            self._origin = _State(0, None, None, "original", [], gid=0)
+        self._origin._set(name, value)
+
+    def _origin_get(self, name):
+        return self._origin._get(name) if self._origin is not None else None
+
+    original = property(lambda self: self._origin_get("mesh"), lambda self, v: self._origin_set("mesh", v))
+    _original_uv = property(lambda self: self._origin_get("uv"), lambda self, v: self._origin_set("uv", v))
+    _original_rgb = property(lambda self: self._origin_get("rgb"), lambda self, v: self._origin_set("rgb", v))
+    _original_maps = property(lambda self: self._origin_get("maps"), lambda self, v: self._origin_set("maps", v))
+
     @property
     def mesh(self) -> trimesh.Trimesh | None:
         return self.current.mesh if self.current else None
@@ -360,6 +499,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         return self.current.uv if self.current else None
 
     def _require(self) -> _State:
+        # A model put away is brought back by the first thing that needs it, so no
+        # caller has to remember to (see ParkMixin.park).
+        self._unparked()
         if not self._states:
             raise ServiceError("No model loaded.")
         return self.current
@@ -563,6 +705,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         # Whatever this edit left exactly as it was — the faces, nearly always, after a
         # turn, a scale or a move — is held once, not once per undo step.
         self._share(mesh, prev_mesh)
+        if prev_state is not None:
+            new_uv, new_rgb, new_paint = self._share_per_face(prev_state, new_uv, new_rgb, new_paint)
         st = _State(self._next_id, mesh, analysis, operation, shells, uv=new_uv, rgb=new_rgb, paint=new_paint)
         st.maps = dict(self.materials.maps)
         self._next_id += 1
@@ -689,17 +833,21 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
         At 1.3 M faces this is the difference between about 840 MB and a few tens
         of MB for each step of undo history.
+
+        Then the steps far enough from the current one go to disk (`_spill_history`,
+        engine/park.py). Nothing here reads a spilled step back: it looks only at
+        what is in memory (`peek`).
         """
         if not self.lean_history:
             return
         held = list(self._states) + list(self._redo)
         current = self.current
-        keep = current.mesh if current is not None else None
+        keep = current.peek("mesh") if current is not None else None
         done = set()
         for st in held:
             st.shells.release()
-            mesh = st.mesh
-            if mesh is keep or id(mesh) in done:
+            mesh = st.peek("mesh")
+            if mesh is None or mesh is keep or id(mesh) in done:
                 continue
             done.add(id(mesh))
             trim_mesh_cache(mesh)
@@ -707,13 +855,15 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             # The ray scene stays: the analysis just built it, and a printability or
             # wall check on this same state would only build it again.
             trim_mesh_cache(keep, KEEP_CACHE, rays=False)
-        if self.original is not None:
-            trim_mesh_cache(self.original)
+        original = self._origin.peek("mesh") if self._origin is not None else None
+        if original is not None:
+            trim_mesh_cache(original)
+        self._spill_history()
         self._forget_unreachable(held)
 
     def _forget_unreachable(self, held) -> None:
-        """Drop identity-keyed caches whose mesh or state has left the history."""
-        meshes = {id(st.mesh) for st in held}
+        """Drop identity-keyed caches whose mesh or state has left the history (or memory)."""
+        meshes = {id(m) for m in (st.peek("mesh") for st in held) if m is not None}
         states = {id(st) for st in held}
         for name, position in (("_own_cache", 1), ("_hsv_cache", 0), ("_centre_cache", 0)):
             kept = getattr(self, name, None)
@@ -725,6 +875,53 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         shown = self._preview_cache.get("mesh") if self._preview_cache else None
         if shown is not None and id(shown) not in meshes:
             self._preview_cache.clear()
+
+    def _share_per_face(self, prev, uv, rgb, paint):
+        """
+        The per-face data of a new step, holding the previous step's arrays wherever
+        they are byte for byte the same.
+
+        A model in several pieces is put back together on every commit, and
+        `_carry_uv` then returns `uv[face_order]` — a fresh copy even when the order
+        did not change, which for a scale or a move it never does. So every geometry
+        step of a textured multi-piece model held its own identical UV channel: 31 MB
+        at 1.3 M faces, per step, and written again for every step that went to
+        disk. The same goes for colours and paint layers. Same rule as `share_arrays`:
+        nothing edits a committed step's arrays in place.
+        """
+        if not self.lean_history:
+            return uv, rgb, paint
+
+        def same(new, old):
+            return old if new is not None and old is not None and new is not old and _same_bytes(new, old) else new
+
+        uv, rgb = same(uv, prev.uv), same(rgb, prev.rgb)
+        old = prev.paint
+        if paint is not None and old is not None:
+            paint = dict(paint)
+            for key in self.PAINT_LAYERS:
+                if key in paint and key in old:
+                    paint[key] = same(paint[key], old[key])
+        return uv, rgb, paint
+
+    def _share_origin(self) -> None:
+        """
+        The copy kept for Revert holds the first step's arrays wherever they are the
+        same: the mesh's, and the texture coordinates and colours too (a model whose
+        pieces were already in order comes out of `_prepare` with the same UVs in a
+        new array).
+        """
+        if self.current is None or self._origin is None:
+            return
+        self._share(self.original, self.mesh)
+        if self.lean_history:
+            first = self.current
+            for name in ("uv", "rgb"):
+                # Read, not peeked: the first result may already have handed the
+                # original to its park folder, where these are still references.
+                mine, theirs = self._origin._get(name), first._get(name)
+                if mine is not None and theirs is not None and mine is not theirs and _same_bytes(mine, theirs):
+                    self._origin._set(name, theirs)
 
     def _share(self, mesh, other) -> None:
         """`share_arrays`, unless the history is being held the old way."""
@@ -783,6 +980,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.history.clear()
             self.materials.clear()
             self._drop_caches()
+            # The previous model's park folder describes a model no longer held.
+            self._park_reset()
             if self.store:
                 self.store.set_source(p)
             mesh, corner_uv = self._detect_and_bind_textures(p, mesh, corner_uv)
@@ -793,7 +992,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             res = self._commit(mesh, "load", guard=False, uv=corner_uv, rgb=face_rgb)
             # A single-piece file is kept exactly as it was read, so the copy kept for
             # Revert and the first state are the same arrays; hold them once.
-            self._share(self.original, self.mesh)
+            self._share_origin()
             elapsed = time.perf_counter() - t0
             self.progress(state="done", operation="load", label=f"Loaded {os.path.basename(p)}",
                           elapsed=round(elapsed, 2))
@@ -816,6 +1015,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.history.clear()
             self.materials.clear()
             self._drop_caches()
+            self._park_reset()
             # The previous file's texture set must not be what Revert puts back on the
             # demo, and holding it would keep its images in memory for nothing.
             self._original_maps = dict(self.materials.maps)
@@ -824,7 +1024,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.log("Loaded the built-in demo model: a sphere with a hole, "
                      "flipped faces and a loose second piece. Try Repair on it.", "ok")
             res = self._commit(mesh, "load", guard=False, rgb=None)
-            self._share(self.original, self.mesh)
+            self._share_origin()
             self.progress(state="done", operation="load", label="Loaded the demo model",
                           elapsed=round(time.perf_counter() - t0, 2))
             res["is_demo"] = True
@@ -852,6 +1052,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             # The display copy alone held about 500 MB of a 1.3 M-face model after a
             # close, because it still pointed at the last mesh and its caches.
             self._drop_caches()
+            # Its undo files and display copies on disk go too.
+            self._park_reset()
             if self.store:
                 # The snapshots describe a model we no longer hold; keeping them would
                 # offer a stale recovery on the next start.
@@ -1214,6 +1416,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             new = _State(self._next_id, mesh, analysis, "rotate", shells, uv=st.uv, rgb=st.rgb, paint=st.paint)
             self._next_id += 1
             self._states.append(new)
+            self._turn_display(st, new, m)
             if len(self._states) > UNDO_DEPTH:
                 self._states.pop(0)
             self._redo.clear()
@@ -1232,8 +1435,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
     # ---------------------------------------------------------------- history
     def undo(self) -> dict:
         with self.lock:
+            self._unparked()
             if len(self._states) < 2:
                 raise ServiceError("Nothing to undo.")
+            # Read the step back before anything moves, so a step whose file cannot
+            # be read leaves the history exactly as it was.
+            self._bring_back(self._states[-2])
             st = self._states.pop()
             self._redo.append(st)
             self.log(f"Undo: back to state #{self.current.id} ({self.current.operation})", "warn")
@@ -1243,8 +1450,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
     def redo(self) -> dict:
         with self.lock:
+            self._unparked()
             if not self._redo:
                 raise ServiceError("Nothing to redo.")
+            self._bring_back(self._redo[-1])
             st = self._redo.pop()
             self._states.append(st)
             self.log(f"Redo: forward to state #{st.id} ({st.operation})", "ok")
@@ -1254,6 +1463,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
     def revert(self) -> dict:
         with self.lock:
+            self._unparked()
+            if self._origin is not None:
+                self._bring_back(self._origin)
             if self.original is None:
                 raise ServiceError("No model loaded.")
             self.log("Reverting to the original file (explicit request)", "warn")
@@ -1262,6 +1474,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                 rgb=self._original_rgb)
 
     def state_list(self) -> list:
+        # Analysis and operation never leave memory, so listing the steps reads nothing back.
         return [{"id": s.id, "operation": s.operation, "verdict": s.analysis["verdict"], "score": s.analysis["score"],
                  "faces": s.analysis["stats"]["face_count"]} for s in self._states]
 
@@ -1285,10 +1498,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.history.clear()
             self.materials.clear()
             self._drop_caches()
+            self._park_reset()
             self._original_maps = dict(self.materials.maps)
             self.log(f"Recovered state #{info['last']['id']} ({info['last']['operation']}) from session {session}", "ok")
             res = self._commit(mesh, "recover", guard=False, uv=None, rgb=None)
-            self._share(self.original, self.mesh)
+            self._share_origin()
             SessionStore.discard(session)
             return res
 
@@ -1460,16 +1674,24 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
     preview = staticmethod(build_mesh_preview)
 
     def _build_preview(self, st: _State) -> dict:
-        return build_mesh_preview(
+        counts = list(st.shells.counts) if st.shells else None
+        if self.lean_history:
+            # Undo and redo usually land on a geometry whose display copy was made
+            # before; building it again was almost all of a textured undo (§5a).
+            self._show_display(st, display_key(self.preview_max_faces, counts, self.preview_detail))
+        out = build_mesh_preview(
             st.mesh, st.uv,
             max_faces=self.preview_max_faces,
-            shell_face_counts=list(st.shells.counts) if st.shells else None,
+            shell_face_counts=counts,
             detail=self.preview_detail,
             # Painted: the filaments. Not painted but coloured face by face: those
             # colours, brought down to a few dozen the same way (see `_own_colours`).
             face_slots=st.paint["slots"] if st.paint else (self._own_colours(st) or (None,))[0],
             cache=self._preview_cache,
         )
+        if self.lean_history:
+            self._remember_display(st)
+        return out
 
     def set_preview_detail(self, fraction=None) -> dict:
         """
@@ -1668,6 +1890,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             # A batch helper outliving the window would go on working where no one can stop it.
             self._batch.stop()
             self._batch.wait(10)
+        # Undo files are never part of recovery (that reads the snapshots), so they go
+        # either way; leaving them would only hold disk space until the next start.
+        with self.lock:
+            self._park_reset()
         if self.store:
             if keep_recovery and self._states:
                 self.store.leave_for_recovery("update")

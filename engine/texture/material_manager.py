@@ -5,6 +5,7 @@ and binary glTF (.glb) PBR material baking.
 """
 import base64
 import io
+import itertools
 import os
 
 import numpy as np
@@ -14,6 +15,14 @@ from PIL import Image
 from . import uv_channel as UV
 from .seam_fixer import DEFAULT_PADDING_PX, dilate_map_set
 from .uv_unwrapper import export_uv_wireframe_image
+
+# Texture versions are handed out from one counter for the whole process, not per
+# manager. The interface decides whether to fetch the maps again by comparing the
+# version it last drew with the one in a result; with one model open at a time a
+# per-manager count starting at 0 was enough, but two models would both be at
+# "version 3" while wearing different textures, and switching between them would
+# keep showing the first one's.
+_VERSIONS = itertools.count(1)
 
 
 class MaterialManager:
@@ -31,11 +40,16 @@ class MaterialManager:
         # Bumped whenever a channel changes. Encoding six maps to base64 costs a
         # third of a second and a dozen megabytes across the UI bridge, so the
         # result of every operation carries this number instead of the images, and
-        # the UI re-fetches only when it moves.
-        self.version: int = 0
+        # the UI re-fetches only when it moves. Unique across every manager in the
+        # process (see _VERSIONS), and only ever increases.
+        self.version: int = next(_VERSIONS)
+        # The last get_ui_payload(), and what it was made from: re-encoding a 4k
+        # set takes about a second, and nothing about it changes until a map does.
+        self._ui_payload = None
+        self._ui_key = None
 
     def _touch(self):
-        self.version += 1
+        self.version = next(_VERSIONS)
 
     def clear(self):
         self.albedo = None
@@ -252,14 +266,44 @@ class MaterialManager:
             "faces": len(out_mesh.faces),
         }
 
+    def _payload_key(self):
+        # The version alone would do if every change went through _touch; the
+        # images themselves are part of the key too, so a map set some other way
+        # can never be answered with the pictures of the one before it.
+        return (self.version,) + tuple(id(img) for img in self.maps.values())
+
+    def remembered_ui_payload(self) -> dict | None:
+        """The payload already encoded for the maps as they are now, or None."""
+        return self._ui_payload if self._ui_key == self._payload_key() else None
+
+    def remember_ui_payload(self, payload: dict) -> None:
+        """Take a payload encoded earlier for exactly these maps (a model coming back from disk)."""
+        if payload and payload.get("version") == self.version:
+            self._ui_payload, self._ui_key = payload, self._payload_key()
+
+    def release_images(self) -> None:
+        """
+        Let go of the images without counting it as a change: the model is being put
+        away and they are on disk. The version stays, so when they come back the
+        interface knows they are the ones it already has.
+        """
+        for name in self.maps:
+            setattr(self, name, None)
+        self._ui_payload = self._ui_key = None
+
     def get_ui_payload(self) -> dict:
         """
         Encode the maps as base64 data URLs for the Three.js viewport and 2D canvas.
 
         This is the expensive one — a couple of seconds and a dozen megabytes for a
         full 2048px set — so it is fetched on demand against `version`, never
-        included in the result of an ordinary mesh operation.
+        included in the result of an ordinary mesh operation, and remembered until
+        a map changes.
         """
+        remembered = self.remembered_ui_payload()
+        if remembered is not None:
+            return remembered
+        key = self._payload_key()
         def _to_b64(img: Image.Image | None, max_size: int = 1024) -> str | None:
             if img is None:
                 return None
@@ -271,7 +315,7 @@ class MaterialManager:
             b64 = base64.b64encode(buf.getvalue()).decode("ascii")
             return f"data:image/png;base64,{b64}"
 
-        return {
+        payload = {
             "has_textures": self.has_textures(),
             "version": self.version,
             "albedo": _to_b64(self.albedo),
@@ -281,3 +325,5 @@ class MaterialManager:
             "ao": _to_b64(self.ao),
             "height": _to_b64(self.height),
         }
+        self._ui_payload, self._ui_key = payload, key
+        return payload

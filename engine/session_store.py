@@ -7,6 +7,7 @@ next start finds the unfinished session and can restore the last good state.
 """
 import json
 import os
+import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -90,8 +91,11 @@ class SessionStore:
         path = os.path.join(self.dir, entry["file"])
         if not os.path.exists(path):
             return None
-        data = np.load(path)
-        return trimesh.Trimesh(vertices=data["vertices"], faces=data["faces"], process=False)
+        # Closed at once: an .npz read lazily keeps its file open, and Windows then
+        # refuses to delete the session folder once it has been recovered.
+        with np.load(path, allow_pickle=False) as data:
+            return trimesh.Trimesh(vertices=np.asarray(data["vertices"]), faces=np.asarray(data["faces"]),
+                                   process=False)
 
     def flush(self):
         """Block until queued snapshots are on disk."""
@@ -137,12 +141,7 @@ class SessionStore:
         self._pool.shutdown(wait=True)
 
     def delete(self):
-        try:
-            for name in os.listdir(self.dir):
-                os.remove(os.path.join(self.dir, name))
-            os.rmdir(self.dir)
-        except OSError:
-            pass
+        _remove_folder(self.dir)
 
     # ------------------------------------------------------------ recovery
     @staticmethod
@@ -182,10 +181,15 @@ class SessionStore:
 
     @staticmethod
     def discard(session: str):
-        d = os.path.join(sessions_root(), os.path.basename(session))
-        try:
-            for name in os.listdir(d):
-                os.remove(os.path.join(d, name))
-            os.rmdir(d)
-        except OSError:
-            pass
+        # Only ever one session's own folder: an empty or dotted name must not turn
+        # into the sessions folder itself, now that removal takes subfolders too.
+        name = os.path.basename(str(session or "").strip().rstrip("/\\"))
+        if not name or name in (".", ".."):
+            return
+        _remove_folder(os.path.join(sessions_root(), name))
+
+
+def _remove_folder(path: str) -> None:
+    """A session folder and everything in it, including the `park` folder of undo
+    files a model keeps there (engine/park.py)."""
+    shutil.rmtree(path, ignore_errors=True)

@@ -148,6 +148,14 @@ def _display_geometry(mesh, corner_uv, max_faces, shell_face_counts, detail):
             "open_edges": len(groups), "total_faces": total_faces, "face_map": None}
 
 
+def display_key(max_faces, shell_face_counts, detail) -> tuple:
+    """
+    What a display copy depends on besides the mesh and its UVs. A stored copy is
+    only ever used again under the same key (see MeshService._show_display).
+    """
+    return (max_faces, detail, tuple(shell_face_counts) if shell_face_counts else None)
+
+
 def build_mesh_preview(mesh: trimesh.Trimesh, corner_uv=None, max_faces: int | None = None,
                        shell_face_counts=None, detail: float | None = None, face_slots=None, cache=None) -> dict:
     """
@@ -174,7 +182,7 @@ def build_mesh_preview(mesh: trimesh.Trimesh, corner_uv=None, max_faces: int | N
     """
     if face_slots is not None and len(face_slots) != len(mesh.faces):
         face_slots = None
-    key = (max_faces, detail, tuple(shell_face_counts) if shell_face_counts else None)
+    key = display_key(max_faces, shell_face_counts, detail)
     base = cache.get("base") if cache is not None else None
     if base is None or cache.get("mesh") is not mesh or cache.get("uv") is not corner_uv or cache.get("key") != key:
         base = _display_geometry(mesh, corner_uv, max_faces, shell_face_counts, detail)

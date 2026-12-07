@@ -11,10 +11,21 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
   the faces (turning, scaling, moving a piece) share them. A 1.3-million-triangle textured model
   after three edits and some painting now uses about 1 GB instead of 4.2 GB, and its peak while
   working drops from 6.9 GB to 4.1 GB. Undo, redo, Revert, colours, textures and pieces work
-  exactly as before. On large textured models, undoing a change of shape can take a few tenths
-  of a second longer. This is the groundwork for opening several models in tabs.
+  exactly as before. This is the groundwork for opening several models in tabs.
+- **Undo and redo are near-instant on large models.** Undoing a change of shape on a
+  1.3-million-triangle model took 1–4 seconds, almost all of it redrawing the 3D view's copy;
+  each step now keeps that copy, so undo and redo take about a tenth of a second. Older undo
+  steps of a large model are kept on disk instead of in memory, beside the crash-recovery copy
+  in `%LOCALAPPDATA%\Meshwright`, up to 4 GB per model (the oldest steps are dropped past that,
+  and the log says so). Meshwright warns once when that drive has less than 10 GB free. All of
+  it is deleted when the model is closed.
 - Closing a model now gives back all the memory it held; the copy drawn in the 3D view used to
   stay behind.
+
+### Fixed
+- Smart retopology, UV unwrapping and the self-test no longer leave a folder in `%TEMP%` after
+  every run (a file was still open when Windows was asked to delete it). A recovered session's
+  folder is now removed properly for the same reason.
 
 ## [2.2.0] - 2026-12-06
 

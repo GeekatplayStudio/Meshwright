@@ -1,0 +1,1348 @@
+"""
+Putting a model's arrays on disk and getting them back: the undo spill, and the
+model put away whole (docs/design/MODEL_TABS.md §4.1, §4.3, §4.4).
+
+Two uses, one mechanism:
+
+- **Undo spill.** Old undo steps hand their arrays to a folder and keep only a
+  small description of where they went. Undo into one reads it back, which at
+  1.3 M faces is a few hundredths of a second from an SSD.
+- **Park.** Everything the model holds goes to the folder, `tab.json` is written
+  last as the sign that the folder is complete, and the service lets go of its
+  arrays. `MeshService.unpark()` reads `tab.json` back.
+
+**Why raw `.npy`, one file per array.** It was the fastest format measured
+(§2.3), any tool can read it, and `np.load(..., allow_pickle=False)` cannot run
+code: a park folder sits in a user-writable place, and pickle would turn it into
+something that executes whatever is put there. Files are never memory-mapped: on
+Windows a mapped file cannot be deleted while it is open, and the folder has to
+be emptied when the model is closed.
+
+**Arrays are written once.** Undo steps share a great deal — a paint step has the
+geometry of the step before it, a turn keeps its faces — so an array is recognised
+by the memory it occupies (`_signature`), not by which step it came from. A paint
+step therefore writes only its paint layers, and faces shared by ten steps are one
+file. Reading it back the other way round gives every step the same object again,
+so sharing survives a round trip and memory does not double.
+
+**Arrays are written only when they would otherwise be lost.** A step that is
+spilled does not write an array that a step still in memory holds (the faces
+most edits share, the texture images): it keeps a reference to it instead, which
+costs nothing because the array is in memory anyway. Only once nothing in memory
+holds it any more is it written and let go (`ParkStore.materialise`). So a spill
+writes what it actually frees, and an ordinary session writes far less than its
+whole history.
+
+Every write goes to `<name>.tmp` and is renamed into place, so a file that exists
+is complete. `tab.json` is removed before a park starts writing and written last,
+so a folder without it is never mistaken for a complete one.
+"""
+import base64
+import glob
+import itertools
+import json
+import os
+import re
+import shutil
+import tempfile
+import time
+import weakref
+from collections import OrderedDict
+
+import numpy as np
+
+SCHEMA = 2
+BUNDLE = "tab.json"
+UI_PAYLOAD = "maps_ui.json"
+TEMP_PREFIX = "meshwright-park-"
+OWNER = "owner.pid"
+STALE_AGE_S = 24 * 3600
+
+GB = 1024 ** 3
+# The owner's decision (§7, Q6/Q9): each model keeps its full undo history on disk,
+# up to 4 GB; past that the oldest steps are dropped. And a word when the drive is
+# getting full, before Windows itself starts complaining.
+PARK_CAP_BYTES = 4 * GB
+LOW_DISK_BYTES = 10 * GB
+
+_SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+class Unspillable(Exception):
+    """A value this format cannot hold exactly. It stays in memory instead."""
+
+
+class BundleError(Exception):
+    """A park folder that cannot be read back as it was written."""
+
+
+# ====================================================================== leaves
+def _signature(array):
+    """
+    What identifies an array's contents without reading them: where its data
+    starts, its shape, strides and type. Two arrays with the same signature that are
+    both alive look at the same bytes, whichever object holds them — `np.asarray`
+    of a mesh's vertices is a new object over the same memory, and must be written
+    once, not twice. The outermost array that owns the memory is returned too, so
+    the record can tell when that memory has been given back and reused.
+    """
+    root = array
+    while isinstance(root.base, np.ndarray):
+        root = root.base
+    return (array.__array_interface__["data"][0], array.shape, array.strides, array.dtype.str), root
+
+
+class ArrayRef:
+    """An array in a spilled value: written (`key`) or still in memory (`obj`)."""
+    __slots__ = ("key", "obj", "name", "dtype", "shape", "nbytes", "tracked", "sig")
+
+    def __init__(self, key=None, obj=None, name="", dtype="", shape=(), nbytes=0, tracked=False):
+        self.key, self.obj, self.name = key, obj, name
+        self.dtype, self.shape, self.nbytes, self.tracked = dtype, tuple(shape), int(nbytes), bool(tracked)
+        self.sig = _signature(obj)[0] if obj is not None else None
+
+    def json(self):
+        return {"$a": self.key, "dtype": self.dtype, "shape": list(self.shape),
+                "nbytes": self.nbytes, "tracked": self.tracked}
+
+
+class ImageRef:
+    """A texture image in a spilled value, kept as its raw pixels."""
+    __slots__ = ("key", "obj", "name", "mode", "format", "info", "nbytes")
+
+    def __init__(self, key=None, obj=None, name="", mode="", fmt=None, info=None, nbytes=0):
+        self.key, self.obj, self.name = key, obj, name
+        self.mode, self.format, self.info, self.nbytes = mode, fmt, info, int(nbytes)
+
+    def json(self):
+        return {"$img": self.key, "mode": self.mode, "format": self.format,
+                "info": to_json(self.info), "nbytes": self.nbytes}
+
+
+class MeshRef:
+    """
+    A mesh in a spilled value: its two arrays, its metadata, and the per-face and
+    per-vertex attribute arrays a loader left on it. A binary STL comes in with
+    trimesh's 2-byte attribute word per face under face_attributes["stl"]; refusing
+    such a mesh kept Revert's copy of every STL in memory for the life of the model.
+    """
+    __slots__ = ("key", "vertices", "faces", "metadata", "attributes", "__weakref__")
+
+    def __init__(self, key, vertices, faces, metadata, attributes=None):
+        self.key, self.vertices, self.faces, self.metadata = key, vertices, faces, metadata
+        self.attributes = attributes or {}
+
+    def json(self):
+        doc = {"$mesh": self.key, "vertices": self.vertices.json(), "faces": self.faces.json(),
+               "metadata": to_json(self.metadata)}
+        if self.attributes:
+            doc["attributes"] = to_json(self.attributes)
+        return doc
+
+
+class InlineRef:
+    """
+    A value that could not be written exactly, kept in memory by the store.
+
+    Only parking uses it, so that a model whose one odd value cannot be written is
+    still put away rather than refused; that value alone stays in memory. A
+    folder that names one cannot be read by another process, and says so.
+    """
+    __slots__ = ("token",)
+
+    def __init__(self, token):
+        self.token = token
+
+    def json(self):
+        return {"$inline": self.token}
+
+
+_LEAVES = (ArrayRef, ImageRef, MeshRef, InlineRef)
+
+
+def _is_image(value) -> bool:
+    return hasattr(value, "getbands") and hasattr(value, "mode") and hasattr(value, "size")
+
+
+def _attributes(mesh) -> dict:
+    """A mesh's non-empty attribute dicts, as plain dicts, keyed "face" / "vertex"."""
+    out = {}
+    for kind, held in (("face", mesh.face_attributes), ("vertex", mesh.vertex_attributes)):
+        if len(held):
+            out[kind] = dict(held)
+    return out
+
+
+# ====================================================================== values
+def pack(value, store, name: str):
+    """
+    `value` as a tree of plain data whose arrays, images and meshes are references.
+
+    Exact or not at all: every type here comes back as the same type with the same
+    contents. Tuples stay tuples, an OrderedDict stays ordered, numpy scalars keep
+    their dtype — a palette whose share is a numpy float would otherwise come back a
+    Python float and print differently. Anything else raises Unspillable, and the
+    caller keeps that value in memory.
+    """
+    kind = type(value)
+    if value is None or kind in (bool, int, float, str):
+        return value
+    if isinstance(value, np.ndarray):
+        return store.ref_array(value, name)
+    if isinstance(value, np.generic):
+        if value.dtype.kind not in "biuf":
+            raise Unspillable(f"numpy {value.dtype}")
+        return {"$np": value.dtype.str, "v": value.item()}
+    if kind is dict:
+        if all(type(k) is str and not k.startswith("$") for k in value):
+            return {k: pack(v, store, f"{name}.{k}") for k, v in value.items()}
+        return {"$d": [[pack(k, store, name), pack(v, store, f"{name}.{i}")]
+                       for i, (k, v) in enumerate(value.items())]}
+    if kind is OrderedDict:
+        return {"$od": [[pack(k, store, name), pack(v, store, f"{name}.{i}")]
+                        for i, (k, v) in enumerate(value.items())]}
+    if kind is list:
+        return [pack(v, store, f"{name}.{i}") for i, v in enumerate(value)]
+    if kind is tuple:
+        return {"$t": [pack(v, store, f"{name}.{i}") for i, v in enumerate(value)]}
+    if kind is bytes:
+        return {"$b": base64.b64encode(value).decode("ascii")}
+    if _is_image(value):
+        return store.ref_image(value, name)
+    import trimesh
+    if isinstance(value, trimesh.Trimesh):
+        return store.ref_mesh(value, name)
+    raise Unspillable(kind.__name__)
+
+
+def unpack(tree, store):
+    """The value `pack` was given, read back from memory or disk."""
+    if tree is None or type(tree) in (bool, int, float, str):
+        return tree
+    if isinstance(tree, ArrayRef):
+        return store.array(tree)
+    if isinstance(tree, ImageRef):
+        return store.image(tree)
+    if isinstance(tree, MeshRef):
+        return store.mesh(tree)
+    if isinstance(tree, InlineRef):
+        return store.inline_value(tree)
+    if type(tree) is list:
+        return [unpack(v, store) for v in tree]
+    if type(tree) is dict:
+        tag = _tag(tree)
+        if tag is None:
+            return {k: unpack(v, store) for k, v in tree.items()}
+        if tag == "$t":
+            return tuple(unpack(v, store) for v in tree["$t"])
+        if tag == "$od":
+            return OrderedDict((unpack(k, store), unpack(v, store)) for k, v in tree["$od"])
+        if tag == "$d":
+            return {unpack(k, store): unpack(v, store) for k, v in tree["$d"]}
+        if tag == "$np":
+            return np.dtype(tree["$np"]).type(tree["v"])
+        if tag == "$b":
+            return base64.b64decode(tree["$b"])
+    raise BundleError(f"an entry of an unknown kind ({type(tree).__name__})")
+
+
+def _tag(d: dict):
+    for key in d:
+        if type(key) is str and key.startswith("$"):
+            return key
+    return None
+
+
+def leaves(tree):
+    """Every reference in a tree, including the arrays inside a mesh."""
+    if isinstance(tree, MeshRef):
+        yield tree
+        yield tree.vertices
+        yield tree.faces
+        yield from leaves(tree.metadata)
+        yield from leaves(tree.attributes)
+    elif isinstance(tree, ImageRef):
+        yield tree
+        yield from leaves(tree.info)
+    elif isinstance(tree, _LEAVES):
+        yield tree
+    elif type(tree) is list:
+        for v in tree:
+            yield from leaves(v)
+    elif type(tree) is dict:
+        for v in tree.values():
+            yield from leaves(v)
+
+
+def to_json(tree):
+    """A tree as it is written into tab.json. Every array must be on disk by now."""
+    if isinstance(tree, (ArrayRef, ImageRef)):
+        if tree.key is None:
+            raise BundleError(f"{tree.name} was not written before the bundle")
+        return tree.json()
+    if isinstance(tree, _LEAVES):
+        return tree.json()
+    if type(tree) is list:
+        return [to_json(v) for v in tree]
+    if type(tree) is dict:
+        return {k: to_json(v) for k, v in tree.items()}
+    return tree
+
+
+def from_json(doc):
+    """The tree `to_json` wrote, with its references made into reference objects."""
+    if type(doc) is list:
+        return [from_json(v) for v in doc]
+    if type(doc) is not dict:
+        return doc
+    tag = _tag(doc)
+    if tag == "$a":
+        return ArrayRef(key=doc["$a"], dtype=doc["dtype"], shape=doc["shape"], nbytes=doc.get("nbytes", 0),
+                        tracked=doc.get("tracked", False), name=doc["$a"])
+    if tag == "$img":
+        return ImageRef(key=doc["$img"], mode=doc["mode"], fmt=doc.get("format"),
+                        info=from_json(doc.get("info")), nbytes=doc.get("nbytes", 0), name=doc["$img"])
+    if tag == "$mesh":
+        return MeshRef(doc["$mesh"], from_json(doc["vertices"]), from_json(doc["faces"]),
+                       from_json(doc["metadata"]), from_json(doc.get("attributes")))
+    if tag == "$inline":
+        return InlineRef(doc["$inline"])
+    if tag in ("$t", "$od", "$d"):
+        return {tag: from_json(doc[tag])}
+    return {k: from_json(v) for k, v in doc.items()}
+
+
+# ====================================================================== the folder
+def _remove_tree(path: str) -> None:
+    shutil.rmtree(path, ignore_errors=True)
+
+
+_swept = False
+
+
+def sweep_stale(now=None) -> list:
+    """
+    Remove temporary park folders a Meshwright that is no longer running left
+    behind (a crash, a killed MCP server). Only folders older than a day whose
+    owning process is gone: an assistant's session can sit idle for hours, and
+    its undo history must not vanish under it.
+    """
+    import psutil
+    now = time.time() if now is None else now
+    removed = []
+    for path in glob.glob(os.path.join(tempfile.gettempdir(), TEMP_PREFIX + "*")):
+        try:
+            if now - os.path.getmtime(path) < STALE_AGE_S:
+                continue
+            try:
+                with open(os.path.join(path, OWNER), encoding="ascii") as fh:
+                    pid = int(fh.read().strip() or 0)
+            except (OSError, ValueError):
+                pid = 0
+            if pid == os.getpid():
+                continue
+            try:
+                alive = bool(pid) and psutil.pid_exists(pid)
+            except (OverflowError, ValueError):
+                alive = False                    # a number no process can have
+            if alive:
+                continue
+            shutil.rmtree(path, ignore_errors=True)
+            removed.append(path)
+        except OSError:
+            continue
+    return removed
+
+
+def sweep_once() -> None:
+    """`sweep_stale`, the first time any model in this process starts."""
+    global _swept
+    if _swept:
+        return
+    _swept = True
+    try:
+        sweep_stale()
+    except Exception:                                  # noqa: BLE001 - tidying must never stop a model opening
+        pass
+
+
+def temporary_root() -> str:
+    """A fresh temporary park folder, marked with the process that owns it."""
+    sweep_once()
+    root = tempfile.mkdtemp(prefix=TEMP_PREFIX)
+    with open(os.path.join(root, OWNER), "w", encoding="ascii") as fh:
+        fh.write(str(os.getpid()))
+    return root
+
+
+class ParkStore:
+    """
+    One model's park folder: arrays written once, read back shared.
+
+    `owned` folders (a temporary one, or `<session>/park`) are deleted with the
+    store, and at exit. A folder the caller chose is emptied of what the store
+    wrote but left in place.
+    """
+
+    def __init__(self, root: str, log=None, owned: bool = True):
+        os.makedirs(root, exist_ok=True)
+        self.root = root
+        self.owned = owned
+        self.log = log or (lambda m, level="info": None)
+        self._sizes = {}                                  # key -> bytes on disk
+        self._used = set()                                # every key ever handed out
+        self._sigs = {}                                   # array signature -> (weakref to its memory, key)
+        self._images = {}                                 # id(image) -> (weakref, key)
+        self._live = weakref.WeakValueDictionary()        # key -> the array or image last read or written
+        self._mesh_refs = {}                              # id(mesh) -> (weakref, MeshRef)
+        self._meshes = weakref.WeakValueDictionary()      # mesh key -> Trimesh
+        self._inline = {}                                 # token -> value kept in memory
+        self._tokens = itertools.count(1)
+        self._warned_low = False
+        self._warned_write = False
+        self._finalizer = weakref.finalize(self, _remove_tree, root) if owned else None
+
+    # ------------------------------------------------------------ size
+    @property
+    def total_bytes(self) -> int:
+        return int(sum(self._sizes.values()))
+
+    def keys(self) -> list:
+        return sorted(self._sizes)
+
+    def path(self, key: str) -> str:
+        return os.path.join(self.root, key + ".npy")
+
+    def _new_key(self, name: str) -> str:
+        base = _SAFE_NAME.sub("_", name)[:80] or "a"
+        key, n = base, 1
+        while key in self._used:
+            n += 1
+            key = f"{base}-{n}"
+        self._used.add(key)
+        return key
+
+    # ------------------------------------------------------------ references
+    def key_of(self, value):
+        """The key `value` was written or read under, if it is still that same memory."""
+        if isinstance(value, np.ndarray):
+            sig, _ = _signature(value)
+            held = self._sigs.get(sig)
+        else:
+            held = self._images.get(id(value))
+            if held is not None and held[0]() is not value:
+                held = None
+        if held is None or held[0]() is None or held[1] not in self._sizes:
+            return None
+        return held[1]
+
+    def ref_array(self, array, name: str) -> ArrayRef:
+        if array.dtype.hasobject:
+            raise Unspillable("an array of Python objects")
+        from trimesh.caching import TrackedArray
+        meta = dict(dtype=array.dtype.str, shape=array.shape, nbytes=array.nbytes,
+                    tracked=isinstance(array, TrackedArray), name=name)
+        key = self.key_of(array)
+        return ArrayRef(key=key, **meta) if key else ArrayRef(obj=array, **meta)
+
+    def ref_image(self, image, name: str) -> ImageRef:
+        # Raw pixels come back as the same image only for modes numpy represents
+        # one to one; a palette image, say, would come back as its index numbers.
+        try:
+            probe = image.crop((0, 0, 1, 1))
+            from PIL import Image
+            same = Image.fromarray(np.asarray(probe)).mode == image.mode
+        except Exception:                              # noqa: BLE001
+            same = False
+        if not same:
+            raise Unspillable(f"a {image.mode} image")
+        info = pack(dict(getattr(image, "info", {}) or {}), self, name + ".info")
+        w, h = image.size
+        meta = dict(mode=image.mode, fmt=getattr(image, "format", None), info=info,
+                    nbytes=w * h * len(image.getbands()), name=name)
+        key = self.key_of(image)
+        return ImageRef(key=key, **meta) if key else ImageRef(obj=image, **meta)
+
+    def ref_mesh(self, mesh, name: str) -> MeshRef:
+        held = self._mesh_refs.get(id(mesh))
+        if held is not None and held[0]() is mesh and self._describes(held[1], mesh):
+            return held[1]
+        # What a loaded model carries beyond its arrays is an empty colour visual
+        # (the loaders move colour and UV off the mesh), plain metadata and loader
+        # attribute arrays. A mesh with a colour visual stays in memory rather than
+        # come back without it.
+        if getattr(mesh.visual, "kind", None) is not None:
+            raise Unspillable("a mesh with colours on it")
+        data = mesh._data.data
+        ref = MeshRef(self._new_key(name), self.ref_array(data["vertices"], name + ".vertices"),
+                      self.ref_array(data["faces"], name + ".faces"),
+                      pack(dict(mesh.metadata), self, name + ".meta"),
+                      pack(_attributes(mesh), self, name + ".attr"))
+        self._mesh_refs[id(mesh)] = (weakref.ref(mesh), ref)
+        self._meshes[ref.key] = mesh
+        return ref
+
+    def _describes(self, ref: MeshRef, mesh) -> bool:
+        """
+        Whether a reference made for `mesh` earlier still names its arrays. Usually
+        it does, but `share_arrays` may since have swapped one for an identical
+        array another step holds (Revert's copy is shared with the first step right
+        after loading), and a stale reference would keep the old one alive.
+        """
+        data = mesh._data.data
+        for name, part in (("vertices", ref.vertices), ("faces", ref.faces)):
+            array = data.get(name)
+            if part.obj is not None:
+                if part.obj is not array:
+                    return False
+            elif array is None or self.key_of(array) != part.key:
+                return False
+        # An attribute added or replaced since would be lost by the old reference.
+        now = _attributes(mesh)
+        if set(now) != set(ref.attributes):
+            return False
+        for kind, held in now.items():
+            refs = ref.attributes[kind]
+            if type(refs) is not dict or set(refs) != set(held):
+                return False
+            for key, value in held.items():
+                part = refs[key]
+                if not isinstance(part, ArrayRef):
+                    return False
+                if part.obj is not None:
+                    if part.obj is not value:
+                        return False
+                elif self.key_of(value) != part.key:
+                    return False
+        return True
+
+    def inline(self, value) -> InlineRef:
+        token = f"i{next(self._tokens)}"
+        self._inline[token] = value
+        return InlineRef(token)
+
+    def inline_value(self, ref: InlineRef):
+        if ref.token not in self._inline:
+            raise BundleError("it needs a value that was kept in memory by another session")
+        return self._inline[ref.token]
+
+    # ------------------------------------------------------------ writing
+    def write(self, obj, name: str) -> str:
+        """Write one array or image (once) and return its key. Raises OSError."""
+        key = self.key_of(obj)
+        if key is not None:
+            return key
+        image = not isinstance(obj, np.ndarray)
+        data = np.asarray(obj) if image else obj
+        # Faces are int64 in memory and almost never need more than 32 bits; the
+        # file says what the array was, so reading it back restores the type.
+        if data.dtype == np.int64 and data.size and data.min() >= 0 and data.max() < 2 ** 32:
+            data = data.astype(np.uint32)
+        key = self._new_key(name)
+        path = self.path(key)
+        tmp = path + ".tmp"
+        try:
+            with open(tmp, "wb") as fh:
+                np.save(fh, data, allow_pickle=False)
+                size = fh.tell()
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
+        self._sizes[key] = size
+        self._register(obj, key)
+        return key
+
+    def _register(self, obj, key: str) -> None:
+        self._live[key] = obj
+        if isinstance(obj, np.ndarray):
+            sig, root = _signature(obj)
+            self._sigs[sig] = (weakref.ref(root), key)
+        else:
+            self._images[id(obj)] = (weakref.ref(obj), key)
+
+    def materialise(self, trees, keep=None) -> int:
+        """
+        Write the arrays and images in `trees` that are still only referenced, and
+        let go of them. `keep` is what something in memory still holds (array
+        signatures and image ids): those are left as they are, since writing them
+        would free nothing. None writes everything (parking).
+
+        A write that fails leaves that reference holding its array, so nothing is
+        lost, and says so once. Returns the bytes written.
+        """
+        written = 0
+        try:
+            for tree in trees:
+                for leaf in leaves(tree):
+                    if not isinstance(leaf, (ArrayRef, ImageRef)) or leaf.obj is None:
+                        continue
+                    if keep is not None and self._held_in(leaf, keep):
+                        continue
+                    before = self.total_bytes
+                    leaf.key = self.write(leaf.obj, leaf.name)
+                    leaf.obj = None
+                    written += self.total_bytes - before
+        except OSError as why:
+            if not self._warned_write:
+                self._warned_write = True
+                self.log(f"Undo steps could not be saved to {self.root} ({why}). "
+                         "They stay in memory instead.", "warn")
+            if keep is None:
+                raise
+        if written:
+            self._check_free_space()
+        return written
+
+    @staticmethod
+    def _held_in(leaf, keep) -> bool:
+        if isinstance(leaf, ArrayRef):
+            return leaf.sig in keep
+        return id(leaf.obj) in keep
+
+    def _check_free_space(self) -> None:
+        try:
+            free = shutil.disk_usage(self.root).free
+        except OSError:
+            return
+        if free >= LOW_DISK_BYTES:
+            self._warned_low = False
+        elif not self._warned_low:
+            self._warned_low = True
+            self.log(f"The drive Meshwright keeps its undo steps on has only {free / GB:.1f} GB free. "
+                     "Free some space, or close models you have finished with.", "warn")
+
+    # ------------------------------------------------------------ reading
+    def array(self, ref: ArrayRef):
+        if ref.obj is not None:
+            return ref.obj
+        live = self._live.get(ref.key)
+        if live is not None and isinstance(live, np.ndarray):
+            return self._tracked(live) if ref.tracked else live
+        try:
+            data = np.load(self.path(ref.key), allow_pickle=False)
+        except (OSError, ValueError) as why:
+            raise BundleError(f"{ref.key}.npy could not be read ({why})") from None
+        if data.dtype.str != ref.dtype:
+            data = data.astype(np.dtype(ref.dtype))
+        if tuple(data.shape) != tuple(ref.shape):
+            raise BundleError(f"{ref.key}.npy is not the shape it was written as")
+        if ref.tracked:
+            data = self._tracked(data)
+        self._register(data, ref.key)
+        return data
+
+    @staticmethod
+    def _tracked(array):
+        from trimesh.caching import TrackedArray, tracked_array
+        return array if isinstance(array, TrackedArray) else tracked_array(array)
+
+    def image(self, ref: ImageRef):
+        if ref.obj is not None:
+            return ref.obj
+        live = self._live.get(ref.key)
+        if live is not None and not isinstance(live, np.ndarray):
+            return live
+        from PIL import Image
+        try:
+            pixels = np.load(self.path(ref.key), allow_pickle=False)
+        except (OSError, ValueError) as why:
+            raise BundleError(f"{ref.key}.npy could not be read ({why})") from None
+        image = Image.fromarray(pixels)
+        if image.mode != ref.mode:
+            raise BundleError(f"{ref.key}.npy came back as a {image.mode} image, not {ref.mode}")
+        image.info = unpack(ref.info, self) or {}
+        if ref.format is not None:
+            # trimesh writes a JPEG texture back as JPEG and everything else as PNG,
+            # judging by this; without it a reloaded JPEG would export differently.
+            image.format = ref.format
+        self._register(image, ref.key)
+        return image
+
+    def mesh(self, ref: MeshRef):
+        mesh = self._meshes.get(ref.key)
+        if mesh is not None:
+            return mesh
+        import trimesh
+        vertices, faces = self.array(ref.vertices), self.array(ref.faces)
+        attributes = unpack(ref.attributes, self) if ref.attributes else {}
+        mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False, validate=False,
+                               metadata=unpack(ref.metadata, self),
+                               face_attributes=attributes.get("face"),
+                               vertex_attributes=attributes.get("vertex"))
+        # The constructor wraps each array in a new view; put back the very objects
+        # other steps hold, as `share_arrays` does, so shared stays shared.
+        mesh._data.data["vertices"] = self._tracked(vertices)
+        mesh._data.data["faces"] = self._tracked(faces)
+        self._meshes[ref.key] = mesh
+        self._mesh_refs[id(mesh)] = (weakref.ref(mesh), ref)
+        return mesh
+
+    def pending(self, tree):
+        """The arrays and images in `tree` that are referenced but not yet written."""
+        for leaf in leaves(tree):
+            if isinstance(leaf, (ArrayRef, ImageRef)) and leaf.obj is not None:
+                yield leaf.obj
+
+    # ------------------------------------------------------------ tidying
+    def collect(self, trees) -> int:
+        """
+        Delete the files nothing needs any more, and return the bytes freed.
+
+        A file is needed if a tree still names it, or if the array it holds is
+        alive in memory: that one would only be written again the next time its
+        step is spilled.
+        """
+        named = {leaf.key for tree in trees for leaf in leaves(tree)
+                 if isinstance(leaf, (ArrayRef, ImageRef)) and leaf.key}
+        freed = 0
+        for key in list(self._sizes):
+            if key in named or self._live.get(key) is not None:
+                continue
+            try:
+                os.remove(self.path(key))
+            except FileNotFoundError:
+                pass
+            except OSError:
+                continue                         # a scanner may hold it for a moment; next time
+            freed += self._sizes.pop(key)
+        self._sigs = {s: v for s, v in self._sigs.items() if v[0]() is not None and v[1] in self._sizes}
+        self._images = {i: v for i, v in self._images.items() if v[0]() is not None and v[1] in self._sizes}
+        self._mesh_refs = {i: v for i, v in self._mesh_refs.items() if v[0]() is not None}
+        return freed
+
+    def relocate(self, root: str) -> None:
+        """Move every file to `root` (a caller's folder) and work there from now on."""
+        root = os.path.abspath(root)
+        if os.path.normcase(root) == os.path.normcase(os.path.abspath(self.root)):
+            return
+        os.makedirs(root, exist_ok=True)
+        for key in list(self._sizes):
+            shutil.move(self.path(key), os.path.join(root, key + ".npy"))
+        # The description goes last, as it was written: a folder with a tab.json
+        # must already hold every file the tab.json names.
+        for name in (UI_PAYLOAD, BUNDLE):
+            if os.path.isfile(os.path.join(self.root, name)):
+                shutil.move(os.path.join(self.root, name), os.path.join(root, name))
+        old, owned = self.root, self.owned
+        self.root, self.owned = root, False
+        if self._finalizer is not None:
+            self._finalizer.detach()
+            self._finalizer = None
+        if owned:
+            _remove_tree(old)
+
+    def destroy(self) -> None:
+        """Delete everything this store wrote (and its folder, if it made it)."""
+        self._live = weakref.WeakValueDictionary()
+        self._meshes = weakref.WeakValueDictionary()
+        self._sigs, self._images, self._mesh_refs, self._inline = {}, {}, {}, {}
+        if self.owned:
+            if self._finalizer is not None:
+                self._finalizer()
+            else:
+                _remove_tree(self.root)
+        else:
+            for key in list(self._sizes):
+                try:
+                    os.remove(self.path(key))
+                except OSError:
+                    pass
+            for name in (BUNDLE, UI_PAYLOAD):
+                try:
+                    os.remove(os.path.join(self.root, name))
+                except OSError:
+                    pass
+        self._sizes = {}
+
+    # ------------------------------------------------------------ the bundle
+    def drop_bundle(self) -> None:
+        """This folder no longer describes the model as a whole (a park begins, or ended)."""
+        for name in (BUNDLE, UI_PAYLOAD):
+            try:
+                os.remove(os.path.join(self.root, name))
+            except FileNotFoundError:
+                pass
+
+    def write_json(self, name: str, doc, sync: bool = False) -> None:
+        path = os.path.join(self.root, name)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, separators=(",", ":"))
+            if sync:
+                fh.flush()
+                os.fsync(fh.fileno())
+        os.replace(tmp, path)
+
+
+def read_bundle(root: str) -> dict:
+    """
+    The `tab.json` of a park folder, checked before anything is taken from it.
+
+    A folder without it was never finished (or has been opened again since); one
+    whose `tab.json` does not parse was cut off while being written; one written by
+    another schema is not guessed at; and one that names a file that is not there
+    is incomplete. Each of those is refused with the reason, never read in part.
+    """
+    path = os.path.join(root, BUNDLE)
+    if not os.path.isfile(path):
+        raise BundleError("it was not put away completely")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as why:
+        raise BundleError(f"its description is damaged ({why})") from None
+    if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
+        found = doc.get("schema") if isinstance(doc, dict) else None
+        raise BundleError(f"it was written in a different format ({found!r}, expected {SCHEMA})")
+    missing = sorted({key for key in _keys_in(doc) if not os.path.isfile(os.path.join(root, key + ".npy"))})
+    if missing:
+        raise BundleError(f"{len(missing)} of its files are missing ({', '.join(missing[:3])})")
+    return doc
+
+
+def _keys_in(doc):
+    if type(doc) is list:
+        for v in doc:
+            yield from _keys_in(v)
+    elif type(doc) is dict:
+        for tag in ("$a", "$img"):
+            if tag in doc:
+                yield doc[tag]
+        for v in doc.values():
+            yield from _keys_in(v)
+
+
+# ====================================================================== the service side
+def _pack_or_inline(value, store, name):
+    try:
+        return pack(value, store, name)
+    except Unspillable:
+        return store.inline(value)
+
+
+def _array_signatures(value, out: set) -> None:
+    """Signatures of the arrays (and ids of the images) a field holds in memory."""
+    if value is None:
+        return
+    if isinstance(value, np.ndarray):
+        out.add(_signature(value)[0])
+    elif isinstance(value, dict):
+        for v in list(value.values()):
+            _array_signatures(v, out)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            _array_signatures(v, out)
+    elif _is_image(value):
+        out.add(id(value))
+    elif hasattr(value, "_data") and hasattr(value._data, "data"):        # a Trimesh
+        for name in ("vertices", "faces"):
+            array = value._data.data.get(name)
+            if array is not None:
+                out.add(_signature(array)[0])
+
+
+class ParkMixin:
+    """
+    Undo history that spills to disk, display copies kept for undo, and putting a
+    whole model away (`park`) and bringing it back (`unpark`). Mixed into
+    MeshService; works on its `_states`, `_redo`, `_origin`, `_displays` and
+    `materials`.
+
+    **What stays in memory** (§4.4): the current step, whole; the two nearest
+    geometry steps on each side of it (undo and redo), trimmed as Phase 0 left them;
+    and paint steps on those geometries while their paint layers come to under
+    64 MB. Everything older goes to the model's park folder and is read back when
+    undo reaches it. Steps of models under `spill_from_faces` faces stay in memory:
+    at that size thirty steps cost less than the files would.
+
+    **Display copies.** The decimated copy the viewport draws is almost all of what
+    a textured undo costs (§5a: 4 s of 4.4 s at 1.3 M faces). Each geometry's copy
+    is kept, keyed by its gid and the display settings: in memory for the current
+    geometry, on disk for the rest. Copies are never used under different settings.
+
+    Keeping the nearest neighbour on each side in memory too (`display_neighbours
+    = 1`) was measured on the 1.3 M-face spheres: it held 27 MB (STL) and 36 MB
+    (textured GLB) more and made undo 0.01–0.03 s faster — reading a copy back takes
+    about that long from an SSD. Not worth it, so it is off.
+    """
+
+    UNDO_KEEP_GEOMETRY = 2
+    UNDO_PAINT_BUDGET = 64 * 1024 ** 2
+    spill_from_faces = 100_000
+    park_cap_bytes = PARK_CAP_BYTES
+    display_neighbours = 0
+
+    _park = None
+    _parked = False
+    _park_unavailable = False
+
+    # ------------------------------------------------------------ the folder
+    def _park_store(self, folder=None, required: bool = False):
+        """
+        The model's park folder, made when it is first needed. With autosave it is
+        `park` inside this run's session folder; without it (the MCP server, tests,
+        a batch) a temporary folder deleted when the model closes or Meshwright
+        exits. None if no folder can be made, after saying so once; spilling then
+        simply does not happen.
+        """
+        if folder is not None:
+            folder = os.path.abspath(folder)
+            if self._park is None:
+                os.makedirs(folder, exist_ok=True)
+                self._park = ParkStore(folder, self.log, owned=False)
+            else:
+                self._park.relocate(folder)
+            return self._park
+        if self._park is not None:
+            return self._park
+        if self._park_unavailable and not required:
+            return None
+        try:
+            store = getattr(self, "store", None)
+            root = os.path.join(store.dir, "park") if store is not None else temporary_root()
+            self._park = ParkStore(root, self.log, owned=True)
+        except OSError as why:
+            if required:
+                from engine.service import ServiceError
+                raise ServiceError(f"There is nowhere to put the model away: {why}")
+            self._park_unavailable = True
+            self.log(f"Undo steps will stay in memory: no folder could be made for them ({why}).", "warn")
+            return None
+        return self._park
+
+    def _park_reset(self) -> None:
+        """Forget every file and display copy of the model held until now."""
+        if self._park is not None:
+            self._park.destroy()
+        self._park = None
+        self._parked = False
+        self._park_unavailable = False
+        self._displays.clear()
+
+    def _park_trees(self) -> list:
+        """Everything in the history that refers to the park folder."""
+        trees = []
+        for st in list(self._states) + list(self._redo) + ([self._origin] if self._origin else []):
+            trees.extend(st._away.values())
+        for entry in self._displays.values():
+            if entry.get("tree") is not None:
+                trees.append(entry["tree"])
+        return trees
+
+    # ------------------------------------------------------------ undo spill
+    def _worth_spilling(self, st) -> bool:
+        mesh = st.peek("mesh")
+        if mesh is None:
+            return st.spilled
+        return len(mesh.faces) >= self.spill_from_faces
+
+    @staticmethod
+    def _paint_cost(st, seen: set):
+        """
+        Bytes a step's paint layers would add to those already kept (`seen`), and
+        what identifies them. Paint steps share layers — a stroke changes `slots` and
+        `hand` and keeps the rest — so only what is new to the kept set counts.
+        """
+        cost, mine = 0, set()
+        paint = st.peek("paint")
+        if paint is not None:
+            for value in paint.values():
+                if isinstance(value, np.ndarray):
+                    sig = _signature(value)[0]
+                    if sig not in seen and sig not in mine:
+                        mine.add(sig)
+                        cost += value.nbytes
+        elif "paint" in st._away:
+            for leaf in leaves(st._away["paint"]):
+                if isinstance(leaf, ArrayRef):
+                    token = leaf.key or leaf.sig
+                    if token not in seen and token not in mine:
+                        mine.add(token)
+                        cost += leaf.nbytes
+        return cost, mine
+
+    def _resident_ids(self) -> set:
+        """ids of the steps that stay in memory (see the class docstring)."""
+        current = self.current
+        keep = {id(current)}
+        used, seen = 0, set()
+        for side in (self._states[-2::-1], self._redo[::-1]):
+            gids, geometry = {current.gid}, 0
+            for st in side:
+                if st.gid not in gids:
+                    gids.add(st.gid)
+                    geometry += 1
+                    if geometry > self.UNDO_KEEP_GEOMETRY:
+                        break
+                    keep.add(id(st))
+                    continue
+                cost, layers = self._paint_cost(st, seen)
+                if used + cost <= self.UNDO_PAINT_BUDGET:
+                    used += cost
+                    seen |= layers
+                    keep.add(id(st))
+        return keep
+
+    def _spill_history(self) -> None:
+        """Send the steps that need not be in memory to disk, then tidy the folder."""
+        current = self.current
+        if current is None or self._parked:
+            return
+        held = list(self._states) + list(self._redo)
+        resident = self._resident_ids()
+        store = self._park
+        for st in held:
+            if id(st) in resident or not self._worth_spilling(st):
+                continue
+            store = store or self._park_store()
+            if store is None:
+                break
+            st.spill(store)
+        origin = self._origin
+        if origin is not None and self._worth_spilling(origin):
+            store = store or self._park_store()
+            if store is not None:
+                origin.spill(store)
+        # Pieces shared with a step still in memory keep its mesh; the rest let go.
+        kept_shells = {id(st.shells) for st in held if id(st) in resident}
+        for st in held + ([origin] if origin is not None else []):
+            tree = st._away.get("mesh")
+            if isinstance(tree, MeshRef) and id(st.shells) not in kept_shells \
+                    and st.shells.held_mesh() is not None:
+                st.shells.detach(lambda ref=tree, s=st._store: s.mesh(ref))
+        store = self._evict_displays(store)
+        if store is None:
+            return
+        keep = set()
+        for st in held:
+            if id(st) in resident:
+                for name in st.FIELDS:
+                    _array_signatures(st.peek(name), keep)
+        if origin is not None:
+            for name in origin.FIELDS:
+                _array_signatures(origin.peek(name), keep)
+        _array_signatures(self.materials.maps, keep)
+        store.materialise(self._park_trees(), keep)
+        if store.total_bytes > self.park_cap_bytes:
+            self._prune_to_cap(store)
+        store.collect(self._park_trees())
+
+    def _prune_to_cap(self, store) -> None:
+        """The owner's cap: past it, the oldest undo steps go, with a plain word."""
+        dropped = 0
+        while store.total_bytes > self.park_cap_bytes and len(self._states) > 1:
+            self._states.pop(0)
+            dropped += 1
+            store.collect(self._park_trees())
+        if dropped:
+            self.log(f"Undo goes back {len(self._states) - 1} steps now: the oldest {dropped} were "
+                     f"dropped to keep this model's undo files under {self.park_cap_bytes / GB:g} GB.", "warn")
+
+    def _bring_back(self, st) -> None:
+        """Read a spilled step back, or refuse in words if its files are gone."""
+        try:
+            st.load()
+        except (BundleError, OSError) as why:
+            from engine.service import ServiceError
+            raise ServiceError(f"That undo step could not be read back from disk ({why}). "
+                               "The steps after it are still there.") from None
+
+    # ------------------------------------------------------------ display copies
+    def _display_gids_in_memory(self) -> set:
+        current = self.current
+        gids = {current.gid}
+        if self.display_neighbours:
+            for side in (self._states[-2::-1], self._redo[::-1]):
+                for st in side:
+                    if st.gid != current.gid:
+                        gids.add(st.gid)
+                        break
+        return gids
+
+    def _evict_displays(self, store):
+        """Display copies of geometry still in the history but not near: to disk, or dropped."""
+        if not self._displays:
+            return store
+        history = {st.gid for st in list(self._states) + list(self._redo)}
+        near = self._display_gids_in_memory()
+        settings = (self.preview_max_faces, self.preview_detail)
+        for k, entry in list(self._displays.items()):
+            gid, key = k
+            if gid not in history:
+                del self._displays[k]
+                continue
+            base = entry.get("base")
+            if base is None or (gid in near and key[:2] == settings):
+                continue
+            if base.get("total_faces", 0) < self.spill_from_faces:
+                del self._displays[k]            # cheap to build again; not worth a file
+                continue
+            store = store or self._park_store()
+            if store is None:
+                del self._displays[k]
+                continue
+            try:
+                entry["tree"] = pack(base, store, f"pv{gid}")
+            except Unspillable:
+                del self._displays[k]
+                continue
+            entry["base"] = None
+        return store
+
+    def _show_display(self, st, key) -> None:
+        """Put the stored display copy of `st` into the preview cache, if there is one."""
+        cache = self._preview_cache
+        if cache.get("base") is not None and cache.get("mesh") is st.mesh \
+                and cache.get("uv") is st.uv and cache.get("key") == key:
+            return
+        entry = self._displays.get((st.gid, key))
+        if entry is None:
+            return
+        base = entry.get("base")
+        if base is None:
+            try:
+                base = unpack(entry["tree"], self._park)
+            except (BundleError, OSError) as why:
+                # Not worth refusing an undo over: the copy is built again instead.
+                self.log(f"A stored display copy could not be read ({why}); building it again.", "warn")
+                del self._displays[(st.gid, key)]
+                return
+            entry["base"] = base
+        cache.clear()
+        cache.update(mesh=st.mesh, uv=st.uv, key=key, base=base)
+
+    def _turn_display(self, source, target, matrix) -> None:
+        """
+        A display copy for a turned step, made from the one before by turning it.
+
+        A turn sends no geometry to the viewport: the viewer turns the copy it is
+        already drawing (app.js `bakeGroupRotation`). So that turned copy is what the
+        person saw for this step, and undoing back into it later should show the
+        same — instead of decimating the turned mesh from scratch, which at 1.3 M
+        textured faces took 4.6 s and gives a copy that differs in which triangles it
+        kept. A rigid turn changes no face, UV or piece, only where the corners are.
+        Only for decimated copies: a full-detail copy is the mesh itself, cheap to
+        build again exactly.
+        """
+        if not self.lean_history:
+            return
+        from engine.preview import display_key
+        counts = list(source.shells.counts) if source.shells else None
+        key = display_key(self.preview_max_faces, counts, self.preview_detail)
+        entry = self._displays.get((source.gid, key))
+        base = entry.get("base") if entry else None
+        if base is None or not base.get("reduce_now"):
+            return
+        import trimesh
+        vertices = np.asarray(base["vertices"])
+        turned = dict(base)
+        turned["vertices"] = trimesh.transformations.transform_points(
+            vertices.astype(np.float64), matrix).astype(vertices.dtype)
+        self._displays[(target.gid, key)] = {"base": turned, "tree": None}
+
+    def _remember_display(self, st) -> None:
+        cache = self._preview_cache
+        base = cache.get("base")
+        if base is not None and cache.get("mesh") is st.peek("mesh"):
+            self._displays[(st.gid, cache["key"])] = {"base": base, "tree": None}
+
+    # ------------------------------------------------------------ park and unpark
+    def _unparked(self) -> None:
+        """Bring a parked model back if it is parked; nothing otherwise."""
+        if self._parked:
+            with self.lock:
+                if self._parked:
+                    self._restore()
+
+    def park(self, folder=None) -> dict:
+        """
+        Put the whole model away on disk and let go of its arrays.
+
+        Every step of undo and redo, the original kept for Revert, the texture maps
+        and the display copies go to `folder` (or the model's own park folder), and
+        `tab.json` is written last to say the folder is complete. Afterwards the
+        model holds almost nothing in memory (`resident_bytes()`). `unpark()` brings
+        it back; so does anything that needs the model.
+        """
+        from engine.service import ServiceError
+        with self.lock:
+            try:
+                if self._parked:
+                    if folder is not None:
+                        self._park.relocate(folder)
+                    return self._park_summary(0.0)
+            except OSError as why:
+                raise ServiceError(f"The model could not be moved to {folder} ({why}). "
+                                   "It is still put away where it was.") from None
+            if not self._states:
+                raise ServiceError("There is no model open to put away.")
+            t0 = time.perf_counter()
+            try:
+                store = self._park_store(folder, required=True)
+                store.drop_bundle()
+            except OSError as why:
+                raise ServiceError(f"There is nowhere to put the model away ({why}). It is still open.") from None
+            held = list(self._states) + list(self._redo)
+            try:
+                for st in held:
+                    st.spill(store, inline=True)
+                if self._origin is not None:
+                    self._origin.spill(store, inline=True)
+                for (gid, _key), entry in list(self._displays.items()):
+                    if entry.get("base") is not None:
+                        try:
+                            entry["tree"], entry["base"] = pack(entry["base"], store, f"pv{gid}"), None
+                        except Unspillable:
+                            del self._displays[(gid, _key)]
+                maps = _pack_or_inline(dict(self.materials.maps), store, "m")
+                doc = self._bundle_tree(store, maps)
+                store.materialise([doc], keep=None)
+                payload = self.materials.remembered_ui_payload()
+                if payload is not None:
+                    store.write_json(UI_PAYLOAD, payload)
+                store.write_json(BUNDLE, to_json(doc), sync=True)
+            except (OSError, BundleError) as why:
+                store.drop_bundle()
+                # Nothing is lost: a reference that was not written still holds its array.
+                raise ServiceError(f"The model could not be put away on disk ({why}). It is still open.") from None
+            for st in held + ([self._origin] if self._origin is not None else []):
+                tree = st._away.get("mesh")
+                if isinstance(tree, MeshRef):
+                    st.shells.detach(lambda ref=tree, s=store: s.mesh(ref))
+                else:
+                    st.shells.release()
+            self._drop_caches()
+            self.materials.release_images()
+            self._parked = True
+            # Files from earlier spills that the bundle does not name (a step since
+            # dropped from the history) go now; everything tab.json names stays.
+            store.collect([doc])
+            return self._park_summary(time.perf_counter() - t0)
+
+    def _park_summary(self, seconds: float) -> dict:
+        store = self._park
+        return {"success": True, "parked": True, "folder": store.root, "files": len(store.keys()),
+                "bytes": store.total_bytes, "seconds": round(seconds, 3)}
+
+    def _bundle_tree(self, store, maps) -> dict:
+        """The contents of tab.json, still holding references (written by the caller)."""
+        shells, names = {}, {}
+
+        def shells_name(sh):
+            if id(sh) not in names:
+                name = f"s{len(names) + 1}"
+                names[id(sh)] = name
+                pieces = None
+                if sh._fixed:
+                    pieces = [_pack_or_inline(p, store, f"{name}.piece{i}") for i, p in enumerate(sh.built())]
+                shells[name] = {"counts": list(sh.counts), "summary": _pack_or_inline(sh.summary, store, name),
+                                "pieces": pieces}
+            return names[id(sh)]
+
+        def state(st):
+            return {"id": st.id, "gid": st.gid, "operation": st.operation,
+                    "analysis": _pack_or_inline(st.analysis, store, f"a{st.id}"),
+                    "shells": shells_name(st.shells), "fields": dict(st._away)}
+
+        origin = self._origin
+        return {
+            "schema": SCHEMA,
+            "saved": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "file_path": self.file_path,
+            "next_id": self._next_id,
+            "preview_detail": self.preview_detail,
+            "preview_max_faces": self.preview_max_faces,
+            "history": _pack_or_inline(self.history, store, "history"),
+            "states": [state(st) for st in self._states],
+            "redo": [state(st) for st in self._redo],
+            "origin": dict(origin._away) if origin is not None else None,
+            "shells": shells,
+            "displays": [{"gid": gid, "key": pack(key, store, "key"), "base": entry["tree"]}
+                         for (gid, key), entry in self._displays.items() if entry.get("tree") is not None],
+            "materials": {"version": self.materials.version, "last_export_dir": self.materials.last_export_dir,
+                          "maps": maps},
+        }
+
+    def _restore(self) -> float:
+        """Rebuild the model from its folder's tab.json. Returns the seconds it took."""
+        from engine.service import ServiceError, Shells, _State
+        t0 = time.perf_counter()
+        store = self._park
+        try:
+            doc = from_json(read_bundle(store.root))
+            shells = {}
+            for name, entry in doc["shells"].items():
+                sh = Shells(None, entry["counts"])
+                sh.summary = unpack(entry["summary"], store)
+                if entry.get("pieces") is not None:
+                    sh._built = dict(enumerate(unpack(entry["pieces"], store)))
+                    sh._fixed = True
+                shells[name] = sh
+
+            def state(d):
+                st = _State(d["id"], None, unpack(d["analysis"], store), d["operation"], [], gid=d["gid"])
+                st.shells = shells[d["shells"]]
+                st._away, st._store = dict(d["fields"]), store
+                tree = st._away.get("mesh")
+                if isinstance(tree, MeshRef) and st.shells._source is None:
+                    st.shells.detach(lambda ref=tree: store.mesh(ref))
+                return st
+
+            states = [state(d) for d in doc["states"]]
+            redo = [state(d) for d in doc["redo"]]
+            origin = None
+            if doc.get("origin") is not None:
+                origin = _State(0, None, None, "original", [], gid=0)
+                origin._away, origin._store = dict(doc["origin"]), store
+            displays = {(d["gid"], unpack(d["key"], store)): {"base": None, "tree": d["base"]}
+                        for d in doc["displays"]}
+            maps = unpack(doc["materials"]["maps"], store)
+            history = unpack(doc["history"], store)
+            states[-1].load()
+        except (BundleError, KeyError, IndexError, TypeError, OSError) as why:
+            raise ServiceError(f"This model could not be brought back from disk ({why}). "
+                               "Open the file again.") from None
+        self._states[:] = states
+        self._redo[:] = redo
+        self._origin = origin
+        self._displays = displays
+        self.history[:] = history
+        self.file_path = doc["file_path"]
+        self._next_id = doc["next_id"]
+        self.preview_detail = doc["preview_detail"]
+        self.preview_max_faces = doc["preview_max_faces"]
+        for name, image in maps.items():
+            setattr(self.materials, name, image)
+        self.materials.version = doc["materials"]["version"]
+        self.materials.last_export_dir = doc["materials"]["last_export_dir"]
+        try:
+            with open(os.path.join(store.root, UI_PAYLOAD), encoding="utf-8") as fh:
+                self.materials.remember_ui_payload(json.load(fh))
+        except (OSError, ValueError):
+            pass
+        current = self.current
+        counts = list(current.shells.counts) if current.shells else None
+        from engine.preview import display_key
+        self._show_display(current, display_key(self.preview_max_faces, counts, self.preview_detail))
+        # From here the model is open again and will change; the folder no longer
+        # describes it as a whole.
+        store.drop_bundle()
+        self._parked = False
+        return time.perf_counter() - t0
+
+    def unpark(self) -> dict:
+        """
+        Bring a parked model back: the current step and its display copy now, every
+        other step when undo or redo reaches it. Returns the same result as any
+        operation, so the viewport can draw it.
+        """
+        with self.lock:
+            seconds = self._restore() if self._parked else 0.0
+            st = self._require()
+            res = self._result(st)
+            res["restored_in"] = round(seconds, 3)
+            return res

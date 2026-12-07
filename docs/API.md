@@ -56,6 +56,8 @@ MeshService(log=None, autosave=True, progress=None)
 | `rotate(matrix)` | `stats`, `centre`, `bounds` — no geometry payload |
 | `undo()` / `redo()` / `revert()` | Result for the state you land on |
 | `state_list()` | `[{id, operation, verdict, score, faces}, …]` |
+| `park(folder=None)` | Puts the whole model away on disk and lets go of its memory: `{folder, files, bytes, seconds}`. Anything that needs the model brings it back by itself |
+| `unpark()` | Brings a parked model back (undo and redo history included) and returns the result for its current state |
 | `export_model(path, export_format="stl", scale_unit="mm", align_origin=True)` | `{"result": {...}}` — format is stl, obj, ply, off, glb, gltf or 3mf |
 | `export_stl(path, scale_unit="mm", align_origin=True)` | The same, fixed to STL |
 | `report()` / `export_report(path)` | The full JSON report |

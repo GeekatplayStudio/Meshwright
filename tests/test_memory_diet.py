@@ -115,16 +115,26 @@ def fingerprint(svc) -> dict:
     }
 
 
-def _result(res) -> str:
+def _result(res, versions=None) -> str:
+    """
+    A result as text. Texture versions come from one counter for the whole process
+    (so two models never share one), so two runs never see the same numbers; what
+    must match is *when* the version moves. `versions` numbers them in the order a
+    run first sees them.
+    """
+    textures = res.get("textures") if isinstance(res, dict) else None
+    if versions is not None and isinstance(textures, dict) and "texture_version" in textures:
+        number = versions.setdefault(textures["texture_version"], len(versions))
+        res = dict(res, textures=dict(textures, texture_version=number))
     return json.dumps(res, sort_keys=True, default=str)
 
 
 def session(svc, path) -> list:
     """Edit, paint, then walk the whole history back and forth, noting everything."""
-    seen = []
+    seen, versions = [], {}
 
     def note(res):
-        seen.append(_result(res))
+        seen.append(_result(res, versions))
         seen.append(fingerprint(svc))
 
     note(svc.load(path))

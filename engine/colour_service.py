@@ -139,7 +139,7 @@ class ColourServiceMixin:
         from engine.service import UNDO_DEPTH, _State
 
         new = _State(self._next_id, st.mesh, st.analysis, operation, st.shells,
-                     uv=st.uv, rgb=st.rgb, paint=paint)
+                     uv=st.uv, rgb=st.rgb, paint=paint, gid=st.gid)
         self._next_id += 1
         self._states.append(new)
         if len(self._states) > UNDO_DEPTH:
