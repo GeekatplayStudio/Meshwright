@@ -1334,15 +1334,46 @@ class ParkMixin:
         self._parked = False
         return time.perf_counter() - t0
 
-    def unpark(self) -> dict:
+    def unpark(self, preview: bool = True) -> dict:
         """
         Bring a parked model back: the current step and its display copy now, every
         other step when undo or redo reaches it. Returns the same result as any
-        operation, so the viewport can draw it.
+        operation, so the viewport can draw it (without the geometry when `preview`
+        is False: the window still has it, see `MeshService._result`).
         """
         with self.lock:
             seconds = self._restore() if self._parked else 0.0
             st = self._require()
-            res = self._result(st)
+            res = self._result(st, preview=preview)
             res["restored_in"] = round(seconds, 3)
             return res
+
+    def trim(self) -> int:
+        """
+        The first step of putting a model aside (a tab switched away from, §4.4):
+        let go of what is quick to work out again, keep what makes showing it again
+        quick. Returns the bytes freed.
+
+        Dropped: the brush's face-centre tree, the colour panel's hue table, the
+        picture tool's light copy, every built piece, and all of trimesh's derived
+        data for the current step, the ray scene included. Kept: the display copy
+        (rebuilding it is most of the cost of showing a model again, §2.3) and the
+        per-face colour table that copy was drawn from (`_own_cache`, which keys the
+        display copy's colours). Nothing here changes any answer; the next result
+        simply works a little out again (`face_normals`, `area_faces`: tens of ms at
+        1.3 M faces).
+        """
+        from engine.service import trim_mesh_cache
+        with self.lock:
+            if self._parked or not self._states:
+                return 0
+            before = self.resident_bytes()
+            self._centre_cache = None
+            self._hsv_cache = None
+            self._snapshot_cache = None
+            for st in list(self._states) + list(self._redo):
+                st.shells.release()
+            mesh = self.current.peek("mesh")
+            if mesh is not None:
+                trim_mesh_cache(mesh)
+            return max(0, before - self.resident_bytes())

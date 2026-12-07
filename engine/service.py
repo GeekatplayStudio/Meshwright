@@ -772,17 +772,26 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                      "Generate a new one from the baked colour in Texture & PBR if you want one.", "warn")
         return new_uv, info
 
-    def _result(self, st: _State, extra: dict | None = None) -> dict:
+    def _result(self, st: _State, extra: dict | None = None, preview: bool = True) -> dict:
+        """
+        Everything the window shows about `st`. `preview=False` leaves out the
+        geometry for the viewport, for a window that still holds this very state
+        on its graphics card (a tab switched back to, engine/workspace.py): the
+        encoding alone is a few tenths of a second at 1.3 M faces.
+        """
         out = {"success": True, "state_id": st.id, "operation": st.operation,
                "analysis": st.analysis, "stats": st.analysis["stats"],
                "can_undo": len(self._states) > 1, "can_redo": bool(self._redo)}
         if st.shells:
             out["shells"] = [dict(entry) for entry in self._shell_summary(st)]
             out["shell_face_counts"] = list(st.shells.counts)
-        out["preview"] = self._build_preview(st)
+        if preview:
+            out["preview"] = self._build_preview(st)
+        else:
+            out["preview_omitted"] = True
         out["has_uv"] = st.uv is not None
         out["colours"] = self._colour_summary(st)
-        if "shell_face_counts" in out["preview"]:
+        if "shell_face_counts" in out.get("preview", {}):
             # The viewport is drawing a decimated copy, so the piece sizes it needs
             # to colour by are the decimated ones.
             out["shell_face_counts"] = out["preview"]["shell_face_counts"]

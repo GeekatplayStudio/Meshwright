@@ -1,0 +1,991 @@
+"""
+Several models open at once: one `MeshService` per tab, under a `Workspace`.
+
+docs/design/MODEL_TABS.md §4 is the design; this is Phase 2 of it, the engine side.
+The window still shows one model (the tab strip is Phase 3), so everything here is
+written to behave exactly like the single service it replaces when only one tab is
+ever used: `AppApi.svc` is `Workspace.active_service()`, loading with
+`target="replace"` reuses the open model's service, and closing the last tab clears
+that service and keeps it, as `MeshService.clear()` always did.
+
+**Why one service per tab.** Every mixin (texture, colour, pack, park) works
+against `self` and keeps working unchanged. Only the batch runner, which never
+touched the open model, moves up here: it is one per window, not one per model.
+
+**Memory** (§4.4). A tab switched away from is *trimmed* (`MeshService.trim`):
+caches that are quick to rebuild go, the display copy stays, so showing it again
+is quick. A tab is *parked* (`MeshService.park`, engine/park.py) only when the
+`MemoryPolicy` says the inactive tabs are holding more than the machine can
+spare. Parking happens on one background thread, under the tab's own lock, and
+never on a tab that is busy, has a model pack in progress, or is on screen
+(except when a batch starts, see `batch_start`).
+
+**Heavy operations** (§4.7). pywebview runs every call from the page on a thread
+of its own, so two repairs on two tabs would run at once with two peaks of
+several GB. `heavy` lets one heavy operation run at a time across all tabs; the
+rest wait their turn, in order, and each is told it is queued.
+"""
+from __future__ import annotations
+
+import collections
+import contextlib
+import inspect
+import itertools
+import os
+import queue
+import threading
+import time
+
+from engine import validation as V
+from engine.demo_model import DEMO_NAME
+from engine.service import MeshService, ServiceError
+
+GIB = 1024 ** 3
+
+
+# ====================================================================== memory policy
+class MemoryPolicy:
+    """
+    How much memory inactive tabs may keep, and which tabs to park to keep to it.
+
+    The numbers are §4.4's, measured on the machines described in §2:
+
+        hot_budget = clamp(0.20 x total RAM - 0.25 GB, 0.75 GB, 12 GB)
+
+    is what the inactive tabs may hold in memory together, and
+
+        total RAM      max tabs in memory (the active one included)
+        about 8 GB     2
+        about 16 GB    3
+        32 GB and up   5
+
+    caps how many. "Low memory" is the machine's own available figure falling
+    under max(1 GB, 12 % of total): then every inactive tab that can be parked is,
+    because whatever is about to be asked of the machine (a load, a repair, the
+    batch helper) needs it more than switching back quickly does.
+
+    Every input can be given instead of measured, so tests can run a policy of a
+    few kilobytes and a machine that is always short of memory.
+    """
+
+    MIN_BUDGET = int(0.75 * GIB)
+    MAX_BUDGET = 12 * GIB
+    LOW_FLOOR = 1 * GIB
+    LOW_SHARE = 0.12
+    # Starting a batch parks the model on screen too past this many faces: the batch
+    # cover hides it, and the helper process needs the room more (§4.4).
+    BATCH_ACTIVE_FACES = 1_000_000
+
+    def __init__(self, total: int | None = None, available=None, hot_budget: int | None = None,
+                 max_hot: int | None = None):
+        self._total = total
+        self._available = available             # a number, a callable, or None (psutil)
+        self._hot_budget = hot_budget
+        self._max_hot = max_hot
+
+    def memory(self):
+        """(total, available) bytes. available is None if it cannot be read."""
+        total = self._total
+        available = self._available() if callable(self._available) else self._available
+        if total is None or available is None:
+            try:
+                import psutil
+                vm = psutil.virtual_memory()
+                total = int(vm.total) if total is None else total
+                available = int(vm.available) if available is None else available
+            except Exception:                    # noqa: BLE001 - no figure: no low-memory signal
+                total = total or 8 * GIB
+        return int(total), (None if available is None else int(available))
+
+    def hot_budget(self, total: int) -> int:
+        if self._hot_budget is not None:
+            return int(self._hot_budget)
+        return int(min(self.MAX_BUDGET, max(self.MIN_BUDGET, 0.20 * total - 0.25 * GIB)))
+
+    def max_hot(self, total: int) -> int:
+        """Tabs held in memory, the active one included (§4.4's table)."""
+        if self._max_hot is not None:
+            return int(self._max_hot)
+        # Windows reports a little under the installed size (7.8 GB for "8 GB"), so
+        # the rows are told apart halfway between them.
+        if total < 12 * GIB:
+            return 2
+        if total < 24 * GIB:
+            return 3
+        return 5
+
+    def is_low(self, total: int, available) -> bool:
+        if available is None:
+            return False
+        return available < max(self.LOW_FLOOR, self.LOW_SHARE * total)
+
+    def choose(self, inactive_hot: list, candidates: list, active_hot: bool, total: int, available) -> list:
+        """
+        Which of `candidates` (inactive, in memory, free to park; least recently
+        used first) to park. `inactive_hot` is every inactive tab in memory,
+        including the ones that cannot be parked right now, since they hold memory
+        all the same.
+        """
+        if self.is_low(total, available):
+            return list(candidates)
+        count = len(inactive_hot) + (1 if active_hot else 0)
+        held = sum(t.resident_bytes for t in inactive_hot)
+        limit, budget = self.max_hot(total), self.hot_budget(total)
+        victims = []
+        for tab in candidates:
+            if count <= limit and held <= budget:
+                break
+            victims.append(tab)
+            count -= 1
+            held -= tab.resident_bytes
+        return victims
+
+    def describe(self) -> dict:
+        total, available = self.memory()
+        return {"total": total, "available": available, "hot_budget": self.hot_budget(total),
+                "max_hot": self.max_hot(total), "low": self.is_low(total, available)}
+
+
+# ====================================================================== one heavy operation
+class HeavyGate:
+    """
+    One heavy operation at a time, across every tab, served in the order asked.
+
+    Re-entrant for the thread that holds it, so an operation that runs another
+    inside it (Fix ring repairs first; an API method that calls another) goes
+    straight through instead of waiting for itself.
+
+    Why this cannot deadlock: the gate is only ever taken *outside* every other
+    lock. AppApi takes it at the top of the call, before the tab's lock
+    (`_heavy` in app.py), and the workspace takes it before it calls into a
+    service (`open`, `recover`). Nothing takes it while holding a tab's lock, so
+    no thread can hold a tab and wait for the gate while the gate's holder waits
+    for that tab. The workspace's own lock is only ever held for bookkeeping,
+    never across a wait. The parking thread never takes the gate at all.
+    """
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._owner = None
+        self._depth = 0
+        self._waiting = collections.deque()
+        self.holder = None                       # {"operation", "tab_id", "since"} while held
+
+    @property
+    def busy(self) -> bool:
+        return self._owner is not None
+
+    @property
+    def queued(self) -> int:
+        return len(self._waiting)
+
+    def held_by_me(self) -> bool:
+        return self._owner == threading.get_ident()
+
+    def _take(self, me, operation, tab_id):
+        self._owner, self._depth = me, 1
+        self.holder = {"operation": operation, "tab_id": tab_id, "since": time.time()}
+
+    @contextlib.contextmanager
+    def hold(self, operation: str, tab_id=None, on_queued=None):
+        """Hold the gate for the block. Yields True for the outermost hold on this thread."""
+        me = threading.get_ident()
+        wait_for = None
+        with self._cond:
+            if self._owner == me:
+                self._depth += 1
+                outer = False
+            elif self._owner is None and not self._waiting:
+                self._take(me, operation, tab_id)
+                outer = True
+            else:
+                wait_for = dict(self.holder or {})
+                self._waiting.append(me)
+                outer = True
+        if wait_for is not None:
+            if on_queued is not None:
+                with contextlib.suppress(Exception):
+                    on_queued(wait_for)
+            with self._cond:
+                try:
+                    while self._owner is not None or self._waiting[0] != me:
+                        self._cond.wait()
+                except BaseException:
+                    self._waiting.remove(me)
+                    self._cond.notify_all()
+                    raise
+                self._waiting.popleft()
+                self._take(me, operation, tab_id)
+        try:
+            yield outer
+        finally:
+            with self._cond:
+                self._depth -= 1
+                if self._depth == 0:
+                    self._owner = None
+                    self.holder = None
+                    self._cond.notify_all()
+
+
+# What a queued request is told it is waiting for.
+_DOING = {
+    "load": "a model opening", "repair": "a repair", "fix_slivers": "a sliver fix",
+    "simplify": "a reduction", "retopo": "a retopology", "optimize_pieces": "a piece reduction",
+    "merge_pieces": "a merge", "thicken_walls": "a wall thickening", "wall_check": "a wall check",
+    "printability": "a printability check", "reduce_colours": "a colour reduction",
+    "tidy_colours": "a colour tidy", "unwrap": "a UV unwrap", "pbr_gen": "texture generation",
+    "bake_glb": "a textured export", "fix_ring": "a ring fix", "pack": "a model pack",
+    "recover": "a recovery",
+}
+
+
+def _accepts(fn, name: str) -> bool:
+    """Whether `fn` takes a keyword `name` (or any keyword)."""
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == name or p.kind is p.VAR_KEYWORD for p in params)
+
+
+def _same_file(path) -> str | None:
+    if not path:
+        return None
+    if path == DEMO_NAME:
+        return DEMO_NAME
+    try:
+        return os.path.normcase(os.path.abspath(str(path)))
+    except (TypeError, ValueError):
+        return None
+
+
+def _tab_name(path) -> str:
+    if not path:
+        return "untitled"
+    if path == DEMO_NAME:
+        return "demo"
+    return os.path.basename(str(path))
+
+
+# ====================================================================== a tab
+class Tab:
+    """One open model. See §4.1."""
+
+    def __init__(self, tab_id: str, svc: MeshService):
+        self.id = tab_id
+        self.svc = svc
+        self.name = _tab_name(svc.file_path)
+        self.keep = None                    # the objects chosen from the file, if not all
+        self.last_used = time.monotonic()
+        self.resident_bytes = 0
+        self.thumb = None                   # a small picture from the window (P4)
+        self.pins = 0                       # a heavy operation on this tab is running or queued
+        self.park_dir = None                # None: the service's own park folder
+        self._transient = None              # "parking" | "restoring" while that is happening
+
+    @property
+    def status(self) -> str:
+        if self._transient:
+            return self._transient
+        return "parked" if self.svc._parked else "hot"
+
+    @property
+    def busy(self) -> bool:
+        """Something holds the model right now (an operation, or parking it)."""
+        lock = self.svc.lock
+        if lock.acquire(blocking=False):
+            lock.release()
+            return False
+        return True
+
+    @property
+    def pinned(self) -> bool:
+        """Must not be parked: busy, an operation queued for it, or a model pack being made."""
+        return self.pins > 0 or self.svc._pack is not None or self.busy
+
+    def has_model(self) -> bool:
+        return bool(self.svc._states)
+
+    def pristine(self) -> bool:
+        """Still exactly as opened: one step, nothing to redo. §7 lets an open replace it."""
+        states = list(self.svc._states)
+        return (len(states) == 1 and not self.svc._redo
+                and states[0].operation == "load" and self.svc._pack is None)
+
+    def info(self, active: str | None) -> dict:
+        states = list(self.svc._states)
+        top = states[-1] if states else None
+        stats = top.analysis["stats"] if top is not None and top.analysis else {}
+        return {
+            "id": self.id, "name": self.name, "file_path": self.svc.file_path,
+            "faces": int(stats.get("face_count", 0)), "state_id": top.id if top is not None else None,
+            "modified": bool(top is not None and not self.pristine()),
+            "status": self.status, "busy": self.busy, "pinned": self.pinned,
+            "active": self.id == active, "bytes": int(self.resident_bytes),
+            "has_thumb": self.thumb is not None,
+        }
+
+
+# ====================================================================== the workspace
+class Workspace:
+    """
+    Every open model, which one is on screen, the memory they may use, and the
+    batch runner.
+
+    `service`: an existing MeshService to start from (what `AppApi(service)` was
+    always given). Until a model is opened it is the empty service
+    `active_service()` hands out, so every "No model loaded." answer stays as it
+    was; opening into it makes it the first tab.
+
+    `push(event)` is told {tab_id, status, name, active} whenever a tab opens,
+    closes, parks, comes back or becomes active (the window's `tabEvent`).
+
+    `background=False` runs parking and trimming on the calling thread, for
+    tests that want to look at the result straight away.
+    """
+
+    # pywebview walks every public attribute of the window's API object and offers
+    # what it finds to the page, reading each property as it goes (`batch` would
+    # make a runner). The page talks to AppApi's own methods; it has no business
+    # reaching in here. pywebview skips anything marked like this.
+    _serializable = False
+
+    def __init__(self, log=None, progress=None, autosave: bool = True, service: MeshService | None = None,
+                 policy: MemoryPolicy | None = None, push=None, background: bool = True):
+        self._raw_log = log or (lambda message, level="info": None)
+        self._log_takes_tab = _accepts(self._raw_log, "tab_id")
+        self._raw_progress = progress or (lambda **event: None)
+        self._push = push or (lambda event: None)
+        self.policy = policy or MemoryPolicy()
+        self.heavy = HeavyGate()
+        self.background = background
+        self.tabs: dict[str, Tab] = {}
+        self.order: list[str] = []
+        self.active: str | None = None
+        self._lock = threading.RLock()
+        self._ids = itertools.count(1)
+        self._batch = None
+        self._jobs: queue.Queue = queue.Queue()
+        self._pending = set()
+        self._worker = None
+        self._closed = False
+        self._low_at = -1e18
+        if service is not None:
+            self.autosave = getattr(service, "store", None) is not None
+            self._blank = service
+        else:
+            self.autosave = bool(autosave)
+            self._blank = self._make_service(None)
+
+    # ------------------------------------------------------------ services and callbacks
+    def _make_service(self, tab_id) -> MeshService:
+        """
+        A new service. Its own session folder: the default name is to the second, and
+        two tabs opened in the same second would have shared one, each deleting the
+        other's snapshots on close. The first service keeps the default name, so a
+        window used with one model writes exactly what it always did.
+        """
+        svc = MeshService(log=self._raw_log, progress=self._raw_progress, autosave=False)
+        if self.autosave:
+            from engine.session_store import SessionStore
+            session = None if tab_id is None else f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{tab_id}"
+            svc.store = SessionStore(session_id=session)
+        return svc
+
+    def _bind(self, svc: MeshService, tab: Tab) -> None:
+        """Make the service's log lines and progress events say which tab they are about."""
+        raw = getattr(svc, "_ws_raw", None)
+        if raw is None:
+            raw = svc._ws_raw = (svc.log, svc._progress)
+        raw_log, raw_progress = raw
+        takes_tab = _accepts(raw_log, "tab_id")
+
+        def log(message, level="info"):
+            if takes_tab:
+                raw_log(message, level, tab_id=tab.id)
+            else:
+                raw_log(message, level)
+
+        def progress(**event):
+            event["tab_id"] = tab.id
+            # A tab not on screen says whose progress it is (§4.6). A tab still
+            # being opened is not listed yet and is about to be on screen.
+            if event.get("label") and tab.id in self.tabs and tab.id != self.active:
+                event["label"] = f"{tab.name}: {event['label']}"
+            raw_progress(**event)
+
+        svc.log, svc._progress = log, progress
+
+    @staticmethod
+    def _unbind(svc: MeshService) -> None:
+        raw = getattr(svc, "_ws_raw", None)
+        if raw is not None:
+            svc.log, svc._progress = raw
+            svc._ws_raw = None
+
+    def _say(self, message: str, level: str = "info", tab_id=None) -> None:
+        with contextlib.suppress(Exception):
+            if self._log_takes_tab and tab_id is not None:
+                self._raw_log(message, level, tab_id=tab_id)
+            else:
+                self._raw_log(message, level)
+
+    def _emit(self, tab: Tab, status: str | None = None) -> None:
+        with contextlib.suppress(Exception):
+            self._push({"tab_id": tab.id, "status": status or tab.status, "name": tab.name,
+                        "active": tab.id == self.active})
+
+    # ------------------------------------------------------------ which service
+    def active_service(self) -> MeshService:
+        """The service on screen; with no tab open, the empty one (never None)."""
+        tab = self.tabs.get(self.active) if self.active else None
+        if tab is not None:
+            return tab.svc
+        blank = self._blank
+        if blank is None:
+            with self._lock:
+                if self._blank is None:
+                    self._blank = self._make_service(None)
+                blank = self._blank
+        return blank
+
+    @property
+    def active_id(self) -> str | None:
+        return self.active
+
+    def _tab(self, tab_id) -> Tab:
+        tab = self.tabs.get(str(tab_id)) if tab_id is not None else None
+        if tab is None:
+            raise ServiceError("That model is not open any more.")
+        return tab
+
+    def _sync(self) -> None:
+        """
+        A model loaded straight into the empty service (a script, a test, the
+        self-test) becomes a tab the first time the workspace is asked anything,
+        so the workspace never loses sight of it.
+        """
+        with self._lock:
+            if not self.tabs and self._blank is not None and self._blank._states:
+                self._adopt_blank()
+
+    def _adopt_blank(self) -> Tab:
+        with self._lock:
+            svc, self._blank = self._blank, None
+            tab = Tab(f"t{next(self._ids)}", svc)
+            self._bind(svc, tab)
+            self.tabs[tab.id] = tab
+            self.order.append(tab.id)
+            self.active = tab.id
+            return tab
+
+    def _unadopt(self, tab: Tab) -> None:
+        """Undo `_adopt_blank` after a first open that failed: back to no tabs."""
+        with self._lock:
+            self.tabs.pop(tab.id, None)
+            if tab.id in self.order:
+                self.order.remove(tab.id)
+            self.active = None
+            self._unbind(tab.svc)
+            self._blank = tab.svc
+
+    def has_model(self) -> bool:
+        """Whether closing Meshwright would put any model away (the updater asks)."""
+        if any(t.has_model() for t in list(self.tabs.values())):
+            return True
+        return self._blank is not None and bool(self._blank._states)
+
+    def live_sessions(self) -> set:
+        """Session folders this window is writing to (never offered back as a crash)."""
+        services = [t.svc for t in list(self.tabs.values())] + ([self._blank] if self._blank else [])
+        return {os.path.basename(s.store.dir) for s in services if getattr(s, "store", None) is not None}
+
+    # ------------------------------------------------------------ heavy operations
+    @contextlib.contextmanager
+    def heavy_op(self, operation: str, tab_id=None):
+        """
+        Hold `heavy` for one heavy operation on `tab_id` (the active tab if None).
+        A request that has to wait is told so with a progress event of state
+        "queued", carrying the tab it is for and what it waits for. Before the
+        operation starts, the memory budget is enforced with its tab excluded: an
+        operation on a tab other than the one on screen needs room too (§4.4).
+        """
+        tab_id = tab_id if tab_id is not None else self.active
+        tab = self.tabs.get(tab_id) if tab_id else None
+
+        def queued(holder):
+            other = self.tabs.get(holder.get("tab_id"))
+            what = _DOING.get(holder.get("operation"), "another operation")
+            where = f" in {other.name}" if other is not None and other.id != tab_id else ""
+            mine = _DOING.get(operation, operation)
+            self._raw_progress(state="queued", operation=operation, tab_id=tab_id,
+                               label=f"Waiting for {what}{where} to finish before {mine}",
+                               waiting_for=holder)
+            self._say(f"Queued: {mine} starts when {what}{where} has finished.", "info", tab_id)
+
+        if tab is not None:
+            with self._lock:                     # several request threads may pin one tab
+                tab.pins += 1
+        try:
+            with self.heavy.hold(operation, tab_id, on_queued=queued) as outer:
+                if outer:
+                    with contextlib.suppress(Exception):
+                        self.enforce_budget(f"before {operation}", exclude={tab_id})
+                yield
+        finally:
+            if tab is not None:
+                with self._lock:
+                    tab.pins -= 1
+
+    # ------------------------------------------------------------ opening
+    def _find_open(self, key, keep) -> Tab | None:
+        if key is None:
+            return None
+        wanted = None if keep is None else sorted(str(k) for k in keep)
+        for tid in self.order:
+            tab = self.tabs[tid]
+            have = None if tab.keep is None else sorted(tab.keep)
+            if _same_file(tab.svc.file_path) == key and have == wanted:
+                return tab
+        return None
+
+    def _target(self, target: str, key, keep):
+        """
+        Where an open goes. "replace": the model on screen (today's behaviour).
+        "new" (§7, the owner's decision): a file already open is switched to; a tab
+        still exactly as opened is reused; otherwise a new tab.
+        Returns ("focus", tab) | ("into", tab) | ("blank", None) | ("fresh", None).
+        """
+        with self._lock:
+            self._sync()
+            active = self.tabs.get(self.active) if self.active else None
+            if target == "replace":
+                return ("into", active) if active is not None else ("blank", None)
+            found = self._find_open(key, keep)
+            if found is not None:
+                return ("focus", found)
+            if active is None:
+                return ("blank", None)
+            if active.pristine() and not active.busy:
+                return ("into", active)
+            return ("fresh", None)
+
+    def _load(self, target: str, key, keep, operation: str, loader, name_hint: str) -> dict:
+        target = V.choice(target, "target", ("new", "replace"), "new")
+        how, tab = self._target(target, key, keep)
+        if how == "focus":
+            res = self.switch(tab.id)
+            res["focused_existing"] = True
+            return res
+        previous = self.active
+        if how == "fresh":
+            # Not listed until it has loaded: a file that cannot be opened leaves no
+            # empty tab behind, and the tab on screen stays on screen meanwhile.
+            tab_id = f"t{next(self._ids)}"
+            tab = Tab(tab_id, self._make_service(tab_id))
+            tab.name = name_hint
+            self._bind(tab.svc, tab)
+        elif how == "blank":
+            tab = self._adopt_blank()
+            tab.name = name_hint
+        with self.heavy_op(operation, tab.id):
+            try:
+                res = loader(tab.svc)
+            except BaseException:
+                if how == "fresh":
+                    with contextlib.suppress(Exception):
+                        tab.svc.close()
+                elif how == "blank":
+                    self._unadopt(tab)
+                raise
+        with self._lock:
+            if how == "fresh":
+                self.tabs[tab.id] = tab
+                at = self.order.index(previous) + 1 if previous in self.order else len(self.order)
+                self.order.insert(at, tab.id)
+            self.active = tab.id
+            tab.name = _tab_name(tab.svc.file_path)
+            tab.keep = None if keep is None else [str(k) for k in keep]
+            tab.last_used = time.monotonic()
+            tab.thumb = None
+        tab.resident_bytes = tab.svc.resident_bytes()
+        if previous and previous != tab.id and previous in self.tabs:
+            self._submit("trim", previous)
+            self._emit(self.tabs[previous])
+        self._emit(tab, "opened")
+        self.enforce_budget("open")
+        res["tab_id"] = tab.id
+        return res
+
+    def open(self, path: str, keep=None, target: str = "new") -> dict:
+        """Open a model file. See `_target` for where it goes."""
+        def loader(svc):
+            return svc.load(path, keep=keep)
+        return self._load(target, _same_file(path), keep, "load", loader, _tab_name(path))
+
+    def open_demo(self, target: str = "new") -> dict:
+        def loader(svc):
+            return svc.load_demo()
+        return self._load(target, DEMO_NAME, None, "load", loader, "demo")
+
+    def recover(self, session: str) -> dict:
+        """Crash recovery, as today: into the model on screen (P5 brings tabs back)."""
+        def loader(svc):
+            return svc.recover(session)
+        return self._load("replace", None, None, "recover", loader, "recovered")
+
+    # ------------------------------------------------------------ switching
+    @staticmethod
+    def _gpu_matches(gpu_key, svc: MeshService) -> bool:
+        """Whether the window still holds this tab's current state at this detail (P4)."""
+        if not isinstance(gpu_key, (list, tuple)) or len(gpu_key) != 2:
+            return False
+        states = list(svc._states)
+        if not states:
+            return False
+        try:
+            if int(gpu_key[0]) != states[-1].id:
+                return False
+        except (TypeError, ValueError):
+            return False
+        mine, theirs = svc.preview_detail, gpu_key[1]
+        if mine is None or theirs is None:
+            return mine is None and theirs is None
+        try:
+            return abs(float(mine) - float(theirs)) < 1e-9
+        except (TypeError, ValueError):
+            return False
+
+    def switch(self, tab_id, gpu_key=None) -> dict:
+        """
+        Put `tab_id` on screen and return its result, bringing it back from disk if
+        it was parked. The tab left is trimmed in the background. If the tab is in
+        the middle of an operation, this does not wait for it: the answer says
+        `busy`, and the operation's own result (which carries the tab id) follows.
+        """
+        with self._lock:
+            self._sync()
+            tab = self._tab(tab_id)
+            previous, self.active = self.active, tab.id
+            tab.last_used = time.monotonic()
+        if previous and previous != tab.id and previous in self.tabs:
+            self._submit("trim", previous)
+            self._emit(self.tabs[previous])
+        svc = tab.svc
+        lock = svc.lock
+        if not lock.acquire(timeout=0.05):
+            if tab._transient != "parking":
+                self._emit(tab)
+                top = svc._states[-1] if svc._states else None
+                return {"success": True, "tab_id": tab.id, "busy": True, "status": tab.status,
+                        "state_id": top.id if top is not None else None, "switched_from": previous}
+            lock.acquire()                       # being parked: a fraction of a second
+        try:
+            if svc._parked:
+                tab._transient = "restoring"
+                self._emit(tab)
+            res = svc.unpark(preview=not self._gpu_matches(gpu_key, svc))
+        finally:
+            tab._transient = None
+            lock.release()
+        tab.resident_bytes = svc.resident_bytes()
+        self._emit(tab)
+        res["tab_id"] = tab.id
+        res["switched_from"] = previous
+        self.enforce_budget("switch")
+        return res
+
+    # ------------------------------------------------------------ closing
+    def close_tab(self, tab_id=None) -> dict:
+        """
+        Close one tab (the active one if None). Its undo files and session folder go.
+        Closing the last one leaves its service as the empty one, cleared, exactly as
+        closing the model always did. With no tab open this is that service's clear().
+        """
+        with self._lock:
+            self._sync()
+            if not self.tabs:
+                tab = None
+            else:
+                tab = self._tab(tab_id if tab_id is not None else self.active)
+                if tab.busy and tab._transient != "parking":
+                    raise ServiceError(f"{tab.name} is still being worked on. Wait for it to finish, "
+                                       "then close it.")
+                at = self.order.index(tab.id)
+                del self.tabs[tab.id]
+                self.order.remove(tab.id)
+                if self.active == tab.id:
+                    self.active = self.order[min(at, len(self.order) - 1)] if self.order else None
+                last = not self.tabs
+        if tab is None:
+            return self.active_service().clear()
+        svc = tab.svc
+        if svc._pack is not None:
+            with contextlib.suppress(Exception):
+                svc.pack_cancel()
+        res = svc.clear()
+        if last:
+            self._unbind(svc)
+            with self._lock:
+                self._blank = svc
+        else:
+            svc.close()
+        self._emit(tab, "closed")
+        if not last:
+            res = dict(res, active=self.active)
+            if self.active in self.tabs:
+                self._emit(self.tabs[self.active])
+        return res
+
+    def reorder(self, ids) -> list:
+        with self._lock:
+            self._sync()
+            wanted = [str(i) for i in (ids or [])]
+            if sorted(wanted) != sorted(self.order):
+                raise ServiceError("The tabs have changed since then. Try moving it again.")
+            self.order = wanted
+            return list(self.order)
+
+    def list(self) -> list:
+        with self._lock:
+            self._sync()
+            return [self.tabs[i].info(self.active) for i in self.order]
+
+    def set_thumbnail(self, tab_id, data: str) -> dict:
+        tab = self._tab(tab_id)
+        if not isinstance(data, str) or not data.startswith("data:image/") or len(data) > 2_000_000:
+            raise ServiceError("That picture of the tab could not be used.")
+        tab.thumb = data
+        return {"success": True, "tab_id": tab.id}
+
+    def close(self, keep_recovery: bool = False) -> None:
+        """
+        End the session for every tab. `keep_recovery` (closing to update) keeps each
+        tab's snapshots so the next start offers them back; otherwise they go.
+        """
+        self._closed = True
+        if self._batch is not None:
+            # A batch helper outliving the window would go on working where no one can stop it.
+            self._batch.stop()
+            self._batch.wait(10)
+        worker = self._worker
+        if worker is not None:
+            self._jobs.put(None)
+            worker.join(10)
+        with self._lock:
+            services = [self.tabs[i].svc for i in self.order]
+            if self._blank is not None:
+                services.append(self._blank)
+        for svc in services:
+            with contextlib.suppress(Exception):
+                svc.close(keep_recovery=keep_recovery)
+
+    # ------------------------------------------------------------ memory
+    def touched(self, tab_id) -> None:
+        """A tab's model changed (a commit): it may hold more now (§4.4)."""
+        tab = self.tabs.get(tab_id) if tab_id else None
+        if tab is None:
+            return
+        tab.last_used = time.monotonic() if tab_id == self.active else tab.last_used
+        if tab.status == "hot":
+            tab.resident_bytes = tab.svc.resident_bytes()
+        self.enforce_budget("commit")
+
+    def enforce_budget(self, reason: str, memory=None, everything: bool = False,
+                       include_active: bool = False, exclude=()) -> list:
+        """
+        Park what the policy says must go (or with `everything`, every inactive tab
+        that can be). Returns the ids queued for parking. Parking itself happens on
+        the background thread, under each tab's lock.
+        """
+        with self._lock:
+            tabs = [self.tabs[i] for i in self.order]
+            active = self.active
+        if not tabs:
+            return []
+        exclude = set(exclude or ())
+        for tab in tabs:
+            if tab.status == "hot":
+                with contextlib.suppress(Exception):
+                    tab.resident_bytes = tab.svc.resident_bytes()
+        inactive_hot = [t for t in tabs if t.id != active and t.status == "hot" and t.has_model()]
+        candidates = sorted((t for t in inactive_hot if not t.pinned and t.id not in exclude),
+                            key=lambda t: t.last_used)
+        if everything:
+            victims = list(candidates)
+        else:
+            total, available = memory if memory is not None else self.policy.memory()
+            active_tab = self.tabs.get(active)
+            victims = self.policy.choose(inactive_hot, candidates,
+                                         bool(active_tab and active_tab.status == "hot"), total, available)
+        allow = set()
+        if include_active and active in self.tabs:
+            tab = self.tabs[active]
+            if tab.status == "hot" and tab.has_model() and not tab.pinned and tab.id not in exclude:
+                victims.append(tab)
+                allow.add(tab.id)
+        for tab in victims:
+            self._submit("park", tab.id, reason, allow_active=tab.id in allow)
+        return [t.id for t in victims]
+
+    def memory_signal(self, total: int, available: int) -> None:
+        """
+        The resource monitor's reading (engine/resources.py `on_reading`). Cheap: a
+        comparison, and at most one enforcement every ten seconds while memory is low.
+        """
+        if self._closed or not self.policy.is_low(total, available):
+            return
+        now = time.monotonic()
+        if now - self._low_at < 10.0:
+            return
+        self._low_at = now
+        self.enforce_budget("memory is low", memory=(total, available))
+
+    def footprint(self) -> dict | None:
+        """The resource monitor's model figures: the tab on screen, plus all tabs together."""
+        from engine.resources import model_footprint
+        out = model_footprint(self.active_service())
+        tabs = list(self.tabs.values())
+        if out is not None and len(tabs) > 1:
+            out["tabs"] = len(tabs)
+            out["parked_tabs"] = sum(1 for t in tabs if t.status == "parked")
+            out["workspace_bytes"] = int(sum(t.resident_bytes for t in tabs if t.id != self.active)
+                                         + out["bytes"])
+        return out
+
+    def memory(self) -> dict:
+        """The budget, what the tabs hold, and each tab's figure (for the resource panel)."""
+        policy = self.policy.describe()
+        tabs = self.list()
+        hot = sum(t["bytes"] for t in tabs if t["status"] == "hot" and not t["active"])
+        return {"success": True, **policy, "inactive_hot_bytes": int(hot),
+                "hot_tabs": sum(1 for t in tabs if t["status"] == "hot"),
+                "parked_tabs": sum(1 for t in tabs if t["status"] == "parked"), "tabs": tabs}
+
+    # ------------------------------------------------------------ the parking thread
+    def _submit(self, kind: str, tab_id: str, reason: str = "", allow_active: bool = False) -> None:
+        if self._closed:
+            return
+        if not self.background:
+            self._run_job(kind, tab_id, reason, allow_active)
+            return
+        with self._lock:
+            if (kind, tab_id) in self._pending:
+                return
+            self._pending.add((kind, tab_id))
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = threading.Thread(target=self._work, name="meshwright-tabs", daemon=True)
+                self._worker.start()
+        self._jobs.put((kind, tab_id, reason, allow_active))
+
+    def _work(self) -> None:
+        while True:
+            job = self._jobs.get()
+            try:
+                if job is None:
+                    return
+                kind, tab_id, reason, allow_active = job
+                with self._lock:
+                    self._pending.discard((kind, tab_id))
+                self._run_job(kind, tab_id, reason, allow_active)
+            except Exception as why:              # noqa: BLE001 - the thread must outlive one bad job
+                self._say(f"A model could not be put aside ({why}). It stays in memory.", "warn")
+            finally:
+                self._jobs.task_done()
+
+    def settle(self, timeout: float = 30.0) -> bool:
+        """Wait until queued parking and trimming are done (tests, measurements)."""
+        end = time.monotonic() + timeout
+        while self._jobs.unfinished_tasks:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.005)
+        return True
+
+    def _run_job(self, kind: str, tab_id: str, reason: str, allow_active: bool) -> None:
+        tab = self.tabs.get(tab_id)
+        if tab is None:
+            return
+        svc = tab.svc
+        # Never wait on a tab that is busy: it is pinned while it works, and the next
+        # enforcement (after its commit) looks again.
+        if not svc.lock.acquire(blocking=False):
+            return
+        try:
+            if tab.id not in self.tabs:
+                return
+            if kind == "trim":
+                if tab.id != self.active and not svc._parked and svc._states:
+                    svc.trim()
+                    tab.resident_bytes = svc.resident_bytes()
+                return
+            if (tab.id == self.active and not allow_active) or tab.pins or svc._pack is not None \
+                    or svc._parked or not svc._states:
+                return
+            before = tab.resident_bytes or svc.resident_bytes()
+            tab._transient = "parking"
+            self._emit(tab)
+            try:
+                out = svc.park(tab.park_dir)
+            except ServiceError as why:
+                self._say(f"{tab.name} could not be put away on disk ({why}). It stays in memory.",
+                          "warn", tab.id)
+            else:
+                tab.resident_bytes = 0
+                self._say(f"Put {tab.name} away on disk to free {before / 1048576:.0f} MB of memory "
+                          f"({reason}); it comes back when you go to it.", "info", tab.id)
+                tab.parked_info = out
+            finally:
+                tab._transient = None
+        finally:
+            svc.lock.release()
+        self._emit(tab)
+
+    # ------------------------------------------------------------ batch (one per window)
+    @property
+    def batch(self):
+        """The batch runner, made on first use. Every batch model runs in its own process."""
+        if self._batch is None:
+            from engine.batch import BatchRunner
+            with self._lock:
+                if self._batch is None:
+                    self._batch = BatchRunner(log=self._batch_log)
+        return self._batch
+
+    def _batch_log(self, message, level="info"):
+        self._say(message, level)
+
+    def batch_running(self) -> bool:
+        batch = self._batch
+        return batch is not None and batch.state in ("running", "paused", "stopping")
+
+    def batch_scan(self, folder: str) -> dict:
+        from engine.batch import scan
+        return scan(folder)
+
+    def batch_start(self, folder: str, subfolders: bool = False, options=None) -> dict:
+        """
+        Start a batch, then make room for it (§4.4): every inactive tab is parked,
+        and the one on screen too if it is over a million faces, since the batch
+        cover hides it and the helper process needs the memory more.
+        """
+        res = self.batch.start(folder, subfolders, options or {})
+        active = self.tabs.get(self.active) if self.active else None
+        big = False
+        if active is not None and active.has_model():
+            stats = active.svc._states[-1].analysis["stats"]
+            big = int(stats.get("face_count", 0)) > self.policy.BATCH_ACTIVE_FACES
+        self.enforce_budget("a batch is starting", everything=True, include_active=big)
+        return res
+
+    def batch_status(self) -> dict:
+        return self.batch.status()
+
+    def batch_pause(self) -> dict:
+        return self.batch.pause()
+
+    def batch_resume(self) -> dict:
+        return self.batch.resume()
+
+    def batch_stop(self) -> dict:
+        return self.batch.stop()

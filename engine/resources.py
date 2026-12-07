@@ -635,8 +635,12 @@ class ResourceMonitor:
     SUSTAIN_S = 15.0         # "sustained" processor use is the average over this long
 
     def __init__(self, model=None, tree_factory=ProcessTree, gpu_factory=GpuSampler,
-                 clock=time.monotonic, **timing):
+                 clock=time.monotonic, on_reading=None, **timing):
         self._model = model or (lambda: None)
+        # Told the machine's memory figures after every reading (the workspace puts
+        # tabs away when memory runs low, engine/workspace.py). The thread is already
+        # reading them; asking psutil again elsewhere would be a second poll.
+        self._on_reading = on_reading
         self._tree_factory = tree_factory
         self._gpu_factory = gpu_factory
         self._clock = clock
@@ -740,6 +744,9 @@ class ResourceMonitor:
             model = self._model()
         except Exception:
             return                              # one bad reading; the next one may be fine
+        if self._on_reading is not None:
+            with contextlib.suppress(Exception):
+                self._on_reading(total=procs["system_ram_total"], available=procs["system_ram_available"])
         now = self._clock()
         ms = (time.perf_counter() - wall) * 1000.0
         cpu_ms = (time.thread_time() - cpu_time) * 1000.0
@@ -822,12 +829,12 @@ class ResourceMonitor:
 _create_lock = threading.Lock()
 
 
-def monitor_for(owner, model=None) -> ResourceMonitor:
+def monitor_for(owner, model=None, on_reading=None) -> ResourceMonitor:
     """The monitor that belongs to `owner` (the AppApi), made on first use."""
     with _create_lock:
         monitor = getattr(owner, "_resources", None)
         if monitor is None:
-            monitor = ResourceMonitor(model=model)
+            monitor = ResourceMonitor(model=model, on_reading=on_reading)
             owner._resources = monitor
         return monitor
 

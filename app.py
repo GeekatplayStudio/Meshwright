@@ -21,6 +21,7 @@ from engine.runtime import resource_path
 from engine.service import MeshService, ServiceError
 from engine.validation import ValidationError
 from engine.version import __version__
+from engine.workspace import Workspace
 
 WEBVIEW2_URL = "https://developer.microsoft.com/microsoft-edge/webview2/"
 
@@ -49,26 +50,54 @@ _eval_thread = threading.Thread(target=_eval_worker, daemon=True)
 _eval_thread.start()
 
 
-def log(message: str, level: str = "info"):
-    """Send a line to the UI console (and stdout)."""
+def log(message: str, level: str = "info", tab_id: str | None = None):
+    """Send a line to the UI console (and stdout). `tab_id`: the model it is about, if any."""
     line = f"[{time.strftime('%H:%M:%S')}] {message}"
     try:
         print(line, flush=True)
     except (UnicodeEncodeError, OSError):
         print(line.encode("ascii", "replace").decode("ascii"), flush=True)
-    _eval_queue.put(f"window.meshwright && window.meshwright.log({json.dumps(message)}, {json.dumps(level)})")
+    _eval_queue.put(f"window.meshwright && window.meshwright.log({json.dumps(message)}, {json.dumps(level)}, "
+                    f"{json.dumps(tab_id)})")
 
 
 def progress(**event):
-    """Forward a progress event to the UI (toast + progress bar)."""
+    """Forward a progress event to the UI (toast + progress bar). It names its tab (`tab_id`)."""
     _eval_queue.put(f"window.meshwright && window.meshwright.progress({json.dumps(event)})")
 
 
+def tab_event(event: dict):
+    """
+    A tab opened, closed, was parked, came back or became active. The tab strip
+    (Phase 3) listens for these; until the page defines `tabEvent` this does nothing.
+    """
+    _eval_queue.put("window.meshwright && window.meshwright.tabEvent && "
+                    f"window.meshwright.tabEvent({json.dumps(event)})")
+
+
 def _guarded(fn):
-    """Turn service/validation errors into {success:false} results for the UI."""
+    """
+    Turn service/validation errors into {success:false} results for the UI.
+
+    A result about a model (it carries `state_id`) is also stamped with the tab it
+    came from, taken when the call began: the person may have switched tabs while
+    it ran, and the window must not draw one model's result over another (§4.5).
+    The workspace is then told the tab changed, which may park another one.
+    """
     def wrapper(self, *args, **kwargs):
         try:
-            return fn(self, *args, **kwargs)
+            # getattr: a method that needs no model (About) must still answer on an
+            # AppApi that was never fully built (the packaging test makes one bare).
+            ws = getattr(self, "ws", None)
+            tab_id = ws.active_id if ws is not None else None
+            result = fn(self, *args, **kwargs)
+            if ws is not None and isinstance(result, dict) and result.get("success") and "state_id" in result:
+                result.setdefault("tab_id", tab_id)
+                try:
+                    ws.touched(result["tab_id"])
+                except Exception:               # noqa: BLE001 - bookkeeping must not fail an operation
+                    traceback.print_exc()
+            return result
         except (ServiceError, ValidationError) as e:
             log(str(e), "error")
             return {"success": False, "error": str(e)}
@@ -79,6 +108,29 @@ def _guarded(fn):
     wrapper.__name__ = fn.__name__
     return wrapper
 
+
+# The operations that take seconds to minutes and gigabytes at their peak. One runs
+# at a time across every open model (Workspace.heavy); the rest queue, and each is
+# told so. Viewing, switching and light edits (turning, moving, painting, undo) are
+# never held up.
+def _heavy(operation: str):
+    """
+    Hold the workspace's heavy-operation gate for the whole call.
+
+    Taken here, at the outermost frame of the call from the page, rather than inside
+    the engine: at this point the calling thread holds no other lock, so it can
+    never hold a model's lock while it waits for the gate, and the gate's holder can
+    never be waiting for a lock this thread has. The gate is re-entrant for its own
+    thread, so a heavy method that calls another (export_stl_file style) passes.
+    Scripts and the MCP server, which call MeshService directly, are unaffected.
+    """
+    def deco(fn):
+        def wrapper(self, *args, **kwargs):
+            with self.ws.heavy_op(operation):
+                return fn(self, *args, **kwargs)
+        wrapper.__name__ = fn.__name__
+        return wrapper
+    return deco
 
 
 def _three_revision() -> str | None:
@@ -98,8 +150,15 @@ def _three_revision() -> str | None:
 class AppApi:
     """Exposed to the UI through pywebview."""
 
-    def __init__(self, service: MeshService | None = None):
-        self.svc = service or MeshService(log=log, progress=progress)
+    def __init__(self, service: MeshService | None = None, workspace: Workspace | None = None):
+        # Every open model is a tab of the workspace; `service`, if given, is the one
+        # it starts from (and stays the model on screen while only one is used).
+        self.ws = workspace or Workspace(log=log, progress=progress, service=service, push=tab_event)
+
+    @property
+    def svc(self) -> MeshService:
+        """The model on screen. With none open, an empty service: "No model loaded." as ever."""
+        return self.ws.active_service()
 
     def set_window(self, window):
         _state['window'] = window
@@ -270,6 +329,7 @@ class AppApi:
         return self.svc.measure_ring()
 
     @_guarded
+    @_heavy("fix_ring")
     def fix_ring(self, target_iso: float = 0.0, target_us: float = 0.0, comfort: bool = True,
                  bevel_mm: float = 0.15, min_thickness_mm: float = 0.0,
                  scale_percent: float = 100.0, repair_first: bool = True) -> dict:
@@ -283,6 +343,7 @@ class AppApi:
         return self.svc.printers()
 
     @_guarded
+    @_heavy("printability")
     def check_printability(self, printer_id: str = "", technology: str = "", pixel_um: float = 0.0,
                            nozzle_mm: float = 0.0, layer_mm: float = 0.0,
                            thorough: bool = False) -> dict:
@@ -296,6 +357,7 @@ class AppApi:
         return self.svc.colour_info()
 
     @_guarded
+    @_heavy("reduce_colours")
     def reduce_colours(self, count: int = 4, mode: str = "families", filaments=None,
                        min_detail_mm: float = 0.8, priority: str = "area") -> dict:
         return self.svc.reduce_colours(count=count, mode=mode, filaments=filaments,
@@ -334,10 +396,12 @@ class AppApi:
         return self.svc.fill_colours(point, slot)
 
     @_guarded
+    @_heavy("tidy_colours")
     def tidy_colours(self, min_detail_mm: float = 0.8) -> dict:
         return self.svc.tidy_colours(min_detail_mm=min_detail_mm)
 
     @_guarded
+    @_heavy("wall_check")
     def wall_check(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> dict:
         return self.svc.wall_check(min_wall_mm=min_wall_mm, nozzle_mm=nozzle_mm)
 
@@ -354,6 +418,7 @@ class AppApi:
         return self.svc.fix_scale(fix=fix, factor=factor)
 
     @_guarded
+    @_heavy("thicken_walls")
     def thicken_walls(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0, force: bool = False) -> dict:
         return self.svc.thicken_walls(min_wall_mm=min_wall_mm, nozzle_mm=nozzle_mm, force=force)
 
@@ -399,10 +464,12 @@ class AppApi:
         return self.svc.move_pieces(indices, offset)
 
     @_guarded
+    @_heavy("merge_pieces")
     def merge_pieces(self, indices) -> dict:
         return self.svc.merge_pieces(indices)
 
     @_guarded
+    @_heavy("optimize_pieces")
     def optimize_pieces(self, indices, keep_fraction: float = 0.5) -> dict:
         return self.svc.optimize_pieces(indices, keep_fraction)
 
@@ -416,36 +483,47 @@ class AppApi:
         return self.svc.inspect_parts(file_path)
 
     @_guarded
-    def load_model_file(self, file_path: str, keep=None) -> dict:
-        result = self.svc.load(file_path, keep=keep)
-        if result.get("success"):
+    def load_model_file(self, file_path: str, keep=None, target: str = "replace") -> dict:
+        """
+        Open a model. `target="replace"` (the default, and what the window does until
+        the tab strip arrives) puts it in place of the model on screen, as always.
+        `target="new"`: a file already open is switched to, a tab still exactly as
+        opened is reused, otherwise it opens in a new tab (Workspace._target).
+        The workspace holds the heavy-operation gate while it loads.
+        """
+        result = self.ws.open(file_path, keep=keep, target=target)
+        if result.get("success") and not result.get("focused_existing"):
             from engine import browse
             browse.remember(file_path)      # so the browser can offer it again next time
         return result
 
     @_guarded
-    def load_demo_model(self) -> dict:
+    def load_demo_model(self, target: str = "replace") -> dict:
         """Built-in test object, so a fresh install can be tried without a file."""
-        return self.svc.load_demo()
+        return self.ws.open_demo(target=target)
 
     @_guarded
     def close_model(self) -> dict:
-        """Empty the workspace: no model, no history, no textures."""
-        return self.svc.clear()
+        """Close the model on screen: no model, no history, no textures (its tab goes)."""
+        return self.ws.close_tab()
 
     @_guarded
+    @_heavy("repair")
     def auto_fix_mesh(self, strict_watertight: bool = True, force: bool = False) -> dict:
         return self.svc.repair(strict_watertight, force)
 
     @_guarded
+    @_heavy("fix_slivers")
     def fix_sliver_faces(self, min_angle_deg: float = 1.0, force: bool = False) -> dict:
         return self.svc.fix_slivers(min_angle_deg, force)
 
     @_guarded
+    @_heavy("simplify")
     def reduce_mesh_quality(self, reduction_factor: float = 0.5, force: bool = False, rebake: bool = False) -> dict:
         return self.svc.simplify(reduction_factor, force, rebake)
 
     @_guarded
+    @_heavy("retopo")
     def retopologize(self, target_faces: int, method: str = "quadriflow", preserve_sharp: bool = True,
                      adaptive: bool = True, rebake: bool = False) -> dict:
         return self.svc.retopo(target_faces, method, preserve_sharp, adaptive, rebake)
@@ -485,11 +563,13 @@ class AppApi:
 
     # ------------------------------------------------------------------ texture & PBR
     @_guarded
+    @_heavy("unwrap")
     def unwrap_model_uvs(self, force: bool = False) -> dict:
         """Unwrap UVs. Returns needs_confirm instead of acting if UVs already exist."""
         return self.svc.unwrap_uvs(force=bool(force))
 
     @_guarded
+    @_heavy("pbr_gen")
     def generate_pbr_maps(self, image_path: str = "", normal_strength: float = 2.5,
                           opengl_normal: bool = True, min_roughness: float = 0.2,
                           max_roughness: float = 0.85, metallic: float = 0.0,
@@ -535,6 +615,7 @@ class AppApi:
         return self.svc.get_uv_layout()
 
     @_guarded
+    @_heavy("bake_glb")
     def export_baked_glb(self) -> dict:
         self.svc._require()
         default_name = self.svc.default_fixed_export_name("-textured.glb")
@@ -546,11 +627,15 @@ class AppApi:
     # ------------------------------------------------------------------ recovery
     @_guarded
     def recoverable_sessions(self) -> dict:
-        return {"success": True, "sessions": MeshService.recoverable_sessions()}
+        # This window's own tabs are unfinished sessions too, while it runs; they are
+        # not crashes to offer back.
+        live = self.ws.live_sessions()
+        return {"success": True,
+                "sessions": [s for s in MeshService.recoverable_sessions() if s["session"] not in live]}
 
     @_guarded
     def recover_session(self, session: str) -> dict:
-        return self.svc.recover(session)
+        return self.ws.recover(session)
 
     @_guarded
     def discard_session(self, session: str) -> dict:
@@ -596,20 +681,19 @@ class AppApi:
         # Private, so pywebview does not offer the manager itself to the page.
         if self._updater is None:
             from engine.updater import UpdateManager
-            self._updater = UpdateManager(busy=self._update_blocker, has_model=lambda: bool(self.svc._states),
+            self._updater = UpdateManager(busy=self._update_blocker, has_model=self.ws.has_model,
                                           quit_app=self._close_for_update)
         return self._updater
 
     def _update_blocker(self):
         """Why an update cannot start now, or None. Closing would stop a batch half-way through."""
-        batch = self.svc._batch
-        if batch is not None and batch.state in ("running", "paused", "stopping"):
+        if self.ws.batch_running():
             return ("A batch fix is running. Let it finish, or stop it, then choose Update again. "
                     "Closing Meshwright now would leave the model it is working on unfinished.")
         return None
 
     def _close_for_update(self):
-        # on_closing (in main) sees this and keeps the open model's snapshots for recovery.
+        # on_closing (in main) sees this and keeps every open model's snapshots for recovery.
         self._closing_for_update = True
         window = self._window
         if window is not None:
@@ -697,29 +781,30 @@ class AppApi:
 
     @_guarded
     def batch_scan(self, folder: str) -> dict:
-        return self.svc.batch_scan(folder)
+        return self.ws.batch_scan(folder)
 
     @_guarded
     def batch_start(self, folder: str, subfolders: bool = False, options=None) -> dict:
-        return self.svc.batch_start(folder, subfolders, options or {})
+        return self.ws.batch_start(folder, subfolders, options or {})
 
     @_guarded
     def batch_status(self) -> dict:
-        return self.svc.batch_status()
+        return self.ws.batch_status()
 
     @_guarded
     def batch_pause(self) -> dict:
-        return self.svc.batch_pause()
+        return self.ws.batch_pause()
 
     @_guarded
     def batch_resume(self) -> dict:
-        return self.svc.batch_resume()
+        return self.ws.batch_resume()
 
     @_guarded
     def batch_stop(self) -> dict:
-        return self.svc.batch_stop()
+        return self.ws.batch_stop()
 
     @_guarded
+    @_heavy("pack")
     def pack_start(self, folder: str, models: bool = True, web: bool = True) -> dict:
         return self.svc.pack_start(folder, models=models, web=web)
 
@@ -758,7 +843,7 @@ class AppApi:
     @_guarded
     def open_folder(self, path: str) -> dict:
         """Show a folder in Explorer — only one this session worked in (a model pack, the batch folder)."""
-        batch = self.svc._batch.folder if self.svc._batch is not None else None
+        batch = self.ws._batch.folder if self.ws._batch is not None else None
         ours = " - model pack" in os.path.basename(path or "") or (
             batch and os.path.normcase(os.path.abspath(path or "")) == os.path.normcase(batch))
         if not path or not os.path.isdir(path) or not ours:
@@ -785,8 +870,48 @@ class AppApi:
         closed tab's colour, and not at all once nothing has asked for half a minute.
         """
         from engine import resources
-        monitor = resources.monitor_for(self, model=lambda: resources.model_footprint(self.svc))
+        # The same thread's memory reading tells the workspace when memory runs low.
+        monitor = resources.monitor_for(self, model=self.ws.footprint, on_reading=self.ws.memory_signal)
         return monitor.latest(panel_open=bool(panel_open))
+
+    # ------------------------------------------------------------------ tabs (engine side; the strip is Phase 3)
+    @_guarded
+    def tabs_list(self) -> dict:
+        """[{id, name, file_path, faces, state_id, modified, status, busy, pinned, active, bytes}]"""
+        return {"success": True, "tabs": self.ws.list(), "active": self.ws.active_id}
+
+    @_guarded
+    def tab_open(self, file_path: str, keep=None) -> dict:
+        """Open into a new tab (or focus the file's tab, or reuse an untouched one)."""
+        return self.load_model_file(file_path, keep=keep, target="new")
+
+    @_guarded
+    def tab_open_demo(self) -> dict:
+        return self.ws.open_demo(target="new")
+
+    @_guarded
+    def tab_switch(self, tab_id: str, gpu_key=None) -> dict:
+        """
+        Put a tab on screen. `gpu_key` is [state_id, detail] of the copy the viewer
+        still holds for it; when it matches, the geometry is left out of the answer.
+        """
+        return self.ws.switch(tab_id, gpu_key=gpu_key)
+
+    @_guarded
+    def tab_close(self, tab_id: str = "") -> dict:
+        return self.ws.close_tab(tab_id or None)
+
+    @_guarded
+    def tab_reorder(self, ids) -> dict:
+        return {"success": True, "order": self.ws.reorder(ids)}
+
+    @_guarded
+    def tab_thumbnail(self, tab_id: str, data: str) -> dict:
+        return self.ws.set_thumbnail(tab_id, data)
+
+    @_guarded
+    def workspace_memory(self) -> dict:
+        return self.ws.memory()
 
 
 def _set_window_icon(title: str, ico_path: str):
@@ -920,8 +1045,8 @@ def main():
     def on_closing():
         from engine import resources
         resources.stop_for(api)                 # the resource monitor's thread, if it ran
-        # Closing to update was not the person's choice: their model is kept for recovery.
-        api.svc.close(keep_recovery=api._closing_for_update)
+        # Closing to update was not the person's choice: their models are kept for recovery.
+        api.ws.close(keep_recovery=api._closing_for_update)
 
     window.events.loaded += on_loaded
     window.events.closing += on_closing

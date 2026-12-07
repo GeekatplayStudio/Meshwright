@@ -1,6 +1,6 @@
 # Model tabs: design
 
-**Status:** researched 2026-12-06; decisions in §7. **Phase 0 (memory diet) is built** (see §5a); P1 is next.
+**Status:** researched 2026-12-06; decisions in §7. **Phases 0, 1 and 2 are built** (see §5a, §5b, §5c); P3 (tab strip) is next.
 
 **The request:** several models open at once as tabs. Inactive models must not all sit in memory, and switching must stay fast.
 
@@ -578,6 +578,95 @@ On switch:
 - The UV channel: 31.5 MB, once.
 - A paint-only step: about 5.3 MB of layers.
 - A display copy: 18–25 MB per geometry.
+
+## 5c. Phase 2 as built (2026-12-07)
+
+**What it is.** The window still shows one model; everything below is the engine side.
+- `engine/workspace.py`:
+  - `Tab`: one `MeshService`, its name, the objects chosen from the file, `last_used`,
+    `resident_bytes`, a thumbnail slot, and a status that is worked out rather than stored:
+    `parking`/`restoring` while that is happening, otherwise `parked` or `hot` from the
+    service itself, so a parked model brought back by any call (`_require`) never shows stale.
+    `pinned` = an operation running or queued for it, or a model pack in progress.
+  - `Workspace`: `open(path, keep, target)`, `open_demo`, `recover`, `switch(tab_id, gpu_key)`,
+    `close_tab`, `reorder`, `list`, `set_thumbnail`, `memory`, `footprint`, `close(keep_recovery)`,
+    and the batch runner (one per window). `active_service()` with no tab open is an empty
+    service, so "No model loaded." is unchanged.
+  - `target="replace"` (what the window uses until P3) loads into the model on screen.
+    `target="new"` follows §7: a file already open (same path, same objects chosen) is
+    switched to; a tab still exactly as opened (one step, operation `load`, nothing to redo,
+    no pack) is reused; otherwise a new tab, listed only once it has loaded, so a file that
+    fails to open leaves nothing behind.
+  - `AppApi(service)` hands its service to the workspace as the empty one; the first open
+    makes it tab `t1`, and closing the last tab clears it and keeps it as the empty one
+    again, which is exactly what `clear()` did. A model loaded straight into that service
+    behind the workspace's back (a script, a test) is adopted as a tab the next time the
+    workspace is asked anything.
+  - Each tab after the first gets its own session folder, `<time>-<pid>-<tab>`: the default
+    name is to the second, and two tabs opened in one second would have shared a folder.
+  - Each service's log and progress callbacks are wrapped to carry `tab_id`; progress from a
+    tab not on screen has its label prefixed with the tab's name.
+  - `MemoryPolicy`: §4.4's formula and table, low memory as available < max(1 GB, 12 % of
+    total), every input injectable. LRU of inactive, unpinned tabs; parks while the hot
+    count is over the table or the inactive tabs hold more than the budget; on low memory,
+    every inactive tab that may be parked.
+  - Switch-away **trims** (`MeshService.trim`, new in engine/park.py: brush tree, hue
+    table, picture copy, built pieces and the whole trimesh cache go; display copy stays).
+    **Parking** only when the policy asks. Both run on one background thread
+    (`meshwright-tabs`) that takes the tab's lock without waiting: a tab whose lock is
+    held is busy, so it is skipped and looked at again after its commit.
+  - `enforce_budget` runs after an open, after a switch, after every API call that returns a
+    state (`AppApi._guarded` calls `touched`), before every heavy operation (with its own tab
+    excluded), on `batch_start` (every inactive tab, and the one on screen too past 1 M faces),
+    and on low memory, signalled by the resource monitor's existing reading thread through a
+    new `on_reading` hook (one comparison per reading, at most one enforcement per 10 s).
+  - `HeavyGate` (`ws.heavy`): one heavy operation at a time across tabs, served first come
+    first served, re-entrant for its holder's thread. A request that has to wait sends a
+    progress event `state: "queued"` with its `tab_id` and `waiting_for`, and a log line.
+    The current page ignores unknown progress states; P3 shows it.
+- `app.py`: `AppApi.svc` is a property (`ws.active_service()`); the heavy entry points carry
+  `@_heavy(op)`; results that carry `state_id` are stamped with the `tab_id` that was active
+  when the call began; new `tabs_list`, `tab_open`, `tab_open_demo`, `tab_switch`,
+  `tab_close`, `tab_reorder`, `tab_thumbnail`, `workspace_memory`; `tabEvent` pushed through
+  a guard that does nothing until the page defines it.
+- `MeshService._result(preview=False)` and `unpark(preview=False)` leave the geometry out
+  when the window says (`gpu_key = [state_id, detail]`) that it still holds that state.
+- Tests: `tests/test_workspace.py` (24).
+
+**Why the gate is taken at the AppApi boundary.** The decorator runs at the outermost frame of
+the page's call, when that thread holds no other lock, and the workspace takes it before it calls
+into a service (`open`, `recover`). So the order is always gate, then a tab's lock; nothing takes
+the gate while holding a tab's lock, so no thread can hold a tab and wait for the gate while the
+gate's holder waits for that tab. Re-entrancy covers an API method calling another. A decorator
+on `MeshService` methods would also catch Fix ring's inner repair, but it would be taken inside
+engine code where the ordering holds only by convention, and it would change the MCP server and
+scripts, which run one model and need no gate.
+
+**Measured** (one run each), three tabs: the 1.3 M GLB, the 1.3 M STL and a copy of the GLB,
+each opened and resized once. Engine time only; the bridge to the page comes on top.
+
+| | default policy (96 GB: 12 GB, 5 tabs) | simulated 8 GB (1.35 GB, 2 tabs) |
+|---|---:|---:|
+| RSS, 1 tab (baseline 135 MB) | 763 MB | 763 MB |
+| RSS, 2 tabs | 799 MB | 798 MB |
+| RSS, 3 tabs | 1 008 MB | 866 MB (first tab parked on the third open) |
+| RSS after the switches below | 877–903 MB | 690–761 MB |
+| held by an inactive tab, trimmed (GLB / STL) | 134 / 90 MB (223 / 116 untrimmed) | the same, or 0 parked |
+| switch hot → hot, full result | 0.042–0.048 s | 0.043 s |
+| switch hot → hot, window still has it (`gpu_key`) | 0.001 s | 0.000 s |
+| switch → parked, full result | 0.088 s (0.041 restore) | 0.082–0.108 s (0.034–0.060 restore) |
+| switch → parked, `gpu_key` | 0.024 s | 0.022–0.038 s |
+| undo / redo straight after coming back | 0.079 / 0.063 s | 0.079 / 0.058 s |
+
+RSS hardly grows with the second tab because the memory the first load peaked at is reused by the
+second (§2.2's allocator retention); the held figures are the ones that add up. Opening each model
+still costs 6.7–9.4 s and the first resize 5–8.5 s, as before: P2 does not change single-model work.
+
+**Not done here (later phases):** tabs that survive a restart and recovery of every tab (P5: an
+update restart keeps every tab's snapshots, but today's recovery offer restores the first and
+discards the rest); the tab strip, the queued toast and the stale-result guard (P3); GPU slots
+(P4); MCP stays one model (P6). Requests from the page still act on the tab on screen; P3 adds a
+tab id to the calls that need one.
 
 ---
 
