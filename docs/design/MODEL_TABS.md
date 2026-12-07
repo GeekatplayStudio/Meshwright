@@ -668,6 +668,56 @@ discards the rest); the tab strip, the queued toast and the stale-result guard (
 (P4); MCP stays one model (P6). Requests from the page still act on the tab on screen; P3 adds a
 tab id to the calls that need one.
 
+## 5d. Phase 3 as built (2026-12-07)
+
+**The page.** `ui/js/tabs.js` (`window.meshwrightTabs`) owns the strip (`<nav id="tabStrip">` at
+the top of the viewport; `#fileName` stays in the page, hidden and kept up to date for anything
+still reading it) and a `TabView` per tab: camera pose (`viewer.viewPose()` / `setViewPose()`),
+shading mode, the app's view state (detail, shells shown and selected, reduce target and mode),
+colour and texture panel snapshots, the last print check and ring report, the state id they were
+taken at, and a 160×120 JPEG thumbnail sent to `tab_thumbnail`. Switching runs in one serial queue:
+leave (snapshot, thumbnail) → `tab_switch(id, null)` → `showModel(res, {fresh, tabSwitch})` →
+restore. Print and ring reports come back only if the tab's state id has not moved. Model buttons
+are held (`body.tabs-restoring`) while a switch draws. A tab whose model is busy (`tab_switch`
+answers `{busy: true}`) clears the view, shows `#tabWait` and polls `tabs_list` until it is free.
+Opens are serialised too (`openTurn` in app.js), with a placeholder tab from `beginOpen`.
+
+**The stale-result guard** wraps every `window.pywebview.api` function not about the workspace
+(`logic.isGlobal`: tabs, browser, batch, updates, settings, open/recover flows). A call records the
+tab on screen when it starts; its answer is routed by `logic.route`: the engine's `tab_id` stamp
+if present, else the starting tab; it is drawn only if that tab is on screen and not waiting.
+Otherwise the caller gets `{success: false, stale: true, canceled: true, error: ''}`, which every
+handler already ends on quietly, and the tab keeps the answer (geometry stripped), is marked
+updated, and a toast says "Repair finished in NAME". `showModel` asks `accepts(res)` as a second
+line. Progress toasts are keyed `operation@tab`, so two models' jobs do not share a toast, and the
+gate's `queued` state shows as a toast.
+
+**A backend fix found on the way.** In P2 `AppApi.svc` was read at each use, so a queued Repair
+started on A that got the gate after the person switched to B acted on B. `_guarded` now binds the
+active tab in a thread-local at the outermost call; `svc` returns that tab for the whole call (and
+raises a plain error if it was closed meanwhile), and `heavy_op` is taken for it.
+
+**Also:** `Workspace._target` treats `target="new"` on a pristine, idle active tab as "into" (§7:
+a tab at its first state is replaced); `recover(session, target)` and the recovery offer restore
+every session of the last run into its own tab; the update question counts open models
+(`closing_words`); the Resources panel shows all tabs' memory from `workspace_memory`; textures
+are cached per (tab, version). Tests: `tests/test_tabs_logic.cjs` (logic), `tests/test_tab_calls.py`
+(binding, queued ops on their own model, new-tab target, recovery into tabs, update wording).
+
+**After the first in-window check:** "changed" (the tab's dot and whether closing asks) is the
+engine's word only: `_changed(svc)` reads the history (a step after the load, a redo, or a
+recovered model), `tabs_list` reports it and `_guarded` stamps it on every result as `modified`.
+The page used to infer it from `state_id != 1`, which marked a file opened in place of an
+untouched tab (state #2: ids keep counting within a tab, on purpose, so P4's `[state_id, detail]`
+GPU key can never match another file's copy) as changed. The queued notice is worded by the engine
+with the window's names for operations (`queued_words`: "Queued: Repair on b.stl" / "It starts by
+itself as soon as Simplify on a.stl has finished."); progress toasts name the model when it is not
+the one on screen or several are open; the strip keeps the tab on screen in view as it narrows.
+
+**Not done here:** GPU slots and switching without re-sending geometry (P4: `tab_switch` is always
+called with `gpu_key=null`, so each switch sends the full preview); tabs after a normal restart (P5);
+thumbnails appear only in the hover card (the history keeps its own).
+
 ---
 
 ## 6. Risks

@@ -595,6 +595,7 @@
         savePrefs();
         return run($('btnColourReduce'), 'Reducing…', async () => {
             const res = await fn(prefs.count, prefs.mode, ownedToSend(), prefs.detail, prefs.priority);
+            if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 showError((res && res.error) || 'The colours could not be reduced. Try again, or try a different grouping.');
                 return;
@@ -623,6 +624,7 @@
         updateButtons();
         try {
             const res = await fn(slot, hex);
+            if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 putBack();
                 showError((res && res.error) || 'That colour could not be set. Try picking it again.');
@@ -653,6 +655,7 @@
         if (app().setStatus && from && to) app().setStatus(`Merging ${from.name} into ${to.name}…`);
         return run(null, '', async () => {
             const res = await fn(slot, into);
+            if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 select.value = '';
                 showError((res && res.error) || 'Those two filaments could not be merged. Try again.');
@@ -675,6 +678,7 @@
         stopBrush();
         return run($('btnColourClear'), 'Putting back…', async () => {
             const res = await fn();
+            if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 showError((res && res.error) || 'The original colours could not be put back. Try again.');
                 return;
@@ -782,6 +786,7 @@
 
     /* The answer to any hand edit: an error, "nothing changed", or a new painting. */
     function takeEdit(res, done) {
+        if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
         if (!res || !res.success) {
             showError((res && res.error) || 'That change could not be made. Try again.');
             if (app().setStatus) app().setStatus('Colour printing: that did not work, see the card for why', 'error', 5000);
@@ -812,6 +817,7 @@
         const hex = cleanHex($('colourAddHex').value);
         await run($('btnColourAddFilament'), 'Adding…', async () => {
             const res = await fn(hex);
+            if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 showError((res && res.error) || 'That filament could not be added. Try again.');
                 return;
@@ -1116,6 +1122,7 @@
                 } catch (e) {
                     res = { success: false, error: `${e && e.message ? e.message : e}. Try the stroke again` };
                 }
+                if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
                 if (!res || !res.success) {
                     strokes.length = 0;
                     if (held) { takeEdit(held, null); held = null; }
@@ -1217,8 +1224,11 @@
         return Math.min(10, n);
     }
 
+    let lastWalls = null;     // the wall check on screen, for its model's tab to come back to
+
     function clearWalls() {
         wallsThin = false;
+        lastWalls = null;
         $('wallResult').innerHTML = '';
     }
 
@@ -1227,6 +1237,7 @@
     }
 
     function showWallCheck(w) {
+        lastWalls = w || null;
         const box = $('wallResult');
         if (w && w.too_small) { showTooSmall(w); return; }
         if (!w || !w.available) {
@@ -1317,6 +1328,7 @@
         let done = false;
         return run($('btnSetSize'), 'Setting size…', async () => {
             const res = await fn(size);
+            if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 wallNote((res && res.error) || 'The size could not be set. Try again.');
                 return;
@@ -1370,6 +1382,7 @@
         if (viewer()) viewer().clearHighlight();
         return run($('btnWallCheck'), 'Checking…', async () => {
             const res = await fn(minWall(), 0);
+            if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 wallsThin = false;
                 wallNote((res && res.error) || 'The walls could not be checked. Try again.');
@@ -1391,6 +1404,7 @@
                     + 'Keep the model as it is, or choose Apply anyway in the box that opened.');
                 return;
             }
+            if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 wallNote((res && res.error) || 'The walls could not be thickened. Try Repair first, then again.');
                 return;
@@ -1461,6 +1475,32 @@
                 body: 'To see them again, open Colour printing and tick "Show the model\'s colours in the viewport".',
             });
         }
+    }
+
+    /* ---------- model tabs (tabs.js) ----------
+       What this panel was showing for a model, kept while another model's tab is on
+       screen and put back when it returns. The preferences are everyone's and stay. */
+    function snapshot() {
+        return { picked: [...picked], pickedFrom, show: $('chkColourShow').checked, walls: lastWalls };
+    }
+
+    function restore(saved) {
+        if (!saved) return;
+        const show = !!saved.show;
+        if ($('chkColourShow').checked !== show) {
+            $('chkColourShow').checked = show;
+            syncViewport(false);
+        }
+        picked = new Set(Array.isArray(saved.picked) ? saved.picked : []);
+        pickedFrom = saved.pickedFrom || '';
+        if (saved.walls) showWallCheck(saved.walls);
+        render();
+    }
+
+    /* The tab is being left: a brush stroke half-way belongs to this model, not the next. */
+    function leave() {
+        stopBrush();
+        strokes.length = 0;
     }
 
     /* ---------- wiring ---------- */
@@ -1673,5 +1713,5 @@
         render();
     });
 
-    window.meshwrightColour = { refresh, clear, dropPaintView, stopBrush, logic, checkWalls };
+    window.meshwrightColour = { refresh, clear, dropPaintView, stopBrush, logic, checkWalls, snapshot, restore, leave };
 })();

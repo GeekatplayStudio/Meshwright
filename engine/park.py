@@ -320,17 +320,18 @@ def _remove_tree(path: str) -> None:
 _swept = False
 
 
-def sweep_stale(now=None) -> list:
+def sweep_stale(now=None, prefix: str = TEMP_PREFIX) -> list:
     """
     Remove temporary park folders a Meshwright that is no longer running left
     behind (a crash, a killed MCP server). Only folders older than a day whose
     owning process is gone: an assistant's session can sit idle for hours, and
-    its undo history must not vanish under it.
+    its undo history must not vanish under it. `prefix` names which kind of
+    folder (the MCP server keeps all its models under one `meshwright-mcp-*`).
     """
     import psutil
     now = time.time() if now is None else now
     removed = []
-    for path in glob.glob(os.path.join(tempfile.gettempdir(), TEMP_PREFIX + "*")):
+    for path in glob.glob(os.path.join(tempfile.gettempdir(), prefix + "*")):
         try:
             if now - os.path.getmtime(path) < STALE_AGE_S:
                 continue
@@ -366,10 +367,13 @@ def sweep_once() -> None:
         pass
 
 
-def temporary_root() -> str:
-    """A fresh temporary park folder, marked with the process that owns it."""
+def temporary_root(parent=None, prefix: str = TEMP_PREFIX) -> str:
+    """
+    A fresh temporary park folder, marked with the process that owns it. `parent`:
+    where to make it (the system's temp folder if None).
+    """
     sweep_once()
-    root = tempfile.mkdtemp(prefix=TEMP_PREFIX)
+    root = tempfile.mkdtemp(prefix=prefix, dir=parent)
     with open(os.path.join(root, OWNER), "w", encoding="ascii") as fh:
         fh.write(str(os.getpid()))
     return root
@@ -879,6 +883,10 @@ class ParkMixin:
     _park = None
     _parked = False
     _park_unavailable = False
+    # Where the temporary folder goes when there is no session folder: None is the
+    # system's temp folder. The MCP server points every model's here at one folder
+    # of its own, so a server its client killed leaves one thing to sweep, not many.
+    park_home = None
 
     # ------------------------------------------------------------ the folder
     def _park_store(self, folder=None, required: bool = False):
@@ -903,7 +911,8 @@ class ParkMixin:
             return None
         try:
             store = getattr(self, "store", None)
-            root = os.path.join(store.dir, "park") if store is not None else temporary_root()
+            root = (os.path.join(store.dir, "park") if store is not None
+                    else temporary_root(self.park_home))
             self._park = ParkStore(root, self.log, owned=True)
         except OSError as why:
             if required:

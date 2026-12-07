@@ -673,6 +673,23 @@ def launch_zip_update(new_dir: str, root: str, version: str, pid: int, work: str
     return {"log": log, "process": proc}
 
 
+def closing_words(version: str, open_models) -> str:
+    """
+    What closing to update does to the models that are open, asked before it happens.
+    `open_models`: True for one model, or how many are open (a bool is one).
+    """
+    count = 1 if isinstance(open_models, bool) else max(1, int(open_models or 0))
+    head = f"Meshwright will close to install version {version}, and start again by itself. "
+    if count == 1:
+        return head + ("Your model's shape after your last change is kept as a recovery copy, and "
+                       "Meshwright offers it back when it starts. Colours, textures and the undo "
+                       "history are not part of that copy, so export the model first if you need them.")
+    return head + (f"Each of your {count} open models is kept as a recovery copy of its shape after "
+                   "your last change, and Meshwright offers them back when it starts, each in its own "
+                   "tab. Colours, textures and the undo history are not part of those copies, so "
+                   "export any model first if you need them.")
+
+
 # ================================================================ the whole job
 class UpdateManager:
     """
@@ -682,7 +699,8 @@ class UpdateManager:
                             \\-> failed / cancelled
 
     `busy` returns why an update cannot start now (a batch is running), or None.
-    `has_model` says whether closing would take an open model away.
+    `has_model` says whether closing would take an open model away: a bool, or
+    how many models are open (the window passes the count, for the wording).
     `quit_app` closes Meshwright; it is called once the helper has been started.
     """
 
@@ -765,13 +783,10 @@ class UpdateManager:
                     "error": f"GitHub did not publish a fingerprint (SHA-256) for {asset['name']}, so Meshwright "
                              "cannot check that a download is complete and genuine, and will not use one. "
                              f"Download it from the release page instead: {info['html_url']}"}
-        if self._has_model() and not confirmed:
+        open_models = self._has_model()
+        if open_models and not confirmed:
             return {"success": False, "needs_confirm": True, "version": info["latest"],
-                    "message": f"Meshwright will close to install version {info['latest']}, and start again "
-                               "by itself. Your model's shape after your last change is kept as a recovery "
-                               "copy, and Meshwright offers it back when it starts. Colours, textures and the "
-                               "undo history are not part of that copy, so export the model first if you "
-                               "need them."}
+                    "message": closing_words(info["latest"], open_models)}
         self._cancel.clear()
         self._set(state="downloading", version=info["latest"], received=0, total=asset.get("size"),
                   message=f"Downloading {asset['name']}", error=None, log=None)

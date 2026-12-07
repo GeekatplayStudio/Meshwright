@@ -104,6 +104,7 @@
         button.textContent = 'Measuring…';
         try {
             const res = await api().measure_ring();
+            if (res && res.stale) return;          // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 $('ringReport').innerHTML = `<div class="ring-note">${text((res && res.error)
                     || 'This could not be measured.')}</div>`;
@@ -137,6 +138,7 @@
                 parseFloat($('ringMinWall').value) || 0,
                 parseFloat($('ringScale').value) || 100,
                 $('ringRepairFirst').checked);
+            if (res && res.stale) return;          // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 $('ringResult').innerHTML = `<div class="ring-note">${text((res && res.error)
                     || 'The ring could not be fixed.')}</div>`;
@@ -222,5 +224,16 @@
     window.meshwrightRing = {
         refresh: updateButtons,
         clear: () => { $('ringReport').innerHTML = ''; $('ringResult').innerHTML = ''; },
+        // Each model tab keeps its own measurement and fix (tabs.js). Plain text and
+        // tables, nothing clickable, so the cards' contents are what is kept.
+        snapshot: () => ({ report: $('ringReport').innerHTML, result: $('ringResult').innerHTML }),
+        restore: saved => {
+            if (saved && saved.report && typeof saved.report === 'object') {
+                showMeasurement(saved.report, $('ringReport'), 100);       // a measurement kept as data
+                return;
+            }
+            $('ringReport').innerHTML = (saved && typeof saved.report === 'string') ? saved.report : '';
+            $('ringResult').innerHTML = (saved && typeof saved.result === 'string') ? saved.result : '';
+        },
     };
 })();

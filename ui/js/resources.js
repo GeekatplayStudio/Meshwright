@@ -114,7 +114,7 @@
         /* What helps, for the measure that set an amber or red level. */
         advice(key) {
             return {
-                ramShare: 'Simplifying the model, or starting afresh with New, frees memory held by its undo steps.',
+                ramShare: 'Simplifying the model, or closing the models you have finished with (the × on their tab), frees memory.',
                 ramLeft: 'Closing other programs frees memory for Meshwright.',
                 vramShare: 'Lowering Detail in the 3D view\'s toolbar uses less graphics memory.',
                 cpuSustained: 'This eases when the current job finishes.',
@@ -170,6 +170,24 @@
             return finite(s) ? pct(s, s < 0.1 ? 1 : 0) : '–';
         },
 
+        /* "All open models", from api().workspace_memory(): how many, how many are put
+           away on disk, what the ones in memory hold, and how many are kept ready.
+           Null with fewer than two models (the "This model" figures say it all then). */
+        allModels(memory) {
+            const tabs = memory && memory.success !== false && Array.isArray(memory.tabs) ? memory.tabs : [];
+            if (tabs.length < 2) return null;
+            const parked = tabs.filter(t => t.status === 'parked').length;
+            const held = tabs.reduce((sum, t) => sum + (t.status === 'parked' ? 0 : Number(t.bytes) || 0), 0);
+            const count = parked ? `${tabs.length} (${parked} put away on disk)` : `${tabs.length}`;
+            const ready = Number(memory.max_hot) || 0;
+            const budget = Number(memory.hot_budget) || 0;
+            const note = ready
+                ? `Up to ${ready} models stay ready in memory${budget ? `, the ones not on screen using at most ${logic.bytes(budget)}` : ''}. `
+                  + 'The rest are put away on disk and come back in a moment when their tab is clicked.'
+                : '';
+            return { count, memory: held < 1048576 ? 'under 1 MB' : `about ${logic.bytes(held)}`, note };
+        },
+
         /* A sparkline as SVG polyline points, in a w x h box. `t` holds seconds before
            the newest reading (0 or less); the box spans `span` seconds. Missing values
            are left out rather than drawn as zero. */
@@ -191,6 +209,8 @@
     let isOpen = false;
     let timer = null;
     let asking = false;
+    let workspace = null;           // the last api().workspace_memory(), while the panel is open
+    let workspaceAt = 0;
 
     function setOpen(open, remember = true) {
         isOpen = !!open;
@@ -228,6 +248,16 @@
             asking = false;
         }
         if (reading && reading.success === false) reading = null;
+        // Every open model's figures, every few seconds while the panel shows them.
+        if (isOpen && typeof bridge.workspace_memory === 'function' && Date.now() - workspaceAt > 4000) {
+            workspaceAt = Date.now();
+            try {
+                const m = await bridge.workspace_memory();
+                workspace = m && m.success ? m : null;
+            } catch {
+                workspace = null;
+            }
+        }
         render(reading);
         // The engine's first reading comes half a second after it is first asked.
         const first = reading && reading.ready === false;
@@ -337,6 +367,18 @@
             set('resModelVerts', Number(m.vertices).toLocaleString());
             set('resModelMem', m.bytes < 1048576 ? 'under 1 MB' : `about ${logic.bytes(m.bytes)}`);
             set('resModelVersions', m.versions > 1 ? `including ${m.versions - 1} undo ${m.versions === 2 ? 'step' : 'steps'}` : 'no undo steps yet');
+        }
+
+        // Every open model, when there are several
+        const all = logic.allModels(workspace);
+        const box = $('resTabs');
+        if (box) {
+            box.classList.toggle('hidden', !all);
+            if (all) {
+                set('resTabsCount', all.count);
+                set('resTabsMem', all.memory);
+                set('resTabsNote', all.note);
+            }
         }
 
         // What watching costs

@@ -1203,3 +1203,120 @@ label[for="colourBrushLimit"] > span { white-space: nowrap; }
 .batch-spin { width: 10px; height: 10px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; align-self: center; }
 .batch-cover.paused .batch-spin { animation-play-state: paused; border-top-color: var(--warn); }
 .batch-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---------- Model tabs (tabs.js) ----------
+   One tab per open model, in a row of its own along the top of the 3D view. Everything
+   else in the view moves down by the strip's height (--strip-h), so the toolbar, the
+   compass and the brush banner never sit under it. The resource monitor is a column of
+   its own and the update notice and toasts are at the bottom, so nothing overlaps.
+   Too many tabs to fit: each narrows to a floor (--tab-w, worked out in tabs.js), then
+   the row scrolls, by wheel or by the arrows at its ends. */
+.viewport { --strip-h: 0px; }
+.viewport.has-tabs { --strip-h: 34px; }
+.viewport #webgl { top: var(--strip-h); }
+.viewport .viewport-empty { top: var(--strip-h); }
+.viewport .global-progress { top: var(--strip-h); }
+.viewport .viewport-tools { top: calc(var(--strip-h) + 12px); }
+.viewport .nav { top: calc(var(--strip-h) + 12px); }
+.viewport .drop-overlay { top: calc(var(--strip-h) + 12px); }
+.viewport .brush-banner { top: calc(var(--strip-h) + var(--tools-h, 30px) + 24px); }
+
+.tab-strip {
+    position: absolute; top: 0; left: 0; right: 0; height: var(--strip-h); z-index: 5;
+    display: flex; align-items: flex-end; gap: 2px; padding: 0 6px;
+    background: var(--bg-2); border-bottom: 1px solid var(--line);
+}
+/* position: relative makes each tab's offsetLeft count from the track's own start,
+   which is what its scroll position is measured in (tabs.js revealActive). */
+.tabs-track {
+    position: relative;
+    flex: 0 1 auto; min-width: 0; height: 100%; display: flex; align-items: flex-end; gap: 2px;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
+.tabs-track::-webkit-scrollbar { display: none; }
+.tab {
+    position: relative; flex: 0 0 var(--tab-w, 180px); height: 29px; display: flex; align-items: center; gap: 6px;
+    padding: 0 5px 0 10px; border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0;
+    color: var(--muted); font-size: 12px; cursor: pointer; outline: none; touch-action: none;
+}
+.tab:hover { background: var(--bg-3); color: var(--text); }
+.tab.active { background: var(--bg); color: var(--text); border-color: var(--line); }
+/* The tab on screen runs into the view below it: no line between them. */
+.tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--bg); }
+.tab:focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
+.tab-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-x {
+    flex: none; width: 18px; height: 18px; border: 0; border-radius: 4px; background: none; color: var(--muted);
+    font: inherit; font-size: 15px; line-height: 1; cursor: pointer; visibility: hidden;
+}
+.tab.active .tab-x, .tab:hover .tab-x { visibility: visible; }
+.tab-x:hover { background: var(--line); color: var(--text); }
+/* Changed since it was opened (closing asks first). */
+.tab-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); display: none; }
+.tab.modified .tab-dot { display: block; }
+/* Something finished in this model while another was on screen. */
+.tab.updated { box-shadow: inset 0 -2px 0 var(--info); }
+.tab.updated .tab-name { color: var(--text); }
+/* Working: a small spinner, only once the work has lasted a moment (quick calls do not flicker). */
+.tab-spin {
+    flex: none; width: 11px; height: 11px; border: 2px solid var(--line); border-top-color: var(--accent);
+    border-radius: 50%; display: none; opacity: 0;
+}
+.tab.busy .tab-spin { display: block; animation: spin .8s linear infinite, tab-appear .01s linear .3s forwards; }
+.tab.pending .tab-spin { opacity: 1; animation: spin .8s linear infinite; }
+@keyframes tab-appear { to { opacity: 1; } }
+/* Put away on disk to save memory: a quiet mark, not a warning. */
+.tab-park { display: none; flex: none; font-size: 11px; color: var(--muted); opacity: .75; }
+.tab.parked:not(.busy) .tab-park { display: inline; }
+.tab.pending { cursor: default; font-style: italic; }
+.tab.pending .tab-x { display: none; }
+.tab.dragging { z-index: 2; background: var(--bg-3); color: var(--text); cursor: grabbing; opacity: .92; }
+.tab.drop-before::before { content: ""; position: absolute; left: -2px; top: 5px; bottom: 5px; width: 2px; border-radius: 1px; background: var(--accent); }
+.tabs-track.drop-end::after { content: ""; flex: none; align-self: stretch; width: 2px; margin: 9px 0 4px; border-radius: 1px; background: var(--accent); }
+.tab-strip.reordering .tab:not(.dragging) { transition: transform .12s ease; }
+.tabs-new, .tabs-arrow {
+    flex: none; align-self: center; height: 26px; border: 0; border-radius: 6px; background: none;
+    color: var(--muted); font: inherit; cursor: pointer;
+}
+.tabs-new { width: 28px; font-size: 18px; line-height: 1; }
+.tabs-arrow { width: 20px; font-size: 16px; }
+.tabs-new:hover, .tabs-arrow:hover:not(:disabled) { background: var(--bg-3); color: var(--text); }
+.tabs-arrow:disabled { opacity: .3; cursor: default; }
+/* A model pack (the view is its camera) or a batch fix has the view: tabs wait. */
+.tab-strip.locked .tabs-track, .tab-strip.locked .tabs-new { opacity: .5; pointer-events: none; }
+
+/* The card under a tab: its picture, its full name and what it holds. */
+.tab-card {
+    position: fixed; z-index: 130; max-width: 300px; display: flex; flex-direction: column; gap: 3px;
+    padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: 0 6px 20px rgba(0,0,0,.45); font-size: 12px; pointer-events: none;
+}
+.tab-card img { width: 160px; height: 120px; object-fit: contain; border-radius: 4px; background: var(--bg); margin-bottom: 4px; }
+.tab-card strong { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.tab-card span { color: var(--muted); }
+.tab-card .tab-card-new { color: var(--info); }
+/* The folder under the file name: smaller, one line, the end of it (nearest the file) kept. */
+.tab-card .tab-card-folder {
+    font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    direction: rtl; text-align: left; margin-bottom: 2px;
+}
+
+/* A tab on screen whose model is still busy: this in its place until the work is done. */
+.tab-wait {
+    position: absolute; left: 0; right: 0; bottom: 0; top: var(--strip-h); z-index: 2;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    padding: 24px; background: var(--bg); color: var(--text); text-align: center;
+}
+.tab-wait p { max-width: 420px; opacity: .8; }
+
+/* While a tab comes back, or waits for its model, nothing may act on a model: the
+   panel and the view take no clicks (dimmed only if it lasts long enough to notice). */
+body.tabs-restoring .panel-scroll, body.tabs-waiting .panel-scroll,
+body.tabs-restoring #webgl, body.tabs-restoring #btnUndo, body.tabs-restoring #btnRedo,
+body.tabs-restoring .viewport-tools { pointer-events: none; }
+body.tabs-restoring .panel-scroll { animation: tab-dim .01s linear .25s forwards; }
+body.tabs-waiting .panel-scroll { opacity: .55; }
+@keyframes tab-dim { to { opacity: .6; } }
+
+.recover-list { margin: 8px 0 10px 18px; }
+.recover-list li { margin: 3px 0; overflow-wrap: anywhere; }

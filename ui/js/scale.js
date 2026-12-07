@@ -158,6 +158,7 @@
         } catch (e) {
             got = null;
         }
+        if (got && got.stale) return;          // asked for a model no longer on screen
         info = got && got.success ? got : null;
         const op = String((res && res.operation) || '');
         const opened = /^(load|recover)/.test(op);
@@ -192,6 +193,7 @@
         updateButtons();
         try {
             const res = await call();
+            if (res && res.stale) return;          // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 if (app().setStatus) app().setStatus((res && res.error) || 'The size could not be changed. Try again.', 'error', 6000);
                 return;

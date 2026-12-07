@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-46 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+51 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -64,9 +64,12 @@ that `undo` takes back) or *saving* (writes a file).
 | Tool | Arguments | Does |
 |---|---|---|
 | `inspect_file` | `path` | List the objects, triangles and textures in a file without opening it |
-| `load_model` | `path`, `keep=[names]` | Open OBJ/FBX/GLB/GLTF/STL/PLY/3MF/DAE/OFF/BLEND (optionally only some objects) and return full diagnostics |
-| `load_demo` | — | Open the built-in test object |
-| `close_model` | — | Drop the model and its history |
+| `load_model` | `path`, `keep=[names]` | Open OBJ/FBX/GLB/GLTF/STL/PLY/3MF/DAE/OFF/BLEND (optionally only some objects) in place of the active model and return full diagnostics |
+| `load_demo` | — | Open the built-in test object in place of the active model |
+| `open_model` | `path`, `keep=[names]` | Open a model beside the ones already open and make it active (see [Several models](#several-models)) |
+| `list_models` | — | The open models: `model_id`, name, file, faces, state, changed or not, put away on disk or not, active or not |
+| `use_model` | `model_id` | Make another open model the active one and return its diagnostics |
+| `close_model` | `model_id=""` | Close one model (the active one if empty) and drop its history |
 | `analyze` | — | Re-run diagnostics: issues with severity and locations, stats, readiness score |
 | `snapshot` | `view="iso"`, `size=768`, `save_to=""` | **A picture of the model** in the colours it would print in. Views: front, back, left, right, top, bottom, iso, iso-back |
 | `list_printers` | `search=""` | Printers Meshwright knows; search by maker or model to get ids |
@@ -121,6 +124,26 @@ that `undo` takes back) or *saving* (writes a file).
 | `batch_status` | — | State, how many are done, the current model and step, each result, time left, and the CSV report's path at the end |
 | `batch_control` | `action` = pause / resume / stop | Pause suspends the current model mid-step; stop ends it at once without saving it |
 
+## Several models
+
+The server can hold several models at once, each with its own undo history, much as the window's tabs do.
+It keeps its own set: it is a separate program from the Meshwright window and never sees the models open
+there.
+
+- Every tool works on the **active** model, and every result about a model says which one
+  (`model_id`, `model_name`).
+- `open_model` opens another model and makes it active. A file that is already open (with the same
+  `keep`) is made active instead of being opened twice (`focused_existing: true`). A model that has not
+  been changed at all since it was opened is replaced rather than kept beside it, and the result names
+  it (`replaced`).
+- `load_model` and `load_demo` keep their old meaning: they replace the active model and its history.
+- `use_model` switches; `close_model` closes one (the active one by default), and the next open model
+  becomes active.
+- Models not in use may be put away on disk to save memory, as the window does with tabs; they come back
+  when used, with their undo history. `list_models` shows which ones are (`on_disk`).
+- Heavy steps (repair, retopology, colour reduction and the like) run one at a time and first make room
+  by putting other models away if memory is short.
+
 ## Prompts
 
 Clients that show MCP prompts (Claude Desktop's **+** menu, `/` in Claude Code) offer two ready-made jobs:
@@ -151,6 +174,8 @@ plus a short JSON note.
   },
   "can_undo": true,
   "can_redo": false,
+  "model_id": "t1",
+  "model_name": "dragon.stl",
   "log": ["[info] Stage 1: ...", "[ok] State #2 (repair): ..."]
 }
 ```
@@ -183,8 +208,12 @@ Pass `force=true` to apply it anyway — deliberately, never by accident. Nothin
 
 ## Notes
 
-- One server, one model at a time. Loading a new model resets the state history.
+- One server can hold several models (see [Several models](#several-models)). `load_model` replaces the
+  active model and resets its history; `open_model` keeps the others.
 - Paths are validated: the file must exist, have a supported extension and be under 2 GB.
   Output paths must be in an existing folder.
-- Undo history is kept in memory for the life of the server (up to 30 states). The server writes no
-  crash-recovery snapshots: the source file is never changed, so an assistant can always start again.
+- Undo history is kept for the life of the server (up to 30 states per model). For large models, older
+  steps and models put away are kept in one temporary folder, `%TEMP%\meshwright-mcp-…`, which is deleted
+  when the server ends; one left behind by a server that was killed is deleted by a later start once it is
+  over a day old. The server writes no crash-recovery snapshots: the source file is never changed, so an
+  assistant can always start again.

@@ -74,12 +74,16 @@
     }
 
     /* ---------- showing what came back ---------- */
+    let shown = null;               // the report on screen, for its model's tab to come back to
+
     function clear() {
+        shown = null;
         const box = $('printResult');
         if (box) box.innerHTML = '';
     }
 
     function show(report) {
+        shown = report;
         const box = $('printResult');
         const printer = report.printer;
         const verdictClass = !report.printable ? 'bad' : (report.issues.length ? 'warn' : 'good');
@@ -189,6 +193,7 @@
                 resin ? unit : 0, resin ? 0 : unit,
                 parseFloat($('printerLayer').value) || 0,
                 $('chkThorough').checked);
+            if (result && result.stale) return;    // finished after its tab was left: tabs.js keeps it there
             if (!result || !result.success) {
                 $('printResult').innerHTML =
                     `<div class="print-doubt">${text((result && result.error) || 'The check could not be made.')}</div>`;
@@ -246,5 +251,11 @@
         }, 300);
     });
 
-    window.meshwrightPrinter = { clear, reload: load };
+    window.meshwrightPrinter = {
+        clear, reload: load,
+        // Each model tab keeps its own answer (tabs.js): taken when the tab is left,
+        // put back when it is shown again (null clears the card).
+        snapshot: () => shown,
+        restore: report => { if (report && report.printer) show(report); else clear(); },
+    };
 })();

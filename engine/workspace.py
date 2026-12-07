@@ -227,16 +227,28 @@ class HeavyGate:
                     self._cond.notify_all()
 
 
-# What a queued request is told it is waiting for.
+# The heavy operations by the names the window gives them (its buttons and cards), for
+# the notice a queued request gets: "Queued: Simplify on b.stl". Decimate, Smart
+# retopology and Reduce by % are all the Simplify card.
 _DOING = {
-    "load": "a model opening", "repair": "a repair", "fix_slivers": "a sliver fix",
-    "simplify": "a reduction", "retopo": "a retopology", "optimize_pieces": "a piece reduction",
-    "merge_pieces": "a merge", "thicken_walls": "a wall thickening", "wall_check": "a wall check",
-    "printability": "a printability check", "reduce_colours": "a colour reduction",
-    "tidy_colours": "a colour tidy", "unwrap": "a UV unwrap", "pbr_gen": "texture generation",
-    "bake_glb": "a textured export", "fix_ring": "a ring fix", "pack": "a model pack",
-    "recover": "a recovery",
+    "load": "Opening", "repair": "Repair", "fix_slivers": "Fix slivers",
+    "simplify": "Simplify", "retopo": "Simplify", "optimize_pieces": "Simplify pieces",
+    "merge_pieces": "Merge pieces", "thicken_walls": "Thicken walls", "wall_check": "Wall check",
+    "printability": "Print check", "reduce_colours": "Colour reduction",
+    "tidy_colours": "Tidy colours", "unwrap": "UV unwrap", "pbr_gen": "Make texture maps",
+    "bake_glb": "Save textured GLB", "fix_ring": "Ring fix", "pack": "Model pack",
+    "recover": "Recovery",
 }
+
+
+def queued_words(mine: str, mine_on, theirs: str, theirs_on) -> tuple:
+    """
+    Title and body of the notice for a request that waits its turn: what it is and which
+    model it is for, then what it waits for and on which model (`*_on` a file name, or None).
+    """
+    title = f"Queued: {mine}" + (f" on {mine_on}" if mine_on else "")
+    other = f"{theirs} on {theirs_on}" if theirs_on else theirs
+    return title, f"It starts by itself as soon as {other} has finished."
 
 
 def _accepts(fn, name: str) -> bool:
@@ -265,6 +277,19 @@ def _tab_name(path) -> str:
     if path == DEMO_NAME:
         return "demo"
     return os.path.basename(str(path))
+
+
+def _changed(svc) -> bool:
+    """
+    Anything done to a model since it was opened: a step of history after the load, or
+    one to redo. A recovered model counts as changed (closing it loses the recovered work).
+    """
+    if svc is None:
+        return False
+    states = list(svc._states)
+    if not states:
+        return False
+    return len(states) > 1 or bool(svc._redo) or states[0].operation != "load"
 
 
 # ====================================================================== a tab
@@ -319,7 +344,7 @@ class Tab:
         return {
             "id": self.id, "name": self.name, "file_path": self.svc.file_path,
             "faces": int(stats.get("face_count", 0)), "state_id": top.id if top is not None else None,
-            "modified": bool(top is not None and not self.pristine()),
+            "modified": _changed(self.svc),
             "status": self.status, "busy": self.busy, "pinned": self.pinned,
             "active": self.id == active, "bytes": int(self.resident_bytes),
             "has_thumb": self.thumb is not None,
@@ -342,6 +367,10 @@ class Workspace:
 
     `background=False` runs parking and trimming on the calling thread, for
     tests that want to look at the result straight away.
+
+    `park_root`: with autosave off, the folder every tab's undo and park files go
+    under (each in a folder of its own inside it) instead of the system's temp
+    folder. The MCP server gives one it deletes when it ends.
     """
 
     # pywebview walks every public attribute of the window's API object and offers
@@ -351,7 +380,9 @@ class Workspace:
     _serializable = False
 
     def __init__(self, log=None, progress=None, autosave: bool = True, service: MeshService | None = None,
-                 policy: MemoryPolicy | None = None, push=None, background: bool = True):
+                 policy: MemoryPolicy | None = None, push=None, background: bool = True,
+                 park_root: str | None = None):
+        self.park_root = park_root
         self._raw_log = log or (lambda message, level="info": None)
         self._log_takes_tab = _accepts(self._raw_log, "tab_id")
         self._raw_progress = progress or (lambda **event: None)
@@ -386,6 +417,8 @@ class Workspace:
         window used with one model writes exactly what it always did.
         """
         svc = MeshService(log=self._raw_log, progress=self._raw_progress, autosave=False)
+        if self.park_root:
+            svc.park_home = self.park_root
         if self.autosave:
             from engine.session_store import SessionStore
             session = None if tab_id is None else f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{tab_id}"
@@ -495,6 +528,22 @@ class Workspace:
             return True
         return self._blank is not None and bool(self._blank._states)
 
+    def model_count(self) -> int:
+        """How many models closing Meshwright would put away (0 when none; the updater asks)."""
+        count = sum(1 for t in list(self.tabs.values()) if t.has_model())
+        if not count and self._blank is not None and self._blank._states:
+            count = 1
+        return count
+
+    def modified(self, tab_id) -> bool:
+        """
+        Whether a tab's model has been changed since it was opened: any step of history
+        after the load, or one to redo. Read from the history, never from the state
+        number, which keeps counting when a new file replaces an untouched tab.
+        """
+        tab = self.tabs.get(tab_id) if tab_id else None
+        return _changed(tab.svc if tab is not None else self._blank)
+
     def live_sessions(self) -> set:
         """Session folders this window is writing to (never offered back as a crash)."""
         services = [t.svc for t in list(self.tabs.values())] + ([self._blank] if self._blank else [])
@@ -515,13 +564,14 @@ class Workspace:
 
         def queued(holder):
             other = self.tabs.get(holder.get("tab_id"))
-            what = _DOING.get(holder.get("operation"), "another operation")
-            where = f" in {other.name}" if other is not None and other.id != tab_id else ""
-            mine = _DOING.get(operation, operation)
+            what = _DOING.get(holder.get("operation"), "another job")
+            mine = _DOING.get(operation, "This")
+            title, body = queued_words(mine, tab.name if tab is not None else None,
+                                       what, other.name if other is not None else None)
             self._raw_progress(state="queued", operation=operation, tab_id=tab_id,
-                               label=f"Waiting for {what}{where} to finish before {mine}",
+                               label=f"{title}. {body}", title=title, body=body,
                                waiting_for=holder)
-            self._say(f"Queued: {mine} starts when {what}{where} has finished.", "info", tab_id)
+            self._say(f"{title}. {body}", "info", tab_id)
 
         if tab is not None:
             with self._lock:                     # several request threads may pin one tab
@@ -554,6 +604,9 @@ class Workspace:
         Where an open goes. "replace": the model on screen (today's behaviour).
         "new" (§7, the owner's decision): a file already open is switched to; a tab
         still exactly as opened is reused; otherwise a new tab.
+        "new_tab" (New, Ctrl+N, the strip's "+"): the person asked for a tab of
+        their own, so an untouched one is not reused; a file already open is still
+        switched to rather than opened twice.
         Returns ("focus", tab) | ("into", tab) | ("blank", None) | ("fresh", None).
         """
         with self._lock:
@@ -566,12 +619,12 @@ class Workspace:
                 return ("focus", found)
             if active is None:
                 return ("blank", None)
-            if active.pristine() and not active.busy:
+            if target == "new" and active.pristine() and not active.busy:
                 return ("into", active)
             return ("fresh", None)
 
     def _load(self, target: str, key, keep, operation: str, loader, name_hint: str) -> dict:
-        target = V.choice(target, "target", ("new", "replace"), "new")
+        target = V.choice(target, "target", ("new", "new_tab", "replace"), "new")
         how, tab = self._target(target, key, keep)
         if how == "focus":
             res = self.switch(tab.id)
@@ -628,11 +681,16 @@ class Workspace:
             return svc.load_demo()
         return self._load(target, DEMO_NAME, None, "load", loader, "demo")
 
-    def recover(self, session: str) -> dict:
-        """Crash recovery, as today: into the model on screen (P5 brings tabs back)."""
+    def recover(self, session: str, target: str = "replace") -> dict:
+        """
+        Crash recovery of one session's last shape. "replace" (as before): into the
+        model on screen. "new_tab": a tab of its own, so the several models an update
+        restart kept can each come back (P5 brings back their history too).
+        """
         def loader(svc):
             return svc.recover(session)
-        return self._load("replace", None, None, "recover", loader, "recovered")
+        target = "new_tab" if target == "new_tab" else "replace"
+        return self._load(target, None, None, "recover", loader, "recovered")
 
     # ------------------------------------------------------------ switching
     @staticmethod

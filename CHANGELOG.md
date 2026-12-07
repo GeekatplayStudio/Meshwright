@@ -4,7 +4,32 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+- **Tabs: several models open at once.** Each model you open gets a tab along the top of the 3D
+  view. Open, Ctrl+O or a dropped file opens in a new tab, or in place of the tab on screen if
+  that one is still exactly as it was opened; a file that is already open just comes to the front.
+  New, Ctrl+N and the **+** at the end of the tabs always open a new tab, and cancelling leaves no
+  empty one behind. Each tab keeps its own camera, shading, detail, selection, colour and texture
+  settings, last print check and undo history.
+  - Work carries on in the background: a Repair started on one model and finished while you look
+    at another stays with its own model. A message says it is done and its tab is marked until you
+    look. Big jobs run one at a time, and a job waiting its turn says *Queued*.
+  - A dot on a tab means the model has changed; closing it (×, Ctrl+W or a middle-click) then asks
+    first. A spinner means it is busy, and a small arrow that it has been put away on disk to save
+    memory. Hover a tab for its file, triangles, memory and a small picture.
+  - Drag tabs to reorder them; with many open the row scrolls, with arrows at its ends. There is no
+    limit on how many models you open, and the Resources panel shows how much memory they take
+    together.
+  - New shortcuts: Ctrl+W close the tab, Ctrl+Tab and Ctrl+Shift+Tab next and previous tab,
+    Ctrl+1 to Ctrl+8 that tab, Ctrl+9 the last one.
+  - After a crash or an update, **Recover all** brings every model that was open back, each in its
+    own tab. Tabs are not yet reopened after a normal close.
+- An AI assistant can now work on several models at once through the MCP server: `open_model`,
+  `list_models`, `use_model` and `close_model`, with every result saying which model it is about.
+
 ### Changed
+- **New** (Ctrl+N) now opens a model in a new tab instead of closing the one you have. Close a
+  model with the × on its tab, Ctrl+W, or Delete.
 - **A large model takes a quarter of the memory it did.** Each step of undo history used to keep
   everything the 3D library had ever worked out about that version of the model, and a full copy
   of each of its pieces. Now old steps keep only the model itself, and steps that did not change

@@ -37,6 +37,55 @@ Loading shows every step in the **Activity console** (top-right button, or <kbd>
 which parser is used, the triangle count, vertex merging, analysis and timings. A two-million-triangle
 model takes roughly 20 seconds.
 
+## Tabs — several models at once
+
+Every model you open gets a **tab** along the top of the 3D view, with its name on it. Click a tab
+to bring that model back exactly as you left it: the same camera, shading, detail, selected pieces,
+colour and texture settings, and its last print check. Each model has its own undo history.
+
+**Where a model opens**
+
+- **Open model**, <kbd>Ctrl</kbd>+<kbd>O</kbd> or dragging a file onto the window opens it in a new
+  tab. If the tab on screen is still exactly as it was opened (nothing changed yet), the new model
+  takes its place instead, so trying a few files does not leave a row of tabs behind.
+- A file that is already open is not opened twice: its tab comes to the front.
+- **New** in the top bar, <kbd>Ctrl</kbd>+<kbd>N</kbd>, or the **+** at the end of the tabs always
+  opens the next model in a tab of its own. If you cancel the Open dialog, no empty tab is left.
+
+**Working on several models**
+
+- Start something long — a Repair, a Simplify, an export — and switch to another tab while it runs.
+  It finishes on the model it was started on, never on the one you are looking at. A message tells
+  you when it is done, and that model's tab gets a small mark until you look at it.
+- Big jobs run one at a time. Start a second while one is running and it says **Queued** and starts
+  by itself when the first is done.
+- Click a tab whose model is still being worked on and the view says so; the model appears as soon
+  as the work has finished.
+- A small **spinner** on a tab means that model is busy. A **dot** means it has been changed since
+  it was opened. A small **down arrow** means it has been put away on disk to save memory, because
+  you have not looked at it for a while; clicking it brings it back in a moment.
+- Hover over a tab to see its full file name, how many triangles it has and roughly how much memory
+  it holds, and a small picture of it once you have looked at it.
+
+**Arranging and closing tabs**
+
+- Drag a tab left or right to move it. With more tabs than fit, the row scrolls: use the arrows at
+  its ends or the mouse wheel over it.
+- Close a tab with its **×**, <kbd>Ctrl</kbd>+<kbd>W</kbd>, or a middle-click on it. If the model has
+  been changed, Meshwright asks first, because the changes and the undo history go with it. Export it
+  first if you want to keep the result.
+- <kbd>Ctrl</kbd>+<kbd>Tab</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> go to the next
+  and previous tab; <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>Ctrl</kbd>+<kbd>8</kbd> go straight to that
+  tab, and <kbd>Ctrl</kbd>+<kbd>9</kbd> to the last one.
+
+There is no limit on how many models you open. Each one takes memory, so the **Resources** panel
+shows how many are open and how much memory they take together; close the ones you are done with
+if the computer is running short. While a model pack is being made or a batch fix is running, the
+tabs pause until it has finished.
+
+Tabs are not reopened the next time you start Meshwright yet. If Meshwright closes unexpectedly, or
+closes to install an update, every open model is offered back when it starts, each in its own tab.
+
 ## The panel
 
 The cards on the right run in the order the work is done, under a heading for each step.
@@ -487,8 +536,9 @@ bottom-left corner:
 - **Skip this version** stops the notice for this version. You hear again when a newer one comes out.
 
 If a model is open, Meshwright asks before it closes. It keeps a recovery copy of the model's shape
-after your last change, and offers it back when it starts again. Colours, textures and the undo
-history are not part of that copy, so export the model first if you need them. While a batch fix is
+after your last change, and offers it back when it starts again. With several models open, each one
+is kept and offered back in its own tab. Colours, textures and the undo history are not part of
+those copies, so export a model first if you need them. While a batch fix is
 running, Update waits: let the batch finish, or stop it, first.
 
 How the update is installed depends on how you installed Meshwright:
@@ -515,7 +565,8 @@ Every change creates a **numbered state**, shown in the top bar.
 - A change that would add critical problems or discard most of the geometry is **rejected**; your
   previous state is kept and you are offered "Apply anyway".
 - Every accepted state is snapshotted to disk in the background. If Meshwright does not close cleanly,
-  the next start offers to **recover** it. Snapshots live in `%LOCALAPPDATA%\Meshwright\sessions` and
+  the next start offers to **recover** it. With several models open, **Recover all** brings every
+  one back, each in its own tab. Snapshots live in `%LOCALAPPDATA%\Meshwright\sessions` and
   are removed on a clean exit.
 
 ## Viewport detail
@@ -541,15 +592,19 @@ balloon to open the page, or click anywhere else to send him on his way.
 
 ## Starting over
 
-**New** in the top bar (<kbd>Ctrl</kbd>+<kbd>N</kbd>) closes the model and empties the
-workspace — mesh, history, diagnostics and textures. <kbd>Delete</kbd> does the same, unless
+Close a model's tab (its **×**, <kbd>Ctrl</kbd>+<kbd>W</kbd> or a middle-click) to put it away —
+mesh, history, diagnostics and textures. <kbd>Delete</kbd> closes the tab on screen too, unless
 you have pieces ticked in **Separate pieces**, in which case it removes those instead.
-Either way you are asked to confirm before anything with unsaved changes is thrown away.
+You are asked to confirm before anything with changes is thrown away. When the last tab closes,
+the workspace is empty again. **New** (<kbd>Ctrl</kbd>+<kbd>N</kbd>) now opens a model in a new
+tab rather than closing the one you have.
 
 ## Keyboard
 
 Press <kbd>?</kbd> at any time for the full list. The ones worth learning:
-<kbd>Ctrl</kbd>+<kbd>O</kbd> open · <kbd>Ctrl</kbd>+<kbd>N</kbd> close the model ·
+<kbd>Ctrl</kbd>+<kbd>O</kbd> open · <kbd>Ctrl</kbd>+<kbd>N</kbd> open in a new tab ·
+<kbd>Ctrl</kbd>+<kbd>W</kbd> close the tab · <kbd>Ctrl</kbd>+<kbd>Tab</kbd> next tab ·
+<kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>9</kbd> go to a tab ·
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>R</kbd> repair ·
 <kbd>Ctrl</kbd>+<kbd>S</kbd> export · <kbd>W</kbd> wireframe · <kbd>F</kbd> fit ·
 <kbd>1</kbd>–<kbd>7</kbd> standard views.

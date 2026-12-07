@@ -9,6 +9,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const status = $('status'), statusText = $('statusText');
     let statusTimer = null;
     function setStatus(text, kind = 'busy', autohide = 0) {
+        // An answer kept for another tab (tabs.js) comes back with an empty error. The
+        // line still says what was under way ("Repairing…") for a model no longer on
+        // screen, so it goes; the toast from tabs.js says where the result is.
+        if (!text) {
+            clearTimeout(statusTimer);
+            status.classList.add('hidden');
+            return;
+        }
         clearTimeout(statusTimer);
         statusText.textContent = text;
         status.className = `status ${kind}`;
@@ -35,7 +43,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const detailSlider = $('viewDetail'), detailSeg = $('segDetail'), detailValue = $('valDetail');
     let detailPending = null;
 
-    function showDetail(detail) {
+    function showDetail(detail, quiet = false) {
         if (!detail || !detailSlider) return;
         const pct = Math.round(detail.fraction * 100);
         detailSlider.disabled = false;
@@ -43,7 +51,8 @@ document.addEventListener('DOMContentLoaded', () => {
         detailValue.textContent = `${pct}%`;
         detailSeg.classList.toggle('reduced', !!detail.reduced);
 
-        if (detail.reduced) {
+        // Not again each time its tab is shown: it was said when the model opened.
+        if (detail.reduced && !quiet) {
             toast('lod', { kind: 'info', title: `Viewport showing ${pct}% of this model`,
                 // Toast bodies are plain text, so no markup here.
                 body: `${fmt(detail.faces_total)} triangles is a lot to draw, so the view is simplified `
@@ -58,6 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
         detailSlider.disabled = true;
         try {
             const res = await api().set_preview_detail(percent >= 100 ? 1.0 : percent / 100);
+            if (res && res.stale) return;            // that model's tab is not on screen any more
             if (!res || !res.success) { setStatus((res && res.error) || 'Could not change detail', 'error', 5000); return; }
             if (window.viewer) {
                 window.viewer.loadGeometry({
@@ -87,8 +97,18 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* `view` (optional) is passed to the viewer: {keepView, paintOnly}. Colour edits
-       keep the camera where it is; everything else frames the model as before. */
+       keep the camera where it is; everything else frames the model as before.
+       `view.tabSwitch`: a tab is being shown again, so what was said when it opened
+       is not said again.
+
+       A result about a model whose tab is not on screen is not drawn: tabs.js keeps it
+       with that tab and says so (the stale-result guard, MODEL_TABS.md §4.5). Returns
+       false then, true when it was shown. */
     function showModel(res, view) {
+        if (!res) return false;
+        const tabs = window.meshwrightTabs;
+        if (tabs && !tabs.accepts(res)) return false;
+        const quiet = !!(view && view.tabSwitch);
         if (res.preview && window.viewer) {
             const t = performance.now();
             const p = res.preview;
@@ -106,9 +126,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         $('emptyState').classList.add('hidden');
         hasModel = true;
-        if (res.preview && res.preview.detail) showDetail(res.preview.detail);
+        if (res.preview && res.preview.detail) showDetail(res.preview.detail, quiet);
         if (res.analysis) renderAnalysis(res.analysis);
-        renderShells(res.shells || null);
+        renderShells(res.shells || null, quiet);
         updateStateUI(res);
         for (const id of ['btnRepair', 'btnReduce', 'btnExport', 'btnPack', 'sliderReduce', 'targetInput', 'btnUnwrapUV', 'btnLoadTexture', 'btnOpenUv', 'btnPrintCheck', 'btnRingMeasure']) {
             if ($(id)) $(id).disabled = false;
@@ -130,6 +150,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // The colour panel follows every model result: load, undo, redo, repair.
         if (window.meshwrightColour) window.meshwrightColour.refresh(res);
+        return true;
     }
 
     /* ---------- toasts & progress ----------
@@ -270,7 +291,29 @@ document.addEventListener('DOMContentLoaded', () => {
     let isModelLoading = false;
 
     function onProgress(ev) {
-        const key = ev.operation || 'job';
+        // While the page opens a model it runs that toast itself; the engine's own load
+        // events for the same model would only start a second one. Waiting in the
+        // queue is still said, on the page's toast.
+        const pageLoad = ev.operation === 'load' && isModelLoading;
+        if (ev.tab_id && pageLoad && ev.state !== 'queued') return;
+        // Each model's operations have toasts of their own (two can wait at once).
+        const tabsMod = window.meshwrightTabs;
+        const key = tabsMod && ev.tab_id && !pageLoad ? tabsMod.logic.progressKey(ev) : (ev.operation || 'job');
+        if (ev.state === 'queued') {
+            const t = toasts.get(key);
+            if (pageLoad && t) {
+                const bodyEl = t.el.querySelector('.toast-body');
+                bodyEl.textContent = 'Waiting for another model\'s work to finish first. It opens by itself straight after.';
+                bodyEl.classList.remove('hidden');
+            } else {
+                // The engine words it: "Queued: Simplify on b.stl" / "It starts by itself as
+                // soon as Repair on big.stl has finished."
+                toast(key, { kind: 'info', title: ev.title || 'Queued',
+                    body: `${ev.body || 'It starts by itself as soon as the job before it has finished.'} You can keep working on your other models meanwhile.`,
+                    sticky: true });
+            }
+            return;
+        }
         // start and stop have to agree on the set, or a job he ignored would still
         // count down the one he is actually walking for.
         if (walker() && WALKS_FOR.has(ev.operation)) {
@@ -280,17 +323,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 walker().stop();
             }
         }
+        // A job on a model that is not on screen (or any job while several are open)
+        // says which model it is working on: "Repairing mesh in big.stl".
+        const label = tabsMod && ev.tab_id && ev.label ? tabsMod.jobTitle(ev) : ev.label;
         if (ev.state === 'start') {
             activeOps.add(key);
             const faces = ev.faces ? `${fmt(ev.faces)} faces · ` : '';
-            toast(key, { kind: 'busy', title: ev.label, body: `${faces}${ev.eta_text}`, sticky: true, progress: true });
+            toast(key, { kind: 'busy', title: label, body: `${faces}${ev.eta_text}`, sticky: true, progress: true });
             runProgress(key, ev.eta || 0);
             document.body.classList.add('working');
-            logLine(`${ev.label} — ${ev.eta_text}`);
+            logLine(`${ev.label} — ${ev.eta_text}`, 'info', ev.tab_id);
         } else if (ev.state === 'progress') {
             const t = toasts.get(key);
             if (t) {
-                if (ev.label) t.el.querySelector('.toast-title').textContent = ev.label;
+                if (ev.label) t.el.querySelector('.toast-title').textContent = label;
                 if (ev.body) {
                     const bodyEl = t.el.querySelector('.toast-body');
                     bodyEl.textContent = ev.body;
@@ -321,14 +367,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const el = toasts.get(key);
             if (el) { cancelAnimationFrame(el.raf); el.el.querySelector('.toast-bar i').style.width = '100%'; }
             hideGlobalProgress(false);
-            toast(key, { kind: 'ok', title: ev.label.replace(/…$/, ''), body: `Finished in ${ev.elapsed}s`, ms: 5000 });
+            toast(key, { kind: 'ok', title: (label || '').replace(/…$/, ''), body: `Finished in ${ev.elapsed}s`, ms: 5000 });
             document.body.classList.remove('working');
         } else if (ev.state === 'error') {
             activeOps.delete(key);
             const el = toasts.get(key);
             if (el) cancelAnimationFrame(el.raf);
             hideGlobalProgress(true);
-            toast(key, { kind: 'error', title: ev.label, body: ev.error || 'Failed', ms: 10000 });
+            toast(key, { kind: 'error', title: label, body: ev.error || 'Failed', ms: 10000 });
             document.body.classList.remove('working');
         }
     }
@@ -351,10 +397,10 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const res = await api()[which]();
             if (!res.success) { setStatus(res.error, 'error', 4000); return; }
-            $('report').classList.add('hidden');
             // Undoing a brush stroke must not throw the view back home; undoing
             // something that changed the model's size still frames it afresh.
-            showModel(res, { keepView: 'same-shape' });
+            if (!showModel(res, { keepView: 'same-shape' })) return;   // another tab is on screen now
+            $('report').classList.add('hidden');
             setStatus(`${which === 'undo' ? 'Undo' : 'Redo'} → state #${res.state_id} (${res.operation})`, 'ok', 3000);
         } catch (e) {
             setStatus(`${which} failed: ${e.message}`, 'error', 4000);
@@ -396,28 +442,60 @@ document.addEventListener('DOMContentLoaded', () => {
     $('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
 
     /* ---------- crash recovery ---------- */
+    /* Every model the last run left behind comes back, each in a tab of its own: an
+       update restart keeps one recovery copy per open tab. Older runs are discarded,
+       as before. (P5 brings back colours, textures and the undo history too.) */
     function offerRecovery(sessions) {
-        const s = sessions[0];
-        const name = s.source_file ? s.source_file.split(/[\\/]/).pop() : 'unknown file';
-        openModal('Recover previous session?',
-            `<p>${s.reason === 'update' ? 'Meshwright closed to update itself, and kept your model.'
-                : 'Meshwright did not close cleanly last time.'} A snapshot of <strong>${name}</strong>
-             (state #${s.last.id}, ${s.last.operation}, ${fmt(s.last.faces)} faces, ${s.last.verdict || ''}) is available.</p>
-             ${sessions.length > 1 ? `<p>${sessions.length - 1} older session(s) will be discarded.</p>` : ''}`,
-            [{ label: 'Recover', primary: true, action: async () => {
-                setStatus('Recovering…');
-                const res = await api().recover_session(s.session);
-                if (!res.success) { setStatus(res.error, 'error', 5000); return; }
-                showModel(res);
-                setStatus('Session recovered', 'ok', 3000);
-                for (const o of sessions.slice(1)) api().discard_session(o.session);
+        if (!sessions || !sessions.length) return;
+        const tabsMod = window.meshwrightTabs;
+        const groups = tabsMod ? tabsMod.logic.sessionGroups(sessions)
+            : { now: [sessions[0]], older: sessions.slice(1) };
+        const now = groups.now.length ? groups.now : [sessions[0]];
+        const older = sessions.filter(o => !now.includes(o));
+        const nameOf = s => escapeHtml(s.source_file ? s.source_file.split(/[\\/]/).pop() : 'unknown file');
+        const what = s => `<strong>${nameOf(s)}</strong> (state #${s.last.id}, ${escapeHtml(s.last.operation)}, `
+            + `${fmt(s.last.faces)} faces${s.last.verdict ? `, ${escapeHtml(s.last.verdict)}` : ''})`;
+        const many = now.length > 1;
+        const why = now[0].reason === 'update'
+            ? `Meshwright closed to update itself, and kept your ${many ? `${now.length} models` : 'model'}.`
+            : 'Meshwright did not close cleanly last time.';
+        const list = many
+            ? `<ul class="recover-list">${now.map(s => `<li>${what(s)}</li>`).join('')}</ul>
+               <p>Each comes back in a tab of its own, as its shape after the last change.</p>`
+            : `<p>A snapshot of ${what(now[0])} is available.</p>`;
+        openModal(many ? `Recover ${now.length} models?` : 'Recover previous session?',
+            `<p>${why}</p>${list}
+             ${older.length ? `<p>${older.length} older session(s) will be discarded.</p>` : ''}`,
+            [{ label: many ? `Recover all ${now.length}` : 'Recover', primary: true, action: async () => {
+                let back = 0;
+                for (const s of now) {
+                    setStatus(many ? `Recovering ${back + 1} of ${now.length}…` : 'Recovering…');
+                    let res;
+                    try { res = await api().recover_session(s.session, 'new_tab'); } catch (e) { res = { success: false, error: e.message }; }
+                    if (!res || !res.success) {
+                        toast(`recover-${s.session}`, { kind: 'error', title: `${nameOf(s).replace(/<[^>]+>/g, '')} could not be recovered`,
+                            body: (res && res.error) || 'The snapshot could not be read.', ms: 12000 });
+                        continue;
+                    }
+                    back++;
+                    if (tabsMod) await tabsMod.adopt(res, () => { showModel(res); });
+                    else showModel(res);
+                }
+                if (back) setStatus(back > 1 ? `${back} models recovered` : 'Session recovered', 'ok', 3000);
+                for (const o of older) api().discard_session(o.session);
             } },
             { label: 'Discard', action: () => sessions.forEach(o => api().discard_session(o.session)) }]);
     }
 
     /* ---------- console ---------- */
     const consoleEl = $('console'), consoleBody = $('consoleBody');
-    function logLine(msg, level = 'info') {
+    function logLine(msg, level = 'info', tabId = null) {
+        // A line about a model whose tab is not on screen says which model.
+        const tabsMod = window.meshwrightTabs;
+        if (tabId && tabsMod && tabId !== tabsMod.active && tabsMod.count() > 1) {
+            const who = tabsMod.nameOf(tabId);
+            if (who && !String(msg).startsWith(`${who}:`)) msg = `${who}: ${msg}`;
+        }
         const d = document.createElement('div');
         d.className = level;
         const t = new Date();
@@ -462,7 +540,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (btn) btn.classList.remove('active');
         if (window.viewer) window.viewer.hideShells();
     }
-    function renderShells(shells) {
+    function renderShells(shells, quiet = false) {
         const card = $('cardShells');
         shellSelection = new Set();
         window.viewer.onPiecePick = null;
@@ -524,7 +602,7 @@ document.addEventListener('DOMContentLoaded', () => {
             list.appendChild(li);
         });
         syncShellButtons();
-        logLine(`${shells.length} separate pieces found — review them in the Separate pieces panel`, 'warn');
+        if (!quiet) logLine(`${shells.length} separate pieces found — review them in the Separate pieces panel`, 'warn');
     }
     $('btnShellsHighlight').addEventListener('click', e => {
         shellHighlight = !shellHighlight;
@@ -538,7 +616,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const res = await api().remove_shells([...shellSelection]);
             if (!res.success) { setStatus(res.error, 'error', 6000); return; }
-            showModel(res);
+            if (!showModel(res)) return;          // its tab is not on screen any more
             setStatus(`Removed ${n} piece(s)`, 'ok', 3000);
         } catch (e) {
             setStatus(`Remove failed: ${e.message}`, 'error', 6000);
@@ -745,7 +823,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     /* ---------- keyboard shortcuts ---------- */
     const SHORTCUTS = [
-        ['Ctrl+O', 'Open model'], ['Ctrl+S', 'Export model'], ['Ctrl+Shift+S', 'Save the report (JSON)'],
+        ['Ctrl+O', 'Open a model (in a new tab, or in this one if it is still as opened)'],
+        ['Ctrl+N', 'Open a model in a new tab'], ['Ctrl+W', 'Close this tab'],
+        ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous tab'], ['Ctrl+1 – 8, Ctrl+9', 'Go to that tab, or the last one'],
+        ['Middle-click a tab', 'Close that tab'], ['Drag a tab', 'Put the tabs in another order'],
+        ['Ctrl+S', 'Export model'], ['Ctrl+Shift+S', 'Save the report (JSON)'],
         ['Ctrl+Z', 'Undo'], ['Ctrl+Y / Ctrl+Shift+Z', 'Redo'], ['Ctrl+R', 'Repair mesh'], ['Ctrl+U', 'Re-analyse'],
         ['Click', 'Select a piece'], ['Shift+click', 'Add or remove a piece'],
         ['Ctrl+A', 'Select all pieces'], ['Alt+drag', 'Select pieces inside a box'],
@@ -753,8 +835,8 @@ document.addEventListener('DOMContentLoaded', () => {
         ['F', 'Fit view'], ['W', 'Wireframe'], ['E', 'Open-edge highlight'], ['G', 'Build plate'],
         ['1 – 7', 'Top · Front · Right · Iso · Bottom · Back · Left'], ['Esc', 'Clear highlight / close dialog'],
         ['[  ]  or  Shift+wheel', 'Colour brush smaller / larger, while painting'],
-        ['Ctrl+`', 'Console'], ['Ctrl+N', 'Close model / start over'],
-        ['Del', 'Remove selected pieces, or close the model'], ['?', 'This list'],
+        ['Ctrl+`', 'Console'],
+        ['Del', 'Remove selected pieces, or close this tab'], ['?', 'This list'],
     ];
     function showHelp() {
         openModal('Keyboard shortcuts',
@@ -764,6 +846,10 @@ document.addEventListener('DOMContentLoaded', () => {
     $('btnHelp').addEventListener('click', showHelp);
     const VIEWS = ['top', 'front', 'right', 'iso', 'bottom', 'back', 'left'];
     window.addEventListener('keydown', e => {
+        // The tab keys first (Ctrl+Tab, Ctrl+1…9, Ctrl+W, Ctrl+N): they work from
+        // anywhere, a number box included, but not while a dialog is up (tabs.js).
+        const tabsMod = window.meshwrightTabs;
+        if (tabsMod && tabsMod.shortcut(e)) return;
         const tag = (e.target.tagName || '').toLowerCase();
         // Any box that takes typing keeps its keys: Backspace in a number box deletes a
         // digit rather than offering to close the model, and "1" is a digit, not Top.
@@ -772,6 +858,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const ctrl = e.ctrlKey || e.metaKey;
         const k = e.key.toLowerCase();
         const fire = id => { const b = $(id); if (b && !b.disabled && !b.classList.contains('hidden')) b.click(); };
+        // While a tab is coming back, or waits for its model to be free, nothing may
+        // act on a model: the one on screen is not the one the engine has yet.
+        if (tabsMod && tabsMod.busy && (ctrl ? k !== '`' && k !== 'o' : ['delete', 'backspace', 'r'].includes(k))) {
+            e.preventDefault();
+            return;
+        }
         if (ctrl && !e.shiftKey && k === 'z') { e.preventDefault(); fire('btnUndo'); }
         else if (ctrl && (k === 'y' || (e.shiftKey && k === 'z'))) { e.preventDefault(); fire('btnRedo'); }
         else if (ctrl && k === 'o') { e.preventDefault(); fire('btnOpen'); }
@@ -781,7 +873,8 @@ document.addEventListener('DOMContentLoaded', () => {
         else if (ctrl && k === 'u') { e.preventDefault(); fire('btnReanalyse'); }
         else if (ctrl && k === 'a') { if (!$('cardShells').classList.contains('hidden')) { e.preventDefault(); fire('btnShellsAll'); } }
         else if (ctrl && k === '`') { e.preventDefault(); fire('btnConsole'); }
-        else if (ctrl && k === 'n') { e.preventDefault(); requestReset(false); }
+        // With tabs, Ctrl+N reaches here only while a dialog is up, which keeps it.
+        else if (ctrl && k === 'n') { e.preventDefault(); if (!tabsMod) requestReset(false); }
         else if (ctrl) { return; }
         else if (k === 'delete' || k === 'backspace') {
             e.preventDefault();
@@ -876,6 +969,7 @@ document.addEventListener('DOMContentLoaded', () => {
         e.currentTarget.classList.toggle('active', window.viewer.attachGizmo(!window.viewer.gizmoOn)));
 
     /* ---------- analysis panel ---------- */
+    let reportShown = null;                // the repair report on screen, for its tab to come back to
     function renderAnalysis(a) {
         current = a;
         const s = a.stats;
@@ -966,6 +1060,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderReport(report) {
+        reportShown = report || null;
         const fixList = $('fixList');
         fixList.innerHTML = '';
         if (!report.fixes || report.fixes.length === 0) {
@@ -1002,40 +1097,64 @@ document.addEventListener('DOMContentLoaded', () => {
         $('report').classList.remove('hidden');
     }
 
-    /* ---------- loading ---------- */
-    async function loadFile(path) {
+    /* ---------- loading ----------
+       Where a model goes (§7): `target` "new" (Open, Ctrl+O, a dropped file) gives it a
+       new tab, or the tab on screen if that is still exactly as opened; "new_tab" (New,
+       Ctrl+N, the strip's "+") always gives it a tab of its own. A file already open is
+       switched to rather than opened twice. A tab appears in the strip as soon as the
+       open starts, and goes again if the file cannot be opened. Opens happen one after
+       another, so two never mix their progress. */
+    let openTurn = Promise.resolve();
+
+    async function loadFile(path, target = 'new') {
         if (!api()) { setStatus('Desktop bridge not available', 'error', 4000); return; }
         const name = path.split(/[\\/]/).pop();
-
-        // A file holding more than one object is asked about before anything is
-        // welded together; a Blender scene arrives with its studio floor otherwise.
-        let keep = null;
-        if (window.meshwrightParts) {
-            const chosen = await window.meshwrightParts.choose(path);
-            if (chosen === false) { setStatus('Cancelled', 'ok', 2000); return; }
-            keep = chosen;
-        }
-
-        setStatus(`Loading ${name}…`);
-        wantedFaces = 0;                       // a target chosen for the last model is not one for this
-        $('reduceResult').textContent = '';
-        $('report').classList.add('hidden');
-        setLoadingUI(true, `Loading ${name}…`);
-        isModelLoading = true;
-        const t0 = performance.now();
-        onProgress({
-            state: 'start',
-            operation: 'load',
-            label: `Loading ${name}`,
-            eta: 4.0,
-            eta_text: 'reading model…'
-        });
+        const tabsMod = window.meshwrightTabs;
+        // Not while a model pack or a batch has the view (a dropped file included).
+        if (tabsMod && tabsMod.explainLock()) return;
+        const before = openTurn;
+        let finished = () => {};
+        openTurn = new Promise(resolve => { finished = resolve; });
+        let placeholder = null;
         try {
-            const res = await api().load_model_file(path, keep);
+            await before;
+            // A file holding more than one object is asked about before anything is
+            // welded together; a Blender scene arrives with its studio floor otherwise.
+            let keep = null;
+            if (window.meshwrightParts) {
+                const chosen = await window.meshwrightParts.choose(path);
+                if (chosen === false) { setStatus('Cancelled', 'ok', 2000); return; }
+                keep = chosen;
+            }
+
+            setStatus(`Loading ${name}…`);
+            placeholder = tabsMod ? tabsMod.beginOpen(`Opening ${name}…`) : null;
+            setLoadingUI(true, `Loading ${name}…`);
+            isModelLoading = true;
+            const t0 = performance.now();
+            onProgress({
+                state: 'start',
+                operation: 'load',
+                label: `Loading ${name}`,
+                eta: 4.0,
+                eta_text: 'reading model…'
+            });
+            const res = await api().load_model_file(path, keep, target);
+            if (tabsMod) tabsMod.endOpen(placeholder);
+            placeholder = null;
             if (!res.success) {
                 isModelLoading = false;
                 onProgress({ state: 'error', operation: 'load', label: `Failed loading ${name}`, error: res.error });
                 setStatus(res.error, 'error', 6000);
+                return;
+            }
+            if (res.focused_existing) {
+                // Already open: its tab comes to the front as it was left, nothing reloads.
+                isModelLoading = false;
+                if (tabsMod) await tabsMod.adopt(res); else showModel(res);
+                onProgress({ state: 'done', operation: 'load', label: `${name} was already open`,
+                             elapsed: ((performance.now() - t0) / 1000).toFixed(2) });
+                setStatus(`${name} is already open — showing its tab`, 'ok', 4000);
                 return;
             }
             onProgress({
@@ -1046,7 +1165,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: 'Preparing 3D geometry…'
             });
             await new Promise(r => requestAnimationFrame(r));
-            showModel(res);
+            // A new model on screen: what was being looked at is kept with its own tab first.
+            wantedFaces = 0;                   // a target chosen for the last model is not one for this
+            $('reduceResult').textContent = '';
+            $('report').classList.add('hidden');
+            if (tabsMod) await tabsMod.adopt(res, () => { showModel(res); });
+            else showModel(res);
             isModelLoading = false;
             const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
             onProgress({
@@ -1063,39 +1187,50 @@ document.addEventListener('DOMContentLoaded', () => {
             onProgress({ state: 'error', operation: 'load', label: `Failed loading ${name}`, error: e.message });
             setStatus(`Failed: ${e.message}`, 'error', 6000);
         } finally {
+            if (tabsMod && placeholder) tabsMod.endOpen(placeholder);
             isModelLoading = false;
             setLoadingUI(false);
+            finished();
         }
     }
 
-    $('btnOpen').addEventListener('click', async () => {
+    /* Open: Meshwright's own browser, which can show what a file holds before it is
+       opened; it offers the Windows dialog as a way out. If it is somehow not there,
+       fall straight back to Windows rather than leaving the button dead. */
+    function chooseAndOpen(target) {
         if (!api()) return;
-        // Meshwright's own browser, which can show what a file holds before it is
-        // opened; it offers the Windows dialog as a way out. If it is somehow not
-        // there, fall straight back to Windows rather than leaving the button dead.
-        if (window.meshwrightBrowser) window.meshwrightBrowser.open(loadFile);
-        else {
-            const path = await api().select_file_dialog();
-            if (path) loadFile(path);
-        }
+        const open = path => loadFile(path, target);
+        if (window.meshwrightBrowser) window.meshwrightBrowser.open(open);
+        else Promise.resolve(api().select_file_dialog()).then(path => { if (path) open(path); });
+    }
+    $('btnOpen').addEventListener('click', () => {
+        const tabsMod = window.meshwrightTabs;
+        if (tabsMod && tabsMod.explainLock()) return;     // a model pack or a batch has the view
+        chooseAndOpen('new');
     });
 
     /* ---------- close the model / start over ---------- */
     let hasModel = false;
 
-    function clearWorkspaceUI() {
+    /* Back to "no model". `opts.waiting`: a tab is on screen whose model is still busy
+       (tabs.js); its panels empty out, and the view shows why instead of the welcome. */
+    function clearWorkspaceUI(opts) {
+        const waitingForTab = !!(opts && opts.waiting);
         current = null;
         hasModel = false;
-        isModelLoading = false;
-        setLoadingUI(false);
-        hideGlobalProgress(true);
-        if (walker()) walker().reset();
+        reportShown = null;
+        if (!waitingForTab) {
+            isModelLoading = false;
+            setLoadingUI(false);
+            hideGlobalProgress(true);
+            if (walker()) walker().reset();
+        }
         if (window.meshwrightScale) window.meshwrightScale.refresh(null);
 
         if (window.viewer) window.viewer.reset();
         if (window.meshwrightTexture) window.meshwrightTexture.resetTextureState();
 
-        $('emptyState').classList.remove('hidden');
+        $('emptyState').classList.toggle('hidden', waitingForTab);
         $('report').classList.add('hidden');
         $('cardShells').classList.add('hidden');
         $('shellList').innerHTML = '';
@@ -1115,9 +1250,10 @@ document.addEventListener('DOMContentLoaded', () => {
         ring.style.setProperty('--pct', 0);
         ring.style.setProperty('--ring-color', 'var(--line)');
         $('scoreValue').textContent = '–';
-        $('verdict').textContent = 'No model loaded';
-        $('verdictSub').textContent = 'Open a file to run diagnostics. '
-            + 'Drag to orbit, scroll to zoom, right-drag to pan.';
+        $('verdict').textContent = waitingForTab ? 'Still being worked on' : 'No model loaded';
+        $('verdictSub').textContent = waitingForTab
+            ? 'This model appears here as soon as the work on it has finished.'
+            : 'Open a file to run diagnostics. Drag to orbit, scroll to zoom, right-drag to pan.';
         for (const id of ['sFaces', 'sVerts', 'sEdges', 'sBodies', 'sDims', 'sVolume',
                           'sArea', 'sWater', 'sWinding', 'sBoundary', 'sNonMan', 'sGenus']) {
             if ($(id)) $(id).textContent = '–';
@@ -1132,7 +1268,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (detailValue) detailValue.textContent = '100%';
         if (detailSlider) detailSlider.value = 100;
         document.querySelectorAll('.rot').forEach(b => b.disabled = true);
-        status.classList.add('hidden');
+        if (!waitingForTab) status.classList.add('hidden');
     }
 
     async function resetWorkspace() {
@@ -1152,31 +1288,41 @@ document.addEventListener('DOMContentLoaded', () => {
         setStatus('Workspace cleared — open a model to start', 'ok', 3000);
     }
 
-    /* Confirm before throwing work away; an unmodified model (state #1, straight
-       from disk) costs nothing to reopen, so that case goes straight through. */
+    /* Close the tab on screen. tabs.js asks first when the model has been changed
+       (an unmodified one costs nothing to reopen); `force` asks either way (Delete,
+       which is easy to press by accident). */
     function requestReset(force) {
+        const tabsMod = window.meshwrightTabs;
+        if (tabsMod) {
+            if (tabsMod.count()) tabsMod.close(tabsMod.active, force);
+            else if (!hasModel) clearWorkspaceUI();
+            return;
+        }
         if (!hasModel) { clearWorkspaceUI(); return; }
         const modified = current && $('stateBadge').textContent !== 'state #1';
         if (!force && !modified) { resetWorkspace(); return; }
         const name = $('fileName').textContent || 'the current model';
         openModal('Close the model?',
-            `<p><strong>${name}</strong> will be removed from the workspace.</p>
+            `<p><strong>${escapeHtml(name)}</strong> will be removed from the workspace.</p>
              <p>${modified ? 'Unsaved changes and the whole undo history are discarded.'
                            : 'Nothing has been changed, so nothing is lost.'}
              Export first if you want to keep the result.</p>`,
             [{ label: 'Keep working' }, { label: 'Close model', primary: true, action: resetWorkspace }]);
     }
 
-    $('btnNew').addEventListener('click', () => requestReset(false));
+    // New: an empty tab with the Open dialog. Cancelling the dialog leaves no tab
+    // behind: the tab only appears once a file has been chosen.
+    $('btnNew').addEventListener('click', () => {
+        const tabsMod = window.meshwrightTabs;
+        if (tabsMod) tabsMod.openNew(); else requestReset(false);
+    });
 
     /* The demo model is built in memory by Python — nothing is downloaded and
        no file is written. It exists so a fresh install can be tried at once. */
     $('btnDemo').addEventListener('click', async () => {
         if (!api()) { setStatus('Desktop bridge not available', 'error', 4000); return; }
+        const tabsMod = window.meshwrightTabs;
         setStatus('Building the demo model…');
-        wantedFaces = 0;
-        $('reduceResult').textContent = '';
-        $('report').classList.add('hidden');
         setLoadingUI(true, 'Building demo model…');
         isModelLoading = true;
         const t0 = performance.now();
@@ -1188,7 +1334,7 @@ document.addEventListener('DOMContentLoaded', () => {
             eta_text: 'a moment…'
         });
         try {
-            const res = await api().load_demo_model();
+            const res = await api().load_demo_model('new');
             if (!res.success) {
                 isModelLoading = false;
                 onProgress({ state: 'error', operation: 'load', label: 'Failed loading demo model', error: res.error });
@@ -1203,7 +1349,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: 'Preparing 3D geometry…'
             });
             await new Promise(r => requestAnimationFrame(r));
-            showModel(res);
+            wantedFaces = 0;
+            $('reduceResult').textContent = '';
+            $('report').classList.add('hidden');
+            if (tabsMod) await tabsMod.adopt(res, () => { showModel(res); });
+            else showModel(res);
             isModelLoading = false;
             const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
             onProgress({
@@ -1231,9 +1381,62 @@ document.addEventListener('DOMContentLoaded', () => {
     ['dragleave', 'drop'].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); overlay.classList.add('hidden'); }));
     // The actual file path arrives via the Python-side drop handler (see app.py),
     // which calls window.meshwright.load(path).
+    /* What a tab keeps of how its model was being looked at (tabs.js), and puts back. */
+    const VIEW_MODES = '.viewport-tools button[data-mode]';
+    const viewState = {
+        get: () => ({
+            shells: [...shellSelection],
+            highlight: shellHighlight,
+            wantedFaces,
+            reduceMode,
+            reduceLine: reduceLineState != null ? { state: reduceLineState, html: $('reduceResult').innerHTML } : null,
+            report: !$('report').classList.contains('hidden') ? reportShown : null,
+            wire: !!(window.viewer && window.viewer.showWire),
+        }),
+        set: (s, res) => {
+            if (!s) return;
+            // Only a model in several pieces has a piece list (and a live syncShells).
+            const many = !$('cardShells').classList.contains('hidden');
+            if (!s.highlight) dropShellHighlight();
+            else if (many) {
+                shellHighlight = true;
+                $('btnShellsHighlight').classList.add('active');
+            }
+            if (many) {
+                shellSelection = new Set((s.shells || []).filter(i => shellList.some(sh => sh.index === i)));
+                syncShells();
+            }
+            const mode = document.querySelector(`#reduceMode button[data-reduce="${s.reduceMode}"]`);
+            if (mode && s.reduceMode !== reduceMode) mode.click();
+            wantedFaces = Number(s.wantedFaces) || 0;
+            updateTarget();
+            if (s.reduceLine && res && s.reduceLine.state === res.state_id) {
+                $('reduceResult').innerHTML = s.reduceLine.html;
+                reduceLineState = s.reduceLine.state;
+            }
+            if (s.report) renderReport(s.report); else $('report').classList.add('hidden');
+            if (window.viewer && !!s.wire !== !!window.viewer.showWire) $('btnWire').click();
+        },
+        // A shading mode, as the toolbar would choose it but without taking the piece
+        // colours or the paint off: that was the tab's own choice, kept with it.
+        mode: m => {
+            const button = document.querySelector(`${VIEW_MODES}[data-mode="${m}"]`);
+            if (!button || button.disabled || !window.viewer) return;
+            document.querySelectorAll(VIEW_MODES).forEach(x => x.classList.toggle('active', x === button));
+            window.viewer.setMode(m);
+        },
+    };
+
     window.meshwright = {
         load: loadFile, log: logLine, offerRecovery, progress: onProgress, toast, dismissToast, showModel,
         setStatus,
+        // The engine says a tab opened, closed, was put away on disk or came back.
+        tabEvent: ev => { if (window.meshwrightTabs) window.meshwrightTabs.onEvent(ev); },
+        // For the tab strip: no model on screen (or one still busy, with {waiting: true}).
+        clearWorkspace: opts => clearWorkspaceUI(opts),
+        viewState,
+        showReport: report => renderReport(report),
+        closeModal,
         // The app's one small dialog: a title, some HTML and a row of buttons
         // ({label, primary, action}). Batch fix asks "Stop the batch?" through it.
         openModal,
@@ -1278,7 +1481,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await api().auto_fix_mesh($('chkStrict').checked, false);
             if (handleRejected(res, () => forceRepair())) return;
             if (!res.success) { setStatus(res.error, 'error', 6000); return; }
-            showModel(res);
+            if (!showModel(res)) return;          // its tab is not on screen any more
             renderReport(res.report);
             const ok = res.analysis && res.analysis.stats.is_watertight;
             const fixes = (res.report.fixes || []).length;
@@ -1322,6 +1525,12 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         try {
             const res = await api().revert_to_original();
+            if (res.stale) {                           // finished after its tab was left: kept there
+                isModelLoading = false;
+                dismissToast('load');
+                hideGlobalProgress(true);
+                return;
+            }
             if (!res.success) {
                 isModelLoading = false;
                 onProgress({ state: 'error', operation: 'load', label: 'Revert failed', error: res.error });
@@ -1337,7 +1546,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: 'Updating 3D viewport…'
             });
             await new Promise(r => requestAnimationFrame(r));
-            showModel(res);
+            if (!showModel(res)) {                // its tab is not on screen any more
+                dismissToast('load');
+                hideGlobalProgress(true);
+                return;
+            }
             isModelLoading = false;
             const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
             onProgress({
@@ -1360,7 +1573,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setStatus('Repairing (forced)…');
         const res = await api().auto_fix_mesh($('chkStrict').checked, true);
         if (!res.success) { setStatus(res.error, 'error', 6000); return; }
-        showModel(res);
+        if (!showModel(res)) return;          // its tab is not on screen any more
         renderReport(res.report);
         setStatus('Repair applied (forced)', 'ok', 4000);
     }
@@ -1373,7 +1586,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await api().fix_sliver_faces(1.0, false);
             if (handleRejected(res, async () => { const r = await api().fix_sliver_faces(1.0, true); if (r.success) showModel(r); })) return;
             if (!res.success) { setStatus(res.error, 'error', 6000); return; }
-            showModel(res);
+            if (!showModel(res)) return;          // its tab is not on screen any more
             const i = res.info;
             const left = i.after ? ` · ${i.after} left in place (removing them would tear the surface)` : '';
             toast('slivers', { kind: i.after ? 'warn' : 'ok',
@@ -1465,7 +1678,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const rebake = $('chkRebake').checked && !$('chkRebake').disabled;
             const res = await api().retopologize(target, reduceMode, $('chkSharp').checked, true, rebake);
             if (!res.success) { setStatus(res.error, 'error', 6000); return; }
-            showModel(res);
+            if (!showModel(res)) return;          // its tab is not on screen any more
             const i = res.info, d = i.deviation;
             toast('reduce-result', { kind: d.relative_pct < 5 ? 'ok' : 'warn',
                 title: `Reduced to ${fmt(i.final_faces)} faces`,

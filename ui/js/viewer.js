@@ -1614,7 +1614,7 @@ class ModelViewer {
        browser clears it. The plate grid is left out of that frame, and the whole
        view is shrunk into the picture rather than cropped, so a long model keeps
        both ends. One extra frame, only when a model is opened or saved. */
-    thumbnail(width = 256, height = 192) {
+    thumbnail(width = 256, height = 192, quality = 0.85) {
         if (!this.mesh || this.capture || this.idle) return null;
         const source = this.renderer.domElement;
         const sw = source.width, sh = source.height;
@@ -1632,13 +1632,40 @@ class ModelViewer {
             const scale = Math.min(width / sw, height / sh);
             const w = sw * scale, h = sh * scale;
             ctx.drawImage(source, (width - w) / 2, (height - h) / 2, w, h);
-            return out.toDataURL('image/jpeg', 0.85);
+            return out.toDataURL('image/jpeg', quality);
         } catch (e) {
             return null;
         } finally {
             if (this.grid) this.grid.visible = gridWas;
             this.requestRender();
         }
+    }
+
+    /* Where the camera is and what it looks at, for a model tab to come back to (tabs.js).
+       Plain arrays, so the pose outlives the geometry it was taken over. */
+    viewPose() {
+        if (!this.mesh) return null;
+        const cam = this.camera, target = this.controls.target;
+        return { position: cam.position.toArray(), target: target.toArray(), near: cam.near, far: cam.far };
+    }
+
+    /* Put the camera back where viewPose() found it. Called after the model has been
+       framed (loadGeometry with `fresh`), which has already sized the plate and the
+       light for it; only the point of view changes here. */
+    setViewPose(pose) {
+        if (!pose || !Array.isArray(pose.position) || !Array.isArray(pose.target)) return false;
+        const ok = v => v.length === 3 && v.every(n => Number.isFinite(n));
+        if (!ok(pose.position) || !ok(pose.target)) return false;
+        this.camera.position.fromArray(pose.position);
+        this.controls.target.fromArray(pose.target);
+        if (Number.isFinite(pose.near) && Number.isFinite(pose.far) && pose.near > 0 && pose.far > pose.near) {
+            this.camera.near = pose.near;
+            this.camera.far = pose.far;
+            this.camera.updateProjectionMatrix();
+        }
+        this.controls.update();
+        this.requestRender();
+        return true;
     }
 
     endCapture() {

@@ -75,25 +75,49 @@ def tab_event(event: dict):
                     f"window.meshwright.tabEvent({json.dumps(event)})")
 
 
+# The tab a call from the page is about, for the thread that runs it. pywebview runs
+# every call on a thread of its own, so this is per call. Set by the outermost
+# @_guarded frame from the tab on screen when the call began, and read by
+# AppApi.svc: a Repair asked for on model A that waits in the queue, or runs for a
+# minute while the person looks at model B, still repairs A (§4.5).
+_call = threading.local()
+
+
+def _bound_tab():
+    """The tab the current call is about, or None outside a call (or with no model open)."""
+    return getattr(_call, "tab_id", None)
+
+
 def _guarded(fn):
     """
     Turn service/validation errors into {success:false} results for the UI.
 
     A result about a model (it carries `state_id`) is also stamped with the tab it
-    came from, taken when the call began: the person may have switched tabs while
+    came from, and with `modified` (anything done to it since it was opened, read from
+    its history), taken when the call began: the person may have switched tabs while
     it ran, and the window must not draw one model's result over another (§4.5).
     The workspace is then told the tab changed, which may park another one.
+    The call is bound to that tab for its whole length (`_call`), so `self.svc`
+    keeps meaning that model even after the window has switched to another one.
     """
     def wrapper(self, *args, **kwargs):
+        outer = not getattr(_call, "bound", False)
         try:
             # getattr: a method that needs no model (About) must still answer on an
             # AppApi that was never fully built (the packaging test makes one bare).
             ws = getattr(self, "ws", None)
-            tab_id = ws.active_id if ws is not None else None
+            if outer:
+                tab_id = ws.active_id if ws is not None else None
+                _call.bound, _call.tab_id = True, tab_id
+            else:
+                tab_id = _call.tab_id               # a call inside a call keeps the outer one's tab
             result = fn(self, *args, **kwargs)
             if ws is not None and isinstance(result, dict) and result.get("success") and "state_id" in result:
                 result.setdefault("tab_id", tab_id)
                 try:
+                    # Whether the model has been changed since it was opened, as the engine
+                    # sees it (its history), so the window never guesses from the state number.
+                    result["modified"] = ws.modified(result["tab_id"])
                     ws.touched(result["tab_id"])
                 except Exception:               # noqa: BLE001 - bookkeeping must not fail an operation
                     traceback.print_exc()
@@ -105,6 +129,9 @@ def _guarded(fn):
             log(f"{fn.__name__} failed: {e}", "error")
             traceback.print_exc()
             return {"success": False, "error": str(e)}
+        finally:
+            if outer:
+                _call.bound, _call.tab_id = False, None
     wrapper.__name__ = fn.__name__
     return wrapper
 
@@ -126,7 +153,9 @@ def _heavy(operation: str):
     """
     def deco(fn):
         def wrapper(self, *args, **kwargs):
-            with self.ws.heavy_op(operation):
+            # Queued for the model the call is about, not whichever is on screen
+            # by the time the gate is reached.
+            with self.ws.heavy_op(operation, _bound_tab()):
                 return fn(self, *args, **kwargs)
         wrapper.__name__ = fn.__name__
         return wrapper
@@ -157,7 +186,18 @@ class AppApi:
 
     @property
     def svc(self) -> MeshService:
-        """The model on screen. With none open, an empty service: "No model loaded." as ever."""
+        """
+        The model the current call is about: the one on screen when the page asked,
+        even if the window has switched tabs since (see `_call`). Outside a call, the
+        model on screen. With none open, an empty service: "No model loaded." as ever.
+        """
+        bound = _bound_tab()
+        if bound is not None:
+            tab = self.ws.tabs.get(bound)
+            if tab is None:
+                raise ServiceError("That model was closed before this could finish. "
+                                   "Open it again and try once more.")
+            return tab.svc
         return self.ws.active_service()
 
     def set_window(self, window):
@@ -489,6 +529,8 @@ class AppApi:
         the tab strip arrives) puts it in place of the model on screen, as always.
         `target="new"`: a file already open is switched to, a tab still exactly as
         opened is reused, otherwise it opens in a new tab (Workspace._target).
+        `target="new_tab"` (New, Ctrl+N): never reuses a tab, but still switches to
+        a file that is already open.
         The workspace holds the heavy-operation gate while it loads.
         """
         result = self.ws.open(file_path, keep=keep, target=target)
@@ -634,8 +676,9 @@ class AppApi:
                 "sessions": [s for s in MeshService.recoverable_sessions() if s["session"] not in live]}
 
     @_guarded
-    def recover_session(self, session: str) -> dict:
-        return self.ws.recover(session)
+    def recover_session(self, session: str, target: str = "replace") -> dict:
+        """Bring back a session's last shape: into the model on screen, or (`"new_tab"`) a tab of its own."""
+        return self.ws.recover(session, target=target)
 
     @_guarded
     def discard_session(self, session: str) -> dict:
@@ -681,7 +724,7 @@ class AppApi:
         # Private, so pywebview does not offer the manager itself to the page.
         if self._updater is None:
             from engine.updater import UpdateManager
-            self._updater = UpdateManager(busy=self._update_blocker, has_model=self.ws.has_model,
+            self._updater = UpdateManager(busy=self._update_blocker, has_model=self.ws.model_count,
                                           quit_app=self._close_for_update)
         return self._updater
 

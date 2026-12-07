@@ -161,3 +161,232 @@ def test_an_assistant_can_fix_a_whole_folder(tmp_path):
         assert wrong["success"] is False
 
     _session(work)
+
+
+# ====================================================================== several models (MODEL_TABS.md P6)
+def _models(tmp_path):
+    import trimesh
+    paths = {}
+    for name, mesh in (("cube", trimesh.creation.box(extents=(30, 30, 30))),
+                       ("ball", trimesh.creation.icosphere(subdivisions=2, radius=10)),
+                       ("bar", trimesh.creation.box(extents=(60, 10, 10)))):
+        paths[name] = str(tmp_path / f"{name}.stl")
+        mesh.export(paths[name])
+    return paths
+
+
+def test_the_tools_for_several_models_are_offered_and_marked_for_what_they_do():
+    tools = {t.name: t for t in _session(lambda c: c.list_tools()).tools}
+    assert {"list_models", "open_model", "use_model", "close_model"} <= set(tools)
+    assert tools["list_models"].annotations.read_only_hint
+    assert not tools["use_model"].annotations.read_only_hint           # it changes what every tool acts on
+    assert tools["close_model"].annotations.destructive_hint
+    assert not tools["close_model"].annotations.idempotent_hint         # twice closes two models
+    assert "model_id" in tools["close_model"].input_schema["properties"]
+    assert "several models" in mcp_server.INSTRUCTIONS
+
+
+def test_an_assistant_can_hold_two_models_and_move_between_them(tmp_path):
+    paths = _models(tmp_path)
+
+    async def work(client):
+        cube = await _json(client, "open_model", {"path": paths["cube"]})
+        assert cube["success"] and cube["model_name"] == "cube.stl"
+        # Changed, so the next open is kept beside it rather than replacing it (§7).
+        sized = await _json(client, "set_size", {"longest_mm": 40})
+        assert sized["model_id"] == cube["model_id"] and sized["model_name"] == "cube.stl"
+
+        ball = await _json(client, "open_model", {"path": paths["ball"]})
+        assert ball["success"] and ball["model_name"] == "ball.stl" and ball["model_id"] != cube["model_id"]
+        assert "replaced" not in ball
+
+        listed = await _json(client, "list_models")
+        assert listed["count"] == 2 and listed["active"] == ball["model_id"]
+        by_id = {m["model_id"]: m for m in listed["models"]}
+        assert by_id[cube["model_id"]]["changed"] and not by_id[ball["model_id"]]["changed"]
+        assert by_id[cube["model_id"]]["faces"] == 12 and by_id[ball["model_id"]]["faces"] == 320
+
+        # Every tool acts on the active model, and says which one that is.
+        looked = await _json(client, "analyze")
+        assert looked["model_id"] == ball["model_id"] and looked["analysis"]["stats"]["face_count"] == 320
+
+        back = await _json(client, "use_model", {"model_id": cube["model_id"]})
+        assert back["success"] and back["model_id"] == cube["model_id"] and back["model_name"] == "cube.stl"
+        size = await _json(client, "scale_info")
+        assert size["model_id"] == cube["model_id"]
+        assert size["largest_mm"] == pytest.approx(40, abs=1e-3), "the cube came back without its change"
+        undone = await _json(client, "undo")
+        assert undone["success"] and undone["model_id"] == cube["model_id"]
+
+        # Opening a file that is already open makes it active instead of opening it twice.
+        again = await _json(client, "open_model", {"path": paths["ball"]})
+        assert again["focused_existing"] and again["model_id"] == ball["model_id"]
+        assert (await _json(client, "list_models"))["count"] == 2
+
+        unknown = await _json(client, "use_model", {"model_id": "t999"})
+        assert unknown["success"] is False and "t999" in unknown["error"] and "list_models" in unknown["error"]
+
+        closed = await _json(client, "close_model", {"model_id": cube["model_id"]})
+        assert closed["success"] and closed["closed_model_id"] == cube["model_id"]
+        assert closed["closed_model_name"] == "cube.stl" and closed["open_models"] == 1
+        assert closed["model_id"] == ball["model_id"]                 # what is active now
+        left = await _json(client, "list_models")
+        assert [m["model_id"] for m in left["models"]] == [ball["model_id"]]
+
+        last = await _json(client, "close_model")
+        assert last["success"] and last["closed_model_id"] == ball["model_id"] and last["open_models"] == 0
+        assert "model_id" not in last
+        nothing = await _json(client, "analyze")
+        assert nothing["success"] is False and "model_id" not in nothing
+
+    _session(work)
+
+
+def test_an_untouched_model_is_replaced_by_the_next_open_and_the_result_says_so(tmp_path):
+    paths = _models(tmp_path)
+
+    async def work(client):
+        cube = await _json(client, "open_model", {"path": paths["cube"]})
+        ball = await _json(client, "open_model", {"path": paths["ball"]})
+        assert ball["model_id"] == cube["model_id"] and ball["replaced"] == "cube.stl"
+        assert (await _json(client, "list_models"))["count"] == 1
+
+    _session(work)
+
+
+def test_load_model_still_replaces_the_active_model_and_leaves_the_others(tmp_path):
+    paths = _models(tmp_path)
+
+    async def work(client):
+        cube = await _json(client, "load_model", {"path": paths["cube"]})
+        assert cube["success"] and cube["model_name"] == "cube.stl"
+        await _json(client, "set_size", {"longest_mm": 40})
+        ball = await _json(client, "open_model", {"path": paths["ball"]})
+        await _json(client, "set_size", {"longest_mm": 25})
+
+        bar = await _json(client, "load_model", {"path": paths["bar"]})
+        assert bar["success"] and bar["model_id"] == ball["model_id"] and bar["model_name"] == "bar.stl"
+        history = await _json(client, "states")
+        assert [s["operation"] for s in history["states"]] == ["load"], \
+            "the replaced model's history should have gone with it"
+        listed = await _json(client, "list_models")
+        assert sorted(m["name"] for m in listed["models"]) == ["bar.stl", "cube.stl"]
+
+        demo = await _json(client, "load_demo")
+        assert demo["success"] and demo["model_id"] == ball["model_id"] and demo["model_name"] == "demo"
+        assert (await _json(client, "list_models"))["count"] == 2
+
+    _session(work)
+
+
+def test_a_method_held_across_a_switch_acts_on_the_model_active_when_it_runs(tmp_path):
+    """Scripts and tests hold `service.analyze`; it must not stay bound to the model it was taken from."""
+    paths = _models(tmp_path)
+    ws = mcp_server.service
+    ws.clear()
+    first = ws.open(paths["cube"], None, "new")
+    ws.set_size(40.0)
+    second = ws.open(paths["ball"], None, "new")
+    held = ws.analyze
+    assert held()["analysis"]["stats"]["face_count"] == 320
+    ws.switch(first["tab_id"])
+    assert held()["analysis"]["stats"]["face_count"] == 12
+    assert second["tab_id"] != first["tab_id"]
+    ws.clear()
+    assert ws.list() == []
+
+
+def test_heavy_steps_hold_the_workspace_gate_and_light_ones_do_not(monkeypatch):
+    seen = {}
+
+    def fake_repair(*args):
+        seen["repair"] = (mcp_server.service.heavy.busy, (mcp_server.service.heavy.holder or {}).get("operation"))
+        return {"success": True}
+
+    def fake_info():
+        seen["scale_info"] = mcp_server.service.heavy.busy
+        return {"success": True}
+
+    async def work(client):
+        monkeypatch.setattr(mcp_server.service, "repair", fake_repair)
+        monkeypatch.setattr(mcp_server.service, "scale_info", fake_info)
+        await _json(client, "repair")
+        await _json(client, "scale_info")
+
+    _session(work)
+    assert seen == {"repair": (True, "repair"), "scale_info": False}
+    assert not mcp_server.service.heavy.busy
+
+
+def test_models_put_away_on_disk_live_in_the_servers_own_folder_which_goes_when_it_ends(tmp_path):
+    from engine.workspace import MemoryPolicy
+    paths = _models(tmp_path)
+    # A machine where only the active model may stay in memory.
+    ws = mcp_server.make_workspace(policy=MemoryPolicy(total=8 << 30, available=8 << 30, max_hot=1),
+                                   background=False)
+    root = ws.park_root
+    try:
+        assert os.path.basename(root).startswith(mcp_server.MCP_PREFIX) and os.path.isdir(root)
+        with open(os.path.join(root, "owner.pid"), encoding="ascii") as fh:
+            assert int(fh.read()) == os.getpid()
+        first = ws.open(paths["cube"], None, "new")
+        ws.set_size(40.0)
+        ws.open(paths["ball"], None, "new")
+        parked = ws.tabs[first["tab_id"]]
+        assert parked.status == "parked"
+        folder = parked.svc._park.root
+        assert os.path.commonpath([folder, root]) == root and os.listdir(folder)
+        # It comes back whole when used.
+        back = ws.switch(first["tab_id"])
+        assert back["success"] and ws.tabs[first["tab_id"]].status == "hot"
+        assert ws.scale_info()["largest_mm"] == pytest.approx(40, abs=1e-3)
+    finally:
+        ws.close()
+    assert not os.path.exists(root)
+
+
+def test_the_folder_goes_at_exit_even_when_the_server_is_never_closed():
+    """Imported by the self-test or a script, the server is never run; its folder must still go."""
+    import subprocess
+    import sys
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-c", "import mcp_server; print(mcp_server.service.park_root)"],
+                         cwd=here, capture_output=True, text=True, timeout=300)
+    assert out.returncode == 0, out.stderr
+    root = out.stdout.strip().splitlines()[-1]
+    assert os.path.basename(root).startswith(mcp_server.MCP_PREFIX)
+    assert not os.path.exists(root)
+
+
+def test_a_folder_left_by_a_server_that_is_gone_is_swept_at_start_and_live_ones_are_left(tmp_path, monkeypatch):
+    import time
+
+    from engine import park
+    monkeypatch.setattr(park.tempfile, "gettempdir", lambda: str(tmp_path))
+    old = time.time() - 2 * park.STALE_AGE_S
+
+    def folder(name, pid, mtime):
+        path = tmp_path / (mcp_server.MCP_PREFIX + name)
+        (path / "meshwright-park-x").mkdir(parents=True)
+        (path / "meshwright-park-x" / "a.npy").write_bytes(b"x")
+        if pid is not None:
+            (path / park.OWNER).write_text(str(pid), encoding="ascii")
+        os.utime(path, (mtime, mtime))
+        return path
+
+    dead = folder("dead", 2_000_000_001, old)
+    young = folder("young", 2_000_000_001, time.time())       # an idle session's undo must survive
+    alive = folder("alive", os.getppid(), old)
+    window = tmp_path / (park.TEMP_PREFIX + "window")           # not ours to judge here
+    window.mkdir()
+    (window / park.OWNER).write_text(str(os.getppid()), encoding="ascii")
+    os.utime(window, (old, old))
+
+    ws = mcp_server.make_workspace()
+    try:
+        assert not dead.exists()
+        assert young.exists() and alive.exists() and window.exists()
+        assert os.path.dirname(ws.park_root) == str(tmp_path)
+    finally:
+        ws.close()
+    assert not os.path.exists(ws.park_root)

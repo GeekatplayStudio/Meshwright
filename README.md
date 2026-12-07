@@ -296,7 +296,7 @@ Every change creates a **numbered state**.
 - A change that would **add critical problems** or **discard most of the geometry** is rejected, your previous state is kept, and you are offered "apply anyway".
 - Every accepted state is snapshotted to disk in a background thread. If the app dies, the next start offers to **recover** it.
 - **Revert to original** is explicit, confirmed, and itself undoable.
-- **New** (<kbd>Ctrl</kbd>+<kbd>N</kbd>) or <kbd>Del</kbd> closes the model and empties the workspace, after a confirmation.
+- Closing a tab that has changes (× on the tab, <kbd>Ctrl</kbd>+<kbd>W</kbd>, or <kbd>Del</kbd>) asks first; a model as it was opened closes straight away.
 
 ### 13 · Always know what it is doing
 
@@ -392,7 +392,20 @@ A thin **Resources** tab on the left edge, under the top bar, turns green, amber
 
 ### 21 · Keeps itself up to date
 
-A few seconds after it starts, at most once a day, Meshwright asks GitHub whether a newer version is out — sending nothing but its own version number — and shows a small notice with what's new and **Update now · Not now · Skip this version**. Update now downloads the new version, checks it against GitHub's SHA-256 fingerprint, closes, installs and starts again; an open model is offered back after the restart. About → **Check for updates** does the same on demand, and the automatic check can be switched off there.
+A few seconds after it starts, at most once a day, Meshwright asks GitHub whether a newer version is out — sending nothing but its own version number — and shows a small notice with what's new and **Update now · Not now · Skip this version**. Update now downloads the new version, checks it against GitHub's SHA-256 fingerprint, closes, installs and starts again; every open model is offered back after the restart, each in its own tab. About → **Check for updates** does the same on demand, and the automatic check can be switched off there.
+
+### 22 · Tabs — several models open at once
+
+Each model you open gets a **tab** along the top of the 3D view, so you can compare two versions, fix one while another is being simplified, or keep a reference model to hand. Open, drag a file in, or press <kbd>Ctrl</kbd>+<kbd>O</kbd> and the model opens in a new tab — unless the tab on screen is still exactly as it was opened, in which case the new model takes its place. Opening a file that is already open just brings its tab to the front. **New** (<kbd>Ctrl</kbd>+<kbd>N</kbd>) and the **+** at the end of the strip always open a new tab; cancel the Open dialog and no empty tab is left behind.
+
+- **Each tab remembers its own view**: the camera, shading, detail, selected pieces, the colour and texture panels, and the last print check. Undo and redo belong to each model.
+- **Work carries on in the background.** Start a Repair on one model and switch to another: the Repair finishes on its own model, never on the one you are looking at. A message says so, and the tab gets a small mark until you look at it. Heavy work runs one job at a time; anything started while another is running waits its turn and says *Queued*.
+- **A dot on the tab** means the model has changed since it was opened. Closing it asks first — × on the tab, <kbd>Ctrl</kbd>+<kbd>W</kbd>, or a middle-click on the tab.
+- **Hover a tab** for its full file name, triangle count and how much memory it holds. Models you have not looked at for a while are put away on disk to save memory (a small arrow on the tab) and come back when you click them.
+- **Drag tabs** to put them in the order you like. With more tabs than fit, the strip scrolls, with arrows at its ends.
+- There is no limit on how many models you open; the **Resources** panel shows how much memory all of them take together.
+
+While a model pack is being made or a batch fix has the view, the tabs pause until it has finished. Tabs are not yet reopened after you close Meshwright: open models are offered back after a crash or an update, each in its own tab.
 
 
 ---
@@ -441,11 +454,15 @@ with Repair shut still shows you the report.
 |---|---|---|---|
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> Open | <kbd>Ctrl</kbd>+<kbd>S</kbd> Export STL | <kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>S</kbd> Save report | <kbd>Ctrl</kbd>+<kbd>Z</kbd> Undo |
 | <kbd>Ctrl</kbd>+<kbd>Y</kbd> Redo | <kbd>Ctrl</kbd>+<kbd>R</kbd> Repair | <kbd>Ctrl</kbd>+<kbd>U</kbd> Re-analyse | <kbd>Ctrl</kbd>+<kbd>A</kbd> Select pieces |
-| <kbd>Ctrl</kbd>+<kbd>N</kbd> Close model | <kbd>Del</kbd> Remove pieces / close | <kbd>R</kbd> Gizmo | <kbd>F</kbd> Fit |
+| <kbd>Ctrl</kbd>+<kbd>N</kbd> New tab | <kbd>Ctrl</kbd>+<kbd>W</kbd> Close tab | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> Next tab | <kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>Tab</kbd> Previous tab |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>8</kbd> That tab | <kbd>Ctrl</kbd>+<kbd>9</kbd> Last tab | <kbd>Del</kbd> Remove pieces / close tab | <kbd>R</kbd> Gizmo |
+| <kbd>F</kbd> Fit | | | |
 | <kbd>W</kbd> Wireframe | <kbd>E</kbd> Open edges | <kbd>G</kbd> Plate | <kbd>1</kbd>–<kbd>7</kbd> Views |
 | <kbd>Ctrl</kbd>+<kbd>`</kbd> Console | <kbd>Esc</kbd> Clear / close | <kbd>?</kbd> Help | <kbd>[</kbd> <kbd>]</kbd> Brush size |
 
 **While painting colour:** <kbd>[</kbd> and <kbd>]</kbd>, or <kbd>Shift</kbd>+mouse wheel, make the brush smaller and larger.
+
+**On the tabs:** middle-click a tab to close it, drag a tab to move it.
 
 **In the viewport:** click a piece to select it, <kbd>Shift</kbd>+click to add or remove one, **<kbd>Alt</kbd>+drag** to rubber-band a box over several (<kbd>Shift</kbd> as well to add them to what is already chosen), and **right-click** for what can be done to the selection.
 
@@ -470,8 +487,8 @@ the installed program is its own server:
 } }
 ```
 
-46 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
-a scene), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
+51 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+a scene, or several models at once), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
 retopologize, pieces, size, walls, printer check, colour painting, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and
 making a pack; a `meshwright://report` resource holds the diagnostics.

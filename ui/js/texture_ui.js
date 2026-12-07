@@ -14,6 +14,14 @@
     let mapsVersion = -1;
     let uvStateId = -1;
     let hasUv = false;
+    // With model tabs the version alone does not say whose maps are on screen: they are
+    // keyed on (tab, version). The last few sets are kept, so going back to a tab does
+    // not fetch megabytes of pictures again (GPU copies of them are Phase 4).
+    let mapsTab = '';
+    const mapsCache = new Map();          // `${tab}:${version}` -> maps, oldest first
+    const MAPS_KEPT = 3;
+    let lastApply = Promise.resolve();
+    const tabNow = () => (window.meshwrightTabs && window.meshwrightTabs.active) || '';
 
     // 2D UV Canvas Pan & Zoom
     let uvZoom = 1.0;
@@ -86,6 +94,7 @@
                         chkTileable ? chkTileable.checked : false
                     );
 
+                    if (res && res.stale) return;      // finished after its tab was left: tabs.js keeps it there
                     if (res && res.success) {
                         await applyTextureState(res);
                         toast('pbr', { kind: 'ok', title: 'PBR textures generated', body: 'Albedo, normal, roughness, metallic, AO and height mapped' });
@@ -163,6 +172,7 @@
         if (btnUnwrap) btnUnwrap.disabled = true;
         try {
             const res = await api().unwrap_model_uvs(force);
+            if (res && res.stale) return;              // finished after its tab was left: tabs.js keeps it there
 
             if (res && res.needs_confirm) {
                 const lost = res.has_textures
@@ -228,21 +238,33 @@
         }
         if (summary.uv_layout) { uvData = summary.uv_layout; uvStateId = summary.uv_layout.state_id; }
 
+        const tab = tabNow();
         if (!summary.has_textures) {
             textureMaps = null;
             channelImages = {};
             mapsVersion = summary.texture_version !== undefined ? summary.texture_version : -1;
+            mapsTab = tab;
             if (window.viewer) window.viewer.clearTextures();
-        } else if (summary.texture_version !== mapsVersion) {
+        } else if (summary.texture_version !== mapsVersion || tab !== mapsTab) {
             // The geometry has already been swapped, and with new maps it usually has a
             // new layout too (a re-bake, or undoing one). The old pictures on the new
             // layout are scrambled, so the model is shown plain until the new ones arrive.
-            if (mapsVersion !== -1 && window.viewer) window.viewer.clearTextures();
-            try {
-                const res = await api().get_texture_maps();
-                if (res && res.success) applyMaps(res.maps, res.texture_version);
-            } catch (e) {
-                toast('tex_fetch', { kind: 'error', title: 'Could not load the texture maps', body: String(e) });
+            const key = `${tab}:${summary.texture_version}`;
+            const kept = mapsCache.get(key);
+            if (kept) {
+                applyMaps(kept, summary.texture_version, tab);
+            } else {
+                if (mapsVersion !== -1 && window.viewer) window.viewer.clearTextures();
+                try {
+                    const res = await api().get_texture_maps();
+                    // Another tab may be on screen by now: its maps are not these.
+                    if (res && res.success && tabNow() === tab) {
+                        applyMaps(res.maps, res.texture_version, tab);
+                        remember(`${tab}:${res.texture_version}`, res.maps);
+                    }
+                } catch (e) {
+                    toast('tex_fetch', { kind: 'error', title: 'Could not load the texture maps', body: String(e) });
+                }
             }
         }
 
@@ -250,9 +272,17 @@
         if ($('uvModal') && !$('uvModal').classList.contains('hidden')) renderUvCanvas();
     }
 
-    function applyMaps(maps, version) {
+    function remember(key, maps) {
+        if (!maps) return;
+        mapsCache.delete(key);
+        mapsCache.set(key, maps);
+        while (mapsCache.size > MAPS_KEPT) mapsCache.delete(mapsCache.keys().next().value);
+    }
+
+    function applyMaps(maps, version, tab = tabNow()) {
         textureMaps = maps || null;
         mapsVersion = version !== undefined ? version : mapsVersion;
+        mapsTab = tab;
         if (!textureMaps) return;
 
         if (window.viewer) {
@@ -334,6 +364,7 @@
         channelImages = {};
         activeChannel = 'none';
         mapsVersion = -1;
+        mapsTab = '';
         uvStateId = -1;
         hasUv = false;
         const slDisplace = $('pbrDisplace');
@@ -532,9 +563,48 @@
         }
     }
 
+    /* ---------- model tabs (tabs.js) ---------- */
+    // showModel does not wait for the maps; a tab coming back waits for them before it
+    // puts its shading mode back (new maps switch the view to PBR).
+    function applyTracked(summary) {
+        lastApply = applyTextureState(summary).catch(() => {});
+        return lastApply;
+    }
+
+    function snapshot() {
+        const stats = $('uvStats');
+        const slDisplace = $('pbrDisplace');
+        return {
+            channel: activeChannel,
+            stats: stats && !stats.classList.contains('hidden') ? stats.textContent : '',
+            displace: slDisplace && !slDisplace.disabled ? parseFloat(slDisplace.value) || 0 : 0,
+        };
+    }
+
+    function restore(saved) {
+        if (!saved) return;
+        const button = document.querySelector(`#uvChannelSeg button[data-uvchannel="${saved.channel}"]`);
+        if (button) {
+            document.querySelectorAll('#uvChannelSeg button').forEach(b => b.classList.toggle('active', b === button));
+            activeChannel = saved.channel;
+        }
+        const stats = $('uvStats');
+        if (stats) {
+            stats.textContent = saved.stats || '';
+            stats.classList.toggle('hidden', !saved.stats);
+        }
+        const slDisplace = $('pbrDisplace');
+        if (slDisplace && !slDisplace.disabled && saved.displace > 0) {
+            slDisplace.value = saved.displace;
+            $('valDisplace').textContent = `${saved.displace.toFixed(1)} mm`;
+            if (window.viewer) window.viewer.setDisplacement(saved.displace);
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', init);
     window.meshwrightTexture = {
-        applyTextureState, resetTextureState, runUnwrap,
+        applyTextureState: applyTracked, resetTextureState, runUnwrap,
         openUvModal, closeUvModal, renderUvCanvas,
+        snapshot, restore, whenReady: () => lastApply,
     };
 })();

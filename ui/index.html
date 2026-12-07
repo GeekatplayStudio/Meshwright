@@ -19,13 +19,15 @@
             <span class="brand-studio">Geekatplay Studio</span>
         </button>
         <div class="topbar-actions">
-            <span class="file-name" id="fileName"></span>
+            <!-- The model's name is on its tab now (the strip over the 3D view); this stays,
+                 hidden, for anything that still reads it. -->
+            <span class="file-name hidden" id="fileName" aria-hidden="true"></span>
             <span class="state-badge" id="stateBadge" title="Current state number — every change creates a new numbered state"></span>
             <div class="seg small">
                 <button id="btnUndo" title="Undo (Ctrl+Z)" disabled>Undo</button>
                 <button id="btnRedo" title="Redo (Ctrl+Y)" disabled>Redo</button>
             </div>
-            <button id="btnNew" class="btn" title="Close the model and start over (Ctrl+N, or Delete)">New</button>
+            <button id="btnNew" class="btn" title="Open a model in a new tab (Ctrl+N). Close a tab with its &times; or Ctrl+W">New</button>
             <button id="btnComfyUI" class="btn" title="Install custom nodes into ComfyUI">ComfyUI Nodes</button>
             <button id="btnHelp" class="btn" title="Keyboard shortcuts (?)">?</button>
             <button id="btnConsole" class="btn" title="Show activity log (Ctrl+`)">Console</button>
@@ -99,12 +101,25 @@
                         <small class="resmon-note" id="resModelVersions"></small>
                     </div>
 
+                    <div class="hidden" id="resTabs">
+                        <h3 class="resmon-sub">All open models</h3>
+                        <dl class="resmon-facts">
+                            <dt>Open</dt><dd class="mono" id="resTabsCount">–</dd>
+                            <dt>Memory (estimate)</dt><dd class="mono" id="resTabsMem"
+                                title="The models in memory, the one on screen included. Models put away on disk use none.">–</dd>
+                        </dl>
+                        <small class="resmon-note" id="resTabsNote"></small>
+                    </div>
+
                     <small class="resmon-note resmon-cost" id="resCost"></small>
                 </div>
             </div>
         </aside>
 
         <section class="viewport" id="dropZone">
+            <!-- One tab per open model (tabs.js). Its own row along the top: the toolbar,
+                 the compass and everything else in the view sit below it. -->
+            <nav class="tab-strip hidden" id="tabStrip" aria-label="Open models"></nav>
             <div class="global-progress hidden" id="globalProgress">
                 <div class="global-progress-bar" id="globalProgressBar"></div>
             </div>
@@ -122,7 +137,14 @@
                 <button id="btnDemo" class="demo-link" title="Build a small broken test object in memory">Load demo model</button>
             </div>
 
-            <div class="drop-overlay hidden" id="dropOverlay"><span>Release to load</span></div>
+            <div class="drop-overlay hidden" id="dropOverlay"><span>Release to open in a new tab</span></div>
+
+            <!-- A tab whose model is still being worked on (tabs.js): shown in its place
+                 until the work is done. It also keeps clicks off the view meanwhile. -->
+            <div class="tab-wait hidden" id="tabWait" role="status" aria-live="polite">
+                <div class="empty-spinner"></div>
+                <p id="tabWaitText"></p>
+            </div>
 
             <div class="viewport-tools">
                 <div class="seg">
@@ -1031,6 +1053,7 @@
 <script src="js/viewer.js"></script>
 <script src="js/browser.js"></script>
 <script src="js/app.js"></script>
+<script src="js/tabs.js"></script>
 <script src="js/panel.js"></script>
 <script src="js/texture_ui.js"></script>
 <script src="js/printer.js"></script>

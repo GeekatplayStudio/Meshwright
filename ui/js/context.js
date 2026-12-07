@@ -41,6 +41,7 @@
         status(`${label}…`);
         try {
             const res = await work();
+            if (res && res.stale) { status('', 'ok'); return; }   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 status((res && res.error) || `${label} failed`, 'error', 7000);
                 return;

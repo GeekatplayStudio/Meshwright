@@ -247,6 +247,9 @@
         }
     }
 
+    // The tab strip pauses while a pack is made: the 3D view is its camera (tabs.js).
+    window.meshwrightPack = { get busy() { return busy; } };
+
     document.addEventListener('DOMContentLoaded', () => {
         $('btnPack').addEventListener('click', make);
         // A transparent picture has no background colour, so the choice is for the video then.

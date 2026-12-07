@@ -10,10 +10,12 @@ From source:        .venv\\Scripts\\python mcp_server.py      (or run-mcp.bat)
 Setup for Claude:   Meshwright's About panel shows the exact lines for this PC, and can
                     add them to Claude Desktop itself. See docs/MCP.md.
 """
+import atexit
 import base64
 import contextlib
 import json
 import os
+import shutil
 import sys
 import threading
 
@@ -31,15 +33,22 @@ except ImportError as missing:                       # pragma: no cover - depend
         f"({missing})\n")
     raise SystemExit(1)
 
-from engine.service import MeshService, ServiceError
+from engine.service import ServiceError
 from engine.validation import ValidationError
 from engine.version import __version__
+from engine.workspace import Workspace
 
 INSTRUCTIONS = """\
 Meshwright checks and fixes 3D models for printing, and saves them for printers, games and the web.
-It works on one model at a time, in millimetres with Z up. Every change is a numbered state:
-undo, redo and revert are always available, and a change that would make the model measurably
-worse is refused (pass force=true only when the person asks for it).
+It works in millimetres with Z up. Every change is a numbered state: undo, redo and revert are
+always available, and a change that would make the model measurably worse is refused (pass
+force=true only when the person asks for it).
+
+It can hold several models at once, each with its own undo history. Every tool works on the
+active model, and every result names it (model_id, model_name). open_model opens another model
+and makes it active; use_model switches; list_models shows what is open; close_model closes one.
+load_model replaces the active model. Models you are not using may be put away on disk to save
+memory; they come back when used.
 
 A good order of work:
 1. load_model (or inspect_file first for a file with many objects), then read the issues and score.
@@ -75,9 +84,80 @@ def _progress(**kw):
         _status.update(label=None, eta=None)
 
 
-# No crash-recovery snapshots: an assistant's session is not the person's unsaved work,
-# and a server ended by its client never gets to tidy them away. Undo is kept in memory.
-service = MeshService(log=_log, autosave=False, progress=_progress)
+MCP_PREFIX = "meshwright-mcp-"
+
+
+class AssistantWorkspace(Workspace):
+    """
+    The assistant's own open models (docs/design/MODEL_TABS.md §4.6, decision Q8: this
+    process never sees the window's tabs).
+
+    Tools were written against one MeshService as `service.repair(...)`, and so were
+    scripts and tests. Any name the workspace does not have itself is therefore passed
+    to the active model's service. A method is looked up again on every call rather
+    than bound when it is fetched: a reference held across `use_model` must act on the
+    model that is active when it runs, not on the one that was active when it was
+    taken, or a repair would land on a model the assistant has moved away from.
+
+    Everything on disk lives under `park_root`, which goes when the server ends.
+    """
+
+    def __getattr__(self, name):
+        # Only reached for names the workspace lacks. Private names never pass through:
+        # an attribute read before __init__ has set it must fail, not recurse.
+        if name.startswith("_"):
+            raise AttributeError(name)
+        value = getattr(self.active_service(), name)
+        if not callable(value):
+            return value
+
+        def on_active_model(*args, **kwargs):
+            return getattr(self.active_service(), name)(*args, **kwargs)
+        on_active_model.__name__ = name
+        on_active_model.__doc__ = getattr(value, "__doc__", None)
+        return on_active_model
+
+    def clear(self) -> dict:
+        """Close every model: the server as it was when it started."""
+        closed = []
+        for info in self.list():
+            self.close_tab(info["id"])
+            closed.append(info["name"])
+        if not closed:
+            return self.active_service().clear()
+        return {"success": True, "cleared": True, "closed": closed}
+
+    def close(self, keep_recovery: bool = False) -> None:
+        try:
+            super().close(keep_recovery=keep_recovery)
+        finally:
+            if self.park_root:
+                shutil.rmtree(self.park_root, ignore_errors=True)
+
+
+def make_workspace(**kw) -> AssistantWorkspace:
+    """
+    A workspace with no crash-recovery snapshots (an assistant's session is not the
+    person's unsaved work, and a server ended by its client never gets to tidy them
+    away), and one temporary folder for every model's undo and park files.
+
+    A server its client killed cannot delete that folder, so each start removes ones
+    left by servers that are gone (engine/park.py's rule: over a day old, owner not
+    running; an assistant's session can sit idle for hours and must keep its undo).
+    """
+    from engine import park
+    with contextlib.suppress(Exception):         # tidying must never stop the server starting
+        park.sweep_stale(prefix=MCP_PREFIX)
+    try:
+        root = park.temporary_root(prefix=MCP_PREFIX)
+    except OSError:
+        root = None                              # each model makes its own temp folder, as before
+    if root:
+        atexit.register(shutil.rmtree, root, True)   # a close() that never ran (an import, a test)
+    return AssistantWorkspace(log=_log, progress=_progress, autosave=False, park_root=root, **kw)
+
+
+service = make_workspace()
 
 
 def _strip(res: dict) -> dict:
@@ -99,17 +179,50 @@ def _strip(res: dict) -> dict:
     return res
 
 
-def _call_raw(fn, *args, **kwargs) -> dict:
+def _stamp(out: dict, began) -> None:
+    """
+    Say which model a result is about. The workspace calls it a tab (`tab_id`); an
+    assistant knows it as a model. A result that names its tab (an open, a switch) is
+    about that one; otherwise it is about the model that was active when the call
+    began, or, if that one was just closed, the one active now.
+    """
+    tid = out.pop("tab_id", None) or began
+    tab = service.tabs.get(tid) if tid else None
+    if tab is None and service.active_id:
+        tab = service.tabs.get(service.active_id)
+    if tab is None:
+        return
+    out["model_id"], out["model_name"] = tab.id, tab.name
+    if out.get("success") and "state_id" in out:
+        try:
+            service.touched(tab.id)              # it may hold more now; another model may be put away
+        except Exception:                        # noqa: BLE001 - bookkeeping must not fail an operation
+            pass
+
+
+def _call_raw(fn, *args, heavy=None, about_model=True, **kwargs) -> dict:
+    """
+    One tool call. `heavy` names an operation that takes seconds to minutes and
+    gigabytes at its peak: it holds the workspace's gate, which first puts other
+    models away on disk if memory is short. Every call here already runs one at a
+    time, so the gate never makes anything wait; it is only ever taken under
+    `_one_at_a_time` and before any model's lock, and the parking thread never
+    takes it, so it cannot deadlock.
+    """
     with _one_at_a_time:
         _log_lines.clear()
+        began = service.active_id
         try:
-            out = fn(*args, **kwargs)
+            with service.heavy_op(heavy) if heavy else contextlib.nullcontext():
+                out = fn(*args, **kwargs)
         except (ServiceError, ValidationError) as e:
             out = {"success": False, "error": str(e)}
         except Exception as e:                       # noqa: BLE001 - an engine fault must not end the conversation
             out = {"success": False, "error": f"Meshwright hit an unexpected problem ({type(e).__name__}: {e}). "
                                               "The model is as it was before this step; undo is still available."}
         out = dict(out) if isinstance(out, dict) else {"success": True, "result": out}
+        if about_model:
+            _stamp(out, began)
         out["log"] = list(_log_lines)
         return out
 
@@ -121,7 +234,7 @@ def _call(fn, *args, **kwargs) -> str:
 HEARTBEAT_S = 5.0
 
 
-async def _run(ctx, fn, *args, raw=False, **kwargs):
+async def _run(ctx, fn, *args, raw=False, heavy=None, about_model=True, **kwargs):
     """
     Run an engine call off the event loop, telling the client it is still working.
 
@@ -149,7 +262,8 @@ async def _run(ctx, fn, *args, raw=False, **kwargs):
     async with anyio.create_task_group() as tg:
         tg.start_soon(heartbeat)
         try:
-            return await anyio.to_thread.run_sync(lambda: worker(fn, *args, **kwargs))
+            return await anyio.to_thread.run_sync(
+                lambda: worker(fn, *args, heavy=heavy, about_model=about_model, **kwargs))
         finally:
             done.set()
 
@@ -170,27 +284,92 @@ SAVE = {"destructive": True, "idempotent": True}    # writes a file, replacing o
 async def inspect_file(path: str, ctx: Context) -> str:
     """List what is inside a model file (objects, triangles, textures) without opening it.
     Use before load_model on a scene file with many objects, then pass the names to keep."""
-    return await _run(ctx, service.inspect_parts, path)
+    return await _run(ctx, service.inspect_parts, path, about_model=False)
 
 
 @mcp.tool(**_hints("Open a model", **EDIT))
 async def load_model(path: str, ctx: Context, keep: list[str] | None = None) -> str:
     """Open a 3D model (OBJ, FBX, GLB/GLTF, STL, PLY, 3MF, DAE, OFF, BLEND) and return full diagnostics:
     issues with severity, stats, pieces ('shells'), and a 0-100 readiness score. `keep` opens only
-    the named objects (names from inspect_file). Replaces the current model and its history."""
-    return await _run(ctx, service.load, path, keep)
+    the named objects (names from inspect_file). Replaces the active model and its history; to keep
+    it open as well, use open_model."""
+    return await _run(ctx, service.open, path, keep, "replace")
 
 
 @mcp.tool(**_hints("Open the demo model", **EDIT))
 async def load_demo(ctx: Context) -> str:
-    """Open Meshwright's built-in test object: a sphere with a hole and a loose cube. Useful to try things out."""
-    return await _run(ctx, service.load_demo)
+    """Open Meshwright's built-in test object: a sphere with a hole and a loose cube. Useful to try things out.
+    Replaces the active model."""
+    return await _run(ctx, service.open_demo, "replace")
 
 
-@mcp.tool(**_hints("Close the model", destructive=True, idempotent=True))
-async def close_model(ctx: Context) -> str:
-    """Drop the open model and its undo history. Files on disk are not touched."""
-    return await _run(ctx, service.clear)
+# ---------------------------------------------------------------------- several models
+def _open_ids() -> str:
+    listed = service.list()
+    return ", ".join(f"{t['id']} ({t['name']})" for t in listed) or "none"
+
+
+def _known(model_id: str) -> str:
+    """The model's id if it is open; otherwise a plain sentence naming the ones that are."""
+    service.list()                                   # a model loaded behind the workspace's back is adopted
+    model_id = str(model_id or "").strip()
+    if model_id not in service.tabs:
+        raise ServiceError(f"No open model has the id '{model_id}'. Open now: {_open_ids()}. "
+                           "list_models shows them.")
+    return model_id
+
+
+@mcp.tool(**_hints("Open models", **LOOK))
+async def list_models(ctx: Context) -> str:
+    """Every model open in this session: its model_id, name, file, faces, current state, whether it has
+    been changed since it was opened, whether it is put away on disk to save memory (it comes back when
+    used), and which one is active. Every other tool works on the active one."""
+    def listing():
+        models = [{"model_id": t["id"], "name": t["name"], "file_path": t["file_path"], "faces": t["faces"],
+                   "state_id": t["state_id"], "changed": t["modified"], "on_disk": t["status"] == "parked",
+                   "active": t["active"]} for t in service.list()]
+        return {"success": True, "count": len(models), "active": service.active_id, "models": models}
+    return await _run(ctx, listing, about_model=False)
+
+
+@mcp.tool(**_hints("Open another model", **EDIT))
+async def open_model(path: str, ctx: Context, keep: list[str] | None = None) -> str:
+    """Open a model alongside the ones already open and make it the active one; the others keep their
+    undo history. Takes the same files and `keep` as load_model and returns the same diagnostics.
+    A file already open (with the same `keep`) is made active instead of being opened twice
+    (focused_existing). A model that has not been changed at all since it was opened is replaced by
+    this one rather than kept beside it (`replaced` names it)."""
+    def opening():
+        before = {t["id"]: t["name"] for t in service.list()}
+        res = service.open(path, keep, "new")
+        tid = res.get("tab_id")
+        if res.get("success") and tid in before and not res.get("focused_existing"):
+            res["replaced"] = before[tid]
+        return res
+    return await _run(ctx, opening)
+
+
+@mcp.tool(**_hints("Switch to another open model", idempotent=True))
+async def use_model(model_id: str, ctx: Context) -> str:
+    """Make an open model (a model_id from list_models) the active one, and return its diagnostics.
+    Changes nothing in any model."""
+    return await _run(ctx, lambda: service.switch(_known(model_id)))
+
+
+# Not idempotent any more: with several open, calling it twice closes two models.
+@mcp.tool(**_hints("Close a model", destructive=True))
+async def close_model(ctx: Context, model_id: str = "") -> str:
+    """Close one model (the active one if model_id is empty) and drop its undo history. Files on disk
+    are not touched. If it was the active one, the next open model becomes active."""
+    def closing():
+        tid = _known(model_id) if str(model_id or "").strip() else service.active_id
+        name = service.tabs[tid].name if tid in service.tabs else None
+        res = dict(service.close_tab(tid))
+        res.pop("active", None)
+        res.update(closed_model_id=tid, closed_model_name=name, open_models=len(service.tabs),
+                   tab_id=service.active_id)
+        return res
+    return await _run(ctx, closing)
 
 
 # ====================================================================== looking
@@ -245,7 +424,7 @@ async def list_printers(ctx: Context, search: str = "") -> str:
         found = [m for m in machines if all(w in f"{m['maker']} {m['model']}".lower() for w in words)]
         return {"success": True, "count": len(found), "printers": [line(m) for m in found[:60]],
                 **({"more": f"{len(found) - 60} more; search more narrowly"} if len(found) > 60 else {})}
-    return await _run(ctx, pick)
+    return await _run(ctx, pick, about_model=False)
 
 
 @mcp.tool(**_hints("Check against a printer", **LOOK))
@@ -253,13 +432,14 @@ async def check_printer(ctx: Context, printer_id: str = "", technology: str = ""
                         pixel_um: float = 0.0, layer_mm: float = 0.0, thorough: bool = False) -> str:
     """Measure the model against one printer: what is too fine to print, and whether it fits.
     Give a printer_id from list_printers, or technology ('fdm' or 'resin') with nozzle_mm or pixel_um."""
-    return await _run(ctx, service.printability, printer_id, technology, pixel_um, nozzle_mm, layer_mm, thorough)
+    return await _run(ctx, service.printability, printer_id, technology, pixel_um, nozzle_mm, layer_mm, thorough,
+                      heavy="printability")
 
 
 @mcp.tool(**_hints("Measure wall thickness", **LOOK))
 async def check_walls(ctx: Context, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> str:
     """Measure wall thickness and report where it is thinner than min_wall_mm (or what nozzle_mm can print)."""
-    return await _run(ctx, service.wall_check, min_wall_mm, nozzle_mm)
+    return await _run(ctx, service.wall_check, min_wall_mm, nozzle_mm, heavy="wall_check")
 
 
 @mcp.tool(**_hints("Measure a ring", **LOOK))
@@ -285,20 +465,20 @@ async def states(ctx: Context) -> str:
 async def repair(ctx: Context, strict_watertight: bool = True, force: bool = False) -> str:
     """Run the staged repair pipeline (cleanup, orientation, hole filling, MeshFix, MeshLab, Manifold3D,
     voxel remesh as last resort). Rejected automatically if it would make things worse unless force=True."""
-    return await _run(ctx, service.repair, strict_watertight, force)
+    return await _run(ctx, service.repair, strict_watertight, force, heavy="repair")
 
 
 @mcp.tool(**_hints("Fix sliver triangles", **EDIT))
 async def fix_slivers(ctx: Context, min_angle_deg: float = 1.0, force: bool = False) -> str:
     """Collapse needle triangles and flip cap triangles thinner than min_angle_deg degrees."""
-    return await _run(ctx, service.fix_slivers, min_angle_deg, force)
+    return await _run(ctx, service.fix_slivers, min_angle_deg, force, heavy="fix_slivers")
 
 
 @mcp.tool(**_hints("Simplify", **EDIT))
 async def simplify(ctx: Context, keep_fraction: float = 0.5, force: bool = False, rebake: bool = False) -> str:
     """Quadric decimation. keep_fraction=0.5 keeps half of the faces. rebake=True gives a textured
     model a fresh UV layout and bakes its texture onto it from the detailed surface."""
-    return await _run(ctx, service.simplify, keep_fraction, force, rebake)
+    return await _run(ctx, service.simplify, keep_fraction, force, rebake, heavy="simplify")
 
 
 @mcp.tool(**_hints("Retopologize", **EDIT))
@@ -307,7 +487,8 @@ async def retopologize(target_faces: int, ctx: Context, method: str = "quadriflo
     """Smart retopology / aggressive low-poly reduction to an absolute face count.
     method: quadriflow (clean curvature-aligned quads, best for organic/low-poly), isotropic (uniform triangles),
     quadric (topology-preserving collapse, keeps hard edges). Reports surface deviation in mm."""
-    return await _run(ctx, service.retopo, target_faces, method, preserve_sharp, adaptive, rebake)
+    return await _run(ctx, service.retopo, target_faces, method, preserve_sharp, adaptive, rebake,
+                      heavy="retopo")
 
 
 @mcp.tool(**_hints("Remove pieces", **EDIT))
@@ -325,13 +506,13 @@ async def keep_shells(indices: list[int], ctx: Context) -> str:
 @mcp.tool(**_hints("Merge pieces", **EDIT))
 async def merge_shells(indices: list[int], ctx: Context) -> str:
     """Fuse the listed pieces into one solid where they touch or overlap."""
-    return await _run(ctx, service.merge_pieces, indices)
+    return await _run(ctx, service.merge_pieces, indices, heavy="merge_pieces")
 
 
 @mcp.tool(**_hints("Simplify some pieces", **EDIT))
 async def simplify_shells(indices: list[int], ctx: Context, keep_fraction: float = 0.5) -> str:
     """Reduce only the listed pieces, leaving the rest at full detail."""
-    return await _run(ctx, service.optimize_pieces, indices, keep_fraction)
+    return await _run(ctx, service.optimize_pieces, indices, keep_fraction, heavy="optimize_pieces")
 
 
 @mcp.tool(**_hints("Move pieces", **EDIT))
@@ -378,7 +559,8 @@ async def scale_info(ctx: Context) -> str:
 async def thicken_walls(ctx: Context, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0, force: bool = False) -> str:
     """Thicken walls thinner than min_wall_mm by moving the surface outward there, a gentle step per
     call (call again for more). Faces are not added or removed, so colours stay where they are."""
-    return await _run(ctx, service.thicken_walls, min_wall_mm, nozzle_mm, force)
+    return await _run(ctx, service.thicken_walls, min_wall_mm, nozzle_mm, force,
+                      heavy="thicken_walls")
 
 
 @mcp.tool(**_hints("Correct a ring", **EDIT))
@@ -388,13 +570,13 @@ async def fix_ring(ctx: Context, target_us: float = 0.0, target_iso: float = 0.0
     """Repair a ring and true its bore to a size (US or ISO), with a comfort fit and softened edges.
     Needs Blender installed."""
     return await _run(ctx, service.fix_ring, target_iso, target_us, comfort, bevel_mm, min_thickness_mm,
-                      scale_percent, repair_first)
+                      scale_percent, repair_first, heavy="fix_ring")
 
 
 @mcp.tool(**_hints("New UV layout", **EDIT))
 async def unwrap_uvs(ctx: Context, force: bool = False) -> str:
     """Give the model a fresh UV layout (texture coordinates)."""
-    return await _run(ctx, service.unwrap_uvs, force)
+    return await _run(ctx, service.unwrap_uvs, force, heavy="unwrap")
 
 
 @mcp.tool(**_hints("Textures from a photo", **EDIT))
@@ -402,7 +584,7 @@ async def make_textures(image_path: str, ctx: Context, normal_strength: float = 
                         min_roughness: float = 0.2, max_roughness: float = 0.85, tileable: bool = False) -> str:
     """Make a full PBR texture set (colour, normal, roughness, metallic, AO, height) from one image file."""
     return await _run(ctx, service.generate_pbr_textures, image_path, normal_strength, True, min_roughness,
-                      max_roughness, metallic, 1.0, tileable)
+                      max_roughness, metallic, 1.0, tileable, heavy="pbr_gen")
 
 
 @mcp.tool(**_hints("Reload edited textures", **EDIT))
@@ -418,7 +600,8 @@ async def reduce_colours(ctx: Context, count: int = 4, mode: str = "families", f
     """Paint the model in at most `count` filament colours, one per face, for a multi-colour printer.
     mode: families (shades merge), closest, or primary. filaments: hex colours of the spools owned.
     priority: area (small colours give way) or difference (distinct colours are kept)."""
-    return await _run(ctx, service.reduce_colours, count, mode, filaments, min_detail_mm, priority)
+    return await _run(ctx, service.reduce_colours, count, mode, filaments, min_detail_mm, priority,
+                      heavy="reduce_colours")
 
 
 @mcp.tool(**_hints("Repaint a colour range", **EDIT))
@@ -455,7 +638,7 @@ async def merge_colours(slot: int, into: int, ctx: Context) -> str:
 @mcp.tool(**_hints("Tidy colour specks", **EDIT))
 async def tidy_colours(ctx: Context, min_detail_mm: float = 0.8) -> str:
     """Repaint colour specks smaller than min_detail_mm across to match what surrounds them."""
-    return await _run(ctx, service.tidy_colours, min_detail_mm)
+    return await _run(ctx, service.tidy_colours, min_detail_mm, heavy="tidy_colours")
 
 
 @mcp.tool(**_hints("Remove filament paint", **EDIT))
@@ -526,7 +709,7 @@ async def make_model_pack(folder: str, ctx: Context, model_files: bool = True, w
         result = finished.get("result", {})
         return {"success": True, "folder": started["pack"]["folder"], "models": started["pack"]["models"],
                 "web": started["pack"].get("web"), "size_mb": result.get("size_mb"), "zip": result.get("zip")}
-    return await _run(ctx, make)
+    return await _run(ctx, make, heavy="pack")
 
 
 @mcp.tool(**_hints("Fix a whole folder", destructive=False))
@@ -542,14 +725,14 @@ async def batch_fix_folder(folder: str, ctx: Context, subfolders: bool = False, 
                "quads": quads, "format": format}
     if reduce_value:
         options["reduce_value"] = reduce_value
-    return await _run(ctx, service.batch_start, folder, subfolders, options)
+    return await _run(ctx, service.batch_start, folder, subfolders, options, about_model=False)
 
 
 @mcp.tool(**_hints("Batch progress", **LOOK))
 async def batch_status(ctx: Context) -> str:
     """Progress of the folder batch: state, how many are done, the current model and step, each result,
     and the CSV report's path when it ends."""
-    return await _run(ctx, service.batch_status)
+    return await _run(ctx, service.batch_status, about_model=False)
 
 
 @mcp.tool(**_hints("Pause, resume or stop the batch"))
@@ -559,7 +742,7 @@ async def batch_control(action: str, ctx: Context) -> str:
         str(action).lower())
     if act is None:
         return json.dumps({"success": False, "error": "action must be pause, resume or stop"})
-    return await _run(ctx, act)
+    return await _run(ctx, act, about_model=False)
 
 
 @mcp.tool(**_hints("Save the report", **SAVE))

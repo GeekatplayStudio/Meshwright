@@ -804,6 +804,9 @@
 
     window.meshwrightBrowser = {
         open, close, isOpen, pictureOfOpened, pictureOfSaved,
+        // Another model's tab is now on screen: a picture still to be taken of the
+        // last one opened would be of the wrong model, so it is not taken.
+        otherModel: () => { onScreen++; },
         // The wording of the history cards, without the page. tests/test_history_view.cjs.
         words: { whenText, cardLines, cardNote, canOpen, matches },
     };
