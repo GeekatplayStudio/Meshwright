@@ -580,6 +580,40 @@ def test_a_session_left_by_2_2_0_is_still_offered_and_restored():
         api.ws.close()
 
 
+def test_restored_and_recovered_tabs_come_over_the_binary_preview_transport(tmp_path, textured):
+    """Phase 7: what the window draws first after a restart goes by the loopback server too."""
+    import test_preview_transport as PT
+
+    from app import AppApi
+    ws = _ws()
+    ws.open(textured)
+    ws.active_service().set_size(30.0)
+    ws.open(_stl(tmp_path, "b.stl", size=20.0))
+    ws.switch(ws.order[0])
+    ws.close(keep_recovery=True, reason="quit")
+    box = trimesh.creation.box(extents=[12, 12, 12])
+    _v1_session(f"20261201-101010-{DEAD_PID}", box, reason="update")
+    api = AppApi(workspace=_ws())
+    try:
+        out = api.ws.restore_previous()             # main(), before the window
+        assert out["restored"] == 2
+        assert api.preview_transport(True, PT.ORIGIN)["binary"]
+        listed = api.tabs_list()
+        res = api.tab_switch(listed["active"])      # tabs.js greet() -> fetchTab()
+        assert res["success"] and "preview_url" in res and "preview" not in res
+        status, _, body = PT._get(res["preview_url"])
+        assert status == 200
+        shown = PT._decode(body, res["preview_layout"])
+        assert shown["face_count"] == len(api.ws.active_service().mesh.faces), "the whole small model"
+        session = api.recoverable_sessions()["sessions"][0]["session"]
+        back = api.recover_session(session, "new_tab")
+        assert back["success"] and "preview_url" in back and "preview" not in back
+        assert PT._get(back["preview_url"])[0] == 200
+    finally:
+        api._stop_preview()
+        api.ws.close()
+
+
 def test_v1_folders_that_hold_nothing_are_tidied_but_never_one_with_a_snapshot():
     box = trimesh.creation.box()
     keep = _v1_session(f"20261201-101010-{DEAD_PID}", box)

@@ -26,7 +26,7 @@
     // Calls that are not about the model on screen: dialogs, settings, the browser,
     // the batch, updates, the tabs themselves, and the opening/closing flows, which
     // place their result themselves. They are passed through untouched.
-    const GLOBAL_PREFIXES = ['browse_', 'batch_', 'update_', 'mcp_', 'tab_', 'tabs_', 'select_'];
+    const GLOBAL_PREFIXES = ['browse_', 'batch_', 'update_', 'mcp_', 'tab_', 'tabs_', 'select_', 'preview_'];
     const GLOBAL = new Set([
         'about_info', 'open_url', 'detect_comfyui', 'install_comfyui_nodes', 'pick_blender_dialog',
         'set_blender_path', 'blender_status', 'list_printers', 'resource_usage', 'workspace_memory',
@@ -170,6 +170,8 @@
             if (!res || typeof res !== 'object') return res;
             const out = { ...res };
             delete out.preview;
+            delete out.preview_url;
+            delete out.preview_layout;
             if (out.uv_layout) delete out.uv_layout;
             return out;
         },
@@ -359,9 +361,19 @@
         const a = bridge();
         // Not ready until the engine's functions are there (the object comes first).
         if (!a || typeof a.tab_switch !== 'function') return false;
+        // Innermost, on every function: an answer's preview is fetched over the binary
+        // transport (preview_transport.js) before this guard or any caller sees it.
+        const transport = window.meshwrightPreview || null;
+        if (transport) transport.install(a);
         for (const name of Object.keys(a)) {
-            const fn = a[name];
-            if (typeof fn !== 'function' || fn.__mwTabs || logic.isGlobal(name)) continue;
+            const raw = a[name];
+            if (typeof raw !== 'function' || raw.__mwTabs) continue;
+            const fn = transport ? transport.wrap(raw, name) : raw;
+            if (logic.isGlobal(name)) {
+                fn.__mwTabs = true;
+                a[name] = fn;
+                continue;
+            }
             const guarded = function (...args) {
                 const start = active;
                 begin(start);
@@ -383,6 +395,8 @@
             guarded.__mwTabs = true;
             a[name] = guarded;
         }
+        // Every function is wrapped now: the engine may start sending preview URLs.
+        if (transport) transport.hello();
         return true;
     }
 

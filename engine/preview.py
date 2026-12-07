@@ -6,8 +6,14 @@ the expensive part of loading: a five-million-triangle mesh is 147 MB of base64 
 time it has crossed the bridge into the page. So above a threshold the preview is
 decimated — the *display* is simplified, never the model. Diagnostics, repair,
 reduction and export always work on the mesh Meshwright is holding.
+
+In the window the arrays usually do not cross the bridge at all: they go to the page
+as one binary body over a loopback connection (engine/preview_server.py), and the
+base64 form is the fallback (MODEL_TABS.md §5g).
 """
 import base64
+import contextlib
+import threading
 
 import numpy as np
 import trimesh
@@ -30,9 +36,85 @@ DEFAULT_PREVIEW_FACES = 900_000
 # and can collapse a small part away entirely.
 MIN_SHELL_FACES = 64
 
+# The arrays of a preview and the type each crosses to the page as, in the order the
+# binary transport lays them out (MODEL_TABS.md §5g). Everything else in a preview
+# (face_count, detail, shell_face_counts) is small and travels as JSON.
+PREVIEW_ARRAYS = (
+    ("vertices", np.float32),
+    ("faces", np.uint32),
+    ("boundary_edges", np.uint32),
+    ("uvs", np.float32),
+    ("paint_slots", np.uint8),
+)
+
+# Whether previews built on this thread keep their arrays as numpy arrays instead of
+# base64 text: set only by the window's API boundary (app.py `_guarded`) while the
+# binary transport is up, which turns them into a URL before the answer leaves. Every
+# other caller (the MCP server, scripts, tests, a background thread) gets base64 as ever.
+_raw = threading.local()
+
+
+@contextlib.contextmanager
+def raw_arrays(on: bool = True):
+    """Previews built inside this block, on this thread, keep raw arrays (see `_raw`)."""
+    before = getattr(_raw, "on", False)
+    _raw.on = bool(on)
+    try:
+        yield
+    finally:
+        _raw.on = before
+
 
 def _b64(array, dtype) -> str:
     return base64.b64encode(np.ascontiguousarray(array, dtype=dtype).tobytes()).decode("ascii")
+
+
+def _keep(array, dtype) -> np.ndarray:
+    """The raw form: the array exactly as the base64 form would have encoded it."""
+    return np.ascontiguousarray(array, dtype=dtype)
+
+
+def is_raw(preview) -> bool:
+    """Whether a preview still holds numpy arrays (built inside `raw_arrays`)."""
+    return isinstance(preview, dict) and any(isinstance(preview.get(name), np.ndarray)
+                                             for name, _ in PREVIEW_ARRAYS)
+
+
+def to_base64(preview: dict) -> dict:
+    """The base64 form of a preview, whichever form it is in (today's wire format)."""
+    if not is_raw(preview):
+        return preview
+    out = dict(preview)
+    for name, dtype in PREVIEW_ARRAYS:
+        if isinstance(out.get(name), np.ndarray):
+            out[name] = _b64(out[name], dtype)
+    return out
+
+
+# Each array starts on a multiple of this many bytes in the binary body, so the page can
+# view it in place as a Float32Array / Uint32Array without copying it.
+ALIGN = 16
+
+
+def binary_layout(preview: dict) -> tuple[list, dict]:
+    """
+    How a raw preview goes over the binary transport: the arrays in body order, and
+    the layout the page needs to read them back (offsets, types, counts, shapes, the
+    total length and every field that is not an array).
+    """
+    arrays, entries, offset = [], [], 0
+    for name, dtype in PREVIEW_ARRAYS:
+        value = preview.get(name)
+        if value is None:
+            continue
+        arr = np.ascontiguousarray(value, dtype=dtype)
+        offset = -(-offset // ALIGN) * ALIGN
+        entries.append({"name": name, "dtype": np.dtype(dtype).name, "offset": offset,
+                        "count": int(arr.size), "shape": [int(s) for s in arr.shape]})
+        arrays.append((offset, arr))
+        offset += arr.nbytes
+    fields = {k: v for k, v in preview.items() if k not in dict(PREVIEW_ARRAYS)}
+    return arrays, {"bytes": offset, "arrays": entries, "fields": fields}
 
 
 def _decimate_block(vertices, faces, uvs, keep):
@@ -159,7 +241,8 @@ def display_key(max_faces, shell_face_counts, detail) -> tuple:
 def build_mesh_preview(mesh: trimesh.Trimesh, corner_uv=None, max_faces: int | None = None,
                        shell_face_counts=None, detail: float | None = None, face_slots=None, cache=None) -> dict:
     """
-    Serialize mesh geometry to base64 typed arrays for the Three.js client.
+    Serialize mesh geometry to base64 typed arrays for the Three.js client (inside
+    `raw_arrays()`, the same arrays as numpy arrays, for the binary transport).
 
     The mesh Meshwright holds is welded. A GPU vertex buffer cannot be: it needs one
     UV per vertex. Decimation is performed on the welded geometry FIRST to keep topology
@@ -207,10 +290,12 @@ def build_mesh_preview(mesh: trimesh.Trimesh, corner_uv=None, max_faces: int | N
         if split_uv is not None:
             split_uv = np.asarray(split_uv)[origin]
 
+    # Base64 text for the bridge, or the arrays themselves for the binary transport.
+    enc = _keep if getattr(_raw, "on", False) else _b64
     out = {
-        "vertices": _b64(vertices, np.float32),
-        "faces": _b64(faces, np.uint32),
-        "boundary_edges": _b64(boundary, np.uint32),
+        "vertices": enc(vertices, np.float32),
+        "faces": enc(faces, np.uint32),
+        "boundary_edges": enc(boundary, np.uint32),
         "face_count": len(faces),
         "detail": {
             "reduced": bool(reduce_now),
@@ -223,7 +308,7 @@ def build_mesh_preview(mesh: trimesh.Trimesh, corner_uv=None, max_faces: int | N
     if reduce_now and shell_face_counts:
         out["shell_face_counts"] = [int(c) for c in shell_face_counts]
     if split_uv is not None:
-        out["uvs"] = _b64(split_uv, np.float32)
+        out["uvs"] = enc(split_uv, np.float32)
     if paint_slots is not None:
-        out["paint_slots"] = _b64(paint_slots, np.uint8)
+        out["paint_slots"] = enc(paint_slots, np.uint8)
     return out
