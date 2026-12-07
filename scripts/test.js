@@ -27,4 +27,4 @@ function run(exe, args) {
 run(python, ['-m', 'pytest', '--cov=engine', '--cov=app', 'tests/']);
 run(process.execPath, ['--test', 'tests/test_piece_picking.cjs', 'tests/test_paint_view.cjs',
     'tests/test_resources.cjs', 'tests/test_history_view.cjs', 'tests/test_scale_view.cjs', 'tests/test_tabs_logic.cjs',
-    'tests/test_gpu_slots.cjs']);
+    'tests/test_gpu_slots.cjs', 'tests/test_restore_notice.cjs']);

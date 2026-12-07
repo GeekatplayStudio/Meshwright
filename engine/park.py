@@ -545,7 +545,73 @@ class ParkStore:
         # Bumped by anything that should cancel a compaction under way: the folder
         # deleted or moved, a park beginning. One that finds it changed gives up.
         self._epoch = 0
+        # A folder another process wrote (a tab brought back after a restart, §5f):
+        # values that one kept in memory instead of on disk are not here.
+        self.foreign = False
         self._finalizer = weakref.finalize(self, _remove_tree, root) if owned else None
+
+    def adopt_files(self) -> int:
+        """
+        Take the files already in the folder as this store's own: a folder written by
+        an earlier run of Meshwright (§5f). Every key is reserved, so nothing new is
+        ever written over a file its tab.json names; sizes are counted for the cap;
+        half-written `.tmp` files from a stop mid-write go. Returns the files found.
+        """
+        forms = {}                                        # key -> {"raw": bytes, "packed": bytes}
+        with self._io:
+            try:
+                entries = list(os.scandir(self.root))
+            except OSError:
+                return 0
+            for entry in entries:
+                name = entry.name
+                if name.endswith(".tmp"):
+                    try:
+                        os.remove(entry.path)
+                    except OSError:
+                        pass
+                    continue
+                if name.endswith(PACKED):
+                    key, form = name[:-len(PACKED)], "packed"
+                elif name.endswith(".npy"):
+                    key, form = name[:-4], "raw"
+                else:
+                    continue
+                try:
+                    forms.setdefault(key, {})[form] = entry.stat().st_size
+                except OSError:
+                    continue
+            for key, sizes in forms.items():
+                self._used.add(key)
+                if "packed" in sizes:
+                    # Both forms: a compaction stopped between its rename and its delete.
+                    # The compressed one counts; the raw one goes at the next tidy.
+                    self._sizes[key] = sizes["packed"]
+                    self._packed.add(key)
+                    if "raw" in sizes:
+                        self._leftover[key] = sizes["raw"]
+                else:
+                    self._sizes[key] = sizes["raw"]
+        return len(forms)
+
+    def cancel_compaction(self) -> None:
+        """A compaction under way gives up (a park is beginning)."""
+        with self._io:
+            self._epoch += 1
+
+    def freeze(self) -> None:
+        """No more compaction here: Meshwright is closing and the folder stays as it is."""
+        with self._io:
+            self._closed = True
+            self._epoch += 1
+
+    def needed_bytes(self, trees) -> int:
+        """What `collect(trees)` would leave on disk, without deleting anything."""
+        named = {leaf.key for tree in trees for leaf in leaves(tree)
+                 if isinstance(leaf, (ArrayRef, ImageRef)) and leaf.key}
+        with self._io:
+            return int(sum(size for key, size in self._sizes.items()
+                           if key in named or self._live.get(key) is not None))
 
     # ------------------------------------------------------------ size
     @property
@@ -674,6 +740,13 @@ class ParkStore:
 
     def inline_value(self, ref: InlineRef):
         if ref.token not in self._inline:
+            if self.foreign:
+                # The rare value a park could not write (a texture in an unusual
+                # format) went with the Meshwright that kept it in memory. The rest of
+                # the model is still worth having.
+                self.log("One value of this model was not saved with it and is missing "
+                         "(most likely one texture map).", "warn")
+                return None
             raise BundleError("it needs a value that was kept in memory by another session")
         return self._inline[ref.token]
 
@@ -1102,6 +1175,38 @@ def read_bundle(root: str) -> dict:
     return doc
 
 
+def verify_bundle(root: str, doc: dict) -> None:
+    """
+    Every file a tab.json names is whole: a raw file is as long as its own header says,
+    a compressed one begins as one should. One small read per file, so it is cheap
+    enough for every tab at start (§5f); it finds a file a failing disk cut short or
+    emptied before anything tries to build a model from it. Raises BundleError naming
+    the first bad file.
+    """
+    for key in sorted(set(_keys_in(doc))):
+        packed = os.path.join(root, key + PACKED)
+        raw = os.path.join(root, key + ".npy")
+        try:
+            if os.path.isfile(packed):
+                with open(packed, "rb") as fh:
+                    head = fh.read(8)
+                if head[:4] != _MAGIC or len(head) < 8:
+                    raise BundleError(f"{key}{PACKED} is damaged")
+                continue
+            with open(raw, "rb") as fh:
+                major, _minor = np.lib.format.read_magic(fh)
+                read = np.lib.format.read_array_header_1_0 if major == 1 else np.lib.format.read_array_header_2_0
+                shape, _fortran, dtype = read(fh)
+                start = fh.tell()
+            size = os.path.getsize(raw)
+        except BundleError:
+            raise
+        except (OSError, ValueError) as why:
+            raise BundleError(f"{key}.npy is damaged ({why})") from None
+        if size < start + int(np.prod(shape, dtype=np.int64)) * dtype.itemsize:
+            raise BundleError(f"{key}.npy is cut short")
+
+
 def _keys_in(doc):
     if type(doc) is list:
         for v in doc:
@@ -1120,6 +1225,14 @@ def _pack_or_inline(value, store, name):
         return pack(value, store, name)
     except Unspillable:
         return store.inline(value)
+
+
+def _pack_or_none(value, store, name):
+    """For a recovery copy, read by another process: what cannot be written is left out."""
+    try:
+        return pack(value, store, name)
+    except Unspillable:
+        return None
 
 
 def _array_signatures(value, out: set) -> None:
@@ -1190,6 +1303,18 @@ class ParkMixin:
     _park_unavailable = False
     _park_generation = 0          # bumped each time the history is spilled (any change)
     _park_touched = 0.0           # time.monotonic() of that
+
+    # The recovery copy (§4.3 "Crash recovery", §5f): with autosave the park folder is
+    # the tab's own session folder, and its tab.json is kept up to date as the model
+    # changes. `_autosave_doc` is the tree the tab.json on disk was written from: the
+    # files it names are never tidied away until a newer tab.json has replaced it.
+    # A change of paint alone is written once the model has been left alone this long.
+    autosave_idle_s = 2.0
+    _autosave_doc = None
+    _autosave_sig = None          # what the model was when that tab.json was written
+    _autosave_gid = None          # the geometry on screen then
+    _autosave_warned = False
+    _autosaving = False           # the autosave thread holds the lock, briefly
     # Where the temporary folder goes when there is no session folder: None is the
     # system's temp folder. The MCP server points every model's here at one folder
     # of its own, so a server its client killed leaves one thing to sweep, not many.
@@ -1218,9 +1343,13 @@ class ParkMixin:
             return None
         try:
             store = getattr(self, "store", None)
-            root = (os.path.join(store.dir, "park") if store is not None
-                    else temporary_root(self.park_home))
-            self._park = ParkStore(root, self.log, owned=True)
+            if store is not None:
+                # The tab's session folder itself (§5f): its undo files are the same
+                # files its recovery copy names, and the folder is kept or deleted with
+                # the tab (SessionStore), never by the park store.
+                self._park = ParkStore(store.dir, self.log, owned=False)
+            else:
+                self._park = ParkStore(temporary_root(self.park_home), self.log, owned=True)
         except OSError as why:
             if required:
                 from engine.service import ServiceError
@@ -1234,21 +1363,32 @@ class ParkMixin:
         """Forget every file and display copy of the model held until now."""
         COMPACTOR.forget(self)
         self._park_generation += 1
+        store = getattr(self, "store", None)
+        if store is not None:
+            store.request_cancel()
         if self._park is not None:
             self._park.destroy()
         self._park = None
         self._parked = False
         self._park_unavailable = False
         self._displays.clear()
+        self._autosave_doc = None
+        self._autosave_sig = None
+        self._autosave_gid = None
 
-    def _park_trees(self) -> list:
-        """Everything in the history that refers to the park folder."""
+    def _park_trees(self, recovery: bool = True) -> list:
+        """
+        Everything that refers to the park folder: the history, the display copies,
+        and (`recovery`) the tree the tab.json on disk was written from.
+        """
         trees = []
         for st in list(self._states) + list(self._redo) + ([self._origin] if self._origin else []):
             trees.extend(st._away.values())
         for entry in self._displays.values():
             if entry.get("tree") is not None:
                 trees.append(entry["tree"])
+        if recovery and self._autosave_doc is not None:
+            trees.append(self._autosave_doc)
         return trees
 
     # ------------------------------------------------------------ undo spill
@@ -1358,10 +1498,14 @@ class ParkMixin:
     def _prune_to_cap(self, store) -> None:
         """The owner's cap: past it, the oldest undo steps go, with a plain word."""
         dropped = 0
-        while store.total_bytes > self.park_cap_bytes and len(self._states) > 1:
+        # Counted without the recovery copy: it still names the steps about to be
+        # dropped until a new one is written, which happens straight after.
+        while store.needed_bytes(self._park_trees(recovery=False)) > self.park_cap_bytes and len(self._states) > 1:
             self._states.pop(0)
             dropped += 1
-            store.collect(self._park_trees())
+        if dropped and self._autosave_doc is not None:
+            self._checkpoint(self._autosave_signature())
+        store.collect(self._park_trees())
         if dropped:
             self.log(f"Undo goes back {len(self._states) - 1} steps now: the oldest {dropped} were "
                      f"dropped to keep this model's undo files under {self.park_cap_bytes / GB:g} GB.", "warn")
@@ -1645,9 +1789,16 @@ class ParkMixin:
                 raise ServiceError("There is no model open to put away.")
             t0 = time.perf_counter()
             self._park_generation += 1           # a compaction under way stops (and see drop_bundle)
+            # With autosave the folder's tab.json is the recovery copy: it stays until the
+            # new one replaces it in one step, so a stop half-way through parking still
+            # leaves the model as it was at its last change.
+            recovery = self._recovery_folder(folder)
             try:
                 store = self._park_store(folder, required=True)
-                store.drop_bundle()
+                if recovery:
+                    store.cancel_compaction()
+                else:
+                    store.drop_bundle()
             except OSError as why:
                 raise ServiceError(f"There is nowhere to put the model away ({why}). It is still open.") from None
             held = list(self._states) + list(self._redo)
@@ -1670,9 +1821,14 @@ class ParkMixin:
                     store.write_json(UI_PAYLOAD, payload)
                 store.write_json(BUNDLE, to_json(doc), sync=True)
             except (OSError, BundleError) as why:
-                store.drop_bundle()
+                if not recovery:
+                    store.drop_bundle()
                 # Nothing is lost: a reference that was not written still holds its array.
                 raise ServiceError(f"The model could not be put away on disk ({why}). It is still open.") from None
+            if recovery:
+                self._autosave_doc = doc
+                self._autosave_sig = self._autosave_signature()
+                self._autosave_gid = self.current.gid
             for st in held + ([self._origin] if self._origin is not None else []):
                 tree = st._away.get("mesh")
                 if isinstance(tree, MeshRef):
@@ -1687,14 +1843,52 @@ class ParkMixin:
             store.collect([doc])
             return self._park_summary(time.perf_counter() - t0)
 
+    def _recovery_folder(self, folder=None) -> bool:
+        """Whether the park folder is (or will be) this tab's session folder, whose tab.json is the recovery copy."""
+        store = getattr(self, "store", None)
+        if store is None or getattr(store, "closed", False):
+            return False
+        if folder is None:
+            return True
+        return os.path.normcase(os.path.abspath(folder)) == os.path.normcase(os.path.abspath(store.dir))
+
     def _park_summary(self, seconds: float) -> dict:
         store = self._park
         return {"success": True, "parked": True, "folder": store.root, "files": len(store.keys()),
                 "bytes": store.total_bytes, "seconds": round(seconds, 3)}
 
-    def _bundle_tree(self, store, maps) -> dict:
-        """The contents of tab.json, still holding references (written by the caller)."""
+    def _live_fields(self, st, store) -> dict:
+        """
+        A step's fields for a recovery copy: those already on disk as they are, and
+        those in memory packed afresh. Nothing about the step changes; its arrays
+        stay where they are (the copy only names them, and `materialise` writes the
+        ones not on disk yet).
+        """
+        fields = dict(st._away)
+        for name in st.FIELDS:
+            if name in fields:
+                continue
+            value = st._held.get(name)
+            if value is None:
+                continue
+            tree = _pack_or_none(value, store, f"{st.PREFIX[name]}{st.id}")
+            if tree is not None:
+                fields[name] = tree
+            elif not self._autosave_warned:
+                self._autosave_warned = True
+                self.log(f"The recovery copy of this model leaves out its {name}: it is in a form "
+                         "that cannot be saved. Everything else is kept.", "warn")
+        return fields
+
+    def _bundle_tree(self, store, maps, live: bool = False) -> dict:
+        """
+        The contents of tab.json, still holding references (written by the caller).
+        `live`: a recovery copy of a model that stays open (`_checkpoint`), rather
+        than a park: in-memory steps and display copies are named without being let
+        go, and nothing is kept in memory in place of a file (another process reads it).
+        """
         shells, names = {}, {}
+        keep = _pack_or_none if live else _pack_or_inline
 
         def shells_name(sh):
             if id(sh) not in names:
@@ -1702,15 +1896,32 @@ class ParkMixin:
                 names[id(sh)] = name
                 pieces = None
                 if sh._fixed:
-                    pieces = [_pack_or_inline(p, store, f"{name}.piece{i}") for i, p in enumerate(sh.built())]
-                shells[name] = {"counts": list(sh.counts), "summary": _pack_or_inline(sh.summary, store, name),
+                    pieces = [keep(p, store, f"{name}.piece{i}") for i, p in enumerate(sh.built())]
+                    if None in pieces:
+                        pieces = None
+                shells[name] = {"counts": list(sh.counts), "summary": keep(sh.summary, store, name),
                                 "pieces": pieces}
             return names[id(sh)]
 
         def state(st):
             return {"id": st.id, "gid": st.gid, "operation": st.operation,
-                    "analysis": _pack_or_inline(st.analysis, store, f"a{st.id}"),
-                    "shells": shells_name(st.shells), "fields": dict(st._away)}
+                    "analysis": keep(st.analysis, store, f"a{st.id}"),
+                    "shells": shells_name(st.shells),
+                    "fields": self._live_fields(st, store) if live else dict(st._away)}
+
+        displays = [{"gid": gid, "key": pack(key, store, "key"), "base": entry["tree"]}
+                    for (gid, key), entry in self._displays.items() if entry.get("tree") is not None]
+        if live:
+            # Display copies held in memory (the one on screen): named too, so a model
+            # brought back after a restart is shown without decimating it again (§2.3).
+            for (gid, key), entry in self._displays.items():
+                base = entry.get("base")
+                if entry.get("tree") is not None or base is None \
+                        or base.get("total_faces", 0) < self.spill_from_faces:
+                    continue
+                tree = _pack_or_none(base, store, f"pv{gid}")
+                if tree is not None:
+                    displays.append({"gid": gid, "key": pack(key, store, "key"), "base": tree})
 
         origin = self._origin
         return {
@@ -1720,19 +1931,25 @@ class ParkMixin:
             "next_id": self._next_id,
             "preview_detail": self.preview_detail,
             "preview_max_faces": self.preview_max_faces,
-            "history": _pack_or_inline(self.history, store, "history"),
+            "history": keep(self.history, store, "history") if live else _pack_or_inline(self.history, store, "history"),
             "states": [state(st) for st in self._states],
             "redo": [state(st) for st in self._redo],
-            "origin": dict(origin._away) if origin is not None else None,
+            "origin": ((self._live_fields(origin, store) if live else dict(origin._away))
+                       if origin is not None else None),
             "shells": shells,
-            "displays": [{"gid": gid, "key": pack(key, store, "key"), "base": entry["tree"]}
-                         for (gid, key), entry in self._displays.items() if entry.get("tree") is not None],
+            "displays": displays,
             "materials": {"version": self.materials.version, "last_export_dir": self.materials.last_export_dir,
                           "maps": maps},
         }
 
-    def _restore(self) -> float:
-        """Rebuild the model from its folder's tab.json. Returns the seconds it took."""
+    def _restore(self, load: bool = True) -> float:
+        """
+        Rebuild the model from its folder's tab.json. Returns the seconds it took.
+
+        `load=False` (a tab brought back after a restart, `adopt_parked`) builds the
+        history from tab.json alone and reads no array: the model stays put away until
+        something needs it, which calls this again with `load=True`.
+        """
         from engine.service import ServiceError, Shells, _State
         t0 = time.perf_counter()
         store = self._park
@@ -1748,7 +1965,10 @@ class ParkMixin:
                 shells[name] = sh
 
             def state(d):
-                st = _State(d["id"], None, unpack(d["analysis"], store), d["operation"], [], gid=d["gid"])
+                analysis = unpack(d["analysis"], store)
+                if not isinstance(analysis, dict):
+                    raise BundleError(f"step #{d['id']} was saved without its measurements")
+                st = _State(d["id"], None, analysis, d["operation"], [], gid=d["gid"])
                 st.shells = shells[d["shells"]]
                 st._away, st._store = dict(d["fields"]), store
                 tree = st._away.get("mesh")
@@ -1764,9 +1984,13 @@ class ParkMixin:
                 origin._away, origin._store = dict(doc["origin"]), store
             displays = {(d["gid"], unpack(d["key"], store)): {"base": None, "tree": d["base"]}
                         for d in doc["displays"]}
-            maps = unpack(doc["materials"]["maps"], store)
-            history = unpack(doc["history"], store)
-            states[-1].load()
+            history = unpack(doc["history"], store) or []
+            if not states:
+                raise BundleError("it holds no steps")
+            maps = None
+            if load:
+                maps = unpack(doc["materials"]["maps"], store) or {}
+                states[-1].load()
         except (BundleError, KeyError, IndexError, TypeError, OSError) as why:
             raise ServiceError(f"This model could not be brought back from disk ({why}). "
                                "Open the file again.") from None
@@ -1779,22 +2003,43 @@ class ParkMixin:
         self._next_id = doc["next_id"]
         self.preview_detail = doc["preview_detail"]
         self.preview_max_faces = doc["preview_max_faces"]
+        self.materials.last_export_dir = doc["materials"]["last_export_dir"]
+        recovery = self._recovery_folder()
+        if recovery:
+            # The tab.json on disk describes the model exactly as it now is: it stays,
+            # and the files it names are kept until a newer one replaces it.
+            self._autosave_doc = doc
+        if not load:
+            self._parked = True
+            if recovery:
+                self._autosave_sig = self._autosave_signature()
+                self._autosave_gid = self.current.gid
+            return time.perf_counter() - t0
         for name, image in maps.items():
             setattr(self.materials, name, image)
-        self.materials.version = doc["materials"]["version"]
-        self.materials.last_export_dir = doc["materials"]["last_export_dir"]
-        try:
-            with open(os.path.join(store.root, UI_PAYLOAD), encoding="utf-8") as fh:
-                self.materials.remember_ui_payload(json.load(fh))
-        except (OSError, ValueError):
-            pass
+        if store.foreign:
+            # Version numbers come from a counter in each process: the one saved by an
+            # earlier run could be handed out again here for different maps.
+            self.materials._touch()
+        else:
+            self.materials.version = doc["materials"]["version"]
+            try:
+                with open(os.path.join(store.root, UI_PAYLOAD), encoding="utf-8") as fh:
+                    self.materials.remember_ui_payload(json.load(fh))
+            except (OSError, ValueError):
+                pass
+        store.foreign = False
         current = self.current
         counts = list(current.shells.counts) if current.shells else None
         from engine.preview import display_key
         self._show_display(current, display_key(self.preview_max_faces, counts, self.preview_detail))
-        # From here the model is open again and will change; the folder no longer
-        # describes it as a whole.
-        store.drop_bundle()
+        if recovery:
+            self._autosave_sig = self._autosave_signature()
+            self._autosave_gid = current.gid
+        else:
+            # From here the model is open again and will change; the folder no longer
+            # describes it as a whole.
+            store.drop_bundle()
         self._parked = False
         # Brought back: its older steps may be compressed once it is left alone.
         self._park_generation += 1
@@ -1816,6 +2061,128 @@ class ParkMixin:
             res = self._result(st, preview=preview)
             res["restored_in"] = round(seconds, 3)
             return res
+
+    # ------------------------------------------------------------ the recovery copy (§5f)
+    def adopt_parked(self) -> dict:
+        """
+        Take the model saved in this service's session folder (`store.dir`) by an
+        earlier run of Meshwright as this service's model, put away: its history is
+        read from tab.json, its arrays stay on disk until it is shown. Every file the
+        tab.json names is checked first, so a damaged copy is refused here, in words
+        naming the file, rather than when someone clicks its tab.
+        """
+        from engine.service import ServiceError
+        with self.lock:
+            store = getattr(self, "store", None)
+            if store is None:
+                raise ServiceError("There is no saved model to bring back.")
+            if self._states:
+                raise ServiceError("A model is already open here.")
+            try:
+                verify_bundle(store.dir, read_bundle(store.dir))
+            except BundleError as why:
+                raise ServiceError(f"its saved copy is incomplete or damaged ({why}).") from None
+            park = ParkStore(store.dir, self.log, owned=False)
+            park.adopt_files()
+            park.foreign = True
+            self._park = park
+            try:
+                seconds = self._restore(load=False)
+            except ServiceError:
+                self._park = None
+                self._parked = False
+                self._states.clear()
+                self._redo.clear()
+                raise
+            return {"success": True, "parked": True, "folder": store.dir, "files": len(park.keys()),
+                    "bytes": park.total_bytes, "seconds": round(seconds, 3)}
+
+    def _autosave_signature(self) -> tuple:
+        """What a recovery copy depends on: the steps, the one on screen, the maps, the display setting."""
+        current = self.current
+        return (self.file_path, tuple(st.id for st in self._states), tuple(st.id for st in self._redo),
+                id(current.analysis) if current is not None else None, self.materials.version,
+                self.preview_detail, len(self.history))
+
+    def _autosave_soon(self) -> None:
+        """
+        Ask for the recovery copy to be brought up to date (on the autosave thread):
+        at once after a change of shape, or once the model has been left alone for
+        `autosave_idle_s` after a change of paint, colour or texture alone.
+        """
+        store = getattr(self, "store", None)
+        if store is None or store.closed or self._parked or not self._states:
+            return
+        if self._autosave_signature() == self._autosave_sig:
+            return
+        moved = self._autosave_gid != self.current.gid
+        store.request(0.0 if moved else self.autosave_idle_s)
+
+    def _autosave_write(self, timeout=None):
+        """
+        Bring the recovery copy up to date now, if the model changed since the last.
+        Returns True when it is (or nothing was to do), False if writing failed, and
+        None if the model's lock could not be had within `timeout` seconds (an
+        operation running on it; the autosave thread tries again).
+        """
+        lock = self.lock
+        got = lock.acquire() if timeout is None else lock.acquire(timeout=max(0.0, float(timeout)))
+        if not got:
+            return None
+        # While it writes, the tabs read the held lock as "saving", not "busy": a
+        # close or a switch waits the fraction of a second instead of refusing.
+        self._autosaving = True
+        try:
+            store = getattr(self, "store", None)
+            if store is None or store.closed or self._parked or not self._states:
+                return True
+            sig = self._autosave_signature()
+            if sig == self._autosave_sig:
+                return True
+            return self._checkpoint(sig)
+        finally:
+            self._autosaving = False
+            lock.release()
+
+    def _checkpoint(self, sig) -> bool:
+        """
+        Write the recovery copy: the model's park bundle, without putting it away.
+
+        Call with the model's lock held. Every step, the display copy on screen and
+        the texture maps are named in a new tab.json; only arrays not already on disk
+        are written (raw `.npy`, once each: a change of shape writes its vertices and
+        display copy, a stroke of paint its paint layers). tab.json goes last, in one
+        step, so a stop at any moment leaves the previous copy or this one, whole.
+        Files only the previous copy named are deleted after, never before.
+        """
+        session = getattr(self, "store", None)
+        store = self._park_store()
+        if store is None or session is None:
+            return False
+        t0, c0 = time.perf_counter(), time.thread_time()
+        before = store.total_bytes
+        try:
+            maps = {}
+            for name, image in dict(self.materials.maps).items():
+                maps[name] = None if image is None else _pack_or_none(image, store, f"m.{name}")
+            doc = self._bundle_tree(store, maps, live=True)
+            store.materialise([doc], keep=None)
+            store.write_json(BUNDLE, to_json(doc), sync=True)
+        except (OSError, BundleError) as why:
+            if not self._autosave_warned:
+                self._autosave_warned = True
+                self.log(f"Meshwright could not save a recovery copy of this model in {store.root} ({why}). "
+                         "Your work is still open: export it if you want to be sure of keeping it.", "warn")
+            return False
+        self._autosave_doc = doc
+        self._autosave_sig = sig
+        self._autosave_gid = self.current.gid
+        written = store.total_bytes - before
+        store.collect(self._park_trees())
+        session.last_write = {"seconds": round(time.perf_counter() - t0, 4),
+                              "cpu_s": round(time.thread_time() - c0, 4),
+                              "bytes": int(max(0, written)), "files": len(store.keys())}
+        return True
 
     def trim(self) -> int:
         """

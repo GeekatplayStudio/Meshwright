@@ -41,7 +41,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Textures | Dropped on import | UVs and PBR maps **survive repair and reduction**, and go back out with the model |
 | Dense models | Freezes, or crashes | Viewport draws a simplified copy; **native crashes are contained, never fatal** |
 | Mistakes | Overwrites your model | Numbered states, **Ctrl+Z / Ctrl+Y**, explicit revert |
-| Crash | Work lost | Background snapshots, **recovery offered on next start** |
+| Crash | Work lost | Every change saved in the background; **every tab comes back on the next start**, with its undo history |
 | Reduction | One decimation slider | **QuadriFlow smart retopology**, uniform remesh, or quadric collapse — with measured surface deviation |
 | Export | "Here is your STL" | Seven formats, and it **says when the file is not a solid** — the shell that slices with no infill |
 | AI-generated rings | An oval nobody can wear | **Measured and corrected to a real finger size**, comfort-fit bore, edges softened |
@@ -294,7 +294,7 @@ Every change creates a **numbered state**.
 
 - <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> move between states — nothing else moves backwards.
 - A change that would **add critical problems** or **discard most of the geometry** is rejected, your previous state is kept, and you are offered "apply anyway".
-- Every accepted state is snapshotted to disk in a background thread. If the app dies, the next start offers to **recover** it.
+- Every accepted state is saved to disk in the background. Close Meshwright, or have it stop unexpectedly, and the next start brings every tab back with its undo history.
 - **Revert to original** is explicit, confirmed, and itself undoable.
 - Closing a tab that has changes (× on the tab, <kbd>Ctrl</kbd>+<kbd>W</kbd>, or <kbd>Del</kbd>) asks first; a model as it was opened closes straight away.
 
@@ -392,7 +392,7 @@ A thin **Resources** tab on the left edge, under the top bar, turns green, amber
 
 ### 21 · Keeps itself up to date
 
-A few seconds after it starts, at most once a day, Meshwright asks GitHub whether a newer version is out — sending nothing but its own version number — and shows a small notice with what's new and **Update now · Not now · Skip this version**. Update now downloads the new version, checks it against GitHub's SHA-256 fingerprint, closes, installs and starts again; every open model is offered back after the restart, each in its own tab. About → **Check for updates** does the same on demand, and the automatic check can be switched off there.
+A few seconds after it starts, at most once a day, Meshwright asks GitHub whether a newer version is out — sending nothing but its own version number — and shows a small notice with what's new and **Update now · Not now · Skip this version**. Update now downloads the new version, checks it against GitHub's SHA-256 fingerprint, closes, installs and starts again; every open tab comes back after the restart, with its undo history. About → **Check for updates** does the same on demand, and the automatic check can be switched off there.
 
 ### 22 · Tabs — several models open at once
 
@@ -405,7 +405,9 @@ Each model you open gets a **tab** along the top of the 3D view, so you can comp
 - **Drag tabs** to put them in the order you like. With more tabs than fit, the strip scrolls, with arrows at its ends.
 - There is no limit on how many models you open; the **Resources** panel shows how much memory all of them take together.
 
-While a model pack is being made or a batch fix has the view, the tabs pause until it has finished. Tabs are not yet reopened after you close Meshwright: open models are offered back after a crash or an update, each in its own tab.
+While a model pack is being made or a batch fix has the view, the tabs pause until it has finished.
+
+**Your tabs come back next time.** Close Meshwright with models open and the next start opens the same tabs, in the same order, with the one you were looking at on screen. Each model comes back exactly as you left it: colours, paint, UVs, textures and the whole undo history. The same happens after an update, and after Meshwright stops unexpectedly; then a message says so, and the × on a tab closes any model you no longer need. Closing a tab yourself deletes its saved copy; only open tabs are kept.
 
 
 ---
@@ -574,7 +576,7 @@ Meshwright is a careful integration of the best open mesh libraries. Full credit
 | [docs/MCP.md](docs/MCP.md) | MCP server setup and every tool |
 | [docs/API.md](docs/API.md) | Python API reference |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the engine is put together |
-| [docs/design/MODEL_TABS.md](docs/design/MODEL_TABS.md) | Design proposal: several models open as tabs, with measurements (not built yet) |
+| [docs/design/MODEL_TABS.md](docs/design/MODEL_TABS.md) | Design of model tabs (several models open at once), with measurements and what each phase built |
 | [docs/LICENSES.md](docs/LICENSES.md) | Third-party licences in full |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, tests, style |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |

@@ -292,6 +292,29 @@ def _changed(svc) -> bool:
     return len(states) > 1 or bool(svc._redo) or states[0].operation != "load"
 
 
+def _never_saved(folder: str) -> bool:
+    """A tab folder with no tab.json and no finished array: its first save never completed."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return False
+    return "tab.json" not in names and not any(n.endswith((".npy", ".npyz", ".json")) for n in names)
+
+
+def _restored_words(out: dict) -> str:
+    """The console line after tabs came back at start."""
+    n = out.get("restored") or 0
+    why = {"crash": "Meshwright did not close properly last time", "update": "after the update",
+           "quit": "from last time"}.get(out.get("reason"), "from last time")
+    parts = []
+    if n:
+        parts.append(f"{n} model{'s' if n != 1 else ''} came back {why}" if out.get("reason") != "crash"
+                     else f"{why}: {n} model{'s' if n != 1 else ''} came back as they were when it stopped")
+    for s in out.get("skipped") or []:
+        parts.append(f"{s['name']} could not be brought back: {str(s['why']).rstrip('.')}")
+    return ". ".join(parts) + "."
+
+
 # ====================================================================== a tab
 class Tab:
     """One open model. See §4.1."""
@@ -321,7 +344,7 @@ class Tab:
         if lock.acquire(blocking=False):
             lock.release()
             return False
-        return True
+        return not self.svc._autosaving          # its recovery copy being written is not "busy"
 
     @property
     def pinned(self) -> bool:
@@ -401,8 +424,16 @@ class Workspace:
         self._worker = None
         self._closed = False
         self._low_at = -1e18
+        # This window's session folder (engine/session_store.py SessionRun): every
+        # tab's recovery copy is a folder in it, and workspace.json lists them.
+        self.run = None
+        self.restored = None                     # what restore_previous brought back, for the window
         if service is not None:
             self.autosave = getattr(service, "store", None) is not None
+            if self.autosave:
+                # A service made on its own made a run of its own: it is this window's now.
+                self.run = service.store.run
+                service.store._owns_run = False
             self._blank = service
         else:
             self.autosave = bool(autosave)
@@ -421,9 +452,61 @@ class Workspace:
             svc.park_home = self.park_root
         if self.autosave:
             from engine.session_store import SessionStore
-            session = None if tab_id is None else f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{tab_id}"
-            svc.store = SessionStore(session_id=session)
+            svc.store = SessionStore(run=self._session_run())
         return svc
+
+    def _session_run(self):
+        """This window's session folder, made when the first model needs it."""
+        if self.run is None:
+            from engine.session_store import SessionRun
+            with self._lock:
+                if self.run is None:
+                    self.run = SessionRun.create()
+        return self.run
+
+    def _save_workspace(self, state: str = "open", reason=None) -> None:
+        """
+        workspace.json: the tabs in order, the one on screen, each one's folder, name
+        and file (§5f). Written whenever they change; tiny, and replaced in one step.
+        A failure to write it is said once and never stops anything: the tab folders
+        themselves are found at the next start even without it.
+        """
+        run = self.run
+        if run is None:
+            return
+        with self._lock:
+            entries = []
+            for tid in self.order:
+                tab = self.tabs.get(tid)
+                store = getattr(tab.svc, "store", None) if tab is not None else None
+                if store is None or not tab.has_model() or store.run is not run:
+                    continue
+                entries.append({"id": tab.id, "folder": os.path.basename(store.dir), "name": tab.name,
+                                "file_path": tab.svc.file_path, "keep": tab.keep})
+            active = self.active if any(e["id"] == self.active for e in entries) else None
+        if state == "restore":
+            entries += [{"id": None, "folder": t, "name": None, "file_path": None, "keep": None}
+                        for t in self._orphans(entries)]
+        try:
+            run.write(entries, active, state, reason)
+        except OSError as why:
+            if not getattr(self, "_run_warned", False):
+                self._run_warned = True
+                self._say(f"The list of open models could not be saved in {run.dir} ({why}). "
+                          "The models themselves are still saved.", "warn")
+
+    def _orphans(self, entries) -> list:
+        """Tab folders of this run with a whole copy that no entry, closed tab or damaged one names."""
+        from engine import session_store as SS
+        run = self.run
+        if run is None:
+            return []
+        named = {e["folder"] for e in entries} | set(run.closed) | {d.get("folder") for d in run.damaged}
+        try:
+            return [t for t in SS.tab_folders(run.dir)
+                    if t not in named and SS._has_bundle(os.path.join(run.dir, t))]
+        except OSError:
+            return []
 
     def _bind(self, svc: MeshService, tab: Tab) -> None:
         """Make the service's log lines and progress events say which tab they are about."""
@@ -547,7 +630,10 @@ class Workspace:
     def live_sessions(self) -> set:
         """Session folders this window is writing to (never offered back as a crash)."""
         services = [t.svc for t in list(self.tabs.values())] + ([self._blank] if self._blank else [])
-        return {os.path.basename(s.store.dir) for s in services if getattr(s, "store", None) is not None}
+        out = {s.store.session_id for s in services if getattr(s, "store", None) is not None}
+        if self.run is not None:
+            out.add(self.run.name)
+        return out
 
     # ------------------------------------------------------------ heavy operations
     @contextlib.contextmanager
@@ -666,6 +752,7 @@ class Workspace:
             self._submit("trim", previous)
             self._emit(self.tabs[previous])
         self._emit(tab, "opened")
+        self._save_workspace()
         self.enforce_budget("open")
         res["tab_id"] = tab.id
         return res
@@ -683,9 +770,10 @@ class Workspace:
 
     def recover(self, session: str, target: str = "replace") -> dict:
         """
-        Crash recovery of one session's last shape. "replace" (as before): into the
-        model on screen. "new_tab": a tab of its own, so the several models an update
-        restart kept can each come back (P5 brings back their history too).
+        Recovery of one session left by version 2.2.0 (its last shape only). "replace"
+        (as before): into the model on screen. "new_tab": a tab of its own, so the
+        several models a 2.2.0 update restart kept can each come back. Sessions of this
+        version come back whole at start instead (restore_previous).
         """
         def loader(svc):
             return svc.recover(session)
@@ -732,12 +820,12 @@ class Workspace:
         svc = tab.svc
         lock = svc.lock
         if not lock.acquire(timeout=0.05):
-            if tab._transient != "parking":
+            if tab._transient != "parking" and not svc._autosaving:
                 self._emit(tab)
                 top = svc._states[-1] if svc._states else None
                 return {"success": True, "tab_id": tab.id, "busy": True, "status": tab.status,
                         "state_id": top.id if top is not None else None, "switched_from": previous}
-            lock.acquire()                       # being parked: a fraction of a second
+            lock.acquire()                       # being parked or saved: a fraction of a second
         try:
             if svc._parked:
                 tab._transient = "restoring"
@@ -748,6 +836,8 @@ class Workspace:
             lock.release()
         tab.resident_bytes = svc.resident_bytes()
         self._emit(tab)
+        if previous != tab.id:
+            self._save_workspace()
         res["tab_id"] = tab.id
         res["switched_from"] = previous
         self.enforce_budget("switch")
@@ -777,6 +867,9 @@ class Workspace:
                 last = not self.tabs
         if tab is None:
             return self.active_service().clear()
+        # The list first: if Meshwright stops before the folder is gone, what is left
+        # of it is older than the list that no longer names it, and is not brought back.
+        self._save_workspace()
         svc = tab.svc
         if svc._pack is not None:
             with contextlib.suppress(Exception):
@@ -802,7 +895,8 @@ class Workspace:
             if sorted(wanted) != sorted(self.order):
                 raise ServiceError("The tabs have changed since then. Try moving it again.")
             self.order = wanted
-            return list(self.order)
+        self._save_workspace()
+        return list(self.order)
 
     def list(self) -> list:
         with self._lock:
@@ -816,10 +910,15 @@ class Workspace:
         tab.thumb = data
         return {"success": True, "tab_id": tab.id}
 
-    def close(self, keep_recovery: bool = False) -> None:
+    def close(self, keep_recovery: bool = False, reason: str | None = None) -> None:
         """
-        End the session for every tab. `keep_recovery` (closing to update) keeps each
-        tab's snapshots so the next start offers them back; otherwise they go.
+        End the session for every tab.
+
+        `keep_recovery` (the window closing: `reason` "quit" for a normal close,
+        "update" to install an update) writes each tab's last change and keeps every
+        tab's folder; workspace.json is then marked to restore, so the next start
+        brings every tab back, put away, with the one on screen shown (§5f). Without
+        it (scripts, tests) every tab's files go.
         """
         self._closed = True
         if self._batch is not None:
@@ -831,12 +930,193 @@ class Workspace:
             self._jobs.put(None)
             worker.join(10)
         with self._lock:
-            services = [self.tabs[i].svc for i in self.order]
-            if self._blank is not None:
-                services.append(self._blank)
-        for svc in services:
+            tabs = [self.tabs[i] for i in self.order]
+            blank = self._blank
+        keep = bool(keep_recovery) and self.run is not None
+        reason = reason or "update"
+        kept = 0
+        for tab in tabs:
+            try:
+                tab.svc.close(keep_recovery=keep and tab.has_model(), reason=reason)
+                kept += 1 if keep and tab.has_model() else 0
+            except Exception as why:                # noqa: BLE001 - every other tab must still be closed
+                self._say(f"{tab.name} could not be closed cleanly ({why}). Its saved copy is kept.",
+                          "warn", tab.id)
+                kept += 1 if keep else 0
+        if blank is not None:
             with contextlib.suppress(Exception):
-                svc.close(keep_recovery=keep_recovery)
+                blank.close(keep_recovery=keep and bool(blank._states), reason=reason)
+        if self.run is None:
+            return
+        if keep and (kept or self._orphans([])):
+            # (A tab folder no tab stood for, e.g. a restore that stopped half way, is
+            # kept and listed too: never lose a whole copy on a quit.)
+            self._save_workspace("restore", reason)
+        elif not self.run.damaged:
+            # Nothing to bring back, nothing to keep.
+            with contextlib.suppress(Exception):
+                self._save_workspace("closed")
+            self.run.delete()
+        else:
+            with contextlib.suppress(Exception):
+                self._save_workspace("closed")
+
+    # ------------------------------------------------------------ after a restart (§5f)
+    def restore_previous(self) -> dict:
+        """
+        Bring back the tabs of the last run that ended: closed normally or to update,
+        or stopped without closing (a crash). Every tab comes back put away on disk,
+        with its undo history, so this reads only each tab's tab.json; the tab that was
+        on screen is active, and the window draws it (and only it) as soon as it asks.
+
+        The newest such run is taken over: its folder becomes this window's, so nothing
+        is moved or copied. Tabs of any older ones are moved in after it. A tab whose
+        copy is damaged or incomplete is left out with a plain message naming the file;
+        its files are kept for a while. Only for a window with autosave, and only before
+        any model is open. Returns what the window should say: {success, restored,
+        reason ("quit" | "update" | "crash"), names, skipped: [{name, folder, why, kept}], active}.
+        """
+        from engine import session_store as SS
+        out = {"success": True, "restored": 0, "reason": None, "names": [], "skipped": [], "active": None}
+        if not self.autosave or self.tabs or (self._blank is not None and self._blank._states):
+            return out
+        mine = self.run.name if self.run is not None else None
+        runs = SS.restorable_runs(exclude={mine} if mine else ())
+        if not runs:
+            self._tidy(mine)
+            return out
+        target = None
+        for info in runs:
+            target = SS.take_over(info)
+            if target is not None:
+                break
+        if target is None:
+            return out
+        primary = info
+        others = [r for r in runs if r["session"] != primary["session"]]
+        old = self.run
+        self.run = target
+        # The empty folder this window made for itself is not needed: its first model
+        # (the empty service's) goes into the run taken over instead.
+        blank = self._blank
+        if blank is not None and getattr(blank, "store", None) is not None and blank.store.run is old:
+            blank.store.close(delete=True)
+            blank.store = SS.SessionStore(run=target)
+        if old is not None and old is not target and not any(
+                SS._has_bundle(os.path.join(old.dir, t)) for t in SS.tab_folders(old.dir)):
+            old.delete()
+        entries = SS.tabs_to_restore(dict(primary, dir=target.dir))
+        for info2 in others:
+            entries += self._move_tabs_from(info2, target)
+        reasons = [primary.get("reason")] + [r.get("reason") for r in others]
+        out["reason"] = "crash" if "crash" in reasons else ("update" if "update" in reasons else "quit")
+        old_active = (primary.get("doc") or {}).get("active")
+        active = None
+        try:
+            for entry in entries:
+                tab = self._restore_tab(entry, out)
+                if tab is not None and entry.get("id") and entry.get("id") == old_active and active is None:
+                    active = tab.id
+        finally:
+            # Whatever stopped it, the tabs that did come back are a working window
+            # (the rest stay on disk: Workspace.close keeps them on the next quit).
+            if self.order:
+                self.active = active or self.order[0]
+        if self.order:
+            self.active = active or self.order[0]
+            out["active"] = self.active
+        out["restored"] = len(self.order)
+        out["names"] = [self.tabs[i].name for i in self.order]
+        target.forget_old_damaged()
+        self._save_workspace()
+        self._tidy(target.name)
+        for tid in self.order:
+            self._emit(self.tabs[tid], "opened")
+        self.restored = out
+        if out["restored"] or out["skipped"]:
+            self._say(_restored_words(out), "ok" if not out["skipped"] else "warn")
+        return out
+
+    def _move_tabs_from(self, info: dict, target) -> list:
+        """An older run's tabs, moved into the run taken over. A tab that cannot be moved stays for next time."""
+        from engine import session_store as SS
+        moved = []
+        left = False
+        for entry in SS.tabs_to_restore(info):
+            source = entry["folder"]
+            if not os.path.isdir(source):
+                continue
+            dest = target.new_tab_folder()
+            try:
+                os.rmdir(dest)
+                os.replace(source, dest)
+            except OSError as why:
+                left = True
+                with contextlib.suppress(OSError):
+                    os.makedirs(dest, exist_ok=True)
+                    os.rmdir(dest)
+                self._say(f"A model from an earlier session could not be brought back yet ({why}). "
+                          "Meshwright tries again next time it starts.", "warn")
+                continue
+            moved.append(dict(entry, folder=dest, id=None))
+        if not left:
+            path = SS._session_path(info["session"])
+            if path is not None and not any(SS._has_bundle(os.path.join(path, t)) for t in SS.tab_folders(path)):
+                SS.SessionStore.discard(info["session"])
+        return moved
+
+    def _restore_tab(self, entry: dict, out: dict):
+        """One saved tab, as a parked tab of this workspace; None (and a message in `out`) if it cannot be."""
+        from engine.session_store import SessionStore
+        folder = entry["folder"]
+        name = entry.get("name") or (os.path.basename(entry["file_path"]) if entry.get("file_path") else None)
+        svc = MeshService(log=self._raw_log, progress=self._raw_progress, autosave=False)
+        if self.park_root:
+            svc.park_home = self.park_root
+        if os.path.isdir(folder) and _never_saved(folder):
+            # Opened, listed, and Meshwright stopped before its first copy was whole: there
+            # is nothing of it to keep but the file it came from.
+            name = name or "A model"
+            where = entry.get("file_path")
+            text = (f"it had not been saved yet when Meshwright stopped. Open {where} again."
+                    if where else "it had not been saved yet when Meshwright stopped. Open it again.")
+            out["skipped"].append({"name": name, "folder": folder, "why": text, "kept": False})
+            self._say(f"{name} could not be brought back: {text}", "warn")
+            self.run.remove_tab_folder(folder)
+            return None
+        try:
+            if not os.path.isdir(folder):
+                raise ServiceError("its saved copy is missing.")
+            svc.store = SessionStore(run=self.run, folder=folder)
+            svc.adopt_parked()
+        except Exception as why:                    # noqa: BLE001 - one damaged tab must not stop the others
+            text = str(why)
+            if entry.get("file_path"):
+                text += f" The file it came from can be opened again: {entry['file_path']}"
+            name = name or "A model"
+            out["skipped"].append({"name": name, "folder": folder, "why": text, "kept": True})
+            self.run.mark_damaged(os.path.basename(folder), name, text)
+            self._say(f"{name} could not be brought back: {text} Its files are kept in {folder}.", "warn")
+            svc.store = None                         # its folder is kept as it is
+            return None
+        tab = Tab(f"t{next(self._ids)}", svc)
+        tab.name = _tab_name(svc.file_path) if svc.file_path else (name or tab.name)
+        keep = entry.get("keep")
+        tab.keep = [str(k) for k in keep] if isinstance(keep, list) else None
+        tab.last_used = time.monotonic() - 1.0
+        self._bind(svc, tab)
+        with self._lock:
+            self.tabs[tab.id] = tab
+            self.order.append(tab.id)
+        return tab
+
+    def _tidy(self, keep) -> None:
+        """Old and finished session folders go (engine/session_store.py `tidy` says which: never a live or waiting one)."""
+        from engine import session_store as SS
+        try:
+            SS.tidy(exclude={keep} if keep else ())
+        except Exception:                            # noqa: BLE001 - tidying must never stop Meshwright starting
+            pass
 
     # ------------------------------------------------------------ memory
     def touched(self, tab_id) -> None:

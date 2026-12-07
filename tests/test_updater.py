@@ -696,7 +696,7 @@ def test_an_open_model_is_asked_about_first(tmp_path, monkeypatch):
     monkeypatch.setenv(U.DRY_RUN_ENV, "1")
     m = U.UpdateManager(has_model=lambda: True, kind=INSTALLER, current="2.1.0")
     ask = m.start()
-    assert ask["needs_confirm"] and "recovery copy" in ask["message"] and "Colours, textures" in ask["message"]
+    assert ask["needs_confirm"] and "kept as it is" in ask["message"] and "undo history" in ask["message"]
     assert m.status()["state"] == "idle"
     assert m.start(confirmed=True)["started"]
     assert _wait_for(m, ("ready", "failed"))["state"] == "ready"
@@ -906,19 +906,22 @@ def test_an_update_that_did_not_take_says_so(tmp_path):
     assert got["ok"] is False and "still Meshwright 2.1.0" in got["message"]
 
 
-def test_closing_to_update_keeps_the_model_for_recovery(tmp_path):
+def test_closing_to_update_keeps_the_model_for_recovery(tmp_path, monkeypatch):
+    from engine import session_store as SS
     from engine.service import MeshService
-    from engine.session_store import SessionStore
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
     svc = MeshService(autosave=True)
     svc.load_demo()
     svc.close(keep_recovery=True)
-    found = SessionStore.find_recoverable()
+    found = SS.restorable_runs()
     assert len(found) == 1 and found[0]["reason"] == "update"
-    SessionStore.discard(found[0]["session"])
+    assert SS.tabs_to_restore(found[0]), "its tab is there to come back"
+    SS.SessionStore.discard(found[0]["session"])
+    assert SS.find_runs() == []
     plain = MeshService(autosave=True)
     plain.load_demo()
     plain.close()
-    assert SessionStore.find_recoverable() == []                 # a normal close still leaves nothing
+    assert SS.find_runs() == []                                  # closed on purpose: nothing left
 
 
 # ================================================================ the installer helper script

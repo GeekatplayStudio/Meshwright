@@ -77,32 +77,34 @@ def test_load_after_clear_starts_from_state_one(service, textured_glb):
 
 
 def test_clear_drops_the_autosave_snapshot():
-    """Snapshots of a model we no longer hold must not be offered for recovery."""
+    """The saved copy of a model we no longer hold must never come back."""
     import os
 
-    from engine.session_store import SessionStore
+    def bundle_ops(store):
+        path = os.path.join(store.dir, "tab.json")
+        if not os.path.exists(path):
+            return None
+        import json
+        return [st["operation"] for st in json.load(open(path, encoding="utf-8"))["states"]]
 
     svc = MeshService(log=lambda m, level="info": None, autosave=True)
     try:
         mesh = trimesh.creation.icosphere(subdivisions=2, radius=10.0)
         svc.file_path = "sphere.stl"
-        svc.store.set_source("sphere.stl")
         svc._commit(mesh, "load", guard=False)
         store = svc.store
-        store.flush()
-        assert store.journal["states"], "the snapshot should have been written"
+        assert store.flush(timeout=30)
+        assert bundle_ops(store) == ["load"], "the copy should have been written"
 
         svc.clear()
-        assert store.journal["states"] == []
-        assert store.journal["source_file"] is None
-        assert not [f for f in os.listdir(store.dir) if f.endswith(".npz")]
-        assert os.path.basename(store.dir) not in [s["session"] for s in SessionStore.find_recoverable()]
+        assert bundle_ops(store) is None
+        assert not [f for f in os.listdir(store.dir) if f.endswith((".npy", ".npyz"))]
 
         # The same store keeps working, so the next model autosaves again.
         svc.file_path = "sphere.stl"
         svc._commit(mesh, "load", guard=False)
-        store.flush()
-        assert len(store.journal["states"]) == 1
+        assert store.flush(timeout=30)
+        assert bundle_ops(store) == ["load"]
     finally:
         svc.close()
 

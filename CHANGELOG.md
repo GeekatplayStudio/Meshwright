@@ -25,8 +25,12 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
     together.
   - New shortcuts: Ctrl+W close the tab, Ctrl+Tab and Ctrl+Shift+Tab next and previous tab,
     Ctrl+1 to Ctrl+8 that tab, Ctrl+9 the last one.
-  - After a crash or an update, **Recover all** brings every model that was open back, each in its
-    own tab. Tabs are not yet reopened after a normal close.
+  - **Your tabs come back.** Close Meshwright with models open and the next start opens the same
+    tabs, in the same order, with the one you were on shown. Each model is exactly as you left it,
+    with its colours, paint, UVs, textures and whole undo history. The same happens after an update
+    and after Meshwright stops unexpectedly, when a message says so; close any model you no longer
+    need with the × on its tab. A tab whose saved copy is damaged is left out with a message naming
+    the file, and the others still come back.
 - An AI assistant can now work on several models at once through the MCP server: `open_model`,
   `list_models`, `use_model` and `close_model`, with every result saying which model it is about.
 
@@ -52,6 +56,10 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
   fit in the 4 GB. Undoing into one of those takes a few hundredths of a second longer.
 - Closing a model now gives back all the memory it held; the copy drawn in the 3D view used to
   stay behind.
+- **Saving the crash-recovery copy costs much less.** It used to compress the whole model again
+  after every change; now only what changed is written, and a stroke of paint is saved once you
+  stop painting for two seconds. The undo files on disk and the recovery copy are now the same
+  files, so nothing is stored twice.
 
 ### Fixed
 - Smart retopology, UV unwrapping and the self-test no longer leave a folder in `%TEMP%` after

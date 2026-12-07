@@ -97,6 +97,7 @@ class TextureServiceMixin:
 
             state = self.get_texture_state()
             self.log(f"Generated PBR maps from image ({maps['albedo'].size[0]}x{maps['albedo'].size[1]})", "ok")
+            self._autosave_soon()            # new maps without a new step: the recovery copy follows
             return state
 
     def export_texture_pack(self, output_dir: str) -> dict:
@@ -113,6 +114,7 @@ class TextureServiceMixin:
             self.log(f"Reloaded textures ({', '.join(res['reloaded_channels'])}) from {res['directory']}", "ok")
             state = self.get_texture_state()
             state["reloaded"] = res
+            self._autosave_soon()
             return state
 
     def get_texture_state(self) -> dict:

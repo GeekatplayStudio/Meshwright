@@ -736,7 +736,8 @@ class AppApi:
         return None
 
     def _close_for_update(self):
-        # on_closing (in main) sees this and keeps every open model's snapshots for recovery.
+        # on_closing (in main) sees this: every tab is kept, as on any close, and the next
+        # start says it was an update.
         self._closing_for_update = True
         window = self._window
         if window is not None:
@@ -1054,6 +1055,14 @@ def main():
         _explain_window_failure("the WebView2 runtime is not installed")
         return 1
     api = AppApi()
+    # The tabs of last time, as a browser's come back (docs/design/MODEL_TABS.md §5f):
+    # put away on disk, so this reads only each one's description. Never fatal.
+    try:
+        restored = api.ws.restore_previous()
+    except Exception as exc:                    # noqa: BLE001 - a failed restore must not stop the window
+        traceback.print_exc()
+        log(f"The models from last time could not be brought back ({exc}). Their files are kept.", "warn")
+        restored = None
     ui_dir = resource_path('ui')
 
     window = webview.create_window(
@@ -1084,12 +1093,15 @@ def main():
         sessions = MeshService.recoverable_sessions()
         if sessions:
             window.evaluate_js(f"window.meshwright.offerRecovery({json.dumps(sessions)})")
+        if restored and (restored.get("restored") or restored.get("skipped")):
+            window.evaluate_js("window.meshwright.tabsRestored && "
+                               f"window.meshwright.tabsRestored({json.dumps(restored)})")
 
     def on_closing():
         from engine import resources
         resources.stop_for(api)                 # the resource monitor's thread, if it ran
         # Closing to update was not the person's choice: their models are kept for recovery.
-        api.ws.close(keep_recovery=api._closing_for_update)
+        api.ws.close(keep_recovery=True, reason="update" if api._closing_for_update else "quit")   # every tab comes back next time
 
     window.events.loaded += on_loaded
     window.events.closing += on_closing

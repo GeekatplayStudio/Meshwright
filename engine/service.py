@@ -23,7 +23,7 @@ from engine.mesh_reducer import reduce_mesh
 from engine.mesh_repair import repair_mesh
 from engine.mesh_retopo import deviation, missing_engine_message, retopologize
 from engine.model_loader import load_model
-from engine.park import ParkMixin, sweep_once
+from engine.park import COMPACTOR, ParkMixin, sweep_once
 from engine.preview import DEFAULT_PREVIEW_FACES, build_mesh_preview, display_key
 from engine.session_store import SessionStore
 from engine.texture import MaterialManager, unwrap_corner_uv
@@ -423,6 +423,20 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
     # diet changes nothing, which needs a run held the old way to compare against.
     lean_history = True
 
+    # The model's recovery folder (engine/session_store.py), or None without autosave.
+    # Set through the property, which tells the folder whose model it keeps.
+    _session = None
+
+    @property
+    def store(self):
+        return self._session
+
+    @store.setter
+    def store(self, value):
+        self._session = value
+        if value is not None:
+            value.bind(self)
+
     def __init__(self, log=None, autosave: bool = True, progress=None):
         self.log = log or (lambda m, level="info": None)
         self._progress = progress or (lambda **kw: None)
@@ -720,8 +734,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         if detail:
             entry.update(detail)
         self.history.append(entry)
-        if self.store:
-            self.store.save_state(st.id, mesh, operation, {"verdict": analysis["verdict"], "score": analysis["score"]})
+        # The recovery copy follows from `_trim_history` (via `_result`), as for every change.
         for it in analysis["issues"]:
             self.log(f"{it['title']}: {it['detail']}", "warn" if it["severity"] != "info" else "info")
         self.log(f"State #{st.id} ({operation}): {analysis['verdict']} (score {analysis['score']}), "
@@ -859,7 +872,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         Then the steps far enough from the current one go to disk (`_spill_history`,
         engine/park.py). Nothing here reads a spilled step back: it looks only at
         what is in memory (`peek`).
+
+        Every change passes through here, so this is also where the recovery copy is
+        asked to catch up (`_autosave_soon`, written on the autosave thread).
         """
+        self._autosave_soon()
         if not self.lean_history:
             return
         held = list(self._states) + list(self._redo)
@@ -1444,8 +1461,6 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._redo.clear()
             self.history.append({"state_id": new.id, "operation": "rotate", "matrix": r.round(6).tolist(),
                                  "time": time.strftime("%H:%M:%S")})
-            if self.store:
-                self.store.save_state(new.id, mesh, "rotate", {"verdict": analysis["verdict"], "score": analysis["score"]})
             ext = mesh.extents
             self.log(f"State #{new.id} (rotate): size now {ext[0]:.1f} × {ext[1]:.1f} × {ext[2]:.1f} mm", "ok")
             b = mesh.bounds
@@ -1902,23 +1917,33 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 self.log(f"Not confirmed: {doubt}", "warn")
             return {"success": True, "state_id": st.id, "report": report}
 
-    def close(self, keep_recovery: bool = False):
+    def close(self, keep_recovery: bool = False, reason: str = "update"):
         """
-        End the session. A clean close deletes its snapshots: nothing was lost, so there is
-        nothing to offer back. `keep_recovery` is for Meshwright closing itself to update -
-        the person did not choose to put the model away, so the snapshots stay and the next
-        start offers the model back, exactly as it would after a crash.
+        End the session. Without `keep_recovery` the model's files go: it was closed on
+        purpose (a tab closed, a script finished). With it (Meshwright's window closed,
+        normally or to update: `reason` "quit" or "update") the model's last change is
+        written and its folder stays, whole: undo, redo, colours, paint and textures
+        included, and the next start brings it back (docs/design/MODEL_TABS.md §5f).
+        If that last write fails, the copy from the change before stays: nothing is
+        deleted on the way out.
         """
         if self._batch is not None:
             # A batch helper outliving the window would go on working where no one can stop it.
             self._batch.stop()
             self._batch.wait(10)
-        # Undo files are never part of recovery (that reads the snapshots), so they go
-        # either way; leaving them would only hold disk space until the next start.
+        store = self.store
+        if store is not None and keep_recovery and self._states:
+            # Not waited for longer than this: an operation still running when the window
+            # closes is not part of the model yet, and the copy before it is whole.
+            if not store.flush(timeout=10.0):
+                self.log("The very last change to this model could not be saved before closing; "
+                         "the one before it was, and comes back next time.", "warn")
+            COMPACTOR.forget(self)
+            if self._park is not None:
+                self._park.freeze()
+            store.leave_for_recovery(reason)
+            return
         with self.lock:
             self._park_reset()
-        if self.store:
-            if keep_recovery and self._states:
-                self.store.leave_for_recovery("update")
-            else:
-                self.store.close(delete=True)
+        if store is not None:
+            store.close(delete=True)

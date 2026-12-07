@@ -775,6 +775,119 @@ or moved on screen until the engine's next preview replaces it; textures still d
 visit when a tab is drawn without a slot (as before).
 
 
+## 5f. Phase 5 as built (2026-12-07)
+
+**What it is.** Crash recovery v2, and tabs that come back after a normal quit or an update. The
+recovery copy *is* the park bundle (§4.3): the files a tab's undo history already spills to disk,
+plus a `tab.json` that names them.
+
+**On disk** (`%LOCALAPPDATA%\Meshwright\sessions`, `engine/session_store.py`):
+
+```
+<run>/                         <YYYYmmdd-HHMMSS>-<pid>[-n], one per window
+  workspace.json               the tabs: order, active, names, file paths, keep; who owns the run
+  tab-1/  tab.json + *.npy/.npyz   one tab: its park bundle (every step, redo, display copies, maps)
+  tab-2/  ...
+```
+
+- `workspace.json` (`SessionRun.write`, `*.tmp` + `os.replace`): `pid` and `created` (the owner's
+  process start time, so a reused pid is not taken for the owner), `state` (`open` while the window
+  runs, `restore` once it closed and its tabs are to come back, `closed`), `reason` (`quit` or
+  `update`), `active`, `tabs[{id, folder, name, file_path, keep}]`, `closed` (tab folders that could
+  not be deleted yet, never brought back) and `damaged` (tabs left out, kept 30 days). Rewritten on
+  every open, close, switch and reorder; flushed to disk (`fsync`) only for the last write.
+- A tab folder is `SessionStore` (v2): the service's `ParkStore` root is the tab folder itself
+  (`owned=False`), so undo files and recovery copy are one set of files, deduplicated by array.
+
+**The checkpoint** (`ParkMixin._autosave_write` / `_checkpoint`, engine/park.py). Under the model's
+lock: build the bundle tree from the fields in memory without spilling or letting go of anything
+(`_bundle_tree(live=True)`), write only the arrays not already on disk (raw `.npy`), then `tab.json`
+last with `fsync`. That rename is the commit: a stop at any moment leaves the previous `tab.json` or
+the new one, each naming only complete files (a `.tmp` is never read; files only the old copy named
+are deleted after the new one is in place, because the copy on disk is part of `_park_trees()`).
+One process-wide thread (`session_store.AUTOSAVER`) does it: a change of geometry (the current
+step's geometry id moved) is written at once, anything else (paint, colours, maps, a selection of
+detail) after `autosave_idle_s` (2 s) without a change. `_trim_history` asks after every commit;
+texture generation and reloads ask too. While it holds the lock, `svc._autosaving` is set, so
+`Tab.busy` and `Workspace.switch` wait the fraction of a second instead of reporting the model
+busy. `park()` into a recovery folder never drops the old `tab.json` first, and `_restore()` keeps
+it. The 4 GB cap (`_prune_to_cap`) counts what the new copy needs and rewrites it after dropping
+the oldest steps; the low-disk warning (<10 GB) is unchanged.
+
+**Quit, update, crash.**
+- Closing the window (`app.py` `on_closing` → `Workspace.close(keep_recovery=True, reason=...)`):
+  every tab is flushed (10 s at most; the copy before a change still running is whole), compaction
+  of its folder stops, and `workspace.json` is written with `state: "restore"`. A tab closed with
+  ×/Ctrl+W still deletes its folder (`tab.json` first, then the rest; listed in `closed` if a
+  scanner holds a file). With no tab kept, the run folder goes.
+- Updating: the same with `reason: "update"`; `closing_words` now says the models come back whole.
+  A `MeshService` on its own (no workspace) writes its own one-tab `workspace.json`
+  (`SessionStore.leave_for_recovery`), so it comes back in a window too.
+- Starting (`main()`, before the window, `Workspace.restore_previous`): runs are described
+  (`describe_run`): `restore`, `crash` (`open` and the owner is not running), `live` (another window
+  is running: never touched), `ours`, `closed`. The newest restorable run is **taken over in place**
+  (its `workspace.json` rewritten with our pid and read back; nothing is copied); tab folders of any
+  older restorable runs are moved in after it. Every tab comes back **parked** (`adopt_parked`:
+  `tab.json` read and every file it names checked: present, `.npy` header and length right, `.npyz`
+  magic), the previously active tab is active, and the page's first `tabs_list` draws it, exactly
+  as a parked tab is shown (P2–P4). A tab folder not listed in `workspace.json` but whose `tab.json`
+  is newer than the list (Meshwright stopped between the two) comes back too; one older than the
+  list was closed and does not.
+- A damaged tab (missing or cut-short file, no `tab.json`) is left out with a message naming the
+  file, the folder it is kept in and the original file to open again; the other tabs come back. Its
+  files are kept 30 days. A tab with no finished file at all (stopped before its first copy) is
+  named, and its empty folder goes.
+
+**What the window says** (`logic.restoreNotice` in `ui/js/tabs.js`, `tests/test_restore_notice.cjs`).
+After a normal quit, only the status line ("Your 3 models are back from last time"): tabs that come
+back are what a browser does, and a dialog every start would be noise. After an update, the status
+line too. After a crash, a toast: *Meshwright stopped unexpectedly last time. Your 3 models are back
+as they were when it stopped, with their undo history. Close any you no longer need with the × on
+its tab.* The 2.2.0 dialog had a Discard button; here the × on each tab is the discard, which also
+lets someone keep two models and drop one. A tab left out gets an error toast each.
+
+**Version 1.** Sessions from 2.2.0 (`journal.json` + `state_NNNN.npz`, including one left by an
+in-app update from 2.2.0) are still found by `SessionStore.find_recoverable` and offered by the
+same `offerRecovery` dialog; `restore_session` reads their snapshots directly.
+
+**Tidying** (`session_store.tidy`, at start). Never this window's run, never one whose owner is
+running, never one in `restore` or `crash` until it has been taken over (or discarded explicitly).
+Removed: `closed` runs and empty ones whose owner is gone, damaged tab folders after 30 days, v1
+folders that are closed or hold no snapshot once their process is gone and they are a day old.
+Every deletion goes through `_session_path` (a folder directly in the sessions root with a session
+name) or `remove_tab_folder` (a `tab-N` folder directly in the run).
+
+**The assistant** (`mcp_server.py`, `AssistantWorkspace`): no autosave, never restores.
+
+**Binary preview transport (P7).** Restored tabs are shown through the same calls as any parked tab
+(`tabs_list`, `tab_switch`), which pass through `_guarded`, so the preview goes by the loopback
+transport like any other answer.
+
+**Measured** (scratch `p5/measure.py`, `measure_glb.py`; `sphere13`, 1 313 280 faces). CPU is the
+writer thread's own time (Windows counts it in 15.6 ms ticks). Raw writes land in Windows' file
+cache; writing them to the disk is then the system's work, as for any file.
+
+| | v1 (2.2.0) | v2 |
+|---|---:|---:|
+| background cost per geometry commit, STL | 1.00 s CPU, 13.4 MB (`savez_compressed`) | ≤ 0.016 s CPU, 0.02 s with the lock held, 32 MB raw |
+| background cost per geometry commit, textured GLB | 1.22 s CPU, 13.1 MB | ≤ 0.016 s CPU, 0.02 s, 41 MB raw |
+| reduce colours / one stroke of paint, GLB | not saved | 6.2 MB / 2.6 MB, < 0.01 s (the stroke 2 s after the last) |
+| what comes back | the last shape only | every step, redo, colours, paint, UV, maps |
+| quit with 3 tabs (the 1.3 M one changed just before) | — | 0.04 s |
+| start: 3 tabs restored (parked) / first tab shown (1.3 M unparked with preview) | — | 0.11 s / 0.18 s (GLB: 0.08 / 0.29 s) |
+
+The undo files were already being written for big models (P1 spill); v2 adds only the display copy
+and `tab.json` per geometry change, and the old compressed snapshot is gone.
+
+**Not done / limits.** Arrays are not `fsync`ed (only `tab.json` and the final `workspace.json`
+are): a power cut seconds after a change could leave a `tab.json` naming files the disk never
+received; that tab is then left out with its file named, and the others come back. `maps_ui.json`
+(the maps already encoded for the page) is not part of a checkpoint: after a restart they are
+encoded again the first time the tab is shown. Two windows started at the same
+moment may both try to take over the same run; the read-back after the takeover catches most such
+races (the loser starts empty), but it is not a lock.
+
+
 ## 5h. Phase 8 as built (2026-12-07)
 
 **What it is.** All of it is in `engine/park.py`; `engine/service.py` is unchanged.

@@ -7,6 +7,12 @@ from engine.session_store import SessionStore
 
 
 def test_autosave_and_recovery_roundtrip(tmp_path, monkeypatch):
+    """Version 2: the tab's folder holds its park bundle; a crash brings it back in a new window."""
+    import json
+    import os
+
+    from engine import session_store as SS
+    from engine.workspace import Workspace
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     svc = MeshService(autosave=True)
     p = str(tmp_path / "c.stl")
@@ -15,25 +21,34 @@ def test_autosave_and_recovery_roundtrip(tmp_path, monkeypatch):
     broken.export(p)
     svc.load(p)
     svc.repair()
-    svc.store.flush()
-    session = svc.store.session_id
-    # simulate a crash: no close() call
-    del svc
+    assert svc.store.flush(timeout=30)
+    doc = json.load(open(os.path.join(svc.store.dir, "tab.json"), encoding="utf-8"))
+    assert [st["operation"] for st in doc["states"]] == ["load", "repair"]
+    assert SessionStore.find_recoverable() == [], "version 2 folders are not offered as 2.2.0 snapshots"
+    # A crash: the process that wrote it is gone, nothing was closed.
+    run = svc.store.run
+    info = SS.read_run(run.dir)
+    info.update(pid=4_000_000_003, created=1.0)
+    SS._write_json(os.path.join(run.dir, SS.RUN_FILE), info)
+    svc.store.closed = True
+    SS.AUTOSAVER.cancel(svc.store)
 
-    found = SessionStore.find_recoverable()
-    assert [s["session"] for s in found] == [session]
-    assert found[0]["last"]["operation"] == "repair"
-    assert found[0]["last"]["faces"] == 14 or found[0]["last"]["faces"] > 10
-
-    svc2 = MeshService(autosave=False)
-    res = svc2.recover(session)
-    assert res["success"] and res["operation"] == "recover"
-    assert res["stats"]["is_watertight"]
-    assert svc2.file_path == p
-    assert SessionStore.find_recoverable() == []     # consumed
+    ws = Workspace(autosave=True, background=False)
+    try:
+        out = ws.restore_previous()
+        assert out["reason"] == "crash" and out["restored"] == 1
+        back = ws.active_service()
+        back.unpark()
+        assert back.current.operation == "repair"
+        assert back.current.analysis["stats"]["is_watertight"]
+        assert back.file_path == p
+    finally:
+        ws.close()
+    assert SS.find_runs() == []
 
 
 def test_clean_close_leaves_nothing(tmp_path, monkeypatch):
+    from engine import session_store as SS
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     svc = MeshService(autosave=True)
     p = str(tmp_path / "c.stl")
@@ -41,6 +56,7 @@ def test_clean_close_leaves_nothing(tmp_path, monkeypatch):
     svc.load(p)
     svc.close()
     assert SessionStore.find_recoverable() == []
+    assert SS.find_runs() == []
 
 
 def test_snapshot_writes_are_non_blocking(tmp_path, monkeypatch):

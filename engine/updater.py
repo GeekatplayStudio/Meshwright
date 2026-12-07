@@ -676,18 +676,16 @@ def launch_zip_update(new_dir: str, root: str, version: str, pid: int, work: str
 def closing_words(version: str, open_models) -> str:
     """
     What closing to update does to the models that are open, asked before it happens.
-    `open_models`: True for one model, or how many are open (a bool is one).
+    `open_models`: True for one model, or how many are open (a bool is one). Every tab
+    is kept whole and comes back when Meshwright starts again (MODEL_TABS.md §5f).
     """
     count = 1 if isinstance(open_models, bool) else max(1, int(open_models or 0))
     head = f"Meshwright will close to install version {version}, and start again by itself. "
     if count == 1:
-        return head + ("Your model's shape after your last change is kept as a recovery copy, and "
-                       "Meshwright offers it back when it starts. Colours, textures and the undo "
-                       "history are not part of that copy, so export the model first if you need them.")
-    return head + (f"Each of your {count} open models is kept as a recovery copy of its shape after "
-                   "your last change, and Meshwright offers them back when it starts, each in its own "
-                   "tab. Colours, textures and the undo history are not part of those copies, so "
-                   "export any model first if you need them.")
+        return head + ("Your model is kept as it is, with its colours, textures and undo history, "
+                       "and comes back in its tab when Meshwright starts again.")
+    return head + (f"Your {count} open models are kept as they are, with their colours, textures and "
+                   "undo history, and come back in their tabs when Meshwright starts again.")
 
 
 # ================================================================ the whole job

@@ -181,35 +181,36 @@ def test_every_model_kept_by_an_update_comes_back_in_a_tab_of_its_own(two, tmp_p
         first.open(b)
         _edit(first)
         sizes = {t.svc.file_path: float(np.asarray(t.svc.mesh.extents).max()) for t in first.tabs.values()}
-        for t in first.tabs.values():
-            t.svc.store.flush()
+        undo = {t.svc.file_path: [st.id for st in t.svc._states] for t in first.tabs.values()}
     finally:
-        first.close(keep_recovery=True)
-    sessions = SessionStore.find_recoverable()
-    assert len(sessions) == 2
-    # Autosave off here: in one test process a second window's first session folder
-    # would be named like the first one's (time to the second, then the process id).
-    api = _api(_ws())
+        first.close(keep_recovery=True, reason="update")
+    assert SessionStore.find_recoverable() == [], "not a 2.2.0 offer: the tabs come back by themselves"
+    # The next start, as app.py's main() does it before the window opens.
+    api = _api(_ws(autosave=True))
     try:
-        ids = [api.recover_session(s["session"], "new_tab")["tab_id"] for s in sessions]
-        assert ids == ["t1", "t2"] and len(api.tabs_list()["tabs"]) == 2
-        back = {t.svc.file_path: float(np.asarray(t.svc.mesh.extents).max()) for t in api.ws.tabs.values()}
+        out = api.ws.restore_previous()
+        assert out["reason"] == "update" and out["restored"] == 2
+        listed = api.tabs_list()
+        assert [t["id"] for t in listed["tabs"]] == ["t1", "t2"]
+        back, steps = {}, {}
+        for t in api.ws.tabs.values():
+            t.svc.unpark()
+            back[t.svc.file_path] = float(np.asarray(t.svc.mesh.extents).max())
+            steps[t.svc.file_path] = [st.id for st in t.svc._states]
         assert back == pytest.approx(sizes)
+        assert steps == undo, "with their undo history"
     finally:
         api.ws.close()
-        for s in SessionStore.find_recoverable():
-            SessionStore.discard(s["session"])
 
 
 # ====================================================================== the update question
 def test_the_update_question_counts_the_open_models(two):
     a, b = two
     one = U.closing_words("9.9.9", True)
-    assert "Your model's shape" in one and "recovery copy" in one and "Colours, textures" in one
+    assert "Your model is kept as it is" in one and "undo history" in one and "comes back in its tab" in one
     assert U.closing_words("9.9.9", 1) == one
     three = U.closing_words("9.9.9", 3)
-    assert "Each of your 3 open models" in three and "each in its own tab" in three
-    assert "Colours, textures" in three
+    assert "Your 3 open models are kept as they are" in three and "come back in their tabs" in three
     api = _api()
     try:
         assert api.ws.model_count() == 0

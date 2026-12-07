@@ -243,6 +243,51 @@
             const older = list.filter(s => parse(s.session).run !== first);
             return { now, older };
         },
+
+        /* What the window says after the tabs of last time came back at start
+           (Workspace.restore_previous, docs/design/MODEL_TABS.md §5f). After a normal
+           quit or an update, only the status line: the tabs are simply there, as a
+           browser's are. After a crash, a toast, because the person may not expect them.
+           A tab that could not come back gets an error toast naming its file each.
+           Returns {status: {text, kind, ms} | null, toasts: [{key, kind, title, body, ms}]}. */
+        restoreNotice(info) {
+            const out = { status: null, toasts: [] };
+            if (!info || typeof info !== 'object') return out;
+            const n = Math.max(0, Number(info.restored) || 0);
+            const models = n === 1 ? 'model' : `${n} models`;
+            if (n) {
+                if (info.reason === 'crash') {
+                    out.toasts.push({
+                        key: 'restored', kind: 'info', ms: 15000,
+                        title: 'Meshwright stopped unexpectedly last time',
+                        body: n === 1
+                            ? 'Your model is back as it was when it stopped, with its undo history. '
+                              + 'If you no longer need it, close it with the × on its tab.'
+                            : `Your ${models} are back as they were when it stopped, with their undo history. `
+                              + 'Close any you no longer need with the × on its tab.',
+                    });
+                    out.status = { text: n === 1 ? 'Your model is back' : `${models} are back`, kind: 'ok', ms: 4000 };
+                } else if (info.reason === 'update') {
+                    out.status = { text: n === 1 ? 'Updated. Your model is back as it was'
+                        : `Updated. Your ${models} are back as they were`, kind: 'ok', ms: 5000 };
+                } else {
+                    out.status = { text: n === 1 ? 'Your model is back from last time'
+                        : `Your ${models} are back from last time`, kind: 'ok', ms: 4000 };
+                }
+            }
+            const skipped = Array.isArray(info.skipped) ? info.skipped : [];
+            skipped.forEach((s, i) => {
+                const name = (s && s.name) || 'A model';
+                const why = String((s && s.why) || 'Its saved copy could not be read.');
+                const reason = why.charAt(0).toUpperCase() + why.slice(1);
+                out.toasts.push({
+                    key: `restore-skip-${i}`, kind: 'error', ms: 30000,
+                    title: `${name} could not be brought back`,
+                    body: s && s.kept && s.folder ? `${reason} Its files are kept in ${s.folder}` : reason,
+                });
+            });
+            return out;
+        },
     };
 
     /* ---------------------------------------------------------------- the page */

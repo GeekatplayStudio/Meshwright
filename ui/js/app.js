@@ -447,9 +447,19 @@ document.addEventListener('DOMContentLoaded', () => {
     $('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
 
     /* ---------- crash recovery ---------- */
-    /* Every model the last run left behind comes back, each in a tab of its own: an
-       update restart keeps one recovery copy per open tab. Older runs are discarded,
-       as before. (P5 brings back colours, textures and the undo history too.) */
+    /* The tabs of last time are already open when the window starts (§5f); this only
+       says so: the status line after a quit or an update, a toast after a crash. */
+    function tabsRestored(info) {
+        const tabsMod = window.meshwrightTabs;
+        if (!tabsMod || !tabsMod.logic.restoreNotice) return;
+        const say = tabsMod.logic.restoreNotice(info);
+        if (say.status) setStatus(say.status.text, say.status.kind, say.status.ms);
+        for (const t of say.toasts) toast(t.key, { kind: t.kind, title: t.title, body: t.body, ms: t.ms });
+    }
+
+    /* Sessions left by version 2.2.0 (journal.json + snapshots): every model the last
+       run left behind comes back, each in a tab of its own, as its shape after the last
+       change. Older runs are discarded, as before. */
     function offerRecovery(sessions) {
         if (!sessions || !sessions.length) return;
         const tabsMod = window.meshwrightTabs;
@@ -1433,7 +1443,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     window.meshwright = {
-        load: loadFile, log: logLine, offerRecovery, progress: onProgress, toast, dismissToast, showModel,
+        load: loadFile, log: logLine, offerRecovery, tabsRestored, progress: onProgress, toast, dismissToast, showModel,
         setStatus,
         // The engine says a tab opened, closed, was put away on disk or came back.
         tabEvent: ev => { if (window.meshwrightTabs) window.meshwrightTabs.onEvent(ev); },

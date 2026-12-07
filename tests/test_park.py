@@ -601,6 +601,8 @@ def test_stale_temporary_folders_are_swept_and_live_ones_left(tmp_path, monkeypa
 
 
 def test_with_autosave_the_folder_is_in_the_session_and_recovery_still_works(textured, tmp_path, monkeypatch):
+    """The undo files are the tab's own folder, which is also its recovery copy (§5f)."""
+    from engine.workspace import Workspace
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     svc = MeshService(log=lambda m, level="info": None, autosave=True)
     svc.spill_from_faces = 0
@@ -608,16 +610,23 @@ def test_with_autosave_the_folder_is_in_the_session_and_recovery_still_works(tex
     svc.load(textured)
     for size in (50, 60, 70, 80):
         svc.set_size(float(size))
-    session = svc.store.session_id
-    assert svc._park.root == os.path.join(svc.store.dir, "park") and os.path.isdir(svc._park.root)
+    run = svc.store.run.dir
+    assert svc._park.root == svc.store.dir and os.path.dirname(svc.store.dir) == run
+    steps = [st.id for st in svc._states]
+    faces = svc.current.analysis["stats"]["face_count"]
     svc.close(keep_recovery=True)                 # Meshwright closing itself to update
-    assert not os.path.exists(os.path.join(tmp_path, "Meshwright", "sessions", session, "park"))
-    found = [s for s in MeshService.recoverable_sessions() if s["session"] == session]
-    assert found and found[0]["reason"] == "update"
-    back = MeshService(log=lambda m, level="info": None, autosave=False)
-    res = back.recover(session)
-    assert res["success"] and res["stats"]["face_count"] == svc.current.analysis["stats"]["face_count"]
-    assert not os.path.exists(os.path.join(tmp_path, "Meshwright", "sessions", session))
+    assert os.path.isfile(os.path.join(svc.store.dir, P.BUNDLE)), "the folder stays, whole"
+    ws = Workspace(log=lambda m, level="info": None, autosave=True, background=False)
+    try:
+        out = ws.restore_previous()
+        assert out["reason"] == "update" and out["restored"] == 1
+        back = ws.active_service()
+        back.unpark()
+        assert [st.id for st in back._states] == steps
+        assert back.current.analysis["stats"]["face_count"] == faces
+    finally:
+        ws.close()
+    assert not os.path.exists(run)
 
 
 def test_discarding_a_session_with_no_name_removes_nothing(tmp_path, monkeypatch):

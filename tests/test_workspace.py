@@ -526,14 +526,21 @@ def test_closing_the_workspace_keeps_every_tab_for_recovery_only_when_asked(two,
         ws.open(a)
         _edit(ws)
         ws.open(b)
-        sessions = ws.live_sessions()
-        assert len(sessions) == 2, "each tab writes its own session folder"
+        folders = {t.svc.store.dir for t in ws.tabs.values()}
+        assert len(folders) == 2, "each tab writes its own folder"
+        run = ws.run.name
+        assert run in ws.live_sessions()
     finally:
-        ws.close(keep_recovery=keep)
-    found = {s["session"] for s in SessionStore.find_recoverable()}
-    assert (found == sessions) if keep else not (found & sessions)
-    for name in found:
-        SessionStore.discard(name)
+        ws.close(keep_recovery=keep, reason="quit")
+    from engine import session_store as SS
+    runs = SS.find_runs()
+    if keep:
+        assert [r["session"] for r in runs] == [run] and runs[0]["status"] == "restore"
+        assert {e["folder"] for e in SS.tabs_to_restore(runs[0])} == folders
+    else:
+        assert runs == [] and not any(os.path.exists(f) for f in folders)
+    for r in runs:
+        SessionStore.discard(r["session"])
 
 
 def test_the_window_does_not_offer_its_own_open_tabs_as_crashes(two, tmp_path, monkeypatch):
@@ -544,7 +551,10 @@ def test_the_window_does_not_offer_its_own_open_tabs_as_crashes(two, tmp_path, m
     try:
         api.load_model_file(a)
         api.ws.active_service().store.flush()
-        assert SessionStore.find_recoverable(), "the open model is an unfinished session on disk"
+        from engine import session_store as SS
+        assert [r["status"] for r in SS.find_runs()] == ["ours"], "the open model is on disk, as this window's"
+        assert SS.restorable_runs() == [], "and never taken for a crash"
+        assert SessionStore.find_recoverable() == []
         assert api.recoverable_sessions()["sessions"] == []
     finally:
         api.ws.close()

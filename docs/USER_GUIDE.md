@@ -83,8 +83,23 @@ shows how many are open and how much memory they take together; close the ones y
 if the computer is running short. While a model pack is being made or a batch fix is running, the
 tabs pause until it has finished.
 
-Tabs are not reopened the next time you start Meshwright yet. If Meshwright closes unexpectedly, or
-closes to install an update, every open model is offered back when it starts, each in its own tab.
+**Your tabs come back the next time you start Meshwright.** Close the window with models open and,
+when you start Meshwright again, the same tabs are there, in the same order, with the one you were
+looking at on screen. Each model is exactly as you left it: its colours, paint, UVs, textures and its
+whole undo history, so <kbd>Ctrl</kbd>+<kbd>Z</kbd> still steps back through your changes. The other
+tabs wait on disk and open the moment you click them. The status line says how many came back.
+
+If Meshwright stops unexpectedly (a crash, a power cut, Windows restarting), the same happens on the
+next start, and a message says *Meshwright stopped unexpectedly last time*. Each model comes back as
+it was after your last change; a change still being worked on when it stopped is not part of it.
+If you do not want a model back, close its tab with the **×**: that deletes its saved copy.
+
+If one model's saved copy is damaged (for example a file in it was deleted or cut short), that tab is
+left out and a message names it, says which file is wrong and where its files are kept; the other
+tabs still come back. Its original file is untouched, so you can open it again.
+
+Closing a tab yourself always deletes its saved copy: only the tabs open when Meshwright closed come
+back. Models from Meshwright 2.2.0 left behind by a crash are still offered back as before.
 
 ## The panel
 
@@ -535,11 +550,9 @@ bottom-left corner:
 - **Not now** hides the notice. It comes back with the next daily check.
 - **Skip this version** stops the notice for this version. You hear again when a newer one comes out.
 
-If a model is open, Meshwright asks before it closes. It keeps a recovery copy of the model's shape
-after your last change, and offers it back when it starts again. With several models open, each one
-is kept and offered back in its own tab. Colours, textures and the undo history are not part of
-those copies, so export a model first if you need them. While a batch fix is
-running, Update waits: let the batch finish, or stop it, first.
+If a model is open, Meshwright asks before it closes. Every open tab is kept exactly as it is, with
+its colours, textures and undo history, and comes back in its tab when Meshwright starts again. While
+a batch fix is running, Update waits: let the batch finish, or stop it, first.
 
 How the update is installed depends on how you installed Meshwright:
 
@@ -564,10 +577,11 @@ Every change creates a **numbered state**, shown in the top bar.
   it is itself undoable.
 - A change that would add critical problems or discard most of the geometry is **rejected**; your
   previous state is kept and you are offered "Apply anyway".
-- Every accepted state is snapshotted to disk in the background. If Meshwright does not close cleanly,
-  the next start offers to **recover** it. With several models open, **Recover all** brings every
-  one back, each in its own tab. Snapshots live in `%LOCALAPPDATA%\Meshwright\sessions` and
-  are removed on a clean exit.
+- Every accepted state is saved to disk in the background. Whether Meshwright is closed or stops
+  unexpectedly, the next start brings every open tab back with its undo history (see
+  [Tabs](#tabs--several-models-at-once)). The saved copies live in
+  `%LOCALAPPDATA%\Meshwright\sessions`; closing a tab deletes its copy, and copies nobody will
+  bring back are tidied away on a later start.
 
 ## Viewport detail
 
