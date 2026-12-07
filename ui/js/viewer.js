@@ -210,9 +210,12 @@ class ModelViewer {
         if (!preview.uvs) {
             this.clearTextures();
         }
-        const verts = new Float32Array(preview.vertices);
-        const faces = new Uint32Array(preview.faces);
-        const bEdges = new Uint32Array(preview.boundary_edges);
+        // ArrayBuffers (decoded base64), or typed arrays already viewing the binary
+        // transport's body (preview_transport.js), which are used as they are.
+        const typed = (Type, x) => (x instanceof Type ? x : new Type(x));
+        const verts = typed(Float32Array, preview.vertices);
+        const faces = typed(Uint32Array, preview.faces);
+        const bEdges = typed(Uint32Array, preview.boundary_edges);
 
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute('position', new THREE.BufferAttribute(verts, 3));
@@ -231,9 +234,11 @@ class ModelViewer {
         geometry.computeBoundingSphere();
 
         if (preview.uvs) {
-            const uvs = (preview.uvs instanceof ArrayBuffer || ArrayBuffer.isView(preview.uvs))
-                ? new Float32Array(preview.uvs.buffer || preview.uvs)
-                : new Float32Array(Uint8Array.from(atob(preview.uvs), c => c.charCodeAt(0)).buffer);
+            // A typed array may view part of a larger body: taken as it is, never by its .buffer.
+            const uvs = preview.uvs instanceof Float32Array ? preview.uvs
+                : (preview.uvs instanceof ArrayBuffer || ArrayBuffer.isView(preview.uvs))
+                    ? new Float32Array(preview.uvs.buffer || preview.uvs)
+                    : new Float32Array(Uint8Array.from(atob(preview.uvs), c => c.charCodeAt(0)).buffer);
             // Since r151 the AO map reads the same 'uv' channel as every other map
             // (texture.channel 0), so the 'uv2' copy r128 needed is gone.
             geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));

@@ -52,6 +52,11 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
   fit in the 4 GB. Undoing into one of those takes a few hundredths of a second longer.
 - Closing a model now gives back all the memory it held; the copy drawn in the 3D view used to
   stay behind.
+- **Models appear faster after opening, undo and switching tabs.** The 3D view now fetches a
+  model's triangles straight from Meshwright over a private connection inside your own computer,
+  instead of as a long block of text; on a 1.3-million-triangle model that part goes from about
+  a third of a second to a few hundredths. If a firewall or antivirus blocks that connection,
+  Meshwright quietly goes back to the old way and says so once in the log.
 
 ### Fixed
 - Smart retopology, UV unwrapping and the self-test no longer leave a folder in `%TEMP%` after

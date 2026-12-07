@@ -447,9 +447,30 @@ allowed on screen, rather than walking an empty rectangle across the window.
 ## The preview payload
 
 The viewport never receives an STL. `MeshService.preview` sends raw `Float32` vertices, `Uint32`
-faces and `Uint32` boundary-edge pairs, base64-encoded. The browser builds a `BufferGeometry`
-directly. A 1.3 M-face model reaches the viewport in a few hundred milliseconds; the previous
-STL-and-reparse route took minutes.
+faces and `Uint32` boundary-edge pairs (and `Float32` UVs and `Uint8` paint slots when there are
+any). The browser builds a `BufferGeometry` directly; the previous STL-and-reparse route took
+minutes.
+
+In the window those arrays do not travel through pywebview's bridge. Its return path turns an
+answer into JSON, escapes it twice and `eval`s it as a string inside a string, which for a
+900 k-face preview cost about 0.3 s between Python and the page. Instead (Phase 7 of model tabs,
+`docs/design/MODEL_TABS.md` §5g):
+
+- `engine/preview_server.py` is a stdlib `ThreadingHTTPServer` on `127.0.0.1`, on a port Windows
+  picks, started when the page says it can use it (`AppApi.preview_transport`) and stopped on
+  exit. It serves only `GET /preview/<tab>/<id>?t=<token>`: one binary body of the arrays, each on
+  a 16-byte boundary. The token is new every run and compared in constant time; the Host header
+  must be that address, and the only origin allowed to read the answer is the page's own
+  (pywebview serves `ui/` from `http://127.0.0.1:42001`, so the fetch is cross-origin). Nothing is
+  logged. One preview waits per tab, dropped once sent, replaced, closed or a minute old.
+- `app.py`'s `_guarded` has previews built as numpy arrays (`engine/preview.py` `raw_arrays`, a
+  thread-local, so the MCP server, scripts and background threads still get base64) and swaps
+  `preview` for `preview_url` + `preview_layout` (offsets, types, counts and the small fields).
+- `ui/js/preview_transport.js` wraps every API function, innermost (tabs.js installs it before its
+  stale-result guard): it fetches the body and gives the answer back an ordinary `preview` of
+  typed arrays viewing that body, which `app.js` and `viewer.loadGeometry` take as they take
+  decoded base64. A failed fetch asks for the base64 form at once (`AppApi.preview_base64`); after
+  two failures the page turns the transport off for the session and says so once in the log.
 
 Rotation does not send geometry at all: the viewport rotates its own group instantly, the backend
 bakes the same matrix, and both sides re-derive the offset from the returned bounds.

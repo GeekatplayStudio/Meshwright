@@ -774,6 +774,88 @@ without textures.
 or moved on screen until the engine's next preview replaces it; textures still decode once per tab
 visit when a tab is drawn without a slot (as before).
 
+## 5g. Phase 7 as built (2026-12-07)
+
+**What it is.** The viewport's arrays reach the page as one binary body over loopback HTTP instead
+of base64 inside the answer; the answer carries a URL and the layout.
+- `engine/preview_server.py` `PreviewServer`: a stdlib `ThreadingHTTPServer` (no new dependency)
+  bound to `127.0.0.1:0` (Windows picks the port; `SO_EXCLUSIVEADDRUSE`, no `SO_REUSEADDR`), one
+  daemon thread (`meshwright-preview`). It serves only `GET /preview/<tab>/<id>?t=<token>` as
+  `application/octet-stream`, `Cache-Control: no-store`. Every other path is 404; other methods
+  are refused by `http.server` (501); nothing touches a file.
+  - **Token:** `secrets.token_urlsafe(32)` per run, `hmac.compare_digest`; wrong or missing is 403,
+    checked before the path, so a 404 says nothing to someone without it. `log_message` is silent,
+    so the token is never logged. The layout does not carry it; only the URL does.
+  - **Host** must be `127.0.0.1:<port>` (403 otherwise: a page that rebinds its own domain name to
+    127.0.0.1 is refused). The peer must be 127.0.0.1.
+  - **Origin / CORS.** With a local `index.html`, pywebview serves `ui/` itself, from
+    `http://127.0.0.1:42001` (`webview.start` picks `DEFAULT_HTTP_PORT` = 42001 when
+    `private_mode=False`, which Meshwright uses so the page keeps its storage). The server is on
+    another port, so the page's fetch is cross-origin and must be allowed. It is a simple GET
+    (no custom header), so there is no preflight; the answer names exactly the page's origin in
+    `Access-Control-Allow-Origin` (`Vary: Origin`), and a request that carries any other `Origin`
+    is 403. The origin is taken from pywebview (`window._url_prefix`, else its global server) and
+    the page's `location.origin` must match it; if pywebview's cannot be read, the page's is
+    accepted only if it is `http(s)://127.0.0.1|localhost|[::1]:<port>`. **A page with the origin
+    `null`** (opened from a file, or a sandboxed frame) is deliberately refused and keeps base64:
+    allowing `null` would allow every such page, and Meshwright's own page is never one.
+  - **Memory.** One preview waits per tab, holding the arrays themselves (most are the display
+    copy the model keeps anyway; no joined copy of the body is made, each array is written from its
+    own memory). It goes once sent whole, when the tab's next preview replaces it, when its tab
+    closes (`keep_only` after every call), or after 60 s unfetched (`service_actions`, every 0.5 s).
+    A send that breaks keeps it, for the fallback.
+- `engine/preview.py`: `raw_arrays()` (a thread-local) makes `build_mesh_preview` keep numpy arrays
+  of exactly the types the base64 form encodes; `binary_layout` lays them out (each on 16 bytes, so
+  the page views them in place) with `{bytes, arrays: [{name, dtype, offset, count, shape}],
+  fields}`; `to_base64` turns either form into today's.
+- `app.py`: the outermost `_guarded` frame turns `raw_arrays` on while the server runs, then
+  (`_deliver_preview`) swaps a raw top-level `preview` for `preview_url` + `preview_layout`
+  (`{id, tab, bytes, arrays, fields}`); anything else raw becomes base64. `tab_id`, `gpu_key`,
+  `preview_omitted` and stale routing are untouched: the layout is keyed by the stamped tab. New:
+  `preview_transport(enable, origin)` starts the server lazily when the page says hello (and stops
+  it on `False`); `preview_base64(tab, id, gpu_key)` gives the waiting preview as base64, or builds
+  it again from the model if it is still at that `gpu_key`, else `{stale: true}`. `on_closing`
+  stops the server. The MCP server, scripts and background threads never enter `raw_arrays`, so
+  their results are as before; so are window results until the page has said hello.
+- `ui/js/preview_transport.js` (`window.meshwrightPreview`): `wrap` on every engine function,
+  installed by tabs.js's `guardApi` *inside* its stale-result guard, so a preview is fetched (and
+  its server copy freed) before routing, even for an answer that will be kept for another tab.
+  `fetch(url, {cache: 'no-store', credentials: 'omit'})` with a timeout of 8 s + 1 s per 20 MB →
+  `logic.decode` (typed views into the one ArrayBuffer, refused if anything does not add up) →
+  `res.preview`. `hello()` is sent once per page after every function is wrapped. On any failure:
+  `preview_base64` at once; after two failures `preview_transport(false)` and one log line ("…
+  blocked on this computer (often by a firewall or antivirus). Nothing else changes.").
+  `app.js` takes typed arrays or base64 (`asArray`), and if an answer with an unfetched URL ever
+  reaches `showModel` or the detail slider it is fetched there first. `viewer.loadGeometry` uses
+  typed arrays as they are (and no longer reads a view's `.buffer`, which would be the whole body).
+- Tests: `tests/test_preview_transport.py` (12: token, Host, origin, methods, paths, 127.0.0.1;
+  bytes = base64 arrays for a coloured PLY and a textured GLB; dropped after fetch, replace, close
+  and time; fallback; URLs only while up; other threads and callers stay base64; alignment) and
+  `tests/test_preview_transport.cjs` (10: decode, refusals, the engine's own bytes decoded in Node
+  against its base64, fallback, giving up once, the origin refused).
+
+**Measured** (scratch `p7/measure.py` + `measure_page.js`, `sphere13` GLB, 1 313 280 faces, best of
+three; page figures are Node 24's V8, the fetch over real loopback to the real server):
+
+| | default detail (899 996 drawn) | detail 1.0 (1 313 280) |
+|---|---:|---:|
+| Python: preview from the cached display copy, base64 / raw | 0.047 / 0.003 s | 0.070 / 0.004 s |
+| Python: `json.dumps` + pywebview's two escapes, base64 answer / URL answer | 0.088 / 0.000 s | 0.125 / 0.000 s |
+| what crosses the bridge | 26.4 MB / 3.9 kB | 38.5 MB / 3.9 kB |
+| binary body | 19.8 MB | 28.9 MB |
+| page, base64: nested `eval` + `JSON.parse` + base64 decode | 145 + 9 + 22 = **175 ms** | 260 + 11 + 36 = **308 ms** |
+| page, binary: fetch + decode | 27 + 0.02 = **27 ms** | 33 + 0.02 = **33 ms** (median 40) |
+
+So about 0.31 s → 0.03 s per geometry update at the default detail and 0.5 s → 0.04 s at full
+detail, before pythonnet's conversion and WebView2's IPC of the 26–39 MB string, which only the
+base64 path pays and which were not measured. The three.js build and GPU upload are the same for
+both. Transient memory falls too: the base64 path held the encoded text and its escaped copies.
+
+**To check in the window:** the console has no "Fetching the model for the view failed"; open,
+undo, redo, the detail slider, switching tabs with and without a kept slot, a painted and a
+textured model, recovery; with the port blocked (or `preview_transport(false)` from the console),
+models still appear and the log says so once.
+
 
 ## 5h. Phase 8 as built (2026-12-07)
 

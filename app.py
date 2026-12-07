@@ -5,6 +5,7 @@ Geekatplay Studio — Vladimir Chopine
 Desktop entry point. AppApi is a thin pywebview adapter over engine.service.MeshService;
 all validation, state handling and autosave live in the service.
 """
+import contextlib
 import json
 import os
 import queue
@@ -17,6 +18,8 @@ import webview
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from engine import preview as PV
+from engine.preview_server import LOOPBACK_ORIGIN, PreviewServer
 from engine.runtime import resource_path
 from engine.service import MeshService, ServiceError
 from engine.validation import ValidationError
@@ -99,6 +102,11 @@ def _guarded(fn):
     The workspace is then told the tab changed, which may park another one.
     The call is bound to that tab for its whole length (`_call`), so `self.svc`
     keeps meaning that model even after the window has switched to another one.
+
+    While the binary preview transport is up (Phase 7, `preview_transport`), the
+    outermost frame has previews built as raw arrays and hands them to it on the way
+    out: the answer carries `preview_url` and `preview_layout` instead of `preview`.
+    Otherwise, and for every caller that is not the window, `preview` is base64 as ever.
     """
     def wrapper(self, *args, **kwargs):
         outer = not getattr(_call, "bound", False)
@@ -111,7 +119,10 @@ def _guarded(fn):
                 _call.bound, _call.tab_id = True, tab_id
             else:
                 tab_id = _call.tab_id               # a call inside a call keeps the outer one's tab
-            result = fn(self, *args, **kwargs)
+            server = getattr(self, "_preview", None) if outer else None
+            binary = server is not None and server.running
+            with PV.raw_arrays() if binary else contextlib.nullcontext():
+                result = fn(self, *args, **kwargs)
             if ws is not None and isinstance(result, dict) and result.get("success") and "state_id" in result:
                 result.setdefault("tab_id", tab_id)
                 try:
@@ -121,6 +132,8 @@ def _guarded(fn):
                     ws.touched(result["tab_id"])
                 except Exception:               # noqa: BLE001 - bookkeeping must not fail an operation
                     traceback.print_exc()
+            if binary:
+                result = _deliver_preview(server, ws, result)
             return result
         except (ServiceError, ValidationError) as e:
             log(str(e), "error")
@@ -134,6 +147,71 @@ def _guarded(fn):
                 _call.bound, _call.tab_id = False, None
     wrapper.__name__ = fn.__name__
     return wrapper
+
+
+def _deliver_preview(server: PreviewServer, ws, result):
+    """
+    The way out of a call made while the binary transport is up. A raw preview at the
+    top of a successful answer waits on the loopback server and the answer names it;
+    anything else raw (a failed offer, a preview inside another answer) becomes base64,
+    because the bridge can only carry JSON. Previews waiting for closed tabs are dropped.
+    """
+    if isinstance(result, dict):
+        preview = result.get("preview")
+        # Not running any more: the page turned it off while this call ran.
+        if PV.is_raw(preview) and result.get("success") and server.running:
+            try:
+                result.update(server.offer(result.get("tab_id"), preview))
+                del result["preview"]
+            except Exception:                   # noqa: BLE001 - the base64 form still works
+                traceback.print_exc()
+        result = _base64_everywhere(result)
+    if ws is not None:
+        try:
+            server.keep_only(list(ws.tabs))
+        except Exception:                       # noqa: BLE001 - bookkeeping must not fail an operation
+            traceback.print_exc()
+    return result
+
+
+def _base64_everywhere(value, depth: int = 0):
+    """Any raw preview left in an answer, in base64 (the bridge cannot carry numpy arrays)."""
+    if depth > 4:
+        return value
+    if isinstance(value, dict):
+        if PV.is_raw(value.get("preview")):
+            value["preview"] = PV.to_base64(value["preview"])
+        for item in value.values():
+            if isinstance(item, (dict, list)):
+                _base64_everywhere(item, depth + 1)
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, (dict, list)):
+                _base64_everywhere(item, depth + 1)
+    return value
+
+
+def _page_origin() -> str | None:
+    """
+    The origin pywebview serves the window's page from. With a local index.html it
+    starts its own server on 127.0.0.1 (port 42001 when the page keeps its storage,
+    as Meshwright's does), so this is `http://127.0.0.1:42001`. None if unknown.
+    """
+    from urllib.parse import urlsplit
+    prefix = None
+    win = _state['window']
+    if win is not None:
+        prefix = getattr(win, "_url_prefix", None)
+    if not prefix:
+        try:
+            from webview import http as webview_http
+            prefix = getattr(getattr(webview_http, "global_server", None), "address", None)
+        except Exception:                       # noqa: BLE001 - unknown: the page's own word is checked instead
+            prefix = None
+    if not prefix:
+        return None
+    parts = urlsplit(str(prefix))
+    return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else None
 
 
 # The operations that take seconds to minutes and gigabytes at their peak. One runs
@@ -178,6 +256,11 @@ def _three_revision() -> str | None:
 
 class AppApi:
     """Exposed to the UI through pywebview."""
+
+    # The binary preview transport (engine/preview_server.py), once the page has asked
+    # for it. Private: pywebview exposes every public attribute to the page.
+    _preview: PreviewServer | None = None
+    _preview_lock = threading.Lock()
 
     def __init__(self, service: MeshService | None = None, workspace: Workspace | None = None):
         # Every open model is a tab of the workspace; `service`, if given, is the one
@@ -956,6 +1039,77 @@ class AppApi:
     def workspace_memory(self) -> dict:
         return self.ws.memory()
 
+    # ------------------------------------------------------------------ binary preview transport (P7)
+    @_guarded
+    def preview_transport(self, enable: bool = True, origin: str = "") -> dict:
+        """
+        The page says whether it takes viewport geometry over the loopback connection
+        (MODEL_TABS.md §5g). Until it says yes, answers carry base64 as they always did;
+        after `enable=False` (it could not fetch, twice), they do again for good.
+        `origin` is the page's own `location.origin`; it must be the one pywebview
+        serves the page from, and it is the only one the server lets read its answers.
+        """
+        with self._preview_lock:
+            if not enable:
+                self._stop_preview()
+                return {"success": True, "binary": False}
+            expected = _page_origin()
+            origin = str(origin or "")
+            # A page opened from a file has the origin "null", which any sandboxed frame
+            # or file shares: such a page keeps base64 rather than open the door to all.
+            if expected is not None and origin != expected:
+                return {"success": True, "binary": False,
+                        "reason": "The page is not the one Meshwright serves."}
+            if expected is None and not LOOPBACK_ORIGIN.match(origin):
+                return {"success": True, "binary": False,
+                        "reason": "The page's address is not on this computer."}
+            server = self._preview
+            if server is not None and server.running and server.origin == origin:
+                return {"success": True, "binary": True}
+            self._stop_preview()
+            server = PreviewServer(origin)
+            try:
+                server.start()
+            except OSError as exc:
+                log(f"The quick way of sending models to the view could not start ({exc}). "
+                    "Meshwright uses the usual way instead; nothing else changes.", "warn")
+                return {"success": True, "binary": False}
+            self._preview = server
+            return {"success": True, "binary": True}
+
+    @_guarded
+    def preview_base64(self, tab_id: str = "", preview_id=0, gpu_key=None) -> dict:
+        """
+        The page's fallback when it could not fetch a preview: the same geometry in
+        base64, as answers carried it before Phase 7. Taken from the preview still
+        waiting if it is there; otherwise built again from the model, if the model is
+        still at that state and detail (`gpu_key`). If it has moved on, `stale`: a
+        newer answer is on its way and carries its own geometry.
+        """
+        server = self._preview
+        if server is not None:
+            kept = server.base64_of(tab_id, preview_id)
+            if kept is not None:
+                return {"success": True, "preview": kept}
+        tab = self.ws.tabs.get(str(tab_id)) if tab_id and str(tab_id) != "none" else None
+        if tab is None and tab_id and str(tab_id) != "none":
+            return {"success": False, "stale": True, "error": ""}
+        svc = tab.svc if tab is not None else self.ws.active_service()
+        with svc.lock:
+            st = svc._require()
+            if isinstance(gpu_key, (list, tuple)) and list(svc.gpu_key(st)) != list(gpu_key):
+                return {"success": False, "stale": True, "error": ""}
+            preview = svc._build_preview(st)
+            svc._trim_history()
+        return {"success": True, "preview": PV.to_base64(preview)}
+
+    def _stop_preview(self) -> None:
+        """Stop the transport (the window is closing, or the page gave it up)."""
+        server, self._preview = self._preview, None
+        if server is not None:
+            with contextlib.suppress(Exception):
+                server.stop()
+
 
 def _set_window_icon(title: str, ico_path: str):
     """Windows: replace the default python icon on the title bar / taskbar."""
@@ -1088,6 +1242,7 @@ def main():
     def on_closing():
         from engine import resources
         resources.stop_for(api)                 # the resource monitor's thread, if it ran
+        api._stop_preview()                     # the binary preview transport, if it ran
         # Closing to update was not the person's choice: their models are kept for recovery.
         api.ws.close(keep_recovery=api._closing_for_update)
 

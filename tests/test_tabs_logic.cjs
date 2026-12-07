@@ -49,7 +49,8 @@ test('with nothing open when asked, there is nothing to protect', () => {
 test('calls not about the model on screen are left alone', () => {
     for (const name of ['tab_switch', 'tabs_list', 'tab_close', 'browse_places', 'batch_start', 'update_check',
         'resource_usage', 'workspace_memory', 'load_model_file', 'load_demo_model', 'recover_session',
-        'select_file_dialog', 'open_url', 'list_printers', 'inspect_model_parts', 'mcp_setup']) {
+        'select_file_dialog', 'open_url', 'list_printers', 'inspect_model_parts', 'mcp_setup',
+        'preview_base64', 'preview_transport']) {
         assert.ok(logic.isGlobal(name), name);
     }
     for (const name of ['auto_fix_mesh', 'retopologize', 'unwrap_model_uvs', 'reduce_colours', 'brush_colours',
@@ -65,6 +66,9 @@ test('what a tab keeps of an answer it did not draw has no geometry in it', () =
     const kept = logic.strip(res);
     assert.equal(kept.preview, undefined);
     assert.equal(kept.uv_layout, undefined);
+    const unfetched = logic.strip({ success: true, preview_url: 'http://127.0.0.1:5/preview/t1/1?t=x', preview_layout: { bytes: 4 } });
+    assert.equal(unfetched.preview_url, undefined, 'nor a URL for it (binary transport)');
+    assert.equal(unfetched.preview_layout, undefined);
     assert.equal(kept.state_id, 4);
     assert.equal(kept.analysis.score, 90);
     assert.ok(res.preview, 'the answer itself is not changed');

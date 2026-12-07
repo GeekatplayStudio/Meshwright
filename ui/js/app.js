@@ -34,9 +34,34 @@ document.addEventListener('DOMContentLoaded', () => {
         return bytes.buffer;
     }
 
+    /* A preview array as the viewer takes it. Over the binary transport it is already a
+       typed array (preview_transport.js); the base64 form is decoded here as before. */
+    const asArray = (value) => (typeof value === 'string' ? b64ToBuffer(value) : value);
+
+    /* The geometry of a preview, for viewer.loadGeometry. */
+    const previewGeometry = (p) => ({
+        vertices: asArray(p.vertices),
+        faces: asArray(p.faces),
+        boundary_edges: asArray(p.boundary_edges),
+        uvs: p.uvs ? asArray(p.uvs) : null,
+        paint_slots: paintSlots(p),
+    });
+
+    /* An answer whose preview is still a URL: it reached the page by a way the
+       transport did not wrap. Fetched now, then shown as it would have been. */
+    function fetchedFirst(res, then) {
+        const transport = window.meshwrightPreview;
+        if (!res || !res.preview_url || res.preview || !transport) return false;
+        transport.resolve(res).then(then, (e) => setStatus(`Could not show the model: ${e.message}`, 'error', 6000));
+        return true;
+    }
+
     /* Filament of each display vertex, one byte each, when the model is painted. */
-    const paintSlots = (preview) => (preview && preview.paint_slots
-        ? new Uint8Array(b64ToBuffer(preview.paint_slots)) : null);
+    const paintSlots = (preview) => {
+        if (!preview || !preview.paint_slots) return null;
+        const slots = preview.paint_slots;
+        return typeof slots === 'string' ? new Uint8Array(b64ToBuffer(slots)) : slots;
+    };
 
     /* Viewport detail. A dense model is drawn simplified so it appears quickly;
        the mesh itself, the diagnostics and every export use all of it. */
@@ -69,14 +94,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await api().set_preview_detail(percent >= 100 ? 1.0 : percent / 100);
             if (res && res.stale) return;            // that model's tab is not on screen any more
             if (!res || !res.success) { setStatus((res && res.error) || 'Could not change detail', 'error', 5000); return; }
-            if (window.viewer) {
-                window.viewer.loadGeometry({
-                    vertices: b64ToBuffer(res.preview.vertices),
-                    faces: b64ToBuffer(res.preview.faces),
-                    boundary_edges: b64ToBuffer(res.preview.boundary_edges),
-                    uvs: res.preview.uvs ? b64ToBuffer(res.preview.uvs) : null,
-                    paint_slots: paintSlots(res.preview),
-                }, res.shell_face_counts || null, { gpuKey: res.gpu_key || null, detail: res.detail || null });
+            if (res.preview_url && !res.preview && window.meshwrightPreview) await window.meshwrightPreview.resolve(res);
+            if (window.viewer && res.preview) {
+                window.viewer.loadGeometry(previewGeometry(res.preview),
+                    res.shell_face_counts || null, { gpuKey: res.gpu_key || null, detail: res.detail || null });
                 if (shellHighlight) window.viewer.showShells(shellSelection);
             }
             showDetail(res.detail);
@@ -109,17 +130,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!res) return false;
         const tabs = window.meshwrightTabs;
         if (tabs && !tabs.accepts(res)) return false;
+        if (fetchedFirst(res, () => showModel(res, view))) return true;
         const quiet = !!(view && view.tabSwitch);
         if (res.preview && window.viewer) {
             const t = performance.now();
             const p = res.preview;
-            window.viewer.loadGeometry({
-                vertices: b64ToBuffer(p.vertices),
-                faces: b64ToBuffer(p.faces),
-                boundary_edges: b64ToBuffer(p.boundary_edges),
-                uvs: p.uvs ? b64ToBuffer(p.uvs) : null,
-                paint_slots: paintSlots(p),
-            }, res.shell_face_counts || null, {
+            window.viewer.loadGeometry(previewGeometry(p), res.shell_face_counts || null, {
                 // A file just opened is framed afresh; anything done to it afterwards
                 // leaves the camera where the person put it.
                 ...(view || { fresh: /^(load|recover)/.test(String(res.operation || 'load')) }),
