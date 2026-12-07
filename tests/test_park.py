@@ -14,6 +14,7 @@ import gc
 import json
 import os
 import time
+import zlib
 from collections import OrderedDict
 
 import numpy as np
@@ -697,3 +698,505 @@ def test_the_texture_payload_is_encoded_once_per_version(monkeypatch):
     assert second is not first and second["albedo"] != first["albedo"]
     m.set_material_maps({"albedo": Image.new("RGB", (8, 8), (0, 0, 200))})
     assert m.get_ui_payload()["version"] == m.version != second["version"]
+
+
+# ====================================================================== compaction (Phase 8)
+def _compacting(spare=None, **kw) -> MeshService:
+    """A service that spills every old step and compresses every file it may, however small,
+    only when asked (no background thread)."""
+    svc = _service(**kw)
+    svc.compact_min_bytes = 0
+    svc.compact_in_background = False
+    if spare is not None:
+        svc.compact_spare_geometry = spare
+    return svc
+
+
+def _compact_at_every_change(svc) -> MeshService:
+    """Compress the moment the history changes, inside the operation itself: the most
+    a background thread could ever have done by the time the next step reads anything."""
+    spill = svc._spill_history
+
+    def spill_and_compact():
+        spill()
+        svc.compact()
+    svc._spill_history = spill_and_compact
+    return svc
+
+
+def _forms(store, key) -> tuple:
+    return os.path.isfile(store.path(key)), os.path.isfile(store.zpath(key))
+
+
+def _header(store, key) -> dict:
+    with open(store.zpath(key), "rb") as fh:
+        blob = fh.read()
+    length = int.from_bytes(blob[4:8], "little")
+    return json.loads(blob[8:8 + length])
+
+
+def _on_disk(root) -> int:
+    return sum(os.path.getsize(os.path.join(root, n)) for n in os.listdir(root)
+               if n.endswith((".npy", P.PACKED)))
+
+
+def test_a_compressed_file_comes_back_exactly_as_it_was_written(tmp_path):
+    from PIL import Image
+    store = P.ParkStore(str(tmp_path / "f"), owned=False)
+    rng = np.random.default_rng(7)
+    ball = trimesh.creation.icosphere(subdivisions=5, radius=37.3)
+    faces = len(ball.faces)
+    ramp = np.linspace(0, 255, 96 * 64 * 3).astype(np.uint8).reshape(96, 64, 3)
+    values = {
+        "vertices": np.asarray(ball.vertices) * 1.37,                        # full-precision doubles
+        "faces": np.asarray(ball.faces, dtype=np.int64),                     # u32 on disk, i64 back
+        "uv": np.repeat(rng.random((faces, 1, 2), dtype=np.float32), 3, axis=1),   # corners repeat
+        "paint": rng.integers(0, 4, (faces, 4)).astype(np.uint8),
+        "fortran": np.asfortranarray(np.tile(np.arange(70.0), (30, 1))),
+        "flags": np.arange(20000) % 3 == 0,
+        "wide": np.arange(-5000, 5000, dtype=np.int64) * 2 ** 40,
+        "empty": np.zeros((0, 3), np.float32),
+        "single": np.array(3.25),
+        "image": Image.fromarray(ramp),
+    }
+    tree = P.pack(values, store, "v")
+    store.materialise([tree])
+    for leaf in P.leaves(tree):
+        if isinstance(leaf, (P.ArrayRef, P.ImageRef)):
+            store.compact(leaf.key)
+    for name in ("vertices", "faces", "uv", "paint", "fortran", "flags", "wide", "image"):
+        assert _forms(store, tree[name].key) == (False, True), f"{name} was not compressed"
+    # The byte shuffle is chosen per array: it is what makes doubles small, and what
+    # would make UVs, whose corners repeat, twice the size.
+    assert _header(store, tree["vertices"].key)["shuffle"] == 8
+    assert _header(store, tree["uv"].key)["shuffle"] == 0
+    doc = json.loads(json.dumps(P.to_json(tree)))
+    for reader in (P.ParkStore(store.root, owned=False), store):     # another process, and this one
+        back = P.unpack(P.from_json(doc), reader)
+        assert _deep(back) == _deep(values)
+        assert back["faces"].dtype == np.int64 and back["vertices"].flags.writeable
+
+
+def test_what_will_not_compress_or_is_small_stays_raw_and_is_not_tried_again(tmp_path, textured):
+    store = P.ParkStore(str(tmp_path / "f"), owned=False)
+    noise = np.random.default_rng(3).integers(0, 256, 2 << 20, dtype=np.uint8)
+    tree = P.pack(noise, store, "n")
+    store.materialise([tree])
+    assert store.compact(tree.key) == 0
+    assert _forms(store, tree.key) == (True, False)
+    assert not store.compactable(tree.key, 0)
+    assert np.array_equal(P.unpack(tree, P.ParkStore(store.root, owned=False)), noise)
+    # Files under the size limit are left alone, without so much as trying the model's
+    # lock: the tabs' thread reads a held lock as busy and would skip putting it away.
+    svc = _service()
+    svc.compact_in_background = False
+    svc.load(textured)
+    for size in (40, 50, 60, 70, 80, 90):
+        svc.set_size(float(size))
+    assert svc._park.total_bytes > 0 and max(svc._park._sizes.values()) < svc.compact_min_bytes
+    import threading
+    held, done = threading.Event(), threading.Event()
+
+    def hold():
+        with svc.lock:
+            held.set()
+            done.wait(10)
+    worker = threading.Thread(target=hold)
+    worker.start()
+    held.wait(10)
+    try:
+        out = svc.compact()
+    finally:
+        done.set()
+        worker.join()
+    assert out["stopped"] is None and out["files"] == 0 and not svc._park._packed
+
+
+@pytest.mark.parametrize("model", ["textured", "coloured"])
+def test_undo_redo_and_revert_across_compressed_steps_match_a_run_never_compressed(model, request, monkeypatch):
+    """Every result, every undo, redo and revert, against history held in memory the old
+    way, while every file but the current step's is compressed the moment it can be."""
+    monkeypatch.setattr(S, "deviation", MD._steady_deviation)
+    path = request.getfixturevalue(model)
+    reference = _service(spill=False, lean=False)
+    compressed = _compact_at_every_change(_compacting(spare=0))
+    a, b = MD.session(reference, path), MD.session(compressed, path)
+    store = compressed._park
+    assert store._packed, "nothing was ever compressed"
+    assert len(a) == len(b)
+    for step, (x, y) in enumerate(zip(a, b)):
+        assert x == y, f"step {step // 2} differs when old steps are compressed"
+
+
+def test_a_long_history_compressed_in_the_background_undoes_like_one_that_was_not(textured):
+    twin, svc = _service(), _compact_at_every_change(_compacting())
+    walks = []
+    for s in (twin, svc):
+        s.load(textured)
+        for size in (40, 50, 60, 70, 80, 90, 100, 110, 120, 130):
+            s.set_size(float(size))
+        if s is svc:
+            packed_before_the_walk = {k for k in svc._park._packed if k.startswith("g")}
+        out, seen = [], {}
+        while len(s._states) > 1:
+            out += [MD._result(s.undo(), seen), MD.fingerprint(s)]
+        while s._redo:
+            out += [MD._result(s.redo(), seen), MD.fingerprint(s)]
+        s.park()
+        s.unpark()
+        while len(s._states) > 1:
+            out += [MD._result(s.undo(), seen), MD.fingerprint(s)]
+        out += [MD._result(s.revert(), seen), MD.fingerprint(s)]
+        walks.append(out)
+    # Every step but the current one and its three neighbours was compressed before the walk.
+    assert packed_before_the_walk == {f"g{i}.vertices" for i in range(1, 8)}
+    assert walks[0] == walks[1]
+
+
+def test_the_compactor_never_touches_the_current_step_or_its_neighbours(textured):
+    svc = _compacting()                        # the default spare: three geometry steps each side
+    svc.load(textured)
+    for size in (40, 50, 60, 70, 80, 90, 100, 110, 120, 130):
+        svc.set_size(float(size))
+    store = svc._park
+
+    def keys_of(st):
+        """Every file a step uses, whether it holds it in memory or refers to it."""
+        keys = set()
+        for tree in st._away.values():
+            keys |= {leaf.key for leaf in P.leaves(tree) if isinstance(leaf, (P.ArrayRef, P.ImageRef)) and leaf.key}
+        for name in st.FIELDS:
+            value = st.peek(name)
+            arrays = [value._data.data["vertices"], value._data.data["faces"]] if name == "mesh" and value is not None \
+                else [v for v in (value.values() if isinstance(value, dict) else [value]) if isinstance(v, np.ndarray)]
+            keys |= {store.key_of(a) for a in arrays} - {None}
+        for (gid, _), entry in svc._displays.items():
+            if gid == st.gid and entry.get("tree") is not None:
+                keys |= {leaf.key for leaf in P.leaves(entry["tree"]) if isinstance(leaf, P.ArrayRef) and leaf.key}
+        return keys
+
+    def check(near, far):
+        packed_before = set(store._packed)
+        out = svc.compact()
+        assert out["stopped"] is None
+        touched = set(store._packed) - packed_before
+        spared = set().union(*(keys_of(st) for st in near))
+        assert spared, "the neighbours use no files: the test proves nothing"
+        assert not touched & spared, f"compressed a file the current step or a neighbour uses: {touched & spared}"
+        for st in far:
+            vertices = st._away["mesh"].vertices.key
+            assert _forms(store, vertices) == (False, True), f"step {st.id} was left raw"
+        return touched
+
+    # Every step here changes the geometry: the current one and the three before it stay raw.
+    first = check(svc._states[-4:], svc._states[:-4])
+    assert first
+    for _ in range(5):
+        svc.undo()
+    # Now three on each side; the ones just read back stay as they are (compressed),
+    # the compactor only ever compresses, never undoes its work.
+    check(svc._states[-4:] + svc._redo[-3:], svc._states[:-4] + svc._redo[:-3])
+
+
+class _Crash(BaseException):
+    """The process dying at that line: nothing after it runs, no clean-up either."""
+
+
+def _fresh_unpark(root, tmp_path) -> MeshService:
+    """The folder read by a Meshwright that knows nothing of it (after a crash). A copy:
+    bringing a model back removes its marker, and the original is read again after."""
+    import shutil
+    copy = str(tmp_path / "after-the-crash")
+    shutil.copytree(root, copy)
+    back = _service()
+    back._park = P.ParkStore(copy, owned=False)
+    back._parked = True
+    back.unpark()
+    return back
+
+
+def test_a_crash_part_way_through_compaction_leaves_a_folder_that_reads_back_exactly(textured, monkeypatch, tmp_path):
+    svc = _compacting(spare=0)
+    svc.load(textured)
+    for size in (40, 50, 60, 70, 80):
+        svc.set_size(float(size))
+    before = everything(svc)
+    svc.park()
+    store = svc._park
+    root = store.root
+    keys = sorted(store.keys(), key=lambda k: -store._sizes[k])[:3]
+    real_replace, real_remove = os.replace, os.remove
+
+    def replace(src, dst):
+        if dst == store.zpath(keys[0]):
+            raise _Crash()                    # after the .tmp is written, before it is renamed
+        return real_replace(src, dst)
+
+    def remove(path):
+        if path == store.path(keys[1]):
+            raise _Crash()                    # after the rename, before the raw file is deleted
+        return real_remove(path)
+
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(os, "remove", remove)
+    for key in keys[:2]:
+        with pytest.raises(_Crash):
+            store.compact(key)
+    monkeypatch.undo()
+    # And one cut off while its .tmp was being written.
+    with open(store.path(keys[2]), "rb") as fh:
+        torn = zlib.compress(fh.read(), 1)
+    with open(store.zpath(keys[2]) + ".tmp", "wb") as fh:
+        fh.write(b"MWZ1" + torn[: len(torn) // 2])
+    assert os.path.isfile(store.zpath(keys[0]) + ".tmp") and not os.path.isfile(store.zpath(keys[0]))
+    assert _forms(store, keys[1]) == (True, True)
+    assert P.read_bundle(root)["schema"] == P.SCHEMA
+    back = _fresh_unpark(root, tmp_path)
+    assert everything(back) == before
+    svc.unpark()
+    assert everything(svc) == before
+    svc.clear()
+    assert not os.path.exists(root)
+
+
+def test_a_damaged_compressed_file_is_refused_not_read_as_something_else(textured):
+    svc = _compacting(spare=0)
+    svc.load(textured)
+    for size in (40, 50, 60):
+        svc.set_size(float(size))
+    svc.compact()
+    store = svc._park
+    victim = svc._states[0]._away["mesh"].vertices.key
+    assert _forms(store, victim) == (False, True)
+    gc.collect()
+    with open(store.zpath(victim), "r+b") as fh:
+        blob = bytearray(fh.read())
+        blob[len(blob) * 2 // 3] ^= 0x5A
+        fh.seek(0)
+        fh.write(blob)
+    svc.undo()
+    svc.undo()
+    ids = [st.id for st in svc._states]
+    with pytest.raises(ServiceError, match="could not be read back"):
+        svc.undo()
+    assert [st.id for st in svc._states] == ids
+    with open(store.zpath(victim), "r+b") as fh:
+        fh.truncate(len(blob) // 2)
+    with pytest.raises(ServiceError, match="could not be read back"):
+        svc.undo()
+
+
+def test_the_disk_cap_counts_compressed_files_at_their_compressed_size(textured):
+    sizes = (40, 50, 60, 70, 80, 90, 100, 110)
+
+    def run(svc, cap=P.PARK_CAP_BYTES):
+        svc.park_cap_bytes = cap
+        svc.load(textured)
+        for size in sizes:
+            svc.set_size(float(size))
+        return svc
+
+    plain = run(_service())
+    small = run(_compact_at_every_change(_compacting()))
+    full, compressed = plain._park.total_bytes, small._park.total_bytes
+    assert compressed < full
+    assert compressed == _on_disk(small._park.root), "the count is not what is on the disk"
+    cap = (full + compressed) // 2
+    kept = run(_compact_at_every_change(_compacting()), cap)
+    dropped = run(_service(), cap)
+    # More undo fits under the same cap once older steps are compressed.
+    assert len(kept._states) == len(sizes) + 1 and kept._park.total_bytes <= cap
+    assert len(dropped._states) < len(sizes) + 1
+
+
+def test_compaction_waits_for_the_model_and_gives_up_when_it_changes(textured):
+    import threading
+    svc = _compacting(spare=0)
+    svc.load(textured)
+    for size in (40, 50, 60, 70):
+        svc.set_size(float(size))
+    held, done = threading.Event(), threading.Event()
+
+    def hold():
+        with svc.lock:
+            held.set()
+            done.wait(10)
+    worker = threading.Thread(target=hold)
+    worker.start()
+    held.wait(10)
+    try:
+        busy = svc.compact()
+    finally:
+        done.set()
+        worker.join()
+    assert busy["stopped"] == "busy" and busy["files"] == 0 and not svc._park._packed
+    # An operation starting part way through: the file in hand is given up at once.
+    started, finish = threading.Event(), threading.Event()
+
+    def operation():
+        with svc.lock:
+            started.set()
+            finish.wait(10)
+    calls = []
+
+    running = threading.Thread(target=operation)
+
+    def begin_once():
+        calls.append(1)
+        if len(calls) == 2:
+            running.start()
+            started.wait(10)
+        return False
+    try:
+        out = svc.compact(stop=begin_once)
+    finally:
+        finish.set()
+        if running.is_alive():
+            running.join()
+    assert out["stopped"] == "busy" and out["files"] == 0 and not svc._park._packed
+    # An edit part way through: the file in hand is given up, and nothing is lost.
+    calls = []
+
+    def edit_once():
+        calls.append(1)
+        if len(calls) == 2:
+            svc.set_size(90.0)
+        return False
+    out = svc.compact(stop=edit_once)
+    assert out["stopped"] == "changed" and out["remaining"] > 0
+    twin = _service()
+    twin.load(textured)
+    for size in (40, 50, 60, 70, 90):
+        twin.set_size(float(size))
+    mine, theirs = everything(svc), everything(twin)
+    for doc in (mine, theirs):
+        doc.pop("version")                              # one counter for the whole process
+        doc.pop("history")                              # stamped with the time of day
+    assert mine == theirs
+    assert [{k: v for k, v in e.items() if k != "time"} for e in svc.history] ==         [{k: v for k, v in e.items() if k != "time"} for e in twin.history]
+
+
+@pytest.mark.parametrize("event", ["clear", "park", "exit"])
+def test_the_background_thread_stops_cleanly_when_the_model_is_closed_parked_or_meshwright_exits(
+        textured, monkeypatch, event):
+    import threading
+    compactor = P._Compactor()
+    monkeypatch.setattr(P, "COMPACTOR", compactor)
+    inside, go = threading.Event(), threading.Event()
+    real_encode = P._encode
+
+    def slow_encode(data, halted):
+        inside.set()
+        go.wait(10)                                    # compressing: holds no lock at all
+        return real_encode(data, halted)
+
+    monkeypatch.setattr(P, "_encode", slow_encode)
+    svc = _compacting(spare=0)
+    svc.compact_idle_s = 0.0
+    results = []
+    real_compact = svc.compact
+    svc.compact = lambda stop=None: results.append(real_compact(stop)) or results[-1]
+    svc.load(textured)
+    for size in (40, 50, 60):
+        svc.set_size(float(size))
+    svc.compact_in_background = True                   # as in use, from here on
+    compactor.notify(svc)
+    assert inside.wait(10), "the thread never started compressing"
+    root = svc._park.root
+    started = time.perf_counter()
+    if event == "clear":
+        svc.clear()
+    elif event == "park":
+        svc.park()
+    else:
+        compactor._halt.set()
+    waited = time.perf_counter() - started
+    go.set()
+    deadline = time.monotonic() + 10
+    while not results and time.monotonic() < deadline:
+        time.sleep(0.01)
+    compactor.stop(timeout=10)
+    assert not compactor.running
+    assert waited < 1.0, "closing the model waited for the compactor"
+    assert len(results) == 1 and results[0]["stopped"] == {"clear": "closed", "park": "parked", "exit": "stopped"}[event]
+    if event == "clear":
+        assert not os.path.exists(root)
+        return
+    names = os.listdir(root)
+    assert not [n for n in names if n.endswith(".tmp")]
+    assert not [n for n in names if n.endswith(P.PACKED)], "the file in hand was finished after all"
+    if event == "park":
+        assert P.read_bundle(root)["schema"] == P.SCHEMA
+        assert svc.unpark()["state_id"] == 4
+    svc.clear()
+
+
+def test_the_background_thread_compresses_an_idle_model_and_never_keeps_it_alive(textured, monkeypatch):
+    compactor = P._Compactor()
+    monkeypatch.setattr(P, "COMPACTOR", compactor)
+    svc = _service()
+    svc.compact_min_bytes = 0
+    svc.compact_spare_geometry = 0
+    svc.compact_idle_s = 0.2
+    svc.load(textured)
+    for size in (40, 50, 60, 70):
+        svc.set_size(float(size))
+    store = svc._park
+    deadline = time.monotonic() + 20
+    while not store._packed and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert store._packed, "an idle model was never compressed"
+    root = store.root
+    del svc, store
+    # Let go of once the pass in hand (if any) ends; never kept beyond it.
+    for _ in range(100):
+        gc.collect()
+        if not os.path.exists(root):
+            break
+        time.sleep(0.05)
+    assert not os.path.exists(root), "the compactor kept a model nobody holds alive"
+    compactor.stop()
+    assert not compactor.running
+
+
+def test_compressed_files_move_with_a_parked_model_and_go_when_it_is_closed(textured, tmp_path):
+    svc = _compacting(spare=0)
+    svc.load(textured)
+    for size in (40, 50, 60, 70):
+        svc.set_size(float(size))
+    assert svc.compact()["files"] > 0
+    before = everything(svc)
+    folder = str(tmp_path / "tab-t4")
+    svc.park(folder)
+    packed = [n for n in os.listdir(folder) if n.endswith(P.PACKED)]
+    assert packed and P.read_bundle(folder)["schema"] == P.SCHEMA
+    assert svc._park.total_bytes == _on_disk(folder)
+    svc.unpark()
+    assert everything(svc) == before
+    svc.clear()
+    assert os.path.isdir(folder) and not os.listdir(folder)
+
+
+def test_a_file_the_current_step_holds_stays_raw_even_when_only_older_steps_name_it(textured):
+    """Faces read back by undo and redo are held by the steps around them, in memory, and
+    named on disk only by Revert's copy. They are the current step's: compressing them would make
+    the next spill of this step, and the undo after it, read the compressed form."""
+    svc = _compacting()
+    svc.load(textured)
+    svc.set_size(40.0)
+    svc.set_size(50.0)
+    svc.simplify(0.6)                                  # new faces from here on
+    for size in (60, 70, 80, 90):
+        svc.set_size(float(size))
+    while len(svc._states) > 1:
+        svc.undo()
+    svc.redo()                                         # steps 1 and 2 now both read back, in memory
+    store = svc._park
+    faces = store.key_of(svc.current.mesh._data.data["faces"])
+    assert faces is not None, "the current step's faces were not read back from a file"
+    named_by = [st for st in svc._states + svc._redo + [svc._origin]
+                if any(isinstance(leaf, P.ArrayRef) and leaf.key == faces for tree in st._away.values()
+                       for leaf in P.leaves(tree))]
+    assert named_by == [svc._origin], "the test no longer sets up the case it is about"
+    svc.compact()
+    assert _forms(store, faces) == (True, False)

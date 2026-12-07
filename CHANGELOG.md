@@ -47,6 +47,9 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
   in `%LOCALAPPDATA%\Meshwright`, up to 4 GB per model (the oldest steps are dropped past that,
   and the log says so). Meshwright warns once when that drive has less than 10 GB free. All of
   it is deleted when the model is closed.
+- **Older undo steps take about half the disk space.** When you leave a large model alone for a
+  few seconds, Meshwright compresses the undo steps furthest from where you are, so more of them
+  fit in the 4 GB. Undoing into one of those takes a few hundredths of a second longer.
 - Closing a model now gives back all the memory it held; the copy drawn in the 3D view used to
   stay behind.
 

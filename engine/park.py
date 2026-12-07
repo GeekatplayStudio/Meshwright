@@ -36,17 +36,30 @@ whole history.
 Every write goes to `<name>.tmp` and is renamed into place, so a file that exists
 is complete. `tab.json` is removed before a park starts writing and written last,
 so a folder without it is never mistaken for a complete one.
+
+**Older steps are compressed later, in the background** (§4.3, Phase 8). Raw files
+are what makes undo fast, but a step far from the current one is rarely reached
+again. One low-priority thread per process rewrites those files with the standard
+library's zlib at level 1 (`<key>.npyz`), about a third of the size, once the model
+has been left alone for a few seconds. The file's key does not change, so nothing
+that names it (a step, a display copy, `tab.json`) changes either; a reader simply
+takes whichever form is there (`ParkStore._load`). See `ParkMixin.compact`.
 """
+import atexit
 import base64
+import contextlib
 import glob
 import itertools
 import json
 import os
 import re
 import shutil
+import struct
 import tempfile
+import threading
 import time
 import weakref
+import zlib
 from collections import OrderedDict
 
 import numpy as np
@@ -74,6 +87,122 @@ class Unspillable(Exception):
 
 class BundleError(Exception):
     """A park folder that cannot be read back as it was written."""
+
+
+# ====================================================================== the compressed form
+# Measured on the 1.3 M-face sphere's arrays (one geometry step, its display copy
+# and the UV channel, 99 MB raw), best of three, this machine:
+#
+#   zlib level 1, as is              36.0 MB   write 0.79 s   read 0.20 s
+#   zlib level 1, bytes shuffled     38.4 MB   write 0.99 s   read 0.23 s
+#   numpy.savez_compressed (zlib 6)  35.1 MB   write 2.58 s   read 0.18 s
+#
+# savez_compressed is barely smaller and over three times slower to write (its
+# level cannot be chosen), so zlib level 1 it is. Shuffling the bytes (all the
+# first bytes of each number together, then the second...) is a mixed blessing:
+# float vertices shrink further (9.7 -> 7.7 MB) because their sign and exponent
+# bytes line up, but UVs grow (9.3 -> 16.6 MB), because each corner's (u, v)
+# repeats on the neighbouring faces and zlib finds those 8-byte repeats only in the
+# original order. So each array is tried both ways on a 1 MB sample (`_shuffle_wins`).
+PACKED = ".npyz"
+_MAGIC = b"MWZ1"
+_CHUNK = 4 << 20                 # bytes compressed between checks that the model is still idle
+_SAMPLE = 1 << 20
+# A rewrite has to be worth it: an array that will not come down to 80% of its size
+# (noise, already compressed pixels) stays raw and is not tried again.
+_WORTH = 0.8
+
+
+def _shuffled(raw: np.ndarray, size: int) -> np.ndarray:
+    return np.ascontiguousarray(raw.reshape(-1, size).T).reshape(-1)
+
+
+def _shuffle_wins(raw: np.ndarray, size: int) -> bool:
+    """Whether byte-shuffling compresses this array's middle megabyte by at least 10% more."""
+    if size < 2 or raw.size < 2 * size:
+        return False
+    take = min(raw.size, _SAMPLE) // size * size
+    start = (raw.size - take) // 2 // size * size
+    sample = raw[start:start + take]
+    plain = len(zlib.compress(sample, 1))
+    return len(zlib.compress(_shuffled(sample, size), 1)) < 0.9 * plain
+
+
+def _encode(data: np.ndarray, halted):
+    """
+    The compressed file's bytes, as a list of pieces, or None if `halted()` said
+    to stop part way. Layout: magic, header length (u32), a JSON header (dtype,
+    shape, shuffle) and one zlib stream, whose own checksum catches a damaged file.
+    """
+    flat = np.ascontiguousarray(data).reshape(-1)
+    raw = flat.view(np.uint8)
+    size = data.dtype.itemsize
+    shuffle = size if _shuffle_wins(raw, size) else 0
+    if shuffle:
+        raw = _shuffled(raw, size)
+    header = json.dumps({"dtype": data.dtype.str, "shape": list(data.shape), "shuffle": shuffle}).encode("ascii")
+    pieces = [_MAGIC, struct.pack("<I", len(header)), header]
+    z = zlib.compressobj(1)
+    for start in range(0, raw.size, _CHUNK):
+        if halted():
+            return None
+        pieces.append(z.compress(raw[start:start + _CHUNK]))
+    pieces.append(z.flush())
+    return pieces
+
+
+def _decode(blob: bytes) -> np.ndarray:
+    """An array from `_encode`'s bytes, or ValueError. Plain numbers only: nothing here can run code."""
+    if blob[:4] != _MAGIC or len(blob) < 8:
+        raise ValueError("not a compressed Meshwright array")
+    (length,) = struct.unpack_from("<I", blob, 4)
+    header = json.loads(blob[8:8 + length].decode("ascii"))
+    dtype = np.dtype(header["dtype"])
+    if dtype.kind not in "biuf" or dtype.fields is not None:
+        raise ValueError(f"an array of {dtype} cannot be in this format")
+    shape = tuple(int(n) for n in header["shape"])
+    shuffle = int(header["shuffle"])
+    if shuffle not in (0, dtype.itemsize):
+        raise ValueError("its header does not describe it")
+    nbytes = int(np.prod(shape, dtype=np.int64)) * dtype.itemsize
+    raw = zlib.decompress(memoryview(blob)[8 + length:], bufsize=max(nbytes, 1))
+    if len(raw) != nbytes:
+        raise ValueError(f"it holds {len(raw)} bytes, not {nbytes}")
+    flat = np.frombuffer(raw, np.uint8)
+    # Either way a copy, so the array is writable as np.load's would be.
+    flat = np.ascontiguousarray(flat.reshape(shuffle, -1).T) if shuffle else flat.copy()
+    return flat.reshape(-1).view(dtype).reshape(shape)
+
+
+# The compactor runs at the lowest thread priority, so it only ever uses a core
+# nothing else wants. While it holds a model's file lock (`ParkStore._io`, a few
+# milliseconds of reading or writing) it runs at normal priority: otherwise a busy
+# machine could starve it while an undo on that model waits for the lock.
+_LOWEST, _NORMAL = -2, 0
+_background = threading.local()
+
+
+def _set_priority(level: int) -> None:
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        kernel.SetThreadPriority(kernel.GetCurrentThread(), level)
+    except Exception:                                  # noqa: BLE001, S110 - a hint, never a requirement
+        pass
+
+
+@contextlib.contextmanager
+def _urgent():
+    low = getattr(_background, "low", False)
+    if low:
+        _set_priority(_NORMAL)
+    try:
+        yield
+    finally:
+        if low:
+            _set_priority(_LOWEST)
 
 
 # ====================================================================== leaves
@@ -404,18 +533,36 @@ class ParkStore:
         self._tokens = itertools.count(1)
         self._warned_low = False
         self._warned_write = False
+        # The compactor (another thread) rewrites files here while the model is in
+        # use. Every touch of a file — read, write, delete, move — holds `_io`, so
+        # neither side ever sees the other's half-done work. The model's own lock is
+        # not enough: the compactor must not hold that one, or the model looks busy.
+        self._io = threading.RLock()
+        self._packed = set()                              # keys whose file is the compressed form
+        self._tried = set()                               # keys that would not compress enough
+        self._leftover = {}                               # key -> bytes of a raw file that could not be deleted yet
+        self._closed = False
+        # Bumped by anything that should cancel a compaction under way: the folder
+        # deleted or moved, a park beginning. One that finds it changed gives up.
+        self._epoch = 0
         self._finalizer = weakref.finalize(self, _remove_tree, root) if owned else None
 
     # ------------------------------------------------------------ size
     @property
     def total_bytes(self) -> int:
-        return int(sum(self._sizes.values()))
+        """Bytes on disk: compressed files at their compressed size (the cap counts those)."""
+        with self._io:
+            return int(sum(self._sizes.values()) + sum(self._leftover.values()))
 
     def keys(self) -> list:
         return sorted(self._sizes)
 
     def path(self, key: str) -> str:
         return os.path.join(self.root, key + ".npy")
+
+    def zpath(self, key: str) -> str:
+        """Where the compressed form of `key` lives (see `compact`)."""
+        return os.path.join(self.root, key + PACKED)
 
     def _new_key(self, name: str) -> str:
         base = _SAFE_NAME.sub("_", name)[:80] or "a"
@@ -545,18 +692,19 @@ class ParkStore:
         key = self._new_key(name)
         path = self.path(key)
         tmp = path + ".tmp"
-        try:
-            with open(tmp, "wb") as fh:
-                np.save(fh, data, allow_pickle=False)
-                size = fh.tell()
-            os.replace(tmp, path)
-        except BaseException:
+        with self._io:
             try:
-                os.remove(tmp)
-            except OSError:
-                pass
-            raise
-        self._sizes[key] = size
+                with open(tmp, "wb") as fh:
+                    np.save(fh, data, allow_pickle=False)
+                    size = fh.tell()
+                os.replace(tmp, path)
+            except BaseException:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                raise
+            self._sizes[key] = size
         self._register(obj, key)
         return key
 
@@ -626,18 +774,38 @@ class ParkStore:
         live = self._live.get(ref.key)
         if live is not None and isinstance(live, np.ndarray):
             return self._tracked(live) if ref.tracked else live
-        try:
-            data = np.load(self.path(ref.key), allow_pickle=False)
-        except (OSError, ValueError) as why:
-            raise BundleError(f"{ref.key}.npy could not be read ({why})") from None
+        data = self._load(ref.key)
         if data.dtype.str != ref.dtype:
             data = data.astype(np.dtype(ref.dtype))
         if tuple(data.shape) != tuple(ref.shape):
-            raise BundleError(f"{ref.key}.npy is not the shape it was written as")
+            raise BundleError(f"{ref.key} is not the shape it was written as")
         if ref.tracked:
             data = self._tracked(data)
         self._register(data, ref.key)
         return data
+
+    def _load(self, key: str) -> np.ndarray:
+        """
+        The array under `key`, from whichever form is on disk. Both may be there for
+        a moment (a compaction that stopped between writing the compressed file and
+        deleting the raw one): each is complete, so either will do; the one this
+        store last knew of is tried first.
+        """
+        raw, packed = self.path(key), self.zpath(key)
+        order = (packed, raw) if key in self._packed else (raw, packed)
+        with self._io:
+            for i, path in enumerate(order):
+                try:
+                    if path == packed:
+                        with open(path, "rb") as fh:
+                            return _decode(fh.read())
+                    return np.load(path, allow_pickle=False)
+                except FileNotFoundError as why:
+                    if i == 0:
+                        continue
+                    raise BundleError(f"{key} could not be read ({why})") from None
+                except (OSError, ValueError, zlib.error) as why:
+                    raise BundleError(f"{key} could not be read ({why})") from None
 
     @staticmethod
     def _tracked(array):
@@ -651,10 +819,7 @@ class ParkStore:
         if live is not None and not isinstance(live, np.ndarray):
             return live
         from PIL import Image
-        try:
-            pixels = np.load(self.path(ref.key), allow_pickle=False)
-        except (OSError, ValueError) as why:
-            raise BundleError(f"{ref.key}.npy could not be read ({why})") from None
+        pixels = self._load(ref.key)
         image = Image.fromarray(pixels)
         if image.mode != ref.mode:
             raise BundleError(f"{ref.key}.npy came back as a {image.mode} image, not {ref.mode}")
@@ -703,16 +868,22 @@ class ParkStore:
         named = {leaf.key for tree in trees for leaf in leaves(tree)
                  if isinstance(leaf, (ArrayRef, ImageRef)) and leaf.key}
         freed = 0
-        for key in list(self._sizes):
-            if key in named or self._live.get(key) is not None:
-                continue
-            try:
-                os.remove(self.path(key))
-            except FileNotFoundError:
-                pass
-            except OSError:
-                continue                         # a scanner may hold it for a moment; next time
-            freed += self._sizes.pop(key)
+        with self._io:
+            self._remove_leftovers()
+            for key in list(self._sizes):
+                if key in named or self._live.get(key) is not None:
+                    continue
+                try:
+                    for path in (self.path(key), self.zpath(key)):
+                        try:
+                            os.remove(path)
+                        except FileNotFoundError:
+                            pass
+                except OSError:
+                    continue                     # a scanner may hold it for a moment; next time
+                freed += self._sizes.pop(key) + self._leftover.pop(key, 0)
+                self._packed.discard(key)
+                self._tried.discard(key)
         self._sigs = {s: v for s, v in self._sigs.items() if v[0]() is not None and v[1] in self._sizes}
         self._images = {i: v for i, v in self._images.items() if v[0]() is not None and v[1] in self._sizes}
         self._mesh_refs = {i: v for i, v in self._mesh_refs.items() if v[0]() is not None}
@@ -724,15 +895,20 @@ class ParkStore:
         if os.path.normcase(root) == os.path.normcase(os.path.abspath(self.root)):
             return
         os.makedirs(root, exist_ok=True)
-        for key in list(self._sizes):
-            shutil.move(self.path(key), os.path.join(root, key + ".npy"))
-        # The description goes last, as it was written: a folder with a tab.json
-        # must already hold every file the tab.json names.
-        for name in (UI_PAYLOAD, BUNDLE):
-            if os.path.isfile(os.path.join(self.root, name)):
-                shutil.move(os.path.join(self.root, name), os.path.join(root, name))
-        old, owned = self.root, self.owned
-        self.root, self.owned = root, False
+        with self._io:
+            self._epoch += 1
+            for key in list(self._sizes):
+                for suffix in (".npy", PACKED):
+                    source = os.path.join(self.root, key + suffix)
+                    if os.path.isfile(source):
+                        shutil.move(source, os.path.join(root, key + suffix))
+            # The description goes last, as it was written: a folder with a tab.json
+            # must already hold every file the tab.json names.
+            for name in (UI_PAYLOAD, BUNDLE):
+                if os.path.isfile(os.path.join(self.root, name)):
+                    shutil.move(os.path.join(self.root, name), os.path.join(root, name))
+            old, owned = self.root, self.owned
+            self.root, self.owned = root, False
         if self._finalizer is not None:
             self._finalizer.detach()
             self._finalizer = None
@@ -744,32 +920,148 @@ class ParkStore:
         self._live = weakref.WeakValueDictionary()
         self._meshes = weakref.WeakValueDictionary()
         self._sigs, self._images, self._mesh_refs, self._inline = {}, {}, {}, {}
-        if self.owned:
-            if self._finalizer is not None:
-                self._finalizer()
+        # Waits for a compaction's file work in hand (milliseconds), and stops the rest.
+        with self._io:
+            self._closed = True
+            self._epoch += 1
+            if self.owned:
+                if self._finalizer is not None:
+                    self._finalizer()
+                else:
+                    _remove_tree(self.root)
             else:
-                _remove_tree(self.root)
-        else:
-            for key in list(self._sizes):
+                for key in list(self._sizes):
+                    for path in (self.path(key), self.zpath(key)):
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
+                for name in (BUNDLE, UI_PAYLOAD):
+                    try:
+                        os.remove(os.path.join(self.root, name))
+                    except OSError:
+                        pass
+            self._sizes, self._leftover = {}, {}
+            self._packed, self._tried = set(), set()
+
+    # ------------------------------------------------------------ compaction
+    def keys_held(self, tokens: set) -> set:
+        """The keys of files whose array (signature) or image (id) is among `tokens`."""
+        out = set()
+        for sig, (ref, key) in list(self._sigs.items()):
+            if sig in tokens and ref() is not None:
+                out.add(key)
+        for ident, (ref, key) in list(self._images.items()):
+            if ident in tokens and ref() is not None:
+                out.add(key)
+        return out
+
+    def compactable(self, key: str, min_bytes: int) -> bool:
+        """A raw file big enough to be worth compressing, not tried before."""
+        size = self._sizes.get(key)
+        return (size is not None and size >= min_bytes and key not in self._packed
+                and key not in self._tried and not self._closed)
+
+    def compact(self, key: str, halted=lambda: None):
+        """
+        Rewrite one raw file in the compressed form. Returns the bytes saved, 0 if
+        it was not worth it or not possible, or None if `halted()` said to stop.
+
+        Only the reading and the writing hold `_io`; the compressing (nearly all of
+        the time) holds nothing, so undo on the model never waits for it. The order
+        on disk is what makes a crash at any point harmless: the compressed file is
+        written as `.tmp`, flushed to the disk, and renamed into place before the
+        raw file is deleted. Until the rename only the raw file counts (a `.tmp` is
+        never read); after it both are complete; after the delete, the compressed
+        one. Nothing that names the file changes, since its key does not.
+        """
+        self.last_io_s = 0.0
+        with self._io, _urgent():
+            began = time.perf_counter()
+            if not self.compactable(key, 0):
+                return 0
+            epoch, raw_path, raw_size = self._epoch, self.path(key), self._sizes[key]
+            try:
+                data = np.load(raw_path, allow_pickle=False)
+            except (OSError, ValueError):
+                return 0
+            finally:
+                self.last_io_s = time.perf_counter() - began
+        if data.dtype.kind not in "biuf" or data.dtype.fields is not None:
+            with self._io:
+                self._tried.add(key)
+            return 0
+        pieces = _encode(data, halted)
+        del data
+        if pieces is None:
+            return None
+        size = sum(len(p) for p in pieces)
+        with self._io, _urgent(), self._timing():
+            if self._closed or self._epoch != epoch or key not in self._sizes or key in self._packed:
+                return None if halted() else 0
+            if size > _WORTH * raw_size:
+                self._tried.add(key)
+                return 0
+            final = self.zpath(key)
+            tmp = final + ".tmp"
+            try:
+                with open(tmp, "wb") as fh:
+                    fh.writelines(pieces)
+                    fh.flush()
+                    # The raw file is about to go: the compressed one must really be
+                    # on the disk first, not only in the system's write cache.
+                    os.fsync(fh.fileno())
+                os.replace(tmp, final)
+            except Exception:
                 try:
-                    os.remove(self.path(key))
+                    os.remove(tmp)
                 except OSError:
                     pass
-            for name in (BUNDLE, UI_PAYLOAD):
-                try:
-                    os.remove(os.path.join(self.root, name))
-                except OSError:
-                    pass
-        self._sizes = {}
+                raise
+            self._packed.add(key)
+            self._sizes[key] = size
+            try:
+                os.remove(raw_path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                self._leftover[key] = raw_size          # a scanner holds it; counted until it goes
+            return raw_size - size
+
+    last_io_s = 0.0
+
+    @contextlib.contextmanager
+    def _timing(self):
+        """Adds the time spent inside to `last_io_s`: how long `compact` held the files."""
+        began = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.last_io_s += time.perf_counter() - began
+
+    def _remove_leftovers(self) -> None:
+        """Raw files a compaction could not delete at the time (call with `_io` held)."""
+        for key in list(self._leftover):
+            try:
+                os.remove(self.path(key))
+            except FileNotFoundError:
+                pass
+            except OSError:
+                continue
+            del self._leftover[key]
 
     # ------------------------------------------------------------ the bundle
     def drop_bundle(self) -> None:
         """This folder no longer describes the model as a whole (a park begins, or ended)."""
-        for name in (BUNDLE, UI_PAYLOAD):
-            try:
-                os.remove(os.path.join(self.root, name))
-            except FileNotFoundError:
-                pass
+        with self._io:
+            # A park is beginning (or the model is open again): a compaction under way
+            # gives up rather than finish while the folder is being described.
+            self._epoch += 1
+            for name in (BUNDLE, UI_PAYLOAD):
+                try:
+                    os.remove(os.path.join(self.root, name))
+                except FileNotFoundError:
+                    pass
 
     def write_json(self, name: str, doc, sync: bool = False) -> None:
         path = os.path.join(self.root, name)
@@ -802,7 +1094,9 @@ def read_bundle(root: str) -> dict:
     if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
         found = doc.get("schema") if isinstance(doc, dict) else None
         raise BundleError(f"it was written in a different format ({found!r}, expected {SCHEMA})")
-    missing = sorted({key for key in _keys_in(doc) if not os.path.isfile(os.path.join(root, key + ".npy"))})
+    # Either form will do: an older step may have been compressed since (`ParkStore.compact`).
+    missing = sorted({key for key in _keys_in(doc)
+                      if not any(os.path.isfile(os.path.join(root, key + suffix)) for suffix in (".npy", PACKED))})
     if missing:
         raise BundleError(f"{len(missing)} of its files are missing ({', '.join(missing[:3])})")
     return doc
@@ -880,9 +1174,22 @@ class ParkMixin:
     park_cap_bytes = PARK_CAP_BYTES
     display_neighbours = 0
 
+    # Compaction (Phase 8, see `compact`). Steps within this many geometry steps of
+    # the current one keep raw files, on both sides: the two held in memory and the
+    # first one undo or redo reads from disk, so the undos people actually make stay
+    # as fast as before. Files under a megabyte are not worth the work (a 100 k-face
+    # step's vertices are 2.4 MB). It waits until the model has been left alone this
+    # many seconds, so a run of edits never competes with it.
+    compact_spare_geometry = UNDO_KEEP_GEOMETRY + 1
+    compact_min_bytes = 1 << 20
+    compact_idle_s = 5.0
+    compact_in_background = True
+
     _park = None
     _parked = False
     _park_unavailable = False
+    _park_generation = 0          # bumped each time the history is spilled (any change)
+    _park_touched = 0.0           # time.monotonic() of that
     # Where the temporary folder goes when there is no session folder: None is the
     # system's temp folder. The MCP server points every model's here at one folder
     # of its own, so a server its client killed leaves one thing to sweep, not many.
@@ -925,6 +1232,8 @@ class ParkMixin:
 
     def _park_reset(self) -> None:
         """Forget every file and display copy of the model held until now."""
+        COMPACTOR.forget(self)
+        self._park_generation += 1
         if self._park is not None:
             self._park.destroy()
         self._park = None
@@ -1039,6 +1348,12 @@ class ParkMixin:
         if store.total_bytes > self.park_cap_bytes:
             self._prune_to_cap(store)
         store.collect(self._park_trees())
+        # The history moved: what is old has changed, and the compactor waits for
+        # the model to be left alone again before it looks.
+        self._park_generation += 1
+        self._park_touched = time.monotonic()
+        if self.compact_in_background:
+            COMPACTOR.notify(self)
 
     def _prune_to_cap(self, store) -> None:
         """The owner's cap: past it, the oldest undo steps go, with a plain word."""
@@ -1059,6 +1374,145 @@ class ParkMixin:
             from engine.service import ServiceError
             raise ServiceError(f"That undo step could not be read back from disk ({why}). "
                                "The steps after it are still there.") from None
+
+    # ------------------------------------------------------------ compaction
+    def _near_steps(self, reach: int) -> list:
+        """The current step and every step within `reach` geometry steps of it, both sides."""
+        current = self.current
+        near = [current]
+        for side in (self._states[-2::-1], self._redo[::-1]):
+            gids, geometry = {current.gid}, 0
+            for st in side:
+                if st.gid not in gids:
+                    geometry += 1
+                    if geometry > reach:
+                        break
+                    gids.add(st.gid)
+                near.append(st)
+        return near
+
+    def _compact_spared(self, store) -> set:
+        """
+        Keys whose files stay raw: anything the current step and its neighbours use,
+        whether they hold it in memory (a file read back by undo stays while its
+        array is alive, and is what the step goes back to when it spills again) or
+        only refer to it; their display copies; and the texture maps in use.
+        """
+        near = self._near_steps(self.compact_spare_geometry)
+        keys, tokens = set(), set()
+        for st in near:
+            for tree in list(st._away.values()):
+                keys.update(leaf.key for leaf in leaves(tree) if isinstance(leaf, (ArrayRef, ImageRef)) and leaf.key)
+            for name in st.FIELDS:
+                _array_signatures(st.peek(name), tokens)
+        gids = {st.gid for st in near}
+        for (gid, _key), entry in list(self._displays.items()):
+            if gid in gids:
+                if entry.get("tree") is not None:
+                    keys.update(leaf.key for leaf in leaves(entry["tree"])
+                                if isinstance(leaf, (ArrayRef, ImageRef)) and leaf.key)
+                _array_signatures(entry.get("base"), tokens)
+        _array_signatures(self.materials.maps, tokens)
+        return keys | store.keys_held(tokens)
+
+    def _compact_plan(self):
+        """The store, and the keys worth compressing, oldest step first. Call under the model's lock."""
+        store = self._park
+        if store is None or self._parked or not self._states or store._closed:
+            return store, []
+        spared = self._compact_spared(store)
+        keys, seen = [], set()
+        for tree in self._park_trees():
+            for leaf in leaves(tree):
+                key = getattr(leaf, "key", None)
+                if not isinstance(leaf, (ArrayRef, ImageRef)) or not key or key in seen:
+                    continue
+                seen.add(key)
+                if key not in spared and store.compactable(key, self.compact_min_bytes):
+                    keys.append(key)
+        return store, keys
+
+    def compact(self, stop=None) -> dict:
+        """
+        Compress the files of older undo steps (§4.3, Phase 8): one pass, as far as
+        it gets while the model stays idle. The background thread (`COMPACTOR`) calls
+        this once the model has been left alone for `compact_idle_s`; tests and
+        measurements call it directly.
+
+        **Which files.** Those of steps more than `compact_spare_geometry` geometry
+        steps from the current one, on either side, and Revert's copy; never one the
+        current step or a neighbour also uses (faces most steps share, a UV channel,
+        a display copy). Only files over `compact_min_bytes`. A parked model is left
+        alone: it is being put away, or brought back, or waits whole on disk.
+
+        **Never in the way.** The model's lock is only tried, never waited for, and
+        held just long enough to list the files (well under a millisecond). Between
+        every 4 MB it compresses, the pass checks that the model is still idle,
+        unchanged, not parked, cleared or closed, and gives up the file in hand if
+        not. Undo into a compressed step reads it back like any other.
+
+        Returns what it did: files compressed, bytes before and after, CPU seconds
+        (this thread's), the longest wait it could have caused an undo (`io_max_s`),
+        how many files it left, and why it stopped (None: it finished).
+        """
+        stop = stop or (lambda: False)
+        out = {"files": 0, "bytes_before": 0, "bytes_after": 0, "cpu_s": 0.0, "seconds": 0.0,
+               "io_max_s": 0.0, "remaining": 0, "stopped": None}
+        t0, c0 = time.perf_counter(), time.thread_time()
+        store = self._park
+        # Nothing big enough on disk: do not so much as try the lock (the tabs'
+        # thread reads a held lock as "busy" and skips putting the model away).
+        if store is None or not any(store.compactable(k, self.compact_min_bytes) for k in list(store._sizes)):
+            return out
+        lock = self.lock
+        if not lock.acquire(blocking=False):
+            out["stopped"] = "busy"
+            return out
+        try:
+            store, keys = self._compact_plan()
+            generation = self._park_generation
+        finally:
+            lock.release()
+
+        def halted():
+            if stop():
+                return "stopped"
+            if store._closed or self._park is not store:
+                return "closed"
+            if self._parked:
+                return "parked"
+            if self._park_generation != generation:
+                return "changed"
+            if not lock.acquire(blocking=False):
+                return "busy"
+            lock.release()
+            return None
+
+        out["remaining"] = len(keys)
+        for key in keys:
+            why = halted()
+            if why:
+                out["stopped"] = why
+                break
+            before = store._sizes.get(key, 0)
+            try:
+                saved = store.compact(key, halted)
+            except OSError:
+                out["stopped"] = "disk"                # full, or the folder went: raw stays, nothing lost
+                break
+            if saved is None:
+                out["stopped"] = halted() or "stopped"
+                break
+            out["remaining"] -= 1
+            if saved:
+                out["files"] += 1
+                out["bytes_before"] += before
+                out["bytes_after"] += before - saved
+            # How long it held the files: the longest an undo could have waited for it.
+            out["io_max_s"] = max(out["io_max_s"], round(store.last_io_s, 4))
+        out["cpu_s"] = round(time.thread_time() - c0, 3)
+        out["seconds"] = round(time.perf_counter() - t0, 3)
+        return out
 
     # ------------------------------------------------------------ display copies
     def _display_gids_in_memory(self) -> set:
@@ -1190,6 +1644,7 @@ class ParkMixin:
             if not self._states:
                 raise ServiceError("There is no model open to put away.")
             t0 = time.perf_counter()
+            self._park_generation += 1           # a compaction under way stops (and see drop_bundle)
             try:
                 store = self._park_store(folder, required=True)
                 store.drop_bundle()
@@ -1341,6 +1796,11 @@ class ParkMixin:
         # describes it as a whole.
         store.drop_bundle()
         self._parked = False
+        # Brought back: its older steps may be compressed once it is left alone.
+        self._park_generation += 1
+        self._park_touched = time.monotonic()
+        if self.compact_in_background:
+            COMPACTOR.notify(self)
         return time.perf_counter() - t0
 
     def unpark(self, preview: bool = True) -> dict:
@@ -1386,3 +1846,98 @@ class ParkMixin:
             if mesh is not None:
                 trim_mesh_cache(mesh)
             return max(0, before - self.resident_bytes())
+
+
+# ====================================================================== the background compactor
+class _Compactor:
+    """
+    The one background thread that compresses older undo files (`ParkMixin.compact`),
+    for every model in the process.
+
+    A model is put on its list each time its history spills, and looked at once it
+    has been left alone for its `compact_idle_s`; a pass that finishes takes it off
+    again until it next changes. The list holds models weakly, and a pass holds
+    one only while working on it, so a model nobody holds any more is never kept
+    alive (its temporary folder is deleted when it goes). The thread is a daemon at
+    the lowest priority, and is asked to stop and waited for at exit, so it never
+    writes while Python is tearing down.
+    """
+
+    def __init__(self):
+        self._due = weakref.WeakKeyDictionary()     # model -> time.monotonic() it may be looked at
+        self._guard = threading.Lock()
+        self._wake = threading.Event()
+        self._halt = threading.Event()
+        self._thread = None
+        self._at_exit = False
+
+    def notify(self, model) -> None:
+        if self._halt.is_set():
+            return
+        with self._guard:
+            self._due[model] = model._park_touched + model.compact_idle_s
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._run, name="meshwright-compactor", daemon=True)
+                self._thread.start()
+                if not self._at_exit:
+                    self._at_exit = True
+                    atexit.register(self.stop)
+        self._wake.set()
+
+    def forget(self, model) -> None:
+        with self._guard:
+            self._due.pop(model, None)
+
+    def stop(self, timeout: float = 5.0) -> None:
+        """Stop the thread, after the file it is on gives up (at most one 4 MB piece)."""
+        self._halt.set()
+        self._wake.set()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout)
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def _run(self) -> None:
+        _background.low = True
+        _set_priority(_LOWEST)
+        while not self._halt.is_set():
+            self._wake.clear()
+            wait = self._pass()
+            if self._halt.is_set():
+                return
+            self._wake.wait(wait)
+
+    def _pass(self):
+        """Look at every model that is due. Returns how long to sleep (None: until notified)."""
+        now = time.monotonic()
+        with self._guard:
+            due = list(self._due.items())
+        wait = None
+        for model, when in due:
+            if self._halt.is_set():
+                return None
+            if when > now:
+                wait = when - now if wait is None else min(wait, when - now)
+                continue
+            try:
+                out = model.compact(stop=self._halt.is_set)
+            except Exception:                          # noqa: BLE001 - never let one model stop the thread
+                out = {"stopped": "error"}
+            with self._guard:
+                if self._due.get(model) != when:
+                    continue                           # it changed meanwhile and was put back with a new time
+                if out["stopped"] in ("busy", "changed"):
+                    # In use: look again once it has been left alone for a while.
+                    later = time.monotonic() + model.compact_idle_s
+                    self._due[model] = later
+                    wait = later - now if wait is None else min(wait, later - now)
+                else:
+                    self._due.pop(model, None)        # finished, closed, parked, or the disk refused
+            now = time.monotonic()
+        return wait
+
+
+COMPACTOR = _Compactor()

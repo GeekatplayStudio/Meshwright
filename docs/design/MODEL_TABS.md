@@ -774,6 +774,84 @@ without textures.
 or moved on screen until the engine's next preview replaces it; textures still decode once per tab
 visit when a tab is drawn without a slot (as before).
 
+
+## 5h. Phase 8 as built (2026-12-07)
+
+**What it is.** All of it is in `engine/park.py`; `engine/service.py` is unchanged.
+- **The compressed form** `<key>.npyz`: `MWZ1`, a u32 header length, a JSON header (dtype, shape,
+  shuffle) and one zlib level-1 stream, whose Adler-32 checksum catches a damaged file. Only plain
+  numbers (`b`, `i`, `u`, `f` dtypes); anything else stays raw. The key does not change, so nothing
+  that names the file (a step, a display copy, `tab.json`) changes either: `ParkStore._load` and
+  `read_bundle` accept either form, and `collect`, `destroy` and `relocate` handle both.
+- **Why zlib level 1, standard library only (§7).** On one 1.3 M step's arrays (99 MB raw: vertices,
+  faces, UV and a display copy), best of three:
+
+  | | size | write | read |
+  |---|---:|---:|---:|
+  | zlib-1, as is | 36.0 MB | 0.79 s | 0.20 s |
+  | zlib-1, bytes shuffled | 38.4 MB | 0.99 s | 0.23 s |
+  | `numpy.savez_compressed` (zlib-6, level not settable) | 35.1 MB | 2.58 s | 0.18 s |
+
+  Shuffling (all first bytes of each number, then all second bytes...) shrinks float64 vertices
+  further (9.7 → 7.7 MB) but more than doubles UVs (9.3 → 16.6 MB), whose corners repeat on
+  neighbouring faces in 8-byte runs that zlib only finds unshuffled. So each array is tried both ways
+  on its middle megabyte, and shuffled only if that is at least 10 % smaller. An array that will not
+  come down to 80 % of its size stays raw and is not tried again.
+- **`ParkStore.compact(key)`**: read the raw file, compress in 4 MB pieces holding no lock at all,
+  then write `.tmp`, `fsync`, `os.replace`, record the new size, delete the raw file. A crash at any
+  point leaves a readable folder: before the rename only the raw file counts (a `.tmp` is never read);
+  between rename and delete both are complete; after, the compressed one. A raw file a scanner holds
+  is counted until a later tidy deletes it.
+- **`ParkStore._io`**, a lock around every file touch (read, write, delete, move). The compactor
+  does not hold the model's own lock while it works: `Tab.busy` and the tabs thread's `_run_job`
+  try that lock without waiting, so a model being compacted would look busy and not be parked.
+- **`ParkMixin.compact()`**, one pass. It tries the model's lock without waiting, only to list the
+  files (and not even that when no file is over `compact_min_bytes`), then works without it.
+  Spared: everything the current step and the steps within `compact_spare_geometry` (3) geometry
+  steps on either side use, whether they name the file or hold its array in memory; their display
+  copies; the texture maps in use. So the two steps held in memory and the first one read from disk
+  on each side keep raw files; older steps, Revert's copy and old display copies are compressed,
+  oldest first. Before each file and each 4 MB piece it checks that the model is still idle
+  (lock free), unchanged since the plan, not parked, cleared or closed, and gives up the file in
+  hand if not. Returns files, bytes before and after, CPU seconds, the longest file-lock hold, and
+  why it stopped.
+- **`COMPACTOR`**: one daemon thread per process at the lowest priority (normal while it holds a
+  file lock, so a busy machine cannot starve it while an undo waits). A model is put on its list at
+  each spill and after `unpark`, and looked at after `compact_idle_s` (5 s) without a change. It
+  holds models weakly, so a model nobody holds is never kept alive; it is stopped and waited for at
+  exit. `clear`, `close` and `load` forget the model and delete the folder; a park bumps the
+  folder's epoch, so a file in hand is abandoned.
+- **The cap** counts compressed files at their compressed size (`total_bytes`), so more undo fits
+  under 4 GB.
+- **Not done:** parked models are not compacted (a tab parked straight after its edits keeps raw
+  files until it is brought back and left alone). The format already allows it: a parked bundle
+  read with compressed files is tested.
+- Tests: 16 new in `tests/test_park.py` (compressed round trip, crash at each point, damaged file
+  refused, spared files, cap, stopping on clear / park / exit, the thread, a model it must not keep
+  alive).
+
+**Measured** (scratch `p8/measure.py`, autosave off): `sphere13` (1 313 280 faces) loaded, then 10
+geometry steps (turn, size, move piece, alternately), then one compaction pass, then undo all, redo
+all, Revert. The same run without compaction is the reference: every step's vertices, faces and UVs
+came back with identical SHA-1s.
+
+| | GLB (textured) | STL |
+|---|---:|---:|
+| undo files before | 334.9 MB in 39 | 258.3 MB in 33 |
+| after compaction | **194.2 MB** (24 compressed) | **155.8 MB** (20 compressed) |
+| the compressed files alone | 257.9 → 117.2 MB (45 %) | 204.7 → 102.2 MB (50 %) |
+| CPU, whole pass | 3.6 s (3.8 s elapsed) | 3.6 s (3.7 s elapsed) |
+| longest file-lock hold (what an undo could wait) | 0.020 s | 0.077 s |
+| undo into a compressed step | 0.08–0.17 s | 0.06–0.11 s |
+| the same steps, never compressed | 0.06–0.08 s | 0.05–0.07 s |
+| redo into a compressed step / never compressed | 0.08–0.12 / 0.05–0.06 s | 0.06–0.09 / 0.04–0.05 s |
+| background thread, last edit → done | 9.3 s (5 s idle + the pass) | — |
+
+By kind (GLB): display copies came down to about a third (faces 0.31, vertices 0.35), UV pieces to
+0.71, and a step's float64 vertices only to 0.55: after a resize every coordinate uses its full
+mantissa. Steps 1–7 were compressed; 8–11 stayed raw. §4.3's "about 2.5× smaller" came from a
+whole-bundle estimate; per older step it is 2.0–2.2× on these models.
+
 ---
 
 ## 6. Risks
