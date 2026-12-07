@@ -491,68 +491,91 @@ def _array_bytes(value, seen: set) -> int:
     return 0
 
 
+def held_bytes(service) -> int:
+    """Bytes of arrays and images the engine holds for the open model, each buffer once.
+
+    This is the one place the counting is done; `MeshService.resident_bytes()` and
+    `model_footprint()` both come here. It adds up every version on the undo and
+    redo lists, what trimesh has worked out from each (normals, adjacency...), the
+    pieces that are built right now, the per-face texture coordinates, colours and
+    every paint layer, the texture images, the original kept for Revert, and the
+    copies the 3D view, the colour panel, the brush and the picture tool keep.
+
+    Steps share a great deal — a paint step has the mesh of the one before, an edit
+    that only moved vertices has the faces of the one before — so every array is
+    traced to the buffer it views and each buffer is counted once. Pieces are counted
+    only as they exist: asking for the rest would build them. Python's own overheads,
+    and what native libraries hold (the ray-casting scene), are left out, so the true
+    figure is somewhat higher; the interface says "about".
+    """
+    seen, total = set(), 0
+
+    def loose_bytes(value) -> int:
+        """Arrays inside a dict, list or tree (the colour caches are all three)."""
+        if isinstance(value, dict):
+            return sum(loose_bytes(v) for v in list(value.values()))
+        if isinstance(value, (list, tuple)):
+            return sum(loose_bytes(v) for v in value)
+        held = _array_bytes(value, seen)
+        if not held:              # a cKDTree keeps its points and index; a sparse matrix its three arrays
+            for name in ("data", "indices", "indptr"):
+                held += _array_bytes(getattr(value, name, None), seen)
+        return held
+
+    def mesh_bytes(m) -> int:
+        """A mesh's own arrays plus everything trimesh has worked out from them."""
+        if m is None:
+            return 0
+        held = 0
+        for name in ("vertices", "faces"):
+            held += _array_bytes(getattr(m, name, None), seen)
+        cache = getattr(getattr(m, "_cache", None), "cache", None)
+        if isinstance(cache, dict):
+            held += loose_bytes(dict(cache))
+        return held
+
+    states = list(getattr(service, "_states", []) or [])
+    redo = list(getattr(service, "_redo", []) or [])
+    for st in states + redo:
+        total += mesh_bytes(st.mesh)
+        shells = getattr(st, "shells", None)
+        built = getattr(shells, "built", None)
+        for shell in (built() if callable(built) else list(shells or [])):
+            total += mesh_bytes(shell)
+        for name in ("uv", "rgb"):
+            total += _array_bytes(getattr(st, name, None), seen)
+        paint = getattr(st, "paint", None)
+        if isinstance(paint, dict):
+            total += loose_bytes(paint)          # every paint layer, not only the filament per face
+        for image in list((getattr(st, "maps", None) or {}).values()):
+            total += _array_bytes(image, seen)
+    total += mesh_bytes(getattr(service, "original", None))
+    for name in ("_original_uv", "_original_rgb", "_original_maps", "_preview_cache", "_own_cache",
+                 "_hsv_cache", "_centre_cache", "_snapshot_cache"):
+        total += loose_bytes(getattr(service, name, None))
+    materials = getattr(service, "materials", None)
+    if materials is not None:
+        # Usually the same images as the current step's; a texture loaded by hand
+        # since the last step is not on any step yet.
+        total += loose_bytes(getattr(materials, "maps", None))
+    return int(total)
+
+
 def model_footprint(service) -> dict | None:
     """Faces and vertices of the open model, and roughly the memory it holds.
 
-    The estimate adds up the arrays the engine keeps for it: every version on the
-    undo and redo lists (each is a full copy of the mesh), what trimesh has worked
-    out from them (normals, adjacency...), the per-face texture coordinates and
-    colours, the texture images, and the copy the 3D view was sent. Python's own
-    overheads are left out, so the true figure is somewhat higher; the interface says
-    "about". Read without the engine's lock: an operation can hold that for minutes,
-    and a figure that is a moment stale is fine here.
+    The bytes come from `MeshService.resident_bytes()` (see `held_bytes`). Read
+    without the engine's lock: an operation can hold that for minutes, and a figure
+    that is a moment stale is fine here.
     """
     try:
         states = list(getattr(service, "_states", []) or [])
         if not states:
             return None
         redo = list(getattr(service, "_redo", []) or [])
-        current = states[-1]
-        mesh = current.mesh
-        seen, total = set(), 0
-
-        def mesh_bytes(m) -> int:
-            """A mesh's own arrays plus everything trimesh has worked out from them."""
-            held = 0
-            for name in ("vertices", "faces"):
-                held += _array_bytes(getattr(m, name, None), seen)
-            cache = getattr(getattr(m, "_cache", None), "cache", None)
-            if isinstance(cache, dict):
-                for value in list(cache.values()):
-                    held += _array_bytes(value, seen)
-            return held
-
-        def loose_bytes(value) -> int:
-            """Arrays inside a dict, list or tree (the colour caches are all three)."""
-            if isinstance(value, dict):
-                return sum(loose_bytes(v) for v in list(value.values()))
-            if isinstance(value, (list, tuple)):
-                return sum(loose_bytes(v) for v in value)
-            held = _array_bytes(value, seen)
-            if not held:                         # a cKDTree keeps its points and its index
-                for name in ("data", "indices"):
-                    held += _array_bytes(getattr(value, name, None), seen)
-            return held
-
-        for st in states + redo:
-            total += mesh_bytes(st.mesh)
-            # Each piece is a copy of its part of the mesh with caches of its own: about
-            # four tenths of a state on a large model, so leaving it out undercounts badly.
-            for shell in list(getattr(st, "shells", None) or []):
-                total += mesh_bytes(shell)
-            for name in ("uv", "rgb"):
-                total += _array_bytes(getattr(st, name, None), seen)
-            paint = getattr(st, "paint", None)
-            if isinstance(paint, dict):
-                total += loose_bytes(paint)      # every paint layer, not only the filament per face
-            for image in list((getattr(st, "maps", None) or {}).values()):
-                total += _array_bytes(image, seen)
-        original = getattr(service, "original", None)
-        if original is not None:
-            total += mesh_bytes(original)
-        for name in ("_original_uv", "_original_rgb", "_preview_cache", "_own_cache",
-                     "_hsv_cache", "_centre_cache"):
-            total += loose_bytes(getattr(service, name, None))
+        mesh = states[-1].mesh
+        count = getattr(service, "resident_bytes", None)
+        total = count() if callable(count) else held_bytes(service)
         return {
             "faces": len(mesh.faces),
             "vertices": len(mesh.vertices),

@@ -2,6 +2,20 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+
+### Changed
+- **A large model takes a quarter of the memory it did.** Each step of undo history used to keep
+  everything the 3D library had ever worked out about that version of the model, and a full copy
+  of each of its pieces. Now old steps keep only the model itself, and steps that did not change
+  the faces (turning, scaling, moving a piece) share them. A 1.3-million-triangle textured model
+  after three edits and some painting now uses about 1 GB instead of 4.2 GB, and its peak while
+  working drops from 6.9 GB to 4.1 GB. Undo, redo, Revert, colours, textures and pieces work
+  exactly as before. On large textured models, undoing a change of shape can take a few tenths
+  of a second longer. This is the groundwork for opening several models in tabs.
+- Closing a model now gives back all the memory it held; the copy drawn in the 3D view used to
+  stay behind.
+
 ## [2.2.0] - 2026-12-06
 
 Meshwright keeps itself up to date, remembers what you worked on, and shows what it costs your computer.

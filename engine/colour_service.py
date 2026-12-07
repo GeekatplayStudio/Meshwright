@@ -149,6 +149,10 @@ class ColourServiceMixin:
         if detail:
             entry.update(detail)
         self.history.append(entry)
+        # Not every paint step builds a full result (a spool colour change sends back
+        # only the palette), so the history is trimmed here too. The mesh is the one
+        # already on screen; it only loses what a stroke never reads.
+        self._trim_history()
         return new
 
     def _painted(self):

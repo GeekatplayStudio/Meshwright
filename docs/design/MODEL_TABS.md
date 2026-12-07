@@ -1,6 +1,6 @@
 # Model tabs: design
 
-**Status:** proposal, researched 2026-12-06. Nothing here is built yet.
+**Status:** researched 2026-12-06; decisions in §7. **Phase 0 (memory diet) is built** (see §5a); P1 is next.
 
 **The request:** several models open at once as tabs. Inactive models must not all sit in memory, and switching must stay fast.
 
@@ -489,6 +489,37 @@ On switch:
 
 **Total: about 25–34 developer-days.** P0 alone removes 80–90% of the RAM a model holds today.
 
+## 5a. Phase 0 as built (2026-12-06)
+
+**What it is:**
+- `engine/service.py`:
+  - `trim_mesh_cache` with `KEEP_CACHE` and `CACHE_COMPANIONS`. Trimesh writes some cache keys as side effects of others, so a kept key keeps its companions.
+  - `share_arrays`: steps share vertex or face arrays that are byte-identical.
+  - `Shells`: pieces held as runs of faces, built on demand with the same `submesh` call, plus a `summary`.
+  - `MeshService._trim_history`, which runs at the end of `_result`, in `rotate`, `_push_paint`, `reanalyze` and `set_preview_detail`.
+  - `_drop_caches`.
+  - `resident_bytes()`.
+- `engine/resources.py`: `held_bytes`, the single accounting the resource monitor now uses.
+- Tests are in `tests/test_memory_diet.py`. A lean history must equal a history held the old way: geometry, UV, colours, every paint layer, analysis and exported files, through undo, redo and revert.
+
+**Measured** on the §2 machine with a 1.3 M-face sphere: load, rotate, set_size, move_pieces and three paint steps, then undo all and redo all.
+
+| | before | after |
+|---|---:|---:|
+| GLB with UV: RSS after the session | 4 169 MB | 987 MB |
+| GLB: held arrays after the session | 3 592 MB | 419 MB |
+| GLB: peak working set | 6 892 MB | 4 053 MB |
+| GLB: RSS after Revert | 5 492 MB | 1 034 MB |
+| STL: RSS after the session | 3 785 MB | 701 MB |
+| STL: held arrays | 3 241 MB | 164 MB |
+| GLB: geometry undo/redo, best of runs | 3.6 s | 4.0 s |
+| STL: geometry undo/redo, best of runs | 0.84 s | 0.96 s |
+
+**The undo cost:**
+- Almost all of a textured undo, before and after, is `build_mesh_preview`: the UV transfer and the decimation of the display copy.
+- The +0.4 s comes from recomputing `face_adjacency` for UV charts on the restored state. Keeping it would cost about 60 MB per step at 1.3 M.
+- P1's parked display copy (`pv.*`) removes the preview rebuild from undo entirely: about 4 s down to about 0.3 s.
+
 ---
 
 ## 6. Risks
@@ -503,7 +534,24 @@ On switch:
 - **A park folder on a hard disk.** `%LOCALAPPDATA%` is usually on the system SSD, but at 133 MB/s a 1 M restore takes about 0.4–0.65 s longer.
 - **pywebview's two-level escape and eval** grows with payload size. At detail 1.0 on 5 M faces (147 MB), today's path could take several seconds. P7 removes it.
 
-## 7. Open questions
+## 7. Decisions (2026-12-06)
+
+Answered by the owner:
+
+- **Opening (Q2):** Open and drop make a new tab, except that a tab still at its first state is replaced. Opening a file that is already open switches to its tab; no duplicates.
+- **New and closing (Q3):** New and Ctrl+N open an empty tab with the Open dialog. Ctrl+W, middle-click or the tab's × close the current tab, asking first if it has changes.
+- **Restart (Q4):** tabs come back after a normal restart, as a browser's do. They return parked, with their undo history.
+- **Disk and undo (Q6, Q7, Q9):** each tab keeps its full 30-step undo on disk, capped at 4 GB per tab. Meshwright warns when the drive has under 10 GB free. No `zstandard`; P8 stays optional.
+
+Taken from the proposal, and open to change:
+
+- **Q1:** no cap on open tabs beyond disk space.
+- **Q5:** heavy operations queue one at a time across tabs. Viewing, switching and light edits stay free.
+- **Q8:** the MCP server keeps its own separate workspace.
+
+The original questions follow, for reference.
+
+## 7a. Open questions (as first asked)
 
 1. Should there be a cap on open tabs, or none, given that parked tabs cost almost no RAM?
 2. Should Open and drag-and-drop always make a new tab, or replace the current tab while it is still unmodified (state #1)? Should opening the same file twice focus the existing tab, or allow a duplicate?

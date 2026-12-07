@@ -36,6 +36,39 @@ REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it
 UNDO_DEPTH = 30
 SEVERITY_RANK = {"critical": 2, "warning": 1, "info": 0}
 
+# What the state on screen keeps of trimesh's derived data once its result has been
+# built. trimesh remembers everything it ever works out about a mesh — edges, sorted
+# edges, adjacency, triangle corners, cross products — and on a 1.3 M-face model that
+# is about 450 MB per mesh, several times the mesh itself. Almost none of it is asked
+# for again: these are the cheap, small answers that the colour panel, the brush, the
+# exporters and the next result read straight back. `face_adjacency` is not small
+# (16 bytes an edge) but it is only here when a fill or a speck tidy has asked for it,
+# and keeping it is what makes the second fill as quick as the first. Everything else
+# is rebuilt, exactly, from the vertices and faces if anything asks.
+KEEP_CACHE = frozenset({
+    "face_normals", "area_faces", "bounds", "extents", "is_watertight", "is_winding_consistent",
+    "is_volume", "area", "mass_properties", "euler_number", "face_adjacency",
+})
+
+# Some trimesh properties store a second answer in the cache as a side effect, and the
+# second one is read straight from the cache after "making sure" of the first:
+# `face_adjacency_edges` asks for `face_adjacency` (a hit, so nothing is recomputed)
+# and then reads its own key. Keeping the first and dropping the second makes the
+# second come back as None. So a kept key keeps its companions. Dropping both, or
+# only the first, is always safe: asking again recomputes both. The pairs are from
+# trimesh 5.2's base.py; tests/test_memory_diet.py re-reads every one after a trim.
+CACHE_COMPANIONS = {
+    "face_adjacency": ("face_adjacency_edges",),
+    "face_adjacency_radius": ("face_adjacency_span",),
+    "is_watertight": ("is_winding_consistent",),
+    "edges": ("edges_face",),
+    "edges_unique": ("edges_unique_idx", "edges_unique_inverse"),
+    "body_count": ("vertices_component_label",),
+    "principal_inertia_components": ("principal_inertia_vectors",),
+    "symmetry": ("symmetry_axis", "symmetry_section"),
+    "facets_normal": ("facets_origin",),
+}
+
 # _commit's default: take the UV channel from the state being replaced and carry it
 # onto the new geometry. Passing uv= explicitly overrides that (load, unwrap).
 _INHERIT = object()
@@ -43,6 +76,205 @@ _INHERIT = object()
 
 class ServiceError(Exception):
     pass
+
+
+def trim_mesh_cache(mesh, keep=frozenset(), rays: bool = True) -> None:
+    """
+    Forget what trimesh has worked out about `mesh`, apart from the keys in `keep`.
+
+    Only derived data lives in trimesh's cache: its own design rebuilds all of it
+    from the vertices and faces whenever they change, so dropping it changes no
+    answer, only how long the next question takes. (A file's own normals could
+    in principle sit there too; `tests/test_memory_diet.py` checks that none of
+    Meshwright's loaders leave any behind.) `rays` also drops the ray-casting
+    scene that the analysis builds to find inside-out pieces, which lives on the
+    intersector rather than in the mesh's cache.
+    """
+    cache = getattr(mesh, "_cache", None)
+    held = getattr(cache, "cache", None)
+    if isinstance(held, dict) and held:
+        if keep:
+            keep = set(keep)
+            for key in list(keep):
+                keep.update(CACHE_COMPANIONS.get(key, ()))
+        # Replace the dict rather than emptying it: the resource monitor reads it
+        # from another thread without the lock, and a dict swapped whole is never
+        # seen half-cleared.
+        cache.cache = {key: value for key, value in held.items() if key in keep} if keep else {}
+    if rays:
+        ray_cache = getattr(getattr(mesh, "ray", None), "_cache", None)
+        if isinstance(getattr(ray_cache, "cache", None), dict) and ray_cache.cache:
+            ray_cache.cache = {}
+
+
+def _same_bytes(a, b) -> bool:
+    """True when two arrays hold exactly the same bytes in the same shape.
+
+    Compared as bytes rather than values: 0.0 and -0.0 are equal as numbers, and
+    handing one state the other's array would then change what it holds.
+    """
+    a, b = np.asarray(a), np.asarray(b)
+    if a.shape != b.shape or a.dtype != b.dtype:
+        return False
+    if a is b:
+        return True
+    if not (a.flags.c_contiguous and b.flags.c_contiguous):
+        return bool(np.array_equal(a, b))
+    return bool(np.array_equal(a.reshape(-1).view(np.uint8), b.reshape(-1).view(np.uint8)))
+
+
+def share_arrays(mesh, other) -> int:
+    """
+    Make `mesh` use `other`'s vertex and face arrays where they are byte for byte
+    the same, and return how many bytes that freed.
+
+    Most edits leave the faces alone — turning, scaling, moving a piece, thickening a
+    wall only move vertices — so every undo step used to carry its own identical copy
+    of them: 24 bytes a face, 31 MB at 1.3 M faces, per step.
+
+    This relies on a rule the history already depends on: nothing edits a committed
+    state's arrays in place. Paint-only steps share whole meshes with the step
+    before them, so an edit in place would already have corrupted undo; every
+    operation works on a copy. (tests/test_memory_diet.py runs every kind of edit and
+    checks no earlier step's bytes moved.) The shared arrays are deliberately NOT made
+    read-only as a guard: fast_simplification refuses a read-only buffer even though
+    it only reads it, and Simplify then quietly fell back to MeshLab and produced a
+    different mesh.
+    """
+    if mesh is None or other is None or mesh is other:
+        return 0
+    freed = 0
+    for name in ("faces", "vertices"):
+        mine, theirs = mesh._data.data.get(name), other._data.data.get(name)
+        if mine is None or theirs is None or mine is theirs or not _same_bytes(mine, theirs):
+            continue
+        # Straight into trimesh's data store: the same contents hash the same, so
+        # the mesh's cache stays valid, and the setter would only wrap it again.
+        mesh._data.data[name] = theirs
+        freed += int(mine.nbytes)
+    return freed
+
+
+class Shells:
+    """
+    The separate pieces of a state's mesh, as runs of its faces.
+
+    `_prepare` puts the pieces one after another, so piece i is the faces from
+    `starts[i]` to `starts[i + 1]`, and the vertices they use are a block of their
+    own. Each piece used to be kept as a full copy of its part of the mesh, with
+    trimesh's caches on top — about four tenths of a state again, on every undo
+    step. Now a piece is built only when something asks for it (merging, reducing,
+    removing), with trimesh's own `submesh`, from the same faces in the same order:
+    the same vertices, faces and normals the stored copy had. What the result needs
+    about every piece — size, watertight, volume — is worked out once and kept in
+    `summary`, so showing a state does not need the pieces at all.
+
+    Paint-only steps share one of these with the step before, as they share the mesh.
+    """
+
+    def __init__(self, mesh, counts, built=None):
+        self.mesh = mesh
+        self.counts = tuple(int(c) for c in counts)
+        self.starts = np.concatenate([[0], np.cumsum(self.counts, dtype=np.int64)]).astype(np.int64)
+        self.summary = None
+        self._built = {}
+        # Rebuilding a piece is only exact while the pieces really are consecutive
+        # runs that cover the mesh. If they somehow are not, keep what was given and
+        # never let it go, rather than build the wrong piece later.
+        self._fixed = bool(self.counts) and int(self.starts[-1]) != len(mesh.faces)
+        if built:
+            self._built = dict(enumerate(built))
+
+    @classmethod
+    def of(cls, mesh, shells):
+        """Wrap `shells` (a list of submeshes, or an existing Shells) for `mesh`."""
+        if isinstance(shells, cls):
+            return shells
+        shells = list(shells or [])
+        return cls(mesh, [len(s.faces) for s in shells], built=shells)
+
+    def __len__(self):
+        return len(self.counts)
+
+    def __bool__(self):
+        return bool(self.counts)
+
+    def __iter__(self):
+        return iter(self.pieces(range(len(self.counts))))
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return self.pieces(range(len(self.counts))[index])
+        index = int(index)
+        if index < 0:
+            index += len(self.counts)
+        if not 0 <= index < len(self.counts):
+            raise IndexError("piece index out of range")
+        return self.pieces([index])[0]
+
+    def pieces(self, indices) -> list:
+        """The pieces at `indices`, building the missing ones in one pass."""
+        indices = [int(i) for i in indices]
+        missing = sorted({i for i in indices if i not in self._built})
+        if missing:
+            groups = [np.arange(self.starts[i], self.starts[i + 1], dtype=np.int64) for i in missing]
+            # Exactly the call `_prepare` made: `submesh` takes the vertices a run of
+            # faces uses in index order, which for a consecutive run is the block they
+            # were put in, so the piece comes back as it was stored.
+            made = self.mesh.submesh(groups, only_watertight=False, append=False)
+            self._built.update(zip(missing, made))
+        return [self._built[i] for i in indices]
+
+    def built(self) -> list:
+        """The pieces that exist right now (for counting memory; builds nothing)."""
+        return list(self._built.values())
+
+    def release(self) -> None:
+        """Let go of the built pieces; they are rebuilt, the same, if asked for again."""
+        if not self._fixed and self._built:
+            self._built = {}
+
+    def rows(self, index: int) -> np.ndarray:
+        """The face numbers of piece `index` in the whole mesh."""
+        return np.arange(self.starts[index], self.starts[index + 1], dtype=np.int64)
+
+    def over(self, mesh):
+        """
+        The same pieces of `mesh`, a copy of this one with its vertices moved and its
+        faces left as they were (a turn). None if these pieces cannot be rebuilt from
+        runs of faces, in which case the caller must carry its own copies across.
+        """
+        if self._fixed:
+            return None
+        if not self.counts:
+            return Shells(mesh, ())
+        turned = Shells(mesh, self.counts)
+        if self.summary is not None:
+            turned.summary = turned._turned_summary(self.summary)
+        return turned
+
+    def _turned_summary(self, before: list) -> list:
+        """
+        The pieces panel after a turn, without building a single piece.
+
+        A turn changes no face, so each piece keeps its face count, whether it is
+        closed, and its volume: a rigid turn cannot change one, and worked out again
+        from the turned corners it would differ around the twelfth digit, which the
+        three decimals shown can only reveal if it sits exactly on a rounding edge.
+        (`V.rotation_matrix` accepts proper rotations only, so nothing is mirrored.)
+        Only its size along each axis changes, and that is measured here exactly as
+        trimesh measures a piece: the smallest and largest corner of the faces it is
+        made of. Building every piece to ask would add half a second at 1.3 M faces
+        to the first undo into a turn.
+        """
+        vertices = np.asarray(self.mesh.vertices)
+        faces = np.asarray(self.mesh.faces)
+        out = []
+        for i, entry in enumerate(before):
+            corners = vertices[faces[self.starts[i]:self.starts[i + 1]].reshape(-1)]
+            size = corners.max(axis=0) - corners.min(axis=0)
+            out.append(dict(entry, size_mm=[round(float(x), 2) for x in size]))
+        return out
 
 
 class _State:
@@ -54,7 +286,8 @@ class _State:
     """
 
     def __init__(self, sid, mesh, analysis, operation, shells, uv=None, rgb=None, paint=None):
-        self.id, self.mesh, self.analysis, self.operation, self.shells = sid, mesh, analysis, operation, shells
+        self.id, self.mesh, self.analysis, self.operation = sid, mesh, analysis, operation
+        self.shells = Shells.of(mesh, shells)
         self.uv = uv
         # Colour, for a multi-filament printer. `rgb` is the file's own colour per
         # face, (F, 3) uint8, when it came with vertex or face colours rather than a
@@ -73,6 +306,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
+    # Whether the history is held lean: old undo steps give back trimesh's derived data
+    # (see `_trim_history`) and steps share the arrays an edit left alone (see
+    # `share_arrays`). Always on in use; switched off only by the test that checks the
+    # diet changes nothing, which needs a run held the old way to compare against.
+    lean_history = True
 
     def __init__(self, log=None, autosave: bool = True, progress=None):
         self.log = log or (lambda m, level="info": None)
@@ -95,6 +333,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         self.preview_detail: float | None = None
         self.preview_max_faces: int = DEFAULT_PREVIEW_FACES
         self._preview_cache: dict = {}       # the display copy of the current mesh, see build_mesh_preview
+        self._original_maps = None           # the texture set the file came with, for Revert
+        # Colour-panel, brush and picture caches, each keyed on the mesh or state it
+        # was made for (see ColourServiceMixin and snapshot()).
+        self._own_cache = None
+        self._hsv_cache = None
+        self._centre_cache = None
+        self._snapshot_cache = None
 
     # ================================================================ state
     @property
@@ -315,6 +560,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             # A file just opened, or put back as it was: its own colours, no paint yet.
             new_rgb = self._carry_faces(rgb, None, incoming, mesh, face_order, given=True)
             new_paint = None
+        # Whatever this edit left exactly as it was — the faces, nearly always, after a
+        # turn, a scale or a move — is held once, not once per undo step.
+        self._share(mesh, prev_mesh)
         st = _State(self._next_id, mesh, analysis, operation, shells, uv=new_uv, rgb=new_rgb, paint=new_paint)
         st.maps = dict(self.materials.maps)
         self._next_id += 1
@@ -385,12 +633,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                "analysis": st.analysis, "stats": st.analysis["stats"],
                "can_undo": len(self._states) > 1, "can_redo": bool(self._redo)}
         if st.shells:
-            out["shells"] = [{
-                "index": i, "faces": len(p.faces), "watertight": bool(p.is_watertight),
-                "size_mm": [round(float(x), 2) for x in p.extents],
-                "volume_cm3": round(abs(float(p.volume)) / 1000.0, 3) if p.is_watertight else None,
-            } for i, p in enumerate(st.shells)]
-            out["shell_face_counts"] = [len(p.faces) for p in st.shells]
+            out["shells"] = [dict(entry) for entry in self._shell_summary(st)]
+            out["shell_face_counts"] = list(st.shells.counts)
         out["preview"] = self._build_preview(st)
         out["has_uv"] = st.uv is not None
         out["colours"] = self._colour_summary(st)
@@ -406,7 +650,104 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.log(f"Texture state unavailable: {exc}", "warn")
         if extra:
             out.update(extra)
+        # Building the result is the last thing that needs the derived data of the
+        # state just put on screen, whether it got there by an edit, an undo, a redo or
+        # a stroke of paint; trimming here treats every one of those paths the same.
+        self._trim_history()
         return out
+
+    @staticmethod
+    def _shell_summary(st: _State) -> list:
+        """
+        What the pieces panel shows about each piece, worked out once per geometry.
+
+        The same numbers, from the same trimesh properties, that used to be read off
+        the stored copy of each piece every time a state was shown. Kept with the
+        pieces, so the paint-only steps that share them share this too.
+        """
+        shells = st.shells
+        if shells.summary is None:
+            shells.summary = [{
+                "index": i, "faces": len(p.faces), "watertight": bool(p.is_watertight),
+                "size_mm": [round(float(x), 2) for x in p.extents],
+                "volume_cm3": round(abs(float(p.volume)) / 1000.0, 3) if p.is_watertight else None,
+            } for i, p in enumerate(shells)]
+        return shells.summary
+
+    # ---------------------------------------------------------------- memory
+    def _trim_history(self) -> None:
+        """
+        Drop what no state needs to hold, after a state has been made current.
+
+        Every state but the current one keeps only its vertices and faces: trimesh's
+        derived data is rebuilt exactly if an undo brings it back, and its pieces
+        are rebuilt from runs of its faces. The current state keeps the small,
+        often-read part of its cache (`KEEP_CACHE`). The original keeps nothing but
+        its arrays, since all Revert does with it is copy it. Colour and picture
+        caches that belong to a mesh no longer anywhere in the history are let go
+        too: they are looked up by identity, so they could never be used again.
+
+        At 1.3 M faces this is the difference between about 840 MB and a few tens
+        of MB for each step of undo history.
+        """
+        if not self.lean_history:
+            return
+        held = list(self._states) + list(self._redo)
+        current = self.current
+        keep = current.mesh if current is not None else None
+        done = set()
+        for st in held:
+            st.shells.release()
+            mesh = st.mesh
+            if mesh is keep or id(mesh) in done:
+                continue
+            done.add(id(mesh))
+            trim_mesh_cache(mesh)
+        if keep is not None:
+            # The ray scene stays: the analysis just built it, and a printability or
+            # wall check on this same state would only build it again.
+            trim_mesh_cache(keep, KEEP_CACHE, rays=False)
+        if self.original is not None:
+            trim_mesh_cache(self.original)
+        self._forget_unreachable(held)
+
+    def _forget_unreachable(self, held) -> None:
+        """Drop identity-keyed caches whose mesh or state has left the history."""
+        meshes = {id(st.mesh) for st in held}
+        states = {id(st) for st in held}
+        for name, position in (("_own_cache", 1), ("_hsv_cache", 0), ("_centre_cache", 0)):
+            kept = getattr(self, name, None)
+            if kept is not None and id(kept[position]) not in meshes:
+                setattr(self, name, None)
+        kept = getattr(self, "_snapshot_cache", None)
+        if kept is not None and id(kept[0]) not in states:
+            self._snapshot_cache = None
+        shown = self._preview_cache.get("mesh") if self._preview_cache else None
+        if shown is not None and id(shown) not in meshes:
+            self._preview_cache.clear()
+
+    def _share(self, mesh, other) -> None:
+        """`share_arrays`, unless the history is being held the old way."""
+        if self.lean_history:
+            share_arrays(mesh, other)
+
+    def _drop_caches(self) -> None:
+        """Every cache that belongs to the model held until now (closing or replacing it)."""
+        self._preview_cache.clear()
+        self._own_cache = None
+        self._hsv_cache = None
+        self._centre_cache = None
+        self._snapshot_cache = None
+
+    def resident_bytes(self) -> int:
+        """
+        Bytes the open model holds: every undo and redo step, the pieces built right
+        now, every paint layer, the original, the texture maps and the caches. Each
+        array is counted once however many steps share it. See
+        `engine.resources.held_bytes`, which does the counting.
+        """
+        from engine.resources import held_bytes
+        return held_bytes(self)
 
     # ================================================================ operations
     def inspect_parts(self, path: str) -> dict:
@@ -441,6 +782,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._redo.clear()
             self.history.clear()
             self.materials.clear()
+            self._drop_caches()
             if self.store:
                 self.store.set_source(p)
             mesh, corner_uv = self._detect_and_bind_textures(p, mesh, corner_uv)
@@ -449,6 +791,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._original_maps = dict(self.materials.maps)
             self._original_rgb = face_rgb
             res = self._commit(mesh, "load", guard=False, uv=corner_uv, rgb=face_rgb)
+            # A single-piece file is kept exactly as it was read, so the copy kept for
+            # Revert and the first state are the same arrays; hold them once.
+            self._share(self.original, self.mesh)
             elapsed = time.perf_counter() - t0
             self.progress(state="done", operation="load", label=f"Loaded {os.path.basename(p)}",
                           elapsed=round(elapsed, 2))
@@ -470,11 +815,16 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._redo.clear()
             self.history.clear()
             self.materials.clear()
+            self._drop_caches()
+            # The previous file's texture set must not be what Revert puts back on the
+            # demo, and holding it would keep its images in memory for nothing.
+            self._original_maps = dict(self.materials.maps)
             if self.store:
                 self.store.set_source(DEMO_NAME)
             self.log("Loaded the built-in demo model: a sphere with a hole, "
                      "flipped faces and a loose second piece. Try Repair on it.", "ok")
             res = self._commit(mesh, "load", guard=False, rgb=None)
+            self._share(self.original, self.mesh)
             self.progress(state="done", operation="load", label="Loaded the demo model",
                           elapsed=round(time.perf_counter() - t0, 2))
             res["is_demo"] = True
@@ -493,11 +843,15 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.original = None
             self._original_uv = None
             self._original_rgb = None
+            self._original_maps = None
             self._states.clear()
             self._redo.clear()
             self.history.clear()
             self._next_id = 1
             self.materials.clear()
+            # The display copy alone held about 500 MB of a 1.3 M-face model after a
+            # close, because it still pointed at the last mesh and its caches.
+            self._drop_caches()
             if self.store:
                 # The snapshots describe a model we no longer hold; keeping them would
                 # offer a stale recovery on the next start.
@@ -511,6 +865,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             st = self._require()
             with self._timer("Re-analysing"):
                 st.analysis = analyze_mesh(st.mesh, self.file_path or "")
+            self._trim_history()
             return {"success": True, "state_id": st.id, "analysis": st.analysis, "stats": st.analysis["stats"]}
 
     def repair(self, strict_watertight=True, force=False) -> dict:
@@ -600,10 +955,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if not st.shells:
                 raise ServiceError("Model has a single shell.")
             drop = V.index_list(indices, "indices", len(st.shells))
-            keep = [s for i, s in enumerate(st.shells) if i not in drop]
-            if not keep:
+            kept = [i for i in range(len(st.shells)) if i not in drop]
+            if not kept:
                 raise ServiceError("Cannot remove every shell.")
-            removed = sum(len(st.shells[i].faces) for i in drop)
+            keep = st.shells.pieces(kept)
+            removed = sum(st.shells.counts[i] for i in drop)
             self.log(f"Removing {len(drop)} shell(s), {removed:,} faces")
             mesh = trimesh.util.concatenate(keep) if len(keep) > 1 else keep[0].copy()
             return self._commit(mesh, "remove_shells", {"removed": drop, "faces_removed": removed}, guard=False)
@@ -617,14 +973,19 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
     # put them back — so they share one helper and differ only in that middle step.
 
     def _chosen(self, indices, what: str):
-        """(state, sorted chosen indices, the rest) — or a refusal that names the reason."""
+        """
+        (state, sorted chosen indices, the indices of the rest) — or a refusal that
+        names the reason. The rest are numbers, not pieces: only a merge needs them
+        built, and building every piece to move one would be work for nothing.
+        """
         st = self._require()
         if not st.shells:
             raise ServiceError(f"This model is a single piece, so there is nothing to {what}.")
         picked = sorted(set(V.index_list(indices, "indices", len(st.shells))))
         if not picked:
             raise ServiceError(f"No pieces were selected to {what}.")
-        others = [s for i, s in enumerate(st.shells) if i not in set(picked)]
+        chosen = set(picked)
+        others = [i for i in range(len(st.shells)) if i not in chosen]
         return st, picked, others
 
     def _piece_vertices(self, st, picked):
@@ -638,10 +999,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         coordinates come through untouched instead of being re-projected onto
         geometry that has just moved.
         """
-        counts = [len(s.faces) for s in st.shells]
-        starts = np.concatenate([[0], np.cumsum(counts)])
-        rows = np.concatenate([np.arange(starts[i], starts[i + 1], dtype=np.int64)
-                               for i in picked]) if picked else np.zeros(0, np.int64)
+        rows = np.concatenate([st.shells.rows(i) for i in picked]) if picked else np.zeros(0, np.int64)
         return np.unique(np.asarray(st.mesh.faces, np.int64)[rows])
 
     def move_pieces(self, indices, offset) -> dict:
@@ -762,7 +1120,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             st, picked, others = self._chosen(indices, "merge")
             if len(picked) < 2:
                 raise ServiceError("Merging needs at least two pieces.")
-            parts = [st.shells[i].copy() for i in picked]
+            parts = [p.copy() for p in st.shells.pieces(picked)]
+            others = st.shells.pieces(others)
             before = sum(len(p.faces) for p in parts)
             with self._job("merge_pieces", f"Merging {len(picked)} pieces", faces=before):
                 try:
@@ -793,7 +1152,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             st, picked, _ = self._chosen(indices, "reduce")
             keep = V.number(keep_fraction, "keep_fraction", 0.01, 0.99, 0.5)
-            before = sum(len(st.shells[i].faces) for i in picked)
+            before = sum(st.shells.counts[i] for i in picked)
             with self._job("simplify", f"Simplifying {len(picked)} piece(s)", faces=before):
                 rebuilt, after = [], 0
                 for index, shell in enumerate(st.shells):
@@ -834,9 +1193,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             m[:3, 3] = centre - r @ centre
             mesh = st.mesh.copy()
             mesh.apply_transform(m)
-            shells = [s.copy() for s in st.shells]
-            for s in shells:
-                s.apply_transform(m)
+            # The same faces in the same order, so the same runs of them are the same
+            # pieces of the turned mesh; they are built from it if anything asks.
+            shells = st.shells.over(mesh)
+            if shells is None:
+                shells = [s.copy() for s in st.shells]
+                for s in shells:
+                    s.apply_transform(m)
             analysis = json.loads(json.dumps(st.analysis))   # deep copy, then move locations
             for it in analysis["issues"]:
                 loc = it.get("location")
@@ -845,6 +1208,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     loc["points"] = np.round((r @ (pts - centre).T).T + centre, 3).tolist()
                     loc["center"] = np.round(r @ (np.asarray(loc["center"]) - centre) + centre, 3).tolist()
             analysis["stats"] = analyze_mesh(mesh, self.file_path or "")["stats"]
+            self._share(mesh, st.mesh)
             # A rigid transform leaves the topology alone, so the UV channel is
             # still exactly right — carry it, do not re-project it.
             new = _State(self._next_id, mesh, analysis, "rotate", shells, uv=st.uv, rgb=st.rgb, paint=st.paint)
@@ -860,6 +1224,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             ext = mesh.extents
             self.log(f"State #{new.id} (rotate): size now {ext[0]:.1f} × {ext[1]:.1f} × {ext[2]:.1f} mm", "ok")
             b = mesh.bounds
+            # A turn sends back no result to build, so this is where it is trimmed.
+            self._trim_history()
             return {"success": True, "state_id": new.id, "stats": analysis["stats"], "centre": centre.tolist(),
                     "bounds": [b[0].tolist(), b[1].tolist()], "can_undo": len(self._states) > 1, "can_redo": False}
 
@@ -918,8 +1284,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._redo.clear()
             self.history.clear()
             self.materials.clear()
+            self._drop_caches()
+            self._original_maps = dict(self.materials.maps)
             self.log(f"Recovered state #{info['last']['id']} ({info['last']['operation']}) from session {session}", "ok")
             res = self._commit(mesh, "recover", guard=False, uv=None, rgb=None)
+            self._share(self.original, self.mesh)
             SessionStore.discard(session)
             return res
 
@@ -1094,7 +1463,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         return build_mesh_preview(
             st.mesh, st.uv,
             max_faces=self.preview_max_faces,
-            shell_face_counts=[len(p.faces) for p in st.shells] if st.shells else None,
+            shell_face_counts=list(st.shells.counts) if st.shells else None,
             detail=self.preview_detail,
             # Painted: the filaments. Not painted but coloured face by face: those
             # colours, brought down to a few dozen the same way (see `_own_colours`).
@@ -1119,6 +1488,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
             with self._job("preview", "Rebuilding the viewport", faces=len(st.mesh.faces)):
                 preview = self._build_preview(st)
+            self._trim_history()
 
             detail = preview["detail"]
             self.log(f"Viewport now drawing {detail['faces_shown']:,} of "
@@ -1128,7 +1498,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if "shell_face_counts" in preview:
                 out["shell_face_counts"] = preview["shell_face_counts"]
             elif st.shells:
-                out["shell_face_counts"] = [len(p.faces) for p in st.shells]
+                out["shell_face_counts"] = list(st.shells.counts)
             return out
 
     # ------------------------------------------------------------------ jewellery
