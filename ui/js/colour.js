@@ -57,8 +57,18 @@
     const MISSING = 'This copy of Meshwright cannot do colour printing yet: its desktop part is older '
         + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
 
+    // Filaments against the printer (filaments.js): count buttons, warnings, the report.
+    const FL = () => (window.meshwrightFilaments && window.meshwrightFilaments.logic) || null;
+    const MAX_COUNT = 16;              // engine/filament_colours.py MAX_FILAMENTS
+    const NO_PRINTER_TOP = 7;          // the buttons offered before a printer is known
+    const CHANGES_WAIT_MS = 300;
+
     let prefs = { ...DEFAULTS };
     let colours = null;       // the engine's colour summary for the current state
+    let stateNow = null;      // the model state the panel is showing, and its tab
+    let tabNow = null;
+    let shownTop = 0;         // the highest count + has offered, while on this printer
+    let countPrinter;         // the printer the count buttons were last laid out for
     let busy = false;
     let keepWalls = false;    // the next refresh comes from this panel and leaves the geometry alone
     let takeOver = false;     // the next refresh should put the paint on screen over the piece colours
@@ -246,7 +256,7 @@
             const saved = JSON.parse(localStorage.getItem(REMEMBER) || '{}');
             prefs = { ...DEFAULTS, ...saved };
         } catch { prefs = { ...DEFAULTS }; }
-        prefs.count = Math.min(7, Math.max(2, Math.round(Number(prefs.count)) || 4));
+        prefs.count = Math.min(MAX_COUNT, Math.max(2, Math.round(Number(prefs.count)) || 4));
         if (!MODES.includes(prefs.mode)) prefs.mode = 'families';
         if (prefs.priority !== 'difference') prefs.priority = 'area';
         prefs.detail = clampDetail(prefs.detail);
@@ -269,22 +279,171 @@
     }
 
     /* ---------- the choices ---------- */
+    /* The printer chosen in Print check, or null before the list has arrived. */
+    const printerNow = () => (window.meshwrightPrinter && window.meshwrightPrinter.current
+        ? window.meshwrightPrinter.current() : null);
+    /* How many filaments it holds, for the count: 0 when that does not apply (none yet, resin). */
+    function printerHolds() {
+        const p = printerNow();
+        return p && p.technology !== 'resin' ? Number(p.holds) || 1 : 0;
+    }
+
+    function countChoices() {
+        const holds = printerHolds();
+        if (FL()) return FL().countChoices(holds || NO_PRINTER_TOP, prefs.count, shownTop);
+        const top = Math.min(MAX_COUNT, Math.max(2, holds || NO_PRINTER_TOP, prefs.count, shownTop));
+        return { choices: Array.from({ length: top - 1 }, (_, i) => i + 2), top, more: top < MAX_COUNT };
+    }
+
+    /* The count buttons follow the printer. Rebuilt only when the choices change, so a
+       click never lands on a button that has just been replaced. */
     function renderCount() {
-        $('colourCount').querySelectorAll('button').forEach(b => {
+        const box = $('colourCount');
+        const { choices, top, more } = countChoices();
+        const sig = choices.join(',');
+        if (box.dataset.sig !== sig) {
+            box.innerHTML = '';
+            // Up to eight to a row; a second row starts with its own left edge.
+            const cols = Math.min(choices.length, 8);
+            box.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+            choices.forEach((n, i) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.dataset.count = n;
+                b.setAttribute('role', 'radio');
+                b.textContent = n;
+                if (i % cols === 0 && i > 0) b.classList.add('row-start');
+                if (i >= cols) b.classList.add('row-next');
+                box.appendChild(b);
+            });
+            box.dataset.sig = sig;
+        }
+        box.querySelectorAll('button').forEach(b => {
             const on = Number(b.dataset.count) === prefs.count;
             b.classList.toggle('active', on);
             b.setAttribute('aria-checked', on ? 'true' : 'false');
             b.tabIndex = on ? 0 : -1;
         });
+        const plus = $('btnColourCountMore');
+        plus.disabled = !more;
+        plus.title = more
+            ? `Offer ${top + 1} filaments. More than your printer holds means swapping spools by hand.`
+            : `${MAX_COUNT} filaments is the most Meshwright can make.`;
+        const holds = printerHolds();
+        const warn = holds && FL() ? FL().countWarning(prefs.count, holds) : '';
+        $('colourCountWarn').textContent = warn;
+        $('colourCountWarn').classList.toggle('hidden', !warn);
     }
     function chooseCount(n, focus) {
-        prefs.count = Math.min(7, Math.max(2, n));
+        const { top } = countChoices();
+        prefs.count = Math.min(MAX_COUNT, Math.max(2, Math.round(Number(n)) || 2));
+        if (prefs.count > top) shownTop = prefs.count;
         savePrefs();
         renderCount();
         if (focus) {
             const b = $('colourCount').querySelector(`button[data-count="${prefs.count}"]`);
             if (b) b.focus();
         }
+    }
+
+    /* ---------- how often the filament changes ----------
+       Asked of the engine whenever the paint, the printer, the filaments it holds, the
+       layer height or the model's unit change; a moment after the last of them, so
+       pressing + three times asks once. An answer about a state that is no longer on
+       screen is dropped: the newer state asks for itself. */
+    let changesTimer = 0;
+    let changesSeq = 0;
+    let changesKey = '';         // what was last asked (or shown): the same question is not asked twice
+    let changesFor = '';         // the model state (tab and state) the box describes
+
+    function changesBox(html, { pending = false } = {}) {
+        const box = $('colourChanges');
+        box.classList.toggle('hidden', html == null);
+        box.classList.toggle('pending', !!pending);
+        if (html != null) box.innerHTML = html;
+    }
+
+    function printerLink(label) {
+        return `<button type="button" class="link colour-changes-printer">${text(label)}</button>`;
+    }
+
+    function forgetChanges() {
+        clearTimeout(changesTimer);
+        changesSeq++;
+        changesKey = '';
+        changesFor = '';
+        changesBox(null);
+    }
+
+    function scheduleChanges() {
+        const fn = bridge('filament_changes');
+        if (!paint() || !hasModel() || !fn) { forgetChanges(); return; }
+        // Shut card: nothing to show it in. Opening the card renders, and asks then.
+        if (!$('colourFold').open) return;
+        const printer = printerNow();
+        if (!printer) {
+            clearTimeout(changesTimer);
+            changesKey = 'no-printer';
+            changesBox(`<p class="hint">Choose your printer in Print check to see how often the filament changes. `
+                + `${printerLink('Choose printer')}</p>`);
+            return;
+        }
+        if (printer.technology === 'resin') {
+            clearTimeout(changesTimer);
+            changesKey = 'resin';
+            changesBox(`<p class="hint">Your printer in Print check, the ${text(printer.name)}, is a resin printer, so `
+                + `there are no filament changes to count. ${printerLink('Change printer')}</p>`);
+            return;
+        }
+        const unit = $('selUnit') ? $('selUnit').value : 'mm';
+        const model = `${tabNow || ''}#${stateNow}`;
+        const key = [model, printer.id, printer.holds, printer.layer_mm, unit].join('|');
+        if (key === changesKey) return;
+        changesKey = key;
+        // Another model or another painting: the old answer is about something else.
+        if (changesFor !== model) {
+            changesBox('<p class="hint">Counting the filament changes&hellip;</p>', { pending: true });
+        } else {
+            $('colourChanges').classList.add('pending');
+        }
+        clearTimeout(changesTimer);
+        const seq = ++changesSeq;
+        changesTimer = setTimeout(() => askChanges(fn, seq, model, printer, unit), CHANGES_WAIT_MS);
+    }
+
+    async function askChanges(fn, seq, model, printer, unit) {
+        let res;
+        try {
+            // The window always says how many filaments the printer holds (the owner may
+            // have changed it); the id lets the engine name the printer in its answer.
+            // Resin is answered here, before asking.
+            res = await fn(printer.holds, printer.layer_mm, unit, printer.id || '');
+        } catch (e) {
+            res = { success: false, error: e && e.message ? e.message : String(e) };
+        }
+        if (seq !== changesSeq) return;                         // asked again since
+        if (!res || res.stale) { changesKey = ''; return; }     // its tab was left: asked again on return
+        if (res.success && res.state_id != null && stateNow != null && res.state_id !== stateNow) {
+            changesKey = '';                                    // a newer state is on its way
+            return;
+        }
+        changesFor = model;
+        if (!res.success) {
+            changesBox(`<div class="ring-note">${text(res.error || 'The filament changes could not be counted.')} `
+                + 'Try again after the next change; if it keeps happening, the Console has the details.</div>');
+            return;
+        }
+        showChanges(res.plan || {}, unit, printer.name);
+    }
+
+    function showChanges(plan, unit, printerName) {
+        if (!FL()) { changesBox(null); return; }
+        const said = FL().describePlan(plan, { unit, printer: printerName });
+        const html = [`<div class="changes-head ${said.tone}">${text(said.headline)}</div>`];
+        for (const line of said.lines) html.push(`<p>${text(line)}</p>`);
+        if (said.notes.length) html.push(`<ul class="colour-notes">${said.notes.map(n => `<li>${text(n)}</li>`).join('')}</ul>`);
+        if (said.about) html.push(`<p class="hint changes-about">${text(said.about)}</p>`);
+        changesBox(html.join(''));
     }
 
     function renderOwned() {
@@ -518,6 +677,7 @@
         renderTools();
         updateExportNote();
         updateButtons();
+        scheduleChanges();
     }
 
     /* ---------- the viewport ---------- */
@@ -632,6 +792,7 @@
             }
             // Only the palette changed: no new geometry, just new colours on the old one.
             if (res.colours) colours = res.colours;
+            follow(res);
             if (app().updateState) app().updateState(res);
             const entry = palette().find(e => Number(e.slot) === slot);
             if (app().setStatus && entry) app().setStatus(`Filament ${slot} is now ${entry.name}`, 'ok', 3000);
@@ -824,6 +985,7 @@
             }
             // No new geometry: the new filament paints nothing yet.
             if (res.colours) colours = res.colours;
+            follow(res);
             if (app().updateState) app().updateState(res);
             const added = palette()[palette().length - 1];
             if (added) {
@@ -1428,9 +1590,18 @@
     }
 
     /* ---------- following the model ---------- */
+    /* Which state of which model's tab the panel describes, from an engine answer. */
+    function follow(res) {
+        if (!res) return;
+        if (res.state_id != null) stateNow = res.state_id;
+        if (res.tab_id) tabNow = String(res.tab_id);
+    }
+
     function refresh(res) {
         const had = !!paint();
         colours = (res && res.colours) || null;
+        stateNow = null;
+        follow(res);
         if (!keepWalls) clearWalls();
         keepWalls = false;
         const now = !!paint();
@@ -1442,6 +1613,7 @@
         takeOver = false;
         render();
         syncViewport(claim);
+        if (had !== now && window.meshwrightSlicer) window.meshwrightSlicer.follow();
     }
 
     function clear() {
@@ -1449,6 +1621,8 @@
         strokes.length = 0;
         $('chkColourShow').checked = true;
         colours = null;
+        stateNow = null;
+        forgetChanges();
         keepWalls = takeOver = false;
         picked = new Set();
         pickedFrom = '';
@@ -1521,11 +1695,34 @@
         });
         $('colourCount').addEventListener('keydown', e => {
             const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-            if (step) { e.preventDefault(); chooseCount(prefs.count + step, true); }
+            const { top } = countChoices();
+            // Along the buttons offered; + is the way to more.
+            if (step) { e.preventDefault(); chooseCount(Math.min(top, prefs.count + step), true); }
             else if (e.key === 'Home') { e.preventDefault(); chooseCount(2, true); }
-            else if (e.key === 'End') { e.preventDefault(); chooseCount(7, true); }
+            else if (e.key === 'End') { e.preventDefault(); chooseCount(top, true); }
+        });
+        $('btnColourCountMore').addEventListener('click', () => {
+            const { top, more } = countChoices();
+            if (more) chooseCount(top + 1, false);
         });
         renderCount();
+
+        // The printer, the filaments it holds or its layer height changed (printer.js).
+        document.addEventListener('meshwright:printer', e => {
+            const now = e && e.detail ? e.detail.id : null;
+            // A different printer starts from its own number: what + offered was for the last one.
+            if (countPrinter !== undefined && countPrinter !== now) shownTop = 0;
+            countPrinter = now;
+            renderCount();
+            scheduleChanges();
+        });
+        // The model's unit sets its height in millimetres, and so the layers.
+        if ($('selUnit')) $('selUnit').addEventListener('change', scheduleChanges);
+        $('colourChanges').addEventListener('click', e => {
+            if (e.target.closest('.colour-changes-printer') && window.meshwrightPrinter && window.meshwrightPrinter.goTo) {
+                window.meshwrightPrinter.goTo();
+            }
+        });
 
         document.querySelectorAll('input[name="colourMode"]').forEach(r => {
             r.checked = r.value === prefs.mode;
@@ -1713,5 +1910,9 @@
         render();
     });
 
-    window.meshwrightColour = { refresh, clear, dropPaintView, stopBrush, logic, checkWalls, snapshot, restore, leave };
+    window.meshwrightColour = {
+        refresh, clear, dropPaintView, stopBrush, logic, checkWalls, snapshot, restore, leave,
+        // Whether the model on screen is painted with filaments (Open in slicer picks a filament slicer).
+        painted: () => !!paint() && hasModel(),
+    };
 })();

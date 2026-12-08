@@ -62,6 +62,21 @@ class PackError(ValidationError):
     """Something the person can act on, in a sentence fit to show them (shown as it is)."""
 
 
+def pack_name(name) -> str:
+    """
+    A name typed for the pack, ready to use, or "" when none was given.
+
+    Someone may type it with an extension ("samurai.glb"), which would make every
+    file "samurai.glb.stl"; that is taken off. Kept to a length Windows paths allow
+    once the folder and file names are added to it.
+    """
+    text = str(name or "").strip()
+    stem, ext = os.path.splitext(text)
+    if ext.lower() in (".glb", ".gltf", ".obj", ".stl", ".3mf", ".fbx", ".ply", ".zip"):
+        text = stem
+    return safe_name(text)[:80].strip().rstrip(".") if text else ""
+
+
 def safe_name(name: str) -> str:
     """A folder or file name Windows accepts, from whatever the model was called."""
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name or "")).strip().rstrip(".")

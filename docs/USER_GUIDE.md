@@ -298,7 +298,11 @@ which parts are which.
 
 The card reads top to bottom in the order you use it:
 
-1. **How many filaments** — how many the printer can use for this print, 2 to 7.
+1. **How many filaments** — how many to use for this print. The choices follow the printer chosen
+   in **Print check**: an A1 mini with its AMS lite offers 2 to 4. **Filaments it holds** says how
+   many your printer really takes at once; change it with − and + (two AMS units: 8). Press **+**
+   beside the choices to use more filaments than the printer holds: the print then stops for you to
+   swap spools by hand, and Meshwright tells you how often (see *Filament changes* below).
 2. **How to group colours:**
    - **Keep shades together** (the default). Light blue, dark blue and navy all become one blue.
      If there are filaments to spare, the colour with the most variety gets a second one.
@@ -318,6 +322,14 @@ The card reads top to bottom in the order you use it:
    0.8 mm suits a 0.4 mm nozzle; set 0 to keep every speck.
 4. **Reduce colours.** The viewport shows the model as it will print, and the card lists each
    filament with its colour, name and share of the surface.
+
+**Filament changes.** Under the list, Meshwright says how often the filament changes while the
+model prints, counted layer by layer on the model as it stands, at the layer height set in Print
+check. If the model uses no more filaments than the printer holds, every change is automatic. If
+it uses more, it says how many spools you will swap by hand, at what heights, and which filaments
+to load at the start. When each layer is a single colour, those swaps fall at set heights: add a
+filament change at each in the slicer's layer slider. It is an estimate: a slicer can order the
+colours differently or add a prime tower.
 
 Click a colour to change it to the spool you will really load. **Merge** prints one filament's
 areas in another. Notes under the list say what was done for you: which colour was merged into
@@ -413,12 +425,29 @@ is sliced as a single-wall shell — one perimeter thick, no infill — whatever
 Inside-out models are turned the right way out on the way to the file, so a mesh a slicer used to
 read as a cavity comes out as a solid.
 
+## Open in slicer
+
+Under **Export** in the Export file card, **Open in** lists the slicers installed on your PC. Choose
+one and press **Open in slicer**: Meshwright saves a copy and starts the slicer with it. A filament
+slicer (Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print and others) gets a 3MF that opens with
+its filament colours; a resin slicer (CHITUBOX, Lychee, Photon Workshop) gets an STL. The size
+setting and **Rest on build plate** are taken from the card, as for Export.
+
+The copy is kept in Meshwright's own folder (`%LOCALAPPDATA%\Meshwright\For slicer`) and cleared
+after two weeks. Save your project in the slicer, or use **Export** for a copy of your own. A slicer
+installed while Meshwright is open appears after **Look again**.
+
 ## Model pack — everything for a website in one folder
 
 When the model is finished, the **Model pack** card (under Export file) makes one new folder with
 everything a web page, shop listing or video needs. Tick what you want, choose a background, press
 **Make model pack…** and pick where the folder goes. It is named `<model> - model pack`, and a
 second pack never overwrites the first.
+
+Models from AI generators often come with names like `tripo_3a5f-44c1-9e0d-4433`. Type a better
+one in **Name**, say `samurai-model`, and the folder and every file in it use it: `samurai-model -
+model pack`, `samurai-model.glb`, `samurai-model.stl` and so on. Leave it empty to keep the file's
+own name. Each open model remembers the name typed for it.
 
 | Folder | What is in it |
 |---|---|

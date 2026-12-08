@@ -1473,6 +1473,8 @@ document.addEventListener('DOMContentLoaded', () => {
         openModal,
         // For results that change only the state, not the geometry (a filament's colour).
         updateState: updateStateUI,
+        // The "check this before printing" toast for a saved copy (Open in slicer).
+        exportWarnings: result => { if (result) showExportWarnings(result); },
         // The "change rejected" dialog, offering to apply anyway through `retry`.
         handleRejected,
         // Take the piece colours off the model so another view (filament paint) can show.

@@ -197,6 +197,33 @@ def test_the_service_writes_model_files_and_a_light_web_copy(textured_service, t
     assert pack["views"][0] == {"name": "front", "azimuth": 0, "elevation": 8}
 
 
+def test_a_name_given_for_the_pack_replaces_the_files_long_name_everywhere(textured_service, tmp_path):
+    textured_service.file_path = str(tmp_path / "tripo_3a5f-44c1-9e0d-4433-ddd-4455.glb")
+    (tmp_path / "out").mkdir()
+    res = textured_service.pack_start(str(tmp_path / "out"), name="  samurai-model.glb ")
+    pack = res["pack"]
+    root = pack["folder"]
+    assert os.path.basename(root) == "samurai-model - model pack"
+    names = [os.path.basename(m["path"]) for m in pack["models"]]
+    assert names == ["samurai-model.glb", "samurai-model.obj", "samurai-model.3mf", "samurai-model.stl"]
+    assert os.path.basename(pack["web"]["glb"]) == "samurai-model-preview.glb"
+    textured_service.pack_finish(False)
+    written = [f for _, _, files in os.walk(root) for f in files]
+    assert not any("tripo" in f for f in written)
+    for page in ("index.html", "README.txt"):
+        if os.path.exists(os.path.join(root, page)):
+            text = open(os.path.join(root, page), encoding="utf-8").read()
+            assert "samurai-model" in text and "tripo" not in text
+
+
+def test_a_pack_name_is_made_safe_and_empty_keeps_the_files_name():
+    assert MP.pack_name("") == "" and MP.pack_name("   ") == ""
+    assert MP.pack_name("samurai.STL") == "samurai"
+    assert MP.pack_name('my: "dragon"?') == "my_ _dragon__"
+    assert MP.pack_name("v1.2 final") == "v1.2 final"            # a dot inside a name is not an extension
+    assert len(MP.pack_name("x" * 300)) == 80
+
+
 def test_the_web_copy_of_a_big_model_is_light(textured_service, tmp_path, monkeypatch):
     from engine import pack_service
     monkeypatch.setattr(pack_service, "WEB_FACES", 1500)

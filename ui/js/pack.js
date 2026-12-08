@@ -203,7 +203,7 @@
         try {
             status(want.models ? 'Writing the model files — on a big model this takes a minute…'
                 : 'Getting the pack ready…');
-            const start = await call('pack_start', picked.folder, want.models, want.web);
+            const start = await call('pack_start', picked.folder, want.models, want.web, $('packName').value.trim());
             const pack = start.pack;
             const background = pack.backgrounds[want.background] || '#e9ebee';
 
@@ -247,6 +247,26 @@
         }
     }
 
+    /* The name the pack is given, per model: a name typed for the samurai is not the
+       dragon's when its tab comes up, so each model file keeps its own, and an empty
+       box shows (greyed) the model's file name that will be used instead. */
+    const names = new Map();
+    let nameFor = null;
+    function modelName() {
+        const shown = ($('fileName') && $('fileName').textContent) || '';
+        return shown.replace(/\.[A-Za-z0-9]{1,5}$/, '');
+    }
+    function followModel() {
+        const box = $('packName');
+        if (!box) return;
+        const now = ($('fileName') && $('fileName').textContent) || '';
+        if (now === nameFor) return;
+        if (nameFor != null) names.set(nameFor, box.value);
+        nameFor = now;
+        box.value = names.get(now) || '';
+        box.placeholder = modelName() || 'model';
+    }
+
     // The tab strip pauses while a pack is made: the 3D view is its camera (tabs.js).
     window.meshwrightPack = { get busy() { return busy; } };
 
@@ -260,5 +280,7 @@
         $('chkPackTransparent').addEventListener('change', sync);
         $('chkPackPictures').addEventListener('change', sync);
         sync();
+        followModel();
+        if ($('fileName')) new MutationObserver(followModel).observe($('fileName'), { childList: true, characterData: true, subtree: true });
     });
 })();

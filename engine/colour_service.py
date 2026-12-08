@@ -20,6 +20,9 @@ from engine import validation as V
 # Bambu's AMS takes four spools and chains to sixteen; a tool changer such as the
 # P3C has seven heads. Two is the fewest that is still "colour".
 MIN_COUNT, MAX_COUNT = 2, FC.MAX_FILAMENTS
+# The most filaments a printer can be said to hold. Chained AMS units reach 16 on a
+# Bambu and 24 with an AMS HT; the rest is room for what comes next.
+MAX_HOLDS = 64
 # With nothing else to go on: two lines of a 0.4 mm nozzle.
 DEFAULT_NOZZLE_MM = 0.4
 # A model whose longest side is under this many minimum walls is not a model with
@@ -380,6 +383,46 @@ class ColourServiceMixin:
             new = self._push_paint(st, None, "clear_colours")
             self.log("Filament colours removed; the model shows its original colours again", "warn")
             return self._result(new)
+
+    # ------------------------------------------------------------------ filament changes
+    def filament_changes(self, holds: int = 0, layer_mm: float = 0.2, scale_unit: str = "mm",
+                         printer_id: str = "") -> dict:
+        """
+        How often the filament changes while this paint prints, and how many of those
+        changes are spools swapped by hand on a printer holding `holds` filaments.
+
+        `holds` 0 takes the number from the printer `printer_id` (its colour system,
+        such as one AMS); a printer with none holds one. Changes nothing.
+        """
+        from engine import filament_changes as FCH
+        from engine import printers as P
+
+        with self.lock:
+            st = self._painted()
+            unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
+            layer = float(V.number(layer_mm, "layer_mm", 0.01, 2.0, 0.2))
+            asked = int(V.number(holds, "holds", 0, MAX_HOLDS, 0))
+            machine = P.find(str(printer_id or "")[:120]) if printer_id else None
+            if machine and machine.get("technology") == "resin":
+                _fail("A resin printer prints in one material at a time, so there are no filament "
+                      "changes to count. Choose a filament printer in Print check.")
+            count = asked or P.filament_slots(machine)
+            key = (st.mesh, st.paint["slots"], layer, count, unit)
+            kept = getattr(self, "_changes_cache", None)
+            if kept is not None and kept[0] is key[0] and kept[1] is key[1] and kept[2:5] == key[2:]:
+                found = kept[5]
+            else:
+                try:
+                    found = FCH.plan(st.mesh, st.paint["slots"], layer, count,
+                                     mm_per_unit=UNITS.UNITS[unit][1])
+                except ValueError as why:
+                    _fail(str(why))
+                self._changes_cache = key + (found,)
+            out = dict(found, palette=len(st.paint["palette"]))
+            if machine:
+                out["printer"] = P.display_name(machine)
+                out["colour_system"] = machine.get("colour_system")
+            return {"success": True, "state_id": st.id, "plan": out}
 
     # ------------------------------------------------------------------ choosing by hand
     def _measured(self, st, paint, palette=None) -> dict:

@@ -34,14 +34,21 @@ class PackServiceMixin:
             raise MP.PackError("No model pack is being made. Start it again from the Model pack card.")
         return self._pack
 
-    def pack_start(self, folder: str, models=True, web=True) -> dict:
-        """Open a new pack folder inside `folder` and write the model files into it."""
+    def pack_start(self, folder: str, models=True, web=True, name: str = "") -> dict:
+        """
+        Open a new pack folder inside `folder` and write the model files into it.
+
+        `name` is what the pack and every file in it are called. Empty: the model's
+        own file name, which from an AI generator is often something like
+        "tripo_3a5f-44c1-9e0d", so the person can give it a real one instead.
+        """
         with self.lock:
             st = self._require()
             if self._pack is not None:
                 self._pack.abandon()
                 self._pack = None
-            base = os.path.splitext(os.path.basename(self.file_path))[0] if self.file_path else "model"
+            base = MP.pack_name(name) or (
+                os.path.splitext(os.path.basename(self.file_path))[0] if self.file_path else "model")
             writer = MP.PackWriter(str(folder or ""), base, log=self.log)
             try:
                 if V.boolean(models, True):

@@ -461,17 +461,38 @@
                              the model's own colours before that. colour.js names it for which. -->
                         <label class="check colour-show hidden"><input type="checkbox" id="chkColourShow" checked><span>Show filament colours in the viewport</span></label>
 
+                        <!-- Filaments the printer holds: the printer is chosen in Print check,
+                             printer.js runs this box and remembers it for each printer. -->
+                        <div class="colour-field colour-holds" id="colourHoldsField">
+                            <span class="colour-label" id="colourHoldsLabel">Filaments your printer holds</span>
+                            <p class="colour-printer"><span id="colourPrinterName">No printer chosen yet.</span>
+                                <button type="button" class="link" id="btnColourPrinter">Change printer</button></p>
+                            <div class="holds-row" id="colourHoldsRow">
+                                <div class="stepper" role="group" aria-labelledby="colourHoldsLabel">
+                                    <button type="button" class="btn small" id="btnHoldsLess" aria-label="One filament fewer" title="One fewer">&minus;</button>
+                                    <input type="number" id="colourHolds" min="1" max="64" step="1" value="1" aria-labelledby="colourHoldsLabel">
+                                    <button type="button" class="btn small" id="btnHoldsMore" aria-label="One filament more" title="One more">+</button>
+                                </div>
+                                <button type="button" class="link hidden" id="btnHoldsReset">Reset</button>
+                            </div>
+                            <p class="hint hidden" id="colourHoldsResin">This is a resin printer. It prints in one
+                            material at a time, so there are no filaments to count. Choose a filament printer to
+                            print in colour.</p>
+                            <p class="hint" id="colourHoldsHint"></p>
+                        </div>
+
                         <div class="colour-field">
                             <span class="colour-label" id="colourCountLabel">How many filaments</span>
-                            <div class="seg colour-count" id="colourCount" role="radiogroup" aria-labelledby="colourCountLabel">
-                                <button type="button" data-count="2" role="radio">2</button>
-                                <button type="button" data-count="3" role="radio">3</button>
-                                <button type="button" data-count="4" role="radio">4</button>
-                                <button type="button" data-count="5" role="radio">5</button>
-                                <button type="button" data-count="6" role="radio">6</button>
-                                <button type="button" data-count="7" role="radio">7</button>
+                            <!-- colour.js builds the buttons: 2 up to what the printer holds, and + for more. -->
+                            <div class="colour-count-row">
+                                <div class="seg colour-count" id="colourCount" role="radiogroup" aria-labelledby="colourCountLabel"></div>
+                                <button type="button" class="btn small colour-count-more" id="btnColourCountMore"
+                                        aria-label="Offer one more filament"
+                                        title="One more filament than offered. More than your printer holds means swapping spools by hand.">+</button>
                             </div>
-                            <p class="hint">Bambu Lab P3C: up to 7. One AMS: 4.</p>
+                            <p class="hint colour-count-warn hidden" id="colourCountWarn" role="status"></p>
+                            <p class="hint" id="colourCountHint">Up to what your printer holds. + offers more, if you
+                            will swap spools by hand.</p>
                         </div>
 
                         <fieldset class="colour-field colour-modes">
@@ -523,6 +544,8 @@
                             <p class="colour-order" id="colourOrder"></p>
                             <ul class="colour-palette" id="colourPalette"></ul>
                             <ul class="colour-notes" id="colourNotes"></ul>
+                            <!-- How often the filament changes on the printer chosen in Print check. -->
+                            <div class="colour-changes hidden" id="colourChanges" role="status" aria-live="polite"></div>
                             <p class="hint hidden" id="colourPiecesNote">While you pick pieces in Separate pieces, their
                             colours show instead. Turn off Highlight there to see the filaments again.</p>
 
@@ -777,6 +800,19 @@
                             <label class="check"><input type="checkbox" id="chkAlign" checked><span>Rest on build plate</span></label>
                             <p class="hint export-colour-note hidden" id="exportColourNote"></p>
                             <button id="btnExport" class="btn btn-primary wide" disabled>Export</button>
+
+                            <!-- Open in slicer: slicer.js fills the list from what is installed. -->
+                            <div class="slicer-open" id="slicerOpen">
+                                <div class="slicer-row" id="slicerRow">
+                                    <label for="selSlicer">Open in</label>
+                                    <select id="selSlicer" disabled></select>
+                                    <button type="button" id="btnOpenSlicer" class="btn" disabled>Open in slicer</button>
+                                </div>
+                                <p class="hint" id="slicerHint">Looking for slicers on this PC&hellip;</p>
+                                <p class="slicer-status hidden" id="slicerStatus" role="status"></p>
+                                <div id="slicerError"></div>
+                                <button type="button" class="link" id="btnSlicerRescan">Look again</button>
+                            </div>
                         </div>
                     </details>
                 </section>
@@ -788,6 +824,10 @@
                             <p class="hint">Everything a website or shop page needs, in one new folder: the fixed model
                             with its textures, pictures from every side and a turntable video. The pictures are drawn
                             from the view as the model looks now.</p>
+                            <label class="colour-inline" for="packName"><span>Name</span>
+                                <input type="text" id="packName" maxlength="80" spellcheck="false" autocomplete="off"></label>
+                            <p class="hint">What the folder and every file in it are called, such as samurai-model.
+                            Leave it empty to keep the model's file name.</p>
                             <label class="check"><input type="checkbox" id="chkPackModels" checked><span>Model files: GLB and OBJ with textures, 3MF, STL</span></label>
                             <label class="check"><input type="checkbox" id="chkPackPictures" checked><span>Pictures from 9 sides: landscape 16:9 and portrait 4:5, 4K</span></label>
                             <label class="check"><input type="checkbox" id="chkPackVideo" checked><span>Turntable: MP4 in 16:9 and 9:16, with GIF and WebP</span></label>
@@ -1058,6 +1098,7 @@
 <script src="js/tabs.js"></script>
 <script src="js/panel.js"></script>
 <script src="js/texture_ui.js"></script>
+<script src="js/filaments.js"></script>
 <script src="js/printer.js"></script>
 <script src="js/parts.js"></script>
 <script src="js/context.js"></script>
@@ -1065,6 +1106,7 @@
 <script src="js/ring.js"></script>
 <script src="js/scale.js"></script>
 <script src="js/colour.js"></script>
+<script src="js/slicer.js"></script>
 <script src="js/walker.js"></script>
 <script src="js/pack.js"></script>
 <script src="js/batch.js"></script>

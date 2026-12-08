@@ -29,7 +29,7 @@
     const GLOBAL_PREFIXES = ['browse_', 'batch_', 'update_', 'mcp_', 'tab_', 'tabs_', 'select_', 'preview_'];
     const GLOBAL = new Set([
         'about_info', 'open_url', 'detect_comfyui', 'install_comfyui_nodes', 'pick_blender_dialog',
-        'set_blender_path', 'blender_status', 'list_printers', 'resource_usage', 'workspace_memory',
+        'set_blender_path', 'blender_status', 'list_printers', 'list_slicers', 'resource_usage', 'workspace_memory',
         'recoverable_sessions', 'recover_session', 'discard_session', 'open_folder', 'inspect_model_parts',
         'load_model_file', 'load_demo_model', 'close_model', 'pack_choose_folder',
     ]);
@@ -44,6 +44,7 @@
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
         export_texture_folder: 'Saving the textures', export_report: 'Saving the report',
+        open_in_slicer: 'Opening in the slicer',
         reduce_colours: 'Colour reduction', thicken_walls: 'Thickening the walls', wall_check: 'Wall check',
         check_printability: 'Printer check', measure_ring: 'Ring measurement', fix_ring: 'Ring fix',
         fix_scale: 'Size fix', set_size: 'Resize', revert_to_original: 'Revert', undo: 'Undo', redo: 'Redo',

@@ -52,35 +52,59 @@ def _embedded() -> list[dict]:
         return []
 
 
+_read_machines: dict = {}       # path -> ((size, modified), machine or None)
+
+
 def _installed() -> list[dict]:
-    """Machines from a slicer on this PC — the ones this person really owns."""
+    """
+    Machines from a slicer on this PC — the ones this person really owns.
+
+    A slicer keeps a definition file per machine, a hundred or more of them, and
+    reading them all takes about a second: too long to repeat for every question
+    about one printer. Each file is read once and again only when it changes.
+    """
     found = []
     for path in glob.glob(CHITUBOX_MACHINES):
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                info = json.load(f)["printerinfo"]
-
-            def field(key):
-                value = info.get(key)
-                return value.get("currentvalue") if isinstance(value, dict) else value
-
-            rx, ry = int(field("resolutionx") or 0), int(field("resolutiony") or 0)
-            width, depth = float(field("machinewidth") or 0), float(field("machinedepth") or 0)
-            name = (field("machinename") or "").strip()
-            if not (rx and width and name):
-                continue
-            if name.strip().lower() in PLACEHOLDERS:
-                continue                # a slicer's blank template, not a printer anyone owns
-            found.append({
-                "maker": (field("vendor") or "Installed").strip(), "model": name,
-                "technology": "resin", "pixel_um": round(width / rx * 1000.0, 2),
-                "resolution": [rx, ry],
-                "build_mm": [round(width, 1), round(depth, 1), round(float(field("machineheight") or 0), 1)],
-                "layer_mm": 0.05, "installed": True,
-            })
-        except Exception:
-            continue                    # one unreadable definition is not a broken catalogue
+            stat = os.stat(path)
+            stamp = (stat.st_size, stat.st_mtime_ns)
+        except OSError:
+            continue
+        kept = _read_machines.get(path)
+        if kept is None or kept[0] != stamp:
+            kept = (stamp, _read_machine(path))
+            _read_machines[path] = kept
+        if kept[1] is not None:
+            found.append(dict(kept[1]))
     return found
+
+
+def _read_machine(path: str) -> dict | None:
+    """One slicer machine definition, or None if it is a template or cannot be read."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            info = json.load(f)["printerinfo"]
+
+        def field(key):
+            value = info.get(key)
+            return value.get("currentvalue") if isinstance(value, dict) else value
+
+        rx, ry = int(field("resolutionx") or 0), int(field("resolutiony") or 0)
+        width, depth = float(field("machinewidth") or 0), float(field("machinedepth") or 0)
+        name = (field("machinename") or "").strip()
+        if not (rx and width and name):
+            return None
+        if name.strip().lower() in PLACEHOLDERS:
+            return None                 # a slicer's blank template, not a printer anyone owns
+        return {
+            "maker": (field("vendor") or "Installed").strip(), "model": name,
+            "technology": "resin", "pixel_um": round(width / rx * 1000.0, 2),
+            "resolution": [rx, ry],
+            "build_mm": [round(width, 1), round(depth, 1), round(float(field("machineheight") or 0), 1)],
+            "layer_mm": 0.05, "installed": True,
+        }
+    except Exception:
+        return None                     # one unreadable definition is not a broken catalogue
 
 
 def machine_id(machine: dict) -> str:
@@ -127,6 +151,22 @@ def catalogue() -> dict:
 
 def find(printer_id: str) -> dict | None:
     return next((m for m in catalogue()["machines"] if m["id"] == (printer_id or "").lower()), None)
+
+
+def filament_slots(machine: dict | None) -> int:
+    """
+    How many filaments a machine holds at once, as usually sold for colour printing:
+    with its colour system (one AMS, an MMU3, its tool heads), or 1 without one.
+
+    `filaments_max` in the table is how far the maker says it extends (chained AMS
+    units); the owner sets what they really have, so this is only the starting point.
+    """
+    if not machine or machine.get("technology") == "resin":
+        return 1
+    try:
+        return max(1, int(machine.get("filaments") or 1))
+    except (TypeError, ValueError):
+        return 1
 
 
 def profile(printer_id: str = "", technology: str = "", pixel_um: float = 0.0,

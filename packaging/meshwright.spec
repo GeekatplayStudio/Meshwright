@@ -110,6 +110,9 @@ hiddenimports = [
     # change to that import cannot quietly drop psutil from the build.
     "engine.resources",
     "psutil",
+    # Imported lazily by the service: Open in slicer and the filament change count.
+    "engine.slicers",
+    "engine.filament_changes",
     # Imported lazily from app.py the first time the page asks about updates.
     "engine.updater",
     "engine.update_helper",

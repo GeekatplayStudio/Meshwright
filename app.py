@@ -501,6 +501,12 @@ class AppApi:
                                        min_detail_mm=min_detail_mm, priority=priority)
 
     @_guarded
+    def filament_changes(self, holds: int = 0, layer_mm: float = 0.2, scale_unit: str = "mm",
+                         printer_id: str = "") -> dict:
+        return self.svc.filament_changes(holds=holds, layer_mm=layer_mm, scale_unit=scale_unit,
+                                         printer_id=printer_id)
+
+    @_guarded
     def set_filament_colour(self, slot: int, colour: str) -> dict:
         return self.svc.set_filament_colour(slot, colour)
 
@@ -904,6 +910,15 @@ class AppApi:
             return {"success": False, "canceled": True}
         return self.svc.export_model(path, fmt, scale_unit, align_origin)
 
+    # ------------------------------------------------------------------ open in slicer
+    @_guarded
+    def list_slicers(self) -> dict:
+        return self.svc.slicers()
+
+    @_guarded
+    def open_in_slicer(self, slicer_id: str, scale_unit: str = "mm", align_origin: bool = True) -> dict:
+        return self.svc.open_in_slicer(slicer_id, scale_unit, align_origin)
+
     # ------------------------------------------------------------------ model pack
     @_guarded
     def pack_choose_folder(self) -> dict:
@@ -946,8 +961,8 @@ class AppApi:
 
     @_guarded
     @_heavy("pack")
-    def pack_start(self, folder: str, models: bool = True, web: bool = True) -> dict:
-        return self.svc.pack_start(folder, models=models, web=web)
+    def pack_start(self, folder: str, models: bool = True, web: bool = True, name: str = "") -> dict:
+        return self.svc.pack_start(folder, models=models, web=web, name=name)
 
     @_guarded
     def pack_picture(self, shape: str, view: str, data: str) -> dict:

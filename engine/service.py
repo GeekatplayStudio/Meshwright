@@ -1888,6 +1888,48 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         from engine import printers as P
         return {"success": True, **P.catalogue()}
 
+    def slicers(self) -> dict:
+        """The slicers installed on this PC, filament first. Changes nothing."""
+        from engine import slicers as S
+        return {"success": True, "slicers": S.find()}
+
+    def open_in_slicer(self, slicer_id: str, scale_unit: str = "mm", align_origin: bool = True) -> dict:
+        """
+        Save a copy of the model for a slicer and start that slicer with it.
+
+        A filament slicer gets a 3MF, painted when the model is (so it opens with its
+        filaments); a resin slicer gets an STL. The copy goes in Meshwright's own
+        "For slicer" folder, cleared after two weeks: saving the project is the
+        slicer's job, and Export file is there for a copy to keep.
+        """
+        from engine import slicers as S
+
+        slicer = S.get(str(slicer_id or "")[:60])
+        if slicer is None:
+            raise ServiceError("That slicer was not found on this PC. It may have been uninstalled: "
+                               "install it again, or use Export file and open the file yourself.")
+        with self.lock:
+            self._require()
+            fmt = slicer["format"]
+            path = os.path.join(S.handoff_folder(), self.default_fixed_export_name(f".{fmt}"))
+            remembering, self.remember_saves = self.remember_saves, False
+            try:
+                saved = self.export_model(path, fmt, scale_unit, align_origin)
+            finally:
+                self.remember_saves = remembering
+            try:
+                started = S.launch(slicer, path)
+            except S.SlicerError as why:
+                raise ServiceError(str(why))
+            if started.get("started"):
+                self.log(f"Opened in {slicer['name']}: {os.path.basename(path)}", "ok")
+            else:
+                self.log(f"Would open {os.path.basename(path)} in {slicer['name']} (trial run, nothing started)", "info")
+            self.history.append({"operation": "open_in_slicer", "slicer": slicer["name"], "path": path,
+                                 "time": time.strftime("%H:%M:%S")})
+            return {"success": True, "slicer": {k: slicer[k] for k in ("id", "name", "kind", "format")},
+                    "path": path, "started": bool(started.get("started")), "result": saved.get("result")}
+
     def printability(self, printer_id: str = "", technology: str = "", pixel_um: float = 0.0,
                      nozzle_mm: float = 0.0, layer_mm: float = 0.0, thorough: bool = False) -> dict:
         """

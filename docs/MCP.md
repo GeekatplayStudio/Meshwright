@@ -72,11 +72,13 @@ that `undo` takes back) or *saving* (writes a file).
 | `close_model` | `model_id=""` | Close one model (the active one if empty) and drop its history |
 | `analyze` | — | Re-run diagnostics: issues with severity and locations, stats, readiness score |
 | `snapshot` | `view="iso"`, `size=768`, `save_to=""` | **A picture of the model** in the colours it would print in. Views: front, back, left, right, top, bottom, iso, iso-back |
-| `list_printers` | `search=""` | Printers Meshwright knows; search by maker or model to get ids |
+| `list_printers` | `search=""` | Printers Meshwright knows; search by maker or model to get ids. Multi-colour machines show their colour system and how many filaments it holds |
 | `check_printer` | `printer_id` or `technology` + `nozzle_mm` / `pixel_um`, `layer_mm`, `thorough` | What is too fine for that printer, and whether it fits |
 | `check_walls` | `min_wall_mm`, `nozzle_mm` | Where walls are too thin |
 | `measure_ring` | — | Ring size (ISO/US), roundness, thinnest wall |
 | `colour_info` | — | The model's colours and filament painting |
+| `filament_changes` | `holds=0`, `layer_mm=0.2`, `scale_unit="mm"`, `printer_id=""` | For a painted model: how many filament changes the print makes, and how many are spools swapped by hand because the printer holds fewer filaments than the model uses (with the heights of the first swaps). `holds` 0 takes it from `printer_id` |
+| `list_slicers` | — | The slicers installed on this PC, with the id `open_in_slicer` takes |
 | `states` | — | The numbered states of this session |
 
 ### Fixing
@@ -113,7 +115,8 @@ that `undo` takes back) or *saving* (writes a file).
 | `export_model` | `path`, `format`, `scale_unit="mm"`, `align_origin=true` | stl, 3mf (keeps filament colours), obj, obj_quads, glb, gltf, ply, off. An empty format comes from the extension |
 | `export_stl` | `path`, `scale_unit`, `align_origin` | Print-ready binary STL |
 | `export_textures` | `folder` | Every texture map as PNG, plus a UV guide |
-| `make_model_pack` | `folder`, `model_files`, `web_preview`, `zip` | A "model pack" folder: GLB, OBJ, 3MF, STL, a web 3D preview, an index page, a zip. The pictures and turntable videos come from the app's Model pack card, because the app's 3D view draws them |
+| `open_in_slicer` | `slicer_id`, `scale_unit="mm"`, `align_origin=true` | Save a copy (3MF with filament colours for a filament slicer, STL for resin) and start that slicer with it. Starts a program on the person's PC |
+| `make_model_pack` | `folder`, `model_files`, `web_preview`, `zip`, `name=""` | A "model pack" folder (`name` replaces the model's file name for the folder and every file in it): GLB, OBJ, 3MF, STL, a web 3D preview, an index page, a zip. The pictures and turntable videos come from the app's Model pack card, because the app's 3D view draws them |
 | `export_report` | `path` | Diagnostics and history as JSON |
 
 ### A whole folder

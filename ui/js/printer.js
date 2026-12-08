@@ -16,6 +16,9 @@
     const $ = id => document.getElementById(id);
     const api = () => (window.pywebview && window.pywebview.api) || null;
     const REMEMBER = 'meshwright.printer';
+    // How many filaments each printer really holds, as its owner set it: {printer id: n}.
+    const REMEMBER_HOLDS = 'meshwright.printer.holds';
+    const FL = () => (window.meshwrightFilaments && window.meshwrightFilaments.logic) || null;
 
     let machines = [];
     let chosen = null;
@@ -46,8 +49,107 @@
                 + ` · finest detail about ${(pitch * 2 / 1000).toFixed(3)} mm`
                 + ` · plate ${machine.build_mm.join(' × ')} mm`;
         }
+        const system = FL() ? FL().describeSystem(machine) : '';
         return `${machine.nozzle_mm} mm nozzle · finest detail about ${machine.nozzle_mm.toFixed(2)} mm`
-            + ` · plate ${machine.build_mm.join(' × ')} mm`;
+            + ` · plate ${machine.build_mm.join(' × ')} mm` + (system ? ` · ${system}` : '');
+    }
+
+    /* ---------- how many filaments it holds ----------
+       The table says how many the printer holds as sold (one AMS: 4); the owner may
+       have two units, or load fewer. What they set is remembered for that printer. */
+    function savedHolds() {
+        try {
+            const all = JSON.parse(localStorage.getItem(REMEMBER_HOLDS) || '{}');
+            return all && typeof all === 'object' ? all : {};
+        } catch { return {}; }
+    }
+
+    function baseHolds(machine) {
+        return FL() ? FL().printerHolds(machine) : (machine && machine.technology !== 'resin' ? Number(machine.filaments) || 1 : 0);
+    }
+
+    function holds() {
+        if (!chosen || chosen.technology === 'resin') return 0;
+        const base = baseHolds(chosen) || 1;
+        const kept = savedHolds()[chosen.id];
+        return FL() ? FL().clampHolds(kept, base) : (Number(kept) || base);
+    }
+
+    function setHolds(n) {
+        if (!chosen || chosen.technology === 'resin') return;
+        const base = baseHolds(chosen) || 1;
+        const value = FL() ? FL().clampHolds(n, holds()) : Math.max(1, Math.round(Number(n)) || base);
+        const all = savedHolds();
+        // Back at the printer's own number: nothing to remember.
+        if (value === base) delete all[chosen.id];
+        else all[chosen.id] = value;
+        try { localStorage.setItem(REMEMBER_HOLDS, JSON.stringify(all)); } catch { /* a preference, not a requirement */ }
+        renderHolds();
+        announce();
+    }
+
+    function layer() {
+        const v = parseFloat($('printerLayer') ? $('printerLayer').value : '');
+        if (Number.isFinite(v) && v >= 0.01 && v <= 2) return v;
+        return (chosen && Number(chosen.layer_mm)) || 0.2;
+    }
+
+    /* The chosen machine and its tuning, for the other cards; null before the list arrives. */
+    function current() {
+        if (!chosen) return null;
+        const name = FL() ? FL().displayName(chosen) : `${chosen.maker} ${chosen.model}`;
+        return {
+            id: chosen.id, name, maker: chosen.maker, model: chosen.model,
+            technology: chosen.technology,
+            colour_system: chosen.technology === 'resin' ? null : (chosen.colour_system || null),
+            filaments: baseHolds(chosen),
+            filaments_max: Number(chosen.filaments_max) || null,
+            layer_mm: layer(),
+            holds: holds(),
+        };
+    }
+
+    /* Tell the cards that follow the printer (Colour printing, Export's slicer). */
+    function announce() {
+        try { document.dispatchEvent(new CustomEvent('meshwright:printer', { detail: current() })); }
+        catch (e) { console.warn('Telling the cards about the printer:', e); }
+    }
+
+    /* The − / + box in Colour printing, with the printer it is for. */
+    function renderHolds() {
+        const field = $('colourHoldsField');
+        if (!field) return;
+        const now = current();
+        const resin = !!now && now.technology === 'resin';
+        $('colourPrinterName').textContent = now
+            ? (FL() ? FL().printerLine(now) : now.name)
+            : 'No printer chosen yet.';
+        $('btnColourPrinter').textContent = now ? 'Change printer' : 'Choose printer';
+        $('colourHoldsRow').classList.toggle('hidden', !now || resin);
+        $('colourHoldsResin').classList.toggle('hidden', !resin);
+        if (!now) {
+            $('colourHoldsHint').textContent = 'Choose the printer in Print check to see how many filaments it holds.';
+            return;
+        }
+        if (resin) { $('colourHoldsHint').textContent = ''; return; }
+        const box = $('colourHolds');
+        if (document.activeElement !== box || Number(box.value) !== now.holds) box.value = now.holds;
+        $('btnHoldsLess').disabled = now.holds <= 1;
+        $('btnHoldsMore').disabled = now.holds >= (FL() ? FL().MAX_HOLDS : 64);
+        const changed = now.holds !== now.filaments;
+        $('btnHoldsReset').classList.toggle('hidden', !changed);
+        $('btnHoldsReset').textContent = `Reset to ${now.filaments}`;
+        $('btnHoldsReset').title = `Back to what the ${now.name} holds as sold`;
+        $('colourHoldsHint').textContent = FL() ? FL().holdsHint(now) : '';
+    }
+
+    /* Open Print check and put the printer list in front of the person. */
+    function goToPrinter() {
+        const card = $('cardPrinter');
+        if (window.meshwrightPanel) window.meshwrightPanel.reveal($('printerModel'));
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        const box = $('printerModel');
+        if (box) setTimeout(() => box.focus({ preventScroll: true }), 350);
     }
 
     /* A long name ends in an ellipsis in the box; the tooltip carries all of it. */
@@ -64,13 +166,15 @@
         nameInTitle($('printerMaker'));
         nameInTitle($('printerModel'));
         $('printerSpec').textContent = describe(chosen);
-        if (!chosen) return;
+        if (!chosen) { renderHolds(); announce(); return; }
         const resin = chosen.technology === 'resin';
         $('printerUnitLabel').textContent = resin ? 'Pixel (µm)' : 'Nozzle (mm)';
         $('printerUnit').value = resin ? chosen.pixel_um : chosen.nozzle_mm;
         $('printerUnit').step = resin ? 0.5 : 0.05;
         $('printerLayer').value = chosen.layer_mm;
         try { localStorage.setItem(REMEMBER, id); } catch (e) { /* a preference, not a requirement */ }
+        renderHolds();
+        announce();
     }
 
     /* ---------- showing what came back ---------- */
@@ -245,6 +349,24 @@
         ['printerUnit', 'printerLayer', 'chkThorough'].forEach(id => {
             if ($(id)) $(id).addEventListener('change', clear);
         });
+        // The layer height also sets how often the filament changes (Colour printing).
+        if ($('printerLayer')) $('printerLayer').addEventListener('change', announce);
+
+        // Filaments it holds: − / + and the box between them, in Colour printing.
+        if ($('colourHoldsField')) {
+            $('btnHoldsLess').addEventListener('click', () => setHolds(holds() - 1));
+            $('btnHoldsMore').addEventListener('click', () => setHolds(holds() + 1));
+            $('btnHoldsReset').addEventListener('click', () => {
+                if (chosen) setHolds(baseHolds(chosen) || 1);
+                $('colourHolds').focus();
+            });
+            $('colourHolds').addEventListener('change', () => setHolds($('colourHolds').value));
+            $('colourHolds').addEventListener('keydown', e => {
+                if (e.key === 'Enter') { e.preventDefault(); setHolds($('colourHolds').value); }
+            });
+            $('btnColourPrinter').addEventListener('click', goToPrinter);
+            renderHolds();
+        }
 
         const ready = setInterval(() => {
             if (api()) { clearInterval(ready); load(); }
@@ -253,6 +375,10 @@
 
     window.meshwrightPrinter = {
         clear, reload: load,
+        // The chosen machine and its tuning ({id, name, technology, colour_system,
+        // filaments, filaments_max, layer_mm, holds}), or null before the list arrives.
+        // 'meshwright:printer' on document says when any of it changes.
+        current, setHolds, goTo: goToPrinter,
         // Each model tab keeps its own answer (tabs.js): taken when the tab is left,
         // put back when it is shown again (null clears the card).
         snapshot: () => shown,

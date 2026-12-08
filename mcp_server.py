@@ -412,7 +412,11 @@ async def list_printers(ctx: Context, search: str = "") -> str:
         tech = (f"FDM, {m['nozzle_mm']} mm nozzle" if m.get("technology") == "fdm"
                 else f"resin, {m.get('pixel_um')} um pixels")
         build = "x".join(f"{v:g}" for v in m.get("build_mm") or [])
-        return f"{m['id']} = {m['maker']} {m['model']} ({tech}, build {build} mm)"
+        colour = ""
+        if m.get("colour_system"):
+            most = f", up to {m['filaments_max']}" if m.get("filaments_max", 0) > m.get("filaments", 0) else ""
+            colour = f", {m['colour_system']}: {m.get('filaments')} filaments{most}"
+        return f"{m['id']} = {m['maker']} {m['model']} ({tech}, build {build} mm{colour})"
 
     def pick():
         cat = service.printers()
@@ -641,6 +645,16 @@ async def tidy_colours(ctx: Context, min_detail_mm: float = 0.8) -> str:
     return await _run(ctx, service.tidy_colours, min_detail_mm, heavy="tidy_colours")
 
 
+@mcp.tool(**_hints("Count filament changes", **LOOK))
+async def filament_changes(ctx: Context, holds: int = 0, layer_mm: float = 0.2, scale_unit: str = "mm",
+                           printer_id: str = "") -> str:
+    """For a model reduced to filaments: how many filament changes the print makes, and how many are
+    spools swapped by hand because the printer holds fewer filaments than the model uses (with the
+    heights of the first swaps). holds = filaments the printer holds at once (one AMS: 4, two: 8);
+    0 takes it from printer_id (list_printers shows each colour system). Changes nothing."""
+    return await _run(ctx, service.filament_changes, holds, layer_mm, scale_unit, printer_id)
+
+
 @mcp.tool(**_hints("Remove filament paint", **EDIT))
 async def clear_colours(ctx: Context) -> str:
     """Take the filament paint off and go back to the model's own colours."""
@@ -686,6 +700,21 @@ async def export_model(path: str, ctx: Context, format: str = "", scale_unit: st
     return await _run(ctx, service.export_model, path, fmt, scale_unit, align_origin)
 
 
+@mcp.tool(**_hints("Slicers on this PC", **LOOK))
+async def list_slicers(ctx: Context) -> str:
+    """The slicers installed on this PC (Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print, CHITUBOX...),
+    each with the id open_in_slicer takes."""
+    return await _run(ctx, service.slicers, about_model=False)
+
+
+@mcp.tool(**_hints("Open in a slicer"))
+async def open_in_slicer(slicer_id: str, ctx: Context, scale_unit: str = "mm", align_origin: bool = True) -> str:
+    """Save a copy of the model (3MF with its filament colours for a filament slicer, STL for resin)
+    and start that slicer with it. slicer_id from list_slicers. Starts a program on the person's PC,
+    so only do this when they asked to open the model in their slicer."""
+    return await _run(ctx, service.open_in_slicer, slicer_id, scale_unit, align_origin)
+
+
 @mcp.tool(**_hints("Save the textures", **SAVE))
 async def export_textures(folder: str, ctx: Context) -> str:
     """Write every texture map as a PNG into `folder`, with a UV guide, for editing in an image editor."""
@@ -694,14 +723,15 @@ async def export_textures(folder: str, ctx: Context) -> str:
 
 @mcp.tool(**_hints("Make a model pack", destructive=False))
 async def make_model_pack(folder: str, ctx: Context, model_files: bool = True, web_preview: bool = True,
-                          zip: bool = False) -> str:
-    """Make a new '<model> - model pack' folder inside `folder`: the model as GLB, OBJ, 3MF and STL,
-    a light 3D preview page for websites, an index page, and a zip if asked. The pictures from every
+                          zip: bool = False, name: str = "") -> str:
+    """Make a new '<name> - model pack' folder inside `folder`: the model as GLB, OBJ, 3MF and STL,
+    a light 3D preview page for websites, an index page, and a zip if asked. `name` is what the pack
+    and every file in it are called (e.g. 'samurai-model'); empty uses the model's file name. The pictures from every
     side and the turntable videos are drawn by the app's 3D view, so they come from the Model pack
     card in the app; use snapshot with save_to for quick pictures here."""
     def make():
         try:
-            started = service.pack_start(folder, model_files, web_preview)
+            started = service.pack_start(folder, model_files, web_preview, name)
             finished = service.pack_finish(zip)
         except Exception:
             service.pack_cancel()

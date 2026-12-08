@@ -22,7 +22,11 @@
     250,
     260
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "ACE Pro",
+   "filaments": 4,
+   "filaments_max": 8,
+   "filaments_source": "https://store.anycubic.com/collections/3d-printers/products/kobra-3-combo"
   },
   {
    "maker": "Anycubic",
@@ -34,7 +38,11 @@
     250,
     250
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "ACE Pro",
+   "filaments": 4,
+   "filaments_max": 16,
+   "filaments_source": "https://store.anycubic.com/collections/3d-printers/products/kobra-s1-ace-2-pro-combo-3d-printer"
   },
   {
    "maker": "Artillery",
@@ -58,7 +66,10 @@
     256,
     256
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "AMS lite",
+   "filaments": 4,
+   "filaments_max": 4
   },
   {
    "maker": "Bambu Lab",
@@ -70,7 +81,10 @@
     180,
     180
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "AMS lite",
+   "filaments": 4,
+   "filaments_max": 4
   },
   {
    "maker": "Bambu Lab",
@@ -82,7 +96,9 @@
     320,
     325
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "AMS",
+   "filaments": 4
   },
   {
    "maker": "Bambu Lab",
@@ -94,7 +110,10 @@
     256,
     256
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "AMS",
+   "filaments": 4,
+   "filaments_max": 16
   },
   {
    "maker": "Bambu Lab",
@@ -106,7 +125,10 @@
     256,
     256
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "AMS",
+   "filaments": 4,
+   "filaments_max": 16
   },
   {
    "maker": "Bambu Lab",
@@ -119,7 +141,9 @@
     260
    ],
    "layer_mm": 0.2,
-   "filaments": 7
+   "colour_system": "7 toolheads",
+   "filaments": 7,
+   "filaments_max": 7
   },
   {
    "maker": "Bambu Lab",
@@ -131,7 +155,10 @@
     256,
     256
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "AMS",
+   "filaments": 4,
+   "filaments_max": 16
   },
   {
    "maker": "Creality",
@@ -215,7 +242,11 @@
     350,
     350
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "CFS",
+   "filaments": 4,
+   "filaments_max": 16,
+   "filaments_source": "https://www.creality.com/products/k2-combo"
   },
   {
    "maker": "Elegoo",
@@ -227,7 +258,11 @@
     256,
     256
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "CANVAS",
+   "filaments": 4,
+   "filaments_max": 4,
+   "filaments_source": "https://all3dp.com/4/put-to-the-test-elegoos-55-canvas-kit-turns-the-centauri-carbon-into-a-four-color-printer/"
   },
   {
    "maker": "Elegoo",
@@ -275,7 +310,11 @@
     220,
     270
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "MMU3",
+   "filaments": 5,
+   "filaments_max": 5,
+   "filaments_source": "https://www.prusa3d.com/en/product/original-prusa-mmu3"
   },
   {
    "maker": "Prusa",
@@ -299,7 +338,11 @@
     210,
     210
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "MMU3",
+   "filaments": 5,
+   "filaments_max": 5,
+   "filaments_source": "https://www.prusa3d.com/en/product/original-prusa-mmu3"
   },
   {
    "maker": "Prusa",
@@ -311,7 +354,11 @@
     210,
     220
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "MMU3",
+   "filaments": 5,
+   "filaments_max": 5,
+   "filaments_source": "https://www.prusa3d.com/en/product/original-prusa-mmu3"
   },
   {
    "maker": "Prusa",
@@ -323,7 +370,11 @@
     360,
     360
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "colour_system": "5 toolheads",
+   "filaments": 5,
+   "filaments_max": 5,
+   "filaments_source": "https://www.prusa3d.com/p/original-prusa-xl-for-makers/"
   },
   {
    "maker": "QIDI",

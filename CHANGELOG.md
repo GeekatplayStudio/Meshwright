@@ -4,6 +4,28 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-07
+
+Open your model in your slicer with one click, see how many filaments your printer holds and how often
+the filament will change, and give a model pack a proper name.
+
+### Added
+- **Open in slicer.** The Export file card lists the slicers on your PC (Bambu Studio, OrcaSlicer,
+  PrusaSlicer, Creality Print, Snapmaker Orca, ElegooSlicer, Anycubic Slicer Next, QIDI Studio,
+  Orca-Flashforge, UltiMaker Cura, CHITUBOX, Lychee, Photon Workshop) and opens the model in the
+  one you choose with a single click: a 3MF with its filament colours for a filament slicer, an STL
+  for a resin one. The copy is kept in Meshwright's own folder for two weeks; save the project in
+  the slicer, or use Export file for a copy to keep.
+- **How many filaments your printer holds, and what that means for the print.** Multi-colour
+  printers in the list now know their colour system (AMS, AMS lite, MMU3, CFS, ACE Pro, CANVAS,
+  tool heads) and how many filaments it holds. In Colour printing, set how many your printer really
+  holds with − and + (two AMS units: 8), and choose more filaments than that with + if you want.
+  After reducing the colours, Meshwright counts how often the filament changes while it prints, and
+  how many spools you would swap by hand when the model needs more than the printer holds, with the
+  heights of the swaps and which filaments to load first.
+- **Name your model pack.** The Model pack card has a Name box: type samurai-model and the folder
+  and every file in it are called that, instead of a generator's name such as tripo_3a5f-44c1-9e0d.
+
 ## [2.3.3] - 2026-12-07
 
 A documentation update; Meshwright itself works exactly as in 2.3.2.
