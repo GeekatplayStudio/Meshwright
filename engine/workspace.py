@@ -1006,6 +1006,17 @@ class Workspace:
                 SS._has_bundle(os.path.join(old.dir, t)) for t in SS.tab_folders(old.dir)):
             old.delete()
         entries = SS.tabs_to_restore(dict(primary, dir=target.dir))
+        # A run that stopped without closing leaves the empty folder its blank model had
+        # (one per crash); nothing lists it and nothing is in it. os.rmdir removes only an
+        # empty folder, so a tab with any file in it is never touched here.
+        listed = {os.path.normcase(os.path.normpath(e["folder"])) for e in entries}
+        if blank is not None and getattr(blank, "store", None) is not None:
+            listed.add(os.path.normcase(os.path.normpath(blank.store.dir)))
+        for name in SS.tab_folders(target.dir):
+            path = os.path.join(target.dir, name)
+            if os.path.normcase(os.path.normpath(path)) not in listed:
+                with contextlib.suppress(OSError):
+                    os.rmdir(path)
         for info2 in others:
             entries += self._move_tabs_from(info2, target)
         reasons = [primary.get("reason")] + [r.get("reason") for r in others]

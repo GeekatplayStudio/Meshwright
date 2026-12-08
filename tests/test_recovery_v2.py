@@ -334,6 +334,31 @@ def test_a_crash_brings_every_tab_back_with_a_word_that_it_was_a_crash(tmp_path)
         back.close()
 
 
+def test_crash_after_crash_leaves_no_pile_of_empty_folders(tmp_path):
+    """Each window makes an empty folder for its blank model; a crash leaves it behind.
+    The next start clears such empty, unlisted folders, and touches nothing with a file in it."""
+    a = _stl(tmp_path, "a.stl")
+    ws = _ws()
+    ws.open(a)
+    ws.active_service().set_size(30.0)
+    _flush(ws)
+    _crash(ws)
+    for _ in range(3):
+        back = _ws()
+        assert back.restore_previous()["names"] == ["a.stl"]
+        _crash(back)
+    last = _ws()
+    try:
+        out = last.restore_previous()
+        assert out["names"] == ["a.stl"] and out["reason"] == "crash"
+        run = last.run.dir
+        empty = [f for f in SS.tab_folders(run) if not os.listdir(os.path.join(run, f))]
+        assert len(empty) <= 1, f"empty folders piled up: {empty}"     # only this window's own blank
+        assert _restored_current(last).current.operation == "set_size"
+    finally:
+        last.close()
+
+
 def test_a_crash_while_arrays_are_being_written_keeps_the_last_committed_change(tmp_path, monkeypatch):
     ws = _ws()
     ws.open(_stl(tmp_path, "a.stl", size=10.0))

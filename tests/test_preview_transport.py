@@ -15,6 +15,7 @@ instead of base64 through pywebview's bridge. What must hold:
 import base64
 import json
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -227,16 +228,25 @@ def test_a_preview_goes_once_fetched_replaced_or_its_tab_closed(api, tmp_path):
     api.preview_transport(True, ORIGIN)
     server = api._preview
 
+    def settled(count):
+        # The server lets a preview go in its own thread once the last byte is written,
+        # which can be just after the page has the whole body: wait for that moment.
+        deadline = time.monotonic() + 5.0
+        while server.pending()["count"] != count and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return server.pending()["count"]
+
     one = api.tab_switch("t1", None)["preview_url"]
     assert server.pending()["count"] == 1
     assert _get(one)[0] == 200
-    assert server.pending()["count"] == 0, "fetched: gone"
+    assert settled(0) == 0, "fetched: gone"
     assert _get(one)[0] == 404, "and not served twice"
 
     old = api.set_preview_detail(0.5)["preview_url"]
     new = api.set_preview_detail(0.25)["preview_url"]
     assert server.pending()["count"] == 1, "one per tab: the newer replaced it"
     assert _get(old)[0] == 404 and _get(new)[0] == 200
+    assert settled(0) == 0
 
     api.tab_switch("t2", None)
     api.tab_switch("t3", None)

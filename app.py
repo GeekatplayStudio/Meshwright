@@ -6,6 +6,7 @@ Desktop entry point. AppApi is a thin pywebview adapter over engine.service.Mesh
 all validation, state handling and autosave live in the service.
 """
 import contextlib
+import inspect
 import json
 import os
 import queue
@@ -194,8 +195,9 @@ def _base64_everywhere(value, depth: int = 0):
 def _page_origin() -> str | None:
     """
     The origin pywebview serves the window's page from. With a local index.html it
-    starts its own server on 127.0.0.1 (port 42001 when the page keeps its storage,
-    as Meshwright's does), so this is `http://127.0.0.1:42001`. None if unknown.
+    starts its own server on 127.0.0.1, on the port `_page_port` chose (42001 unless
+    another Meshwright window has it), so this is `http://127.0.0.1:42001` or one of
+    the ports after it. None if unknown.
     """
     from urllib.parse import urlsplit
     prefix = None
@@ -266,6 +268,18 @@ class AppApi:
         # Every open model is a tab of the workspace; `service`, if given, is the one
         # it starts from (and stays the model on screen while only one is used).
         self.ws = workspace or Workspace(log=log, progress=progress, service=service, push=tab_event)
+
+    def __dir__(self):
+        """
+        What pywebview offers the page: AppApi's own public methods, and nothing else.
+        pywebview reads every public name `dir()` lists and follows any object it finds,
+        so without this it read `svc` and walked on into the model on screen and its
+        arrays (`mesh.bounding_box.bounding_box...`, new each time) and never finished.
+        With tabs restored before the window opens that left the page with no API at
+        all (tests/test_api_exposure.py).
+        """
+        cls = type(self)
+        return sorted(n for n in dir(cls) if not n.startswith("_") and inspect.isfunction(getattr(cls, n, None)))
 
     @property
     def svc(self) -> MeshService:
@@ -1199,6 +1213,34 @@ def _page_storage() -> str:
     return folder
 
 
+# The local address pywebview serves ui/ from. The page's own storage (the panels'
+# choices) belongs to that address, so it must stay the same from run to run: the
+# first of these that is free. pywebview would always take 42001 and, on Windows,
+# share it with a Meshwright already open there, which then answered for both and
+# could give this window another version's page.
+PAGE_PORTS = range(42001, 42011)
+
+
+def _page_port(ports=PAGE_PORTS) -> int | None:
+    """
+    The first port in `ports` nothing is listening on (None: let pywebview choose).
+    A plain bind fails while another program listens there, even one that allowed
+    sharing, but not for connections of an earlier run still closing (TIME_WAIT), so
+    a quick restart keeps its address.
+    """
+    import socket
+    for port in ports:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            continue
+        finally:
+            probe.close()
+    return None
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -1264,7 +1306,8 @@ def main():
         # Choices made in the panels (filament count, grouping, printer...) live in the
         # page's own storage, which pywebview throws away on exit unless told where
         # to keep it.
-        webview.start(debug=False, private_mode=False, storage_path=_page_storage())
+        webview.start(debug=False, private_mode=False, storage_path=_page_storage(),
+                      http_port=_page_port())
     except Exception as exc:
         # The window itself failed to open — almost always a missing web view
         # runtime rather than anything to do with meshes. Say which.

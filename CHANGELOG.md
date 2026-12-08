@@ -70,6 +70,10 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 - Smart retopology, UV unwrapping and the self-test no longer leave a folder in `%TEMP%` after
   every run (a file was still open when Windows was asked to delete it). A recovered session's
   folder is now removed properly for the same reason.
+- Two Meshwright windows open at once, for example two copies in different folders, no longer
+  share one local address. The second window could show the first one's version of the page, so
+  buttons from one version talked to the other. Each window now gets an address of its own, and
+  a normal restart keeps the same one, so your panel choices stay.
 
 ## [2.2.0] - 2026-12-06
 
