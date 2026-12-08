@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.4.5-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.6-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -61,7 +61,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.5.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.6.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -188,6 +188,10 @@ colour printing). Three engines, one absolute face target, presets from **500** 
 - **Uniform** — isotropic remesh to equal-size triangles, then collapse. Best for noisy scans.
 
 Every reduction reports how far the result strays from the original, in millimetres and as a percentage of model size. No guessing.
+It is measured both ways, so detail that melted away counts too: thin fingers, claws and sharp edges
+that a low-poly shell glosses over. When that is most of the gap, the result says **Detail was lost**
+and suggests a higher face count. Smart retopo builds up to three quad layouts side by side and keeps
+the one closest to your model.
 
 **Quads.** Meshwright holds every model as triangles, because that is what a printer needs, so
 each quad Smart retopo builds is split in two. To get them back for Blender, ZBrush or Maya, export

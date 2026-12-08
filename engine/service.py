@@ -21,7 +21,7 @@ from engine.mesh_exporter import (EXPORT_FORMATS, QUAD_FORMAT, export_coloured_s
                                   export_quads, export_to_format)
 from engine.mesh_reducer import reduce_mesh
 from engine.mesh_repair import repair_mesh
-from engine.mesh_retopo import deviation, missing_engine_message, retopologize
+from engine.mesh_retopo import LOST_DETAIL_PCT, deviation, missing_engine_message, retopologize
 from engine.model_loader import load_model
 from engine.park import COMPACTOR, ParkMixin, sweep_once
 from engine.preview import DEFAULT_PREVIEW_FACES, build_mesh_preview, display_key
@@ -1191,6 +1191,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.log(f"{info['initial_faces']:,} → {info['final_faces']:,} faces ({info['method_used']}); "
                      f"surface deviation max {dev['max_mm']} mm ({dev['relative_pct']}% of size), mean {dev['mean_mm']} mm",
                      "ok" if dev["relative_pct"] < 2 else "warn")
+            if dev.get("lost_pct", 0) >= LOST_DETAIL_PCT and dev.get("lost_pct", 0) >= dev.get("strayed_pct", 0):
+                self.log(f"Detail was lost: parts of the original are up to {dev['lost_max_mm']} mm from the new "
+                         "surface. Thin parts such as fingers, claws or edges may have melted away. Undo (Ctrl+Z) "
+                         "and try a higher face count.", "warn")
             baked = self._rebake(st, out) if V.boolean(rebake, False) else None
             if baked:
                 info["rebake"] = baked[1]

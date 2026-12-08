@@ -16,20 +16,31 @@ use *Decimate*. If triangle sizes are a mess, use *Uniform* first, then decimate
 
 ## Surface deviation
 
-After every reduction Meshwright samples both surfaces and reports:
+After every reduction Meshwright samples both surfaces and measures the gap **both ways**:
+
+- **strayed** — how far the new surface wanders from the original
+- **lost** — how far the original surface is from the new one: detail that is gone
+
+Both matter. A low-poly shell that melts the fingers off a hand strays very little, because
+nothing of the new surface is far from the old one, but the fingers are far from the new surface.
+Measured one way only, a ball with five thin fingers retopologised to 800 faces read 2.8 % while
+26 % of its size had gone. Since 2.4.6 the figures shown are the worse of the two directions:
 
 - **max** — the worst deviation anywhere, in millimetres
 - **mean** — the average deviation
 - **% of size** — the maximum relative to the model's largest dimension
 
 Under ~1 % is visually indistinguishable on a print. Above ~5 % you are losing detail you may care
-about. The number is shown in the panel, the console and the JSON report.
+about, and when most of it is lost detail the panel and the log say so: *Detail was lost — thin parts
+such as fingers or edges may have melted away.* Undo and try a higher face count. The figures are in
+the panel, the console and the JSON report (`strayed_pct`, `lost_pct` and `lost_max_mm` give the two
+directions separately).
 
 ## Worked example
 
 The miniature in the README: **1,994,490 triangles, 23 separate pieces, genus 114, watertight.**
 
-| Target | Engine | Result | Time | Max deviation |
+| Target | Engine | Result | Time | Max deviation (one way, before 2.4.6) |
 |---|---|---|---|---|
 | 50,000 | Smart retopo | 41,198 faces, watertight, 23 pieces | ~90 s | 0.043 mm (4.3 %) |
 
@@ -77,6 +88,21 @@ So Meshwright runs it in a child process and gives it two minutes per piece. If 
 crashes or does not converge, the piece falls through to uniform remeshing or quadric
 collapse, which are quick and predictable, and the log says which engine actually did
 the work. A result in two minutes beats a maybe-result in ten.
+
+**Three layouts, the closest kept.** Where QuadriFlow starts its field (its *seed*)
+changes the result more than it should: on the same model and target, one seed can
+lose two or three times as much detail as another. Since 2.4.6 Meshwright builds up to
+three layouts side by side, finishes each, measures each against the original both
+ways, and keeps the closest. The log says what it tried. Once the first layout is in,
+the others get a short grace period and are then stopped, so a seed that would never
+converge does not hold the piece for two minutes, and one that fails is covered by the
+others. It uses one fewer helper than you have processor cores, and no more than half
+your free memory (a helper on a 200,000-face piece holds about 800 MB), so on a small
+laptop it may build only one.
+
+If this copy of Meshwright has no QuadriFlow, smart retopology says so once and uses
+uniform remeshing; before 2.4.6 it started a helper for every piece that failed at once,
+and the log blamed the mesh.
 
 Before QuadriFlow sees a dense piece it is decimated to something it can build a field
 on. That used to go straight to MeshLab's topology-preserving collapse, which is

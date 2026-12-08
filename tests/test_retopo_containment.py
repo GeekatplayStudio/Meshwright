@@ -31,13 +31,23 @@ def test_the_budget_is_bounded():
     assert 30 <= R.QUADRIFLOW_TIMEOUT_S <= 300
 
 
-def test_a_crashing_worker_is_reported_not_raised(sphere, monkeypatch):
-    class Crashed:
-        returncode = -1073741819          # 0xC0000005, an access violation
-        stdout = b""
-        stderr = b""
+class _Helper:
+    """Stands in for the helper process: exits with `code`, or never exits."""
+    def __init__(self, code=None):
+        self.code, self.killed = code, False
 
-    monkeypatch.setattr(R.subprocess, "run", lambda *a, **k: Crashed())
+    def wait(self, timeout=None):
+        if self.code is None and not self.killed:
+            raise R.subprocess.TimeoutExpired(cmd="quadriflow", timeout=timeout)
+        return self.code if self.code is not None else 1
+
+    def kill(self):
+        self.killed = True
+
+
+def test_a_crashing_worker_is_reported_not_raised(sphere, monkeypatch):
+    crashed = _Helper(-1073741819)        # 0xC0000005, an access violation
+    monkeypatch.setattr(R.subprocess, "Popen", lambda *a, **k: crashed)
     messages = []
     result = R._run_quadriflow(sphere, 200, 0, True, True,
                                lambda m, level="info": messages.append(m))
@@ -47,16 +57,31 @@ def test_a_crashing_worker_is_reported_not_raised(sphere, monkeypatch):
 
 
 def test_a_stalled_worker_gives_up_and_says_so(sphere, monkeypatch):
-    def timeout(*args, **kwargs):
-        raise R.subprocess.TimeoutExpired(cmd="quadriflow", timeout=R.QUADRIFLOW_TIMEOUT_S)
-
-    monkeypatch.setattr(R.subprocess, "run", timeout)
+    stalled = _Helper(None)
+    monkeypatch.setattr(R.subprocess, "Popen", lambda *a, **k: stalled)
+    monkeypatch.setattr(R, "QUADRIFLOW_TIMEOUT_S", 0.5)
     messages = []
     result = R._run_quadriflow(sphere, 200, 0, True, True,
                                lambda m, level="info": messages.append(m))
 
     assert result is None
+    assert stalled.killed, "a helper past its budget must be ended, not left running"
     assert any("did not converge" in m for m in messages), messages
+
+
+def test_a_stopped_worker_ends_quietly(sphere, monkeypatch):
+    """Another seed won: this one is ended, and that is not news for the log."""
+    import threading
+    stalled = _Helper(None)
+    monkeypatch.setattr(R.subprocess, "Popen", lambda *a, **k: stalled)
+    stop = threading.Event()
+    stop.set()
+    messages = []
+    result = R._run_quadriflow(sphere, 200, 0, True, True,
+                               lambda m, level="info": messages.append(m), stop)
+
+    assert result is None and stalled.killed
+    assert messages == []
 
 
 def test_retopology_still_produces_a_mesh_when_quadriflow_never_works(sphere, monkeypatch):

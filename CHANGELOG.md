@@ -2,6 +2,32 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.6] - 2026-12-08
+
+Smart retopology tells you what it lost, and keeps the best of three attempts.
+
+### Changed
+- **Deviation is measured both ways.** The figure after a reduction used to ask only how far the
+  new surface strays from the original. A low-poly shell that melts the fingers off a hand strays
+  very little, so it read like a safe result: on a ball with five thin fingers at 800 faces it said
+  2.8% while 26% of the size had gone. It now also measures how far the original is from the new
+  surface, shows the worse of the two, and says **Detail was lost** when that is most of the gap,
+  with what to do about it. The report gains `strayed_pct`, `lost_pct` and `lost_max_mm`.
+- **Smart retopology tries up to three quad layouts and keeps the closest.** Where QuadriFlow starts
+  its field changes how much detail survives; it used to start in the same place every time. Now up
+  to three layouts are built side by side, each is measured against the original, and the closest is
+  kept. Once one is in, the others get a short grace period and are stopped, so a layout that will
+  never finish no longer holds a piece for two minutes, and one that fails is covered by the others.
+  It leaves a processor core for the window and uses at most half the free memory, so a small laptop
+  may build only one.
+
+### Fixed
+- **A copy of Meshwright without QuadriFlow.** It was always reported as installed, so smart
+  retopology started a helper for every piece that failed at once, and the log blamed the mesh. It
+  now says once that QuadriFlow is missing and uses uniform remeshing; with MeshLab missing as well,
+  it says why it cannot run and what to install, instead of "Retopology made no change". Decimate no
+  longer suggests smart retopology when that is missing too.
+
 ## [2.4.5] - 2026-12-08
 
 Weld a loose detail on, and put your own background and logo on a model pack.

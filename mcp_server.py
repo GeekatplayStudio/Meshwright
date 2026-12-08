@@ -518,7 +518,9 @@ async def retopologize(target_faces: int, ctx: Context, method: str = "quadriflo
                        adaptive: bool = True, rebake: bool = False) -> str:
     """Smart retopology / aggressive low-poly reduction to an absolute face count.
     method: quadriflow (clean curvature-aligned quads, best for organic/low-poly), isotropic (uniform triangles),
-    quadric (topology-preserving collapse, keeps hard edges). Reports surface deviation in mm."""
+    quadric (topology-preserving collapse, keeps hard edges). Reports surface deviation in mm, measured
+    both ways: info.deviation.relative_pct is the worse direction, lost_pct is original detail missing
+    from the result (fingers, edges melted away). lost_pct of 5 or more: suggest a higher face count."""
     return await _run(ctx, service.retopo, target_faces, method, preserve_sharp, adaptive, rebake,
                       heavy="retopo")
 
