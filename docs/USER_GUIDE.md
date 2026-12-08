@@ -557,7 +557,7 @@ own name. Each open model remembers the name typed for it.
 | Folder | What is in it |
 |---|---|
 | `model/` | The fixed model as GLB and OBJ with their textures, 3MF for slicers and STL |
-| `pictures/` | 4K pictures from nine sides (front, back, both sides, four corners and the top), landscape 16:9 (3840 × 2160) and portrait 4:5 (2160 × 2700) |
+| `pictures/` | 4K pictures from nine sides (front, back, both sides, four corners and the top), landscape 16:9 (3840 × 2160) and portrait 4:5 (2160 × 2700). Also `mesh-16x9` and `mesh-4x5`: the mesh itself from the front and the side, every triangle's edges as light lines over the model in dark grey, on a dark-grey background — to show the topology to a buyer or a client. A model of more than two million triangles is left out of these (the lines would be closer than a pixel), and the card says so |
 | `turntable/` | A full 8-second turn as MP4, 16:9 for YouTube and web pages and 9:16 for Shorts, Reels and TikTok, plus the same turn as animated WebP and GIF |
 | `web/` | A light copy of the model for 3D viewers on web pages, and `preview-3d.html` to try it by double-clicking |
 | `brand/` | Your background picture and logo, when you have set them (see below) |

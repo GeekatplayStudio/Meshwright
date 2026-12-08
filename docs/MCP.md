@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-51 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+61 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking

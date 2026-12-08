@@ -47,6 +47,13 @@ VIEWS = (
     ("top", 0, 88),
 )
 PICTURE_SHAPES = {"landscape": (3840, 2160), "portrait": (2160, 2700)}       # 16:9 and 4:5
+# The mesh itself, its triangles drawn as lines over a dark model on dark grey, from the
+# front and the side: what a buyer of a game asset or a retopology job wants to see.
+MESH_VIEWS = (("front", 0, 8), ("right", 90, 8))
+MESH_BACKGROUND = "#2b2e33"
+# Past this many triangles the lines are closer than a pixel even at 4K, the picture is
+# a solid sheet, and the line copy alone would take hundreds of MB in the window.
+MESH_MAX_FACES = 2_000_000
 VIDEO_SHAPES = {"16x9": (1920, 1080), "9x16": (1080, 1920)}
 FPS = 30
 TURN_SECONDS = 8
@@ -233,6 +240,7 @@ class PackWriter:
         self.root = root
         self.dirs = {}
         self.pictures = []                    # (shape, view, relative path)
+        self.mesh_pictures = []               # the same, for the wireframe pictures
         self.models = []                      # (label, relative path, MB)
         self.videos = {}                      # key -> info
         self.web = None
@@ -289,6 +297,25 @@ class PackWriter:
         path = os.path.join(folder, f"{index:02d}-{safe_name(view)}.png")
         image.save(path, optimize=False, compress_level=6)
         self.pictures.append((shape, view, self.rel(path)))
+        return path
+
+    def add_mesh_picture(self, shape: str, view: str, data) -> str:
+        """A wireframe picture: pictures/mesh-16x9/01-front.png and the like."""
+        if shape not in PICTURE_SHAPES:
+            raise PackError("Unknown picture shape.")
+        names = [v[0] for v in MESH_VIEWS]
+        if view not in names:
+            raise PackError("Unknown mesh view.")
+        raw = decode_data_url(data)
+        try:
+            image = Image.open(io.BytesIO(raw))
+            image.load()
+        except Exception as exc:
+            raise PackError("A picture arrived damaged. Try making the pack again.") from exc
+        folder = self.folder("pictures", f"mesh-{'16x9' if shape == 'landscape' else '4x5'}")
+        path = os.path.join(folder, f"{names.index(view) + 1:02d}-{safe_name(view)}.png")
+        image.save(path, optimize=False, compress_level=6)
+        self.mesh_pictures.append((shape, view, self.rel(path)))
         return path
 
     # ------------------------------------------------------------------ turntable
@@ -438,7 +465,8 @@ class PackWriter:
             out.write(self._index(facts))
         with open(os.path.join(self.root, "README.txt"), "w", encoding="utf-8", newline="\r\n") as out:
             out.write(self._readme(facts))
-        result = {"folder": self.root, "pictures": len(self.pictures), "models": len(self.models),
+        result = {"folder": self.root, "pictures": len(self.pictures), "mesh_pictures": len(self.mesh_pictures),
+                  "models": len(self.models),
                   "videos": {k: v["files"] for k, v in self.videos.items()}, "web": self.web,
                   "seconds": round(time.time() - self.started, 1)}
         if make_zip:
@@ -492,6 +520,10 @@ class PackWriter:
             if shots:
                 parts.append(f"<h2>Pictures, {e(shape)}</h2><div class='grid'>" + "".join(
                     f"<a href='{e(p)}'><img src='{e(p)}' alt='{name}' loading='lazy'></a>" for p in shots) + "</div>")
+        if self.mesh_pictures:
+            parts.append("<h2>The mesh, front and side</h2><div class='grid mesh'>" + "".join(
+                f"<a href='{e(p)}'><img src='{e(p)}' alt='{name}, its mesh from the {e(v)}' loading='lazy'></a>"
+                for _, v, p in self.mesh_pictures) + "</div>")
         if self.web:
             snippet = ('<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/'
                        'model-viewer.min.js"></script>\n'
@@ -526,6 +558,10 @@ class PackWriter:
             lines += ["pictures/", "  landscape-16x9: 3840 x 2160, for web pages, YouTube and slides",
                       "  portrait-4x5:   2160 x 2700, for Instagram, shops and phone screens",
                       "  The background is transparent unless a colour or a picture was chosen.", ""]
+        if self.mesh_pictures:
+            lines += ["pictures/mesh-16x9, pictures/mesh-4x5/",
+                      "  The mesh itself, its triangles as lines on dark grey, from the front and the side:",
+                      "  to show the topology to a buyer, a client or a game engine user.", ""]
         if self.videos:
             lines += ["turntable/", "  MP4: a full turn, for YouTube, Instagram, TikTok and web pages",
                       "  WebP: the same turn as a small animated picture, for web pages",
@@ -552,6 +588,7 @@ h1{margin:0 0 4px}h2{margin:32px 0 10px;font-size:18px}.facts,.made,.hint,.mb{co
 .row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}.row video,.row img{max-width:100%;max-height:420px;border-radius:8px;background:#fff}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
 .grid img{width:100%;border-radius:6px;background:repeating-conic-gradient(#e4e6ea 0 25%,#fff 0 50%) 0 0/20px 20px}
+.grid.mesh{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}.grid.mesh img{background:#2b2e33}
 pre{background:#1d2024;color:#e6e8eb;padding:12px;border-radius:6px;overflow:auto;font-size:13px}
 a{color:#2563eb}
 header.hero{background:#1d2024 center/cover no-repeat;border-radius:10px;padding:56px 24px}

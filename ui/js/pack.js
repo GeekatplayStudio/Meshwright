@@ -275,6 +275,38 @@
         }
     }
 
+    /* The mesh itself, front and side, its triangles as lines on dark grey — in both
+       picture shapes, with the logo if there is one. A model too dense for lines to
+       read (and too big to copy as lines) is left out, and the panel says so. */
+    async function meshPictures(pack, look) {
+        const viewer = window.viewer, mesh = pack.mesh;
+        if (!mesh || !mesh.views || !mesh.views.length) return '';
+        // The view is at full detail by now, so what it draws is the whole model.
+        const g = viewer.mesh && viewer.mesh.geometry;
+        const faces = g ? (g.index ? g.index.count : g.attributes.position.count) / 3 : 0;
+        if (mesh.max_faces && faces > mesh.max_faces) {
+            return `The mesh pictures were left out: at ${faces.toLocaleString('en-GB')} triangles the lines `
+                + 'would be closer than a pixel. Simplify a copy first if you want them.';
+        }
+        const shapes = Object.entries(pack.pictures);
+        const total = shapes.length * mesh.views.length;
+        const overlay = look.plan.logo ? look.paint.logo : null;
+        let n = 0;
+        for (const [shape, size] of shapes) {
+            for (const view of mesh.views) {
+                if (cancelled) throw new Cancelled();
+                n += 1;
+                status(`Mesh picture ${n} of ${total}: ${esc(view.name)}, ${esc(shape)}…`);
+                cover(`Making the model pack — mesh picture ${n} of ${total}`);
+                await breathe();
+                const url = viewer.captureMeshStill(size.width, size.height, -view.azimuth, view.elevation,
+                    mesh.background, overlay);
+                if (url) await call('pack_mesh_picture', shape, view.name, url);
+            }
+        }
+        return '';
+    }
+
     async function turntable(pack, key, look) {
         const viewer = window.viewer;
         const { width, height } = pack.videos[key];
@@ -398,7 +430,7 @@
         button.textContent = 'Cancel';
         button.classList.remove('btn-primary');
         if ($('packBrand')) $('packBrand').disabled = true;
-        let capturing = false, detailBefore = null;
+        let capturing = false, detailBefore = null, meshNote = '';
         try {
             // Read before anything is written, so a picture that cannot be read stops
             // the pack before it starts rather than half-way.
@@ -428,7 +460,10 @@
                 }
                 if (!viewer.beginCapture()) throw new Error('There is no model in the view to draw.');
                 capturing = true;
-                if (want.pictures) await pictures(pack, want, look);
+                if (want.pictures) {
+                    await pictures(pack, want, look);
+                    meshNote = await meshPictures(pack, look);
+                }
                 if (want.video) for (const key of Object.keys(pack.videos)) await turntable(pack, key, look);
                 viewer.endCapture();
                 capturing = false;
@@ -438,7 +473,8 @@
             cover(null);
             const done = (await call('pack_finish', want.zip)).result;
             const zipLine = done.zip ? `<br>Zipped too: ${esc(done.zip)} (${done.zip_mb} MB).` : '';
-            status(`<strong>Model pack saved</strong> (${done.size_mb} MB, ${done.seconds} s):<br>${esc(done.folder)}${zipLine}`
+            const meshLine = meshNote ? `<br>${esc(meshNote)}` : '';
+            status(`<strong>Model pack saved</strong> (${done.size_mb} MB, ${done.seconds} s):<br>${esc(done.folder)}${zipLine}${meshLine}`
                 + '<br><button type="button" class="btn wide" id="btnPackOpen">Open the folder</button>', 'good');
             $('btnPackOpen').addEventListener('click', () => api().open_folder(done.folder));
             if (app().setStatus) app().setStatus('Model pack saved', 'ok', 5000);

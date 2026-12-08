@@ -253,6 +253,29 @@ def test_finishing_writes_the_overview_and_a_zip(textured_service, tmp_path, mon
         textured_service.pack_picture("portrait", "back", "x")              # the pack is closed now
 
 
+def test_the_mesh_pictures_go_in_their_own_folder_and_on_the_pages(textured_service, tmp_path):
+    """The mesh, front and side, on dark grey: asked for by people selling models and retopology."""
+    start = textured_service.pack_start(str(tmp_path), models=False, web=False)["pack"]
+    root = start["folder"]
+    assert [v["name"] for v in start["mesh"]["views"]] == ["front", "right"]
+    assert start["mesh"]["views"][1]["azimuth"] == 90, "the side"
+    assert start["mesh"]["background"] == MP.MESH_BACKGROUND
+    for shape in ("landscape", "portrait"):
+        for view in ("front", "right"):
+            textured_service.pack_mesh_picture(shape, view, _data_url(Image.new("RGB", (40, 30), "#2b2e33")))
+    with pytest.raises(MP.PackError):
+        textured_service.pack_mesh_picture("landscape", "top", _data_url(Image.new("RGB", (4, 3))))
+    done = textured_service.pack_finish(False)["result"]
+    assert done["mesh_pictures"] == 4 and done["pictures"] == 0
+    for rel in ("pictures/mesh-16x9/01-front.png", "pictures/mesh-16x9/02-right.png",
+                "pictures/mesh-4x5/01-front.png", "pictures/mesh-4x5/02-right.png"):
+        assert os.path.exists(os.path.join(root, *rel.split("/"))), rel
+    index = open(os.path.join(root, "index.html"), encoding="utf-8").read()
+    assert "The mesh, front and side" in index and "pictures/mesh-16x9/02-right.png" in index
+    readme = open(os.path.join(root, "README.txt"), encoding="utf-8").read()
+    assert "pictures/mesh-16x9" in readme
+
+
 def test_cancelling_takes_the_half_made_folder_away_and_nothing_else(textured_service, tmp_path):
     keep = tmp_path / "keep.txt"
     keep.write_text("mine")

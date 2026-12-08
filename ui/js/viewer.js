@@ -10,6 +10,15 @@ function linear(hex) {
     return new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 }
 
+/* Model pack mesh pictures: the model and its edge lines (sRGB). */
+const MESH_BODY = 0x4a4f57, MESH_LINE = 0xe8ebf0;
+/* How far the lines go from the model's grey towards white, from how many pixels each
+   triangle covers: full on a coarse mesh, faint where triangles are a few pixels across,
+   so a dense mesh reads as a fine net and not a white sheet. */
+function meshLineStrength(pixelsEach) {
+    return Math.max(0.1, Math.min(0.75, 0.75 * (pixelsEach / 60) ** 0.6));
+}
+
 /* r155 made lights physically based: a light of intensity 1 now gives 1/π of
    what it did, so every intensity this file sets (including the Power slider's)
    is scaled back up to look as it was tuned. */
@@ -1671,6 +1680,50 @@ class ModelViewer {
         return out.toDataURL('image/png');
     }
 
+    /* The mesh itself as a still: the model a flat dark grey, every triangle's edges
+       drawn over it in light grey, on `background` (a dark grey). The lines are opaque
+       and the model is pushed back a touch in depth, so only the edges of the near side
+       show. Line strength falls as the triangles get smaller on screen, so a dense mesh
+       reads as a fine net rather than a white sheet. The line copy is built once per
+       pack and let go by endCapture(). Returns a PNG data URL, or null without a model. */
+    captureMeshStill(width, height, turnDeg, elevationDeg, background, overlay) {
+        const c = this.capture;
+        if (!c || !this.mesh) return null;
+        const faces = this.mesh.geometry.index ? this.mesh.geometry.index.count / 3
+            : this.mesh.geometry.attributes.position.count / 3;
+        // Colours here are sRGB, as a person picks them (new THREE.Color converts them);
+        // linear() would read the same numbers as light energy and come out twice as bright.
+        if (!c.meshLook) {
+            const body = new THREE.MeshStandardMaterial({ color: new THREE.Color(MESH_BODY), roughness: 0.9, metalness: 0.0,
+                side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+            const lines = new THREE.LineSegments(new THREE.WireframeGeometry(this.mesh.geometry),
+                new THREE.LineBasicMaterial({ color: 0xffffff }));
+            lines.visible = false;
+            this.modelGroup.add(lines);
+            c.meshLook = { body, lines };
+        }
+        const { body, lines } = c.meshLook;
+        // About how many pixels each triangle covers, the model filling some 40% of the frame.
+        const pixelsEach = width * height * 0.4 / Math.max(1, faces);
+        lines.material.color.copy(new THREE.Color(MESH_BODY).lerp(new THREE.Color(MESH_LINE), meshLineStrength(pixelsEach)));
+        const before = this.mesh.material;
+        this.mesh.material = body;
+        lines.visible = true;
+        try {
+            const framing = this.captureFraming(width, height, turnDeg, elevationDeg, false);
+            const out = document.createElement('canvas');
+            out.width = width; out.height = height;
+            const ctx = out.getContext('2d');
+            ctx.drawImage(this.captureDraw(width, height, turnDeg, framing, background || '#2b2e33'), 0, 0);
+            if (overlay) overlay(ctx, width, height);
+            return out.toDataURL('image/png');
+        } finally {
+            this.mesh.material = before;
+            lines.visible = false;
+            this.requestRender();
+        }
+    }
+
     /* A small JPEG of the view as it is now, for the Open dialog's history; null when
        there is nothing worth a picture. The canvas keeps no copy of its last frame —
        preserveDrawingBuffer stays off, so every ordinary frame costs what it always
@@ -1888,6 +1941,12 @@ class ModelViewer {
         if (!c) return;
         this.capture = null;
         if (c.backdrop) c.backdrop.texture.dispose();
+        if (c.meshLook) {
+            this.modelGroup.remove(c.meshLook.lines);
+            c.meshLook.lines.geometry.dispose();
+            c.meshLook.lines.material.dispose();
+            c.meshLook.body.dispose();
+        }
         this.scene.background = c.background;
         this.modelGroup.quaternion.copy(c.quaternion);
         this.modelGroup.updateMatrixWorld(true);

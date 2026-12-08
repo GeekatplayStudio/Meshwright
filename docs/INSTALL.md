@@ -40,7 +40,7 @@ just as automatic.
 
 1. **Open the download page:**
    [github.com/GeekatplayStudio/Meshwright/releases/latest](https://github.com/GeekatplayStudio/Meshwright/releases/latest)
-2. Scroll down to **Assets** and click **`Meshwright-Setup-2.4.6.exe`** (the number may be
+2. Scroll down to **Assets** and click **`Meshwright-Setup-2.4.7.exe`** (the number may be
    higher). It is about 120 MB. Your browser saves it in your **Downloads** folder.
    - If the browser warns that the file *"isn't commonly downloaded"*, choose **Keep**
      (in Edge: the **…** menu next to the warning → **Keep** → **Keep anyway**).

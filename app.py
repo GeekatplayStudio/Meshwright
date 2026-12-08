@@ -1023,6 +1023,10 @@ class AppApi:
         return self.svc.pack_picture(shape, view, data)
 
     @_guarded
+    def pack_mesh_picture(self, shape: str, view: str, data: str) -> dict:
+        return self.svc.pack_mesh_picture(shape, view, data)
+
+    @_guarded
     def pack_video_begin(self, key: str, encoded: bool = False) -> dict:
         return self.svc.pack_video_begin(key, encoded)
 

@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.4.6-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.7-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -47,7 +47,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | AI-generated rings | An oval nobody can wear | **Measured and corrected to a real finger size**, comfort-fit bore, edges softened |
 | Multi-part models | One lump, one set of operations | **Right-click any piece** — move it, thin it, fuse it, **weld a loose detail on**, drop it, on its own |
 | Scene files | Floor and walls welded to your model | **Lists what is in the file and lets you pick**, grouped by your own Blender collections |
-| Will it print? | You find out after six hours | **Checked against your actual printer** — 216 machines, resin and filament — before you slice |
+| Will it print? | You find out after six hours | **Checked against your actual printer** — over 200 machines, resin and filament — before you slice |
 | Getting it ready | A dozen buttons in the right order | **Make printable**: repair, size, walls, print check and cost in one go, each step reported and undoable |
 | Colour from few spools | One filament per colour | **CMYK mixing preview**: the layer recipe for every colour, and what it really prints as |
 | Cost and time | Slice it to find out | **Grams, money and hours before you slice**, honest about how far off they may be |
@@ -61,7 +61,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.6.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.7.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -116,7 +116,82 @@ start.bat            # or:  .\start.ps1
 
 ## What it does
 
-### 1 · Diagnose — 12 checks, every one locatable
+The features below follow the panel, top to bottom, in the order the work is usually done.
+
+| Step | Features |
+|---|---|
+| **[Open](#open)** | [Open a file and see what it is](#open-a-file-and-see-what-it-is) · [Open only the parts you want](#open-only-the-parts-you-want) · [Tabs](#tabs--several-models-open-at-once) · [Viewport detail](#viewport-detail--big-models-appear-straight-away) |
+| **[Inspect](#inspect)** | [Diagnose](#diagnose--12-checks-every-one-locatable) |
+| **[Fix and shape](#fix-and-shape)** | [Repair](#repair--six-stages-each-one-measured) · [Fix scale](#fix-scale--models-made-in-centimetres-metres-or-inches) · [Simplify](#simplify--smart-retopology-down-to-low-poly) · [Separate pieces](#separate-pieces) · [Right-click a piece and work on that piece](#right-click-a-piece-and-work-on-that-piece) |
+| **[Surface and colour](#surface-and-colour)** | [Textures and PBR](#textures-and-pbr--they-survive-the-trip) · [Colour printing](#colour-printing--your-model-in-four-spools-or-seven) |
+| **[Before you print](#before-you-print)** | [Print check](#print-check--will-it-actually-print) · [Make printable](#make-printable--every-step-in-one-go) · [Cost and time](#cost-and-time--before-you-slice) · [Wall thickness](#wall-thickness--thick-enough-for-the-nozzle) · [Rings for wax casting](#rings-for-wax-casting) |
+| **[Export and share](#export-and-share)** | [Export](#export) · [Model pack](#model-pack--ready-for-your-website) · [Batch fix](#batch-fix--a-whole-folder-at-once) |
+| **[Peace of mind](#peace-of-mind)** | [Nothing is ever lost](#nothing-is-ever-lost) · [Always know what it is doing](#always-know-what-it-is-doing) · [Someone to wait with](#someone-to-wait-with) · [See what it costs your computer](#see-what-it-costs-your-computer) · [Keeps itself up to date](#keeps-itself-up-to-date) |
+
+### Open
+
+*Open a model, or several, and see what is in it.*
+
+#### Open a file and see what it is
+
+Windows draws 3D thumbnails through Microsoft's 3D Viewer, which is no longer part of Windows 11 — so the standard Open dialog shows a row of identical blank icons and a filename to guess from. **Open model** therefore opens Meshwright's own browser instead: highlight a file and it draws the model, and reports the format, size, triangle count, dimensions, whether it carries textures, and roughly how long it will take to open. Pictures fill in beside the rows, so a folder can be read at a glance.
+
+Once you have opened something, **Open model** starts on your **History**: the models you worked on recently and the files you saved from Meshwright, each as a card with a picture taken from the 3D view, its folder, when you last used it and its size. Saved files also say their format and which model they came from. One click opens a card; × forgets it without touching the file. A file that has been moved or deleted is dimmed and marked *Moved or deleted* rather than causing an error.
+
+Nothing is loaded to make a picture — each file is sampled and lit, so a 249 MB five-million-face STL is drawn in about 0.7 s and a 67 MB GLB in about 0.2 s, against the 7.7 s that opening that GLB actually takes. The Windows dialog is still one click away, and drag-and-drop is unchanged.
+
+#### Open only the parts you want
+
+A file often holds more than the model. A Blender project lit for rendering brings its studio floor, its reflection cards and the rig's controller widgets; a scene exported to GLB brings whatever else was in it. Meshwright used to weld all of it into one mesh, and afterwards there was no separating it again — in one real project the "model" measured 200 × 200 units because a one-face ground plane was fused to a robot that is 5.4 × 2 × 10.
+
+Open such a file now and Meshwright lists what is inside first, grouped by the collections you made:
+
+```
+01 • Torso and central mechanisms         15/15
+02 • Head, eyes and articulated jaw       15/15
+03 • Left limbs — independent             36/36
+04 • Right limbs — mirrored geometry      36/36
+06 • Controller shapes (hidden in render)  0/3   ← dropped automatically
+90 • Studio and cameras                    3/3   ← one click and the floor is gone
+```
+
+Only what you keep is welded; everything else stays in the file, untouched. A file holding a single object is opened as before, with nothing asked.
+
+Listing is deliberately cheap, which is what makes asking practical: a Blender project is read in seconds where exporting it takes minutes, and a glTF is read from its own JSON header, so a 426 MB file is listed without touching the 426 MB.
+
+**Nothing is guessed at.** Objects the file itself marks as not-for-render start unticked — a rig's controller widgets say so in the file. Everything else starts ticked, because the project that prompted this names its ground plane *"Studio ground • excluded from model validation"* and carries no flag at all to say so, while a genuine floor tile in a printed diorama would look identical to any rule clever enough to catch it. The grouping does that work instead.
+
+#### Tabs — several models open at once
+
+Each model you open gets a **tab** along the top of the 3D view, so you can compare two versions, fix one while another is being simplified, or keep a reference model to hand. Open, drag a file in, or press <kbd>Ctrl</kbd>+<kbd>O</kbd> and the model opens in a new tab — unless the tab on screen is still exactly as it was opened, in which case the new model takes its place. Opening a file that is already open just brings its tab to the front. **New** (<kbd>Ctrl</kbd>+<kbd>N</kbd>) and the **+** at the end of the strip always open a new tab; cancel the Open dialog and no empty tab is left behind.
+
+- **Each tab remembers its own view**: the camera, shading, detail, selected pieces, the colour and texture panels, and the last print check. Undo and redo belong to each model.
+- **Work carries on in the background.** Start a Repair on one model and switch to another: the Repair finishes on its own model, never on the one you are looking at. A message says so, and the tab gets a small mark until you look at it. Heavy work runs one job at a time; anything started while another is running waits its turn and says *Queued*.
+- **A dot on the tab** means the model has changed since it was opened. Closing it asks first — × on the tab, <kbd>Ctrl</kbd>+<kbd>W</kbd>, or a middle-click on the tab.
+- **Hover a tab** for its full file name, triangle count and how much memory it holds. Models you have not looked at for a while are put away on disk to save memory (a small arrow on the tab) and come back when you click them.
+- **Drag tabs** to put them in the order you like. With more tabs than fit, the strip scrolls, with arrows at its ends.
+- There is no limit on how many models you open; the **Resources** panel shows how much memory all of them take together.
+
+While a model pack is being made or a batch fix has the view, the tabs pause until it has finished.
+
+**Your tabs come back next time.** Close Meshwright with models open and the next start opens the same tabs, in the same order, with the one you were looking at on screen. Each model comes back exactly as you left it: colours, paint, UVs, textures and the whole undo history. The same happens after an update, and after Meshwright stops unexpectedly; then a message says so, and the × on a tab closes any model you no longer need. Closing a tab yourself deletes its saved copy; only open tabs are kept.
+
+#### Viewport detail — big models appear straight away
+
+A model with millions of triangles takes a while to draw, so Meshwright shows a simplified copy and says so. Drag the **Detail** slider up for the full mesh, or down to spin it more freely.
+
+<div align="center">
+<img src="docs/images/05-detail-lod.png" width="900" alt="Viewport detail notice on a dense model">
+<br><em>2,964,400 triangles drawn as 899,999 so it appears immediately — and it tells you, rather than quietly showing you something else.</em>
+</div>
+
+This is the picture only. The diagnostics, Repair, Simplify and every export always use every triangle in the model — the number in the Measurements card is the real one.
+
+### Inspect
+
+*Find out what is wrong, and where.*
+
+#### Diagnose — 12 checks, every one locatable
 
 Open holes · boundary edges · non-manifold edges · faces turned the wrong way (counted and shown) · inside-out models and inside-out pieces · degenerate triangles · duplicate faces · duplicate vertices · unused vertices · sliver triangles · separate shells · unusual scale — plus volume, surface area, genus and bounding size.
 
@@ -132,7 +207,11 @@ Click any issue and Meshwright flies the camera to it and marks the exact spots 
 <br><em>Not just counted — located.</em>
 </div>
 
-### 2 · Repair — six stages, each one measured
+### Fix and shape
+
+*Repair it, size it, lighten it, sort out its pieces.*
+
+#### Repair — six stages, each one measured
 
 ```
 Cleanup → Orientation → Hole filling → MeshFix → MeshLab → Manifold3D → Voxel remesh
@@ -145,40 +224,11 @@ A stage is only recorded as a fix if the diagnostics actually changed. The pipel
 <br><em>"What was fixed" plus a before → after table. If anything remains, it says so.</em>
 </div>
 
-### 3 · Textures and PBR — they survive the trip
+#### Fix scale — models made in centimetres, metres or inches
 
-Meshwright keeps whatever textures came with your model, and keeps them lined up through everything you do to it.
+No model file says what its numbers mean, so a model made in centimetres opens ten times too small and one made in metres a thousand times. The **Fix scale** card shows the size now, offers *Made in centimetres (×10)*, *Made in metres (×1000)*, *Made in inches (×25.4)* or *10 times too large (÷10)*… with the size it will become, and fixes it in one undoable step — colours and textures untouched. When a model opens at a size that cannot be millimetres, the card opens by itself and suggests the likely unit.
 
-**It finds them.** Textures baked into the file (GLB, glTF, FBX) are read from the model's own material — including FBX files that embed the image itself, where there is nothing beside the model to find. Textures the file only points at — an OBJ with its `.mtl`, or a folder of PNGs beside the model — are found by name, including the layouts Meshy, Tripo, Sketchfab and Blender export: `model.png`, `*_baseColor`, `*_Normal_OpenGL`, `*_Roughness`, `*_AO`, and packed `*_ORM` / `*_metallicRoughness` maps, which are unpacked into their separate channels. Some generators embed a 2×2 placeholder in the FBX and ship the real 2048px maps as separate files; Meshwright ignores the placeholder and uses the artwork.
-
-**They stay put.** Texture coordinates are held per face corner, beside the mesh rather than inside it, so the geometry stays a properly welded solid while they travel with it. Repairing or decimating a textured model does not turn it into a pile of pieces, and the readiness score reflects the real geometry. Measured drift after decimating to a fiftieth of the original face count: under half a texel on a 2048px map.
-
-<div align="center">
-<img src="docs/images/14-reduced-wireframe.png" width="900" alt="A textured model simplified from 4.79 million to 40,000 faces">
-<br><em>4,790,622 → 40,000 triangles, 99.2% fewer — with the texture still mapped correctly, and the deviation from the original measured and shown.</em>
-</div>
-
-**Check it against your printer.** Pick your machine in the panel — 216 of them, resin and filament, from Elegoo, Anycubic, Phrozen, Creality, Bambu Lab, Prusa and two dozen other makers — and Meshwright measures whether the detail in the model is something that machine can physically make. A resin printer is limited by its screen (an Elegoo Mars 4 Ultra is 153.4 mm across 8520 pixels, so one pixel is 18 µm); a filament printer is limited by its nozzle. The same model can be perfect on one and hopeless on the other. Anything too fine is listed and can be clicked to light up on the model, and where detail would be lost you are told the size at which none would be. It reports and points — it never changes the model, because what to do about it is your call. Nothing is claimed unless two independent measurements agree: what cannot be confirmed says so, because a printability check that quietly guesses is worse than none.
-
-**Unwrap, generate, paint, bake.** **Unwrap UVs** builds a layout without touching the geometry — a watertight model stays watertight and its score does not move. **Load image and make PBR maps** derives normal, roughness, metallic, ambient-occlusion and height maps from any photo or texture. **Export maps** writes every channel plus a transparent UV guide to open as a layer in Photoshop or GIMP; **Reload maps** picks your edits back up; **Save baked GLB** writes one self-contained file. Everything Meshwright writes has its seam gutters padded, so textures do not show dark fringes where the islands meet.
-
-<div align="center">
-<img src="docs/images/07-uv-2d.png" width="900" alt="The 2D UV island unfold view">
-<br><em>The 2D unfold view, with any channel as a backdrop. On a dense model it draws the island outlines rather than a field of specks.</em>
-</div>
-
-### 4 · Viewport detail — big models appear straight away
-
-A model with millions of triangles takes a while to draw, so Meshwright shows a simplified copy and says so. Drag the **Detail** slider up for the full mesh, or down to spin it more freely.
-
-<div align="center">
-<img src="docs/images/05-detail-lod.png" width="900" alt="Viewport detail notice on a dense model">
-<br><em>2,964,400 triangles drawn as 899,999 so it appears immediately — and it tells you, rather than quietly showing you something else.</em>
-</div>
-
-This is the picture only. The diagnostics, Repair, Simplify and every export always use every triangle in the model — the number in the Measurements card is the real one.
-
-### 5 · Simplify — smart retopology down to low-poly
+#### Simplify — smart retopology down to low-poly
 
 The **Simplify** card lowers the polygon count (not to be confused with *Reduce colours*, which is
 colour printing). Three engines, one absolute face target, presets from **500** to **50k**:
@@ -210,7 +260,7 @@ face model, and Undo brings the old texture back with the old model.
 
 > Remeshers can open holes on topologically complex shapes. Meshwright checks the result of every piece and repairs it with MeshFix — or falls back to a different engine — so a reduction never hands back a worse mesh than it was given. QuadriFlow itself runs in a child process on a two-minute budget: it is native code that can abort or stall unpredictably, and neither should ever take your session with it.
 
-### 6 · Separate pieces
+#### Separate pieces
 
 Click a disconnected piece in the viewport to select it. **Shift-click** adds or removes pieces from the selection; clicking empty space clears it. Selected pieces turn red and stay synchronized with the list. Use **Remove selected** to delete them, or **Weld selected** to attach a loose detail to the piece it belongs to. Dragging still orbits the model.
 
@@ -220,7 +270,7 @@ Multi-part models are split, colour-coded and listed with triangle counts and si
 <img src="docs/images/12-pieces.png" width="900" alt="Separate pieces colour-coded and selectable">
 </div>
 
-### 7 · Right-click a piece and work on that piece
+#### Right-click a piece and work on that piece
 
 Multi-part models rarely want the same treatment everywhere. Right-click any piece in the viewport and the menu is built around what is under the cursor — and says which pieces it will act on before you choose anything.
 
@@ -234,7 +284,83 @@ Multi-part models rarely want the same treatment everywhere. Right-click any pie
 
 Right-clicking a piece that is not selected selects it first. Shift-right-click adds to the selection, the same as shift-click — and **Alt+drag rubber-bands a box** over the viewport to catch everything inside it at once, which is what makes a model that split into three hundred pieces workable at all. Everything stays in step with the Separate pieces panel, and every action is a numbered state you can undo.
 
-### 8 · Rings for wax casting
+### Surface and colour
+
+*Keep its textures, and print it in colour.*
+
+#### Textures and PBR — they survive the trip
+
+Meshwright keeps whatever textures came with your model, and keeps them lined up through everything you do to it.
+
+**It finds them.** Textures baked into the file (GLB, glTF, FBX) are read from the model's own material — including FBX files that embed the image itself, where there is nothing beside the model to find. Textures the file only points at — an OBJ with its `.mtl`, or a folder of PNGs beside the model — are found by name, including the layouts Meshy, Tripo, Sketchfab and Blender export: `model.png`, `*_baseColor`, `*_Normal_OpenGL`, `*_Roughness`, `*_AO`, and packed `*_ORM` / `*_metallicRoughness` maps, which are unpacked into their separate channels. Some generators embed a 2×2 placeholder in the FBX and ship the real 2048px maps as separate files; Meshwright ignores the placeholder and uses the artwork.
+
+**They stay put.** Texture coordinates are held per face corner, beside the mesh rather than inside it, so the geometry stays a properly welded solid while they travel with it. Repairing or decimating a textured model does not turn it into a pile of pieces, and the readiness score reflects the real geometry. Measured drift after decimating to a fiftieth of the original face count: under half a texel on a 2048px map.
+
+<div align="center">
+<img src="docs/images/14-reduced-wireframe.png" width="900" alt="A textured model simplified from 4.79 million to 40,000 faces">
+<br><em>4,790,622 → 40,000 triangles, 99.2% fewer — with the texture still mapped correctly, and the deviation from the original measured and shown.</em>
+</div>
+
+**Unwrap, generate, paint, bake.** **Unwrap UVs** builds a layout without touching the geometry — a watertight model stays watertight and its score does not move. **Load image and make PBR maps** derives normal, roughness, metallic, ambient-occlusion and height maps from any photo or texture. **Export maps** writes every channel plus a transparent UV guide to open as a layer in Photoshop or GIMP; **Reload maps** picks your edits back up; **Save baked GLB** writes one self-contained file. Everything Meshwright writes has its seam gutters padded, so textures do not show dark fringes where the islands meet.
+
+<div align="center">
+<img src="docs/images/07-uv-2d.png" width="900" alt="The 2D UV island unfold view">
+<br><em>The 2D unfold view, with any channel as a backdrop. On a dense model it draws the island outlines rather than a field of specks.</em>
+</div>
+
+#### Colour printing — your model in four spools, or seven
+
+Open a coloured model, say how many filaments the printer holds, and Meshwright gives every triangle to one of them. **Shades stay with their colour**: the light, dark and shadowed blues of a coat become one blue, not three, because the grouping is done by hue in a colour space built around what the eye sees (OKLab) — and the merge that costs least to look at is always the one taken, so a small red detail survives where a large near-duplicate grey does not. Prefer the *closest match* with no grouping, or *plain primary colours*, or *only the filaments I own*? Those are one click each. Anything from 2 to **32 filaments**, the most Bambu Studio and Orca Slicer can paint.
+
+Specks of colour smaller than the nozzle can print are folded into their surroundings. Every filament's colour can be changed to the spool you will actually load, two can be merged, and it is all undoable. Colours are read from a texture, from vertex colours or from per-part materials, and they follow the model through Repair and Simplify.
+
+<div align="center">
+<img src="docs/images/17-colour-reduce.png" width="900" alt="A grey robot reduced to four filaments: grey, black, brown and dark blue">
+<br><em>Four filaments, keeping <strong>the most different colours</strong>: the small brown and blue details get a spool each, ahead of a third shade of grey.</em>
+</div>
+
+**You choose what gives way** when the model has more colours than the printer has spools: *the biggest areas* (a small detail can lose its colour to a second shade of a large one) or *the most different colours* (colours that look alike are combined first, and a change of hue counts for more than a change of lightness).
+
+**And when the automatic answer is not yours**, decide by hand: see the model's colours reduced to 32 and send any of them to any filament, send a whole **hue range** to one filament, add a filament the model barely has, or **paint straight on the model** with a brush that can be limited to a colour range — so the mouth becomes red and the teeth white without touching the black around them. The brush's **Replace colour** mode swaps one colour for another only where you paint: grey patches on a yellow model become yellow, and the yellow around them is never touched. *Back to original colours* takes it all off again; the model's own colours are never changed. What you paint by hand counts as the model's colour from then on, so you can paint a detail and reduce again without losing it.
+
+<div align="center">
+<img src="docs/images/18-colour-brush.png" width="900" alt="Painting an added red filament onto the model with the brush">
+<br><em>A filament the model never had, added and brushed on by hand.</em>
+</div>
+
+**More colours than spools: mixing (CMYK preview).** A printer cannot blend plastic in the nozzle, but thin layers of different filaments printed one after another read as one colour from a little way off, like the dots in a printed picture. Turn on **Use CMYK** and Meshwright works out, for every colour on the model, the layer recipe that comes closest from the filaments you load — *C1 : Y1* is one layer of cyan, one of yellow, repeated — and how close it gets. The **Ideal** view shows the model as the mixes really print, and **Out of reach** marks what those filaments cannot make. The prediction is Meshwright's own re-implementation of Prusa Research's measured mixing model (prusa-fdm-mixer, MIT), tested against Prusa's own measurements of real prints. It is a preview for now: export still prints one filament per colour, and printing the mixes comes next.
+
+### Before you print
+
+*Will it print on your machine, and what will it cost?*
+
+#### Print check — will it actually print?
+
+Choose the printer this model is going to, and Meshwright measures whether the detail in it is something that machine can physically make. **Over 200 machines** are built in — resin and filament, from Elegoo, Anycubic, Phrozen, Creality, Bambu Lab, Prusa and two dozen other makers — and if you have a slicer installed, its machines are offered too, marked *on this PC*. Nozzle, pixel pitch and layer height can all be typed over, because a nozzle is a consumable and you know what is fitted.
+
+The limit is a different number on the two kinds of machine. A resin printer is bounded by its screen — an Elegoo Mars 4 Ultra is 153.4 mm across 8520 pixels, so one pixel is 18 µm and about two of them is the finest thing it can cure. A filament printer is bounded by its nozzle, which cannot lay a line narrower than itself. **The same model can be perfect on one and hopeless on the other**, and now tells you which.
+
+Anything too fine is listed, counted and clickable — it lights up on the model, like any other diagnostic. Where detail would be lost you are told the size at which none would be: *"at 8× this size, about 7.9 mm tall, every detail would survive."* It **reports and points; it never changes the model** — printing it bigger, printing it on the other machine, thickening it or accepting the loss are all valid answers, and which one is right is yours to pick.
+
+**Nothing is claimed unless two independent measurements agree.** Every layer is sliced and drawn at the printer's own resolution, and morphological opening removes precisely what the machine cannot lay down; that measurement needs no normals and no watertight mesh, so it is the one that decides. Separately, a ray is fired into the surface at every face to measure the wall there — with Intel Embree behind it, 336,780 exact measurements in 0.4 s, returning 10.000 mm on a sphere of known thickness 10.000 mm. But it is only right while the surface faces the right way: on one real 694,000-face model with inconsistent winding it read a uniform 0.24 mm wall straight through a solid figure. So it never decides alone. On a mesh whose winding or watertightness is in doubt its findings are withheld and the panel says why, and where the two disagree, that disagreement is itself the finding. A printability check that quietly guesses is worse than none — it sends you to a six-hour print.
+
+#### Make printable — every step in one go
+
+The **Make printable** card runs the usual steps for the printer you chose — repair, size check, thickening walls too thin for it, the print check and the cost — one after another, and reports what each one did. It decides only what anyone would decide the same way; anything that changes what the file means, such as putting a model made in metres into millimetres, waits for you to tick it. Every change is its own Undo step, and Stop keeps what was already done.
+
+#### Cost and time — before you slice
+
+The **Cost and time** card under Print check gives the filament in grams and metres (or the resin in millilitres), the money at your own price per kilogram or litre, and the print time on the printer you chose — each with how far off it may be, because no estimate made without slicing can be exact. A painted model adds what its filament changes cost: the plastic purged and the hours of swapping. Slice the model once and type in what your slicer says, and from then on the estimates for that printer come much closer. Supports are not counted yet.
+
+#### Wall thickness — thick enough for the nozzle
+
+The **Wall thickness** card checks walls against the nozzle. It stands on its own because thin walls spoil a one-colour print just as surely as a colour one: anything thinner than two lines (0.8 mm on a 0.4 mm nozzle) is measured and reported, and *Thicken thin walls* pushes the surface out only where it is too thin — without adding or removing a face, so any colours stay put. A model that arrives a fraction of a millimetre tall — a file made in metres — is told apart from one with thin walls: the card says the size is the problem and sets it for you.
+
+<div align="center">
+<img src="docs/images/16-wall-thickness.png" width="900" alt="Wall thickness card saying the model is too small to print, not too thin, with a size to set">
+</div>
+
+#### Rings for wax casting
 
 An AI service will give you a ring in a minute. It is almost never wearable: the bore is an oval, the size is whatever the generator felt like, the inside edge is cut square, and the band is thin where metal will not fill. Generic repair closes the holes and hands back a watertight, perfectly unwearable oval.
 
@@ -257,50 +383,40 @@ It refuses to be confidently wrong: a bore already wider than the size you asked
 
 Every limit it judges against is published and sourced in [docs/PRD-RINGS.md](docs/PRD-RINGS.md).
 
-### 9 · Open only the parts you want
+### Export and share
 
-A file often holds more than the model. A Blender project lit for rendering brings its studio floor, its reflection cards and the rig's controller widgets; a scene exported to GLB brings whatever else was in it. Meshwright used to weld all of it into one mesh, and afterwards there was no separating it again — in one real project the "model" measured 200 × 200 units because a one-face ground plane was fused to a robot that is 5.4 × 2 × 10.
+*Write it out for a slicer, a website or a whole folder at once.*
 
-Open such a file now and Meshwright lists what is inside first, grouped by the collections you made:
+#### Export
 
-```
-01 • Torso and central mechanisms         15/15
-02 • Head, eyes and articulated jaw       15/15
-03 • Left limbs — independent             36/36
-04 • Right limbs — mirrored geometry      36/36
-06 • Controller shapes (hidden in render)  0/3   ← dropped automatically
-90 • Studio and cameras                    3/3   ← one click and the floor is gone
-```
+STL, OBJ, OBJ as quads, PLY, OFF, GLB, glTF or 3MF with source-unit scaling (mm / cm / in) and build-plate alignment, plus a **JSON report** of the diagnostics and every operation applied — good for client sign-off or a print-farm audit trail.
 
-Only what you keep is welded; everything else stays in the file, untouched. A file holding a single object is opened as before, with nothing asked.
+OBJ, GLB and glTF carry your UV coordinates and PBR maps out with the model. STL, PLY, OFF and 3MF have no way to store them and are written as geometry only — which is what a slicer wants anyway. A model with **filament colours** is the exception: 3MF then carries which filament each triangle is printed in, and OBJ carries the colours on its vertices. An **STL remembers its colours too** — one per triangle, in the two spare bytes the format leaves after each, with the exact filament colours in the header — so opening it in Meshwright again brings them back exactly. Every other program sees an ordinary STL, and slicers do not read colour from one: for a multi-colour print, send the 3MF.
 
-Listing is deliberately cheap, which is what makes asking practical: a Blender project is read in seconds where exporting it takes minutes, and a glTF is read from its own JSON header, so a 426 MB file is listed without touching the 426 MB.
+Meshwright checks the mesh as it writes it, and says so on screen when the file **is not a closed solid**: an open surface makes a slicer produce a single-wall shell with no infill, no matter what the slicer settings say. Inside-out models are turned the right way out on the way to the file.
 
-**Nothing is guessed at.** Objects the file itself marks as not-for-render start unticked — a rig's controller widgets say so in the file. Everything else starts ticked, because the project that prompted this names its ground plane *"Studio ground • excluded from model validation"* and carries no flag at all to say so, while a genuine floor tile in a printed diorama would look identical to any rule clever enough to catch it. The grouping does that work instead.
+**A painted model exported as 3MF opens already painted** in Bambu Studio or Orca Slicer, on the printer you already have set up, using its filaments 1, 2, 3… in the order Meshwright lists them. No slicing, no supports, no infill — that is the slicer's job. Meshwright hands it a closed, repaired, coloured model.
 
-### 10 · Print check — will it actually print?
+<div align="center">
+<img src="docs/images/19-export.png" width="900" alt="Export file card with 3MF selected for a painted model">
+</div>
 
-Choose the printer this model is going to, and Meshwright measures whether the detail in it is something that machine can physically make. **216 machines** are built in — resin and filament, from Elegoo, Anycubic, Phrozen, Creality, Bambu Lab, Prusa and two dozen other makers — and if you have a slicer installed, its machines are offered too, marked *on this PC*. Nozzle, pixel pitch and layer height can all be typed over, because a nozzle is a consumable and you know what is fitted.
+#### Model pack — ready for your website
 
-The limit is a different number on the two kinds of machine. A resin printer is bounded by its screen — an Elegoo Mars 4 Ultra is 153.4 mm across 8520 pixels, so one pixel is 18 µm and about two of them is the finest thing it can cure. A filament printer is bounded by its nozzle, which cannot lay a line narrower than itself. **The same model can be perfect on one and hopeless on the other**, and now tells you which.
+One button makes a folder with everything a web page, shop listing or video needs: the fixed model (GLB and OBJ with textures, 3MF, STL), **4K pictures from nine sides** in landscape 16:9 and portrait 4:5 — on a transparent background if you like —
+**the mesh itself from the front and the side**, its triangles as light lines on dark grey, to show the topology — a **360° turntable** as MP4 in 16:9 and 9:16 with animated GIF and WebP, a light 3D preview for web pages, and an overview page with the code to embed each piece. Zip it too, if you want one file. The pictures are drawn by Meshwright's own 3D view, so they show the model exactly as it looks on screen.
 
-Anything too fine is listed, counted and clickable — it lights up on the model, like any other diagnostic. Where detail would be lost you are told the size at which none would be: *"at 8× this size, about 7.9 mm tall, every detail would survive."* It **reports and points; it never changes the model** — printing it bigger, printing it on the other machine, thickening it or accepting the loss are all valid answers, and which one is right is yours to pick.
+**Your brand on every pack:** a picture of your own behind the model instead of a plain colour, and your logo small in the corner you choose, as a watermark, with its size and strength. Both are remembered until you change them, go into every picture and video, and are copied into the pack and shown on its pages — from the app or over MCP.
 
-**Nothing is claimed unless two independent measurements agree.** Every layer is sliced and drawn at the printer's own resolution, and morphological opening removes precisely what the machine cannot lay down; that measurement needs no normals and no watertight mesh, so it is the one that decides. Separately, a ray is fired into the surface at every face to measure the wall there — with Intel Embree behind it, 336,780 exact measurements in 0.4 s, returning 10.000 mm on a sphere of known thickness 10.000 mm. But it is only right while the surface faces the right way: on one real 694,000-face model with inconsistent winding it read a uniform 0.24 mm wall straight through a solid figure. So it never decides alone. On a mesh whose winding or watertightness is in doubt its findings are withheld and the panel says why, and where the two disagree, that disagreement is itself the finding. A printability check that quietly guesses is worse than none — it sends you to a six-hour print.
+#### Batch fix — a whole folder at once
 
-**Make printable, in one go.** The **Make printable** card runs the usual steps for the printer you chose — repair, size check, thickening walls too thin for it, the print check and the cost — one after another, and reports what each one did. It decides only what anyone would decide the same way; anything that changes what the file means, such as putting a model made in metres into millimetres, waits for you to tick it. Every change is its own Undo step, and Stop keeps what was already done.
+**Batch fix…** fixes every model in a folder — and its subfolders, if you say so — one after another: repair and small triangles always, fewer triangles or quads only if you ask. Each is saved beside its original as `name-GS-date-time-fixed`; originals are never changed and earlier fixes are skipped. A progress panel shows every file and the time left; **Pause** and **Stop** act at once, even halfway through a long repair, and nothing half-saved is left behind. Each model runs in a process of its own, so memory is freed between models and the model you have open is not touched. A CSV report of every file lands in the folder at the end.
 
-**What it costs and how long it takes.** The **Cost and time** card under Print check gives the filament in grams and metres (or the resin in millilitres), the money at your own price per kilogram or litre, and the print time on the printer you chose — each with how far off it may be, because no estimate made without slicing can be exact. A painted model adds what its filament changes cost: the plastic purged and the hours of swapping. Slice the model once and type in what your slicer says, and from then on the estimates for that printer come much closer. Supports are not counted yet.
+### Peace of mind
 
-### 11 · Open a file and see what it is
+*Nothing lost, nothing hidden, always up to date.*
 
-Windows draws 3D thumbnails through Microsoft's 3D Viewer, which is no longer part of Windows 11 — so the standard Open dialog shows a row of identical blank icons and a filename to guess from. **Open model** therefore opens Meshwright's own browser instead: highlight a file and it draws the model, and reports the format, size, triangle count, dimensions, whether it carries textures, and roughly how long it will take to open. Pictures fill in beside the rows, so a folder can be read at a glance.
-
-Once you have opened something, **Open model** starts on your **History**: the models you worked on recently and the files you saved from Meshwright, each as a card with a picture taken from the 3D view, its folder, when you last used it and its size. Saved files also say their format and which model they came from. One click opens a card; × forgets it without touching the file. A file that has been moved or deleted is dimmed and marked *Moved or deleted* rather than causing an error.
-
-Nothing is loaded to make a picture — each file is sampled and lit, so a 249 MB five-million-face STL is drawn in about 0.7 s and a 67 MB GLB in about 0.2 s, against the 7.7 s that opening that GLB actually takes. The Windows dialog is still one click away, and drag-and-drop is unchanged.
-
-### 12 · Nothing is ever lost
+#### Nothing is ever lost
 
 Every change creates a **numbered state**.
 
@@ -310,7 +426,7 @@ Every change creates a **numbered state**.
 - **Revert to original** is explicit, confirmed, and itself undoable.
 - Closing a tab that has changes (× on the tab, <kbd>Ctrl</kbd>+<kbd>W</kbd>, or <kbd>Del</kbd>) asks first; a model as it was opened closes straight away.
 
-### 13 · Always know what it is doing
+#### Always know what it is doing
 
 Long operations announce themselves before they start — how many faces they are about to process and roughly how long it will take — then show a live timer and progress bar in the bottom-right corner, synchronized with a glowing top-of-viewport progress bar and center-screen loading animations. Loading progress stays active throughout file reading, geometry conversion, and WebGL GPU buffer preparation.
 
@@ -326,7 +442,7 @@ Everything also goes to the activity console with timestamps, and to stdout, so 
 <br><em>Every backend step, with timings.</em>
 </div>
 
-### 14 · Someone to wait with
+#### Someone to wait with
 
 Opening a model and writing one out are the two waits worth watching, so that is when
 a small cup strolls along the bottom of the window — and he leaves when the work is
@@ -346,85 +462,13 @@ rubber-hose walk read as drawn rather than as a sprite on rails. He keeps walkin
 as long as the work takes, and if you start something else while he is on his way out
 he turns round from wherever he happens to be standing.
 
-### 15 · Colour printing — your model in four spools, or seven
-
-Open a coloured model, say how many filaments the printer holds, and Meshwright gives every triangle to one of them. **Shades stay with their colour**: the light, dark and shadowed blues of a coat become one blue, not three, because the grouping is done by hue in a colour space built around what the eye sees (OKLab) — and the merge that costs least to look at is always the one taken, so a small red detail survives where a large near-duplicate grey does not. Prefer the *closest match* with no grouping, or *plain primary colours*, or *only the filaments I own*? Those are one click each. Anything from 2 to **32 filaments**, the most Bambu Studio and Orca Slicer can paint.
-
-Specks of colour smaller than the nozzle can print are folded into their surroundings. Every filament's colour can be changed to the spool you will actually load, two can be merged, and it is all undoable. Colours are read from a texture, from vertex colours or from per-part materials, and they follow the model through Repair and Simplify.
-
-<div align="center">
-<img src="docs/images/17-colour-reduce.png" width="900" alt="A grey robot reduced to four filaments: grey, black, brown and dark blue">
-<br><em>Four filaments, keeping <strong>the most different colours</strong>: the small brown and blue details get a spool each, ahead of a third shade of grey.</em>
-</div>
-
-**You choose what gives way** when the model has more colours than the printer has spools: *the biggest areas* (a small detail can lose its colour to a second shade of a large one) or *the most different colours* (colours that look alike are combined first, and a change of hue counts for more than a change of lightness).
-
-**And when the automatic answer is not yours**, decide by hand: see the model's colours reduced to 32 and send any of them to any filament, send a whole **hue range** to one filament, add a filament the model barely has, or **paint straight on the model** with a brush that can be limited to a colour range — so the mouth becomes red and the teeth white without touching the black around them. The brush's **Replace colour** mode swaps one colour for another only where you paint: grey patches on a yellow model become yellow, and the yellow around them is never touched. *Back to original colours* takes it all off again; the model's own colours are never changed. What you paint by hand counts as the model's colour from then on, so you can paint a detail and reduce again without losing it.
-
-<div align="center">
-<img src="docs/images/18-colour-brush.png" width="900" alt="Painting an added red filament onto the model with the brush">
-<br><em>A filament the model never had, added and brushed on by hand.</em>
-</div>
-
-**More colours than spools: mixing (CMYK preview).** A printer cannot blend plastic in the nozzle, but thin layers of different filaments printed one after another read as one colour from a little way off, like the dots in a printed picture. Turn on **Use CMYK** and Meshwright works out, for every colour on the model, the layer recipe that comes closest from the filaments you load — *C1 : Y1* is one layer of cyan, one of yellow, repeated — and how close it gets. The **Ideal** view shows the model as the mixes really print, and **Out of reach** marks what those filaments cannot make. The prediction is Meshwright's own re-implementation of Prusa Research's measured mixing model (prusa-fdm-mixer, MIT), tested against Prusa's own measurements of real prints. It is a preview for now: export still prints one filament per colour, and printing the mixes comes next.
-
-**Walls are checked against the nozzle** in the **Wall thickness** card, which stands on its own because thin walls spoil a one-colour print just as surely: anything thinner than two lines (0.8 mm on a 0.4 mm nozzle) is measured and reported, and *Thicken thin walls* pushes the surface out only where it is too thin — without adding or removing a face, so any colours stay put. A model that arrives a fraction of a millimetre tall — a file made in metres — is told apart from one with thin walls: the card says the size is the problem and sets it for you.
-
-<div align="center">
-<img src="docs/images/16-wall-thickness.png" width="900" alt="Wall thickness card saying the model is too small to print, not too thin, with a size to set">
-</div>
-
-**Export 3MF and it opens already painted** in Bambu Studio or Orca Slicer, on the printer you already have set up, using its filaments 1, 2, 3… in the order Meshwright lists them. No slicing, no supports, no infill — that is the slicer's job. Meshwright hands it a closed, repaired, coloured model.
-
-<div align="center">
-<img src="docs/images/19-export.png" width="900" alt="Export file card with 3MF selected for a painted model">
-</div>
-
-### 16 · Export
-
-STL, OBJ, OBJ as quads, PLY, OFF, GLB, glTF or 3MF with source-unit scaling (mm / cm / in) and build-plate alignment, plus a **JSON report** of the diagnostics and every operation applied — good for client sign-off or a print-farm audit trail.
-
-OBJ, GLB and glTF carry your UV coordinates and PBR maps out with the model. STL, PLY, OFF and 3MF have no way to store them and are written as geometry only — which is what a slicer wants anyway. A model with **filament colours** is the exception: 3MF then carries which filament each triangle is printed in, and OBJ carries the colours on its vertices. An **STL remembers its colours too** — one per triangle, in the two spare bytes the format leaves after each, with the exact filament colours in the header — so opening it in Meshwright again brings them back exactly. Every other program sees an ordinary STL, and slicers do not read colour from one: for a multi-colour print, send the 3MF.
-
-Meshwright checks the mesh as it writes it, and says so on screen when the file **is not a closed solid**: an open surface makes a slicer produce a single-wall shell with no infill, no matter what the slicer settings say. Inside-out models are turned the right way out on the way to the file.
-
-### 17 · Model pack — ready for your website
-
-One button makes a folder with everything a web page, shop listing or video needs: the fixed model (GLB and OBJ with textures, 3MF, STL), **4K pictures from nine sides** in landscape 16:9 and portrait 4:5 — on a transparent background if you like — a **360° turntable** as MP4 in 16:9 and 9:16 with animated GIF and WebP, a light 3D preview for web pages, and an overview page with the code to embed each piece. Zip it too, if you want one file. The pictures are drawn by Meshwright's own 3D view, so they show the model exactly as it looks on screen.
-
-**Your brand on every pack:** a picture of your own behind the model instead of a plain colour, and your logo small in the corner you choose, as a watermark, with its size and strength. Both are remembered until you change them, go into every picture and video, and are copied into the pack and shown on its pages — from the app or over MCP.
-
-### 18 · Batch fix — a whole folder at once
-
-**Batch fix…** fixes every model in a folder — and its subfolders, if you say so — one after another: repair and small triangles always, fewer triangles or quads only if you ask. Each is saved beside its original as `name-GS-date-time-fixed`; originals are never changed and earlier fixes are skipped. A progress panel shows every file and the time left; **Pause** and **Stop** act at once, even halfway through a long repair, and nothing half-saved is left behind. Each model runs in a process of its own, so memory is freed between models and the model you have open is not touched. A CSV report of every file lands in the folder at the end.
-
-### 19 · Fix scale — models made in centimetres, metres or inches
-
-No model file says what its numbers mean, so a model made in centimetres opens ten times too small and one made in metres a thousand times. The **Fix scale** card shows the size now, offers *Made in centimetres (×10)*, *Made in metres (×1000)*, *Made in inches (×25.4)* or *10 times too large (÷10)*… with the size it will become, and fixes it in one undoable step — colours and textures untouched. When a model opens at a size that cannot be millimetres, the card opens by itself and suggests the likely unit.
-
-### 20 · See what it costs your computer
+#### See what it costs your computer
 
 A thin **Resources** tab on the left edge, under the top bar, turns green, amber or red with how hard Meshwright is working your computer, and its tooltip says why and what helps. Click it and a panel slides out — the 3D view moves over, nothing is covered — with Meshwright's processor, memory (RAM), graphics card (GPU) and graphics memory (VRAM) use and a one-minute graph of each, the same figures for the whole computer, and the open model's faces, vertices and roughly how much memory it holds. Where Windows does not report graphics use (Remote Desktop, some older drivers) it says so instead of showing zero. Measuring costs a few milliseconds a second and stops when nothing is looking.
 
-### 21 · Keeps itself up to date
+#### Keeps itself up to date
 
 A few seconds after it starts, at most once a day, Meshwright asks GitHub whether a newer version is out — sending nothing but its own version number — and shows a small notice with what's new and **Update now · Not now · Skip this version**. Update now downloads the new version, checks it against GitHub's SHA-256 fingerprint, closes, installs and starts again; every open tab comes back after the restart, with its undo history. About → **Check for updates** does the same on demand, and the automatic check can be switched off there.
-
-### 22 · Tabs — several models open at once
-
-Each model you open gets a **tab** along the top of the 3D view, so you can compare two versions, fix one while another is being simplified, or keep a reference model to hand. Open, drag a file in, or press <kbd>Ctrl</kbd>+<kbd>O</kbd> and the model opens in a new tab — unless the tab on screen is still exactly as it was opened, in which case the new model takes its place. Opening a file that is already open just brings its tab to the front. **New** (<kbd>Ctrl</kbd>+<kbd>N</kbd>) and the **+** at the end of the strip always open a new tab; cancel the Open dialog and no empty tab is left behind.
-
-- **Each tab remembers its own view**: the camera, shading, detail, selected pieces, the colour and texture panels, and the last print check. Undo and redo belong to each model.
-- **Work carries on in the background.** Start a Repair on one model and switch to another: the Repair finishes on its own model, never on the one you are looking at. A message says so, and the tab gets a small mark until you look at it. Heavy work runs one job at a time; anything started while another is running waits its turn and says *Queued*.
-- **A dot on the tab** means the model has changed since it was opened. Closing it asks first — × on the tab, <kbd>Ctrl</kbd>+<kbd>W</kbd>, or a middle-click on the tab.
-- **Hover a tab** for its full file name, triangle count and how much memory it holds. Models you have not looked at for a while are put away on disk to save memory (a small arrow on the tab) and come back when you click them.
-- **Drag tabs** to put them in the order you like. With more tabs than fit, the strip scrolls, with arrows at its ends.
-- There is no limit on how many models you open; the **Resources** panel shows how much memory all of them take together.
-
-While a model pack is being made or a batch fix has the view, the tabs pause until it has finished.
-
-**Your tabs come back next time.** Close Meshwright with models open and the next start opens the same tabs, in the same order, with the one you were looking at on screen. Each model comes back exactly as you left it: colours, paint, UVs, textures and the whole undo history. The same happens after an update, and after Meshwright stops unexpectedly; then a message says so, and the × on a tab closes any model you no longer need. Closing a tab yourself deletes its saved copy; only open tabs are kept.
-
 
 ---
 
@@ -457,8 +501,8 @@ The cards on the right are in the order the work is done, under a heading for ea
 | **Inspect** | readiness score · Diagnostics · Measurements · Separate pieces (only when the model is in pieces) |
 | **Fix & shape** | Repair · Orientation · Fix scale · Simplify (fewer polygons) |
 | **Surface & colour** | Texture & PBR · Colour printing |
-| **Before you print** | Print check · Wall thickness · Jewellery (rings for wax casting) |
-| **Export** | Export file |
+| **Before you print** | Print check · Make printable · Cost and time · Wall thickness · Jewellery (rings for wax casting) |
+| **Export** | Export file · Model pack |
 | **View** | Lighting |
 
 Every card folds shut on its title, so the panel is one line per card until you need it. Diagnostics,
@@ -474,9 +518,8 @@ with Repair shut still shows you the report.
 | <kbd>Ctrl</kbd>+<kbd>Y</kbd> Redo | <kbd>Ctrl</kbd>+<kbd>R</kbd> Repair | <kbd>Ctrl</kbd>+<kbd>U</kbd> Re-analyse | <kbd>Ctrl</kbd>+<kbd>A</kbd> Select pieces |
 | <kbd>Ctrl</kbd>+<kbd>N</kbd> New tab | <kbd>Ctrl</kbd>+<kbd>W</kbd> Close tab | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> Next tab | <kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>Tab</kbd> Previous tab |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>8</kbd> That tab | <kbd>Ctrl</kbd>+<kbd>9</kbd> Last tab | <kbd>Del</kbd> Remove pieces / close tab | <kbd>R</kbd> Gizmo |
-| <kbd>F</kbd> Fit | | | |
-| <kbd>W</kbd> Wireframe | <kbd>E</kbd> Open edges | <kbd>G</kbd> Plate | <kbd>1</kbd>–<kbd>7</kbd> Views |
-| <kbd>Ctrl</kbd>+<kbd>`</kbd> Console | <kbd>Esc</kbd> Clear / close | <kbd>?</kbd> Help | <kbd>[</kbd> <kbd>]</kbd> Brush size |
+| <kbd>F</kbd> Fit | <kbd>W</kbd> Wireframe | <kbd>E</kbd> Open edges | <kbd>G</kbd> Plate |
+| <kbd>1</kbd>–<kbd>7</kbd> Views | <kbd>Ctrl</kbd>+<kbd>`</kbd> Console | <kbd>Esc</kbd> Clear / close | <kbd>?</kbd> Help |
 
 **While painting colour:** <kbd>[</kbd> and <kbd>]</kbd>, or <kbd>Shift</kbd>+mouse wheel, make the brush smaller and larger.
 
@@ -505,7 +548,7 @@ the installed program is its own server:
 } }
 ```
 
-51 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+61 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
 retopologize, pieces, size, walls, printer check, colour painting, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and
@@ -528,8 +571,6 @@ Every input is validated, every call is guarded and undoable. See **[docs/MCP.md
 
 ## Supported formats
 
-Blender projects require an installed Blender. Meshwright finds Blender on PATH or in standard Windows/macOS locations; set `MESHWRIGHT_BLENDER` to its executable for a custom installation. The active scene is imported with modifiers, object transforms, and glTF-compatible materials through a temporary GLB. Source files are left unchanged. Anything Blender would keep out of a render — a rig's controller widgets, objects switched off in the outliner — is left behind, and whatever remains is listed so you can open only the parts you want. Blender coordinates retain their numeric scale; choose the right unit under *Model made in* when exporting. The file browser lists Blender projects without generating a thumbnail.
-
 **In** — BLEND · OBJ · FBX · GLB · GLTF · STL · PLY · 3MF · DAE · OFF · 3DS
 **Out** — STL (binary) · OBJ · PLY · OFF · GLB · glTF · 3MF · JSON report · PBR texture pack
 
@@ -542,6 +583,8 @@ so those are turned upright on the way in and turned back on the way out, which 
 here is Y-up as the format requires and opening it again returns the same model. Formats that record
 nothing about orientation (OBJ, PLY, OFF, 3DS) are left exactly as they were saved, because guessing
 from the shape of a model would stand some up and lay others down with no way to tell those apart.
+
+**Blender projects** (`.blend`) require an installed Blender. Meshwright finds Blender on PATH or in standard Windows/macOS locations; set `MESHWRIGHT_BLENDER` to its executable for a custom installation. The active scene is imported with modifiers, object transforms, and glTF-compatible materials through a temporary GLB. Source files are left unchanged. Anything Blender would keep out of a render — a rig's controller widgets, objects switched off in the outliner — is left behind, and whatever remains is listed so you can open only the parts you want. Blender coordinates retain their numeric scale; choose the right unit under *Model made in* when exporting. The file browser lists Blender projects without generating a thumbnail.
 
 Every export is unit-scaled, rested on the build plate, checked for solidity and named
 `<original>-GS-<timestamp>-fixed.<ext>`, so it never overwrites what you opened.
@@ -629,7 +672,7 @@ picture of a 3D file to show: it draws 3D thumbnails through Microsoft's 3D View
 no longer includes. Highlight a file and Meshwright draws the model and tells you its format, size,
 triangle count, dimensions, whether it carries textures and about how long it will take to open —
 without opening it, in a fraction of the time that would take. Files you opened before are under
-**Recent**, and **Windows dialog…** still gives you the standard box if you prefer it.
+**History**, and **Windows dialog…** still gives you the standard box if you prefer it.
 
 The black terminal window that opens next to it is the activity log. Keep it open — closing it
 closes Meshwright.

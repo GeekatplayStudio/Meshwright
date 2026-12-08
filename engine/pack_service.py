@@ -91,6 +91,8 @@ class PackServiceMixin:
             return {"success": True, "pack": {
                 "folder": writer.root,
                 "views": [{"name": n, "azimuth": a, "elevation": e} for n, a, e in MP.VIEWS],
+                "mesh": {"views": [{"name": n, "azimuth": a, "elevation": e} for n, a, e in MP.MESH_VIEWS],
+                         "background": MP.MESH_BACKGROUND, "max_faces": MP.MESH_MAX_FACES},
                 "pictures": {k: {"width": w, "height": h} for k, (w, h) in MP.PICTURE_SHAPES.items()},
                 "videos": {k: {"width": w, "height": h} for k, (w, h) in MP.VIDEO_SHAPES.items()},
                 "fps": MP.FPS, "frames": MP.FPS * MP.TURN_SECONDS, "bitrate": MP.VIDEO_BITRATE,
@@ -191,6 +193,10 @@ class PackServiceMixin:
 
     def pack_picture(self, shape: str, view: str, data) -> dict:
         path = self._pack_writer().add_picture(str(shape), str(view), data)
+        return {"success": True, "path": path}
+
+    def pack_mesh_picture(self, shape: str, view: str, data) -> dict:
+        path = self._pack_writer().add_mesh_picture(str(shape), str(view), data)
         return {"success": True, "path": path}
 
     def pack_video_begin(self, key: str, encoded=False) -> dict:

@@ -2,6 +2,24 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.7] - 2026-12-08
+
+The mesh in every model pack, and a README in the order you work.
+
+### Added
+- **Mesh pictures in the model pack.** With Pictures ticked, the pack now also shows the mesh itself
+  from the front and the side: every triangle's edges as light lines over the model in dark grey,
+  on a dark-grey background, in both picture shapes (`pictures/mesh-16x9`, `pictures/mesh-4x5`) and
+  on the pack's overview page. The lines get fainter as the triangles get smaller, so a dense mesh
+  reads as a fine net rather than a white sheet. Your logo goes on them too. A model of more than
+  two million triangles is left out, and the card says why.
+
+### Changed
+- **The README follows the panel.** Its features are grouped in the order the work is done (open,
+  inspect, fix and shape, surface and colour, before you print, export and share), with a contents
+  table at the top. Wall thickness, Make printable and Cost and time have their own sections, and
+  the printer and MCP tool counts are up to date.
+
 ## [2.4.6] - 2026-12-08
 
 Smart retopology tells you what it lost, and keeps the best of three attempts.
