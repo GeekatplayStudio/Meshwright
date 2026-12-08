@@ -4,6 +4,10 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-07
+
+Honest time estimates for Simplify, and tabs that come back whole even after a power cut.
+
 ### Fixed
 - **Simplify says how long it will really take.** Smart retopology on a 330,000-triangle model said
   "about 20 seconds" and then took nearly two minutes. Its time follows the number of faces you ask
