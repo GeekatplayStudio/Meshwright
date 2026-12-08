@@ -683,6 +683,16 @@ async def filament_changes(ctx: Context, holds: int = 0, layer_mm: float = 0.2, 
     return await _run(ctx, service.filament_changes, holds, layer_mm, scale_unit, printer_id)
 
 
+@mcp.tool(**_hints("Preview colour mixing", **LOOK))
+async def mix_preview(ctx: Context, inks: list[str] | None = None, colours: list[str] | None = None) -> str:
+    """How each of the model's filament colours would print if mixed by alternating layers of a few
+    filaments (inks = 2 to 9 hex colours; empty = cyan, magenta, yellow, white, black). Per colour:
+    the recipe ("C1 : Y3" = one layer cyan to three yellow), the colour it really prints as, and the
+    DE2000 from the colour asked for (over 6 = out of reach). colours = hex colours to ask about
+    instead of the model's. A preview: export still prints each colour as its own filament."""
+    return await _run(ctx, service.mix_preview, inks, colours)
+
+
 @mcp.tool(**_hints("Remove filament paint", **EDIT))
 async def clear_colours(ctx: Context) -> str:
     """Take the filament paint off and go back to the model's own colours."""

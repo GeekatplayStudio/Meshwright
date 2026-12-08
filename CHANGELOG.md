@@ -2,6 +2,24 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.4] - 2026-12-08
+
+See which colours a few filaments can mix, before printing (CMYK preview).
+
+### Added
+- **Use CMYK: mixing colours from a few filaments, as a preview.** In Colour printing, turn on
+  **Use CMYK** and Meshwright works out how each of the model's colours could be printed by
+  alternating thin layers of the filaments you load (cyan, magenta, yellow, white and black to
+  start with; change, add or remove them, 2 to 9). Each colour shows its recipe, such as *C1 : Y1*,
+  and how close the mix comes. The **Ideal** view draws the model in the colours the mixes really
+  print, and **Out of reach** marks the colours those filaments cannot make. Export does not change
+  yet: printing the mixes comes in a following release.
+- **A colour engine of Meshwright's own:** colour conversions and the CIEDE2000 colour difference,
+  and a re-implementation of Prusa Research's prusa-fdm-mixer model (MIT), which predicts the colour
+  of a layer mix from measurements of real prints. It is tested against Prusa's own measured prints,
+  including a set the model was never fitted to.
+- **MCP:** `mix_preview` gives the same answer to an AI assistant.
+
 ## [2.4.3] - 2026-12-07
 
 Colour printing with up to 32 filaments.

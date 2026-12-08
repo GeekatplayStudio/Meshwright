@@ -425,6 +425,47 @@ class ColourServiceMixin:
                 out["colour_system"] = machine.get("colour_system")
             return {"success": True, "state_id": st.id, "plan": out}
 
+    # ------------------------------------------------------------------ mixing (CMYK)
+    def mix_preview(self, inks=None, colours=None) -> dict:
+        """
+        How this model's filament colours would print if each were mixed by
+        alternating layers of the filaments in `inks` (hex colours, or {hex, name,
+        code}; empty loads cyan, magenta, yellow, white and black).
+
+        For each colour: the recipe ("C1 : Y1" is one layer of cyan, one of yellow),
+        the colour it really prints as, and how far that is from the colour asked
+        for (DE2000; over 6 is called out of reach). `colours` (hex) asks about those
+        colours instead of the model's, and needs no model. Changes nothing: export
+        still prints each colour as its own filament.
+        """
+        from engine.cmyk import plan as MIX
+
+        given = list(inks or [])
+        if len(given) > MIX.MAX_INKS:
+            _fail(f"Mixing takes at most {MIX.MAX_INKS} filaments; {len(given)} were given. "
+                  "Remove some, then try again.")
+        with self.lock:
+            st, shares, slots = None, None, None
+            if colours:
+                asked = [str(c) for c in list(colours)[:MAX_COUNT * 4]]
+            else:
+                st = self._painted()
+                palette = st.paint["palette"]
+                asked = [e["hex"] for e in palette]
+                shares = [float(e.get("share", 0.0)) for e in palette]
+                slots = list(range(1, len(palette) + 1))
+        try:
+            found = MIX.plan(asked, given or None, shares=shares)
+        except ValueError as why:
+            _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+        if slots:
+            for slot, entry in zip(slots, found["colours"]):
+                entry["slot"] = slot
+        out = {"success": True, "mix": found}
+        if st is not None:
+            out["state_id"] = st.id
+        return out
+
     # ------------------------------------------------------------------ choosing by hand
     def _measured(self, st, paint, palette=None) -> dict:
         """`paint` with its palette shares and swatch table brought up to date."""

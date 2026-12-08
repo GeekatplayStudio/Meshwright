@@ -544,6 +544,39 @@
                             <p class="colour-order" id="colourOrder"></p>
                             <ul class="colour-palette" id="colourPalette"></ul>
                             <ul class="colour-notes" id="colourNotes"></ul>
+
+                            <!-- Mixing colours from a few filaments, a layer of each in turn (mix.js has
+                                 the rules, colour.js runs it). A preview only in this release. -->
+                            <div class="colour-mix" id="colourMix">
+                                <label class="check"><input type="checkbox" id="chkColourMix"><span>Use CMYK</span></label>
+                                <p class="hint">Mix colours by printing thin layers of a few filaments in turn, like
+                                printer ink. <span class="mix-honest" id="colourMixHonest">Preview only for now: export
+                                still prints each colour as its own filament.</span></p>
+                                <div class="colour-mix-body hidden" id="colourMixBody">
+                                    <span class="colour-label" id="colourInksLabel">Inks: the filaments you load to mix</span>
+                                    <ul class="mix-inks" id="colourInks" aria-labelledby="colourInksLabel"></ul>
+                                    <div class="mix-inks-actions">
+                                        <button type="button" class="btn small" id="btnColourInkAdd">Add an ink</button>
+                                        <button type="button" class="link" id="btnColourInksReset"
+                                                title="Back to cyan, magenta, yellow, white and black">Reset to CMYWK</button>
+                                    </div>
+                                    <p class="hint" id="colourInksHint">Click a colour to match your spool. 2 to 9 filaments.</p>
+
+                                    <span class="colour-label" id="colourMixViewLabel">Show on the model</span>
+                                    <div class="seg small mix-view" id="colourMixView" role="radiogroup" aria-labelledby="colourMixViewLabel">
+                                        <button type="button" role="radio" data-view="asked"
+                                                title="The colours the model is painted with">Asked</button>
+                                        <button type="button" role="radio" data-view="ideal"
+                                                title="What each colour would really print as, mixed from these filaments">Ideal</button>
+                                        <button type="button" role="radio" data-view="reach"
+                                                title="Mark the colours these filaments can't mix">Out of reach</button>
+                                    </div>
+                                    <p class="hint" id="colourMixViewHint"></p>
+                                    <div class="mix-summary" id="colourMixSummary" role="status" aria-live="polite"></div>
+                                    <div id="colourMixError"></div>
+                                </div>
+                            </div>
+
                             <!-- How often the filament changes on the printer chosen in Print check. -->
                             <div class="colour-changes hidden" id="colourChanges" role="status" aria-live="polite"></div>
                             <p class="hint hidden" id="colourPiecesNote">While you pick pieces in Separate pieces, their
@@ -1203,6 +1236,7 @@
 <script src="js/panel.js"></script>
 <script src="js/texture_ui.js"></script>
 <script src="js/filaments.js"></script>
+<script src="js/mix.js"></script>
 <script src="js/printer.js"></script>
 <script src="js/parts.js"></script>
 <script src="js/context.js"></script>

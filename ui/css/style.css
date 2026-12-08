@@ -1031,6 +1031,43 @@ body.working { cursor: progress; }
 .colour-notes { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 6px 0 8px; }
 .colour-notes:empty { display: none; }
 .colour-notes li { color: var(--muted); font-size: 12px; line-height: 1.5; padding-left: 10px; border-left: 2px solid var(--line); }
+/* Use CMYK: mixing colours from a few filaments, a preview. */
+.colour-mix { margin: 8px 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); }
+.colour-mix > .hint { margin-top: 4px; }
+.colour-mix .check span { font-weight: 600; }
+.colour-mix:has(#chkColourMix:checked) .mix-honest { color: var(--warn); }
+.colour-mix-body { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+.colour-mix-body .colour-label { margin: 4px 0 0; }
+.mix-inks-actions { display: flex; align-items: center; gap: 10px; }
+.mix-inks { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; }
+.mix-inks li { display: flex; align-items: center; gap: 3px; padding: 2px 2px 2px 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.mix-inks .mix-code { font-family: var(--mono); font-weight: 600; font-size: 11px; color: var(--text); min-width: 1.4ch; text-align: center; }
+.mix-inks .link { font-size: 14px; line-height: 1; padding: 0 3px; }
+.mix-inks .link:disabled { opacity: .3; cursor: default; }
+#cardColour .mix-inks input[type=color] { width: 24px; height: 20px; }
+.mix-view { display: grid; grid-template-columns: repeat(3, 1fr); backdrop-filter: none; }
+.mix-view button { padding: 5px 2px; white-space: nowrap; }
+.mix-view button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.mix-view-key { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--bad); vertical-align: baseline; margin: 0 1px; }
+.mix-summary:empty { display: none; }
+.mix-summary .mix-line { font-size: 12px; color: var(--text); padding: 6px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--line); line-height: 1.45; }
+.mix-summary .mix-line.good { border-left-color: var(--good); }
+.mix-summary .mix-line.near { border-left-color: var(--warn); }
+.mix-summary .mix-line.far { border-left-color: var(--bad); }
+.mix-summary .hint { margin-top: 4px; font-size: 11px; }
+.mix-summary.pending { opacity: .55; }
+#colourMixError:empty { display: none; }
+/* Each filament's recipe, on a line under its row: the mixed colour, the layers, how near it comes. */
+.colour-palette .mix-readout { grid-column: 2 / -1; display: flex; align-items: center; gap: 6px; margin-top: -2px; font-size: 11px; color: var(--muted); min-width: 0; white-space: nowrap; }
+.colour-palette .mix-readout:empty { display: none; }
+.mix-readout .mix-swatch { width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--line); flex-shrink: 0; }
+.mix-readout .mix-label { font-family: var(--mono); color: var(--text); }
+.mix-badge { padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); line-height: 15px; overflow: hidden; text-overflow: ellipsis; }
+.mix-badge.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+.mix-badge.near { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.mix-badge.far { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); }
+.colour-palette.compact .mix-readout { margin-top: -1px; font-size: 10.5px; }
+.colour-palette.compact .mix-badge { line-height: 13px; padding: 0 5px; }
 #colourError:empty, #wallResult:empty { display: none; }
 #colourError, #wallResult { margin-top: 8px; }
 .wall-facts { width: 100%; border-collapse: collapse; margin-top: 6px; }

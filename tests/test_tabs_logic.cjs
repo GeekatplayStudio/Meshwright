@@ -69,6 +69,12 @@ test('the cost estimate stays with its model; forgetting a slicer match is about
     assert.equal(logic.DOING.calibrate_cost, 'Matching your slicer');
 });
 
+test('the mixing preview stays with its model, and a late one for another tab is dropped quietly', () => {
+    assert.ok(!logic.isGlobal('mix_preview'), 'it is about the paint of the model on screen');
+    assert.ok(logic.QUIET.has('mix_preview'), 'it changes nothing: no toast, the tab is not marked as changed');
+    assert.equal(logic.DOING.mix_preview, undefined, 'never announced as finished work');
+});
+
 test('Make printable stays with its model; Stop reaches it on whichever tab it runs', () => {
     assert.ok(!logic.isGlobal('make_printable'), 'a run is about the model on screen when it was asked');
     assert.equal(logic.DOING.make_printable, 'Make printable', 'named in the "finished in another tab" toast');

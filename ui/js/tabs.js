@@ -39,9 +39,10 @@
     ]);
 
     // Quick looks that change nothing, which the card asks for again whenever its tab is
-    // shown (Cost and time). An answer that comes back after its tab was left is
-    // dropped without a word: no toast, and the tab is not marked as changed.
-    const QUIET = new Set(['estimate_cost']);
+    // shown (Cost and time, the Use CMYK preview in Colour printing). An answer that
+    // comes back after its tab was left is dropped without a word: no toast, and the
+    // tab is not marked as changed.
+    const QUIET = new Set(['estimate_cost', 'mix_preview']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.

@@ -78,6 +78,7 @@ that `undo` takes back) or *saving* (writes a file).
 | `check_walls` | `min_wall_mm`, `nozzle_mm` | Where walls are too thin |
 | `measure_ring` | — | Ring size (ISO/US), roundness, thinnest wall |
 | `colour_info` | — | The model's colours and filament painting |
+| `mix_preview` | `inks=[]`, `colours=[]` | How each of the model's filament colours would print if mixed by alternating layers of a few filaments (`inks`: 2 to 9 hex colours; empty = cyan, magenta, yellow, white, black). Per colour: the recipe (`"C1 : Y3"` = one layer cyan to three yellow), the colour it really prints as, and the ΔE2000 from the colour asked for (over 6 = out of reach). `colours` asks about those hex colours instead, with no model needed. Changes nothing; export still prints each colour as its own filament |
 | `filament_changes` | `holds=0`, `layer_mm=0.2`, `scale_unit="mm"`, `printer_id=""` | For a painted model: how many filament changes the print makes, and how many are spools swapped by hand because the printer holds fewer filaments than the model uses (with the heights of the first swaps). `holds` 0 takes it from `printer_id` |
 | `list_slicers` | — | The slicers installed on this PC, with the id `open_in_slicer` takes |
 | `states` | — | The numbered states of this session |

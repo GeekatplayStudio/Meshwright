@@ -28,6 +28,13 @@ present on your machine.
 | libspatialindex (bundled by Rtree) | MIT | https://github.com/libspatialindex/libspatialindex |
 | OpenCV (opencv-python) | Apache-2.0 | https://opencv.org |
 
+### Re-implemented in Meshwright's own code
+
+| Work | Licence | Source | Where |
+|---|---|---|---|
+| prusa-fdm-mixer colour-mixing model (calibration v7), © 2026 Ondrej Bartas (Prusa Research s.r.o.) and contributors | MIT | https://github.com/prusa3d/prusa-fdm-mixer | `engine/cmyk/model.py` re-implements its published method and constants; no Prusa code is included or run. Its measurement sets (`fitting-set.jsonl`, `holdout-set.jsonl`) are copied unchanged, with its licence, into `tests/fixtures/prusa_fdm_mixer/` as test data only. |
+| CIEDE2000 colour difference | Public formula | Sharma, Wu and Dalal (2005), *The CIEDE2000 Color-Difference Formula: Implementation Notes, Supplementary Test Data, and Mathematical Observations* | `engine/colour_math.py`, tested against the paper's test pairs |
+
 ## Copyleft — read before redistributing binaries
 
 | Component | Licence | Source |

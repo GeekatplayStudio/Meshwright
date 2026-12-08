@@ -114,6 +114,13 @@ hiddenimports = [
     "engine.slicers",
     "engine.filament_changes",
     "engine.cost",
+    # Imported lazily by the service: the colour mixing preview.
+    "engine.colour_math",
+    "engine.cmyk",
+    "engine.cmyk.model",
+    "engine.cmyk.palette",
+    "engine.cmyk.gamut",
+    "engine.cmyk.plan",
     # Imported lazily from app.py the first time the page asks about updates.
     "engine.updater",
     "engine.update_helper",

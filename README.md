@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.4.3-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.4-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -49,6 +49,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Scene files | Floor and walls welded to your model | **Lists what is in the file and lets you pick**, grouped by your own Blender collections |
 | Will it print? | You find out after six hours | **Checked against your actual printer** — 216 machines, resin and filament — before you slice |
 | Getting it ready | A dozen buttons in the right order | **Make printable**: repair, size, walls, print check and cost in one go, each step reported and undoable |
+| Colour from few spools | One filament per colour | **CMYK mixing preview**: the layer recipe for every colour, and what it really prints as |
 | Cost and time | Slice it to find out | **Grams, money and hours before you slice**, honest about how far off they may be |
 | Opening a file | A row of identical Windows icons | Meshwright's **own browser, with a picture of every model** and its triangle count |
 | Automation | GUI only | **MCP server** + Python API on the identical engine |
@@ -60,7 +61,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.3.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.4.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -360,6 +361,8 @@ Specks of colour smaller than the nozzle can print are folded into their surroun
 <br><em>A filament the model never had, added and brushed on by hand.</em>
 </div>
 
+**More colours than spools: mixing (CMYK preview).** A printer cannot blend plastic in the nozzle, but thin layers of different filaments printed one after another read as one colour from a little way off, like the dots in a printed picture. Turn on **Use CMYK** and Meshwright works out, for every colour on the model, the layer recipe that comes closest from the filaments you load — *C1 : Y1* is one layer of cyan, one of yellow, repeated — and how close it gets. The **Ideal** view shows the model as the mixes really print, and **Out of reach** marks what those filaments cannot make. The prediction is Meshwright's own re-implementation of Prusa Research's measured mixing model (prusa-fdm-mixer, MIT), tested against Prusa's own measurements of real prints. It is a preview for now: export still prints one filament per colour, and printing the mixes comes next.
+
 **Walls are checked against the nozzle** in the **Wall thickness** card, which stands on its own because thin walls spoil a one-colour print just as surely: anything thinner than two lines (0.8 mm on a 0.4 mm nozzle) is measured and reported, and *Thicken thin walls* pushes the surface out only where it is too thin — without adding or removing a face, so any colours stay put. A model that arrives a fraction of a millimetre tall — a file made in metres — is told apart from one with thin walls: the card says the size is the problem and sets it for you.
 
 <div align="center">
@@ -561,6 +564,7 @@ Meshwright is a careful integration of the best open mesh libraries. Full credit
 | [pywebview](https://pywebview.flowrl.com/) | Desktop shell (Edge WebView2) | BSD-3 |
 | [ufbx](https://github.com/ufbx/ufbx) | FBX fallback loader | MIT |
 | [MCP SDK](https://github.com/modelcontextprotocol/python-sdk) | MCP server | MIT |
+| [prusa-fdm-mixer](https://github.com/prusa3d/prusa-fdm-mixer) (method, re-implemented) | The colour a layer mix prints as; its measurements are the tests | MIT |
 
 ⚠ **Licensing note** — Meshwright's own code is MIT. PyMeshLab and pymeshfix are **GPL-3**. Using them is fine; redistributing a bundled binary means complying with the GPL. Both are optional — the pipeline degrades gracefully without them. See [docs/LICENSES.md](docs/LICENSES.md).
 

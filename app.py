@@ -507,6 +507,10 @@ class AppApi:
                                          printer_id=printer_id)
 
     @_guarded
+    def mix_preview(self, inks=None, colours=None) -> dict:
+        return self.svc.mix_preview(inks=inks, colours=colours)
+
+    @_guarded
     def set_filament_colour(self, slot: int, colour: str) -> dict:
         return self.svc.set_filament_colour(slot, colour)
 

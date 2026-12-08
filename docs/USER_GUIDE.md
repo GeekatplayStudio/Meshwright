@@ -376,6 +376,30 @@ list: set them to match, or press **Sync** to read the real spools off the print
 3MF in Meshwright again and it shows the colours you exported it with. OBJ keeps
 the colours for other programs. An STL saved here remembers its colours for Meshwright itself — open it again and they are back — but slicers do not read colour from an STL, so print from the 3MF.
 
+### Mixing colours from a few filaments (CMYK preview)
+
+A printer cannot blend plastic in the nozzle, but it can print thin layers of different filaments
+one after another, and from a little way off the eye sees the mix, like the dots in printed
+pictures. With cyan, magenta, yellow, white and black loaded, that makes a few dozen colours
+from five spools.
+
+Turn on **Use CMYK** in the Colour printing card once the model has its filament colours. The
+**Inks** row shows the filaments you would load (cyan, magenta, yellow, white and black to
+start with); change any of them to the colour of your own spool, add more (up to 9) or remove
+some (down to 2). Each colour in the list then shows its **recipe**, such as *C1 : Y1* (one layer
+of cyan, then one of yellow, again and again) or *C1 : Y3*, and how close the mix comes:
+*matches*, *close*, or *out of reach* when it is more than 6 away (ΔE, the usual
+measure of how different two colours look; under about 2 most people cannot tell them apart).
+
+Switch the view to see the result on the model: **Ideal** draws every colour as its mix really
+prints, and **Out of reach** marks the colours the loaded filaments cannot make. A bright
+screen green is a common one: no mix of real filaments is that vivid.
+
+This release is a **preview**: exporting still prints each colour as its own filament. Printing
+the mixes comes in a following release. The mixing predictions come from Prusa Research's
+measurements of real prints (their prusa-fdm-mixer model, MIT licence), made on a Prusa XL with
+Prusament and Fiberlogy PLA; other filaments and printers can differ a little.
+
 ## Wall thickness
 
 In **Before you print**, for every model, coloured or not. A wall thinner than two lines of plastic

@@ -65,6 +65,18 @@
     const NO_PRINTER_TOP = 7;          // the buttons offered before a printer is known
     const CHANGES_WAIT_MS = 300;
 
+    // Use CMYK (mix.js): mixing each colour from a few filaments, a preview only.
+    const MX = () => (window.meshwrightMix && window.meshwrightMix.logic) || null;
+    const MIX_WAIT_MS = 150;
+    const MIX_MISSING = 'This copy of Meshwright cannot preview mixed colours yet: its desktop part is older '
+        + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
+    let mixAnswer = null;     // {mix, key}: the last answer, and the colours and inks it is about
+    let mixAsked = '';        // what was last asked, so the same question is not asked twice
+    let mixSeq = 0;
+    let mixTimer = 0;
+    let mixError = '';
+    let mixView = 'asked';    // what the viewport shows while mixing is on: asked, ideal or reach
+
     let prefs = { ...DEFAULTS };
     let colours = null;       // the engine's colour summary for the current state
     let stateNow = null;      // the model state the panel is showing, and its tab
@@ -270,6 +282,9 @@
         if (!['all', 'range', 'swatches'].includes(prefs.brushLimit)) prefs.brushLimit = 'all';
         const open = prefs.open && typeof prefs.open === 'object' ? prefs.open : {};
         prefs.open = { swatches: !!open.swatches, range: !!open.range, brush: !!open.brush };
+        // Use CMYK and the inks loaded for it; which view was showing is not kept.
+        const mixSaved = prefs.mix && typeof prefs.mix === 'object' ? prefs.mix : {};
+        prefs.mix = { on: !!mixSaved.on, inks: MX() ? MX().cleanInks(mixSaved.inks) : [] };
     }
     function savePrefs() {
         try { localStorage.setItem(REMEMBER, JSON.stringify(prefs)); } catch { /* a preference, not a requirement */ }
@@ -583,7 +598,13 @@
                 if (into) mergeInto(slot, into, merge);
             });
 
-            li.append(number, swatch, name, merge);
+            // Its mixing recipe while Use CMYK is on, on a line of its own under the row,
+            // filled in place by renderMixRows.
+            const readout = document.createElement('span');
+            readout.className = 'mix-readout';
+            readout.dataset.slot = slot;
+
+            li.append(number, swatch, name, merge, readout);
             box.appendChild(li);
         }
 
@@ -701,10 +722,12 @@
     function render() {
         renderSource();
         renderResult();
+        renderMix();
         renderTools();
         updateExportNote();
         updateButtons();
         scheduleChanges();
+        scheduleMix();
     }
 
     /* ---------- the viewport ---------- */
@@ -716,7 +739,7 @@
         const shows = $('chkColourShow').checked ? viewSwitch().shows : null;
         if (shows === 'paint') {
             if (claim && app().dropPieceHighlight) app().dropPieceHighlight();
-            v.showPaint(palette());
+            v.showPaint(shownPalette());
         } else if (shows === 'own' && v.hasPaint()) {
             // Not reduced yet, but the model came with a colour on every face: show them.
             stopBrush();
@@ -732,11 +755,258 @@
     /* While the colour picker is open: repaint locally, once per frame, no engine call. */
     function previewSwatch(slot, hex) {
         if (!$('chkColourShow').checked) return;
+        // Ideal and Out of reach show mixes; the new colour's mix is asked for once it is set.
+        if (shownView() !== 'asked') return;
         cancelAnimationFrame(liveFrame);
         liveFrame = requestAnimationFrame(() => {
             const v = viewer();
             if (v) v.showPaint(palette().map(e => (Number(e.slot) === slot ? { ...e, hex } : e)));
         });
+    }
+
+    /* ---------- Use CMYK: mixing each colour from a few filaments ----------
+       A preview only: it asks the engine (mix_preview, which changes nothing) for the
+       recipe of each filament colour, shows it beside each row, and can draw the model
+       in the mixed colours. Only the colours handed to the viewer change, never the
+       paint, and an answer counts only for the very colours and inks it was asked
+       about: any other paint (undo, a new reduce, a merge, another tab) shows its own
+       colours until its own answer is in. */
+    const mixFresh = () => !!(mixAnswer && MX() && mixAnswer.key === mixWantKey());
+
+    function mixWantKey() {
+        const L = MX();
+        return L ? `${L.coloursKey(palette())}|${L.inksKey(prefs.mix.inks)}` : '';
+    }
+
+    /* What the viewport shows: Asked unless mixing is on, in sight and up to date. */
+    function shownView() {
+        const L = MX();
+        if (!L) return 'asked';
+        return L.effectiveView(mixView, { on: prefs.mix.on, open: $('colourFold').open, painted: !!paint(), fresh: mixFresh() });
+    }
+
+    function shownPalette() {
+        const view = shownView();
+        if (view === 'asked') return palette();
+        const css = getComputedStyle(document.documentElement);
+        const token = name => css.getPropertyValue(name).trim() || undefined;
+        return MX().viewPalette(palette(), mixAnswer.mix, view, { warn: token('--bad'), dim: token('--muted') });
+    }
+
+    /* Put the colours of the chosen view on the model, if the filaments are what it shows. */
+    function followMixView() {
+        const v = viewer();
+        if (!v || !$('chkColourShow').checked || viewSwitch().shows !== 'paint') return;
+        v.showPaint(shownPalette());
+    }
+
+    function forgetMix() {
+        clearTimeout(mixTimer);
+        mixSeq++;
+        mixAnswer = null;
+        mixAsked = '';
+        mixError = '';
+    }
+
+    function scheduleMix() {
+        const L = MX();
+        if (!L || !prefs.mix.on || !paint() || !hasModel() || !$('colourFold').open) {
+            // Nothing to show it in (a shut card, no paint): a question on its way is
+            // dropped, and asked again once there is.
+            if (mixAsked && !mixFresh()) { clearTimeout(mixTimer); mixSeq++; mixAsked = ''; }
+            return;
+        }
+        const fn = bridge('mix_preview');
+        if (!fn) {
+            if (api() && mixError !== MIX_MISSING) { mixError = MIX_MISSING; renderMix(); }
+            return;
+        }
+        const want = mixWantKey();
+        if (mixFresh() || want === mixAsked) return;
+        mixAsked = want;
+        clearTimeout(mixTimer);
+        const seq = ++mixSeq;
+        mixTimer = setTimeout(() => askMix(fn, seq), MIX_WAIT_MS);
+        renderMixSummary();
+    }
+
+    async function askMix(fn, seq) {
+        const L = MX();
+        let res;
+        try {
+            res = await fn(L.toSend(prefs.mix.inks));
+        } catch (e) {
+            res = { success: false, thrown: e && e.message ? e.message : String(e) };
+        }
+        if (seq !== mixSeq) return;                          // asked again since
+        if (!res || res.stale) { mixAsked = ''; return; }    // its tab was left: asked again on return
+        if (!res.success || !res.mix) {
+            // Not asked again for the same colours: the next change asks afresh.
+            // The engine's own words already say what to do; anything else gets a way out.
+            const said = String((res && res.error) || '').trim();
+            const why = res && res.thrown ? ` (${res.thrown})` : '';
+            mixError = `${said || `The mixes could not be worked out${why}. Try changing an ink, or turn Use CMYK off and on again.`} `
+                + 'If it keeps happening, the Console has the details.';
+            renderMix();
+            return;
+        }
+        mixError = '';
+        mixAnswer = { mix: res.mix, key: `${L.answerKey(res.mix)}|${L.inksKey(res.mix.inks)}` };
+        renderMix();
+        followMixView();
+    }
+
+    function renderMix() {
+        const L = MX();
+        const block = $('colourMix');
+        block.classList.toggle('hidden', !L || !paint());
+        if (!L || !paint()) return;
+        const on = !!prefs.mix.on;
+        $('chkColourMix').checked = on;
+        $('colourMixBody').classList.toggle('hidden', !on);
+        $('colourMixError').innerHTML = on && mixError ? `<div class="ring-note">${text(mixError)}</div>` : '';
+        renderInks();
+        renderMixView();
+        renderMixSummary();
+        renderMixRows();
+    }
+
+    /* The inks as the engine named them, when the last answer is about these inks. */
+    function inksShown() {
+        const L = MX();
+        const inks = prefs.mix.inks;
+        const answer = mixAnswer && mixAnswer.mix && Array.isArray(mixAnswer.mix.inks) ? mixAnswer.mix.inks : null;
+        const same = answer && L.inksKey(answer) === L.inksKey(inks);
+        return inks.map((ink, i) => (same ? { ...ink, name: answer[i].name, code: answer[i].code } : ink));
+    }
+
+    /* The ink chips: rebuilt only when how many there are changes, so a colour being
+       picked is never pulled out from under the pointer. */
+    function renderInks() {
+        const L = MX();
+        const list = $('colourInks');
+        const inks = inksShown();
+        if (list.dataset.sig !== String(inks.length)) {
+            list.innerHTML = '';
+            inks.forEach((_, i) => {
+                const li = document.createElement('li');
+                li.dataset.index = i;
+                li.innerHTML = '<input type="color"><span class="mix-code"></span>'
+                    + '<button type="button" class="link" data-remove>&times;</button>';
+                list.appendChild(li);
+            });
+            list.dataset.sig = String(inks.length);
+        }
+        const few = inks.length <= L.MIN_INKS;
+        list.querySelectorAll('li').forEach((li, i) => {
+            const ink = inks[i];
+            const name = ink.name ? L.inkName(ink) : 'This filament';
+            const code = ink.code || '…';
+            const swatch = li.querySelector('input');
+            if (document.activeElement !== swatch) swatch.value = cleanHex(ink.hex);
+            swatch.setAttribute('aria-label', `Ink ${i + 1}: ${name}. Change it to the colour of your spool.`);
+            swatch.title = `${name} (${code}). Click to change it to the colour of your spool.`;
+            li.querySelector('.mix-code').textContent = code;
+            const remove = li.querySelector('[data-remove]');
+            remove.disabled = few;
+            remove.title = few ? `Mixing needs at least ${L.MIN_INKS} filaments.` : `Remove ${name}`;
+            remove.setAttribute('aria-label', `Remove ink ${i + 1}, ${name}`);
+        });
+        const full = inks.length >= L.MAX_INKS;
+        $('btnColourInkAdd').disabled = full;
+        $('btnColourInkAdd').title = full ? `${L.MAX_INKS} filaments is the most mixing can use.` : 'Add another filament to mix with';
+        $('btnColourInksReset').classList.toggle('hidden', L.isDefault(prefs.mix.inks));
+    }
+
+    function setInks(next, focusIndex) {
+        if (!next) return;
+        prefs.mix.inks = next;
+        savePrefs();
+        renderMix();
+        scheduleMix();
+        // The old mixes are about other inks: the model shows its own colours until the new ones are in.
+        followMixView();
+        if (focusIndex != null) {
+            const li = $('colourInks').querySelectorAll('li')[focusIndex];
+            const el = li && li.querySelector('input');
+            if (el) el.focus();
+        }
+    }
+
+    function renderMixView() {
+        const L = MX();
+        $('colourMixView').querySelectorAll('button').forEach(b => {
+            const on = b.dataset.view === mixView;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+        });
+        const fresh = mixFresh();
+        const out = fresh ? (mixAnswer.mix.colours || []).filter(c => c.out_of_gamut).length : 0;
+        const hint = $('colourMixViewHint');
+        if (mixView !== 'asked' && !fresh) {
+            hint.textContent = mixError
+                ? 'The model shows its own colours: the mixes could not be worked out (the reason is below).'
+                : 'Working out the mixes… The model shows its own colours until then.';
+        } else {
+            const key = mixView === 'reach' && out ? '<span class="mix-view-key" aria-hidden="true"></span> ' : '';
+            hint.innerHTML = key + text(L.viewHint(mixView, out));
+        }
+    }
+
+    function chooseView(view, focus) {
+        const L = MX();
+        if (!L || !L.VIEWS.includes(view)) return;
+        mixView = view;
+        renderMixView();
+        followMixView();
+        if (focus) {
+            const b = $('colourMixView').querySelector(`button[data-view="${view}"]`);
+            if (b) b.focus();
+        }
+    }
+
+    function renderMixSummary() {
+        const box = $('colourMixSummary');
+        if (!prefs.mix.on || !paint()) { box.innerHTML = ''; return; }
+        if (!mixFresh()) {
+            box.classList.add('pending');
+            // An answer about the colours just before stays readable while the next is worked out.
+            if (!box.innerHTML || mixError) box.innerHTML = mixError ? '' : '<div class="mix-line">Working out the mixes…</div>';
+            return;
+        }
+        const said = MX().summary(mixAnswer.mix, palette());
+        box.classList.remove('pending');
+        box.innerHTML = `<div class="mix-line ${said.tone}">${text(said.line)}</div><p class="hint">${text(said.small)}</p>`;
+    }
+
+    /* Each filament's recipe, beside its name, changed in place. */
+    function renderMixRows() {
+        const L = MX();
+        const fresh = prefs.mix.on && mixFresh();
+        const bySlot = new Map(fresh ? (mixAnswer.mix.colours || []).map(c => [Number(c.slot), c]) : []);
+        const inks = fresh ? mixAnswer.mix.inks : [];
+        const limit = fresh ? Number(mixAnswer.mix.limit) || L.LIMIT_DE : L.LIMIT_DE;
+        $('colourPalette').querySelectorAll('.mix-readout').forEach(el => {
+            const c = bySlot.get(Number(el.dataset.slot));
+            if (!c) { el.innerHTML = ''; el.removeAttribute('title'); return; }
+            const b = L.badge(c.delta_e, c.out_of_gamut, limit);
+            el.innerHTML = `<span class="mix-swatch" style="background:${cleanHex(c.hex)}"></span>`
+                + `<span class="mix-label">${text(c.label)}</span>`
+                + `<span class="mix-badge ${b.tone}">${text(b.text)}</span>`;
+            el.title = L.describeColour(c, inks, limit);
+        });
+    }
+
+    function setMixOn(on) {
+        prefs.mix.on = !!on;
+        savePrefs();
+        // Switched off, the model goes back to its own colours; switched on, it starts there.
+        mixView = 'asked';
+        if (!on) { clearTimeout(mixTimer); mixAsked = ''; mixError = ''; }
+        renderMix();
+        scheduleMix();
+        followMixView();
     }
 
     /* ---------- running things ---------- */
@@ -1654,6 +1924,7 @@
         colours = null;
         stateNow = null;
         forgetChanges();
+        forgetMix();
         keepWalls = takeOver = false;
         picked = new Set();
         pickedFrom = '';
@@ -1938,6 +2209,47 @@
 
         $('btnColourTidy').addEventListener('click', tidy);
         $('colourDetail').addEventListener('change', renderTidyHint);
+
+        // ---- Use CMYK ----
+        $('chkColourMix').addEventListener('change', () => setMixOn($('chkColourMix').checked));
+        $('colourInks').addEventListener('change', e => {
+            const li = e.target.closest('li[data-index]');
+            if (!li || e.target.type !== 'color' || !MX()) return;
+            setInks(MX().setInk(prefs.mix.inks, Number(li.dataset.index), e.target.value));
+        });
+        $('colourInks').addEventListener('click', e => {
+            const b = e.target.closest('[data-remove]');
+            const li = b && b.closest('li[data-index]');
+            if (!li || b.disabled || !MX()) return;
+            const i = Number(li.dataset.index);
+            const next = MX().removeInk(prefs.mix.inks, i);
+            if (!next) return;
+            setInks(next);
+            const left = $('colourInks').querySelectorAll('[data-remove]');
+            const focus = left[Math.min(i, left.length - 1)];
+            (focus && !focus.disabled ? focus : $('btnColourInkAdd')).focus();
+        });
+        $('btnColourInkAdd').addEventListener('click', () => {
+            const next = MX() && MX().addInk(prefs.mix.inks);
+            if (next) setInks(next, next.length - 1);
+        });
+        $('btnColourInksReset').addEventListener('click', () => {
+            if (MX()) setInks(MX().cleanInks(MX().DEFAULT_INKS));
+            $('btnColourInkAdd').focus();
+        });
+        $('colourMixView').addEventListener('click', e => {
+            const b = e.target.closest('button[data-view]');
+            if (b) chooseView(b.dataset.view, false);
+        });
+        $('colourMixView').addEventListener('keydown', e => {
+            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+            if (!step || !MX()) return;
+            e.preventDefault();
+            const views = MX().VIEWS;
+            chooseView(views[(views.indexOf(mixView) + step + views.length) % views.length], true);
+        });
+        // Shut, the card cannot say what Ideal or Out of reach mean: the model shows its own colours.
+        fold.addEventListener('toggle', followMixView);
 
         render();
     });
