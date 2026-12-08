@@ -1,6 +1,8 @@
 # Wax & Metal — making an AI-generated ring castable
 
-**Status:** proposal, nothing built
+**Status:** Phases 1 and 2 built and shipped in 1.7.0 (`engine/jewellery.py`, `ui/js/ring.js`: measure, then
+**Fix this ring** — round bore at the chosen size, thickening, shrinkage allowance, Blender bevel). Phase 3
+(other items, a metal weight estimate) is not built, as §9 says: only if wanted.
 **Version:** draft 1, 25 September 2026
 **Author:** Geekatplay Studio · Vladimir Chopine
 

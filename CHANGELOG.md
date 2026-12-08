@@ -4,6 +4,15 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [2.3.3] - 2026-12-07
+
+A documentation update; Meshwright itself works exactly as in 2.3.2.
+
+### Changed
+- **The ring design notes say what is built.** `docs/PRD-RINGS.md` still called itself a proposal;
+  measuring a ring and **Fix this ring** have shipped since 1.7.0, and the notes now say so and
+  what is still only an idea (other jewellery, a metal weight estimate).
+
 ## [2.3.2] - 2026-12-07
 
 Tabs in the background take less disk space, and two windows opened at once no longer step on each
