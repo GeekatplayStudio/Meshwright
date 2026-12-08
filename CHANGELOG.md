@@ -4,6 +4,11 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [2.3.2] - 2026-12-07
+
+Tabs in the background take less disk space, and two windows opened at once no longer step on each
+other.
+
 ### Changed
 - **Tabs you are not looking at take less disk space.** Older undo steps of a tab you have switched
   away from are now compressed too, as they already were for the tab on screen: about a third less
