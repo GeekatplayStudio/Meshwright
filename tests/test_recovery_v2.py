@@ -166,6 +166,61 @@ def test_after_a_normal_quit_every_tab_comes_back_exactly_put_away(textured, col
         back.close()
 
 
+@pytest.mark.parametrize("stale", [False, True])
+def test_texture_pictures_encoded_before_a_quit_are_not_encoded_again(textured, monkeypatch, stale):
+    """The maps as the page shows them (seconds to encode) come back with the tab,
+    but only if they were encoded for exactly the maps the tab comes back with."""
+    ws = _ws()
+    ws.open(textured)
+    svc = ws.active_service()
+    shown = svc.materials.get_ui_payload()
+    assert shown["albedo"]
+    folder = svc.store.dir
+    ws.close(keep_recovery=True, reason="quit")
+    path = os.path.join(folder, P.UI_PAYLOAD)
+    assert os.path.isfile(path), "a quit keeps the encoded pictures"
+    if stale:
+        saved = json.load(open(path, encoding="utf-8"))
+        json.dump(dict(saved, version=saved["version"] - 1), open(path, "w", encoding="utf-8"))
+    back = _ws()
+    try:
+        back.restore_previous()
+        got = back.tabs[back.order[0]].svc
+        got.unpark()
+        remembered = got.materials.remembered_ui_payload()
+        if stale:
+            assert remembered is None, "pictures of other maps are never shown"
+            return
+        assert remembered is not None
+        assert remembered["version"] == got.materials.version
+        assert {k: v for k, v in remembered.items() if k != "version"} == \
+               {k: v for k, v in shown.items() if k != "version"}
+        from PIL import Image
+        monkeypatch.setattr(Image.Image, "save", lambda *a, **k: pytest.fail("encoded again"))
+        assert got.materials.get_ui_payload() is remembered
+    finally:
+        back.close()
+
+
+def test_after_a_crash_the_pictures_saved_with_the_last_change_come_back(textured):
+    ws = _ws()
+    ws.open(textured)
+    svc = ws.active_service()
+    shown = svc.materials.get_ui_payload()
+    svc.set_size(40.0)                             # the autosave of this change keeps them too
+    _flush(ws)
+    _crash(ws)
+    back = _ws()
+    try:
+        assert back.restore_previous()["reason"] == "crash"
+        got = back.tabs[back.order[0]].svc
+        got.unpark()
+        remembered = got.materials.remembered_ui_payload()
+        assert remembered is not None and remembered["albedo"] == shown["albedo"]
+    finally:
+        back.close()
+
+
 def test_the_tab_on_screen_is_shown_and_the_others_stay_on_disk(textured, coloured, tmp_path):
     stl = _stl(tmp_path, "plain.stl")
     ws = _ws()
@@ -306,6 +361,44 @@ def test_the_undo_files_and_the_recovery_copy_are_one_set_of_files(textured):
         ws.close()
 
 
+def test_every_file_the_recovery_copy_names_is_on_the_disk_before_the_copy(textured, monkeypatch):
+    """A power cut must never leave a tab.json naming a file still in the write cache."""
+    events = []
+    real_fsync, real_json = os.fsync, P.ParkStore.write_json
+    monkeypatch.setattr(P.os, "fsync", lambda fd: (events.append("fsync"), real_fsync(fd))[1])
+
+    def json_spy(self, name, doc, sync=False):
+        events.append(("json", name, sync))
+        return real_json(self, name, doc, sync=sync)
+
+    monkeypatch.setattr(P.ParkStore, "write_json", json_spy)
+    ws = _ws()
+    try:
+        ws.open(textured)
+        svc = ws.active_service()
+        svc.spill_from_faces = 0                       # undo steps go to disk unflushed first
+        for size in (50, 60, 70):
+            svc.set_size(float(size))
+        assert svc.store.flush(timeout=30)
+        store = svc._park
+        named = set(P._keys_in(P.read_bundle(store.root)))
+        assert named and named <= store._synced, f"not flushed: {sorted(named - store._synced)}"
+        last = max(i for i, e in enumerate(events) if isinstance(e, tuple) and e[1] == P.BUNDLE)
+        assert events[last][2] is True and "fsync" in events[:last]
+    finally:
+        ws.close()
+
+
+def test_an_undo_step_spilled_to_disk_is_not_flushed(tmp_path, monkeypatch):
+    """Only the recovery copy pays for the flush; spilling undo steps stays as fast as before."""
+    calls = []
+    monkeypatch.setattr(P.os, "fsync", lambda fd: calls.append(fd))
+    store = P.ParkStore(str(tmp_path / "park"))
+    key = store.write(np.arange(1000, dtype=np.float32), "v")
+    assert calls == [] and key not in store._synced
+    assert store.write(np.zeros(10), "w", sync=True) and len(calls) == 1
+
+
 # ====================================================================== a crash
 def _restored_current(ws) -> MeshService:
     svc = ws.tabs[ws.order[0]].svc
@@ -369,14 +462,14 @@ def test_a_crash_while_arrays_are_being_written_keeps_the_last_committed_change(
     real_write = P.ParkStore.write
     calls = {"n": 0}
 
-    def dies(self, obj, name):
+    def dies(self, obj, name, sync=False):
         calls["n"] += 1
         if calls["n"] > 0:
             # Half an array on disk under its temporary name, then the end.
             with open(self.path("half") + ".tmp", "wb") as fh:
                 fh.write(b"\x93NUMPY")
             raise OSError("the process stopped here")
-        return real_write(self, obj, name)
+        return real_write(self, obj, name, sync=sync)
 
     with monkeypatch.context() as m:
         m.setattr(P.ParkStore, "write", dies)
@@ -480,7 +573,7 @@ def test_a_tab_stopped_before_any_of_it_was_written_is_named_and_its_empty_folde
     ws.active_service().set_size(30.0)
     _flush(ws)
     with monkeypatch.context() as m:
-        m.setattr(P.ParkStore, "write", lambda self, obj, name: (_ for _ in ()).throw(OSError("stopped")))
+        m.setattr(P.ParkStore, "write", lambda self, obj, name, sync=False: (_ for _ in ()).throw(OSError("stopped")))
         ws.open(b)
         ws.active_service().store.flush(timeout=30)
     folder_b = ws.active_service().store.dir

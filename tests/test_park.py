@@ -483,11 +483,11 @@ def test_a_park_that_fails_part_way_leaves_no_marker_and_the_model_open(textured
     before = everything(svc)
     real, calls = P.ParkStore.write, []
 
-    def flaky(store, obj, name):
+    def flaky(store, obj, name, sync=False):
         calls.append(name)
         if len(calls) == 3:
             raise OSError(28, "No space left on device")
-        return real(store, obj, name)
+        return real(store, obj, name, sync=sync)
 
     monkeypatch.setattr(P.ParkStore, "write", flaky)
     with pytest.raises(ServiceError, match="could not be put away"):

@@ -10,6 +10,12 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
   for, not the model's size, and now the message does too. Because it sometimes cannot settle and
   is stopped after two minutes, it also says the longest it can take, for example "about 30 seconds,
   at most about 3 minutes". Decimate and Uniform give a closer figure too.
+- **A power cut no longer costs you the tab you were working on.** The copy Meshwright keeps of each
+  open model is now fully on the disk before it counts, so a power cut seconds after a change brings
+  that model back as it was at its last change. It used to be possible for that one tab to be missing.
+- **Textured models show their textures at once after a restart.** The textures as the viewport shows
+  them are kept with the model, so a textured tab brought back after closing Meshwright, or after a
+  crash, no longer spends a second or two preparing them again.
 
 ## [2.3.0] - 2026-12-07
 

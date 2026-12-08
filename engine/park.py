@@ -541,6 +541,7 @@ class ParkStore:
         self._packed = set()                              # keys whose file is the compressed form
         self._tried = set()                               # keys that would not compress enough
         self._leftover = {}                               # key -> bytes of a raw file that could not be deleted yet
+        self._synced = set()                              # keys whose file is known to be on the disk itself
         self._closed = False
         # Bumped by anything that should cancel a compaction under way: the folder
         # deleted or moved, a park beginning. One that finds it changed gives up.
@@ -583,6 +584,7 @@ class ParkStore:
                     continue
             for key, sizes in forms.items():
                 self._used.add(key)
+                self._synced.add(key)                     # it outlived the run that wrote it
                 if "packed" in sizes:
                     # Both forms: a compaction stopped between its rename and its delete.
                     # The compressed one counts; the raw one goes at the next tidy.
@@ -751,10 +753,19 @@ class ParkStore:
         return self._inline[ref.token]
 
     # ------------------------------------------------------------ writing
-    def write(self, obj, name: str) -> str:
-        """Write one array or image (once) and return its key. Raises OSError."""
+    def write(self, obj, name: str, sync: bool = False) -> str:
+        """
+        Write one array or image (once) and return its key. Raises OSError.
+
+        `sync` makes sure the file is really on the disk, not only in the system's
+        write cache, before this returns: the recovery copy needs that, or a power
+        cut seconds after a change could leave a tab.json naming a file that never
+        reached the disk. A file written earlier without it is flushed now.
+        """
         key = self.key_of(obj)
         if key is not None:
+            if sync and key not in self._synced:
+                self._sync_existing(key)
             return key
         image = not isinstance(obj, np.ndarray)
         data = np.asarray(obj) if image else obj
@@ -770,6 +781,9 @@ class ParkStore:
                 with open(tmp, "wb") as fh:
                     np.save(fh, data, allow_pickle=False)
                     size = fh.tell()
+                    if sync:
+                        fh.flush()
+                        os.fsync(fh.fileno())
                 os.replace(tmp, path)
             except BaseException:
                 try:
@@ -778,8 +792,22 @@ class ParkStore:
                     pass
                 raise
             self._sizes[key] = size
+            if sync:
+                self._synced.add(key)
         self._register(obj, key)
         return key
+
+    def _sync_existing(self, key: str) -> None:
+        """Flush a file written earlier without `sync` (an undo step spilled to disk)."""
+        with self._io:
+            path = self.zpath(key) if key in self._packed else self.path(key)
+            try:
+                # Flushing needs a handle that may write; nothing is written through it.
+                with open(path, "r+b") as fh:
+                    os.fsync(fh.fileno())
+            except OSError:
+                return                                    # tried again at the next save
+            self._synced.add(key)
 
     def _register(self, obj, key: str) -> None:
         self._live[key] = obj
@@ -789,7 +817,7 @@ class ParkStore:
         else:
             self._images[id(obj)] = (weakref.ref(obj), key)
 
-    def materialise(self, trees, keep=None) -> int:
+    def materialise(self, trees, keep=None, sync: bool = False) -> int:
         """
         Write the arrays and images in `trees` that are still only referenced, and
         let go of them. `keep` is what something in memory still holds (array
@@ -797,18 +825,23 @@ class ParkStore:
         would free nothing. None writes everything (parking).
 
         A write that fails leaves that reference holding its array, so nothing is
-        lost, and says so once. Returns the bytes written.
+        lost, and says so once. Returns the bytes written. `sync`: see `write`.
         """
         written = 0
         try:
             for tree in trees:
                 for leaf in leaves(tree):
-                    if not isinstance(leaf, (ArrayRef, ImageRef)) or leaf.obj is None:
+                    if not isinstance(leaf, (ArrayRef, ImageRef)):
+                        continue
+                    if leaf.obj is None:
+                        # Already on disk (an undo step spilled earlier): flushed once.
+                        if sync and leaf.key and leaf.key not in self._synced:
+                            self._sync_existing(leaf.key)
                         continue
                     if keep is not None and self._held_in(leaf, keep):
                         continue
                     before = self.total_bytes
-                    leaf.key = self.write(leaf.obj, leaf.name)
+                    leaf.key = self.write(leaf.obj, leaf.name, sync=sync)
                     leaf.obj = None
                     written += self.total_bytes - before
         except OSError as why:
@@ -1092,6 +1125,7 @@ class ParkStore:
                     pass
                 raise
             self._packed.add(key)
+            self._synced.add(key)
             self._sizes[key] = size
             try:
                 os.remove(raw_path)
@@ -1815,7 +1849,8 @@ class ParkMixin:
                             del self._displays[(gid, _key)]
                 maps = _pack_or_inline(dict(self.materials.maps), store, "m")
                 doc = self._bundle_tree(store, maps)
-                store.materialise([doc], keep=None)
+                # As the recovery copy, everything it names reaches the disk first.
+                store.materialise([doc], keep=None, sync=recovery)
                 payload = self.materials.remembered_ui_payload()
                 if payload is not None:
                     store.write_json(UI_PAYLOAD, payload)
@@ -2017,17 +2052,26 @@ class ParkMixin:
             return time.perf_counter() - t0
         for name, image in maps.items():
             setattr(self.materials, name, image)
+        saved_version = doc["materials"]["version"]
+        try:
+            with open(os.path.join(store.root, UI_PAYLOAD), encoding="utf-8") as fh:
+                payload = json.load(fh)
+        except (OSError, ValueError):
+            payload = None
+        if not isinstance(payload, dict) or payload.get("version") != saved_version:
+            payload = None                     # encoded for maps from before a later change
         if store.foreign:
             # Version numbers come from a counter in each process: the one saved by an
-            # earlier run could be handed out again here for different maps.
+            # earlier run could be handed out again here for different maps. The maps
+            # get a new one; pictures encoded for exactly these maps come along under it,
+            # so a textured tab brought back after a restart is not encoded again.
             self.materials._touch()
+            if payload is not None:
+                payload = dict(payload, version=self.materials.version)
         else:
-            self.materials.version = doc["materials"]["version"]
-            try:
-                with open(os.path.join(store.root, UI_PAYLOAD), encoding="utf-8") as fh:
-                    self.materials.remember_ui_payload(json.load(fh))
-            except (OSError, ValueError):
-                pass
+            self.materials.version = saved_version
+        if payload is not None:
+            self.materials.remember_ui_payload(payload)
         store.foreign = False
         current = self.current
         counts = list(current.shells.counts) if current.shells else None
@@ -2144,6 +2188,28 @@ class ParkMixin:
             self._autosaving = False
             lock.release()
 
+    def save_ui_payload(self) -> None:
+        """
+        Keep the maps as the page shows them (seconds to encode for a 2048px set)
+        beside the recovery copy, once per set of maps, so a textured tab brought
+        back after a restart shows at once. They are only ever taken back for the
+        maps they were encoded from (see `_restore`); a failure costs only that wait.
+        """
+        if self._parked or not self._recovery_folder():
+            return
+        store = self._park_store()
+        payload = self.materials.remembered_ui_payload()
+        if store is None or payload is None:
+            return
+        mark = (store.root, payload.get("version"))
+        if getattr(self, "_ui_payload_saved", None) == mark:
+            return
+        try:
+            store.write_json(UI_PAYLOAD, payload)
+        except OSError:
+            return
+        self._ui_payload_saved = mark
+
     def _checkpoint(self, sig) -> bool:
         """
         Write the recovery copy: the model's park bundle, without putting it away.
@@ -2166,7 +2232,9 @@ class ParkMixin:
             for name, image in dict(self.materials.maps).items():
                 maps[name] = None if image is None else _pack_or_none(image, store, f"m.{name}")
             doc = self._bundle_tree(store, maps, live=True)
-            store.materialise([doc], keep=None)
+            # Every file tab.json names must be on the disk before tab.json is: a
+            # power cut otherwise leaves a copy naming files that never arrived.
+            store.materialise([doc], keep=None, sync=True)
             store.write_json(BUNDLE, to_json(doc), sync=True)
         except (OSError, BundleError) as why:
             if not self._autosave_warned:
@@ -2177,6 +2245,7 @@ class ParkMixin:
         self._autosave_doc = doc
         self._autosave_sig = sig
         self._autosave_gid = self.current.gid
+        self.save_ui_payload()
         written = store.total_bytes - before
         store.collect(self._park_trees())
         session.last_write = {"seconds": round(time.perf_counter() - t0, 4),

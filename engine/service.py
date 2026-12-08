@@ -1943,6 +1943,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if not store.flush(timeout=10.0):
                 self.log("The very last change to this model could not be saved before closing; "
                          "the one before it was, and comes back next time.", "warn")
+            # Never waits on an operation still running: the pictures are only a head start.
+            if self.lock.acquire(timeout=1.0):
+                try:
+                    self.save_ui_payload()
+                finally:
+                    self.lock.release()
             COMPACTOR.forget(self)
             if self._park is not None:
                 self._park.freeze()
