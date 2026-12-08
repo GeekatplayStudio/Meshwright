@@ -38,6 +38,8 @@
         'cancel_make_printable',
         // The model pack's background picture and logo: kept for every pack, not one model's.
         'pack_brand', 'set_pack_background', 'set_pack_logo', 'clear_pack_brand',
+        // What each tool of a printer holds for Use CMYK: about the printer, kept for every model.
+        'cmyk_tools', 'set_cmyk_tools',
     ]);
 
     // Quick looks that change nothing, which the card asks for again whenever its tab is

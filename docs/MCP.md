@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-61 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+63 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -78,7 +78,8 @@ that `undo` takes back) or *saving* (writes a file).
 | `check_walls` | `min_wall_mm`, `nozzle_mm` | Where walls are too thin |
 | `measure_ring` | — | Ring size (ISO/US), roundness, thinnest wall |
 | `colour_info` | — | The model's colours and filament painting |
-| `mix_preview` | `inks=[]`, `colours=[]` | How each of the model's filament colours would print if mixed by alternating layers of a few filaments (`inks`: 2 to 9 hex colours; empty = cyan, magenta, yellow, white, black). Per colour: the recipe (`"C1 : Y3"` = one layer cyan to three yellow), the colour it really prints as, and the ΔE2000 from the colour asked for (over 6 = out of reach). `colours` asks about those hex colours instead, with no model needed. Changes nothing; export still prints each colour as its own filament |
+| `mix_preview` | `inks=[]`, `colours=[]`, `printer_id=""`, `layer_mm=0` | How each of the model's filament colours would print if mixed by alternating layers of a few filaments (`inks`: 2 to 9 hex colours; empty = cyan, magenta, yellow, white, black, or with `printer_id` that printer's colour tools from `cmyk_tools`). Per colour: the recipe (`"C1 : Y3"` = one layer cyan to three yellow), the colour it really prints as, and the ΔE2000 from the colour asked for (over 6 = out of reach). `colours` asks about those hex colours instead, with no model needed. `tools` says which tools the answer is for; on a painted model `stats` gives the tool changes (in all, the most in one layer, the mean), the extra minutes and the grams purged, with each recipe repeating over layers (1:3 = C, Y, Y, Y) and each tool visiting a layer once. `layer_mm` 0 = the printer's layer height, else 0.2. Changes nothing; export still prints each colour as its own filament |
+| `cmyk_tools` | `printer_id=""` | A printer's tools for colour mixing: how many, how it changes filament (`toolchanger` in seconds, or `single_nozzle`, which purges every change) and what each tool holds (`colour`, `support`, `spare` or `off`, with its colour). `custom` when the person has changed them; `warnings` say what to expect. Empty `printer_id` = the printer last used in `check_printer` or `estimate_cost`, else five tools on one nozzle. Changes nothing |
 | `filament_changes` | `holds=0`, `layer_mm=0.2`, `scale_unit="mm"`, `printer_id=""` | For a painted model: how many filament changes the print makes, and how many are spools swapped by hand because the printer holds fewer filaments than the model uses (with the heights of the first swaps). `holds` 0 takes it from `printer_id` |
 | `list_slicers` | — | The slicers installed on this PC, with the id `open_in_slicer` takes |
 | `states` | — | The numbered states of this session |
@@ -110,6 +111,7 @@ that `undo` takes back) or *saving* (writes a file).
 | `recolour` | `slot`, `hue=[from,to]`, `saturation`, `brightness`, `swatches`, `filament` | Send a colour range to one filament |
 | `set_filament_colour` / `add_filament` / `merge_colours` | … | Change, add or merge filaments |
 | `tidy_colours` / `clear_colours` | … | Remove specks / take the paint off |
+| `set_cmyk_tools` | `printer_id=""`, `tools` | Set a printer's tools for colour mixing: the block `cmyk_tools` returns with roles and colours changed, one slot per tool, 1 to 9 colour tools. How the printer changes filament stays its own. Leave `tools` out to go back to the printer's own. Kept for that printer between runs; not a model state, so `undo` does not take it back |
 | `undo` / `redo` / `revert` | — | Move between states; back to the file as loaded |
 
 ### Saving

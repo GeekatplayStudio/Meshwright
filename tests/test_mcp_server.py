@@ -36,7 +36,8 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
         "simplify", "retopologize", "remove_shells", "keep_shells", "merge_shells", "simplify_shells",
         "move_shells", "rotate", "set_size", "thicken_walls", "fix_ring", "unwrap_uvs", "make_textures",
         "reload_textures", "reduce_colours", "recolour", "set_filament_colour", "add_filament",
-        "merge_colours", "tidy_colours", "clear_colours", "undo", "redo", "revert", "export_stl",
+        "merge_colours", "tidy_colours", "clear_colours", "mix_preview", "cmyk_tools", "set_cmyk_tools",
+        "undo", "redo", "revert", "export_stl",
         "export_model", "export_textures", "make_model_pack", "export_report",
         "batch_fix_folder", "batch_status", "batch_control"}
     for tool in tools.tools:
@@ -108,6 +109,32 @@ def test_mistakes_come_back_as_plain_answers_not_crashes(tmp_path):
         pack = await _json(client, "make_model_pack", {"folder": str(tmp_path / "missing")})
         assert pack["success"] is False and "does not exist" in pack["error"]
         assert not os.path.exists(tmp_path / "missing")
+
+    _session(work)
+
+
+def test_an_assistant_can_read_set_and_reset_a_printers_mixing_tools(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
+
+    async def work(client):
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert tools["cmyk_tools"].annotations.read_only_hint
+        assert not tools["set_cmyk_tools"].annotations.read_only_hint
+        assert not tools["set_cmyk_tools"].annotations.destructive_hint
+        assert {"printer_id", "layer_mm"} <= set(tools["mix_preview"].input_schema["properties"])
+
+        p3c = await _json(client, "cmyk_tools", {"printer_id": "bambu lab|p3c"})
+        assert p3c["success"] and p3c["tools"]["count"] == 7 and p3c["colour_slots"] == 5
+        slots = p3c["tools"]["slots"]
+        slots[5] = {"role": "colour", "hex": "#FF6133"}
+        mine = await _json(client, "set_cmyk_tools", {"printer_id": "bambu lab|p3c", "tools": {"slots": slots}})
+        assert mine["success"] and mine["custom"] and mine["colour_slots"] == 6
+        mixed = await _json(client, "mix_preview", {"colours": ["#808080"], "printer_id": "bambu lab|p3c"})
+        assert [i["code"] for i in mixed["mix"]["inks"]] == ["C", "M", "Y", "W", "K", "O"]
+        wrong = await _json(client, "set_cmyk_tools", {"printer_id": "bambu lab|p3c", "tools": {"slots": []}})
+        assert wrong["success"] is False and "has 7 tools" in wrong["error"]
+        back = await _json(client, "set_cmyk_tools", {"printer_id": "bambu lab|p3c"})
+        assert back["success"] and not back["custom"]
 
     _session(work)
 

@@ -426,24 +426,115 @@ class ColourServiceMixin:
             return {"success": True, "state_id": st.id, "plan": out}
 
     # ------------------------------------------------------------------ mixing (CMYK)
-    def mix_preview(self, inks=None, colours=None) -> dict:
+    # The printer last named to this service (Print check, the cost estimate, the
+    # tools). An empty printer_id in cmyk_tools means that one: it is the printer the
+    # panel has chosen, as far as the engine can know.
+    _panel_printer = ""
+
+    def _tools_machine(self, printer_id, remembered: bool = True):
+        """The machine for the tools, refused in words; '' falls back to the one last named."""
+        from engine.cmyk import tools as TOOLS
+
+        wanted = str(printer_id or "").strip()[:120]
+        if not wanted and remembered:
+            wanted = self._panel_printer
+        try:
+            machine = TOOLS.machine(wanted)
+        except TOOLS.ToolsError as why:
+            _fail(str(why))
+        if machine is not None:
+            self._panel_printer = machine["id"]
+        return machine
+
+    def cmyk_tools(self, printer_id: str = "") -> dict:
+        """
+        A printer's tools for colour mixing: how many, how it changes between them
+        (a tool changer in seconds, or one nozzle that purges every change), and what
+        each tool holds (colour, support, spare or off, with its colour). The
+        person's own changes, if any, are kept per printer (`custom`). Empty
+        `printer_id` is the printer last chosen, else five tools on one nozzle.
+        Changes nothing.
+        """
+        from engine.cmyk import tools as TOOLS
+        return TOOLS.answer(self._tools_machine(printer_id))
+
+    def set_cmyk_tools(self, printer_id: str = "", tools=None) -> dict:
+        """
+        Keep a printer's tools as the person set them: `tools` is {"slots": [{"role",
+        "hex"?, "filament"?, "nozzle_mm"?}, ...]} with one slot for each of the
+        printer's tools; how it changes filament stays the printer's own. None goes
+        back to the printer's own tools. Kept between runs; the model is not changed.
+        """
+        from engine.cmyk import tools as TOOLS
+
+        machine = self._tools_machine(printer_id)
+        try:
+            out = TOOLS.set_tools(machine, tools)
+        except TOOLS.ToolsError as why:
+            _fail(str(why))
+        who = out["printer"]["maker"] + " " + out["printer"]["model"] if out["printer"] else "the printer"
+        self.log(f"Mixing tools for {who}: {out['colour_slots']} colour tools"
+                 + (" (your own)" if out["custom"] else " (its own again)"), "ok")
+        return out
+
+    def _mix_layers(self, st, layer: float):
+        """Which filament shows on which layer of the paint, kept while the paint and size stay the same."""
+        from engine import filament_changes as FCH
+
+        kept = getattr(self, "_mix_layers_cache", None)
+        if kept is not None and kept[0] is st.mesh and kept[1] is st.paint["slots"] and kept[2] == layer:
+            return kept[3], kept[4]
+        present, used, _ = FCH.colours_per_layer(st.mesh, st.paint["slots"], layer)
+        self._mix_layers_cache = (st.mesh, st.paint["slots"], layer, present, used)
+        return present, used
+
+    def mix_preview(self, inks=None, colours=None, printer_id: str = "", layer_mm: float = 0.0) -> dict:
         """
         How this model's filament colours would print if each were mixed by
         alternating layers of the filaments in `inks` (hex colours, or {hex, name,
-        code}; empty loads cyan, magenta, yellow, white and black).
+        code}; empty loads cyan, magenta, yellow, white and black, or with
+        `printer_id` that printer's colour tools).
 
         For each colour: the recipe ("C1 : Y1" is one layer of cyan, one of yellow),
         the colour it really prints as, and how far that is from the colour asked
         for (DE2000; over 6 is called out of reach). `colours` (hex) asks about those
-        colours instead of the model's, and needs no model. Changes nothing: export
-        still prints each colour as its own filament.
+        colours instead of the model's, and needs no model.
+
+        `tools` says which tools the answer is for. On a painted model `stats` adds
+        what mixing costs at `layer_mm` (0: the printer's own layer height, else
+        0.2 mm): tool changes in all and per layer, and the minutes and grams of
+        purge they take. Changes nothing: export still prints each colour as its
+        own filament.
         """
+        from engine import printers as P
         from engine.cmyk import plan as MIX
+        from engine.cmyk import tools as TOOLS
 
         given = list(inks or [])
         if len(given) > MIX.MAX_INKS:
             _fail(f"Mixing takes at most {MIX.MAX_INKS} filaments; {len(given)} were given. "
                   "Remove some, then try again.")
+        layer = float(V.number(layer_mm, "layer_mm", 0.0, 2.0, 0.0))
+        # Without a printer named, the answer is what it always was: cyan, magenta,
+        # yellow, white and black, priced as five tools on one nozzle. A printer
+        # remembered from elsewhere must not quietly change the inks of a call that
+        # did not ask for one.
+        named = str(printer_id or "").strip()
+        if named:
+            machine = self._tools_machine(named)
+            tools = TOOLS.answer(machine)["tools"]
+        else:
+            machine, tools = None, TOOLS.default_tools(None)
+        if not given and named:
+            given = TOOLS.colour_inks(tools)
+            if len(given) < MIX.MIN_INKS:
+                if int(tools["count"]) <= 1:
+                    _fail(TOOLS.ONE_FILAMENT_WARNING)
+                _fail("This printer's tools have only one colour tool, and mixing needs at least two. "
+                      "Under Use CMYK, open What each tool holds, set another tool to Colour, then try again.")
+        if not layer:
+            layer = float(P.profile(printer_id=machine["id"])["layer_mm"]) if machine else 0.2
+
         with self.lock:
             st, shares, slots = None, None, None
             if colours:
@@ -461,9 +552,14 @@ class ColourServiceMixin:
         if slots:
             for slot, entry in zip(slots, found["colours"]):
                 entry["slot"] = slot
-        out = {"success": True, "mix": found}
+        if inks:
+            # Inks of the caller's own: the tools are those inks, changed the printer's way.
+            tools = TOOLS.from_inks(found["inks"], tools["change"])
+        out = {"success": True, "mix": found, "tools": tools}
         if st is not None:
             out["state_id"] = st.id
+            present, used = self._mix_layers(st, layer)
+            out["stats"] = TOOLS.stats(present, [c["parts"] for c in found["colours"]], tools["change"], used)
         return out
 
     # ------------------------------------------------------------------ choosing by hand

@@ -1086,6 +1086,41 @@ body.working { cursor: progress; }
 .mix-summary .hint { margin-top: 4px; font-size: 11px; }
 .mix-summary.pending { opacity: .55; }
 #colourMixError:empty { display: none; }
+/* The printer's tools under Use CMYK: a summary always in sight, the rows in a fold. */
+.mix-tools, .mix-inks-block { display: flex; flex-direction: column; gap: 5px; }
+.mix-tools-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.mix-tools-head .colour-label { margin: 0; }
+.mix-tools-summary { font-size: 12px; color: var(--text); padding: 5px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--line); line-height: 1.45; }
+.mix-tools-summary.good { border-left-color: var(--good); }
+.mix-tools-summary.warn { border-left-color: var(--warn); }
+.mix-tools-summary b { font-weight: 600; }
+.mix-tools-summary.pending { opacity: .55; }
+.mix-tools-warn { margin: 0; }
+.mix-tools-warn li { color: var(--text); border-left-color: var(--warn); }
+.card-fold .mix-tools-fold { margin-top: 0; background: var(--bg); }
+.mix-tools-fold summary small { font-weight: 400; color: var(--muted); font-size: 11px; }
+.mix-tools-list { list-style: none; display: flex; flex-direction: column; }
+.mix-tools-list li { display: grid; grid-template-columns: 18px 86px 26px 1fr; gap: 6px; align-items: center; padding: 3px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.mix-tools-list li:first-child { border-top: 0; }
+#cardColour .mix-tools-list select { padding: 3px 20px 3px 6px; font-size: 11px; width: 100%; background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%; }
+#cardColour .mix-tools-list input[type=color] { width: 24px; height: 20px; }
+.mix-tools-list li:not(.colour) input[type=color] { visibility: hidden; }
+.mix-tools-list .mix-tool-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.mix-tools-list li:not(.colour) .mix-tool-name { color: var(--muted); }
+/* A tool without a colour has no swatch: its name takes that room and wraps rather than
+   being cut ("Support mater…" in a narrow panel). */
+.mix-tools-list li:not(.colour) input[type=color] { display: none; }
+.mix-tools-list li:not(.colour) .mix-tool-name { grid-column: 3 / -1; white-space: normal; overflow: visible; }
+.mix-tools-list .mix-tool-name .mix-code { font-family: var(--mono); font-weight: 600; font-size: 11px; color: var(--muted); margin-left: 4px; }
+.mix-tools-list li.off .colour-slot { opacity: .5; }
+#btnColourToolsReset { align-self: flex-start; padding: 0; font-size: 12px; text-decoration: underline; }
+#colourToolsError:empty { display: none; }
+.mix-tools-note .link { padding: 0; font-size: 12px; text-decoration: underline; }
+/* Changes a layer, extra minutes and plastic purged, under the recipes. */
+.mix-stats { font-size: 12px; color: var(--text); padding: 5px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--line); line-height: 1.45; }
+.mix-stats.good { border-left-color: var(--good); }
+.mix-stats.near { border-left-color: var(--warn); }
+.mix-stats.pending { opacity: .55; }
 /* Each filament's recipe, on a line under its row: the mixed colour, the layers, how near it comes. */
 .colour-palette .mix-readout { grid-column: 2 / -1; display: flex; align-items: center; gap: 6px; margin-top: -2px; font-size: 11px; color: var(--muted); min-width: 0; white-space: nowrap; }
 .colour-palette .mix-readout:empty { display: none; }

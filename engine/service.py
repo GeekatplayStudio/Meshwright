@@ -2028,6 +2028,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                             nozzle_mm=V.number(nozzle_mm, "nozzle_mm", 0.0, 5.0, 0.0),
                             layer_mm=V.number(layer_mm, "layer_mm", 0.0, 2.0, 0.0))
         machine = P.find(printer_id) if printer_id else None
+        if machine:
+            self._panel_printer = machine["id"]     # what an empty cmyk_tools(printer_id) means
         unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
         if calibration is None:
             calibration = (SETTINGS.get("cost_calibration") or {}).get(self._calibration_key(profile)) or {}
@@ -2175,6 +2177,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 pixel_um=V.number(pixel_um, "pixel_um", 0.0, 500.0, 0.0),
                 nozzle_mm=V.number(nozzle_mm, "nozzle_mm", 0.0, 5.0, 0.0),
                 layer_mm=V.number(layer_mm, "layer_mm", 0.0, 2.0, 0.0))
+            if profile["id"]:
+                self._panel_printer = profile["id"]     # what an empty cmyk_tools(printer_id) means
             label = f"Checking against {profile['name']}"
             with self._job("printability", label, faces=len(st.mesh.faces)):
                 try:

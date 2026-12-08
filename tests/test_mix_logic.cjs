@@ -197,3 +197,191 @@ test('the line under the view switch says what the model shows', () => {
     assert.equal(logic.viewHint('reach', 1), 'Red marks the 1 colour these filaments can\'t mix; the rest are greyed out.');
     assert.match(logic.viewHint('reach', 0), /^Every colour can be mixed/);
 });
+
+/* ---------------------------------------------------------------- the printer's tools */
+// What cmyk_tools sends for a seven-tool tool changer (the Bambu Lab P3C in printers.json).
+const P3C = {
+    count: 7,
+    change: { kind: 'toolchanger', seconds: 6, purge_g: 0 },
+    slots: [
+        { role: 'colour', filament: 'cyan', hex: '#009BC3', code: 'C', nozzle_mm: 0.4 },
+        { role: 'colour', filament: 'magenta', hex: '#C9378C', code: 'M', nozzle_mm: 0.4 },
+        { role: 'colour', filament: 'yellow', hex: '#F6B921', code: 'Y', nozzle_mm: 0.4 },
+        { role: 'colour', filament: 'white', hex: '#E4E4E5', code: 'W', nozzle_mm: 0.4 },
+        { role: 'colour', filament: 'black', hex: '#252E2E', code: 'K', nozzle_mm: 0.4 },
+        { role: 'support', nozzle_mm: 0.4 },
+        { role: 'spare', filament: 'tpu' },
+    ],
+};
+const AMS = { count: 4, change: { kind: 'single_nozzle', seconds: 90, purge_g: 0.6 },
+    slots: P3C.slots.slice(0, 4).map(s => ({ role: s.role, hex: s.hex })) };
+
+test('the four roles have plain names and say what they mean', () => {
+    same(logic.roleOptions().map(o => o.value), ['colour', 'support', 'spare', 'off']);
+    same(logic.roleOptions().map(o => o.label), ['Colour', 'Support', 'Spare', 'Off']);
+    assert.equal(logic.roleLabel('support'), 'Support');
+    assert.equal(logic.roleLabel('nonsense'), 'Off', 'an unknown role is shown as not in use');
+    assert.match(logic.roleTitle('colour'), /mixed with the others/);
+    assert.match(logic.roleTitle('spare'), /not used for mixing/);
+});
+
+test('with no printer, a resin printer or an older engine, the inks list is used and the card says why', () => {
+    const none = logic.toolsSource(null);
+    assert.equal(none.use, 'inks');
+    assert.equal(none.link, 'Choose printer');
+    assert.match(none.note, /^Choose your printer in Print check, and mixing uses the tools it has\./);
+    const resin = logic.toolsSource({ id: 'elegoo-saturn', name: 'Elegoo Saturn 4', technology: 'resin' });
+    assert.equal(resin.use, 'inks');
+    assert.equal(resin.link, 'Change printer');
+    assert.match(resin.note, /the Elegoo Saturn 4, prints in resin/);
+    same(logic.toolsSource({ id: 'p3c', technology: 'fdm' }, { canAsk: false }), { use: 'inks', note: '', link: '' },
+        'an engine without cmyk_tools: the inks, said nothing about');
+    same(logic.toolsSource({ id: 'p3c', name: 'Bambu Lab P3C', technology: 'fdm' }), { use: 'tools', note: '', link: '' });
+});
+
+test('the tools are cleaned for showing: colours lower case, unknown roles off, a colour tool always has a colour', () => {
+    const t = logic.cleanTools(P3C);
+    assert.equal(t.count, 7);
+    same(t.change, { kind: 'toolchanger', seconds: 6, purge_g: 0 });
+    assert.equal(t.slots[0].hex, '#009bc3');
+    same(t.slots[6], { role: 'spare', filament: 'tpu' });
+    const odd = logic.cleanTools({ count: 3, change: { kind: 'warp drive', seconds: -4 },
+        slots: [{ role: 'colour', filament: 'magenta' }, { role: 'colour' }, { role: 'laser' }] });
+    assert.equal(odd.slots[0].hex, '#c9378c', 'a named shipped filament gets its colour');
+    assert.equal(odd.slots[1].hex, '#009bc3', 'no name: the first colour not used yet');
+    assert.equal(odd.slots[2].role, 'off');
+    same(odd.change, { kind: 'single_nozzle', seconds: 0, purge_g: 0 });
+    assert.equal(logic.cleanTools(null), null);
+    assert.equal(logic.cleanTools({ count: 4 }), null, 'no slots: nothing to show');
+});
+
+test('the Colour tools are the inks, in tool order; support and spare are left out', () => {
+    same(logic.toolsInks(P3C).map(i => i.code), ['C', 'M', 'Y', 'W', 'K']);
+    same(logic.toolsInks(P3C)[0], { hex: '#009bc3', name: 'Cyan', code: 'C' });
+    assert.equal(logic.inksKey(logic.toolsInks(P3C)), logic.inksKey(logic.DEFAULT_INKS));
+    const tpuMixed = logic.setSlotRole(P3C, 6, 'colour');
+    assert.equal(logic.toolsInks(tpuMixed).length, 6);
+    assert.notEqual(logic.toolsKey(tpuMixed), logic.toolsKey(P3C));
+    assert.equal(logic.toolsKey(logic.cleanTools(P3C)), logic.toolsKey(P3C), 'the key ignores case');
+});
+
+test('a tool\'s role and colour can be changed; the tools given are never changed', () => {
+    const before = JSON.stringify(P3C);
+    const off = logic.setSlotRole(P3C, 4, 'off');
+    assert.equal(off.slots[4].role, 'off');
+    assert.equal(off.slots[4].hex, '#252e2e', 'kept, so setting it back to Colour brings black back');
+    same(logic.setSlotRole(off, 4, 'colour').slots[4], logic.cleanTools(P3C).slots[4]);
+    const spareMixed = logic.setSlotRole(P3C, 6, 'colour').slots[6];
+    same(spareMixed, { role: 'colour', hex: '#d22b2b' }, 'a spare made a colour gets one not loaded yet, and loses "tpu"');
+    const amsSpare = logic.setSlotRole(logic.setSlotRole(AMS, 3, 'spare'), 3, 'colour');
+    assert.equal(amsSpare.slots[3].hex, '#e4e4e5');
+    const fewer = logic.setSlotRole({ ...AMS, slots: [{ role: 'off' }, ...AMS.slots.slice(1)] }, 0, 'colour');
+    same(fewer.slots[0], { role: 'colour', hex: '#009bc3', filament: 'cyan', code: 'C' },
+        'the free colour is a shipped one: its name and letter come with it');
+
+    const blue = logic.setSlotColour(P3C, 0, '#1E5BC6');
+    same(blue.slots[0], { role: 'colour', hex: '#1e5bc6', nozzle_mm: 0.4 }, 'a new colour is named by the engine');
+    same(logic.setSlotColour(blue, 0, '#009bc3').slots[0], logic.cleanTools(P3C).slots[0], 'back to cyan: Cyan, C');
+    same(logic.setSlotColour(P3C, 0, 'blue'), logic.cleanTools(P3C), 'not a colour: nothing changes');
+    same(logic.setSlotRole(P3C, 9, 'off'), logic.cleanTools(P3C), 'no such tool: nothing changes');
+    same(logic.setSlotRole(P3C, 0, 'laser'), logic.cleanTools(P3C), 'no such role: nothing changes');
+    assert.equal(JSON.stringify(P3C), before);
+});
+
+test('a change is checked before it is sent, and the reason says what to do', () => {
+    same(logic.checkTools(logic.cleanTools(P3C)), { ok: true, error: '' });
+    let t = logic.cleanTools(AMS);
+    for (let i = 0; i < 4; i++) t = logic.setSlotRole(t, i, 'spare');
+    same(logic.checkTools(t), { ok: false, error: 'Set at least one tool to Colour. Mixing needs colours to mix.' });
+    // Several tools, one left for colour: refused here, in the engine's words, so the row
+    // snaps back at once (the engine once answered this with "1 were given").
+    assert.equal(logic.checkTools(logic.setSlotRole(t, 2, 'colour')).error,
+        'Keep at least two colour tools: mixing needs two or more. To change this one, set another tool to Colour first.');
+    assert.ok(logic.checkTools(logic.setSlotRole(logic.setSlotRole(t, 2, 'colour'), 3, 'colour')).ok, 'two is enough');
+    const single = { count: 1, change: P3C.change, slots: [{ role: 'colour', hex: '#009BC3' }] };
+    assert.ok(logic.checkTools(single).ok, 'a printer that holds one filament keeps its one colour tool');
+
+    const ten = { count: 10, change: P3C.change, slots: new Array(10).fill(0).map((_, i) => ({ role: 'colour', hex: `#00000${i}` })) };
+    assert.equal(logic.checkTools(ten).error,
+        'Mixing can use up to 9 colour tools, and 10 are set to Colour. Set 1 of them to Spare or Off.');
+    assert.equal(logic.checkTools({ ...P3C, count: 9 }).error,
+        'This printer has 9 tools, but 7 are listed. Press "Reset to this printer\'s tools".');
+    assert.equal(logic.checkTools({ ...P3C, slots: [{ role: 'colour', hex: 'teal' }, ...P3C.slots.slice(1)] }).error,
+        'Tool 1 has no colour. Click its swatch and pick the colour of its spool.');
+    assert.equal(logic.checkTools({ ...P3C, slots: [...P3C.slots.slice(0, 6), { role: 'rainbow' }] }).error,
+        'Tool 7 has no role. Choose Colour, Support, Spare or Off for it.');
+    assert.match(logic.checkTools(null).error, /have not arrived yet/);
+});
+
+test('what is sent is the cleaned tools, and only that', () => {
+    const sent = logic.toolsToSend({ ...P3C, extra: 'no' });
+    same(Object.keys(sent), ['count', 'change', 'slots']);
+    assert.equal(sent.slots.length, 7);
+    assert.equal(sent.slots[1].hex, '#c9378c');
+});
+
+test('the summary line says how many tools and what a change costs', () => {
+    const tc = logic.toolsSummary(P3C);
+    assert.equal(tc.line, '7 tools · tool changer, about 6 s a change');
+    assert.equal(tc.tone, 'good');
+    assert.match(tc.title, /wastes no plastic\. A change takes about 6 s\./);
+    assert.equal(logic.toolsSummary({ ...P3C, change: { kind: 'toolchanger', seconds: 6.5 } }).line,
+        '7 tools · tool changer, about 6.5 s a change');
+    assert.equal(logic.toolsSummary({ ...P3C, change: { kind: 'toolchanger' } }).line, '7 tools · tool changer',
+        'no time known: none made up');
+    const one = logic.toolsSummary(AMS);
+    assert.equal(one.line, '4 tools · one nozzle, purges every change');
+    assert.equal(one.tone, 'warn');
+    assert.equal(one.title, 'All filaments share one nozzle, so the old one is pushed out at every change. '
+        + 'Each change purges about 0.6 g of plastic. A change takes about 1.5 min.');
+    assert.equal(logic.toolsSummary({ ...AMS, slots: AMS.slots.slice(0, 1) }).line, '1 tool · one nozzle, purges every change');
+    assert.equal(logic.toolsSummary(null).line, '');
+    assert.equal(logic.toolsCount(P3C), '5 of 7 hold colours');
+    assert.equal(logic.toolsCount(logic.setSlotRole(AMS, 0, 'off')), '3 of 4 hold colours');
+    assert.equal(logic.toolsCount({ slots: [{ role: 'colour' }, { role: 'off' }] }), '1 of 2 holds a colour');
+});
+
+test('a tool row names its colour, or what it holds', () => {
+    assert.equal(logic.slotName(P3C.slots[0]), 'Cyan');
+    assert.equal(logic.slotName({ role: 'colour', hex: '#1e5bc6' }), '#1E5BC6', 'not named yet: its colour');
+    assert.equal(logic.slotName({ role: 'colour', hex: '#1e5bc6' }, { hex: '#1E5BC6', name: 'blue' }), 'Blue',
+        'the engine\'s name, once an answer is about this colour');
+    assert.equal(logic.slotName({ role: 'colour', hex: '#1e5bc6' }, { hex: '#ff0000', name: 'red' }), '#1E5BC6',
+        'a name for another colour is not used');
+    assert.equal(logic.slotName(P3C.slots[5]), 'Support material');
+    assert.equal(logic.slotName(P3C.slots[6]), 'Spare: TPU');
+    assert.equal(logic.slotName({ role: 'spare' }), 'Spare, not mixed');
+    assert.equal(logic.slotName({ role: 'off' }), 'Not used');
+});
+
+test('the stats line: changes a layer, extra time and plastic purged, each an estimate', () => {
+    const base = { colours_used: 4, max_swaps_per_layer: 4, mean_swaps_per_layer: 2.6, changes: 1310, layers: 500,
+        extra_minutes: 131, purge_g: 0, change_kind: 'toolchanger', layer_mm: 0.2 };
+    const tc = logic.statsLine(base);
+    assert.equal(tc.line, 'Up to 4 changes a layer · about 2 h 11 min extra · nothing purged');
+    assert.equal(tc.tone, '');
+    assert.equal(tc.title, '1310 changes of filament in all over 500 layers of 0.2 mm. 4 colour tools are used. '
+        + 'Worked out from the usual change time of this printer; your slicer may count a little differently.');
+
+    const single = logic.statsLine({ ...base, change_kind: 'single_nozzle', max_swaps_per_layer: 1, changes: 1,
+        layers: 1, colours_used: 1, extra_minutes: 12.4, purge_g: 286.4 });
+    assert.equal(single.line, 'Up to 1 change a layer · about 12 min extra · about 286 g purged', 'one: singular');
+    assert.equal(single.tone, 'near', 'one nozzle that purges: a warning colour');
+    assert.match(single.title, /^1 change of filament in all over 1 layer of 0\.2 mm\. 1 colour tool is used\./);
+    assert.match(single.title, /change time and purge of this printer/);
+
+    const say = s => logic.statsLine({ ...base, ...s }).line;
+    assert.equal(say({ extra_minutes: 0.4 }), 'Up to 4 changes a layer · under 1 min extra · nothing purged');
+    assert.equal(say({ extra_minutes: 59.6 }), 'Up to 4 changes a layer · about 1 h extra · nothing purged', 'rounds to the hour');
+    assert.equal(say({ extra_minutes: 7.5 }), 'Up to 4 changes a layer · about 8 min extra · nothing purged');
+    assert.equal(say({ purge_g: 0.3 }), 'Up to 4 changes a layer · about 2 h 11 min extra · under 1 g purged');
+    assert.equal(say({ purge_g: 2.45 }), 'Up to 4 changes a layer · about 2 h 11 min extra · about 2.5 g purged');
+    assert.equal(say({ purge_g: 3 }), 'Up to 4 changes a layer · about 2 h 11 min extra · about 3 g purged');
+    assert.equal(say({ purge_g: 1530 }), 'Up to 4 changes a layer · about 2 h 11 min extra · about 1.5 kg purged');
+
+    const none = logic.statsLine({ ...base, max_swaps_per_layer: 0, changes: 0, extra_minutes: 0, colours_used: 1 });
+    assert.equal(none.line, 'No changes of filament: each layer prints in one filament.');
+    assert.equal(none.tone, 'good');
+    assert.equal(logic.statsLine(null), null, 'no stats (not painted): no line');
+    assert.equal(logic.statsLine('soon'), null);
+});

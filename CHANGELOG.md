@@ -2,6 +2,43 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.8] - 2026-12-08
+
+Use CMYK knows your printer's tools, and says what mixing costs in changes, minutes and purge.
+
+### Added
+- **Tools, under Use CMYK.** With a filament printer chosen in Print check, the Colour printing
+  card shows that printer's tools, one row each, under a line such as *7 tools · tool changer,
+  about 6 s a change* or *4 tools · one nozzle, purges every change*. Set each tool to **Colour**,
+  **Support**, **Spare** or **Off**, and click a colour tool's swatch to match your spool. The
+  colour tools are the filaments the mixes are made from, so the recipes follow at once. Your
+  choices are kept for that printer from one run to the next; **Reset to this printer's tools**
+  brings its own back.
+- **Sensible tools to start from.** Four tools load cyan, magenta, yellow and white; five add
+  black; seven (the Bambu Lab P3C) keep one for support and one spare; nine add Prusament orange
+  and green, the two hues cyan, magenta and yellow mix least well. The P3C and the Prusa XL use
+  their published numbers; every other printer's tools are worked out from the colour system it
+  already has in Print check.
+- **What mixing costs.** Under the recipes, one line for the painted model, such as *Up to 2
+  changes a layer · about 25 min extra · 0 g purged* on a tool changer. It counts the tool changes
+  when every colour prints as its recipe of alternating layers, at the layer height set in Print
+  check. It is an estimate: your slicer may order the colours differently.
+- **A warning before it costs you.** On a printer with one nozzle the card says that every change
+  of filament purges plastic and mixing makes many changes. A printer that holds one filament is
+  told it cannot mix, and which printers can.
+- **For assistants (MCP).** Two new tools, `cmyk_tools` and `set_cmyk_tools`; `mix_preview` takes
+  `printer_id` and `layer_mm` and answers with `tools` and `stats`. 63 tools in all.
+
+### Fixed
+- **After an update, the window could run the old version's scripts.** The window kept its own
+  copy of the page's scripts, so a new page could meet old code and half a card would not work.
+  Meshwright now clears that copy once whenever its version or its page files change. Your
+  settings in the window are kept.
+
+### Unchanged
+- Mixing is still a **preview**: export prints each colour as its own filament. With no printer
+  chosen, or a resin printer, the Inks row works as before.
+
 ## [2.4.7] - 2026-12-08
 
 The mesh in every model pack, and a README in the order you work.

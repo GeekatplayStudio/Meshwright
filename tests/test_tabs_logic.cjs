@@ -92,6 +92,16 @@ test('the model pack background and logo are app settings, not about the model o
     }
 });
 
+test('a printer\'s tools for Use CMYK are an app setting; the preview that uses them stays with its model', () => {
+    for (const name of ['cmyk_tools', 'set_cmyk_tools']) {
+        assert.ok(logic.isGlobal(name), `${name}: about the printer, not the model on screen`);
+        assert.ok(!logic.QUIET.has(name), `${name}: a change is never dropped quietly`);
+        assert.equal(logic.DOING[name], undefined, `${name}: never announced as work finished in another tab`);
+    }
+    assert.ok(!logic.isGlobal('mix_preview'), 'the recipes are still about the paint of the model on screen');
+    assert.ok(logic.QUIET.has('mix_preview'));
+});
+
 test('what a tab keeps of an answer it did not draw has no geometry in it', () => {
     const res = { success: true, tab_id: 't1', state_id: 4, preview: { vertices: 'AAAA' }, uv_layout: { lines: [1] },
         analysis: { score: 90 } };

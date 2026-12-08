@@ -410,10 +410,25 @@ one after another, and from a little way off the eye sees the mix, like the dots
 pictures. With cyan, magenta, yellow, white and black loaded, that makes a few dozen colours
 from five spools.
 
-Turn on **Use CMYK** in the Colour printing card once the model has its filament colours. The
-**Inks** row shows the filaments you would load (cyan, magenta, yellow, white and black to
-start with); change any of them to the colour of your own spool, add more (up to 9) or remove
-some (down to 2). Each colour in the list then shows its **recipe**, such as *C1 : Y1* (one layer
+Turn on **Use CMYK** in the Colour printing card once the model has its filament colours.
+
+With a filament printer chosen in **Print check**, a **Tools** block shows that printer's tools,
+one row each, under a line such as *7 tools · tool changer, about 6 s a change* for a Bambu Lab
+P3C, or *4 tools · one nozzle, purges every change* for a printer with one AMS. Each tool starts
+as Meshwright expects it to be loaded (cyan, magenta, yellow, white, then black; a seven-tool
+printer keeps one for support and one spare). Set each row to what is really in it: **Colour**,
+**Support**, **Spare** or **Off**, and click a colour tool's swatch to match your spool. The colour
+tools are what the mixes are made from, so the recipes update as you change them. Mixing needs at
+least two colour tools. Your choices are kept for that printer; **Reset to this printer's tools**
+brings its own back. On a printer with one nozzle the card warns you first: every change of
+filament purges plastic, and mixing makes many changes. A printer that holds one filament at a
+time cannot mix at all, and the card says so.
+
+With no printer chosen, or a resin printer, the **Inks** row shows the filaments you would load
+(cyan, magenta, yellow, white and black to start with); change any of them to the colour of your
+own spool, add more (up to 9) or remove some (down to 2).
+
+Each colour in the list then shows its **recipe**, such as *C1 : Y1* (one layer
 of cyan, then one of yellow, again and again) or *C1 : Y3*, and how close the mix comes:
 *matches*, *close*, or *out of reach* when it is more than 6 away (ΔE, the usual
 measure of how different two colours look; under about 2 most people cannot tell them apart).
@@ -421,6 +436,12 @@ measure of how different two colours look; under about 2 most people cannot tell
 Switch the view to see the result on the model: **Ideal** draws every colour as its mix really
 prints, and **Out of reach** marks the colours the loaded filaments cannot make. A bright
 screen green is a common one: no mix of real filaments is that vivid.
+
+With your printer's tools in use, one line under the summary says what mixing would cost: *Up to
+2 changes a layer · about 25 min extra · 0 g purged* on a tool changer. A mixed colour changes
+tool from layer to layer, so a tool changer adds seconds a change, while a single nozzle adds
+about a minute and a little purged plastic each time. It is an estimate at the layer height set
+in Print check; your slicer may order the colours differently.
 
 This release is a **preview**: exporting still prints each colour as its own filament. Printing
 the mixes comes in a following release. The mixing predictions come from Prusa Research's

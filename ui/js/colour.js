@@ -38,7 +38,7 @@
     const DEFAULTS = {
         count: 4, mode: 'families', detail: 0.8, ownedOnly: false, owned: [], ownedOpen: false,
         range: RANGE, brushSize: 2, brushMode: 'paint', brushLimit: 'all',
-        open: { swatches: false, range: false, brush: false },
+        open: { swatches: false, range: false, brush: false, tools: false },
     };
     // Ready-made ranges for the colour range tool. Hue in degrees as a colour picker
     // shows it; strength and brightness in percent.
@@ -76,6 +76,13 @@
     let mixTimer = 0;
     let mixError = '';
     let mixView = 'asked';    // what the viewport shows while mixing is on: asked, ideal or reach
+    // The tools of the printer chosen in Print check (cmyk_tools), whose Colour tools are
+    // the inks while one is chosen. {printerId, tools (as shown), confirmed (as the engine
+    // last kept them), custom, warnings, loading, saving, failed}; null until asked.
+    let toolsState = null;
+    let toolsSeq = 0;
+    let toolsError = '';
+    let toolsRevert = false;  // the next row render puts every swatch back, even the focused one
 
     let prefs = { ...DEFAULTS };
     let colours = null;       // the engine's colour summary for the current state
@@ -281,7 +288,7 @@
         // A filament number belongs to one painting; only the kinds of limit carry over.
         if (!['all', 'range', 'swatches'].includes(prefs.brushLimit)) prefs.brushLimit = 'all';
         const open = prefs.open && typeof prefs.open === 'object' ? prefs.open : {};
-        prefs.open = { swatches: !!open.swatches, range: !!open.range, brush: !!open.brush };
+        prefs.open = { swatches: !!open.swatches, range: !!open.range, brush: !!open.brush, tools: !!open.tools };
         // Use CMYK and the inks loaded for it; which view was showing is not kept.
         const mixSaved = prefs.mix && typeof prefs.mix === 'object' ? prefs.mix : {};
         prefs.mix = { on: !!mixSaved.on, inks: MX() ? MX().cleanInks(mixSaved.inks) : [] };
@@ -775,7 +782,145 @@
 
     function mixWantKey() {
         const L = MX();
-        return L ? `${L.coloursKey(palette())}|${L.inksKey(prefs.mix.inks)}` : '';
+        return L ? `${L.coloursKey(palette())}|${mixSourceKey()}` : '';
+    }
+
+    /* Where the inks come from now: {use: 'tools', tools}, the printer's tools; {use:
+       'wait'} while they are read or a change to them is kept; {use: 'inks', note, link}
+       the inks list, when no filament printer is chosen, the engine has no tools, or
+       the tools could not be read (`failed`). */
+    function mixSource() {
+        const L = MX();
+        const printer = printerNow();
+        const src = L.toolsSource(printer, { canAsk: !!bridge('cmyk_tools') });
+        if (src.use !== 'tools') return src;
+        const t = toolsState && toolsState.printerId === printer.id ? toolsState : null;
+        if (t && t.failed) return { use: 'inks', note: '', link: '', failed: true };
+        if (!t || !t.tools || t.loading || t.saving) return { use: 'wait', tools: t ? t.tools : null };
+        return { use: 'tools', tools: t.tools };
+    }
+
+    /* The inks or tools as a key; with tools, the printer and its layer height too
+       (the stats are counted in layers). 'wait' matches no answer. */
+    function mixSourceKey() {
+        const L = MX();
+        const src = mixSource();
+        if (src.use === 'wait') return 'wait';
+        if (src.use === 'tools') {
+            const p = printerNow();
+            return `tools:${p.id}:${Number(p.layer_mm) || 0}:${L.toolsKey(src.tools)}`;
+        }
+        return `inks:${L.inksKey(prefs.mix.inks)}`;
+    }
+
+    /* ---------- the printer's tools ---------- */
+    function forgetTools() {
+        toolsSeq++;
+        toolsState = null;
+        toolsError = '';
+    }
+
+    /* Read the chosen printer's tools, once per printer. */
+    function ensureTools() {
+        const printer = printerNow();
+        const fn = bridge('cmyk_tools');
+        if (!printer || !fn) return;
+        if (toolsState && toolsState.printerId === printer.id) return;
+        const seq = ++toolsSeq;
+        toolsError = '';
+        toolsState = { printerId: printer.id, tools: null, confirmed: null, custom: false, warnings: [],
+            loading: true, saving: false, failed: false };
+        (async () => {
+            let res;
+            try {
+                res = await fn(printer.id || '');
+            } catch (e) {
+                res = { success: false, thrown: e && e.message ? e.message : String(e) };
+            }
+            if (seq !== toolsSeq) return;                   // another printer since
+            takeTools(printer.id, res, false);
+        })();
+    }
+
+    /* An answer from cmyk_tools or set_cmyk_tools for printer `printerId`. */
+    function takeTools(printerId, res, changing) {
+        const L = MX();
+        const clean = res && res.success ? L.cleanTools(res.tools) : null;
+        if (!clean) {
+            const said = String((res && res.error) || '').trim();
+            const why = res && res.thrown ? ` (${res.thrown})` : '';
+            if (changing && toolsState && toolsState.confirmed) {
+                // The change was not kept: the rows go back to what the engine has.
+                toolsState.tools = toolsState.confirmed;
+                toolsState.saving = false;
+                toolsRevert = true;
+                // The engine's own sentence is a rule, already saying what to do; only an
+                // unexplained failure points at the Console.
+                toolsError = said || `That change could not be saved${why}. Try it again. `
+                    + 'If it keeps happening, the Console has the details.';
+            } else {
+                toolsState = { printerId, tools: null, confirmed: null, custom: false, warnings: [],
+                    loading: false, saving: false, failed: true };
+                toolsError = `${said || `The tools of this printer could not be read${why}.`} `
+                    + 'Mixing uses the inks below for now. Turn Use CMYK off and on to try again.';
+            }
+        } else {
+            toolsState = {
+                printerId, tools: clean, confirmed: clean, custom: !!res.custom,
+                warnings: (Array.isArray(res.warnings) ? res.warnings : []).filter(w => typeof w === 'string' && w.trim()),
+                loading: false, saving: false, failed: false,
+            };
+            toolsError = '';
+        }
+        renderMix();
+        scheduleMix();
+        followMixView();
+    }
+
+    /* A tool's role or colour was changed in its row: checked here, then kept by the
+       engine, and the recipes asked for again once it has. Reset sends no tools. */
+    function changeTools(next, reset) {
+        const L = MX();
+        const printer = printerNow();
+        const t = toolsState;
+        if (!L || !printer || !t || t.printerId !== printer.id || (!t.tools && !reset)) return;
+        const fn = bridge('set_cmyk_tools');
+        if (!fn) {
+            toolsError = MIX_MISSING;
+            renderMixTools();
+            return;
+        }
+        if (!reset) {
+            const check = L.checkTools(next);
+            if (!check.ok) {
+                toolsError = check.error;
+                renderMixTools();            // the rows show the tools as they were
+                return;
+            }
+        }
+        toolsError = '';
+        if (!reset) t.tools = next;
+        t.saving = true;
+        const seq = ++toolsSeq;
+        renderMix();
+        scheduleMix();
+        followMixView();
+        (async () => {
+            let res;
+            try {
+                res = await fn(printer.id, reset ? null : L.toolsToSend(next));
+            } catch (e) {
+                res = { success: false, thrown: e && e.message ? e.message : String(e) };
+            }
+            if (seq !== toolsSeq) {
+                // A later change is on its way and carries this one too; if this one was
+                // kept, it is what to go back to should the later one fail.
+                const kept = res && res.success ? L.cleanTools(res.tools) : null;
+                if (kept && toolsState && toolsState.printerId === printer.id) toolsState.confirmed = kept;
+                return;
+            }
+            takeTools(printer.id, res, true);
+        })();
     }
 
     /* What the viewport shows: Asked unless mixing is on, in sight and up to date. */
@@ -821,6 +966,16 @@
             if (api() && mixError !== MIX_MISSING) { mixError = MIX_MISSING; renderMix(); }
             return;
         }
+        // The printer's tools come first: read once per printer, and a change to them is
+        // kept by the engine before the recipes are asked for again.
+        if (mixSource().use === 'wait') {
+            const reading = !toolsState || toolsState.printerId !== (printerNow() || {}).id;
+            ensureTools();
+            if (reading) renderMix();
+            if (mixAsked) { clearTimeout(mixTimer); mixSeq++; mixAsked = ''; }
+            renderMixSummary();
+            return;
+        }
         const want = mixWantKey();
         if (mixFresh() || want === mixAsked) return;
         mixAsked = want;
@@ -832,9 +987,16 @@
 
     async function askMix(fn, seq) {
         const L = MX();
+        const src = mixSource();
+        const sourceKey = mixSourceKey();
+        const printer = printerNow();
         let res;
         try {
-            res = await fn(L.toSend(prefs.mix.inks));
+            // With the printer's tools, the engine mixes its Colour tools and counts the
+            // changes for its layer height; otherwise it mixes the inks listed here.
+            res = src.use === 'tools' && printer
+                ? await fn(null, null, printer.id, Number(printer.layer_mm) || 0)
+                : await fn(L.toSend(prefs.mix.inks));
         } catch (e) {
             res = { success: false, thrown: e && e.message ? e.message : String(e) };
         }
@@ -845,13 +1007,18 @@
             // The engine's own words already say what to do; anything else gets a way out.
             const said = String((res && res.error) || '').trim();
             const why = res && res.thrown ? ` (${res.thrown})` : '';
-            mixError = `${said || `The mixes could not be worked out${why}. Try changing an ink, or turn Use CMYK off and on again.`} `
+            const what = src.use === 'tools' ? 'a tool' : 'an ink';
+            mixError = `${said || `The mixes could not be worked out${why}. Try changing ${what}, or turn Use CMYK off and on again.`} `
                 + 'If it keeps happening, the Console has the details.';
             renderMix();
             return;
         }
         mixError = '';
-        mixAnswer = { mix: res.mix, key: `${L.answerKey(res.mix)}|${L.inksKey(res.mix.inks)}` };
+        // The answer is about the colours it names and the inks or tools it was asked
+        // with (a newer question would have changed mixSeq). The stats may sit beside
+        // the mix or in it: either is taken.
+        const stats = res.mix.stats || res.stats || null;
+        mixAnswer = { mix: res.mix, key: `${L.answerKey(res.mix)}|${sourceKey}`, stats: src.use === 'tools' ? stats : null };
         renderMix();
         followMixView();
     }
@@ -865,10 +1032,117 @@
         $('chkColourMix').checked = on;
         $('colourMixBody').classList.toggle('hidden', !on);
         $('colourMixError').innerHTML = on && mixError ? `<div class="ring-note">${text(mixError)}</div>` : '';
+        renderMixTools();
         renderInks();
         renderMixView();
         renderMixSummary();
+        renderMixStats();
         renderMixRows();
+    }
+
+    /* The Tools block, or the line saying why the inks list is used instead. */
+    function renderMixTools() {
+        const L = MX();
+        const src = mixSource();
+        const printer = printerNow();
+        const block = $('colourTools');
+        const note = $('colourToolsNote');
+        const withTools = src.use === 'tools' || src.use === 'wait' || !!src.failed;
+        block.classList.toggle('hidden', !withTools);
+        $('colourInksBlock').classList.toggle('hidden', withTools && !src.failed);
+        note.classList.toggle('hidden', !src.note);
+        if (src.note) {
+            note.innerHTML = `${text(src.note)} <button type="button" class="link mix-tools-printer">${text(src.link)}</button>`;
+        }
+        $('colourToolsError').innerHTML = toolsError ? `<div class="ring-note">${text(toolsError)}</div>` : '';
+        if (!withTools || !printer) return;
+
+        const t = toolsState && toolsState.printerId === printer.id ? toolsState : null;
+        const tools = t && t.tools;
+        $('colourToolsLabel').textContent = `Tools on the ${printer.name || 'chosen printer'}`;
+        const summary = $('colourToolsSummary');
+        if (!tools) {
+            summary.className = 'mix-tools-summary pending';
+            summary.textContent = t && t.failed ? 'The tools could not be read.' : 'Reading the printer\'s tools…';
+            summary.classList.toggle('hidden', !!(t && t.failed));
+            summary.removeAttribute('title');
+        } else {
+            const said = L.toolsSummary(tools);
+            summary.className = `mix-tools-summary ${said.tone}${t.saving ? ' pending' : ''}`;
+            summary.textContent = said.line;
+            summary.title = said.title;
+        }
+        const warnings = t && tools ? t.warnings : [];
+        $('colourToolsWarn').innerHTML = warnings.map(w => `<li>${text(w)}</li>`).join('');
+        $('colourToolsFold').classList.toggle('hidden', !tools);
+        if (!tools) return;
+        $('colourToolsCount').textContent = `· ${L.toolsCount(tools)}`;
+        $('btnColourToolsReset').classList.toggle('hidden', !t.custom);
+        renderToolRows(tools);
+    }
+
+    /* One row per tool: its number, a role, and for a colour tool its swatch. Built
+       again only when the number of tools changes; otherwise changed in place, so a
+       select or a colour being picked is never pulled out from under the pointer. */
+    function renderToolRows(tools) {
+        const L = MX();
+        const list = $('colourToolsList');
+        const sig = String(tools.slots.length);
+        if (list.dataset.sig !== sig) {
+            list.innerHTML = '';
+            const options = L.roleOptions()
+                .map(o => `<option value="${text(o.value)}" title="${text(o.title)}">${text(o.label)}</option>`).join('');
+            tools.slots.forEach((_, i) => {
+                const li = document.createElement('li');
+                li.dataset.index = i;
+                li.innerHTML = `<span class="colour-slot">${i + 1}</span><select>${options}</select>`
+                    + '<input type="color"><span class="mix-tool-name"></span>';
+                list.appendChild(li);
+            });
+            list.dataset.sig = sig;
+        }
+        // The engine's names for the colours, when the last answer is about these tools
+        // (an answer is fresh only for the very inks or tools it was asked with).
+        const named = mixFresh() && mixSource().use === 'tools' && Array.isArray(mixAnswer.mix.inks)
+            ? mixAnswer.mix.inks : [];
+        let colourAt = 0;
+        list.querySelectorAll('li').forEach((li, i) => {
+            const slot = tools.slots[i] || { role: 'off' };
+            const colour = slot.role === 'colour';
+            const ink = colour ? named[colourAt++] : null;
+            const name = L.slotName(slot, ink);
+            li.className = slot.role;
+            const select = li.querySelector('select');
+            if (select.value !== slot.role) select.value = slot.role;
+            select.title = L.roleTitle(slot.role);
+            select.setAttribute('aria-label', `What tool ${i + 1} holds`);
+            const swatch = li.querySelector('input');
+            if (toolsRevert || document.activeElement !== swatch) swatch.value = cleanHex(slot.hex);
+            swatch.disabled = !colour;
+            swatch.tabIndex = colour ? 0 : -1;
+            swatch.setAttribute('aria-hidden', colour ? 'false' : 'true');
+            swatch.setAttribute('aria-label', `Colour of tool ${i + 1}: ${name}. Change it to the colour of its spool.`);
+            swatch.title = `${name}. Click to change it to the colour of the spool in tool ${i + 1}.`;
+            const label = li.querySelector('.mix-tool-name');
+            const code = colour ? (ink && ink.code) || slot.code || '' : '';
+            label.innerHTML = text(name) + (code ? `<span class="mix-code">${text(code)}</span>` : '');
+            label.title = colour ? name : `${name}. ${L.roleTitle(slot.role)}`;
+        });
+        toolsRevert = false;
+    }
+
+    /* Changes a layer, extra minutes and plastic purged, when the answer brought them. */
+    function renderMixStats() {
+        const box = $('colourMixStats');
+        // An answer about the tools just before stays readable, faded, while the next is worked out.
+        const withTools = ['tools', 'wait'].includes(mixSource().use);
+        const said = prefs.mix.on && paint() && withTools && mixAnswer && mixAnswer.stats
+            ? MX().statsLine(mixAnswer.stats) : null;
+        box.classList.toggle('hidden', !said);
+        if (!said) { box.textContent = ''; box.removeAttribute('title'); return; }
+        box.className = `mix-stats ${said.tone}${mixFresh() ? '' : ' pending'}`;
+        box.textContent = said.line;
+        box.title = said.title;
     }
 
     /* The inks as the engine named them, when the last answer is about these inks. */
@@ -1004,6 +1278,8 @@
         // Switched off, the model goes back to its own colours; switched on, it starts there.
         mixView = 'asked';
         if (!on) { clearTimeout(mixTimer); mixAsked = ''; mixError = ''; }
+        // Tools that could not be read are read again when it is switched back on.
+        if (!on && toolsState && toolsState.failed) forgetTools();
         renderMix();
         scheduleMix();
         followMixView();
@@ -2018,6 +2294,10 @@
             renderCount();
             if (paint()) renderOrder();
             scheduleChanges();
+            // Use CMYK mixes with this printer's tools, counted at its layer height.
+            if (toolsState && toolsState.printerId !== now) forgetTools();
+            renderMix();
+            scheduleMix();
         });
         // The model's unit sets its height in millimetres, and so the layers.
         if ($('selUnit')) $('selUnit').addEventListener('change', scheduleChanges);
@@ -2237,6 +2517,30 @@
             if (MX()) setInks(MX().cleanInks(MX().DEFAULT_INKS));
             $('btnColourInkAdd').focus();
         });
+        // The printer's tools: a role or a colour changed in a row, Reset, and the links
+        // to Print check, where the printer is chosen.
+        $('colourToolsList').addEventListener('change', e => {
+            const li = e.target.closest('li[data-index]');
+            const L = MX();
+            if (!li || !L || !toolsState || !toolsState.tools) return;
+            const i = Number(li.dataset.index);
+            if (e.target.tagName === 'SELECT') changeTools(L.setSlotRole(toolsState.tools, i, e.target.value));
+            else if (e.target.type === 'color') changeTools(L.setSlotColour(toolsState.tools, i, e.target.value));
+        });
+        $('btnColourToolsReset').addEventListener('click', () => {
+            changeTools(null, true);
+            const first = $('colourToolsList').querySelector('select');
+            if (first) first.focus();
+        });
+        $('colourMixBody').addEventListener('click', e => {
+            if (e.target.closest('.mix-tools-printer') && window.meshwrightPrinter && window.meshwrightPrinter.goTo) {
+                window.meshwrightPrinter.goTo();
+            }
+        });
+        const toolsFold = $('colourToolsFold');
+        toolsFold.open = !!prefs.open.tools;
+        toolsFold.addEventListener('toggle', () => { prefs.open.tools = toolsFold.open; savePrefs(); });
+
         $('colourMixView').addEventListener('click', e => {
             const b = e.target.closest('button[data-view]');
             if (b) chooseView(b.dataset.view, false);

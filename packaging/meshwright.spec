@@ -123,6 +123,7 @@ hiddenimports = [
     "engine.cmyk.palette",
     "engine.cmyk.gamut",
     "engine.cmyk.plan",
+    "engine.cmyk.tools",
     # Imported lazily from app.py the first time the page asks about updates.
     "engine.updater",
     "engine.update_helper",

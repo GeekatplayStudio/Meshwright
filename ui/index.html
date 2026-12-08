@@ -599,14 +599,37 @@
                                 printer ink. <span class="mix-honest" id="colourMixHonest">Preview only for now: export
                                 still prints each colour as its own filament.</span></p>
                                 <div class="colour-mix-body hidden" id="colourMixBody">
-                                    <span class="colour-label" id="colourInksLabel">Inks: the filaments you load to mix</span>
-                                    <ul class="mix-inks" id="colourInks" aria-labelledby="colourInksLabel"></ul>
-                                    <div class="mix-inks-actions">
-                                        <button type="button" class="btn small" id="btnColourInkAdd">Add an ink</button>
-                                        <button type="button" class="link" id="btnColourInksReset"
-                                                title="Back to cyan, magenta, yellow, white and black">Reset to CMYWK</button>
+                                    <!-- The tools of the printer chosen in Print check: the ones set to
+                                         Colour are what is mixed (mix.js has the words, colour.js runs it). -->
+                                    <div class="mix-tools hidden" id="colourTools">
+                                        <div class="mix-tools-head">
+                                            <span class="colour-label" id="colourToolsLabel">Tools on your printer</span>
+                                            <button type="button" class="link mix-tools-printer">Change printer</button>
+                                        </div>
+                                        <div class="mix-tools-summary" id="colourToolsSummary"></div>
+                                        <ul class="colour-notes mix-tools-warn" id="colourToolsWarn"></ul>
+                                        <details class="colour-sub mix-tools-fold" id="colourToolsFold">
+                                            <summary>What each tool holds <small id="colourToolsCount"></small></summary>
+                                            <ol class="mix-tools-list" id="colourToolsList" aria-labelledby="colourToolsLabel"></ol>
+                                            <p class="hint">Colour tools are mixed. Support and Spare tools are left out.
+                                            Off is a tool you do not use.</p>
+                                            <button type="button" class="link hidden" id="btnColourToolsReset"
+                                                    title="Undo your changes and use the tools this printer comes with">Reset to this printer's tools</button>
+                                        </details>
+                                        <div id="colourToolsError"></div>
                                     </div>
-                                    <p class="hint" id="colourInksHint">Click a colour to match your spool. 2 to 9 filaments.</p>
+                                    <p class="hint mix-tools-note hidden" id="colourToolsNote"></p>
+
+                                    <div class="mix-inks-block" id="colourInksBlock">
+                                        <span class="colour-label" id="colourInksLabel">Inks: the filaments you load to mix</span>
+                                        <ul class="mix-inks" id="colourInks" aria-labelledby="colourInksLabel"></ul>
+                                        <div class="mix-inks-actions">
+                                            <button type="button" class="btn small" id="btnColourInkAdd">Add an ink</button>
+                                            <button type="button" class="link" id="btnColourInksReset"
+                                                    title="Back to cyan, magenta, yellow, white and black">Reset to CMYWK</button>
+                                        </div>
+                                        <p class="hint" id="colourInksHint">Click a colour to match your spool. 2 to 9 filaments.</p>
+                                    </div>
 
                                     <span class="colour-label" id="colourMixViewLabel">Show on the model</span>
                                     <div class="seg small mix-view" id="colourMixView" role="radiogroup" aria-labelledby="colourMixViewLabel">
@@ -619,6 +642,7 @@
                                     </div>
                                     <p class="hint" id="colourMixViewHint"></p>
                                     <div class="mix-summary" id="colourMixSummary" role="status" aria-live="polite"></div>
+                                    <div class="mix-stats hidden" id="colourMixStats" role="status" aria-live="polite"></div>
                                     <div id="colourMixError"></div>
                                 </div>
                             </div>

@@ -143,7 +143,24 @@
    "layer_mm": 0.2,
    "colour_system": "7 toolheads",
    "filaments": 7,
-   "filaments_max": 7
+   "filaments_max": 7,
+   "tools": {
+    "count": 7,
+    "change": {
+     "kind": "toolchanger",
+     "seconds": 6,
+     "purge_g": 0
+    },
+    "slots": [
+     {"role": "colour", "filament": "cyan", "nozzle_mm": 0.4},
+     {"role": "colour", "filament": "magenta", "nozzle_mm": 0.4},
+     {"role": "colour", "filament": "yellow", "nozzle_mm": 0.4},
+     {"role": "colour", "filament": "white", "nozzle_mm": 0.4},
+     {"role": "colour", "filament": "black", "nozzle_mm": 0.4},
+     {"role": "support", "nozzle_mm": 0.4},
+     {"role": "spare", "filament": "tpu"}
+    ]
+   }
   },
   {
    "maker": "Bambu Lab",
@@ -374,7 +391,20 @@
    "colour_system": "5 toolheads",
    "filaments": 5,
    "filaments_max": 5,
-   "filaments_source": "https://www.prusa3d.com/p/original-prusa-xl-for-makers/"
+   "filaments_source": "https://www.prusa3d.com/p/original-prusa-xl-for-makers/",
+   "tools": {
+    "count": 5,
+    "change": {
+     "kind": "toolchanger"
+    },
+    "slots": [
+     {"role": "colour", "filament": "cyan", "nozzle_mm": 0.4},
+     {"role": "colour", "filament": "magenta", "nozzle_mm": 0.4},
+     {"role": "colour", "filament": "yellow", "nozzle_mm": 0.4},
+     {"role": "colour", "filament": "white", "nozzle_mm": 0.4},
+     {"role": "colour", "filament": "black", "nozzle_mm": 0.4}
+    ]
+   }
   },
   {
    "maker": "QIDI",

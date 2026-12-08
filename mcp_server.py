@@ -700,13 +700,36 @@ async def filament_changes(ctx: Context, holds: int = 0, layer_mm: float = 0.2, 
 
 
 @mcp.tool(**_hints("Preview colour mixing", **LOOK))
-async def mix_preview(ctx: Context, inks: list[str] | None = None, colours: list[str] | None = None) -> str:
+async def mix_preview(ctx: Context, inks: list[str] | None = None, colours: list[str] | None = None,
+                      printer_id: str = "", layer_mm: float = 0.0) -> str:
     """How each of the model's filament colours would print if mixed by alternating layers of a few
-    filaments (inks = 2 to 9 hex colours; empty = cyan, magenta, yellow, white, black). Per colour:
-    the recipe ("C1 : Y3" = one layer cyan to three yellow), the colour it really prints as, and the
-    DE2000 from the colour asked for (over 6 = out of reach). colours = hex colours to ask about
-    instead of the model's. A preview: export still prints each colour as its own filament."""
-    return await _run(ctx, service.mix_preview, inks, colours)
+    filaments (inks = 2 to 9 hex colours; empty = cyan, magenta, yellow, white, black, or with
+    printer_id that printer's colour tools from cmyk_tools). Per colour: the recipe ("C1 : Y3" = one
+    layer cyan to three yellow), the colour it really prints as, and the DE2000 from the colour asked
+    for (over 6 = out of reach). colours = hex colours to ask about instead of the model's. On a painted
+    model, stats: tool changes in all and the most in one layer, extra minutes and grams purged, at
+    layer_mm (0 = the printer's layer height, else 0.2). A preview: export still prints each colour as
+    its own filament."""
+    return await _run(ctx, service.mix_preview, inks, colours, printer_id, layer_mm)
+
+
+@mcp.tool(**_hints("Show mixing tools", **LOOK))
+async def cmyk_tools(ctx: Context, printer_id: str = "") -> str:
+    """A printer's tools for colour mixing: how many, how it changes filament (toolchanger in seconds,
+    or single_nozzle that purges every change), and each tool's role (colour, support, spare, off) and
+    colour. custom = set by the person; warnings say what to expect. Empty printer_id = the printer last
+    used in check_printer or estimate_cost, else five tools on one nozzle. Changes nothing."""
+    return await _run(ctx, service.cmyk_tools, printer_id, about_model=False)
+
+
+@mcp.tool(**_hints("Set mixing tools", destructive=False, idempotent=True))
+async def set_cmyk_tools(ctx: Context, printer_id: str = "", tools: dict | None = None) -> str:
+    """Set a printer's tools for colour mixing, kept for that printer between runs. tools: the block
+    cmyk_tools returns with roles and colours changed; its slots list has one entry per tool, in order,
+    each {"role": "colour"|"support"|"spare"|"off", "hex": "#rrggbb" for a colour tool}. Between 1 and 9
+    colour tools; how the printer changes filament stays its own. Leave tools out to go back to the
+    printer's own tools. Does not change the model."""
+    return await _run(ctx, service.set_cmyk_tools, printer_id, tools, about_model=False)
 
 
 @mcp.tool(**_hints("Remove filament paint", **EDIT))

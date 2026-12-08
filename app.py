@@ -507,8 +507,16 @@ class AppApi:
                                          printer_id=printer_id)
 
     @_guarded
-    def mix_preview(self, inks=None, colours=None) -> dict:
-        return self.svc.mix_preview(inks=inks, colours=colours)
+    def mix_preview(self, inks=None, colours=None, printer_id: str = "", layer_mm: float = 0.0) -> dict:
+        return self.svc.mix_preview(inks=inks, colours=colours, printer_id=printer_id, layer_mm=layer_mm)
+
+    @_guarded
+    def cmyk_tools(self, printer_id: str = "") -> dict:
+        return self.svc.cmyk_tools(printer_id)
+
+    @_guarded
+    def set_cmyk_tools(self, printer_id: str = "", tools=None) -> dict:
+        return self.svc.set_cmyk_tools(printer_id, tools)
 
     @_guarded
     def set_filament_colour(self, slot: int, colour: str) -> dict:
@@ -1302,6 +1310,60 @@ def _page_storage() -> str:
     return folder
 
 
+# The web view's own caches of the page's files, inside the kept profile. The panels'
+# remembered choices are in "Local Storage" beside them, which is never touched.
+_PAGE_CACHES = (("EBWebView", "Default", "Cache"), ("EBWebView", "Default", "Code Cache"))
+_PAGE_STAMP = "page-files.txt"
+
+
+def _page_files_stamp(ui_dir: str) -> str:
+    """What the page's files are now: the version, and the newest file under ui/."""
+    newest = 0.0
+    for root, _, files in os.walk(ui_dir):
+        for name in files:
+            try:
+                newest = max(newest, os.path.getmtime(os.path.join(root, name)))
+            except OSError:
+                pass
+    return f"{__version__} {newest:.0f}"
+
+
+def _forget_stale_page_cache(storage: str, ui_dir: str) -> bool:
+    """
+    Empty the web view's file cache when the page's files have changed since last run.
+
+    The profile is kept between runs so the panels remember their choices, and with it
+    the HTTP cache. The local server sends no caching instructions, so the web view
+    may treat a script it saw last week as still fresh and never ask again: after an
+    update it then ran the new index.html with last version's colour.js, and the new
+    controls did nothing. Found by driving the window; a test profile showed it.
+    Returns True when the cache was emptied. Never fatal.
+    """
+    import shutil
+    stamp_path = os.path.join(storage, _PAGE_STAMP)
+    now = _page_files_stamp(ui_dir)
+    try:
+        with open(stamp_path, encoding="utf-8") as handle:
+            if handle.read().strip() == now:
+                return False
+    except OSError:
+        pass
+    complete = True
+    for parts in _PAGE_CACHES:
+        path = os.path.join(storage, *parts)
+        if os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+            complete = complete and not os.path.exists(path)
+    # Another Meshwright window holding the cache open keeps some files; try again next start.
+    if complete:
+        try:
+            with open(stamp_path, "w", encoding="utf-8") as handle:
+                handle.write(now)
+        except OSError:
+            pass
+    return True
+
+
 # The local address pywebview serves ui/ from. The page's own storage (the panels'
 # choices) belongs to that address, so it must stay the same from run to run: the
 # first of these that is free. pywebview would always take 42001 and, on Windows,
@@ -1395,7 +1457,13 @@ def main():
         # Choices made in the panels (filament count, grouping, printer...) live in the
         # page's own storage, which pywebview throws away on exit unless told where
         # to keep it.
-        webview.start(debug=False, private_mode=False, storage_path=_page_storage(),
+        storage = _page_storage()
+        try:
+            if _forget_stale_page_cache(storage, ui_dir):
+                log("The window's files changed since last time; its cached copies were cleared")
+        except Exception:                        # noqa: BLE001 - a cache left alone is not a reason to stop
+            traceback.print_exc()
+        webview.start(debug=False, private_mode=False, storage_path=storage,
                       http_port=_page_port())
     except Exception as exc:
         # The window itself failed to open — almost always a missing web view
