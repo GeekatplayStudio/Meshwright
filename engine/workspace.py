@@ -1053,23 +1053,34 @@ class Workspace:
         from engine import session_store as SS
         moved = []
         left = False
-        for entry in SS.tabs_to_restore(info):
-            source = entry["folder"]
-            if not os.path.isdir(source):
-                continue
-            dest = target.new_tab_folder()
-            try:
-                os.rmdir(dest)
-                os.replace(source, dest)
-            except OSError as why:
-                left = True
-                with contextlib.suppress(OSError):
-                    os.makedirs(dest, exist_ok=True)
+        # Claimed while its tabs move, so a window starting at the same moment cannot
+        # take the same run and bring the same tabs back twice.
+        claim = SS.RunClaim(info["dir"])
+        if claim.acquire() is False:
+            return moved                             # another window is bringing that one back
+        try:
+            again = SS.describe_run(info["dir"])
+            if again is None or again["status"] not in ("restore", "crash"):
+                return moved                         # taken (and let go) by another window meanwhile
+            for entry in SS.tabs_to_restore(dict(info, doc=again["doc"], tabs=again["tabs"])):
+                source = entry["folder"]
+                if not os.path.isdir(source):
+                    continue
+                dest = target.new_tab_folder()
+                try:
                     os.rmdir(dest)
-                self._say(f"A model from an earlier session could not be brought back yet ({why}). "
-                          "Meshwright tries again next time it starts.", "warn")
-                continue
-            moved.append(dict(entry, folder=dest, id=None))
+                    os.replace(source, dest)
+                except OSError as why:
+                    left = True
+                    with contextlib.suppress(OSError):
+                        os.makedirs(dest, exist_ok=True)
+                        os.rmdir(dest)
+                    self._say(f"A model from an earlier session could not be brought back yet ({why}). "
+                              "Meshwright tries again next time it starts.", "warn")
+                    continue
+                moved.append(dict(entry, folder=dest, id=None))
+        finally:
+            claim.release()                          # before the folder goes: an open file would keep it
         if not left:
             path = SS._session_path(info["session"])
             if path is not None and not any(SS._has_bundle(os.path.join(path, t)) for t in SS.tab_folders(path)):

@@ -4,6 +4,16 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+- **Tabs you are not looking at take less disk space.** Older undo steps of a tab you have switched
+  away from are now compressed too, as they already were for the tab on screen: about a third less
+  space for a large model with a long history. Switching back is just as fast.
+
+### Fixed
+- **Two Meshwright windows opened at the same moment no longer bring back the same models twice.**
+  Only one of them takes the models from last time; the other starts empty. If a window stops
+  unexpectedly, the next start can still bring its models back.
+
 ## [2.3.1] - 2026-12-07
 
 Honest time estimates for Simplify, and tabs that come back whole even after a power cut.

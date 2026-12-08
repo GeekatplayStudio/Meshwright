@@ -1596,9 +1596,16 @@ class ParkMixin:
     def _compact_plan(self):
         """The store, and the keys worth compressing, oldest step first. Call under the model's lock."""
         store = self._park
-        if store is None or self._parked or not self._states or store._closed:
+        if store is None or not self._states or store._closed:
             return store, []
         spared = self._compact_spared(store)
+        if self._parked:
+            # Put away, the model holds no texture maps: tab.json names the ones in use,
+            # and they stay raw so that bringing the tab back reads them at full speed.
+            try:
+                spared |= set(_keys_in(read_bundle(store.root).get("materials") or {}))
+            except (BundleError, OSError, ValueError):
+                return store, []
         keys, seen = [], set()
         for tree in self._park_trees():
             for leaf in leaves(tree):
@@ -1620,8 +1627,10 @@ class ParkMixin:
         **Which files.** Those of steps more than `compact_spare_geometry` geometry
         steps from the current one, on either side, and Revert's copy; never one the
         current step or a neighbour also uses (faces most steps share, a UV channel,
-        a display copy). Only files over `compact_min_bytes`. A parked model is left
-        alone: it is being put away, or brought back, or waits whole on disk.
+        a display copy). Only files over `compact_min_bytes`. A parked model (a tab put
+        away) is compressed by the same rule, its texture maps spared too, so bringing
+        it back reads the current step raw; a pass stops if it is put away or brought
+        back while it works.
 
         **Never in the way.** The model's lock is only tried, never waited for, and
         held just long enough to list the files (well under a millisecond). Between
@@ -1649,6 +1658,7 @@ class ParkMixin:
         try:
             store, keys = self._compact_plan()
             generation = self._park_generation
+            parked = self._parked
         finally:
             lock.release()
 
@@ -1657,8 +1667,9 @@ class ParkMixin:
                 return "stopped"
             if store._closed or self._park is not store:
                 return "closed"
-            if self._parked:
-                return "parked"
+            if self._parked != parked:
+                # Put away (a pass of its own follows) or brought back (planned again later).
+                return "parked" if self._parked else "changed"
             if self._park_generation != generation:
                 return "changed"
             if not lock.acquire(blocking=False):
@@ -1876,7 +1887,14 @@ class ParkMixin:
             # Files from earlier spills that the bundle does not name (a step since
             # dropped from the history) go now; everything tab.json names stays.
             store.collect([doc])
+            self._compact_later()
             return self._park_summary(time.perf_counter() - t0)
+
+    def _compact_later(self) -> None:
+        """Older steps' files may be compressed once the model has been left alone."""
+        self._park_touched = time.monotonic()
+        if self.compact_in_background:
+            COMPACTOR.notify(self)
 
     def _recovery_folder(self, folder=None) -> bool:
         """Whether the park folder is (or will be) this tab's session folder, whose tab.json is the recovery copy."""
@@ -2138,6 +2156,7 @@ class ParkMixin:
                 self._states.clear()
                 self._redo.clear()
                 raise
+            self._compact_later()
             return {"success": True, "parked": True, "folder": store.dir, "files": len(park.keys()),
                     "bytes": park.total_bytes, "seconds": round(seconds, 3)}
 

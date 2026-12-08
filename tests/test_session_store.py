@@ -29,6 +29,7 @@ def test_autosave_and_recovery_roundtrip(tmp_path, monkeypatch):
     run = svc.store.run
     info = SS.read_run(run.dir)
     info.update(pid=4_000_000_003, created=1.0)
+    run.claim.release()                            # the system lets go of a dead process's locks
     SS._write_json(os.path.join(run.dir, SS.RUN_FILE), info)
     svc.store.closed = True
     SS.AUTOSAVER.cancel(svc.store)

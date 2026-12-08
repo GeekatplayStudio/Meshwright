@@ -1,6 +1,6 @@
 # Model tabs: design
 
-**Status:** researched 2026-12-06; decisions in §7. **All phases (P0–P8) are built** and shipped in 2.3.0; see §5a–§5h for each as built.
+**Status:** researched 2026-12-06; decisions in §7. **All phases (P0–P8) are built** and shipped in 2.3.0; see §5a–§5h for each as built. The limits 2.3.0 left (power cut, maps after a restart, two windows at once, parked tabs not compressed) are closed in 2.3.1–2.3.2 (§5f, §5h). **Nothing on this roadmap is left open.**
 
 **The request:** several models open at once as tabs. Inactive models must not all sit in memory, and switching must stay fast.
 
@@ -770,9 +770,12 @@ The page figures are Node with the shipped Three.js bundle, without the GPU uplo
 bridge, which come on top of the rebuild path only. A kept 900 k-face slot was estimated at 32 MB
 without textures.
 
-**Not done here:** tabs after a normal restart (P5); a slot is not kept for a copy that was turned
-or moved on screen until the engine's next preview replaces it; textures still decode once per tab
-visit when a tab is drawn without a slot (as before).
+**Not done here:** tabs after a normal restart (built in P5). **Kept as designed:** a slot is not
+kept for a copy that was turned or moved on screen until the engine's next preview replaces it
+(those triangles are no longer the engine's, and reusing them could draw a shape the model does
+not have; the gap lasts until the change is applied); textures decode once per tab visit when a
+tab is drawn without a slot (keeping decoded maps for tabs without a slot would hold what the slot
+budget exists to limit).
 
 ## 5f. Phase 5 as built (2026-12-07)
 
@@ -785,6 +788,7 @@ plus a `tab.json` that names them.
 ```
 <run>/                         <YYYYmmdd-HHMMSS>-<pid>[-n], one per window
   workspace.json               the tabs: order, active, names, file paths, keep; who owns the run
+  owner.lock                   empty; locked by the window that owns the run (from 2.3.2)
   tab-1/  tab.json + *.npy/.npyz   one tab: its park bundle (every step, redo, display copies, maps)
   tab-2/  ...
 ```
@@ -825,8 +829,9 @@ the oldest steps; the low-disk warning (<10 GB) is unchanged.
 - Starting (`main()`, before the window, `Workspace.restore_previous`): runs are described
   (`describe_run`): `restore`, `crash` (`open` and the owner is not running), `live` (another window
   is running: never touched), `ours`, `closed`. The newest restorable run is **taken over in place**
-  (its `workspace.json` rewritten with our pid and read back; nothing is copied); tab folders of any
-  older restorable runs are moved in after it. Every tab comes back **parked** (`adopt_parked`:
+  (its claim locked, described again, then its `workspace.json` rewritten with our pid; nothing is
+  copied); tab folders of any older restorable runs are moved in after it, each under its own
+  claim while its tabs move. Every tab comes back **parked** (`adopt_parked`:
   `tab.json` read and every file it names checked: present, `.npy` header and length right, `.npyz`
   magic), the previously active tab is active, and the page's first `tabs_list` draws it, exactly
   as a parked tab is shown (P2–P4). A tab folder not listed in `workspace.json` but whose `tab.json`
@@ -878,13 +883,36 @@ cache; writing them to the disk is then the system's work, as for any file.
 The undo files were already being written for big models (P1 spill); v2 adds only the display copy
 and `tab.json` per geometry change, and the old compressed snapshot is gone.
 
-**Not done / limits.** Arrays are not `fsync`ed (only `tab.json` and the final `workspace.json`
-are): a power cut seconds after a change could leave a `tab.json` naming files the disk never
-received; that tab is then left out with its file named, and the others come back. `maps_ui.json`
-(the maps already encoded for the page) is not part of a checkpoint: after a restart they are
-encoded again the first time the tab is shown. Two windows started at the same
-moment may both try to take over the same run; the read-back after the takeover catches most such
-races (the loser starts empty), but it is not a lock.
+**Limits of 2.3.0, closed in 2.3.1–2.3.2.**
+- **A power cut** (2.3.1). Only `tab.json` and the final `workspace.json` used to be `fsync`ed, so a
+  power cut seconds after a change could leave a `tab.json` naming files the disk never received.
+  Now the checkpoint (and a park into the recovery folder) writes with `materialise(sync=True)`:
+  each new array is `fsync`ed before its rename, and a file an undo spill wrote earlier without one
+  is flushed once (`ParkStore._synced`; a compressed file and one adopted from an earlier run count
+  as flushed). Undo spills themselves stay unflushed. Cost at 1.3 M faces: +0.02–0.06 s per
+  checkpoint on the autosave thread (0.02–0.07 → 0.04–0.12 s). Tests:
+  `test_every_file_the_recovery_copy_names_is_on_the_disk_before_the_copy`,
+  `test_an_undo_step_spilled_to_disk_is_not_flushed`.
+- **Maps encoded again after a restart** (2.3.1). The cause was not the checkpoint alone: a
+  restored folder is `foreign`, and `_restore` ignored its `maps_ui.json` because texture versions
+  come from a per-process counter. Now `maps_ui.json` is also written by the checkpoint and on
+  quit (`save_ui_payload`, once per set of maps), and `_restore` takes it whenever its `version`
+  equals the `materials.version` saved in `tab.json` (every map change goes through `_touch`), re-
+  stamped with the new process's version. Any other payload is ignored. Tests: the
+  `texture_pictures_encoded_before_a_quit…` pair (fresh and stale) and the crash case.
+- **Two windows starting at the same moment** (2.3.2). The read-back after a takeover could not
+  stop both windows passing it. `session_store.RunClaim` locks one byte of `<run>/owner.lock`
+  (`msvcrt.locking`, `LK_NBLCK`; `fcntl.flock` elsewhere). The system holds the lock, not the file,
+  so it goes when its process ends in any way and a stale claim can never block a start. A new run
+  is claimed by its window; `take_over` claims first, describes the run again under the claim, and
+  only then writes; `_move_tabs_from` claims each older run while moving its tabs; `tidy` and
+  `discard` leave a run claimed elsewhere alone. The claim is let go as soon as the run's final
+  `workspace.json` is written (`restore` or `closed`), so an update's new window can take the run
+  while the old one is still exiting. Tests: `test_two_windows_starting_together…`,
+  `test_a_run_is_claimed_by_one_holder…`, `test_an_older_run_another_window_is_taking…`, and
+  `test_a_claim_held_by_another_process…`, which holds the claim in a real second process, kills its
+  whole tree (a venv's `python.exe` is a launcher with the interpreter as its child) and takes the
+  run.
 
 
 ## 5g. Phase 7 as built (2026-12-07)
@@ -1018,9 +1046,16 @@ models still appear and the log says so once.
   folder's epoch, so a file in hand is abandoned.
 - **The cap** counts compressed files at their compressed size (`total_bytes`), so more undo fits
   under 4 GB.
-- **Not done:** parked models are not compacted (a tab parked straight after its edits keeps raw
-  files until it is brought back and left alone). The format already allows it: a parked bundle
-  read with compressed files is tested.
+- **Parked models** (2.3.2; 2.3.0 left them raw). A park, and a tab adopted after a restart, hand
+  the model to `COMPACTOR`. The plan is the same (the current step and its neighbours, and their
+  display copies, stay raw), plus the texture maps `tab.json` names, since a parked model holds no
+  images. A pass remembers whether the model was parked and stops if that changes. On `sphere13`
+  GLB with 10 geometry steps, parked: 501 → 344 MB on disk (28 files), 4.5 s CPU at the lowest
+  priority; unpark 0.10–0.12 s raw vs 0.10–0.11 s after; six undos 0.46–0.49 s vs 0.67–0.69 s
+  (into compressed steps, as for an unparked model). Tests:
+  `test_a_tab_put_away_is_compressed_too_and_comes_back_exactly` (raw/compressed forms, then
+  undo and Revert identical to an uncompressed twin) and
+  `test_putting_a_tab_away_hands_it_to_the_background_compactor`.
 - Tests: 16 new in `tests/test_park.py` (compressed round trip, crash at each point, damaged file
   refused, spared files, cap, stopping on clear / park / exit, the thread, a model it must not keep
   alive).
@@ -1057,7 +1092,7 @@ whole-bundle estimate; per older step it is 2.0–2.2× on these models.
 - **Allocator retention.** About 15% of a large load's memory stays resident after clearing. Parking frees most of it but not all; only process isolation (d) fixes that fully.
 - **`texture_version` collisions** across tabs (fixed in P1), and the 1.0 s map re-encode (fixed by remembering it per version).
 - **GPU slots on integrated GPUs** risk WebGL context loss. Mitigation: cap the slots, and on `webglcontextlost` drop every slot and rebuild only the active one.
-- **Antivirus scanning** of new `.npy` files on write and first read may add latency on users' machines. Measure on a stock Windows Defender install. The fallback is fewer files: one blob per state with offsets.
+- **Antivirus scanning** of new `.npy` files on write and first read may add latency on users' machines. The fallback is fewer files: one blob per state with offsets. Every timing in §5a–§5h was taken with Windows Defender's real-time protection on (`Get-MpComputerStatus`: `RealTimeProtectionEnabled`, `OnAccessProtectionEnabled`, normal mode), so they include its scanning; the fallback has not been needed.
 - **A park folder on a hard disk.** `%LOCALAPPDATA%` is usually on the system SSD, but at 133 MB/s a 1 M restore takes about 0.4–0.65 s longer.
 - **pywebview's two-level escape and eval** grows with payload size. At detail 1.0 on 5 M faces (147 MB), today's path could take several seconds. P7 removes it.
 

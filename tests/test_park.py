@@ -907,6 +907,63 @@ def test_the_compactor_never_touches_the_current_step_or_its_neighbours(textured
     check(svc._states[-4:] + svc._redo[-3:], svc._states[:-4] + svc._redo[:-3])
 
 
+def test_a_tab_put_away_is_compressed_too_and_comes_back_exactly(textured):
+    twin, svc = _service(), _compacting()
+    for s in (twin, svc):
+        s.load(textured)
+        for size in (40, 50, 60, 70, 80, 90, 100, 110, 120, 130):
+            s.set_size(float(size))
+        s.park()
+    store = svc._park
+    before = _on_disk(store.root)
+    out = svc.compact()
+    assert out["stopped"] is None and out["files"] > 0
+    assert _on_disk(store.root) < before
+    # What bringing it back reads first stays raw: the current step, its display copy, the maps.
+    doc = P.read_bundle(store.root)
+    maps = set(P._keys_in(doc["materials"]))
+    assert maps, "the model has texture maps: the test proves nothing without them"
+    current = svc._states[-1]
+    first = {leaf.key for tree in current._away.values() for leaf in P.leaves(tree)
+             if isinstance(leaf, (P.ArrayRef, P.ImageRef)) and leaf.key}
+    for (gid, _), entry in svc._displays.items():
+        if gid == current.gid and entry.get("tree") is not None:
+            first |= {leaf.key for leaf in P.leaves(entry["tree"]) if isinstance(leaf, P.ArrayRef) and leaf.key}
+    for key in maps | first:
+        assert _forms(store, key) == (True, False), f"{key} was compressed"
+    # Older steps were.
+    assert _forms(store, svc._states[0]._away["mesh"].vertices.key) == (False, True)
+    walks = []
+    for s in (twin, svc):
+        seen = {}
+        back = s.unpark()
+        back.pop("restored_in")                    # a time, different on every run
+        out = [MD._result(back, seen), MD.fingerprint(s)]
+        while len(s._states) > 1:
+            out += [MD._result(s.undo(), seen), MD.fingerprint(s)]
+        out += [MD._result(s.revert(), seen), MD.fingerprint(s)]
+        walks.append(out)
+    assert walks[0] == walks[1]
+
+
+def test_putting_a_tab_away_hands_it_to_the_background_compactor(textured):
+    svc = _service()
+    svc.compact_min_bytes = 0
+    svc.compact_idle_s = 0.1
+    svc.load(textured)
+    for size in (40, 50, 60, 70, 80, 90):
+        svc.set_size(float(size))
+    svc.park()
+    store = svc._park
+    deadline = time.monotonic() + 20
+    while not store._packed and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert store._packed, "nothing of the parked tab was compressed"
+    assert svc._parked
+    svc.unpark()
+    assert svc.undo()["success"]
+
+
 class _Crash(BaseException):
     """The process dying at that line: nothing after it runs, no clean-up either."""
 
@@ -1116,6 +1173,10 @@ def test_the_background_thread_stops_cleanly_when_the_model_is_closed_parked_or_
     if event == "clear":
         svc.clear()
     elif event == "park":
+        # Only the pass in hand is watched here: the parked model's own pass, which a
+        # park starts (test_putting_a_tab_away_hands_it_to_the_background_compactor),
+        # would compress files after it.
+        svc.compact_in_background = False
         svc.park()
     else:
         compactor._halt.set()

@@ -85,6 +85,7 @@ def _crash(ws):
         COMPACTOR.forget(svc)
         if svc._park is not None:
             svc._park.freeze()
+    ws.run.claim.release()                         # the system lets go of a dead process's locks
     path = os.path.join(ws.run.dir, SS.RUN_FILE)
     with open(path, encoding="utf-8") as fh:
         doc = json.load(fh)
@@ -870,6 +871,111 @@ def test_a_window_already_running_is_never_taken_over(tmp_path):
         assert os.path.isfile(os.path.join(first.tabs["t1"].svc.store.dir, P.BUNDLE))
     finally:
         first.close()
+
+
+def _crashed_run(tmp_path, name="a.stl", size=10.0) -> str:
+    ws = _ws()
+    ws.open(_stl(tmp_path, name, size=size))
+    ws.active_service().set_size(size * 2)
+    _flush(ws)
+    _crash(ws)
+    return ws.run.name
+
+
+def test_two_windows_starting_together_bring_a_run_back_once(tmp_path, monkeypatch):
+    """Both saw the same run waiting at the same instant; only one may take it."""
+    _crashed_run(tmp_path)
+    seen = SS.restorable_runs()
+    assert len(seen) == 1
+    first, second = _ws(), _ws()
+    try:
+        assert first.restore_previous()["restored"] == 1
+        # The second window looked before the first wrote anything.
+        monkeypatch.setattr(SS, "restorable_runs", lambda exclude=(): [dict(r) for r in seen])
+        out = second.restore_previous()
+        assert out["restored"] == 0 and second.run.name != first.run.name
+        assert os.path.isfile(os.path.join(first.tabs[first.order[0]].svc.store.dir, P.BUNDLE))
+    finally:
+        second.close()
+        first.close()
+
+
+def test_a_run_is_claimed_by_one_holder_until_it_lets_go(tmp_path):
+    _crashed_run(tmp_path)
+    info = SS.restorable_runs()[0]
+    # Another window got the claim a moment ago and has not written yet: the run
+    # still reads as waiting, and is still not taken.
+    other = SS.RunClaim(info["dir"])
+    assert other.acquire() is True
+    assert SS.describe_run(info["dir"])["status"] == "crash"
+    assert SS.take_over(info) is None
+    other.release()
+    a = SS.take_over(info)
+    assert a is not None and a.claim.held
+    assert SS.take_over(info) is None, "the same run is never taken twice"
+    assert SS.claimed_elsewhere(info["dir"])
+    SessionStore.discard(info["session"])
+    assert os.path.isdir(info["dir"]), "a claimed run is never discarded"
+    assert info["session"] not in SS.tidy()
+    # Ending normally lets go at once: the next window (an update's) may take it.
+    a.write(a.last.get("tabs") or [], None, "restore", "update")
+    assert not a.claim.held and not SS.claimed_elsewhere(info["dir"])
+    again = SS.take_over(SS.restorable_runs()[0])
+    assert again is not None
+    again.claim.release()
+
+
+def test_a_claim_held_by_another_process_blocks_it_and_goes_when_that_process_dies(tmp_path):
+    import subprocess
+    import sys
+    _crashed_run(tmp_path)
+    info = SS.restorable_runs()[0]
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from engine.session_store import RunClaim; "
+            "c = RunClaim(sys.argv[2]); print(c.acquire(), flush=True); sys.stdin.read()")
+    holder = subprocess.Popen([sys.executable, "-c", code, root, info["dir"]],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "True"
+        assert SS.claimed_elsewhere(info["dir"])
+        assert SS.take_over(info) is None
+        # No release, no tidy: the process just ends. (A venv's python.exe is a launcher
+        # whose child is the real interpreter, so the whole tree goes, as in a crash.)
+        import psutil
+        tree = psutil.Process(holder.pid)
+        procs = tree.children(recursive=True) + [tree]
+        for p in procs:
+            p.kill()
+        psutil.wait_procs(procs, timeout=10)
+        holder.wait(10)
+        deadline = time.monotonic() + 5            # the system may take a moment to let go
+        while SS.claimed_elsewhere(info["dir"]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        taken = SS.take_over(info)
+        assert taken is not None, "a dead window's claim never blocks the next start"
+        taken.claim.release()
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait(10)
+
+
+def test_an_older_run_another_window_is_taking_is_left_to_it(tmp_path):
+    older = _crashed_run(tmp_path, "old.stl", size=12.0)
+    time.sleep(0.05)
+    newer = _crashed_run(tmp_path, "new.stl", size=14.0)
+    other = SS.RunClaim(os.path.join(SS.sessions_root(), older))
+    assert other.acquire() is True                 # another window is bringing it back
+    back = _ws()
+    try:
+        out = back.restore_previous()
+        assert out["names"] == ["new.stl"] and back.run.name == newer
+        old_dir = os.path.join(SS.sessions_root(), older)
+        assert any(SS._has_bundle(os.path.join(old_dir, t)) for t in SS.tab_folders(old_dir)), \
+            "its tabs stay where they are"
+    finally:
+        back.close()
+        other.release()
 
 
 # ====================================================================== the assistant

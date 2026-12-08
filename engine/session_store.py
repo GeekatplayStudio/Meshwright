@@ -51,6 +51,7 @@ import trimesh
 KEEP_STATES = 30
 
 RUN_FILE = "workspace.json"
+CLAIM_FILE = "owner.lock"                 # locked by the window that owns the run (RunClaim)
 RUN_KIND = "meshwright-workspace"
 RUN_SCHEMA = 1
 TAB_PREFIX = "tab-"
@@ -146,6 +147,85 @@ def _pid_from_name(name: str):
     return int(m.group(1)) if m else None
 
 
+# ====================================================================== who may take a run
+class RunClaim:
+    """
+    A lock on a run folder's `owner.lock`, held by the one window that owns the run.
+
+    The system keeps it, not a file's contents: it goes when its holder lets go or its
+    process ends in any way (a crash included), so a stale claim can never block a
+    start. Two windows started at the same moment can both see a run to bring back;
+    only the one that gets the lock takes it. The lock covers one byte past the end of
+    an empty file, so nothing is ever read or written through it. Locks are per
+    handle: a second claim from the same process is refused too.
+    """
+
+    def __init__(self, folder: str):
+        self.path = os.path.join(folder, CLAIM_FILE)
+        self._fh = None
+
+    @property
+    def held(self) -> bool:
+        return self._fh is not None
+
+    def acquire(self) -> bool | None:
+        """True: ours now. False: another window holds it. None: no lock could be made here."""
+        if self._fh is not None:
+            return True
+        try:
+            fh = open(self.path, "a+b")
+        except OSError:
+            return None
+        try:
+            _lock_byte(fh)
+        except OSError:
+            fh.close()
+            return False
+        self._fh = fh
+        return True
+
+    def release(self) -> None:
+        fh, self._fh = self._fh, None
+        if fh is None:
+            return
+        try:
+            _unlock_byte(fh)
+        except OSError:
+            pass
+        finally:
+            fh.close()
+
+
+try:
+    import msvcrt
+
+    def _lock_byte(fh) -> None:
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+
+    def _unlock_byte(fh) -> None:
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+except ImportError:                                        # not Windows: an advisory lock does the same
+    import fcntl
+
+    def _lock_byte(fh) -> None:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def _unlock_byte(fh) -> None:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def claimed_elsewhere(folder: str) -> bool:
+    """Whether another window holds this run's claim right now."""
+    probe = RunClaim(folder)
+    if not os.path.exists(probe.path):
+        return False                                       # never claimed (or by a version before 2.3.2)
+    got = probe.acquire()
+    probe.release()
+    return got is False
+
+
 # ====================================================================== one run: workspace.json
 def _write_json(path: str, doc, sync: bool = False) -> None:
     tmp = path + ".tmp"
@@ -208,6 +288,7 @@ class SessionRun:
         # Tabs whose files could not be read back: kept a while, never brought back.
         self.damaged = list(doc.get("damaged") or [])
         self.last = doc
+        self.claim = RunClaim(folder)
 
     @classmethod
     def create(cls, name: str | None = None) -> "SessionRun":
@@ -222,6 +303,7 @@ class SessionRun:
                 n += 1
                 candidate = f"{base}-{n}"
         run = cls(os.path.join(root, candidate))
+        run.claim.acquire()                                # a new folder: nobody else can hold it
         run.write([], None, "open")
         return run
 
@@ -257,6 +339,11 @@ class SessionRun:
             # start depends on, and it happens once.
             _write_json(os.path.join(self.dir, RUN_FILE), doc, sync=state != "open")
             self.last = doc
+            if state != "open":
+                # The run is finished with: the next window may take it at once, even
+                # while this one is still on its way out (an update starts the new
+                # version before the old has quite gone).
+                self.claim.release()
             return doc
 
     def _tidy_closed(self) -> None:
@@ -322,6 +409,7 @@ class SessionRun:
 
     def delete(self) -> None:
         """The whole run goes (nothing in it is wanted)."""
+        self.claim.release()                               # an open file would keep the folder
         path = _session_path(self.name)
         if path is not None and os.path.normcase(path) == os.path.normcase(os.path.realpath(self.dir)):
             _remove_folder(path)
@@ -431,14 +519,27 @@ def restorable_runs(exclude=()) -> list:
 def take_over(info: dict) -> SessionRun | None:
     """
     Make a run to restore this process's own: its workspace.json now names this
-    process as the owner. Read back afterwards, so of two windows started at the same
-    moment only one takes it. None if another got there first.
+    process as the owner. Of two windows started at the same moment only one takes
+    it: the one that gets its claim (RunClaim). None if another got there first.
     """
     doc = dict(info.get("doc") or {})
     run = SessionRun(info["dir"], doc)
-    run.write(doc.get("tabs") or [], doc.get("active"), "open", None)
+    if run.claim.acquire() is False:
+        return None
+    # Read again under the claim: the window that had it may have taken it and let go
+    # (it wrote "open" for itself, then ended), or still be closing it.
+    now = describe_run(info["dir"])
+    if now is None or now["status"] not in ("restore", "crash"):
+        run.claim.release()
+        return None
+    try:
+        run.write(doc.get("tabs") or [], doc.get("active"), "open", None)
+    except OSError:
+        run.claim.release()
+        raise
     back = read_run(info["dir"]) or {}
     if back.get("pid") != os.getpid():
+        run.claim.release()
         return None
     return run
 
@@ -468,7 +569,7 @@ def tidy(exclude=(), now=None) -> list:
         try:
             info = describe_run(path)
             if info is not None:
-                if info["status"] in ("ours", "live"):
+                if info["status"] in ("ours", "live") or claimed_elsewhere(path):
                     continue
                 doc = info["doc"] or {}
                 if any(now - float(d.get("at") or 0) < DAMAGED_KEEP_S
@@ -735,6 +836,6 @@ class SessionStore:
         if path is None:
             return
         info = describe_run(path)                          # None for a version 1 folder
-        if info is not None and info.get("status") in ("live", "ours"):
+        if info is not None and (info.get("status") in ("live", "ours") or claimed_elsewhere(path)):
             return                                         # a running window's tabs: never
         _remove_folder(path)
