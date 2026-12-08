@@ -123,6 +123,18 @@ svc.recover(session_id)             # restores the last good state
 MeshService.discard_session(session_id)
 ```
 
+That lists sessions left by 2.2.0 (`journal.json` plus snapshots). From 2.3.0 the window keeps
+every open model as a tab, saved whole (undo, colours, paint, UVs, textures), and brings them all
+back through the workspace (docs/design/MODEL_TABS.md §5f):
+
+```python
+from engine.workspace import Workspace
+ws = Workspace()
+out = ws.restore_previous()   # {"restored", "reason": "quit" | "update" | "crash", "names", "skipped", "active"}
+ws.open("part.stl")           # a new tab, made active
+ws.close(keep_recovery=True, reason="quit")   # keep every tab for the next start
+```
+
 ## Lower-level modules
 
 If you want a single algorithm without the state machine:

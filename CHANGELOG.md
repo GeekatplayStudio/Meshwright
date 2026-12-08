@@ -4,6 +4,11 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-07
+
+Several models open at once, in tabs that come back after a restart; large models use a quarter
+of the memory, and undo is near-instant.
+
 ### Added
 - **Tabs: several models open at once.** Each model you open gets a tab along the top of the 3D
   view. Open, Ctrl+O or a dropped file opens in a new tab, or in place of the tab on screen if

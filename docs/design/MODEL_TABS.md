@@ -1,6 +1,6 @@
 # Model tabs: design
 
-**Status:** researched 2026-12-06; decisions in §7. **Phases 0, 1 and 2 are built** (see §5a, §5b, §5c); P3 (tab strip) is next.
+**Status:** researched 2026-12-06; decisions in §7. **All phases (P0–P8) are built** and shipped in 2.3.0; see §5a–§5h for each as built.
 
 **The request:** several models open at once as tabs. Inactive models must not all sit in memory, and switching must stay fast.
 
