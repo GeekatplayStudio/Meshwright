@@ -69,6 +69,12 @@ test('the cost estimate stays with its model; forgetting a slicer match is about
     assert.equal(logic.DOING.calibrate_cost, 'Matching your slicer');
 });
 
+test('Make printable stays with its model; Stop reaches it on whichever tab it runs', () => {
+    assert.ok(!logic.isGlobal('make_printable'), 'a run is about the model on screen when it was asked');
+    assert.equal(logic.DOING.make_printable, 'Make printable', 'named in the "finished in another tab" toast');
+    assert.ok(logic.isGlobal('cancel_make_printable'), 'Stop is never held back as an answer for another tab');
+});
+
 test('what a tab keeps of an answer it did not draw has no geometry in it', () => {
     const res = { success: true, tab_id: 't1', state_id: 4, preview: { vertices: 'AAAA' }, uv_layout: { lines: [1] },
         analysis: { score: 90 } };

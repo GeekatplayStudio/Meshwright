@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.4.1-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.2-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -48,6 +48,8 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Multi-part models | One lump, one set of operations | **Right-click any piece** — move it, thin it, fuse it, drop it, on its own |
 | Scene files | Floor and walls welded to your model | **Lists what is in the file and lets you pick**, grouped by your own Blender collections |
 | Will it print? | You find out after six hours | **Checked against your actual printer** — 216 machines, resin and filament — before you slice |
+| Getting it ready | A dozen buttons in the right order | **Make printable**: repair, size, walls, print check and cost in one go, each step reported and undoable |
+| Cost and time | Slice it to find out | **Grams, money and hours before you slice**, honest about how far off they may be |
 | Opening a file | A row of identical Windows icons | Meshwright's **own browser, with a picture of every model** and its triangle count |
 | Automation | GUI only | **MCP server** + Python API on the identical engine |
 
@@ -58,7 +60,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.1.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.2.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -279,6 +281,8 @@ The limit is a different number on the two kinds of machine. A resin printer is 
 Anything too fine is listed, counted and clickable — it lights up on the model, like any other diagnostic. Where detail would be lost you are told the size at which none would be: *"at 8× this size, about 7.9 mm tall, every detail would survive."* It **reports and points; it never changes the model** — printing it bigger, printing it on the other machine, thickening it or accepting the loss are all valid answers, and which one is right is yours to pick.
 
 **Nothing is claimed unless two independent measurements agree.** Every layer is sliced and drawn at the printer's own resolution, and morphological opening removes precisely what the machine cannot lay down; that measurement needs no normals and no watertight mesh, so it is the one that decides. Separately, a ray is fired into the surface at every face to measure the wall there — with Intel Embree behind it, 336,780 exact measurements in 0.4 s, returning 10.000 mm on a sphere of known thickness 10.000 mm. But it is only right while the surface faces the right way: on one real 694,000-face model with inconsistent winding it read a uniform 0.24 mm wall straight through a solid figure. So it never decides alone. On a mesh whose winding or watertightness is in doubt its findings are withheld and the panel says why, and where the two disagree, that disagreement is itself the finding. A printability check that quietly guesses is worse than none — it sends you to a six-hour print.
+
+**Make printable, in one go.** The **Make printable** card runs the usual steps for the printer you chose — repair, size check, thickening walls too thin for it, the print check and the cost — one after another, and reports what each one did. It decides only what anyone would decide the same way; anything that changes what the file means, such as putting a model made in metres into millimetres, waits for you to tick it. Every change is its own Undo step, and Stop keeps what was already done.
 
 **What it costs and how long it takes.** The **Cost and time** card under Print check gives the filament in grams and metres (or the resin in millilitres), the money at your own price per kilogram or litre, and the print time on the printer you chose — each with how far off it may be, because no estimate made without slicing can be exact. A painted model adds what its filament changes cost: the plastic purged and the hours of swapping. Slice the model once and type in what your slicer says, and from then on the estimates for that printer come much closer. Supports are not counted yet.
 

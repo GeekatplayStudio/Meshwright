@@ -34,6 +34,8 @@
         'load_model_file', 'load_demo_model', 'close_model', 'pack_choose_folder',
         // Forgets what a slicer said for a printer: about the printer, not any model.
         'reset_cost_calibration',
+        // Stops Make printable on whichever model it is running, on screen or not.
+        'cancel_make_printable',
     ]);
 
     // Quick looks that change nothing, which the card asks for again whenever its tab is
@@ -55,6 +57,7 @@
         reduce_colours: 'Colour reduction', thicken_walls: 'Thickening the walls', wall_check: 'Wall check',
         check_printability: 'Printer check', measure_ring: 'Ring measurement', fix_ring: 'Ring fix',
         fix_scale: 'Size fix', set_size: 'Resize', revert_to_original: 'Revert', undo: 'Undo', redo: 'Redo',
+        make_printable: 'Make printable',
     };
 
     const logic = {
@@ -444,7 +447,7 @@
                 v.updated = true;
                 follow(v, res);
             }
-            if (res.success && (res.report || res.ring)) {
+            if (res.success && (res.report || res.ring || res.flow)) {
                 v.kept = v.kept || [];
                 v.kept.push({ name, res: logic.strip(res) });
                 if (v.kept.length > 8) v.kept.shift();
@@ -602,6 +605,7 @@
             texture: snap(() => window.meshwrightTexture && window.meshwrightTexture.snapshot && window.meshwrightTexture.snapshot()),
             printer: snap(() => window.meshwrightPrinter && window.meshwrightPrinter.snapshot && window.meshwrightPrinter.snapshot()),
             ring: snap(() => window.meshwrightRing && window.meshwrightRing.snapshot && window.meshwrightRing.snapshot()),
+            flow: snap(() => window.meshwrightFlow && window.meshwrightFlow.snapshot && window.meshwrightFlow.snapshot()),
             stateId: v.info ? v.info.state_id : null,
         };
         // A small picture for the tab's card, taken right after a frame of its own.
@@ -661,6 +665,7 @@
             const same = saved.stateId != null && saved.stateId === res.state_id;
             quiet(() => { if (window.meshwrightPrinter && window.meshwrightPrinter.restore) window.meshwrightPrinter.restore(same ? saved.printer : null); });
             quiet(() => { if (window.meshwrightRing && window.meshwrightRing.restore) window.meshwrightRing.restore(same ? saved.ring : null); });
+            quiet(() => { if (window.meshwrightFlow && window.meshwrightFlow.restore) window.meshwrightFlow.restore(same ? saved.flow : null); });
         }
         // Answers that finished while the tab was not on screen, shown where they belong.
         for (const k of kept) {
@@ -668,6 +673,7 @@
                 if (k.res.report && (k.name === 'auto_fix_mesh' || k.name === 'showModel') && app().showReport) app().showReport(k.res.report);
                 if (k.res.report && k.name === 'check_printability' && window.meshwrightPrinter.restore) window.meshwrightPrinter.restore(k.res.report);
                 if (k.res.ring && k.name === 'measure_ring' && window.meshwrightRing.restore) window.meshwrightRing.restore({ report: k.res.ring });
+                if (k.res.flow && k.name === 'make_printable' && window.meshwrightFlow) window.meshwrightFlow.restore(k.res.flow);
             });
         }
         if (!saved) return;

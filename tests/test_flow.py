@@ -98,9 +98,23 @@ def test_stop_ends_it_before_the_next_step_and_keeps_what_was_done(svc, monkeypa
     monkeypatch.setattr(svc, "repair", repair_then_stop)
     flow = svc.make_printable("bambu lab|a1 mini")["flow"]
     assert [e["id"] for e in flow["steps"]] == ["repair"] and flow["stopped"] == "scale"
-    assert flow["after"]["watertight"]
+    assert flow["after"]["watertight"] and not flow["partway"]
     # The next run starts afresh.
     assert len(svc.make_printable("bambu lab|a1 mini", steps=["check"])["flow"]["steps"]) == 1
+
+
+def test_stop_between_two_passes_says_the_step_was_part_done(svc, monkeypatch):
+    svc.load_demo()
+    svc.repair()
+
+    def one_pass_then_stop(profile, **_):
+        svc.set_size(30.0)                          # stands in for the first wall pass
+        svc.cancel_make_printable()
+        svc._flow_stop_point()                      # where the walls loop checks between passes
+    monkeypatch.setattr(svc, "_flow_walls", one_pass_then_stop)
+    flow = svc.make_printable("bambu lab|a1 mini", steps=["walls", "check"])["flow"]
+    assert flow["steps"] == [] and flow["stopped"] == "walls" and flow["partway"]
+    assert flow["after"]["state_id"] != flow["before"]["state_id"]
 
 
 def test_a_resin_printer_checks_walls_against_its_pixels(svc, tmp_path):
@@ -121,3 +135,20 @@ def test_an_assistant_can_make_a_model_printable():
         return await _json(client, "make_printable", {"printer_id": "bambu lab|a1 mini"})
     out = _session(work)
     assert out["success"] and out["flow"]["changed"] == ["Repair"]
+
+
+def test_stop_reaches_the_run_in_a_tab_no_longer_on_screen(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
+    from app import AppApi
+    from test_workspace import _stl, _ws
+    ws = _ws()
+    api = AppApi(workspace=ws)
+    try:
+        assert api.load_model_file(_stl(tmp_path, "a.stl"), None, "new_tab")["success"]
+        assert api.load_model_file(_stl(tmp_path, "b.stl", size=20.0), None, "new_tab")["success"]
+        running = next(t.svc for tid, t in ws.tabs.items() if tid != ws.active)
+        running._flow_step = "walls"            # as if Make printable were under way there
+        assert api.cancel_make_printable()["running"] == "walls"
+        assert running._flow_cancel and not ws.active_service()._flow_cancel
+    finally:
+        ws.close()

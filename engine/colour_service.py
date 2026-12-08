@@ -17,8 +17,9 @@ from engine import filament_colours as FC
 from engine import units as UNITS
 from engine import validation as V
 
-# Bambu's AMS takes four spools and chains to sixteen; a tool changer such as the
-# P3C has seven heads. Two is the fewest that is still "colour".
+# Bambu's AMS takes four spools and chains to sixteen, more with AMS HT units, and
+# Bambu Studio paints up to 32; a tool changer such as the P3C has seven heads. Two
+# is the fewest that is still "colour".
 MIN_COUNT, MAX_COUNT = 2, FC.MAX_FILAMENTS
 # The most filaments a printer can be said to hold. Chained AMS units reach 16 on a
 # Bambu and 24 with an AMS HT; the rest is room for what comes next.

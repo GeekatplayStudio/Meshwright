@@ -426,7 +426,8 @@ def paint_state(code) -> int:
     The code is a little tree written as hex nibbles, back to front. Each node's
     first nibble holds, in its low two bits, how many sides were split (0 for a leaf);
     a leaf keeps its state in the high two bits, with 3 meaning "the next nibble plus
-    three", and a split node is followed by its children.
+    three" (each F before it adding fifteen), and a split node is followed by its
+    children.
 
     A triangle split between colours is still one face here, so it takes the colour
     covering most of its area, the children's shares following the split. On a tie
@@ -458,7 +459,13 @@ def paint_state(code) -> int:
             return
         state = first >> 2
         if state == 3:
-            state = 3 + take()
+            # The next nibble plus three; a nibble of F means fifteen more and read on
+            # (filament 18 is "0FC", 32 is "EFC").
+            more = take()
+            while more == 0xF:
+                state += 15
+                more = take()
+            state += more
         weight[state] = weight.get(state, 0.0) + share
 
     node(1.0, 0)

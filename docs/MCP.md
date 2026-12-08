@@ -87,7 +87,7 @@ that `undo` takes back) or *saving* (writes a file).
 | Tool | Arguments | Does |
 |---|---|---|
 | `repair` | `strict_watertight=true`, `force=false` | Staged repair pipeline, verified afterwards |
-| `make_printable` | `printer_id`, `steps`, `fix_scale=false`, `longest_mm`, `material`, `infill_percent`, `price_per_kg`, `price_per_litre` | Repair, size, walls, print check and cost in order; each change is its own state; reports each step's status and before/after. The size changes only with `fix_scale` (wrong units) or `longest_mm` |
+| `make_printable` | `printer_id`, `steps`, `fix_scale=false`, `longest_mm`, `material`, `infill_percent`, `price_per_kg`, `price_per_litre` | Repair, size, walls, print check and cost in order; each change is its own state; reports each step's status and before/after. The size changes only with `fix_scale` (wrong units) or `longest_mm`. `flow.partway` is true when it was stopped between two passes of a step and kept what that step had done |
 | `fix_slivers` | `min_angle_deg=1.0`, `force=false` | Collapse needles, flip caps |
 | `simplify` | `keep_fraction=0.5`, `force`, `rebake` | Quadric decimation by ratio; `rebake` re-paints the texture onto a fresh layout |
 | `retopologize` | `target_faces`, `method="quadriflow"`, `preserve_sharp`, `adaptive`, `rebake` | Smart retopology to a face count |

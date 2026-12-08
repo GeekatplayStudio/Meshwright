@@ -119,11 +119,14 @@ class FlowMixin:
                 self._flow_cancel = False
             last = _summary(self.current)
             changed = [e["title"] for e in report if e.get("status") == "done" and e["before"]["state_id"] != e["after"]["state_id"]]
-            self.log("Make printable finished: " + (", ".join(changed) + " changed" if changed else "nothing needed changing"),
+            # Stopped between two passes of a step (walls): what it had done is kept.
+            partway = bool(stopped) and last["state_id"] != (report[-1]["after"] if report else first)["state_id"]
+            said = changed + ([f"{TITLES[stopped]} (part of it)"] if partway else [])
+            self.log("Make printable finished: " + (", ".join(said) + " changed" if said else "nothing needed changing"),
                      "ok")
             out = self._result(self.current, {
                 "flow": {"printer": profile["name"], "steps": report, "before": first, "after": last,
-                         "stopped": stopped, "changed": changed,
+                         "stopped": stopped, "partway": partway, "changed": changed,
                          "seconds": round(time.perf_counter() - began, 1)}})
             return out
 

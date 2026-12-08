@@ -2,6 +2,23 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.2] - 2026-12-07
+
+One button that gets a model ready for your printer, step by step.
+
+### Added
+- **Make printable: every step in one go.** A new **Make printable** card, right after Print check,
+  repairs the model, checks its size, thickens walls too thin for your printer, checks it will print
+  and says what it costs, one step after another. Each step reports what it did (Done, Nothing needed,
+  Kept as it was, Not measured, Your call), with a button to the card where you can act. A size that
+  looks wrong is only pointed out unless you tick **Put the size right**, or type the longest side you
+  want. Every change is its own Undo step, and **Stop** keeps what was already done.
+
+### Fixed
+- **A Bambu Studio project painted with filament 19 or higher opens in the right colours.** Those
+  filaments are written in a longer code, which was read as filament 18, and on a triangle split
+  between colours it could shift the colours of the rest of that triangle.
+
 ## [2.4.1] - 2026-12-07
 
 See what a print costs and how long it takes before you open your slicer.

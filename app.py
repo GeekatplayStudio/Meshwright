@@ -922,6 +922,11 @@ class AppApi:
 
     @_guarded
     def cancel_make_printable(self) -> dict:
+        # Stop the run wherever it is: the person may have switched tabs since it began.
+        for tab in list(self.ws.tabs.values()):
+            svc = getattr(tab, "svc", None)
+            if svc is not None and getattr(svc, "_flow_step", None):
+                return svc.cancel_make_printable()
         return self.svc.cancel_make_printable()
 
     # ------------------------------------------------------------------ cost and time

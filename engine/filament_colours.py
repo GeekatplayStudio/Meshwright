@@ -44,7 +44,10 @@ def _apart(a, b) -> float:
     """How different two OKLab colours look, with hue weighing more than lightness."""
     d = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
     return float(d[0] ** 2 + (DIFFERENT_HUE ** 2) * (d[1] ** 2 + d[2] ** 2))
-MIN_FILAMENTS, MAX_FILAMENTS = 2, 16
+
+# 32: what Bambu Studio paints (MAX_PHYSICAL_FILAMENT_COUNT) and what its paint code
+# carries (colour_export.paint_code).
+MIN_FILAMENTS, MAX_FILAMENTS = 2, 32
 
 # A family holding less of the surface than this is folded into its nearest
 # neighbour before anything else is decided: it is texture noise, not a colour.

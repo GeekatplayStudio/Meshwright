@@ -21,7 +21,7 @@
     const $ = id => document.getElementById(id);
     const KEY = name => `meshwright.fold.${name}`;
     // Where the cards write what came back from the engine.
-    const RESULTS = ['report', 'reduceResult', 'uvStats', 'printResult', 'wallResult', 'ringReport', 'ringResult'];
+    const RESULTS = ['report', 'reduceResult', 'uvStats', 'printResult', 'flowReport', 'wallResult', 'ringReport', 'ringResult'];
 
     /* The card's own fold, not one of the smaller folds inside it. */
     function foldOf(el) {

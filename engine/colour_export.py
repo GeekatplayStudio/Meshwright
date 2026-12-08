@@ -62,15 +62,19 @@ def paint_code(slot: int) -> str:
     colours; a triangle that is not split is a single leaf, and the leaf's state is
     packed into hex nibbles written back to front. Filaments 1 and 2 fit in one
     nibble ("4", "8"); from 3 upward the nibble is the escape value C followed by
-    the filament number less three ("0C", "1C", ...). Checked by opening files
-    written this way in Bambu Studio and saving them back out: the codes survive.
+    the filament number less three ("0C", "1C", ... "EC" for 17). A nibble of F
+    means "fifteen more, read on", so 18 is "0FC" and 32 is "EFC": Bambu Studio's
+    TriangleSelector::serialize, and its CONST_FILAMENTS table in Model.cpp.
+    Checked by opening files written this way in Bambu Studio and saving them back
+    out: the codes survive.
     """
     slot = int(slot)
     if slot < 1 or slot > FC.MAX_FILAMENTS:
         raise ValueError(f"filament {slot} is outside 1..{FC.MAX_FILAMENTS}")
     if slot < 3:
         return "4" if slot == 1 else "8"
-    return f"{slot - 3:X}C"
+    more, rest = divmod(slot - 3, 15)
+    return f"{rest:X}" + "F" * more + "C"
 
 
 def _number(values) -> list:

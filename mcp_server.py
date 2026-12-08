@@ -629,7 +629,7 @@ async def reload_textures(ctx: Context, folder: str = "") -> str:
 @mcp.tool(**_hints("Reduce to filament colours", **EDIT))
 async def reduce_colours(ctx: Context, count: int = 4, mode: str = "families", filaments: list[str] | None = None,
                          min_detail_mm: float = 0.8, priority: str = "area") -> str:
-    """Paint the model in at most `count` filament colours, one per face, for a multi-colour printer.
+    """Paint the model in at most `count` filament colours (2 to 32), one per face, for a multi-colour printer.
     mode: families (shades merge), closest, or primary. filaments: hex colours of the spools owned.
     priority: area (small colours give way) or difference (distinct colours are kept)."""
     return await _run(ctx, service.reduce_colours, count, mode, filaments, min_detail_mm, priority,

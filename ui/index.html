@@ -701,6 +701,45 @@
                     </details>
                 </section>
 
+                <!-- Make printable: the steps that make a model printable on the printer chosen
+                     above, one after another (engine/flow.py, flow.js). Each change is its own
+                     undo step. -->
+                <section class="card card-fold" id="cardFlow">
+                    <details id="flowFold" data-fold="flow" open>
+                        <summary><h2>Make printable <span class="card-sub">every step in one go</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Repairs the model, checks its size, thickens walls too thin for your
+                            printer, checks it will print and says what it costs, one step after another. Each
+                            change is kept as its own step, so Undo can take any of them back.</p>
+                            <p class="colour-printer"><span id="flowPrinterName">No printer chosen yet.</span>
+                                <button type="button" class="link" id="btnFlowPrinter">Change printer</button></p>
+
+                            <div class="flow-steps" id="flowSteps" role="group" aria-label="Steps to run">
+                                <label class="check"><input type="checkbox" id="flowStep_repair" checked><span>Repair</span></label>
+                                <label class="check"><input type="checkbox" id="flowStep_scale" checked><span>Size</span></label>
+                                <label class="check"><input type="checkbox" id="flowStep_walls" checked><span>Walls</span></label>
+                                <label class="check"><input type="checkbox" id="flowStep_check" checked><span>Print check</span></label>
+                                <label class="check"><input type="checkbox" id="flowStep_cost" checked><span>Cost and time</span></label>
+                            </div>
+
+                            <div class="flow-size" id="flowSizeBox">
+                                <label class="check"><input type="checkbox" id="flowFixScale"><span>Put the size right</span></label>
+                                <p class="hint">Changes what the file's numbers mean, for example metres into millimetres.
+                                Off, a wrong size is only pointed out.</p>
+                                <label class="colour-inline" for="flowLongest"><span>Longest side (mm)</span>
+                                    <input type="number" id="flowLongest" min="0" max="100000" step="any" placeholder="as it is"></label>
+                                <p class="hint">Optional. Empty keeps the size; a number resizes the model so its
+                                longest side is that many millimetres, in place of Put the size right.</p>
+                            </div>
+
+                            <button type="button" id="btnFlowRun" class="btn btn-primary wide flow-run" disabled>Make printable</button>
+                            <button type="button" id="btnFlowStop" class="btn wide hidden">Stop</button>
+                            <p class="hint flow-state hidden" id="flowState" role="status"></p>
+                            <div class="flow-report hidden" id="flowReport" aria-live="polite"></div>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- Cost and time: on the printer chosen in Print check. cost.js asks the engine
                      by itself while the card is open; the numbers are estimates and say so. -->
                 <section class="card card-fold" id="cardCost">
@@ -1173,6 +1212,7 @@
 <script src="js/colour.js"></script>
 <script src="js/slicer.js"></script>
 <script src="js/cost.js"></script>
+<script src="js/flow.js"></script>
 <script src="js/walker.js"></script>
 <script src="js/pack.js"></script>
 <script src="js/batch.js"></script>

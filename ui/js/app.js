@@ -312,6 +312,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let isModelLoading = false;
 
     function onProgress(ev) {
+        // Cards that run several jobs as one (Make printable) follow which is under way.
+        try { document.dispatchEvent(new CustomEvent('meshwright:progress', { detail: ev })); } catch { /* a listener's fault, not the job's */ }
         // While the page opens a model it runs that toast itself; the engine's own load
         // events for the same model would only start a second one. Waiting in the
         // queue is still said, on the page's toast.

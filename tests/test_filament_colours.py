@@ -246,6 +246,20 @@ def test_the_3mf_paints_every_triangle_with_its_filament(tmp_path):
     assert np.allclose(back.bounds, mesh.bounds, atol=1e-5)
 
 
+def test_up_to_32_filaments_reduce_export_and_read_back(tmp_path):
+    from engine import threemf
+    mesh = trimesh.creation.box(extents=[20, 20, 60]).subdivide().subdivide().subdivide()
+    band = np.arange(len(mesh.faces)) % 27                          # 27 clearly different colours, evenly
+    table = np.array([[r, g, b] for r in (0, 128, 255) for g in (0, 128, 255) for b in (0, 128, 255)], dtype=np.uint8)
+    out = FC.reduce(table[band], mesh.area_faces, count=24, mode="closest")
+    assert len(out["palette"]) == 24 and int(out["slots"].max()) == 24
+    path = str(tmp_path / "many.3mf")
+    CE.write_3mf(mesh, out["slots"], out["palette"], path)
+    back = threemf.read(path)
+    assert back.face_rgb is not None and len(np.unique(back.face_rgb, axis=0)) == 24
+    assert FC.MAX_FILAMENTS == 32 and FC.reduce(table[band], mesh.area_faces, count=40, mode="closest")["slots"].max() <= 32
+
+
 def test_the_3mf_refuses_paint_that_does_not_fit_the_palette(tmp_path):
     mesh, slots, palette = banded_box()
     with pytest.raises(ValueError):

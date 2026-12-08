@@ -125,9 +125,27 @@ def encode(node):
         elif item < 3:
             nibbles.append(item << 2)
         else:
-            nibbles.extend([0b1100, item - 3])
+            # TriangleSelector::serialize: escape, then F for every fifteen, then the rest.
+            n = item - 3
+            nibbles.append(0b1100)
+            while n >= 15:
+                nibbles.append(0xF)
+                n -= 15
+            nibbles.append(n)
     put(node)
     return "".join(f"{n:X}" for n in reversed(nibbles))
+
+
+# Bambu Studio's own table (CONST_FILAMENTS in src/libslic3r/Model.cpp).
+@pytest.mark.parametrize("slot, code", [(17, "EC"), (18, "0FC"), (19, "1FC"), (20, "2FC"), (31, "DFC"), (32, "EFC")])
+def test_high_filaments_use_bambu_studios_codes(slot, code):
+    assert CE.paint_code(slot) == code and threemf.paint_state(code) == slot
+
+
+def test_a_split_triangle_with_a_high_filament_keeps_its_place_in_the_code():
+    # The F nibble of filament 19 must not be read as the next child.
+    assert threemf.paint_state(encode(("split", 1, [19, 19]))) == 19
+    assert threemf.paint_state(encode(("split", 3, [2, 25, 25, 25]))) == 25
 
 
 @pytest.mark.parametrize("slot", range(1, FC.MAX_FILAMENTS + 1))

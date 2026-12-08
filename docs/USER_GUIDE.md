@@ -452,6 +452,31 @@ estimates for that printer come much closer. **Forget** goes back to the default
 
 The model must be a closed solid to be weighed; if it is not, press **Repair** first.
 
+## Make printable — every step in one go
+
+The **Make printable** card, right after Print check, runs the usual steps for the printer chosen in
+Print check, one after another:
+
+1. **Repair**: closes holes and turns wrong-way faces round, unless the model is already a closed solid.
+2. **Size**: checks that the size looks right.
+3. **Walls**: thickens walls too thin for the nozzle (or too fragile for a resin printer).
+4. **Print check**: checks that the detail will print on that printer.
+5. **Cost and time**: the filament or resin, the money and the time, using the material and price from
+   the Cost and time card.
+
+Untick any step you do not want. Press **Make printable**, and the card shows, for each step, what it
+did: **Done**, **Nothing needed**, **Kept as it was** (the change would have made the model worse, so
+it was not made), **Not measured** (the size looks wrong, so the answer would mean nothing), **Your
+call** or **Failed**, with the reason and buttons to the card where you can act.
+
+It never changes what the model means without asking. A model whose size looks wrong (made in metres,
+say) is only pointed out, unless you tick **Put the size right**. To give it a size of your own, type
+the **Longest side** in millimetres.
+
+Each change is its own step in the history, so **Undo** takes them back one at a time. Thickening walls
+can take a few passes, each its own step; the card says how many presses that is. **Stop** finishes the
+step under way and stops there; what was done stays done, and pressing Make printable again carries on.
+
 ## Open in slicer
 
 Under **Export** in the Export file card, **Open in** lists the slicers installed on your PC. Choose
