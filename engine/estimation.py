@@ -30,6 +30,34 @@ def estimate_seconds(operation: str, faces: int) -> float:
     }.get(operation, 5 * f + 0.5)
 
 
+def estimate_retopo(method: str, faces: int, target: int) -> tuple:
+    """
+    (typical, at most) seconds for Simplify's three engines (engine/mesh_retopo.py).
+
+    Decimate and Uniform follow the model's size: measured 0.4 / 3.4 / 15.6 s and
+    0.1 / 9.9 / 47 s on 5 k, 328 k and 1.3 M faces. Smart retopology (QuadriFlow)
+    follows the size it is asked for instead, a little faster than in proportion to the
+    target: 9-13 s for 20 k, 34 s for 50 k, 47 s for 80 k, 110 s for 164 k, from
+    328 k and 1.3 M sources. And it sometimes does not settle at all, whatever the
+    size, so it is stopped at QUADRIFLOW_TIMEOUT_S and the piece is remeshed
+    uniformly instead: that is the most it takes, and what a target too large for
+    the time allowed takes anyway (1.3 M to 200 k: 135 s).
+    """
+    f = max(1, faces) / 1e6
+    if method == "quadric":
+        t = 12 * f + 0.5
+        return t, t
+    if method == "isotropic":
+        t = 36 * f + 0.5
+        return t, t
+    from engine.mesh_retopo import PRE_DECIMATE_ABOVE, QUADRIFLOW_TIMEOUT_S
+    pre = 2 * f if faces > PRE_DECIMATE_ABOVE else 0.0
+    at_most = QUADRIFLOW_TIMEOUT_S + 36 * f + 2 + pre
+    solve = 1 + 0.28 * (max(20, target) / 1000) ** 1.17
+    typical = solve + pre if solve < QUADRIFLOW_TIMEOUT_S else at_most
+    return typical, at_most
+
+
 def describe_duration(seconds: float) -> str:
     """Human-friendly duration string."""
     if seconds < 3:
@@ -40,3 +68,18 @@ def describe_duration(seconds: float) -> str:
     lo = max(1, int(mins))
     hi = max(lo + 1, int(math.ceil(mins * 1.4)))
     return f"about {lo}–{hi} minutes"
+
+
+def describe_estimate(typical: float, at_most: float) -> str:
+    """
+    "about 35 seconds", or "about 35 seconds, at most about 3 minutes" when the job
+    can run much longer than it usually does: a promise of 35 seconds that turns into
+    three minutes looks like a hang.
+    """
+    text = describe_duration(typical)
+    # A job of a moment or two is not worth a warning about the rare case.
+    if at_most <= typical * 1.5 or typical < 5:
+        return text
+    if at_most < 60:
+        return f"{text}, at most about {int(math.ceil(at_most / 5.0)) * 5} seconds"
+    return f"{text}, at most about {int(math.ceil(at_most / 60.0))} minutes"

@@ -11,7 +11,7 @@ import trimesh
 
 from engine import validation as V
 from engine.demo_model import DEMO_NAME, build_demo_mesh
-from engine.estimation import describe_duration, estimate_seconds
+from engine.estimation import describe_duration, describe_estimate, estimate_retopo, estimate_seconds
 from engine.mesh_analysis import analyze_mesh
 from engine.mesh_cleanup import fix_slivers
 from engine import filament_colours as FC
@@ -526,18 +526,21 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         except Exception:
             pass
 
-    def _job(self, operation: str, label: str, faces: int | None = None):
+    def _job(self, operation: str, label: str, faces: int | None = None,
+             eta: float | None = None, eta_text: str | None = None):
         """Announce a long operation with an estimate, and close it out afterwards."""
         svc = self
         n = faces if faces is not None else (len(self.mesh.faces) if self.mesh is not None else 0)
-        eta = estimate_seconds(operation, n)
+        if eta is None:
+            eta = estimate_seconds(operation, n)
+        eta_text = eta_text or describe_duration(eta)
 
         class Job:
             def __enter__(s):
                 s.t = time.perf_counter()
                 svc.progress(state="start", operation=operation, label=label,
-                             faces=int(n), eta=round(eta, 1), eta_text=describe_duration(eta))
-                svc.log(f"{label} — {int(n):,} faces, {describe_duration(eta)}…")
+                             faces=int(n), eta=round(eta, 1), eta_text=eta_text)
+                svc.log(f"{label} — {int(n):,} faces, {eta_text}…")
                 return s
 
             def __exit__(s, et, ev, tb):
@@ -1172,7 +1175,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if unavailable:
                 raise ServiceError(unavailable)
             verb = {"quadriflow": "Smart retopology", "quadric": "Decimating", "isotropic": "Uniform remeshing"}[meth]
-            with self._job("retopo", f"{verb} to {target:,} faces"):
+            typical, at_most = estimate_retopo(meth, current, target)
+            with self._job("retopo", f"{verb} to {target:,} faces", eta=typical,
+                           eta_text=describe_estimate(typical, at_most)):
                 out, info = retopologize(st.mesh, target, method=meth, preserve_sharp=V.boolean(preserve_sharp, True),
                                          adaptive=V.boolean(adaptive, True), log=self.log)
             if info["method_used"] == "none":

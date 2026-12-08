@@ -4,6 +4,13 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Fixed
+- **Simplify says how long it will really take.** Smart retopology on a 330,000-triangle model said
+  "about 20 seconds" and then took nearly two minutes. Its time follows the number of faces you ask
+  for, not the model's size, and now the message does too. Because it sometimes cannot settle and
+  is stopped after two minutes, it also says the longest it can take, for example "about 30 seconds,
+  at most about 3 minutes". Decimate and Uniform give a closer figure too.
+
 ## [2.3.0] - 2026-12-07
 
 Several models open at once, in tabs that come back after a restart; large models use a quarter
