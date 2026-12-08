@@ -1,0 +1,325 @@
+{
+ "about": "Where the logo goes: engine/pack_brand.py placement(width, height, logo_w, logo_h, corner, size) -> [x, y, w, h]. Checked against the engine by tests/test_pack_brand_parity.py and against ui/js/pack.js by tests/test_pack_brand_logic.cjs. Several land on a half, where Python rounds to the even number.",
+ "cases": [
+  {
+   "args": [
+    1920,
+    1080,
+    400,
+    200,
+    "top-right",
+    0.24
+   ],
+   "expect": [
+    1629,
+    32,
+    259,
+    130
+   ]
+  },
+  {
+   "args": [
+    3840,
+    2160,
+    300,
+    300,
+    "bottom-right",
+    0.12
+   ],
+   "expect": [
+    3516,
+    1836,
+    259,
+    259
+   ]
+  },
+  {
+   "args": [
+    3840,
+    2160,
+    512,
+    128,
+    "top-left",
+    0.35
+   ],
+   "expect": [
+    65,
+    65,
+    756,
+    189
+   ]
+  },
+  {
+   "args": [
+    2160,
+    2700,
+    128,
+    512,
+    "bottom-left",
+    0.04
+   ],
+   "expect": [
+    65,
+    2549,
+    22,
+    86
+   ]
+  },
+  {
+   "args": [
+    1080,
+    1920,
+    1000,
+    700,
+    "bottom-right",
+    0.12
+   ],
+   "expect": [
+    918,
+    1797,
+    130,
+    91
+   ]
+  },
+  {
+   "args": [
+    1080,
+    1920,
+    1,
+    1,
+    "top-right",
+    0.1
+   ],
+   "expect": [
+    940,
+    32,
+    108,
+    108
+   ]
+  },
+  {
+   "args": [
+    1920,
+    1080,
+    1024,
+    1024,
+    "bottom-left",
+    0.35
+   ],
+   "expect": [
+    32,
+    670,
+    378,
+    378
+   ]
+  },
+  {
+   "args": [
+    2160,
+    2700,
+    800,
+    333,
+    "top-right",
+    0.2
+   ],
+   "expect": [
+    1663,
+    65,
+    432,
+    180
+   ]
+  },
+  {
+   "args": [
+    1458,
+    810,
+    640,
+    480,
+    "bottom-right",
+    0.12
+   ],
+   "expect": [
+    1337,
+    713,
+    97,
+    73
+   ]
+  },
+  {
+   "args": [
+    640,
+    360,
+    640,
+    480,
+    "top-left",
+    0.12
+   ],
+   "expect": [
+    11,
+    11,
+    43,
+    32
+   ]
+  },
+  {
+   "args": [
+    50,
+    50,
+    10,
+    10,
+    "top-left",
+    0.3
+   ],
+   "expect": [
+    2,
+    2,
+    15,
+    15
+   ]
+  },
+  {
+   "args": [
+    150,
+    250,
+    7,
+    3,
+    "bottom-left",
+    0.17
+   ],
+   "expect": [
+    4,
+    235,
+    26,
+    11
+   ]
+  },
+  {
+   "args": [
+    1050,
+    1050,
+    640,
+    480,
+    "top-right",
+    0.125
+   ],
+   "expect": [
+    887,
+    32,
+    131,
+    98
+   ]
+  },
+  {
+   "args": [
+    150,
+    50,
+    333,
+    111,
+    "bottom-right",
+    0.12
+   ],
+   "expect": [
+    142,
+    46,
+    6,
+    2
+   ]
+  },
+  {
+   "args": [
+    250,
+    150,
+    333,
+    111,
+    "bottom-right",
+    0.12
+   ],
+   "expect": [
+    228,
+    140,
+    18,
+    6
+   ]
+  },
+  {
+   "args": [
+    350,
+    250,
+    333,
+    111,
+    "bottom-right",
+    0.12
+   ],
+   "expect": [
+    312,
+    232,
+    30,
+    10
+   ]
+  },
+  {
+   "args": [
+    1920,
+    1080,
+    5,
+    100,
+    "top-left",
+    0.25
+   ],
+   "expect": [
+    32,
+    32,
+    14,
+    270
+   ]
+  },
+  {
+   "args": [
+    1920,
+    1080,
+    15,
+    100,
+    "top-left",
+    0.25
+   ],
+   "expect": [
+    32,
+    32,
+    40,
+    270
+   ]
+  },
+  {
+   "args": [
+    1920,
+    1080,
+    25,
+    100,
+    "top-left",
+    0.05
+   ],
+   "expect": [
+    32,
+    32,
+    14,
+    54
+   ]
+  },
+  {
+   "args": [
+    1920,
+    1080,
+    25,
+    100,
+    "top-left",
+    0.35
+   ],
+   "expect": [
+    32,
+    32,
+    94,
+    378
+   ]
+  }
+ ]
+}

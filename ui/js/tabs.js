@@ -36,6 +36,8 @@
         'reset_cost_calibration',
         // Stops Make printable on whichever model it is running, on screen or not.
         'cancel_make_printable',
+        // The model pack's background picture and logo: kept for every pack, not one model's.
+        'pack_brand', 'set_pack_background', 'set_pack_logo', 'clear_pack_brand',
     ]);
 
     // Quick looks that change nothing, which the card asks for again whenever its tab is
@@ -50,6 +52,7 @@
         auto_fix_mesh: 'Repair', fix_sliver_faces: 'Fixing slivers', retopologize: 'Simplify',
         reduce_mesh_quality: 'Simplify', remove_shells: 'Removing pieces', merge_pieces: 'Merging pieces',
         optimize_pieces: 'Simplifying pieces', isolate_pieces: 'Keeping the chosen pieces',
+        weld_pieces: 'Welding pieces',
         move_pieces: 'Moving pieces', unwrap_model_uvs: 'UV unwrap', generate_pbr_maps: 'Making texture maps',
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',

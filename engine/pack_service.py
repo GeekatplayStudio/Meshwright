@@ -16,6 +16,7 @@ from PIL import Image
 
 from engine import filament_colours as FC
 from engine import model_pack as MP
+from engine import pack_brand as PB
 from engine import validation as V
 from engine.mesh_exporter import export_to_format
 from engine.mesh_reducer import reduce_mesh
@@ -34,13 +35,16 @@ class PackServiceMixin:
             raise MP.PackError("No model pack is being made. Start it again from the Model pack card.")
         return self._pack
 
-    def pack_start(self, folder: str, models=True, web=True, name: str = "") -> dict:
+    def pack_start(self, folder: str, models=True, web=True, name: str = "",
+                   background_picture=True) -> dict:
         """
         Open a new pack folder inside `folder` and write the model files into it.
 
         `name` is what the pack and every file in it are called. Empty: the model's
         own file name, which from an AI generator is often something like
         "tripo_3a5f-44c1-9e0d", so the person can give it a real one instead.
+        `background_picture` False leaves the remembered background picture out of
+        this pack (a plain colour was chosen for it); the logo still goes in.
         """
         with self.lock:
             st = self._require()
@@ -51,6 +55,10 @@ class PackServiceMixin:
                 os.path.splitext(os.path.basename(self.file_path))[0] if self.file_path else "model")
             writer = MP.PackWriter(str(folder or ""), base, log=self.log)
             try:
+                brand = PB.state()
+                if not V.boolean(background_picture, True):
+                    brand["background"] = None
+                writer.use_brand(brand)
                 if V.boolean(models, True):
                     model_dir = writer.folder("model")
                     # The copies inside the pack are part of the pack, not four separate
@@ -87,9 +95,61 @@ class PackServiceMixin:
                 "videos": {k: {"width": w, "height": h} for k, (w, h) in MP.VIDEO_SHAPES.items()},
                 "fps": MP.FPS, "frames": MP.FPS * MP.TURN_SECONDS, "bitrate": MP.VIDEO_BITRATE,
                 "backgrounds": MP.BACKGROUNDS,
+                "brand": {kind: {k: v for k, v in entry.items() if k != "abs"}
+                          for kind, entry in writer.brand.items()},
                 "models": [{"label": label, "path": p, "mb": mb} for label, p, mb in writer.models],
                 "web": writer.web,
             }}
+
+    # ------------------------------------------------------------------ background and logo
+    def pack_brand(self, images=False) -> dict:
+        """
+        The background picture and logo every model pack uses until they are changed:
+        {"background": {name, width, height, path} or None, "logo": {..., corner, size,
+        opacity} or None}. `images` adds each as a data: URL, for drawing.
+        """
+        found = PB.state()
+        if V.boolean(images, False):
+            for kind in ("background", "logo"):
+                if found[kind]:
+                    found[kind]["data"] = PB.data_url(found[kind]["path"])
+        return {"success": True, "brand": found}
+
+    def _brand_result(self, call, *args, done: str = "") -> dict:
+        try:
+            found = call(*args)
+        except PB.BrandError as why:
+            from engine.service import ServiceError
+            raise ServiceError(str(why))
+        except OSError as why:
+            from engine.service import ServiceError
+            raise ServiceError(f"The picture could not be saved in Meshwright's own folder: "
+                               f"{why.strerror or why}. Check that the disk is not full, then try again.")
+        if done:
+            self.log(done, "ok")
+        return {"success": True, "brand": found}
+
+    def set_pack_background(self, source) -> dict:
+        """Use a picture (a file path or data: URL) behind the model in every pack, until changed."""
+        return self._brand_result(PB.set_background, source,
+                                  done="Model pack background picture set; it is kept for the next packs too")
+
+    def set_pack_logo(self, source="", corner="", size=0, opacity=0) -> dict:
+        """
+        Put a logo (a file path or data: URL) in a corner of every pack picture and video,
+        until changed. With no `source`, moves or resizes the logo already set. `corner`
+        is top-left, top-right, bottom-left or bottom-right; `size` is its longer side
+        as a share of the picture's shorter side (0.04 to 0.35, 0.12 by default);
+        `opacity` 0.1 to 1 (0.6 by default, a watermark).
+        """
+        # Moving or resizing the logo is a slider being dragged: only a new picture is news.
+        return self._brand_result(PB.set_logo, source, corner, size, opacity,
+                                  done="Model pack logo set; it is kept for the next packs too" if source else "")
+
+    def clear_pack_brand(self, what="both") -> dict:
+        """Stop using the background picture, the logo, or both."""
+        return self._brand_result(PB.clear, what, done=f"Model pack {str(what or 'both').lower()} removed"
+                                  .replace("both removed", "background and logo removed"))
 
     def _web_preview(self, st, path: str) -> int:
         """A light copy for 3D viewers on web pages: few triangles, a small JPEG texture."""

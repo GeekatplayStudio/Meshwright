@@ -81,6 +81,17 @@ test('Make printable stays with its model; Stop reaches it on whichever tab it r
     assert.ok(logic.isGlobal('cancel_make_printable'), 'Stop is never held back as an answer for another tab');
 });
 
+test('the model pack background and logo are app settings, not about the model on screen', () => {
+    for (const name of ['pack_brand', 'set_pack_background', 'set_pack_logo', 'clear_pack_brand']) {
+        assert.ok(logic.isGlobal(name), name);
+        assert.ok(!logic.QUIET.has(name), `${name}: a change is never dropped quietly`);
+        assert.equal(logic.DOING[name], undefined, `${name}: never announced as work finished in another tab`);
+    }
+    for (const name of ['pack_start', 'pack_picture', 'pack_frame', 'pack_finish']) {
+        assert.ok(!logic.isGlobal(name), `${name}: a pack is made of the model on screen`);
+    }
+});
+
 test('what a tab keeps of an answer it did not draw has no geometry in it', () => {
     const res = { success: true, tab_id: 't1', state_id: 4, preview: { vertices: 'AAAA' }, uv_layout: { lines: [1] },
         analysis: { score: 90 } };

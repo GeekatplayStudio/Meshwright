@@ -236,8 +236,29 @@ class PackWriter:
         self.models = []                      # (label, relative path, MB)
         self.videos = {}                      # key -> info
         self.web = None
+        self.brand = {}                       # "background"/"logo" -> {"path": relative, "abs", ...}
         self._open = {}
         self.started = time.time()
+
+    def use_brand(self, state: dict) -> dict:
+        """
+        Copy the person's background picture and logo (engine/pack_brand.state()) into
+        the pack's brand/ folder, for its pages to show and for them to reuse.
+        """
+        self.brand = {}
+        for kind in ("background", "logo"):
+            entry = (state or {}).get(kind)
+            if not entry or not os.path.isfile(entry.get("path", "")):
+                continue
+            target = os.path.join(self.folder("brand"), os.path.basename(entry["path"]))
+            shutil.copyfile(entry["path"], target)
+            self.brand[kind] = dict({k: v for k, v in entry.items() if k != "path"},
+                                    path=self.rel(target), abs=target)
+        return self.brand
+
+    def _brand_data(self, kind: str) -> str:
+        from engine.pack_brand import data_url
+        return data_url(self.brand[kind]["abs"])
 
     def folder(self, *parts) -> str:
         path = os.path.join(self.root, *parts)
@@ -378,11 +399,35 @@ class PackWriter:
         title = html.escape(self.name)
         # The page carries the model inside it, so it works by double-clicking: a
         # browser will not let a page opened from disk load a file beside it.
+        style, extra = self._preview_brand()
         with open(page, "w", encoding="utf-8", newline="\n") as out:
-            out.write(_PREVIEW_PAGE.replace("{title}", title).replace("{src}", "data:model/gltf-binary;base64," + inline))
+            out.write(_PREVIEW_PAGE.replace("{title}", title).replace("{brand_css}", style)
+                      .replace("{brand_html}", extra)
+                      .replace("{src}", "data:model/gltf-binary;base64," + inline))
         self.web = {"glb": self.rel(glb_path), "page": self.rel(page), "faces": int(faces),
                     "mb": round(os.path.getsize(glb_path) / 1048576.0, 2)}
         return self.web
+
+    def _preview_brand(self) -> tuple:
+        """CSS and HTML that put the background behind the 3D preview and the logo in its corner."""
+        css, extra = [], []
+        if "background" in self.brand:
+            # Inside the page, like the model, so it still works when double-clicked.
+            css.append(f"html,body{{background:#f6f7f9 url('{self._brand_data('background')}') center/cover no-repeat}}")
+        logo = self.brand.get("logo")
+        if logo:
+            from engine import pack_brand as PB
+            corner = logo.get("corner") if logo.get("corner") in PB.CORNERS else PB.DEFAULT_CORNER
+            vertical, horizontal = corner.split("-")
+            side = f"calc({float(logo.get('size', PB.DEFAULT_SIZE)) * 100:.1f} * min(1vw, 1vh))"
+            along = "width" if int(logo.get("width", 1)) >= int(logo.get("height", 1)) else "height"
+            gap = f"calc({PB.MARGIN * 100:.1f} * min(1vw, 1vh))"
+            css.append(f".brandlogo{{position:fixed;{vertical}:{gap};{horizontal}:{gap};{along}:{side};"
+                       f"opacity:{float(logo.get('opacity', PB.DEFAULT_OPACITY)):.2f};pointer-events:none}}")
+            if corner == "bottom-left":
+                css.append("p{left:auto;right:12px}")
+            extra.append(f"<img class='brandlogo' src='{self._brand_data('logo')}' alt=''>")
+        return "\n".join(css), "\n".join(extra)
 
     # ------------------------------------------------------------------ finishing
     def finish(self, facts: dict | None = None, make_zip: bool = False) -> dict:
@@ -421,9 +466,14 @@ class PackWriter:
     def _index(self, facts) -> str:
         e = html.escape
         name = e(self.name)
-        parts = [f"<h1>{name}</h1>"]
+        head = f"<h1>{name}</h1>"
         if facts.get("summary"):
-            parts.append(f"<p class='facts'>{e(facts['summary'])}</p>")
+            head += f"<p class='facts'>{e(facts['summary'])}</p>"
+        if "logo" in self.brand:
+            head = f"<img class='logo' src='{e(self.brand['logo']['path'])}' alt=''><div>{head}</div>"
+        back = (f" style=\"background-image:url('{e(self.brand['background']['path'])}')\""
+                if "background" in self.brand else "")
+        parts = [f"<header class='{'hero' if back else 'plain'}'{back}><div class='card'>{head}</div></header>"]
         for key, info in self.videos.items():
             files = dict(info["files"])
             parts.append(f"<h2>Turntable {e(key.replace('x', ':'))}</h2><div class='row'>")
@@ -475,7 +525,7 @@ class PackWriter:
         if self.pictures:
             lines += ["pictures/", "  landscape-16x9: 3840 x 2160, for web pages, YouTube and slides",
                       "  portrait-4x5:   2160 x 2700, for Instagram, shops and phone screens",
-                      "  The background is transparent unless a colour was chosen.", ""]
+                      "  The background is transparent unless a colour or a picture was chosen.", ""]
         if self.videos:
             lines += ["turntable/", "  MP4: a full turn, for YouTube, Instagram, TikTok and web pages",
                       "  WebP: the same turn as a small animated picture, for web pages",
@@ -483,6 +533,13 @@ class PackWriter:
         if self.web:
             lines += ["web/", f"  {self.web['glb'].split('/')[-1]}: a light copy ({self.web['faces']:,} triangles) "
                       "for 3D viewers on web pages", "  preview-3d.html: double-click to turn it round in a browser", ""]
+        if self.brand:
+            lines.append("brand/")
+            if "background" in self.brand:
+                lines.append("  background.jpg: the background picture behind the model")
+            if "logo" in self.brand:
+                lines.append("  logo.png: the logo in the corner of the pictures and videos")
+            lines.append("")
         return "\n".join(lines) + "\n"
 
 
@@ -497,6 +554,9 @@ h1{margin:0 0 4px}h2{margin:32px 0 10px;font-size:18px}.facts,.made,.hint,.mb{co
 .grid img{width:100%;border-radius:6px;background:repeating-conic-gradient(#e4e6ea 0 25%,#fff 0 50%) 0 0/20px 20px}
 pre{background:#1d2024;color:#e6e8eb;padding:12px;border-radius:6px;overflow:auto;font-size:13px}
 a{color:#2563eb}
+header.hero{background:#1d2024 center/cover no-repeat;border-radius:10px;padding:56px 24px}
+header .card{display:flex;gap:16px;align-items:center}header.hero .card{display:inline-flex;background:rgba(255,255,255,.88);border-radius:8px;padding:12px 18px}
+header .logo{max-height:64px;max-width:200px}
 </style></head><body>
 {body}
 </body></html>
@@ -507,9 +567,11 @@ _PREVIEW_PAGE = """<!DOCTYPE html>
 <title>{title} - 3D preview</title>
 <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
 <style>html,body{margin:0;height:100%;background:#f6f7f9;font:14px system-ui,Segoe UI,sans-serif}
-model-viewer{width:100%;height:100%}p{position:fixed;bottom:8px;left:12px;color:#5b6470;margin:0}</style>
+model-viewer{width:100%;height:100%}p{position:fixed;bottom:8px;left:12px;color:#5b6470;margin:0}
+{brand_css}</style>
 </head><body>
 <model-viewer src="{src}" camera-controls auto-rotate shadow-intensity="1" exposure="1" alt="{title}"></model-viewer>
+{brand_html}
 <p>Drag to turn, scroll to zoom. Needs an internet connection the first time, for the viewer itself.</p>
 </body></html>
 """

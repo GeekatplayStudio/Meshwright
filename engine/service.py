@@ -688,7 +688,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         return out
 
     def _commit(self, mesh: trimesh.Trimesh, operation: str, detail: dict | None = None,
-                force: bool = False, guard: bool = True, uv=_INHERIT, rgb=_INHERIT) -> dict:
+                force: bool = False, guard: bool = True, uv=_INHERIT, rgb=_INHERIT, paint=_INHERIT) -> dict:
         prev_state = self.current
         incoming = mesh
         if uv is _INHERIT:
@@ -718,8 +718,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 self._layers(paint), prev_mesh, incoming, mesh, face_order, given=False), mesh)
         else:
             # A file just opened, or put back as it was: its own colours, no paint yet.
+            # Or an edit that built its colours and paint for the new faces itself (a weld).
             new_rgb = self._carry_faces(rgb, None, incoming, mesh, face_order, given=True)
             new_paint = None
+            if paint is not _INHERIT and paint is not None:
+                new_paint = self._carry_paint(paint, self._carry_faces(
+                    self._layers(paint), None, incoming, mesh, face_order, given=True), mesh)
         # Whatever this edit left exactly as it was — the faces, nearly always, after a
         # turn, a scale or a move — is held once, not once per undo step.
         self._share(mesh, prev_mesh)
@@ -1393,6 +1397,118 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                 {"merged": picked, "bodies_after": bodies,
                                  "faces_before": before, "faces_after": int(len(fused.faces))},
                                 guard=False)
+
+    def weld_pieces(self, indices, target: int = -1, mode: str = "bridge", diameter_mm: float = 0.0,
+                    spots: int = 1, nozzle_mm: float = 0.0) -> dict:
+        """
+        Attach loose pieces to the piece they belong to with a small weld, like a spot
+        of hot glue: a short solid tube from each detail to the target at the place
+        they come closest, slightly thicker than the printer can print.
+
+        `target` is the piece the others are attached to (default: the biggest one
+        chosen). `mode` "bridge" leaves each detail where it is; "move" first slides it
+        up against the target. `diameter_mm` 0 takes 1.5 times the printable minimum
+        for `nozzle_mm` (0.4 mm when not given): 1.2 mm. `spots` 1 to 3 welds per
+        detail. The weld takes its texture and colours from the faces it joins, and
+        everything else on the model stays exactly as it was. One Undo takes it back.
+        """
+        from engine import weld as W
+
+        with self.lock:
+            st, picked, _ = self._chosen(indices, "weld")
+            if len(picked) < 2:
+                raise ServiceError("Welding needs two pieces: select the loose detail and the piece it "
+                                   "belongs to, then press Weld selected.")
+            counts = st.shells.counts
+            summary = self._shell_summary(st)
+            try:
+                asked = int(target)
+            except (TypeError, ValueError):
+                asked = -1
+
+            def bigness(i):
+                # The largest box round it, then the most triangles: a flat slab of
+                # twelve triangles is bigger than a finely meshed pin (the window agrees).
+                return float(np.prod(summary[i]["size_mm"])), counts[i], -i
+            into = asked if asked in picked else max(picked, key=bigness)
+            mode = V.choice(mode, "mode", ("bridge", "move"), "bridge")
+            nozzle = float(V.number(nozzle_mm, "nozzle_mm", 0.0, 2.0, 0.0)) or 0.4
+            floor = W.min_diameter(nozzle)
+            diameter = float(V.number(diameter_mm, "diameter_mm", 0.0, 20.0, 0.0)) or W.default_diameter(nozzle)
+            if diameter < floor - 1e-9:
+                raise ServiceError(f"A weld thinner than {floor:g} mm would not print with a {nozzle:g} mm "
+                                   f"nozzle, so it would not hold. Choose {floor:g} mm or more.")
+            spots = int(V.number(spots, "spots", 1, W.MAX_SPOTS, 1))
+            details = [i for i in picked if i != into]
+
+            # Thin details: attached is not the same as printable, and the person should know.
+            notes = []
+            for d in details:
+                piece = st.shells.pieces([d])[0]
+                area = float(piece.area)
+                if piece.is_watertight and area > 0:
+                    thick = 2.0 * abs(float(piece.volume)) / area
+                    if thick < nozzle:
+                        notes.append(f"Piece {d + 1} is only about {thick:.2g} mm thick, thinner than a "
+                                     f"{nozzle:g} mm nozzle can print. It is attached now, but it may still "
+                                     "not come out: Thicken thin walls in the Wall thickness card can help.")
+
+            mesh, uv = st.mesh, st.uv
+            labels = np.empty(len(mesh.faces), np.int32)
+            for i in range(len(st.shells)):
+                labels[st.shells.rows(i)] = i
+            values = {}
+            if st.rgb is not None and len(st.rgb) == len(mesh.faces):
+                values["rgb"] = st.rgb
+            layers = self._layers(st.paint)
+            if layers is not None:
+                values["paint"] = layers
+
+            welded = []
+            with self._job("weld_pieces", f"Welding {len(details)} piece(s) to piece {into + 1}",
+                           faces=len(mesh.faces)):
+                for d in details:
+                    try:
+                        out = W.weld(mesh, np.flatnonzero(labels == into), np.flatnonzero(labels == d),
+                                     mode=mode, diameter_mm=diameter, spots=spots, corner_uv=uv,
+                                     face_values=values or None, min_mm=floor)
+                    except W.WeldError as why:
+                        raise ServiceError(f"Piece {d + 1} could not be welded: {why} "
+                                           "Nothing was changed.")
+                    mesh, uv = out["mesh"], out["corner_uv"]
+                    values = out["face_values"] or {}
+                    added = len(mesh.faces) - len(out["kept"])
+                    labels = np.concatenate([labels[out["kept"]], np.full(added, into, np.int32)])
+                    labels[labels == d] = into
+                    welded.append({"piece": d, **out["info"]})
+
+                paint = None
+                if "paint" in values and st.paint is not None:
+                    paint = dict(st.paint)
+                    present = [key for key in self.PAINT_LAYERS if key in st.paint]
+                    for column, key in enumerate(present):
+                        paint[key] = np.ascontiguousarray(values["paint"][:, column])
+
+                for entry in welded:
+                    made = entry.get("spots") or []
+                    widths = ", ".join(f"{s['width_mm']:.2g} mm wide and {s['length_mm']:.2g} mm long"
+                                       for s in made)
+                    moved = f", moved {entry['moved_mm']:.2g} mm closer first" if entry.get("moved_mm") else ""
+                    self.log(f"Piece {entry['piece'] + 1} welded to piece {into + 1} with {len(made)} weld"
+                             f"{'' if len(made) == 1 else 's'} ({widths}){moved}", "ok")
+                    for reason in entry.get("skipped") or []:
+                        self.log(reason, "info")
+                for note in notes:
+                    self.log(note, "warn")
+                # Inside the job: on a big model, checking the welded result takes far
+                # longer than the weld, and the progress shown should last until it is done.
+                res = self._commit(mesh, "weld_pieces",
+                                   {"welded": details, "into": into, "mode": mode,
+                                    "diameter_mm": round(diameter, 3), "spots": spots},
+                                   guard=False, uv=uv, rgb=values.get("rgb"), paint=paint)
+            res["weld"] = {"into": into, "pieces": welded, "diameter_mm": round(diameter, 3),
+                           "nozzle_mm": nozzle, "notes": notes}
+            return res
 
     def optimize_pieces(self, indices, keep_fraction: float = 0.5) -> dict:
         """Reduce only the chosen pieces, leaving the rest at full detail."""

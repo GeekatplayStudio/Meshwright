@@ -1575,7 +1575,7 @@ class ModelViewer {
         const c = this.capture;
         this.renderer.setPixelRatio(1);
         this.renderer.setSize(width, height, false);
-        this.scene.background = new THREE.Color(background);
+        this.scene.background = this.captureBackground(background);
         const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turnDeg * Math.PI / 180);
         this.modelGroup.quaternion.copy(turn).multiply(c.quaternion);
         this.modelGroup.updateMatrixWorld(true);
@@ -1590,6 +1590,26 @@ class ModelViewer {
         this.renderer.render(this.scene, cam);
         this.requestRender();
         return this.renderer.domElement;
+    }
+
+    /* What goes behind the model in a capture: a colour ('#e9ebee'), or a canvas
+       exactly the size of the frame — the person's background picture, already cropped
+       to it by pack.js — drawn pixel for pixel. An sRGB picture is not tone-mapped, so
+       it comes out the colours it went in. One texture per canvas, kept for the next
+       frame of the same size and let go by endCapture(). */
+    captureBackground(background) {
+        const c = this.capture;
+        if (!background || typeof background === 'string') return new THREE.Color(background || '#e9ebee');
+        if (!c.backdrop || c.backdrop.source !== background) {
+            if (c.backdrop) c.backdrop.texture.dispose();
+            const texture = new THREE.CanvasTexture(background);
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.generateMipmaps = false;
+            texture.minFilter = THREE.LinearFilter;
+            c.backdrop = { source: background, texture };
+        }
+        this.requestRender();
+        return c.backdrop.texture;
     }
 
     /* Framing for one still (tight round the model as seen) or for the whole turn
@@ -1618,14 +1638,16 @@ class ModelViewer {
     }
 
     /* A still as a PNG data URL. `transparent` draws it twice, on black and on white, and
-       works out from the difference how much of each pixel is model — so soft edges stay soft. */
-    captureStill(width, height, turnDeg, elevationDeg, background, transparent) {
+       works out from the difference how much of each pixel is model — so soft edges stay soft.
+       `overlay(ctx, width, height)`, if given, draws on top before the PNG is made (the logo). */
+    captureStill(width, height, turnDeg, elevationDeg, background, transparent, overlay) {
         const framing = this.captureFraming(width, height, turnDeg, elevationDeg, false);
         const out = document.createElement('canvas');
         out.width = width; out.height = height;
         const ctx = out.getContext('2d', { willReadFrequently: true });
         if (!transparent) {
             ctx.drawImage(this.captureDraw(width, height, turnDeg, framing, background), 0, 0);
+            if (overlay) overlay(ctx, width, height);
             this.requestRender();
             return out.toDataURL('image/png');
         }
@@ -1644,6 +1666,7 @@ class ModelViewer {
             b[i + 3] = a;
         }
         ctx.putImageData(black, 0, 0);
+        if (overlay) overlay(ctx, width, height);
         this.requestRender();
         return out.toDataURL('image/png');
     }
@@ -1864,6 +1887,7 @@ class ModelViewer {
         const c = this.capture;
         if (!c) return;
         this.capture = null;
+        if (c.backdrop) c.backdrop.texture.dispose();
         this.scene.background = c.background;
         this.modelGroup.quaternion.copy(c.quaternion);
         this.modelGroup.updateMatrixWorld(true);

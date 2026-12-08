@@ -105,6 +105,11 @@
             if (many) {
                 rows.push({ label: `Merge into one solid`, hint: `${n} pieces`,
                             act: () => run(`Merging ${n} pieces`, () => api().merge_pieces(list)) });
+                // The same panel as Weld selected in Separate pieces, for the pieces named above.
+                if (window.meshwrightWeld) {
+                    rows.push({ label: 'Weld together…', hint: 'like hot glue',
+                                act: () => { close(); window.meshwrightWeld.open(); } });
+                }
             }
             rows.push({ separator: true });
             if (total > n) {

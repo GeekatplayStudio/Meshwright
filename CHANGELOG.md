@@ -2,6 +2,27 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.5] - 2026-12-08
+
+Weld a loose detail on, and put your own background and logo on a model pack.
+
+### Added
+- **Weld selected.** A detail that only looks attached (an ear, a tassel, a sword tip sitting a
+  hair away from the body as a separate piece) falls off when printed. Select it and the piece it
+  belongs to, press **Weld selected** next to Remove selected (or right-click, **Weld together…**),
+  and Meshwright adds a small solid bridge where they come closest, like a spot of hot glue: a little
+  thicker than the printer can print, 1.2 mm on a 0.4 mm nozzle. **Bridge the gap** leaves the
+  detail where it is; **Move it closer, then weld** slides it up first. One to three weld spots.
+  The weld takes its texture and colours from the surfaces it joins and nothing else changes; a
+  closed model stays closed. If the detail itself is too thin to print, it says so.
+- **Your own background and logo on a model pack.** Choose a picture as the background and it is
+  drawn behind the model in every picture and video instead of a plain colour. Add a logo and it
+  goes small in the corner you choose, as a watermark, with its size and strength. Both are
+  remembered until you change them, and each pack keeps a copy in a `brand/` folder and shows them
+  on its pages.
+- **MCP:** `weld_pieces`, and `pack_branding`, `set_pack_branding` and `clear_pack_branding`. A pack
+  made over MCP carries the background and logo too.
+
 ## [2.4.4] - 2026-12-08
 
 See which colours a few filaments can mix, before printing (CMYK preview).

@@ -322,6 +322,35 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .shells .meta { color: var(--muted); font-family: var(--mono); font-size: 11px; }
 .shells li.selected .meta, .shells li.selected { color: var(--bad); }
 .shells input { accent-color: var(--bad); }
+.shells-act { margin-top: 2px; margin-bottom: 0; }
+.shells-act .btn { padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Welded down to one piece: the card stays for what was done, without the list. */
+#cardShells.one-piece .shells-pick { display: none; }
+
+/* Weld selected (weld.js) */
+.weld-panel { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--bg-2); }
+.weld-panel h3 { margin: 0 0 8px; color: var(--text); }
+.weld-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; font-size: 12px; }
+.weld-field > span:first-child { color: var(--muted); }
+.weld-field select { width: 100%; }
+.weld-field .hint { margin: 0; }
+.weld-field .check.weld-own { align-items: center; }
+.weld-field .check.weld-own input[type=radio] { margin-top: 0; }
+.weld-own input[type=number] { width: 72px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; outline: none; }
+.weld-own input[type=number]:focus { border-color: var(--accent); }
+.weld-own input[type=number].off { opacity: .5; }
+.weld-unit { color: var(--muted) !important; }
+.weld-spots { align-self: flex-start; background: var(--bg); backdrop-filter: none; }
+.weld-spots button { min-width: 34px; }
+.weld-problem { color: var(--warn); font-size: 12px; }
+.weld-what { margin: 2px 0 8px !important; }
+.weld-error { margin: 0 0 8px; }
+.weld-error-act { margin-top: 6px; }
+.weld-result { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.5; }
+.weld-result .weld-line { color: var(--text); }
+.weld-result .weld-line.muted { color: var(--muted); }
+.weld-result .weld-skip { color: var(--muted); margin-top: 4px; }
+.weld-result .weld-note { margin-top: 8px; }
 .row.three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .row.two { gap: 6px; }
 /* Two columns stay two halves however narrow the panel: a select shrinks to fit
@@ -1179,6 +1208,45 @@ label[for="colourBrushLimit"] > span { white-space: nowrap; }
 .pack-status .btn { margin-top: 8px; }
 .pack-cover { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
     padding: 24px; text-align: center; background: rgba(17, 19, 21, 0.86); color: var(--text); font-weight: 600; }
+/* Background and logo */
+.pack-brand { border: 0; border-top: 1px solid var(--line); margin: 10px 0 8px; padding: 2px 0 0; min-width: 0; }
+.pack-brand:disabled { opacity: .55; }
+.pack-brand .hint { margin-bottom: 6px; }
+.pack-preview { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+.pack-brand-note { font-size: 11.5px; color: var(--muted); margin: 4px 0 6px; line-height: 1.4; }
+.pack-brand-note:empty { display: none; }
+.pack-brand-note.warn { padding: 6px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--warn); color: var(--text); }
+.pack-label { color: var(--muted); font-size: 12px; }
+.pack-pick { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
+.pack-thumb { width: 64px; height: 36px; flex-shrink: 0; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); }
+.pack-thumb.logo { object-fit: contain; background: repeating-conic-gradient(var(--bg-3) 0 25%, var(--bg) 0 50%) 0 0 / 10px 10px; }
+.pack-pick-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.pack-pick-name { font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pack-pick-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+.card-fold .pack-pick-buttons .btn.small { height: 24px; padding: 0 9px; font-size: 11.5px; }
+.pack-logo { margin-top: 10px; }
+.pack-logo .hint { margin: -4px 0 8px; }
+.pack-logo-place.off { opacity: .45; }
+.pack-corner-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.pack-corner-row > .pack-label { width: 58px; }
+/* The corner picker: a little picture frame, one button per corner, the logo a block. */
+.pack-corners { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px;
+    width: 64px; height: 36px; padding: 2px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+.pack-corners button { position: relative; border: 0; border-radius: 2px; background: none; cursor: pointer; padding: 0; }
+.pack-corners button::after { content: ""; position: absolute; width: 10px; height: 6px; border-radius: 1px; background: var(--line); }
+.pack-corners button[data-corner^="top"]::after { top: 1px; }
+.pack-corners button[data-corner^="bottom"]::after { bottom: 1px; }
+.pack-corners button[data-corner$="left"]::after { left: 1px; }
+.pack-corners button[data-corner$="right"]::after { right: 1px; }
+.pack-corners button:hover:not(:disabled) { background: var(--bg-3); }
+.pack-corners button:hover:not(:disabled)::after { background: var(--muted); }
+.pack-corners button.active::after { background: var(--accent); }
+.pack-corners button:disabled { cursor: default; }
+.pack-corners button:focus-visible { outline: 1px solid var(--accent); }
+.pack-corner-name { font-size: 12px; color: var(--text); }
+.pack-ranges { display: grid; grid-template-columns: 58px 1fr 38px; gap: 6px 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.pack-ranges input[type=range] { width: 100%; }
+.pack-range-value { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
 
 /* Batch fix: the dialog that asks what to fix, and the cover that shows it working */
 .batch-card { position: relative; width: 560px; }

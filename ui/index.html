@@ -307,13 +307,59 @@
                     <details id="shellsFold" data-fold="shells" open>
                         <summary><h2>Separate pieces <span class="count" id="shellCount"></span></h2></summary>
                         <div class="fold-body">
-                            <p class="hint">Click a piece in the view to select it. Shift-click adds or removes a piece; click empty space to clear. Selected pieces turn red. Drag to orbit, then use Remove selected to delete.</p>
+                            <div class="shells-pick">
+                            <p class="hint">Click a piece in the view to select it. Shift-click adds or removes a piece; click empty space to clear. Selected pieces turn red. Remove selected deletes them; Weld selected attaches a loose detail to the piece it belongs to.</p>
                             <ul class="shells" id="shellList"></ul>
                             <div class="row two">
                                 <button id="btnShellsAll" class="btn">Select all</button>
                                 <button id="btnShellsHighlight" class="btn active">Highlight</button>
                             </div>
-                            <button id="btnShellsRemove" class="btn wide" disabled>Remove selected</button>
+                            <div class="row two shells-act">
+                                <button id="btnShellsWeld" class="btn" disabled
+                                        title="Select the loose detail and the piece it belongs to (Shift-click adds a piece)">Weld selected</button>
+                                <button id="btnShellsRemove" class="btn" disabled>Remove selected</button>
+                            </div>
+
+                            <!-- Weld selected: weld.js. Opened here or by right-click, Weld together… -->
+                            <div class="weld-panel hidden" id="weldPanel" role="group" aria-labelledby="weldTitle">
+                                <h3 id="weldTitle">Weld the selected pieces</h3>
+                                <label class="weld-field" for="weldTarget"><span>Attach to</span>
+                                    <select id="weldTarget"></select></label>
+
+                                <div class="weld-field" role="radiogroup" aria-label="How">
+                                    <span>How</span>
+                                    <label class="check"><input type="radio" name="weldHow" value="bridge" id="weldHowBridge" checked><span>Bridge the gap (leave it where it is)</span></label>
+                                    <label class="check"><input type="radio" name="weldHow" value="move" id="weldHowMove"><span>Move it closer, then weld</span></label>
+                                </div>
+
+                                <div class="weld-field" role="radiogroup" aria-label="Weld size">
+                                    <span>Weld size</span>
+                                    <label class="check"><input type="radio" name="weldSizeKind" value="auto" id="weldSizeAuto" checked><span id="weldSizeAutoText">Automatic: 1.2 mm</span></label>
+                                    <label class="check weld-own"><input type="radio" name="weldSizeKind" value="own" id="weldSizeOwn"><span>My own:</span>
+                                        <input type="number" id="weldSize" step="0.1" min="0.8" max="20" placeholder="1.2" class="off" aria-label="Weld size in millimetres"><span class="weld-unit">mm</span></label>
+                                    <p class="hint" id="weldSizeHint">Sized for a 0.4 mm nozzle. The thinnest weld that holds is 0.8 mm.</p>
+                                    <p class="weld-problem hidden" id="weldProblem" role="alert"></p>
+                                </div>
+
+                                <div class="weld-field">
+                                    <span>Weld spots</span>
+                                    <div class="seg small weld-spots" id="weldSpots" role="radiogroup" aria-label="Weld spots">
+                                        <button type="button" data-spots="1" class="active" role="radio" aria-checked="true">1</button>
+                                        <button type="button" data-spots="2" role="radio" aria-checked="false">2</button>
+                                        <button type="button" data-spots="3" role="radio" aria-checked="false">3</button>
+                                    </div>
+                                    <p class="hint">A long detail holds better with 2 or 3.</p>
+                                </div>
+
+                                <p class="hint weld-what">Adds a small solid bridge, like a spot of hot glue, where the pieces come closest. Its colour comes from the surfaces it joins. Undo takes it off.</p>
+                                <div class="weld-error print-doubt hidden" id="weldError" role="alert"></div>
+                                <div class="row two">
+                                    <button type="button" id="btnWeldGo" class="btn btn-primary">Weld</button>
+                                    <button type="button" id="btnWeldCancel" class="btn">Cancel</button>
+                                </div>
+                            </div>
+                            </div>
+                            <div class="weld-result hidden" id="weldResult" aria-live="polite"></div>
                         </div>
                     </details>
                 </section>
@@ -969,17 +1015,75 @@
                             <label class="check"><input type="checkbox" id="chkPackPictures" checked><span>Pictures from 9 sides: landscape 16:9 and portrait 4:5, 4K</span></label>
                             <label class="check"><input type="checkbox" id="chkPackVideo" checked><span>Turntable: MP4 in 16:9 and 9:16, with GIF and WebP</span></label>
                             <label class="check"><input type="checkbox" id="chkPackWeb" checked><span>Light 3D preview for web pages</span></label>
-                            <div class="row two">
-                                <label>Background
-                                    <select id="selPackBg">
-                                        <option value="white">White</option>
-                                        <option value="light" selected>Light grey</option>
-                                        <option value="dark">Dark</option>
-                                        <option value="black">Black</option>
-                                    </select>
-                                </label>
-                            </div>
-                            <label class="check"><input type="checkbox" id="chkPackTransparent" checked><span>Pictures on a transparent background</span></label>
+                            <!-- Background and logo: pack.js. The pictures are kept by Meshwright
+                                 (engine/pack_brand.py) until they are replaced or removed. -->
+                            <fieldset class="pack-brand" id="packBrand">
+                                <h3>Background and logo</h3>
+                                <p class="hint">Your own background picture and a small logo in a corner, on every
+                                picture and video. Meshwright keeps them for your next packs until you change them.</p>
+                                <canvas id="packPreview" class="pack-preview" width="640" height="360"
+                                        role="img" aria-label="How the pictures and the turntable will look"></canvas>
+                                <p class="pack-brand-note" id="packBrandNote" role="status"></p>
+
+                                <div class="row two">
+                                    <label>Background
+                                        <select id="selPackBg">
+                                            <option value="white">White</option>
+                                            <option value="light" selected>Light grey</option>
+                                            <option value="dark">Dark</option>
+                                            <option value="black">Black</option>
+                                            <option value="picture">Picture</option>
+                                        </select>
+                                    </label>
+                                </div>
+                                <div class="pack-pick hidden" id="packBgPick">
+                                    <img class="pack-thumb empty" id="packBgThumb" alt="">
+                                    <div class="pack-pick-body">
+                                        <span class="pack-pick-name" id="packBgName">No picture yet</span>
+                                        <div class="pack-pick-buttons">
+                                            <button type="button" class="btn small" id="btnPackBgChoose">Choose picture…</button>
+                                            <button type="button" class="btn small" id="btnPackBgRemove" disabled>Remove</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <label class="check"><input type="checkbox" id="chkPackTransparent" checked><span>Pictures on a transparent background</span></label>
+
+                                <div class="pack-logo">
+                                    <span class="pack-label">Logo</span>
+                                    <div class="pack-pick">
+                                        <img class="pack-thumb logo empty" id="packLogoThumb" alt="">
+                                        <div class="pack-pick-body">
+                                            <span class="pack-pick-name" id="packLogoName">No logo yet</span>
+                                            <div class="pack-pick-buttons">
+                                                <button type="button" class="btn small" id="btnPackLogoChoose">Choose logo…</button>
+                                                <button type="button" class="btn small" id="btnPackLogoRemove" disabled>Remove</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <p class="hint">A PNG with a see-through background looks best.</p>
+                                    <div class="pack-logo-place off" id="packLogoPlace">
+                                        <div class="pack-corner-row">
+                                            <span class="pack-label">Corner</span>
+                                            <div class="pack-corners" id="packCorners" role="radiogroup" aria-label="Which corner the logo goes in">
+                                                <button type="button" data-corner="top-left" role="radio" aria-checked="false" title="Top left" aria-label="Top left" disabled></button>
+                                                <button type="button" data-corner="top-right" role="radio" aria-checked="false" title="Top right" aria-label="Top right" disabled></button>
+                                                <button type="button" data-corner="bottom-left" role="radio" aria-checked="false" title="Bottom left" aria-label="Bottom left" disabled></button>
+                                                <button type="button" data-corner="bottom-right" role="radio" aria-checked="true" title="Bottom right" aria-label="Bottom right" disabled></button>
+                                            </div>
+                                            <span class="pack-corner-name" id="packCornerName">Bottom right</span>
+                                        </div>
+                                        <div class="pack-ranges">
+                                            <label for="packLogoSize" title="How big the logo is, against the picture's shorter side">Size</label>
+                                            <input type="range" id="packLogoSize" min="0.04" max="0.35" step="0.01" value="0.12" disabled>
+                                            <span class="pack-range-value" id="packLogoSizeValue">12%</span>
+                                            <label for="packLogoStrength" title="How solid the logo is: lower lets the picture show through">Strength</label>
+                                            <input type="range" id="packLogoStrength" min="0.1" max="1" step="0.05" value="0.6" disabled>
+                                            <span class="pack-range-value" id="packLogoStrengthValue">60%</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </fieldset>
+
                             <label class="check"><input type="checkbox" id="chkPackZip"><span>Also make a .zip of the folder</span></label>
                             <button id="btnPack" class="btn btn-primary wide" disabled>Make model pack…</button>
                             <div id="packStatus" class="pack-status" aria-live="polite"></div>
@@ -1239,6 +1343,7 @@
 <script src="js/mix.js"></script>
 <script src="js/printer.js"></script>
 <script src="js/parts.js"></script>
+<script src="js/weld.js"></script>
 <script src="js/context.js"></script>
 <script src="js/marquee.js"></script>
 <script src="js/ring.js"></script>

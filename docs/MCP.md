@@ -94,6 +94,7 @@ that `undo` takes back) or *saving* (writes a file).
 | `retopologize` | `target_faces`, `method="quadriflow"`, `preserve_sharp`, `adaptive`, `rebake` | Smart retopology to a face count |
 | `remove_shells` / `keep_shells` | `indices` | Delete the listed pieces / keep only them (0 is the largest) |
 | `merge_shells` | `indices` | Fuse pieces into one solid |
+| `weld_pieces` | `indices`, `target=-1`, `mode="bridge"`, `diameter_mm=0`, `spots=1`, `nozzle_mm=0` | Attach loose pieces (a detail not connected to the body) to the piece they belong to with a small solid bridge where they come closest, like a spot of hot glue. `target` -1 = the biggest listed; `mode` `"bridge"` (leave it where it is, up to 20 mm) or `"move"` (slide it up first); `diameter_mm` 0 = 1.5 × the printable minimum for the nozzle (1.2 mm at 0.4); `spots` 1–3. Texture, colours and paint come from the faces joined. `weld.notes` warns when a detail is too thin to print even attached |
 | `simplify_shells` | `indices`, `keep_fraction` | Reduce only those pieces |
 | `move_shells` | `indices`, `offset_mm=[x,y,z]` | Shift pieces |
 | `rotate` | `axis`, `degrees` | Rotate about the model centre (Z up) |
@@ -119,7 +120,10 @@ that `undo` takes back) or *saving* (writes a file).
 | `export_stl` | `path`, `scale_unit`, `align_origin` | Print-ready binary STL |
 | `export_textures` | `folder` | Every texture map as PNG, plus a UV guide |
 | `open_in_slicer` | `slicer_id`, `scale_unit="mm"`, `align_origin=true` | Save a copy (3MF with filament colours for a filament slicer, STL for resin) and start that slicer with it. Starts a program on the person's PC |
-| `make_model_pack` | `folder`, `model_files`, `web_preview`, `zip`, `name=""` | A "model pack" folder (`name` replaces the model's file name for the folder and every file in it): GLB, OBJ, 3MF, STL, a web 3D preview, an index page, a zip. The pictures and turntable videos come from the app's Model pack card, because the app's 3D view draws them |
+| `make_model_pack` | `folder`, `model_files`, `web_preview`, `zip`, `name=""` | A "model pack" folder (`name` replaces the model's file name for the folder and every file in it): GLB, OBJ, 3MF, STL, a web 3D preview, an index page, a zip. The pictures and turntable videos come from the app's Model pack card, because the app's 3D view draws them. The background picture and logo set with `set_pack_branding` go into its `brand/` folder and onto its pages |
+| `pack_branding` | — | The background picture and logo every model pack uses (kept between runs until changed): names, sizes, and the logo's corner, size and opacity |
+| `set_pack_branding` | `background_path=""`, `logo_path=""`, `logo_corner=""`, `logo_size=0`, `logo_opacity=0` | Set them, for every pack from now on. The background is drawn behind the model instead of a plain colour; the logo goes small in a corner (`top-left`, `top-right`, `bottom-left`, `bottom-right`; default bottom-right), `logo_size` 0.04–0.35 of the picture's shorter side (default 0.12), `logo_opacity` 0.1–1 (default 0.6). Empty fields keep what is set |
+| `clear_pack_branding` | `what="both"` | Stop using the background picture, the logo, or both |
 | `export_report` | `path` | Diagnostics and history as JSON |
 
 ### A whole folder

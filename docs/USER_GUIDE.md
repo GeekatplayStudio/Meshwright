@@ -170,6 +170,30 @@ You cannot remove every piece.
 25% or 10% of the polygons of *those pieces only*), **Merge into one solid**, **Keep only these** and
 **Remove**. The menu's heading says which pieces it will act on.
 
+### Weld selected — attach a loose detail
+
+Models from AI generators sometimes come with a detail that only looks attached: an ear, a
+tassel or a sword tip sitting a hair away from the body, as a separate piece. Printed like that
+it falls off, or never prints at all. **Weld selected** attaches it, like a spot of hot glue.
+
+Select the detail and the piece it belongs to (Shift-click), then press **Weld selected** next to
+Remove selected, or right-click and choose **Weld together…**:
+
+- **Attach to** — the piece the others are attached to; the biggest one selected to start with.
+- **How** — *Bridge the gap* leaves the detail where it is and adds a short solid bridge where
+  the two come closest (up to 20 mm apart). *Move it closer, then weld* first slides the detail
+  up against the other piece, then welds it with a short bridge.
+- **Weld size** — *Automatic* is a little thicker than your printer can print, so it holds:
+  1.2 mm for a 0.4 mm nozzle, where the smallest that prints is 0.8 mm.
+- **Weld spots** — 1 to 3. A long detail holds better with two or three.
+
+The weld takes its texture and colours from the surfaces it joins, half from each, and nothing
+else on the model changes. Afterwards the pieces are one piece in the list. Undo takes it off.
+
+Attached is not the same as printable: if a detail is thinner than the nozzle can print (a paper-
+thin flake, say), Meshwright says so after welding. **Thicken thin walls** in the Wall thickness
+card can make it printable.
+
 ## Orientation
 
 Turn on **Rotate** in the viewport toolbar (<kbd>R</kbd>) and drag the rings, or use **X / Y / Z +90°**
@@ -533,6 +557,7 @@ own name. Each open model remembers the name typed for it.
 | `pictures/` | 4K pictures from nine sides (front, back, both sides, four corners and the top), landscape 16:9 (3840 × 2160) and portrait 4:5 (2160 × 2700) |
 | `turntable/` | A full 8-second turn as MP4, 16:9 for YouTube and web pages and 9:16 for Shorts, Reels and TikTok, plus the same turn as animated WebP and GIF |
 | `web/` | A light copy of the model for 3D viewers on web pages, and `preview-3d.html` to try it by double-clicking |
+| `brand/` | Your background picture and logo, when you have set them (see below) |
 | `index.html` | All of it on one page, with the code to put each piece on your own site |
 
 The pictures and the turntable are drawn by the 3D view, so they show the model exactly as it looks
@@ -543,6 +568,18 @@ minutes. **Cancel** stops it and removes the half-made folder.
 With **transparent background** ticked, the pictures have no background at all — ready to drop on
 any page — and the colour you choose is used for the turntable. Tick **Also make a .zip** for one
 file to send or upload.
+
+**Your own background and logo.** Under **Background and logo**:
+
+- Choose **Picture** in Background and pick a picture (PNG, JPEG, WebP or BMP). It is drawn behind
+  the model in every picture and video, scaled to fill the frame, instead of a plain colour.
+- **Choose logo…** puts your logo in front, small, in the corner you pick (top left, top right,
+  bottom left or bottom right), like a watermark. **Size** and **Strength** set how big and how
+  see-through it is. A PNG with a see-through background looks best.
+
+The small preview shows how it will look. Both are remembered from one session to the next, for
+every pack, until you choose another or press **Remove**. The pack keeps a copy of each in its
+`brand/` folder, and its pages show them too.
 
 ## Batch fix — a whole folder at once
 

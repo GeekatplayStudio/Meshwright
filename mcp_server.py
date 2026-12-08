@@ -541,6 +541,20 @@ async def merge_shells(indices: list[int], ctx: Context) -> str:
     return await _run(ctx, service.merge_pieces, indices, heavy="merge_pieces")
 
 
+@mcp.tool(**_hints("Weld pieces together", **EDIT))
+async def weld_pieces(indices: list[int], ctx: Context, target: int = -1, mode: str = "bridge",
+                      diameter_mm: float = 0.0, spots: int = 1, nozzle_mm: float = 0.0) -> str:
+    """Attach loose pieces (e.g. a detail that is not connected to the body and would fall off when
+    printed) to the piece they belong to with a small weld, like a spot of hot glue: a short solid
+    tube where they come closest. indices = the pieces (at least two); target = the piece to attach
+    to (default the biggest listed). mode: "bridge" leaves each detail where it is (up to 20 mm away);
+    "move" slides it up against the target first. diameter_mm 0 = 1.5 x the printable minimum for
+    nozzle_mm (0.4 by default: 1.2 mm). spots = 1 to 3 welds per detail. Texture and colours come
+    from the faces joined; the rest of the model is untouched. Undo takes it back."""
+    return await _run(ctx, service.weld_pieces, indices, target, mode, diameter_mm, spots, nozzle_mm,
+                      heavy="weld_pieces")
+
+
 @mcp.tool(**_hints("Simplify some pieces", **EDIT))
 async def simplify_shells(indices: list[int], ctx: Context, keep_fraction: float = 0.5) -> str:
     """Reduce only the listed pieces, leaving the rest at full detail."""
@@ -766,7 +780,8 @@ async def make_model_pack(folder: str, ctx: Context, model_files: bool = True, w
     a light 3D preview page for websites, an index page, and a zip if asked. `name` is what the pack
     and every file in it are called (e.g. 'samurai-model'); empty uses the model's file name. The pictures from every
     side and the turntable videos are drawn by the app's 3D view, so they come from the Model pack
-    card in the app; use snapshot with save_to for quick pictures here."""
+    card in the app; use snapshot with save_to for quick pictures here. The background picture and
+    logo set with set_pack_branding go into the pack's brand/ folder and onto its pages."""
     def make():
         try:
             started = service.pack_start(folder, model_files, web_preview, name)
@@ -778,6 +793,39 @@ async def make_model_pack(folder: str, ctx: Context, model_files: bool = True, w
         return {"success": True, "folder": started["pack"]["folder"], "models": started["pack"]["models"],
                 "web": started["pack"].get("web"), "size_mb": result.get("size_mb"), "zip": result.get("zip")}
     return await _run(ctx, make, heavy="pack")
+
+
+@mcp.tool(**_hints("Show model pack branding", **LOOK))
+async def pack_branding(ctx: Context) -> str:
+    """The background picture and logo every model pack uses (kept between runs until changed):
+    file names, sizes, and the logo's corner, size and opacity. None means not set."""
+    return await _run(ctx, service.pack_brand, False)
+
+
+@mcp.tool(**_hints("Set model pack branding", destructive=False, idempotent=True))
+async def set_pack_branding(ctx: Context, background_path: str = "", logo_path: str = "",
+                            logo_corner: str = "", logo_size: float = 0, logo_opacity: float = 0) -> str:
+    """Set the model pack's look, kept for every pack from now on until changed. background_path: a
+    picture (PNG, JPEG, WebP, BMP) drawn behind the model instead of a plain colour. logo_path: a logo
+    (a PNG with a see-through background looks best) put small in a corner of every picture and video,
+    like a watermark. logo_corner: top-left, top-right, bottom-left or bottom-right (default
+    bottom-right). logo_size: its longer side as a share of the picture's shorter side, 0.04 to 0.35
+    (default 0.12). logo_opacity: 0.1 to 1 (default 0.6). Leave a field empty to keep what is set;
+    corner, size and opacity alone move the logo already set."""
+    def apply():
+        out = None
+        if background_path:
+            out = service.set_pack_background(background_path)
+        if logo_path or logo_corner or logo_size or logo_opacity:
+            out = service.set_pack_logo(logo_path, logo_corner, logo_size, logo_opacity)
+        return out or service.pack_brand(False)
+    return await _run(ctx, apply)
+
+
+@mcp.tool(**_hints("Remove model pack branding", destructive=True, idempotent=True))
+async def clear_pack_branding(ctx: Context, what: str = "both") -> str:
+    """Stop using the model pack's background picture, logo, or both (what = background, logo, both)."""
+    return await _run(ctx, service.clear_pack_brand, what)
 
 
 @mcp.tool(**_hints("Fix a whole folder", destructive=False))

@@ -616,6 +616,13 @@ class AppApi:
         return self.svc.merge_pieces(indices)
 
     @_guarded
+    @_heavy("weld_pieces")
+    def weld_pieces(self, indices, target: int = -1, mode: str = "bridge", diameter_mm: float = 0.0,
+                    spots: int = 1, nozzle_mm: float = 0.0) -> dict:
+        return self.svc.weld_pieces(indices, target=target, mode=mode, diameter_mm=diameter_mm,
+                                    spots=spots, nozzle_mm=nozzle_mm)
+
+    @_guarded
     @_heavy("optimize_pieces")
     def optimize_pieces(self, indices, keep_fraction: float = 0.5) -> dict:
         return self.svc.optimize_pieces(indices, keep_fraction)
@@ -1006,8 +1013,10 @@ class AppApi:
 
     @_guarded
     @_heavy("pack")
-    def pack_start(self, folder: str, models: bool = True, web: bool = True, name: str = "") -> dict:
-        return self.svc.pack_start(folder, models=models, web=web, name=name)
+    def pack_start(self, folder: str, models: bool = True, web: bool = True, name: str = "",
+                   background_picture: bool = True) -> dict:
+        return self.svc.pack_start(folder, models=models, web=web, name=name,
+                                   background_picture=background_picture)
 
     @_guarded
     def pack_picture(self, shape: str, view: str, data: str) -> dict:
@@ -1040,6 +1049,22 @@ class AppApi:
     @_guarded
     def pack_cancel(self) -> dict:
         return self.svc.pack_cancel()
+
+    @_guarded
+    def pack_brand(self, images: bool = False) -> dict:
+        return self.svc.pack_brand(images)
+
+    @_guarded
+    def set_pack_background(self, source: str) -> dict:
+        return self.svc.set_pack_background(source)
+
+    @_guarded
+    def set_pack_logo(self, source: str = "", corner: str = "", size: float = 0, opacity: float = 0) -> dict:
+        return self.svc.set_pack_logo(source, corner, size, opacity)
+
+    @_guarded
+    def clear_pack_brand(self, what: str = "both") -> dict:
+        return self.svc.clear_pack_brand(what)
 
     @_guarded
     def open_folder(self, path: str) -> dict:

@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.4.4-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.5-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -45,7 +45,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Reduction | One decimation slider | **QuadriFlow smart retopology**, uniform remesh, or quadric collapse — with measured surface deviation |
 | Export | "Here is your STL" | Seven formats, and it **says when the file is not a solid** — the shell that slices with no infill |
 | AI-generated rings | An oval nobody can wear | **Measured and corrected to a real finger size**, comfort-fit bore, edges softened |
-| Multi-part models | One lump, one set of operations | **Right-click any piece** — move it, thin it, fuse it, drop it, on its own |
+| Multi-part models | One lump, one set of operations | **Right-click any piece** — move it, thin it, fuse it, **weld a loose detail on**, drop it, on its own |
 | Scene files | Floor and walls welded to your model | **Lists what is in the file and lets you pick**, grouped by your own Blender collections |
 | Will it print? | You find out after six hours | **Checked against your actual printer** — 216 machines, resin and filament — before you slice |
 | Getting it ready | A dozen buttons in the right order | **Make printable**: repair, size, walls, print check and cost in one go, each step reported and undoable |
@@ -61,7 +61,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.4.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.5.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -208,7 +208,7 @@ face model, and Undo brings the old texture back with the old model.
 
 ### 6 · Separate pieces
 
-Click a disconnected piece in the viewport to select it. **Shift-click** adds or removes pieces from the selection; clicking empty space clears it. Selected pieces turn red and stay synchronized with the list. Use **Remove selected** to delete them. Dragging still orbits the model.
+Click a disconnected piece in the viewport to select it. **Shift-click** adds or removes pieces from the selection; clicking empty space clears it. Selected pieces turn red and stay synchronized with the list. Use **Remove selected** to delete them, or **Weld selected** to attach a loose detail to the piece it belongs to. Dragging still orbits the model.
 
 Multi-part models are split, colour-coded and listed with triangle counts and sizes. Tick the ones you don't want — they turn red in the viewport — then remove them. Select all with <kbd>Ctrl</kbd>+<kbd>A</kbd>.
 
@@ -225,6 +225,7 @@ Multi-part models rarely want the same treatment everywhere. Right-click any pie
 | **Move…** | A drag handle on the selection. Shift a piece clear of the body, space parts across the plate, release to commit. Escape cancels. |
 | **Simplify** | Keep 50%, 25% or 10% of the polygons — of *those pieces only*. A chunky base thins down while the figure above it keeps every triangle. |
 | **Merge into one solid** | A boolean union, not a concatenation: two overlapping halves become one watertight body a slicer can fill. Pieces that do not touch say so rather than pretending to join. |
+| **Weld together…** | For a detail that only *looks* attached — an ear or a sword tip a hair away from the body, which would fall off the print. A small solid bridge, like a spot of hot glue, where the two come closest: a little thicker than your printer can print (1.2 mm on a 0.4 mm nozzle), one to three spots, bridging the gap or moving the detail up first. It takes its texture and colours from the surfaces it joins, a closed model stays closed, and nothing else changes. Also **Weld selected** next to Remove selected. |
 | **Keep only these** / **Remove** | Isolate the parts you want, or drop the ones you don't. |
 
 Right-clicking a piece that is not selected selects it first. Shift-right-click adds to the selection, the same as shift-click — and **Alt+drag rubber-bands a box** over the viewport to catch everything inside it at once, which is what makes a model that split into three hundred pieces workable at all. Everything stays in step with the Separate pieces panel, and every action is a numbered state you can undo.
@@ -386,6 +387,8 @@ Meshwright checks the mesh as it writes it, and says so on screen when the file 
 ### 17 · Model pack — ready for your website
 
 One button makes a folder with everything a web page, shop listing or video needs: the fixed model (GLB and OBJ with textures, 3MF, STL), **4K pictures from nine sides** in landscape 16:9 and portrait 4:5 — on a transparent background if you like — a **360° turntable** as MP4 in 16:9 and 9:16 with animated GIF and WebP, a light 3D preview for web pages, and an overview page with the code to embed each piece. Zip it too, if you want one file. The pictures are drawn by Meshwright's own 3D view, so they show the model exactly as it looks on screen.
+
+**Your brand on every pack:** a picture of your own behind the model instead of a plain colour, and your logo small in the corner you choose, as a watermark, with its size and strength. Both are remembered until you change them, go into every picture and video, and are copied into the pack and shown on its pages — from the app or over MCP.
 
 ### 18 · Batch fix — a whole folder at once
 

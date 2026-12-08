@@ -577,10 +577,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const card = $('cardShells');
         shellSelection = new Set();
         window.viewer.onPiecePick = null;
+        // Whatever the weld panel said was about the pieces before these (weld.js).
+        if (window.meshwrightWeld) window.meshwrightWeld.reset();
         if (!shells || shells.length < 2) {
             card.classList.add('hidden');
             $('shellCount').textContent = '';
             $('shellList').innerHTML = '';
+            // Nothing left to act on: the last list's handlers and buttons go with it,
+            // or Ctrl+A and Delete would reach pieces that are not there any more.
+            shellList = [];
+            syncShells = () => {};
+            $('btnShellsAll').onclick = null;
+            $('btnShellsRemove').disabled = true;
+            $('btnShellsRemove').textContent = 'Remove selected';
+            $('btnShellsWeld').disabled = true;
+            $('btnShellsWeld').textContent = 'Weld selected';
             window.viewer.hideShells();
             return;
         }
@@ -596,8 +607,12 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             $('btnShellsRemove').disabled = shellSelection.size === 0 || shellSelection.size === shells.length;
             $('btnShellsRemove').textContent = shellSelection.size ? `Remove ${shellSelection.size} selected` : 'Remove selected';
+            const weld = window.meshwrightWeld;
+            $('btnShellsWeld').disabled = !(weld ? weld.logic.canWeld(shellSelection.size) : shellSelection.size >= 2);
+            $('btnShellsWeld').textContent = weld ? weld.logic.buttonLabel(shellSelection.size) : 'Weld selected';
             $('btnShellsAll').textContent = shellSelection.size === shells.length ? 'Select none' : 'Select all';
             if (shellHighlight) window.viewer.showShells(shellSelection);
+            if (weld) weld.selectionChanged();
         };
         syncShells = syncShellButtons;
         shellList = shells;
@@ -1265,6 +1280,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         $('emptyState').classList.toggle('hidden', waitingForTab);
         $('report').classList.add('hidden');
+        if (window.meshwrightWeld) window.meshwrightWeld.reset();
         $('cardShells').classList.add('hidden');
         $('shellList').innerHTML = '';
         $('shellCount').textContent = '';
@@ -1294,7 +1310,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         for (const id of ['btnRepair', 'btnReduce', 'btnExport', 'sliderReduce', 'targetInput',
                           'btnUndo', 'btnRedo', 'btnRevert', 'btnReanalyse', 'btnReport',
-                          'btnShellsRemove', 'viewDetail', 'btnPrintCheck', 'btnRingMeasure', 'btnRingFix', 'btnPack']) {
+                          'btnShellsRemove', 'btnShellsWeld', 'viewDetail', 'btnPrintCheck', 'btnRingMeasure', 'btnRingFix', 'btnPack']) {
             if ($(id)) $(id).disabled = true;
         }
         if (detailSeg) detailSeg.classList.remove('reduced');
