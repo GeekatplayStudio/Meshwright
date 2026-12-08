@@ -171,7 +171,12 @@ def normalise(tools, count: int, change: dict, name: str = "This printer") -> di
         raise ToolsError("The tool list was not understood. Reset to this printer's tools and try again.")
     slots = list(tools["slots"])
     said = tools.get("count")
-    if said is not None and (not isinstance(said, (int, float)) or int(said) != len(slots)):
+    try:
+        # "7" from an assistant, 7.0 from the window: both say seven. NaN says nothing.
+        agrees = said is None or int(float(said)) == len(slots)
+    except (TypeError, ValueError, OverflowError):
+        agrees = False
+    if not agrees:
         raise ToolsError(f"The tool list says {said} tools but describes {len(slots)}. "
                          "Give one entry for each tool.")
     if len(slots) != count:

@@ -11,10 +11,9 @@ pack made over MCP has them as well.
 import base64
 import io
 import os
-import shutil
 import tempfile
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from engine import settings as SETTINGS
 
@@ -69,6 +68,8 @@ def _read_source(source, what: str):
             raise BrandError(f"That picture is {image.width:,} x {image.height:,} pixels, too big to use. "
                              f"Save a copy under {BACKGROUND_MAX_PX} pixels across and choose that.")
         image.load()
+        # A phone photo is stored on its side with a note saying which way is up.
+        image = ImageOps.exif_transpose(image)
     except BrandError:
         raise
     except Exception:
@@ -148,10 +149,6 @@ def set_background(source) -> dict:
         flat.paste(image.convert("RGBA"), mask=image.convert("RGBA").split()[3])
         image = flat
     image = image.convert("RGB")
-    for old in ("background.png",):
-        old = os.path.join(folder(), old)
-        if os.path.exists(old):
-            os.remove(old)
     _write(image, "background.jpg", "JPEG", quality=92)
     found = _stored()
     found["background"] = {"file": "background.jpg", "name": name, "width": image.width, "height": image.height}
@@ -162,7 +159,15 @@ def set_background(source) -> dict:
 def set_logo(source=None, corner=None, size=None, opacity=None) -> dict:
     """A new logo picture, or (with no `source`) a new place, size or strength for the one set."""
     found = _stored()
-    logo = dict(found.get("logo") or {})
+    logo = dict(found["logo"]) if isinstance(found.get("logo"), dict) else {}
+    # Everything is checked before the picture is replaced: a call refused for its
+    # corner or size must leave the logo that was there, not swap the new one in.
+    if corner not in (None, ""):
+        corner = str(corner).strip().lower().replace(" ", "-").replace("_", "-")
+        if corner not in CORNERS:
+            raise BrandError(f"The logo goes in one of the corners: {', '.join(CORNERS)}.")
+    size = _number(size, *SIZE_RANGE, logo.get("size", DEFAULT_SIZE), "size")
+    opacity = _number(opacity, *OPACITY_RANGE, logo.get("opacity", DEFAULT_OPACITY), "strength")
     if source not in (None, ""):
         image, name = _read_source(source, "logo")
         image = _shrink(image.convert("RGBA"), LOGO_MAX_PX)
@@ -172,13 +177,9 @@ def set_logo(source=None, corner=None, size=None, opacity=None) -> dict:
         raise BrandError("There is no logo yet. Choose a logo picture first (a PNG with a see-through "
                          "background looks best).")
     if corner not in (None, ""):
-        corner = str(corner).strip().lower().replace(" ", "-").replace("_", "-")
-        if corner not in CORNERS:
-            raise BrandError(f"The logo goes in one of the corners: {', '.join(CORNERS)}.")
         logo["corner"] = corner
     logo.setdefault("corner", DEFAULT_CORNER)
-    logo["size"] = _number(size, *SIZE_RANGE, logo.get("size", DEFAULT_SIZE), "size")
-    logo["opacity"] = _number(opacity, *OPACITY_RANGE, logo.get("opacity", DEFAULT_OPACITY), "strength")
+    logo["size"], logo["opacity"] = size, opacity
     found["logo"] = logo
     _remember(found)
     return state()
@@ -221,16 +222,3 @@ def placement(width: int, height: int, logo_w: int, logo_h: int, corner: str = D
     x = gap if corner.endswith("left") else width - w - gap
     y = gap if corner.startswith("top") else height - h - gap
     return x, y, w, h
-
-
-def copy_into(target_folder: str) -> dict:
-    """Copy what is set into a pack's folder; {"background": path, "logo": path} of the copies."""
-    now = state()
-    out = {}
-    for kind in ("background", "logo"):
-        if now[kind]:
-            os.makedirs(target_folder, exist_ok=True)
-            dest = os.path.join(target_folder, os.path.basename(now[kind]["path"]))
-            shutil.copyfile(now[kind]["path"], dest)
-            out[kind] = dest
-    return out

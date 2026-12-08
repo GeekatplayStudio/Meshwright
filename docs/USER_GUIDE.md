@@ -225,7 +225,7 @@ Do this first, before repairing or checking walls: every measurement after it de
 The **Simplify** card lowers the polygon count. (It is not *Reduce colours*: that is in Colour
 printing and changes only the colours.) Pick an engine, set a target, press **Reduce polygons**.
 Presets go from 500 to 50k, or type an exact face count. The result line reports the surface deviation in millimetres — the honest measure of what
-you lost. It is measured both ways, so detail that melted away (thin fingers, claws, sharp edges) counts too, and
+you lost. It is measured from the surface to the surface (a good result reads a few tenths of a percent) and both ways, so detail that melted away (thin fingers, claws, sharp edges) counts too, and
 when that is most of the gap the line says **Detail was lost**: undo and try a higher face count. Smart retopo
 builds up to three quad layouts at once and keeps the one closest to your model; the log says what it tried.
 Full guidance in [REDUCTION.md](REDUCTION.md).

@@ -261,7 +261,6 @@
         roleOptions() {
             return ROLES.map(r => ({ value: r, label: ROLE_LABELS[r], title: ROLE_TITLES[r] }));
         },
-        roleLabel(role) { return ROLE_LABELS[role] || ROLE_LABELS.off; },
         roleTitle(role) { return ROLE_TITLES[role] || ROLE_TITLES.off; },
 
         /* Where the inks come from: {use: 'tools' | 'inks', note, link}. `note` (when set)
@@ -281,6 +280,30 @@
                         + 'Mixing uses the inks below. Choose a filament printer to use its tools.' };
             }
             return { use: 'tools', note: '', link: '' };
+        },
+
+        /* Where the inks come from now, with what is known of the printer's tools
+           (`state`: colour.js toolsState, {printerId, tools, loading, saving, failed} or
+           null): {use: 'tools', tools} the printer's tools; {use: 'wait', tools} while
+           they are read or a change to them is kept; {use: 'inks', note, link} the inks
+           list, with `failed` when the tools could not be read. */
+        source(printer, state, { canAsk = true } = {}) {
+            const src = logic.toolsSource(printer, { canAsk });
+            if (src.use !== 'tools') return src;
+            const t = state && state.printerId === printer.id ? state : null;
+            if (t && t.failed) return { use: 'inks', note: '', link: '', failed: true };
+            if (!t || !t.tools || t.loading || t.saving) return { use: 'wait', tools: t ? t.tools : null };
+            return { use: 'tools', tools: t.tools };
+        },
+
+        /* That source as a key; with tools, the printer and its layer height too (the
+           stats are counted in layers). 'wait' matches no answer. */
+        sourceKey(src, printer, inks) {
+            if (!src || src.use === 'wait') return 'wait';
+            if (src.use === 'tools') {
+                return `tools:${printer.id}:${Number(printer.layer_mm) || 0}:${logic.toolsKey(src.tools)}`;
+            }
+            return `inks:${logic.inksKey(inks)}`;
         },
 
         /* The tools as the engine sent them, made safe to show and send back. A colour
@@ -322,18 +345,6 @@
                 .map(s => lower(s.hex)));
             const pool = [...DEFAULT_INKS.map(d => d.hex), ...ADD_STARTERS];
             return pool.find(h => !used.has(h)) || pool[0];
-        },
-
-        /* The tools set to Colour, as inks in tool order: what mixing is done with. */
-        toolsInks(tools) {
-            const slots = tools && Array.isArray(tools.slots) ? tools.slots : [];
-            return slots.filter(s => s && s.role === 'colour' && HEX.test(String(s.hex || '')))
-                .map(s => {
-                    const ink = { hex: lower(s.hex) };
-                    if (s.filament) ink.name = capital(s.filament);
-                    if (s.code) ink.code = s.code;
-                    return ink;
-                });
         },
 
         /* The tools as a key: an answer is about these tools only if its key is the same. */

@@ -348,6 +348,35 @@ def test_the_stats_of_a_box_painted_in_two_bands_match_a_count_by_hand(svc, tmp_
     assert fine["layers"] == 100 and fine["layer_mm"] == 0.1 and fine["changes"] == 26
 
 
+def test_the_stats_count_the_layers_of_the_models_own_unit(svc, tmp_path):
+    """The same box in centimetres is 100 mm tall: ten times the layers, as Filament changes counts them."""
+    _box_service(svc, tmp_path, _two_bands)
+    in_cm = svc.mix_preview(printer_id=P3C, scale_unit="cm")["stats"]
+    assert in_cm["layers"] == 500
+    assert in_cm["layers"] == svc.filament_changes(layer_mm=0.2, scale_unit="cm", printer_id=P3C)["plan"]["layers"]
+    assert svc.mix_preview(printer_id=P3C)["stats"]["layers"] == 50      # mm stays the default
+
+
+@pytest.mark.parametrize("call, says", [
+    (dict(inks=5), "must be a list of colours"),
+    (dict(inks=[5, 6]), "must be a list of colours"),
+    (dict(colours=7), "must be a list of colours"),
+    (dict(inks=["#ffffff"]), "only one was given"),
+])
+def test_mixing_input_of_the_wrong_shape_is_refused_in_words(svc, call, says):
+    from engine.service import ServiceError
+    with pytest.raises(ServiceError, match=says):
+        svc.mix_preview(**{"colours": ["#336699"], **call})
+
+
+def test_a_tool_count_given_as_text_is_read_and_nan_is_refused_in_words(svc):
+    slots = [{"role": s["role"], "hex": s.get("hex")} for s in svc.cmyk_tools(P3C)["tools"]["slots"]]
+    slots[6] = {"role": "colour", "hex": "#FF6133"}
+    assert svc.set_cmyk_tools(P3C, {"count": "7", "slots": slots})["custom"]
+    with pytest.raises(Exception, match="says nan tools"):
+        svc.set_cmyk_tools(P3C, {"count": float("nan"), "slots": slots})
+
+
 def test_colours_side_by_side_change_up_to_twice_a_layer(svc, tmp_path):
     """
     Left half C1 : Y1, right half pure black, on all 50 layers. Layer 0 is C then K (1);

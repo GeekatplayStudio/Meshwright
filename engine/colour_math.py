@@ -22,9 +22,6 @@ _XYZ_TO_RGB = np.array([[3.2404542, -1.5371385, -0.4985314],
                         [0.0556434, -0.2040259, 1.0572252]])
 _EPSILON, _KAPPA = 0.008856, 7.787
 
-# How far apart two colours are before most people see a difference, side by side.
-JUST_NOTICEABLE = 2.3
-
 
 def hex_to_rgb(value) -> np.ndarray:
     """'#1F5FD0' (or '1f5fd0', '#15d') as three 0-255 floats."""
@@ -91,16 +88,6 @@ def hex_to_lab(value) -> np.ndarray:
 
 def lab_to_hex(lab) -> str:
     return rgb_to_hex(lab_to_rgb(lab))
-
-
-def chroma(lab) -> np.ndarray:
-    lab = np.asarray(lab, dtype=np.float64)
-    return np.hypot(lab[..., 1], lab[..., 2])
-
-
-def hue_degrees(lab) -> np.ndarray:
-    lab = np.asarray(lab, dtype=np.float64)
-    return np.degrees(np.arctan2(lab[..., 2], lab[..., 1])) % 360.0
 
 
 def delta_e2000(lab1, lab2) -> np.ndarray:

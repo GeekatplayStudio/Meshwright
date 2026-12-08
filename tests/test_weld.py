@@ -413,3 +413,18 @@ def test_impossible_requests_are_refused_in_words(kwargs, words):
 
 def test_every_refusal_is_a_value_error_a_caller_can_catch_plainly():
     assert issubclass(WeldError, ValueError)
+
+
+def test_a_face_that_names_a_corner_twice_does_not_stop_the_weld():
+    # Such a face is listed twice on its edge; taking it out a second time used to fail
+    # with Python's own "list.remove(x): x not in list", shown to the person as it was.
+    body = trimesh.creation.box((40, 40, 10))
+    v, f = np.asarray(body.vertices), np.asarray(body.faces)
+    top = [i for i, face in enumerate(f) if np.all(v[face][:, 2] > 4.9)]
+    a, b, _ = f[top[0]]
+    body = trimesh.Trimesh(v, np.vstack([f, [[a, a, b]]]), process=False)
+    bead = trimesh.creation.icosphere(3, radius=3.0)
+    bead.apply_translation((3.0, 2.0, 5 + 3.0 + 0.4))
+    model, (ra, rb) = pieces(body, bead)
+    out = weld(model, ra, rb)
+    assert out["info"]["spots"] and out["info"]["spots"][0]["width_mm"] > 1.0

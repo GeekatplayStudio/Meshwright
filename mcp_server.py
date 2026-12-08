@@ -701,16 +701,16 @@ async def filament_changes(ctx: Context, holds: int = 0, layer_mm: float = 0.2, 
 
 @mcp.tool(**_hints("Preview colour mixing", **LOOK))
 async def mix_preview(ctx: Context, inks: list[str] | None = None, colours: list[str] | None = None,
-                      printer_id: str = "", layer_mm: float = 0.0) -> str:
+                      printer_id: str = "", layer_mm: float = 0.0, scale_unit: str = "mm") -> str:
     """How each of the model's filament colours would print if mixed by alternating layers of a few
     filaments (inks = 2 to 9 hex colours; empty = cyan, magenta, yellow, white, black, or with
     printer_id that printer's colour tools from cmyk_tools). Per colour: the recipe ("C1 : Y3" = one
     layer cyan to three yellow), the colour it really prints as, and the DE2000 from the colour asked
     for (over 6 = out of reach). colours = hex colours to ask about instead of the model's. On a painted
     model, stats: tool changes in all and the most in one layer, extra minutes and grams purged, at
-    layer_mm (0 = the printer's layer height, else 0.2). A preview: export still prints each colour as
-    its own filament."""
-    return await _run(ctx, service.mix_preview, inks, colours, printer_id, layer_mm)
+    layer_mm (0 = the printer's layer height, else 0.2); scale_unit = the model's unit (mm, cm, in), as
+    in filament_changes. A preview: export still prints each colour as its own filament."""
+    return await _run(ctx, service.mix_preview, inks, colours, printer_id, layer_mm, scale_unit)
 
 
 @mcp.tool(**_hints("Show mixing tools", **LOOK))

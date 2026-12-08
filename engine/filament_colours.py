@@ -101,12 +101,9 @@ def oklab_to_srgb(lab) -> np.ndarray:
 
 
 def hex_to_rgb(value: str) -> np.ndarray:
-    text = str(value).strip().lstrip("#")
-    if len(text) == 3:
-        text = "".join(ch * 2 for ch in text)
-    if len(text) != 6:
-        raise ValueError(f"'{value}' is not a colour like #1F5FD0")
-    return np.array([int(text[i:i + 2], 16) for i in (0, 2, 4)], dtype=np.uint8)
+    """'#1F5FD0' as three bytes. One reading of a colour for the whole engine (colour_math)."""
+    from engine import colour_math as CM
+    return CM.hex_to_rgb(value).astype(np.uint8)
 
 
 def rgb_to_hex(rgb) -> str:

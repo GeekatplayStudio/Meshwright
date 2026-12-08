@@ -1738,7 +1738,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const cls = d.relative_pct < 2 ? 'dev-ok' : 'dev-warn';
             // Measured both ways since 2.4.6: "lost" is original surface the result no longer covers.
             const lost = (d.lost_pct || 0) >= 5 && (d.lost_pct || 0) >= (d.strayed_pct || 0);
-            $('reduceResult').innerHTML = `${fmt(i.initial_faces)} → <strong>${fmt(i.final_faces)}</strong> faces (${i.method_used}) · ` +
+            $('reduceResult').innerHTML = `${fmt(i.initial_faces)} → <strong>${fmt(i.final_faces)}</strong> faces (${escapeHtml(i.method_used)}) · ` +
                 `<span class="${cls}">deviation max ${d.max_mm} mm (${d.relative_pct}% of size), mean ${d.mean_mm} mm</span>` +
                 (lost ? '<br><span class="dev-warn">Detail was lost — thin parts such as fingers or edges may have melted away. ' +
                         'Undo (Ctrl+Z) and try a higher face count.</span>' : '') +

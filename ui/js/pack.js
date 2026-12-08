@@ -223,6 +223,7 @@
        logo on top at the engine's own placement. */
     function painter(brand) {
         const backdrops = new Map();
+        const logos = new Map();
         return {
             backdrop(width, height) {
                 const img = brand.background;
@@ -245,10 +246,19 @@
                 const info = brand.info.logo || {};
                 const p = logic.placement(width, height, info.width || img.naturalWidth, info.height || img.naturalHeight,
                     brand.place.corner, brand.place.size);
+                // Scaled once per size (a turntable is 240 frames of one size), then copied.
+                const key = `${p.w}x${p.h}`;
+                if (!logos.has(key)) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = p.w; canvas.height = p.h;
+                    const lctx = canvas.getContext('2d');
+                    lctx.imageSmoothingQuality = 'high';
+                    lctx.drawImage(img, 0, 0, p.w, p.h);
+                    logos.set(key, canvas);
+                }
                 ctx.save();
                 ctx.globalAlpha = brand.place.opacity;
-                ctx.imageSmoothingQuality = 'high';
-                ctx.drawImage(img, p.x, p.y, p.w, p.h);
+                ctx.drawImage(logos.get(key), p.x, p.y);
                 ctx.restore();
             },
         };
@@ -436,6 +446,12 @@
             // the pack before it starts rather than half-way.
             await flushLogo();
             const brand = want.pictures || want.video ? await loadBrand() : null;
+            if (brand && want.background === 'picture' && !brand.background) {
+                // Nothing has been written yet, so there is no folder to speak of.
+                status('The background picture has gone from Meshwright\'s folder. Choose it again under '
+                    + 'Background and logo, or pick a colour.', 'warn');
+                return;
+            }
             status(want.models ? 'Writing the model files — on a big model this takes a minute…'
                 : 'Getting the pack ready…');
             const start = await call('pack_start', picked.folder, want.models, want.web, $('packName').value.trim(),
@@ -443,9 +459,6 @@
             const pack = start.pack;
 
             if (want.pictures || want.video) {
-                if (want.background === 'picture' && !brand.background) {
-                    throw new Error('The background picture has gone from Meshwright\'s folder. Choose it again, or pick a colour.');
-                }
                 const look = {
                     plan: logic.plan(want.background, want.transparent, { background: !!brand.background, logo: !!brand.logo }),
                     colour: pack.backgrounds[want.background] || COLOURS.light,
@@ -580,9 +593,13 @@
         return loading;
     }
 
+    const thumbShown = {};
     function thumb(id, img) {
         const el = $(id);
         if (!el) return;
+        // The same picture as last time: its address (megabytes of text) is not set again.
+        if (thumbShown[id] === img) return;
+        thumbShown[id] = img;
         if (img) { el.src = img.src; el.classList.remove('empty'); }
         else { el.removeAttribute('src'); el.classList.add('empty'); }
     }
@@ -625,6 +642,32 @@
         drawPreview();
     }
 
+    /* The background picture cropped to the preview, made once per picture: it can be
+       4096 pixels across, and the preview is drawn again at every step of a slider. */
+    let backdropOf = null, backdropCanvas = null;
+    function previewBackdrop(img, W, H) {
+        if (backdropOf !== img || !backdropCanvas || backdropCanvas.width !== W || backdropCanvas.height !== H) {
+            backdropCanvas = document.createElement('canvas');
+            backdropCanvas.width = W; backdropCanvas.height = H;
+            const ctx = backdropCanvas.getContext('2d', { alpha: false });
+            const r = logic.cover(img.naturalWidth, img.naturalHeight, W, H);
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, r.sx, r.sy, r.sw, r.sh, 0, 0, W, H);
+            backdropOf = img;
+        }
+        return backdropCanvas;
+    }
+
+    /* While a slider moves: the two numbers and the preview, the preview once a frame.
+       Everything else renderBrand() sets is the same as before the slider moved. */
+    let previewFrame = 0;
+    function renderPlace() {
+        $('packLogoSizeValue').textContent = logic.percent(place.size);
+        $('packLogoStrengthValue').textContent = logic.percent(place.opacity);
+        cancelAnimationFrame(previewFrame);
+        previewFrame = requestAnimationFrame(drawPreview);
+    }
+
     /* A small picture of what the pack will look like: the background, a stand-in for
        the model, and the logo where and how strong it will be. */
     function drawPreview() {
@@ -634,10 +677,7 @@
         ctx.clearRect(0, 0, W, H);
         const choice = logic.background($('selPackBg').value, !!images.background);
         if (choice === 'picture') {
-            const img = images.background;
-            const r = logic.cover(img.naturalWidth, img.naturalHeight, W, H);
-            ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(img, r.sx, r.sy, r.sw, r.sh, 0, 0, W, H);
+            ctx.drawImage(previewBackdrop(images.background, W, H), 0, 0);
         } else {
             ctx.fillStyle = COLOURS[choice];
             ctx.fillRect(0, 0, W, H);
@@ -774,7 +814,7 @@
         }
         const slider = (id, key) => {
             const el = $(id);
-            el.addEventListener('input', () => { place[key] = Number(el.value); renderBrand(); saveLogoSoon(); });
+            el.addEventListener('input', () => { place[key] = Number(el.value); renderPlace(); saveLogoSoon(); });
             el.addEventListener('change', () => { place[key] = Number(el.value); saveLogo(); });
         };
         slider('packLogoSize', 'size');

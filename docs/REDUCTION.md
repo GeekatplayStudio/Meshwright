@@ -16,7 +16,11 @@ use *Decimate*. If triangle sizes are a mess, use *Uniform* first, then decimate
 
 ## Surface deviation
 
-After every reduction Meshwright samples both surfaces and measures the gap **both ways**:
+After every reduction Meshwright scatters points on both surfaces and measures from each point to
+the other surface itself, not to the nearest of the other's points. (Point to point, as before
+2.4.9, a surface compared with itself read about 1.6 %: the gaps between the points, not between
+the surfaces. Measured to the surface that floor is a few tenths of a percent, and the best of the
+three QuadriFlow layouts is picked by the right number.) The gap is measured **both ways**:
 
 - **strayed** — how far the new surface wanders from the original
 - **lost** — how far the original surface is from the new one: detail that is gone
@@ -40,7 +44,7 @@ directions separately).
 
 The miniature in the README: **1,994,490 triangles, 23 separate pieces, genus 114, watertight.**
 
-| Target | Engine | Result | Time | Max deviation (one way, before 2.4.6) |
+| Target | Engine | Result | Time | Max deviation (one way, point to point, before 2.4.6) |
 |---|---|---|---|---|
 | 50,000 | Smart retopo | 41,198 faces, watertight, 23 pieces | ~90 s | 0.043 mm (4.3 %) |
 

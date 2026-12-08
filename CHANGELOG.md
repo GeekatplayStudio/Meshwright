@@ -2,6 +2,43 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.9] - 2026-12-08
+
+Faster welds and mesh pictures, a truer deviation figure, and settings that cannot be wiped.
+A second engineer's review of 2.4.3 to 2.4.8, every finding checked before it was taken.
+
+### Fixed
+- **Settings could be lost.** When the window and an assistant saved a setting at the same moment,
+  everything remembered (the Blender path, cost calibration, logo, mixing tools) could be replaced
+  by that one setting. Settings are now written whole and swapped in, and never overwritten from a
+  file that could not be read just then.
+- **The mixing cost ignored the model's unit.** For a model in centimetres the changes, minutes
+  and purge under Use CMYK were ten times too low (25 times for inches). They now count the same
+  layers as Filament changes.
+- **The mixing cost went stale.** After a brush stroke, an undo or a resize that kept the same
+  filament colours, the cost line kept its old numbers. It now fades and is counted again.
+- **The deviation after Reduce reads true.** It was measured from point to point, so even a perfect
+  result read about 1.6 %, and of three QuadriFlow layouts the closest could be ranked last. It is
+  now measured to the surface itself: good results read a few tenths of a percent, and the best
+  layout is the one kept. Lost detail is still flagged at 5 %.
+- **QuadriFlow helpers end with Meshwright.** Closing Meshwright from Task Manager during a
+  retopology no longer leaves a helper running.
+- **A refused logo change no longer replaces the logo**, and a phone photo chosen as the pack
+  background is kept the right way up.
+- A face that named one corner twice could stop a weld with a Python message; a colour such as
+  "red" typed by an assistant got Python's words; two quick changes to the mixing tools could be
+  kept in the wrong order; a background picture removed from outside was noticed only after the
+  model files were written. All fixed.
+
+### Changed
+- **Welding a detail on is much faster on low-poly pieces.** A 64-sided cylinder took 8 seconds and
+  1.6 GB; it now takes 0.15 s and 29 MB, with exactly the same weld. On a body of 1.3 million
+  faces a three-spot weld went from 4.5 s to under 1 s.
+- **Mesh pictures in the model pack no longer freeze the window.** Their lines are drawn from the
+  model's own points: 49 ms instead of 2.7 s at 1.3 million faces, with identical pictures.
+- **The logo sliders** redraw only the preview while you drag.
+- **For assistants (MCP):** `mix_preview` takes `scale_unit`.
+
 ## [2.4.8] - 2026-12-08
 
 Use CMYK knows your printer's tools, and says what mixing costs in changes, minutes and purge.

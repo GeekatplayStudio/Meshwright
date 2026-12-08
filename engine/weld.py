@@ -338,31 +338,53 @@ class _Piece:
         same search see the surface rather than its corners.
         """
         geo = self.geo
-        picked, sizes = [], []
+        picked, sizes, heights, firsts = [], [], [], []
         step = _ROW_CHUNK // 4               # 72 MB of corners per million faces otherwise
         for s in range(0, len(self.block), step):
             t = geo.V[self.block[s:s + step]]
-            longest = np.linalg.norm(t - t[:, [1, 2, 0]], axis=2).max(axis=1)
-            del t
+            edges = np.linalg.norm(t - t[:, [1, 2, 0]], axis=2)
+            longest = edges.max(axis=1)
             big = np.flatnonzero(longest > 2 * spacing)
+            t = t[big]
+            twice_area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1)
+            del t
             picked.append(big + s)
             sizes.append(longest[big])
+            heights.append(twice_area / longest[big])
+            firsts.append(edges[big].argmax(axis=1))
         picked = np.concatenate(picked) if picked else np.zeros(0, np.int64)
         if not len(picked):
             return np.zeros((0, 3)), np.zeros(0, np.int64)
-        steps = np.ceil(np.concatenate(sizes) / spacing).astype(np.int64)
+        # Rows of points along the longest edge, `spacing` apart, the rows a little closer
+        # than that (no point of the face is then further from one than the spacing). A grid as fine as the longest edge in *both* directions put 5,151
+        # points on a 20 x 0.2 mm sliver that 200 cover, and on the side of a tall
+        # low-poly cylinder ran to gigabytes.
+        along = np.ceil(np.concatenate(sizes) / spacing).astype(np.int64)
+        across = np.maximum(np.ceil(np.concatenate(heights) / (0.8 * spacing)), 1).astype(np.int64)
+        # Above sixteen rows, rounded up to four significant bits: at most an eighth
+        # more rows than needed, and a bounded number of different layouts to build.
+        shift = np.maximum(np.floor(np.log2(across)).astype(np.int64) - 3, 0)
+        across = ((across + (1 << shift) - 1) >> shift) << shift
+        first = np.concatenate(firsts)
+        key = along * (int(across.max()) + 1) + across
+        order = np.argsort(key, kind="stable")
+        cuts = np.flatnonzero(np.diff(key[order])) + 1
         points, owners = [], []
-        for n in np.unique(steps):
-            these = picked[steps == n]
-            i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
-            keep = (i + j) <= n
-            w1, w2 = i[keep] / n, j[keep] / n
-            bary = np.stack([1 - w1 - w2, w1, w2], axis=1)            # (k, 3)
-            for s in range(0, len(these), max(1, _ROW_CHUNK // len(bary))):
-                part = these[s:s + max(1, _ROW_CHUNK // len(bary))]
-                tri = geo.V[self.block[part]]                          # (m, 3, 3)
+        for group in np.split(order, cuts):
+            n, m = int(along[group[0]]), int(across[group[0]])
+            j = np.arange(m + 1)
+            per = np.ceil(n * (1 - j / m)).astype(np.int64)             # steps along each row; the last is the far corner
+            row = np.repeat(j, per + 1)
+            k = np.arange(len(row)) - np.repeat(np.cumsum(per + 1) - (per + 1), per + 1)
+            u, v = k / np.maximum(per[row], 1), row / m
+            bary = np.stack([(1 - v) * (1 - u), (1 - v) * u, v], axis=1)   # (k, 3), from the longest edge
+            for s in range(0, len(group), max(1, _ROW_CHUNK // len(bary))):
+                part = group[s:s + max(1, _ROW_CHUNK // len(bary))]
+                corners = self.block[picked[part]]
+                turn = (first[part][:, None] + np.arange(3)) % 3       # the longest edge first
+                tri = geo.V[np.take_along_axis(np.asarray(corners), turn, axis=1)]   # (m, 3, 3)
                 points.append(np.einsum("kc,mcd->mkd", bary, tri).reshape(-1, 3))
-                owners.append(np.repeat(part, len(bary)))
+                owners.append(np.repeat(picked[part], len(bary)))
         return np.concatenate(points), np.concatenate(owners)
 
     def points(self, idx):
@@ -379,7 +401,7 @@ class _Piece:
 
     def query(self, points, k=1):
         """Distance to, and index of, the nearest tree points."""
-        return self.tree.query(np.atleast_2d(points) - self.offset, k=k)
+        return self.tree.query(np.atleast_2d(points) - self.offset, k=k, workers=-1)
 
     def ball(self, centre, radius):
         """Tree points within `radius` of `centre`."""
@@ -550,6 +572,7 @@ class _Patch:
         self._size = np.zeros(2 * n + 64)
         self._area = np.zeros(2 * n + 64)
         self._live = np.zeros(2 * n + 64, bool)
+        self._unmeasured = []
         self._measure(np.arange(n), tris)
         self._live[:n] = True
         self.whole = len(self.complete) == len(piece.vids)   # the patch is the entire piece
@@ -560,11 +583,18 @@ class _Patch:
         piece, geo = self.piece, self.geo
         rb = 1.3 * reach
         for _ in range(24):
-            found = np.unique(np.concatenate([piece.ball(c, rb) for c in self.centres]))
-            ids = piece.vids[found[found < piece.nv]]
-            local = np.union1d(seeds, piece.sample_face[found[found >= piece.nv] - piece.nv])
+            # Marked off in two arrays of flags, not sorted and merged: on a face longer
+            # than the weld the ball grows to take in millions of sample points.
+            hit = np.zeros(piece.nv + len(piece.samples), bool)
+            for c in self.centres:
+                hit[piece.ball(c, rb)] = True
+            ids = piece.vids[np.flatnonzero(hit[:piece.nv])]
+            wanted = np.zeros(len(piece.block), bool)
+            wanted[seeds] = True
+            wanted[piece.sample_face[hit[piece.nv:]]] = True
             if len(ids):
-                local = np.union1d(local, piece.touching(ids))
+                wanted[piece.touching(ids)] = True
+            local = np.flatnonzero(wanted)
             tris = piece.triangles(local)
             near = _tri_dist(tris, self.centres) <= reach
             corners = geo.pos(piece.block[local[near]].ravel())
@@ -610,9 +640,19 @@ class _Patch:
             self._area = np.concatenate([self._area, np.zeros(grow)])
             self._live = np.concatenate([self._live, np.zeros(grow, bool)])
         a, b, c = face
-        self._measure(np.array([fid]), np.array([[self.xyz[a], self.xyz[b], self.xyz[c]]]))
+        # Where it is, now; its middle, reach and area with the rest, in `_settle`: one
+        # face at a time that was a third of the time spent splitting a coarse surface.
+        corners = self._tri[fid]
+        corners[0], corners[1], corners[2] = self.xyz[a], self.xyz[b], self.xyz[c]
+        self._unmeasured.append(fid)
         self._live[fid] = True
         return fid
+
+    def _settle(self):
+        if self._unmeasured:
+            fids = np.array(self._unmeasured, np.int64)
+            self._unmeasured = []
+            self._measure(fids, self._tri[fids])
 
     def _kill(self, fid):
         self._unlink(fid)
@@ -642,6 +682,7 @@ class _Patch:
         `points` (judged by each face's middle and reach, so none is missed) — and their
         corners.
         """
+        self._settle()
         n = len(self.f)
         keep = self._live[:n].copy()
         if points is not None:
@@ -650,9 +691,6 @@ class _Patch:
             keep &= gap - self._size[:n] <= radius
         idx = np.flatnonzero(keep)
         return idx.tolist(), self._tri[idx]
-
-    def face_area(self, fid):
-        return float(self._area[fid])
 
     def neighbours(self, fid):
         a, b, c = self.f[fid]
@@ -679,38 +717,50 @@ class _Patch:
         near = _tri_dist(tris, centres) <= reach
         stack = [fids[i] for i in np.flatnonzero(near & (edges > target))]
         splits = 0
-        while stack:
-            fid = stack.pop()
-            if not self.alive[fid]:
-                continue
-            (u, v), length = self._longest(fid)
-            if length <= target or _tri_dist(self.tri(fid)[None], centres)[0] > reach:
-                continue
-            # Rivara's longest-edge propagation: walk to the neighbour across the longest
-            # edge until that edge is the longest of both faces sharing it, and split
-            # there. Splitting the neighbour along whatever edge it happens to share
-            # instead makes slivers whose longest edge never gets shorter, and the
-            # refinement runs away (it did, on an 80-face sphere).
-            here, edge = fid, (u, v)
-            for _ in range(64):
-                sharing = self.emap[(min(edge), max(edge))]
-                if len(sharing) != 2:
-                    break                   # an open or non-manifold edge: split it as it is
-                g = sharing[0] if sharing[1] == here else sharing[1]
-                (gu, gv), glen = self._longest(g)
-                if glen <= length * (1 + 1e-9) or not (self.is_complete(gu) and self.is_complete(gv)):
-                    break
-                here, edge, length = g, (gu, gv), glen
-            stack.extend(self._split(*edge))
-            stack.append(fid)               # still too coarse if the split was further along
-            splits += 1
-            if splits > MAX_SPLITS:
-                raise _Refused("tangled")
+        try:
+            while stack:
+                fid = stack.pop()
+                if not self.alive[fid]:
+                    continue
+                (u, v), length = self._longest(fid)
+                if length <= target or not self._reaches(fid, centres, reach):
+                    continue
+                # Rivara's longest-edge propagation: walk to the neighbour across the longest
+                # edge until that edge is the longest of both faces sharing it, and split
+                # there. Splitting the neighbour along whatever edge it happens to share
+                # instead makes slivers whose longest edge never gets shorter, and the
+                # refinement runs away (it did, on an 80-face sphere).
+                here, edge = fid, (u, v)
+                for _ in range(64):
+                    sharing = self.emap[(min(edge), max(edge))]
+                    if len(sharing) != 2:
+                        break                   # an open or non-manifold edge: split it as it is
+                    g = sharing[0] if sharing[1] == here else sharing[1]
+                    (gu, gv), glen = self._longest(g)
+                    if glen <= length * (1 + 1e-9) or not (self.is_complete(gu) and self.is_complete(gv)):
+                        break
+                    here, edge, length = g, (gu, gv), glen
+                stack.extend(self._split(*edge))
+                stack.append(fid)               # still too coarse if the split was further along
+                splits += 1
+                if splits > MAX_SPLITS:
+                    raise _Refused("tangled")
+        finally:
+            self._settle()
         return splits
 
+    def _reaches(self, fid, centres, reach):
+        """Whether face `fid` comes within `reach` of any of `centres`."""
+        t = self._tri[fid]
+        d = t[:, None, :] - centres[None]
+        if np.einsum("ijk,ijk->ij", d, d).min() <= reach * reach:
+            return True                     # a corner does, so the face does: no need to project
+        return _tri_dist(t[None], centres)[0] <= reach
+
     def _longest(self, fid):
-        t = self.tri(fid)
-        lengths = np.linalg.norm(t - np.roll(t, -1, axis=0), axis=1)
+        t = self._tri[fid]
+        d = t - t[[1, 2, 0]]                # as np.linalg.norm of the same rows, without np.roll
+        lengths = np.sqrt((d * d).sum(axis=1))
         i = int(np.argmax(lengths))
         face = self.f[fid]
         return (face[i], face[(i + 1) % 3]), float(lengths[i])
@@ -726,7 +776,9 @@ class _Patch:
         m = self.geo.add((self.xyz[u] + self.xyz[v]) / 2)
         self.xyz[m] = (self.xyz[u] + self.xyz[v]) / 2
         kids = []
-        for g in list(self.emap[key]):
+        # Each face once: one that names a corner twice is listed twice on its edge,
+        # and taking it out a second time failed with 'list.remove(x): x not in list'.
+        for g in dict.fromkeys(self.emap[key]):
             face = self.f[g]
             i = next(k for k in range(3) if {face[k], face[(k + 1) % 3]} == {u, v})
             x, y, z = face[i], face[(i + 1) % 3], face[(i + 2) % 3]
@@ -949,7 +1001,7 @@ class _Patch:
 
 
 # --------------------------------------------------------------------------- the bridge
-def _bridge(geo, PA, PB, a_rim, a_faces, b_rim, b_faces, axis, radius):
+def _bridge(geo, PA, PB, a_rim, a_faces, b_rim, b_faces, axis):
     """
     The tube between the two rims, in two halves meeting at a ring of new vertices.
 
@@ -1410,7 +1462,8 @@ def weld(mesh, target_rows, piece_rows, *, mode="bridge", diameter_mm=1.2, spots
     spacing = REFINE_EDGE * radius
     geo = _Geo(vertices, faces)
     A, B = _Piece(geo, target_rows, spacing), _Piece(geo, piece_rows, spacing)
-    if np.intersect1d(target_rows, piece_rows).size or A.vmask[B.vids].any():
+    # A face in both lists puts its corners in both pieces, so this one test covers it.
+    if A.vmask[B.vids].any():
         raise WeldError("These are already one piece, so there is nothing to weld. Choose the loose "
                         "detail and the piece it should be attached to.")
 
@@ -1498,7 +1551,7 @@ def weld(mesh, target_rows, piece_rows, *, mode="bridge", diameter_mm=1.2, spots
                 if made[-1]["width"] >= WIDE_ENOUGH * diameter or hole >= MAX_WIDEN * radius - 1e-12:
                     break
                 hole = min(MAX_WIDEN * radius, hole * diameter / max(made[-1]["width"], 1e-9) * 1.02)
-            cut_a, rim_a, faces_a, cut_b, rim_b, faces_b, tube = made
+            cut_a, cut_b, tube = made
             if k > 0 and min(tube["areas"]) < 0.5 * math.pi * radius ** 2:
                 raise _Refused("edge")      # a further weld would sit across an edge, half a weld
             if _poking(PB, cut_b, PA, c["b"], reach) or _poking(PA, cut_a, PB, c["a"], reach):
@@ -1594,8 +1647,7 @@ def _holes(geo, PA, PB, c, axis, hole, taken_a, taken_b):
     except _Refused as refusal:
         refusal.side = "B"
         raise
-    tube = _bridge(geo, PA, PB, rim_a, faces_a, rim_b, faces_b, axis, hole)
-    return cut_a, rim_a, faces_a, cut_b, rim_b, faces_b, tube
+    return cut_a, cut_b, _bridge(geo, PA, PB, rim_a, faces_a, rim_b, faces_b, axis)
 
 
 def _spot_skip(refusal):
@@ -1660,8 +1712,7 @@ def _splice(geo, A, B, PA, PB, tubes, cut_rows, corner_uv, face_values, mesh):
         used.update(v for f, alive in enumerate(patch.alive) if alive for v in patch.f[f])
     corners = PA.removed_corners() | PB.removed_corners()
     orphans = np.array(sorted(v for v in corners
-                              if v < n and v not in used and (PA.is_complete(v) or PB.is_complete(v))
-                              and (v in PA.complete or v in PB.complete)), np.int64)
+                              if v < n and v not in used and (v in PA.complete or v in PB.complete)), np.int64)
     fresh = sorted(v for v in used if v >= n)
 
     keep = np.ones(F, bool)

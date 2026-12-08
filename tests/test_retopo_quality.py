@@ -64,7 +64,9 @@ def test_deviation_is_repeatable():
 def test_identical_surfaces_are_close_both_ways():
     m = trimesh.creation.icosphere(subdivisions=3, radius=10)
     dev = R.deviation(m, m)
-    assert dev["lost_pct"] < 2 and dev["strayed_pct"] < 2
+    # Measured to the surface, not point to point: the old reading's floor of about 1.6%
+    # (a surface against itself) is gone.
+    assert dev["lost_pct"] < 0.5 and dev["strayed_pct"] < 0.5
 
 
 def test_service_warns_when_detail_was_lost(tmp_path):

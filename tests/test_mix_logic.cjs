@@ -219,8 +219,6 @@ const AMS = { count: 4, change: { kind: 'single_nozzle', seconds: 90, purge_g: 0
 test('the four roles have plain names and say what they mean', () => {
     same(logic.roleOptions().map(o => o.value), ['colour', 'support', 'spare', 'off']);
     same(logic.roleOptions().map(o => o.label), ['Colour', 'Support', 'Spare', 'Off']);
-    assert.equal(logic.roleLabel('support'), 'Support');
-    assert.equal(logic.roleLabel('nonsense'), 'Off', 'an unknown role is shown as not in use');
     assert.match(logic.roleTitle('colour'), /mixed with the others/);
     assert.match(logic.roleTitle('spare'), /not used for mixing/);
 });
@@ -239,6 +237,37 @@ test('with no printer, a resin printer or an older engine, the inks list is used
     same(logic.toolsSource({ id: 'p3c', name: 'Bambu Lab P3C', technology: 'fdm' }), { use: 'tools', note: '', link: '' });
 });
 
+test('where the inks come from: the tools once read, the inks list otherwise', () => {
+    const fdm = { id: 'p3c', name: 'P3C', technology: 'fdm', layer_mm: 0.2 };
+    const tools = logic.cleanTools({ count: 2, slots: [{ role: 'colour', hex: '#009BC3' }, { role: 'colour', hex: '#C9378C' }] });
+    const read = { printerId: 'p3c', tools, loading: false, saving: false, failed: false };
+    assert.equal(logic.source(null, null).use, 'inks', 'no printer chosen');
+    assert.equal(logic.source(fdm, read, { canAsk: false }).use, 'inks', 'an engine without cmyk_tools');
+    assert.equal(logic.source({ ...fdm, technology: 'resin' }, read).use, 'inks');
+    assert.equal(logic.source(fdm, null).use, 'wait', 'not read yet');
+    assert.equal(logic.source(fdm, { ...read, printerId: 'other' }).use, 'wait', 'tools read for another printer');
+    assert.equal(logic.source(fdm, { ...read, loading: true, tools: null }).use, 'wait');
+    assert.equal(logic.source(fdm, { ...read, saving: true }).use, 'wait', 'a change is being kept');
+    same(logic.source(fdm, { ...read, tools: null, failed: true }), { use: 'inks', note: '', link: '', failed: true });
+    assert.equal(logic.source(fdm, read).use, 'tools');
+    assert.equal(logic.source(fdm, read).tools, tools);
+});
+
+test('the source key changes with the printer, its layer height, a tool, or an ink', () => {
+    const fdm = { id: 'p3c', technology: 'fdm', layer_mm: 0.2 };
+    const tools = logic.cleanTools({ count: 2, slots: [{ role: 'colour', hex: '#009BC3' }, { role: 'colour', hex: '#C9378C' }] });
+    const src = { use: 'tools', tools };
+    const key = logic.sourceKey(src, fdm, []);
+    assert.notEqual(logic.sourceKey(src, { ...fdm, layer_mm: 0.12 }, []), key);
+    assert.notEqual(logic.sourceKey(src, { ...fdm, id: 'mk4' }, []), key);
+    assert.notEqual(logic.sourceKey({ use: 'tools', tools: logic.setSlotColour(tools, 1, '#f6b921') }, fdm, []), key);
+    assert.equal(logic.sourceKey({ use: 'wait', tools }, fdm, []), 'wait', 'waiting matches no answer');
+    const inks = [{ hex: '#009BC3' }, { hex: '#C9378C' }];
+    assert.equal(logic.sourceKey({ use: 'inks' }, null, inks), `inks:${logic.inksKey(inks)}`);
+    assert.notEqual(logic.sourceKey({ use: 'inks' }, null, [{ hex: '#009BC3' }, { hex: '#000000' }]),
+        logic.sourceKey({ use: 'inks' }, null, inks));
+});
+
 test('the tools are cleaned for showing: colours lower case, unknown roles off, a colour tool always has a colour', () => {
     const t = logic.cleanTools(P3C);
     assert.equal(t.count, 7);
@@ -255,12 +284,8 @@ test('the tools are cleaned for showing: colours lower case, unknown roles off, 
     assert.equal(logic.cleanTools({ count: 4 }), null, 'no slots: nothing to show');
 });
 
-test('the Colour tools are the inks, in tool order; support and spare are left out', () => {
-    same(logic.toolsInks(P3C).map(i => i.code), ['C', 'M', 'Y', 'W', 'K']);
-    same(logic.toolsInks(P3C)[0], { hex: '#009bc3', name: 'Cyan', code: 'C' });
-    assert.equal(logic.inksKey(logic.toolsInks(P3C)), logic.inksKey(logic.DEFAULT_INKS));
+test('the tools key changes when a tool changes role, and ignores case', () => {
     const tpuMixed = logic.setSlotRole(P3C, 6, 'colour');
-    assert.equal(logic.toolsInks(tpuMixed).length, 6);
     assert.notEqual(logic.toolsKey(tpuMixed), logic.toolsKey(P3C));
     assert.equal(logic.toolsKey(logic.cleanTools(P3C)), logic.toolsKey(P3C), 'the key ignores case');
 });

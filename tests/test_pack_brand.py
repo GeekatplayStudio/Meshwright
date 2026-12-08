@@ -203,3 +203,23 @@ def test_mcp_sets_shows_and_clears_the_brand(tmp_path):
     assert stronger["brand"]["logo"]["opacity"] == 0.9 and stronger["brand"]["logo"]["size"] == 0.1
     assert not bad["success"] and "corners" in bad["error"]
     assert cleared["brand"]["logo"] is None and cleared["brand"]["background"] is None
+
+
+def test_a_refused_logo_call_leaves_the_logo_that_was_there(tmp_path):
+    PB.set_logo(_picture(tmp_path / "wide.png", (400, 100), (255, 0, 0), "RGBA"))
+    with pytest.raises(PB.BrandError, match="corners"):
+        PB.set_logo(_picture(tmp_path / "tall.png", (100, 400), (0, 0, 255), "RGBA"), corner="middle")
+    now = PB.state()["logo"]
+    on_disk = Image.open(now["path"])
+    assert on_disk.size == (now["width"], now["height"]) == (400, 100)
+    assert on_disk.convert("RGB").getpixel((5, 5)) == (255, 0, 0)
+
+
+def test_a_phone_photo_is_kept_the_way_up_it_was_taken(tmp_path):
+    # Stored 400 x 300 with a note saying "turn me a quarter": every viewer shows it 300 x 400.
+    photo = tmp_path / "phone.jpg"
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    Image.new("RGB", (400, 300), (10, 120, 10)).save(photo, exif=exif)
+    background = PB.set_background(str(photo))["background"]
+    assert (background["width"], background["height"]) == (300, 400)

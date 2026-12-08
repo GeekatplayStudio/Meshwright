@@ -19,6 +19,27 @@ function meshLineStrength(pixelsEach) {
     return Math.max(0.1, Math.min(0.75, 0.75 * (pixelsEach / 60) ** 0.6));
 }
 
+/* Every triangle's edges as line segments over the model's own points: an index only,
+   with no copy of the points and no search for shared edges. THREE.WireframeGeometry
+   does both, through a text key per edge: at two million triangles that is some eight
+   seconds with the window frozen and over a gigabyte of memory. A shared edge is drawn
+   twice here; the lines are opaque, so the picture is the same. */
+function meshLineGeometry(geometry) {
+    if (!geometry.index) return new THREE.WireframeGeometry(geometry);
+    const tri = geometry.index.array, count = geometry.index.count;
+    const position = geometry.attributes.position;
+    const pairs = new (position.count > 65535 ? Uint32Array : Uint16Array)(count * 2);
+    for (let i = 0, j = 0; i + 2 < count; i += 3) {
+        const a = tri[i], b = tri[i + 1], c = tri[i + 2];
+        pairs[j++] = a; pairs[j++] = b; pairs[j++] = b; pairs[j++] = c; pairs[j++] = c; pairs[j++] = a;
+    }
+    const lines = new THREE.BufferGeometry();
+    lines.setAttribute('position', position);
+    lines.setIndex(new THREE.BufferAttribute(pairs, 1));
+    lines.userData.sharedPosition = true;
+    return lines;
+}
+
 /* r155 made lights physically based: a light of intensity 1 now gives 1/π of
    what it did, so every intensity this file sets (including the Power slider's)
    is scaled back up to look as it was tuned. */
@@ -1696,7 +1717,7 @@ class ModelViewer {
         if (!c.meshLook) {
             const body = new THREE.MeshStandardMaterial({ color: new THREE.Color(MESH_BODY), roughness: 0.9, metalness: 0.0,
                 side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-            const lines = new THREE.LineSegments(new THREE.WireframeGeometry(this.mesh.geometry),
+            const lines = new THREE.LineSegments(meshLineGeometry(this.mesh.geometry),
                 new THREE.LineBasicMaterial({ color: 0xffffff }));
             lines.visible = false;
             this.modelGroup.add(lines);
@@ -1943,6 +1964,8 @@ class ModelViewer {
         if (c.backdrop) c.backdrop.texture.dispose();
         if (c.meshLook) {
             this.modelGroup.remove(c.meshLook.lines);
+            // The points are the model's own: taken off first, so only the line index is let go.
+            if (c.meshLook.lines.geometry.userData.sharedPosition) c.meshLook.lines.geometry.deleteAttribute('position');
             c.meshLook.lines.geometry.dispose();
             c.meshLook.lines.material.dispose();
             c.meshLook.body.dispose();

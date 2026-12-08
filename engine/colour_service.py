@@ -477,18 +477,21 @@ class ColourServiceMixin:
                  + (" (your own)" if out["custom"] else " (its own again)"), "ok")
         return out
 
-    def _mix_layers(self, st, layer: float):
+    def _mix_layers(self, st, layer: float, unit: str = "mm"):
         """Which filament shows on which layer of the paint, kept while the paint and size stay the same."""
         from engine import filament_changes as FCH
 
         kept = getattr(self, "_mix_layers_cache", None)
-        if kept is not None and kept[0] is st.mesh and kept[1] is st.paint["slots"] and kept[2] == layer:
+        if (kept is not None and kept[0] is st.mesh and kept[1] is st.paint["slots"]
+                and kept[2] == (layer, unit)):
             return kept[3], kept[4]
-        present, used, _ = FCH.colours_per_layer(st.mesh, st.paint["slots"], layer)
-        self._mix_layers_cache = (st.mesh, st.paint["slots"], layer, present, used)
+        present, used, _ = FCH.colours_per_layer(st.mesh, st.paint["slots"], layer,
+                                                 mm_per_unit=UNITS.UNITS[unit][1])
+        self._mix_layers_cache = (st.mesh, st.paint["slots"], (layer, unit), present, used)
         return present, used
 
-    def mix_preview(self, inks=None, colours=None, printer_id: str = "", layer_mm: float = 0.0) -> dict:
+    def mix_preview(self, inks=None, colours=None, printer_id: str = "", layer_mm: float = 0.0,
+                    scale_unit: str = "mm") -> dict:
         """
         How this model's filament colours would print if each were mixed by
         alternating layers of the filaments in `inks` (hex colours, or {hex, name,
@@ -503,18 +506,27 @@ class ColourServiceMixin:
         `tools` says which tools the answer is for. On a painted model `stats` adds
         what mixing costs at `layer_mm` (0: the printer's own layer height, else
         0.2 mm): tool changes in all and per layer, and the minutes and grams of
-        purge they take. Changes nothing: export still prints each colour as its
-        own filament.
+        purge they take. `scale_unit` is the unit the model is in (mm, cm or in), as
+        for filament_changes, so both count the same layers. Changes nothing: export
+        still prints each colour as its own filament.
         """
         from engine import printers as P
         from engine.cmyk import plan as MIX
         from engine.cmyk import tools as TOOLS
 
+        for what, value in (("inks", inks), ("colours", colours)):
+            if value is not None and (not isinstance(value, (list, tuple))
+                                      or any(not isinstance(v, (str, dict)) for v in value)):
+                _fail(f"`{what}` must be a list of colours like #1F5FD0. Give them as a list, then try again.")
         given = list(inks or [])
+        if 0 < len(given) < MIX.MIN_INKS:
+            _fail(f"Mixing needs at least {MIX.MIN_INKS} filaments; only one was given. "
+                  "Add another, then try again.")
         if len(given) > MIX.MAX_INKS:
             _fail(f"Mixing takes at most {MIX.MAX_INKS} filaments; {len(given)} were given. "
                   "Remove some, then try again.")
         layer = float(V.number(layer_mm, "layer_mm", 0.0, 2.0, 0.0))
+        unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
         # Without a printer named, the answer is what it always was: cyan, magenta,
         # yellow, white and black, priced as five tools on one nozzle. A printer
         # remembered from elsewhere must not quietly change the inks of a call that
@@ -558,7 +570,7 @@ class ColourServiceMixin:
         out = {"success": True, "mix": found, "tools": tools}
         if st is not None:
             out["state_id"] = st.id
-            present, used = self._mix_layers(st, layer)
+            present, used = self._mix_layers(st, layer, unit)
             out["stats"] = TOOLS.stats(present, [c["parts"] for c in found["colours"]], tools["change"], used)
         return out
 

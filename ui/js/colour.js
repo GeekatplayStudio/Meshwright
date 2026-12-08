@@ -83,6 +83,7 @@
     let toolsSeq = 0;
     let toolsError = '';
     let toolsRevert = false;  // the next row render puts every swatch back, even the focused one
+    let toolsSent = Promise.resolve();   // set_cmyk_tools calls, one at a time in the order made
 
     let prefs = { ...DEFAULTS };
     let colours = null;       // the engine's colour summary for the current state
@@ -779,6 +780,13 @@
        about: any other paint (undo, a new reduce, a merge, another tab) shows its own
        colours until its own answer is in. */
     const mixFresh = () => !!(mixAnswer && MX() && mixAnswer.key === mixWantKey());
+    /* The stats (changes a layer, minutes, purge) are counted from the paint itself, so
+       they are about one state of one model: the same colours painted elsewhere, at
+       another size or in another tab need counting again. The recipes are not. */
+    // The model's unit sets its height in millimetres, and so the layers counted.
+    const mixUnit = () => ($('selUnit') ? $('selUnit').value : 'mm');
+    const mixModel = () => `${tabNow || ''}#${stateNow}#${mixUnit()}`;
+    const mixStatsFresh = () => mixSource().use !== 'tools' || !!(mixAnswer && mixAnswer.model === mixModel());
 
     function mixWantKey() {
         const L = MX();
@@ -790,27 +798,13 @@
        the inks list, when no filament printer is chosen, the engine has no tools, or
        the tools could not be read (`failed`). */
     function mixSource() {
-        const L = MX();
-        const printer = printerNow();
-        const src = L.toolsSource(printer, { canAsk: !!bridge('cmyk_tools') });
-        if (src.use !== 'tools') return src;
-        const t = toolsState && toolsState.printerId === printer.id ? toolsState : null;
-        if (t && t.failed) return { use: 'inks', note: '', link: '', failed: true };
-        if (!t || !t.tools || t.loading || t.saving) return { use: 'wait', tools: t ? t.tools : null };
-        return { use: 'tools', tools: t.tools };
+        return MX().source(printerNow(), toolsState, { canAsk: !!bridge('cmyk_tools') });
     }
 
     /* The inks or tools as a key; with tools, the printer and its layer height too
        (the stats are counted in layers). 'wait' matches no answer. */
     function mixSourceKey() {
-        const L = MX();
-        const src = mixSource();
-        if (src.use === 'wait') return 'wait';
-        if (src.use === 'tools') {
-            const p = printerNow();
-            return `tools:${p.id}:${Number(p.layer_mm) || 0}:${L.toolsKey(src.tools)}`;
-        }
-        return `inks:${L.inksKey(prefs.mix.inks)}`;
+        return MX().sourceKey(mixSource(), printerNow(), prefs.mix.inks);
     }
 
     /* ---------- the printer's tools ---------- */
@@ -905,10 +899,15 @@
         renderMix();
         scheduleMix();
         followMixView();
+        // Each bridge call runs on a thread of its own, so two sent together can be kept,
+        // and answered, in either order. One after the other, the last made is the last kept.
+        const send = reset ? null : L.toolsToSend(next);
+        const sent = toolsSent.then(() => fn(printer.id, send));
+        toolsSent = sent.catch(() => {});
         (async () => {
             let res;
             try {
-                res = await fn(printer.id, reset ? null : L.toolsToSend(next));
+                res = await sent;
             } catch (e) {
                 res = { success: false, thrown: e && e.message ? e.message : String(e) };
             }
@@ -976,8 +975,9 @@
             renderMixSummary();
             return;
         }
-        const want = mixWantKey();
-        if (mixFresh() || want === mixAsked) return;
+        // With the printer's tools the question is about this paint too (the stats).
+        const want = mixSource().use === 'tools' ? `${mixWantKey()}|${mixModel()}` : mixWantKey();
+        if ((mixFresh() && mixStatsFresh()) || want === mixAsked) return;
         mixAsked = want;
         clearTimeout(mixTimer);
         const seq = ++mixSeq;
@@ -990,13 +990,15 @@
         const src = mixSource();
         const sourceKey = mixSourceKey();
         const printer = printerNow();
+        const model = mixModel();
+        const unit = mixUnit();
         let res;
         try {
             // With the printer's tools, the engine mixes its Colour tools and counts the
             // changes for its layer height; otherwise it mixes the inks listed here.
             res = src.use === 'tools' && printer
-                ? await fn(null, null, printer.id, Number(printer.layer_mm) || 0)
-                : await fn(L.toSend(prefs.mix.inks));
+                ? await fn(null, null, printer.id, Number(printer.layer_mm) || 0, unit)
+                : await fn(L.toSend(prefs.mix.inks), null, '', 0, unit);
         } catch (e) {
             res = { success: false, thrown: e && e.message ? e.message : String(e) };
         }
@@ -1018,7 +1020,9 @@
         // with (a newer question would have changed mixSeq). The stats may sit beside
         // the mix or in it: either is taken.
         const stats = res.mix.stats || res.stats || null;
-        mixAnswer = { mix: res.mix, key: `${L.answerKey(res.mix)}|${sourceKey}`, stats: src.use === 'tools' ? stats : null };
+        mixAnswer = { mix: res.mix, key: `${L.answerKey(res.mix)}|${sourceKey}`, stats: src.use === 'tools' ? stats : null,
+            // The state the engine counted, when it says; else the one on screen when asked.
+            model: res.state_id != null && stateNow != null ? `${tabNow || ''}#${res.state_id}#${unit}` : model };
         renderMix();
         followMixView();
     }
@@ -1140,7 +1144,7 @@
             ? MX().statsLine(mixAnswer.stats) : null;
         box.classList.toggle('hidden', !said);
         if (!said) { box.textContent = ''; box.removeAttribute('title'); return; }
-        box.className = `mix-stats ${said.tone}${mixFresh() ? '' : ' pending'}`;
+        box.className = `mix-stats ${said.tone}${mixFresh() && mixStatsFresh() ? '' : ' pending'}`;
         box.textContent = said.line;
         box.title = said.title;
     }
@@ -2300,7 +2304,7 @@
             scheduleMix();
         });
         // The model's unit sets its height in millimetres, and so the layers.
-        if ($('selUnit')) $('selUnit').addEventListener('change', scheduleChanges);
+        if ($('selUnit')) $('selUnit').addEventListener('change', () => { scheduleChanges(); scheduleMix(); });
         $('colourChanges').addEventListener('click', e => {
             if (e.target.closest('.colour-changes-printer') && window.meshwrightPrinter && window.meshwrightPrinter.goTo) {
                 window.meshwrightPrinter.goTo();

@@ -507,8 +507,10 @@ class AppApi:
                                          printer_id=printer_id)
 
     @_guarded
-    def mix_preview(self, inks=None, colours=None, printer_id: str = "", layer_mm: float = 0.0) -> dict:
-        return self.svc.mix_preview(inks=inks, colours=colours, printer_id=printer_id, layer_mm=layer_mm)
+    def mix_preview(self, inks=None, colours=None, printer_id: str = "", layer_mm: float = 0.0,
+                    scale_unit: str = "mm") -> dict:
+        return self.svc.mix_preview(inks=inks, colours=colours, printer_id=printer_id, layer_mm=layer_mm,
+                                    scale_unit=scale_unit)
 
     @_guarded
     def cmyk_tools(self, printer_id: str = "") -> dict:

@@ -56,6 +56,7 @@ except ImportError:
     HAS_FAST_SIMPLIFY = False
 
 from engine.indexing import unique_rows
+from engine.weld import _closest_on_triangles
 from engine.runtime import subprocess_flags, worker_argv
 
 _QUADRIFLOW_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_quadriflow_worker.py")
@@ -118,6 +119,55 @@ def _stop_helper(proc) -> None:
         pass
 
 
+_helper_job = None
+_helper_job_lock = threading.Lock()
+
+
+def _end_with_meshwright(proc) -> None:
+    """
+    Put a helper in a Windows job that is closed when this process ends, however it ends.
+
+    Only this process ever stops a helper. If it is ended from outside - Task Manager,
+    stop.bat, a crash - a helper whose quad field never converges kept a processor core
+    and up to 800 MB until the next restart. A job with "kill on close" is closed by
+    Windows itself when the last handle to it goes, which is when Meshwright does.
+    """
+    global _helper_job
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        with _helper_job_lock:
+            if _helper_job is None:
+                class Basic(ctypes.Structure):
+                    _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                                ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                                ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                                ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                                ("SchedulingClass", wintypes.DWORD)]
+
+                class Extended(ctypes.Structure):
+                    _fields_ = [("Basic", Basic), ("IoInfo", ctypes.c_uint64 * 6),
+                                ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                                ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+                handle = kernel.CreateJobObjectW(None, None)
+                limits = Extended()
+                limits.Basic.LimitFlags = 0x2000          # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                if handle and kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+                    _helper_job = handle                  # kept open for as long as this process lives
+        if _helper_job is not None:
+            kernel.AssignProcessToJobObject(_helper_job, int(proc._handle))
+    except Exception:
+        pass                                              # the helper still runs; it is only not tied
+
+
 def _run_quadriflow(mesh: trimesh.Trimesh, quads: int, seed: int, sharp: bool, adaptive: bool, log,
                     stop: threading.Event | None = None):
     """
@@ -148,6 +198,7 @@ def _run_quadriflow(mesh: trimesh.Trimesh, quads: int, seed: int, sharp: bool, a
             except (OSError, ValueError) as exc:
                 log(f"Could not start the retopology worker ({exc}); using another engine", "warn")
                 return None
+            _end_with_meshwright(proc)
             started = time.monotonic()
             while True:
                 try:
@@ -235,6 +286,38 @@ def _safe_log(log):
 LOST_DETAIL_PCT = 5.0
 
 
+# The surface is searched through this many times more points than are measured, and
+# the nearest few of them have their faces measured exactly.
+DEVIATION_CLOUD = 10
+DEVIATION_NEAR = 4
+
+
+def _cloud(mesh: trimesh.Trimesh, count: int, seed: int):
+    """Points scattered on `mesh`, then its own corners; and a face each one lies on."""
+    points, face = trimesh.sample.sample_surface(mesh, count, seed=seed)
+    faces = np.asarray(mesh.faces)
+    owner = np.full(len(mesh.vertices), -1, np.int64)
+    owner[faces.ravel()] = np.repeat(np.arange(len(faces)), 3)
+    used = owner >= 0
+    return (np.concatenate([points, np.asarray(mesh.vertices, dtype=float)[used]]),
+            np.concatenate([face, owner[used]]))
+
+
+def _to_surface(points, mesh: trimesh.Trimesh, cloud, cloud_face):
+    """
+    Distance from each point to the surface of `mesh`: to the faces under the nearest
+    few points of its cloud, measured exactly. Never more than the distance to the
+    nearest cloud point, which is all that used to be measured.
+    """
+    k = int(min(DEVIATION_NEAR, len(cloud)))
+    _, near = cKDTree(cloud).query(points, k=k, workers=-1)
+    near = np.asarray(near).reshape(len(points), k)
+    tris = np.asarray(mesh.vertices, dtype=float)[np.asarray(mesh.faces)[cloud_face[near.ravel()]]]
+    p = np.repeat(points, k, axis=0)
+    q, _ = _closest_on_triangles(p, tris[:, 0], tris[:, 1], tris[:, 2])
+    return np.linalg.norm(p - q, axis=1).reshape(len(points), k).min(axis=1)
+
+
 def deviation(source: trimesh.Trimesh, result: trimesh.Trimesh, samples: int = 40000) -> dict:
     """
     How far apart the two surfaces are, measured both ways, in mm.
@@ -252,14 +335,20 @@ def deviation(source: trimesh.Trimesh, result: trimesh.Trimesh, samples: int = 4
 
     Sampling is seeded, so the same two meshes always give the same figures (the best
     of several quad layouts is chosen on this number, and a coin toss must not decide).
+
+    Each distance is from a point to the other *surface*, not to the nearest of the
+    points scattered on it. Point to point, a surface compared with itself read 1.6% of
+    its size off (2.5% for a heat sink, all fins) where the answer is nought - above the
+    2% the window calls good - and three quad layouts that really differed by half as
+    much again were told apart by which points happened to fall where.
     """
     if len(source.faces) == 0 or len(result.faces) == 0:
         return {"max_mm": 0.0, "mean_mm": 0.0, "relative_pct": 0.0,
                 "strayed_pct": 0.0, "lost_pct": 0.0, "lost_max_mm": 0.0}
-    src, _ = trimesh.sample.sample_surface(source, samples, seed=1)
-    res, _ = trimesh.sample.sample_surface(result, samples, seed=2)
-    strayed, _ = cKDTree(src).query(res)
-    lost, _ = cKDTree(res).query(src)
+    src, src_face = _cloud(source, samples * DEVIATION_CLOUD, 1)
+    res, res_face = _cloud(result, samples * DEVIATION_CLOUD, 2)
+    strayed = _to_surface(res[:samples], source, src, src_face)
+    lost = _to_surface(src[:samples], result, res, res_face)
     size = float(max(source.extents)) or 1.0
     worst = max(float(strayed.max()), float(lost.max()))
     return {"max_mm": round(worst, 4),
@@ -283,15 +372,10 @@ def _triangulate_quads(v: np.ndarray, quads: np.ndarray) -> trimesh.Trimesh:
 
 def _closed_copy(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
     """QuadriFlow needs a manifold surface; close holes first if we can."""
-    if mesh.is_watertight or not HAS_MESHFIX:
+    if mesh.is_watertight:
         return mesh
-    try:
-        mf = pymeshfix.MeshFix(np.asarray(mesh.vertices, dtype=np.float64), np.asarray(mesh.faces, dtype=np.int32))
-        mf.repair(joincomp=False, remove_smallest_components=False)
-        fixed = trimesh.Trimesh(mf.points, mf.faces, process=True)
-        return fixed if len(fixed.faces) else mesh
-    except Exception:
-        return mesh
+    fixed = _meshfix(mesh)
+    return fixed if fixed is not None else mesh
 
 
 def _is_manifold(mesh: trimesh.Trimesh) -> bool:
