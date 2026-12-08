@@ -2,6 +2,19 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.3] - 2026-12-07
+
+Colour printing with up to 32 filaments.
+
+### Added
+- **Up to 32 filaments.** Colour printing now goes up to 32 filaments (it stopped at 16), the most
+  Bambu Studio and Orca Slicer can paint. A painted 3MF with that many opens already painted in those
+  slicers and comes back into Meshwright in the same colours. Past 16 the list of filaments becomes one
+  compact row each, and the filament buttons in the painting tools show just the colour and number.
+
+### Fixed
+- **Add filament** stopped at 16 of your own spools even when more filaments were allowed.
+
 ## [2.4.2] - 2026-12-07
 
 One button that gets a model ready for your printer, step by step.

@@ -358,7 +358,7 @@ class ColourServiceMixin:
             st = self._painted()
             palette = [dict(entry) for entry in st.paint["palette"]]
             if len(palette) >= MAX_COUNT:
-                _fail(f"There are already {MAX_COUNT} filaments, which is the most a printer takes. "
+                _fail(f"There are already {MAX_COUNT} filaments, which is the most Meshwright can make. "
                       "Merge two of them first.")
             try:
                 rgb = FC.hex_to_rgb(colour)

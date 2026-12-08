@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.4.2-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.3-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -60,7 +60,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.2.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.3.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -342,7 +342,7 @@ he turns round from wherever he happens to be standing.
 
 ### 15 · Colour printing — your model in four spools, or seven
 
-Open a coloured model, say how many filaments the printer holds, and Meshwright gives every triangle to one of them. **Shades stay with their colour**: the light, dark and shadowed blues of a coat become one blue, not three, because the grouping is done by hue in a colour space built around what the eye sees (OKLab) — and the merge that costs least to look at is always the one taken, so a small red detail survives where a large near-duplicate grey does not. Prefer the *closest match* with no grouping, or *plain primary colours*, or *only the filaments I own*? Those are one click each.
+Open a coloured model, say how many filaments the printer holds, and Meshwright gives every triangle to one of them. **Shades stay with their colour**: the light, dark and shadowed blues of a coat become one blue, not three, because the grouping is done by hue in a colour space built around what the eye sees (OKLab) — and the merge that costs least to look at is always the one taken, so a small red detail survives where a large near-duplicate grey does not. Prefer the *closest match* with no grouping, or *plain primary colours*, or *only the filaments I own*? Those are one click each. Anything from 2 to **32 filaments**, the most Bambu Studio and Orca Slicer can paint.
 
 Specks of colour smaller than the nozzle can print are folded into their surroundings. Every filament's colour can be changed to the spool you will actually load, two can be merged, and it is all undoable. Colours are read from a texture, from vertex colours or from per-part materials, and they follow the model through Repair and Simplify.
 

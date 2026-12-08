@@ -69,9 +69,52 @@ test('the count buttons go from 2 to what the printer holds, with + for more', (
     same(logic.countChoices(1, 2, 0), { choices: [2], top: 2, more: true }, 'at least 2, even for one filament');
     same(logic.countChoices(4, 6, 0).choices, [2, 3, 4, 5, 6], 'a count chosen earlier stays on offer');
     same(logic.countChoices(4, 4, 5).choices, [2, 3, 4, 5], 'what + offered stays while on this printer');
-    same(logic.countChoices(64, 4, 0), { choices: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], top: 16, more: false },
-        'never past the 16 Meshwright can make');
-    same(logic.countChoices(4, 99, 0).top, 16);
+    const upTo32 = Array.from({ length: 31 }, (_, i) => i + 2);
+    same(logic.countChoices(64, 4, 0), { choices: upTo32, top: 32, more: false },
+        'never past the 32 Meshwright can make');
+    same(logic.countChoices(4, 99, 0).top, 32);
+    same(logic.countChoices(16, 4, 0), { choices: upTo32.slice(0, 15), top: 16, more: true },
+        'a printer holding 16 is no longer the end: + offers more');
+    same(logic.countChoices(4, 4, 31), { choices: upTo32.slice(0, 30), top: 31, more: true }, '+ pressed up to 31: one more to go');
+    same(logic.countChoices(4, 4, 32), { choices: upTo32, top: 32, more: false }, '+ pressed up to 32: no more');
+    same(logic.countChoices(4, 24, 0).choices, upTo32.slice(0, 23), '24 chosen earlier stays on offer');
+});
+
+test('the most filaments is the engine\'s, and each file says the same', () => {
+    const read = rel => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    const engine = /MIN_FILAMENTS,\s*MAX_FILAMENTS\s*=\s*\d+,\s*(\d+)/.exec(read('engine/filament_colours.py'));
+    assert.ok(engine, 'MAX_FILAMENTS found in engine/filament_colours.py');
+    assert.equal(logic.MAX_FILAMENTS, Number(engine[1]));
+    assert.equal(logic.MAX_FILAMENTS, 32);
+    const colour = read('ui/js/colour.js');
+    assert.equal(Number(/const MAX_COUNT = (\d+);/.exec(colour)[1]), logic.MAX_FILAMENTS, 'colour.js MAX_COUNT');
+    assert.equal(Number(/const MAX_OWNED = (\d+);/.exec(colour)[1]), logic.MAX_FILAMENTS,
+        'as many spools you own as filaments it can make');
+    const holds = /MAX_HOLDS\s*=\s*(\d+)/.exec(read('engine/colour_service.py'));
+    assert.equal(logic.MAX_HOLDS, Number(holds[1]), 'MAX_HOLDS as in engine/colour_service.py');
+});
+
+test('the count hint and + say when there can be no more', () => {
+    assert.equal(logic.countHint(true), 'Up to what your printer holds. + offers more, if you will swap spools by hand.',
+        'as it always read');
+    assert.equal(logic.countHint(false), '32 filaments is the most Meshwright can make. More than your printer '
+        + 'holds means swapping spools by hand.');
+    assert.equal(logic.countMoreTitle(4, true), 'Offer 5 filaments. More than your printer holds means swapping spools by hand.');
+    assert.equal(logic.countMoreTitle(31, true), 'Offer 32 filaments. More than your printer holds means swapping spools by hand.');
+    assert.equal(logic.countMoreTitle(32, false), '32 filaments is the most Meshwright can make.');
+});
+
+test('past 16 filaments the list is compact, and its first line says how the numbers are used', () => {
+    assert.equal(logic.compactList(4), false);
+    assert.equal(logic.compactList(8), false);
+    assert.equal(logic.compactList(16), false, 'as many as there could be before: unchanged');
+    assert.equal(logic.compactList(17), true);
+    assert.equal(logic.compactList(32), true);
+    assert.equal(logic.orderLead(24, 4), 'In the slicer these are filaments 1 to 24, numbered as below. Your printer '
+        + 'holds 4, so spools are swapped by hand: which to load first is under the list.');
+    assert.equal(logic.orderLead(24, 24), 'Load these in your printer in this order: filaments 1 to 24, numbered as below.');
+    assert.equal(logic.orderLead(32, 0), 'Load these in your printer in this order: filaments 1 to 32, numbered as below.',
+        'no printer known: nothing to compare with');
 });
 
 test('more filaments than the printer holds is warned about, plainly', () => {
@@ -83,7 +126,13 @@ test('more filaments than the printer holds is warned about, plainly', () => {
     assert.match(logic.countWarning(2, 1), /holds 1 filament\./);
     assert.equal(logic.countWarning(6, 0), '', 'no printer: nothing to compare with');
     assert.equal(logic.clampCount(1), 2);
-    assert.equal(logic.clampCount(40), 16);
+    assert.equal(logic.clampCount(40), 32);
+    assert.equal(logic.clampCount(33), 32, 'one past the most: the most');
+    assert.equal(logic.clampCount(32), 32);
+    assert.equal(logic.clampCount(24), 24);
+    assert.equal(logic.clampCount('abc', 4), 4);
+    assert.match(logic.countWarning(24, 4), /^Your printer holds 4 filaments\. With 24, the print stops/);
+    assert.equal(logic.countWarning(32, 32), '', 'a printer set to hold 32 holds them all');
 });
 
 /* ---------------------------------------------------------------- heights */
@@ -144,6 +193,19 @@ test('a plan that does not fit counts the swaps, what to load and where they fal
     const one = logic.describePlan({ ...PLAN, filaments: 5, holds: 4, fits: false, by_hand: 1, swap_heights_mm: [30] });
     assert.match(one.headline, /about 1 spool swap by hand\.$/);
     assert.equal(one.lines[1], 'The swap is at 30 mm.');
+});
+
+test('24 filaments on a printer holding 4: the swaps, said the same way as for 6', () => {
+    const said = logic.describePlan({ ...PLAN, filaments: 24, holds: 4, fits: false, by_hand: 21, palette: 24,
+        swap_heights_mm: [12.7, 15.1, 17.7, 20.3, 22.7, 25.3, 30.3, 32.9, 35.5, 38.1], first_load: [1, 6, 10, 15] });
+    assert.equal(said.kind, 'swaps');
+    assert.equal(said.tone, 'warn', '21 swaps is still a handful');
+    assert.equal(said.headline, '24 filaments, your printer holds 4: about 21 spool swaps by hand.');
+    assert.equal(said.lines[0], 'Load filaments 1, 6, 10, 15 to start.');
+    assert.match(said.lines[1], /^First swaps at 12\.7 mm, .* 32\.9 mm…$/);
+    assert.equal(said.lines[2], 'The print stops at each one for a spool to be swapped. Reduce to 4 colours to print with none.');
+    const fits = logic.describePlan({ ...PLAN, filaments: 32, holds: 32, fits: true, changes: 900, palette: 32 });
+    assert.equal(fits.headline, 'Fits your Bambu Lab A1 mini: 32 filaments, the printer holds 32.');
 });
 
 test('one filament, each layer one colour: a pause at each height in the slicer', () => {

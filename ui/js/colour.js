@@ -30,7 +30,9 @@
     const viewer = () => window.viewer || null;
     const REMEMBER_OPEN = 'meshwright.colour.open';
     const REMEMBER = 'meshwright.colour.choices';
-    const MAX_OWNED = 16;
+    // Spools listed under "Only use filaments I own": the engine takes as many as it can
+    // make filaments (engine/colour_service.py MAX_COUNT).
+    const MAX_OWNED = 32;
     const MODES = ['families', 'closest', 'primary'];
     const RANGE = { hueOn: true, hue: [330, 30], sat: [25, 100], bright: [0, 100] };
     const DEFAULTS = {
@@ -59,7 +61,7 @@
 
     // Filaments against the printer (filaments.js): count buttons, warnings, the report.
     const FL = () => (window.meshwrightFilaments && window.meshwrightFilaments.logic) || null;
-    const MAX_COUNT = 16;              // engine/filament_colours.py MAX_FILAMENTS
+    const MAX_COUNT = 32;              // engine/filament_colours.py MAX_FILAMENTS
     const NO_PRINTER_TOP = 7;          // the buttons offered before a printer is known
     const CHANGES_WAIT_MS = 300;
 
@@ -326,9 +328,11 @@
         });
         const plus = $('btnColourCountMore');
         plus.disabled = !more;
-        plus.title = more
+        plus.title = FL() ? FL().countMoreTitle(top, more) : (more
             ? `Offer ${top + 1} filaments. More than your printer holds means swapping spools by hand.`
-            : `${MAX_COUNT} filaments is the most Meshwright can make.`;
+            : `${MAX_COUNT} filaments is the most Meshwright can make.`);
+        // At the most there can be, the reason is said where it can be read, not only on hover.
+        if (FL()) $('colourCountHint').textContent = FL().countHint(more);
         const holds = printerHolds();
         const warn = holds && FL() ? FL().countWarning(prefs.count, holds) : '';
         $('colourCountWarn').textContent = warn;
@@ -530,12 +534,11 @@
         $('colourResult').classList.toggle('hidden', !p);
         if (!p) return;
         const list = palette();
-
-        $('colourOrder').innerHTML = 'Load these in your printer in this order: '
-            + list.map(e => `<span class="mono">${text(e.slot)}</span> ${text(e.name)}`).join(', ') + '.';
-        $('colourOrder').title = 'The exported 3MF paints with the slicer\'s filament 1, 2, 3… in this order.';
+        const compact = isCompact();
+        renderOrder();
 
         const box = $('colourPalette');
+        box.classList.toggle('compact', compact);
         box.innerHTML = '';
         for (const entry of list) {
             const slot = Number(entry.slot);
@@ -557,10 +560,16 @@
             const name = document.createElement('span');
             name.className = 'colour-name';
             const fams = familiesOf(entry);
-            const covers = fams.length > 1
-                ? `<small title="${text(fams.map(([f, s]) => `${f} ${pct(s)}`).join(', '))}">covers `
+            const coversAll = fams.map(([f, s]) => `${f} ${pct(s)}`).join(', ');
+            // A compact row has no second line: what it covers moves to the tooltip.
+            const covers = fams.length > 1 && !compact
+                ? `<small title="${text(coversAll)}">covers `
                   + `${text(fams.map(([f]) => f).join(', '))}</small>` : '';
             name.innerHTML = `<b>${text(entry.name)}</b><span class="share">${pct(entry.share)}</span>${covers}`;
+            if (compact) {
+                name.title = `Filament ${slot}: ${entry.name}, ${pct(entry.share)} of the surface`
+                    + (fams.length > 1 ? `. Covers ${coversAll}.` : '');
+            }
 
             const merge = document.createElement('select');
             merge.setAttribute('aria-label', `Print filament ${slot} (${entry.name}) in another filament instead`);
@@ -582,6 +591,24 @@
         notes.innerHTML = (p.notes || []).map(n => `<li>${text(n)}</li>`).join('');
         const shells = $('cardShells');
         $('colourPiecesNote').classList.toggle('hidden', !shells || shells.classList.contains('hidden'));
+    }
+
+    /* More filaments than there could be before 2.4.3: the card lists them compactly. */
+    const isCompact = () => !!FL() && FL().compactList(palette().length);
+
+    /* The line above the filament list. Up to 16 it names each one in order; past
+       that the rows below do, and the line says how the numbers are used, which
+       depends on what the printer holds, so it follows the printer too. */
+    function renderOrder() {
+        const list = palette();
+        const order = $('colourOrder');
+        if (isCompact()) {
+            order.textContent = FL().orderLead(list.length, printerHolds());
+        } else {
+            order.innerHTML = 'Load these in your printer in this order: '
+                + list.map(e => `<span class="mono">${text(e.slot)}</span> ${text(e.name)}`).join(', ') + '.';
+        }
+        order.title = 'The exported 3MF paints with the slicer\'s filament 1, 2, 3… in this order.';
     }
 
     function updateExportNote() {
@@ -639,11 +666,11 @@
         $('btnColourExport').title = p ? '' : 'Reduce the colours first.';
 
         // The hand tools.
-        const full = palette().length >= MAX_OWNED;
+        const full = palette().length >= MAX_COUNT;
         $('btnColourAddFilament').disabled = !ready || !p || full;
         $('colourAddHex').disabled = !ready || !p || full;
         $('colourAddHint').textContent = full
-            ? `That is ${MAX_OWNED} filaments, the most there is room for. Merge two to make room.`
+            ? `That is ${MAX_COUNT} filaments, the most Meshwright can make. Merge two to make room.`
             : 'For a colour the model barely has, such as a red mouth.';
         document.querySelectorAll('#colourSwatchTarget button, #colourRangeTarget button, #colourBrushTarget button')
             .forEach(b => { b.disabled = !p; });
@@ -881,14 +908,18 @@
         const sig = paletteKey();
         if (box.dataset.sig !== sig) {
             box.innerHTML = '';
+            // Past 16 filaments a chip is its colour and number; the name is in its tooltip.
+            const compact = isCompact();
+            box.classList.toggle('compact', compact);
             for (const e of palette()) {
                 const b = document.createElement('button');
                 b.type = 'button';
                 b.dataset.slot = e.slot;
                 b.setAttribute('role', 'radio');
                 b.title = `Filament ${e.slot}: ${e.name}`;
+                if (compact) b.setAttribute('aria-label', b.title);
                 b.innerHTML = `<span class="fil-swatch" style="background:${cleanHex(e.hex)}"></span>`
-                    + `<span class="fil-num">${text(e.slot)}</span>${text(e.name)}`;
+                    + `<span class="fil-num">${text(e.slot)}</span>${compact ? '' : text(e.name)}`;
                 box.appendChild(b);
             }
             if (key !== 'replace') {
@@ -1714,6 +1745,7 @@
             if (countPrinter !== undefined && countPrinter !== now) shownTop = 0;
             countPrinter = now;
             renderCount();
+            if (paint()) renderOrder();
             scheduleChanges();
         });
         // The model's unit sets its height in millimetres, and so the layers.

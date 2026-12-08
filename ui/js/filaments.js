@@ -14,7 +14,7 @@
     'use strict';
 
     // The most filaments a reduction can make (engine/filament_colours.py MAX_FILAMENTS).
-    const MAX_FILAMENTS = 16;
+    const MAX_FILAMENTS = 32;
     // The fewest that is still "colour".
     const MIN_FILAMENTS = 2;
     // The most a printer can be said to hold (engine/colour_service.py MAX_HOLDS).
@@ -23,6 +23,9 @@
     const MANY_SWAPS = 30;
     // Heights listed in a sentence; the rest are "…".
     const HEIGHTS_SHOWN = 8;
+    // Past this many filaments (the most there could be before 2.4.3) the Colour printing
+    // card lists them compactly, so 32 rows do not bury the filament changes report.
+    const COMPACT_PAST = 16;
 
     const UNIT_WORDS = { mm: 'millimetres', cm: 'centimetres', in: 'inches' };
 
@@ -31,7 +34,7 @@
     const plural = (n, one, many) => `${num(n)} ${Number(n) === 1 ? one : (many || `${one}s`)}`;
 
     const logic = {
-        MAX_FILAMENTS, MIN_FILAMENTS, MAX_HOLDS, MANY_SWAPS,
+        MAX_FILAMENTS, MIN_FILAMENTS, MAX_HOLDS, MANY_SWAPS, COMPACT_PAST,
 
         /* A whole number of filaments a printer holds, 1..64, or `fallback`. */
         clampHolds(value, fallback = 1) {
@@ -91,8 +94,8 @@
         },
 
         /* The "How many filaments" buttons: 2 up to what the printer holds, and further
-           to the count already chosen or shown, never past 16. `more` says whether a +
-           button can still offer one more. */
+           to the count already chosen or shown, never past MAX_FILAMENTS. `more` says
+           whether a + button can still offer one more. */
         countChoices(holds, count, shownTop) {
             const lo = MIN_FILAMENTS, hi = MAX_FILAMENTS;
             const h = Math.round(Number(holds)) || 0;
@@ -109,6 +112,37 @@
             const n = Math.round(Number(value));
             if (!Number.isFinite(n)) return fallback;
             return Math.min(MAX_FILAMENTS, Math.max(MIN_FILAMENTS, n));
+        },
+
+        /* The hint under the count buttons. Once + can offer no more, it says why. */
+        countHint(more) {
+            return more
+                ? 'Up to what your printer holds. + offers more, if you will swap spools by hand.'
+                : `${MAX_FILAMENTS} filaments is the most Meshwright can make. More than your printer holds `
+                  + 'means swapping spools by hand.';
+        },
+
+        /* The + button's tooltip. */
+        countMoreTitle(top, more) {
+            return more
+                ? `Offer ${Math.round(Number(top) || 0) + 1} filaments. More than your printer holds means swapping spools by hand.`
+                : `${MAX_FILAMENTS} filaments is the most Meshwright can make.`;
+        },
+
+        /* Whether the filament list is long enough to be shown compactly. */
+        compactList(count) {
+            return Math.round(Number(count) || 0) > COMPACT_PAST;
+        },
+
+        /* The line above a compact filament list, which no longer names every colour
+           (the rows below do). `holds` is what the printer holds, 0 when not known. */
+        orderLead(count, holds) {
+            const n = Math.round(Number(count) || 0), h = Math.round(Number(holds) || 0);
+            if (h >= 1 && n > h) {
+                return `In the slicer these are filaments 1 to ${n}, numbered as below. Your printer holds ${h}, `
+                    + 'so spools are swapped by hand: which to load first is under the list.';
+            }
+            return `Load these in your printer in this order: filaments 1 to ${n}, numbered as below.`;
         },
 
         /* The warning under the count, or '' when the printer holds them all. */

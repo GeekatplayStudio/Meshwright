@@ -1022,6 +1022,12 @@ body.working { cursor: progress; }
 .colour-name .share { font-family: var(--mono); color: var(--muted); font-size: 11px; margin-left: 6px; }
 .colour-name small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #cardColour .colour-palette select { padding: 3px 20px 3px 4px; font-size: 11px; max-width: 112px; background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%; }
+/* Past 16 filaments: one tight row per filament, so 32 of them stay a list, not a page. */
+.colour-palette.compact li { grid-template-columns: 20px 28px 1fr auto; gap: 6px; padding: 2px 0; }
+.colour-palette.compact .colour-name { font-size: 12px; line-height: 1.3; }
+.colour-palette.compact .colour-name .share { display: inline-block; white-space: nowrap; }
+#cardColour .colour-palette.compact input[type=color] { width: 28px; height: 18px; }
+#cardColour .colour-palette.compact select { padding: 1px 18px 1px 4px; width: 96px; }
 .colour-notes { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 6px 0 8px; }
 .colour-notes:empty { display: none; }
 .colour-notes li { color: var(--muted); font-size: 12px; line-height: 1.5; padding-left: 10px; border-left: 2px solid var(--line); }
@@ -1063,6 +1069,11 @@ body.working { cursor: progress; }
 .filament-pick .fil-swatch { width: 16px; height: 16px; border-radius: 3px; border: 1px solid var(--line); flex-shrink: 0; }
 .filament-pick .fil-num { font-family: var(--mono); font-weight: 600; color: var(--muted); }
 .filament-pick .fil-erase { width: 16px; height: 16px; border-radius: 3px; border: 1px dashed var(--muted); flex-shrink: 0; }
+/* Past 16 filaments a chip is its colour and number, in even columns; Put back keeps its words. */
+.filament-pick.compact { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); }
+.filament-pick.compact button { padding: 0 4px; gap: 4px; }
+.filament-pick.compact .fil-num { min-width: 2ch; }
+.filament-pick.compact button[data-slot="0"] { grid-column: span 2; }
 .colour-label small { font-size: 11px; color: var(--muted); }
 
 /* The model's own colours. */

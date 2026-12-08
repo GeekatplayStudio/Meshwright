@@ -302,7 +302,9 @@ The card reads top to bottom in the order you use it:
    in **Print check**: an A1 mini with its AMS lite offers 2 to 4. **Filaments it holds** says how
    many your printer really takes at once; change it with − and + (two AMS units: 8). Press **+**
    beside the choices to use more filaments than the printer holds: the print then stops for you to
-   swap spools by hand, and Meshwright tells you how often (see *Filament changes* below).
+   swap spools by hand, and Meshwright tells you how often (see *Filament changes* below). Up to
+   32 filaments, the most Bambu Studio and Orca Slicer can paint; past 16 the list of filaments
+   becomes one compact row each, and hovering over a row shows what it covers.
 2. **How to group colours:**
    - **Keep shades together** (the default). Light blue, dark blue and navy all become one blue.
      If there are filaments to spare, the colour with the most variety gets a second one.
