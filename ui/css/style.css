@@ -1364,3 +1364,43 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 #slicerError:empty { display: none; }
 .slicer-open #btnSlicerRescan { margin-top: 4px; font-size: 12px; text-decoration: underline; padding: 0; }
 .slicer-open #btnSlicerRescan:disabled { opacity: .35; cursor: default; }
+
+/* -------------------------------------------------------------- Cost and time
+   Big numbers, each with how far off it may be right under it. */
+#cardCost input[type=number], #cardCost input[type=text], #cardCost select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12px; outline: none; }
+#cardCost input[type=number] { width: 72px; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#cardCost input:focus, #cardCost select:focus { border-color: var(--accent); }
+#cardCost select { min-width: 96px; }
+#cardCost .hint { margin-bottom: 4px; }
+.cost-price { margin-top: 6px; }
+.cost-price label { color: var(--muted); }
+.cost-money { display: inline-flex; gap: 4px; flex-shrink: 0; }
+#cardCost .cost-money input[type=text] { width: 40px; text-align: center; }
+#cardCost .cost-money input[type=number] { width: 84px; }
+.cost-state { margin-top: 8px; }
+#costError:empty { display: none; }
+#costError .cost-to-repair { margin-top: 6px; }
+.cost-result { margin-top: 8px; padding: 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); transition: opacity .15s; }
+.cost-result.pending { opacity: .55; }
+.cost-figures { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.cost-fig { display: flex; flex-direction: column; gap: 1px; padding-left: 8px; border-left: 3px solid var(--line); }
+.cost-fig-cost { border-left-color: var(--good); }
+.cost-fig-material { border-left-color: var(--accent); }
+.cost-fig-time { border-left-color: var(--info); }
+.cost-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.cost-big { font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--text); font-variant-numeric: tabular-nums; user-select: text; }
+.cost-detail { font-size: 12px; color: var(--text); }
+.cost-band { font-size: 11.5px; color: var(--warn); }
+.cost-changes { margin-top: 10px; font-size: 12px; line-height: 1.5; padding-left: 8px; border-left: 3px solid var(--warn); }
+.cost-notes { margin: 8px 0 0 16px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.cost-about { margin-top: 8px; font-size: 11.5px; }
+.cost-cal-line { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.cost-cal-line.good { color: var(--good); }
+.cost-cal-line .link, .cost-cal-state .link, #btnCostPurgeReset { font-size: 12px; text-decoration: underline; padding: 0; }
+.cost-cal-time { margin-top: 4px; }
+.cost-hm { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+#cardCost .cost-hm input[type=number] { width: 54px; }
+.cost-calibrate #btnCostCalibrate { margin-top: 6px; }
+.cost-cal-note { font-size: 12px; color: var(--warn); line-height: 1.5; }
+.cost-cal-note.good { color: var(--good); }
+.cost-cal-state { font-size: 12px; color: var(--good); display: flex; gap: 8px; align-items: baseline; }

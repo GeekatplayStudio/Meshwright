@@ -31,6 +31,7 @@ from engine.texture import uv_channel as UV
 from engine.texture_service import TextureServiceMixin
 from engine.pack_service import PackServiceMixin
 from engine.batch import BatchServiceMixin
+from engine.flow import FlowMixin
 
 MAX_SHELLS = 200
 REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it well enough without a bake
@@ -413,7 +414,7 @@ class _State:
             yield from self._store.pending(tree)
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, ParkMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, ParkMixin):
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
@@ -1660,6 +1661,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             "analysis": analysis,
             "operations": self.history,
             "states": self.state_list(),
+            **({"cost_estimate": self._last_cost[1]}
+               if getattr(self, "_last_cost", None) and self._last_cost[0] == st.id else {}),
         }
 
     def snapshot(self, view: str = "iso", size: int = 768) -> dict:
@@ -1887,6 +1890,109 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         """Every machine on offer, and which of them a slicer on this PC knows about."""
         from engine import printers as P
         return {"success": True, **P.catalogue()}
+
+    # ---------------------------------------------------------------- cost and time
+    @staticmethod
+    def _calibration_key(profile: dict) -> str:
+        return profile.get("id") or f"custom-{profile['technology']}"
+
+    def _cost(self, st, printer_id, material, infill_percent, price_per_kg, price_per_litre, holds,
+              layer_mm, nozzle_mm, scale_unit, purge_g, calibration=None):
+        """(estimate, profile) for the current model; `calibration` None reads the saved one."""
+        from engine import cost as C
+        from engine import printers as P
+        from engine import settings as SETTINGS
+
+        printer_id = str(printer_id or "")[:120]
+        profile = P.profile(printer_id=printer_id,
+                            nozzle_mm=V.number(nozzle_mm, "nozzle_mm", 0.0, 5.0, 0.0),
+                            layer_mm=V.number(layer_mm, "layer_mm", 0.0, 2.0, 0.0))
+        machine = P.find(printer_id) if printer_id else None
+        unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
+        if calibration is None:
+            calibration = (SETTINGS.get("cost_calibration") or {}).get(self._calibration_key(profile)) or {}
+        resin = profile["technology"] == "resin"
+        changes, change = 0, C.change_kind(machine)
+        if not resin and st.paint is not None:
+            plan = self.filament_changes(holds=holds, layer_mm=profile["layer_mm"], scale_unit=unit,
+                                         printer_id=printer_id)["plan"]
+            changes = plan["changes"]
+        purge = float(V.number(purge_g, "purge_g", -1.0, 50.0, -1.0))
+        try:
+            found = C.estimate(
+                st.mesh, technology=profile["technology"], nozzle_mm=profile["unit_mm"],
+                layer_mm=profile["layer_mm"], mm_per_unit=UNITS.UNITS[unit][1],
+                material=str(material or "PLA")[:12],
+                infill_percent=V.number(infill_percent, "infill_percent", 0.0, 100.0, C.DEFAULT_INFILL),
+                price_per_kg=V.number(price_per_kg, "price_per_kg", 0.0, 100000.0, 0.0),
+                price_per_litre=V.number(price_per_litre, "price_per_litre", 0.0, 100000.0, 0.0),
+                speed=C.speed_class(machine), changes=changes, change=change,
+                purge_g=None if purge < 0 else purge, calibration=calibration)
+        except C.NotEstimable as why:
+            raise ServiceError(str(why))
+        found["printer"] = profile["name"]
+        return found, profile
+
+    def estimate_cost(self, printer_id: str = "", material: str = "PLA", infill_percent: float = 15.0,
+                      price_per_kg: float = 0.0, price_per_litre: float = 0.0, holds: int = 0,
+                      layer_mm: float = 0.0, nozzle_mm: float = 0.0, scale_unit: str = "mm",
+                      purge_g: float = -1.0) -> dict:
+        """
+        Material, money and time to print the current model on one printer: grams and
+        metres of filament (or millilitres of resin), what that costs at the price
+        given, and roughly how long it runs, each with how far off it may be.
+        A painted model adds its filament changes (purge and swap time). Changes nothing.
+        """
+        with self.lock:
+            st = self._require()
+            found, _ = self._cost(st, printer_id, material, infill_percent, price_per_kg, price_per_litre,
+                                  holds, layer_mm, nozzle_mm, scale_unit, purge_g)
+            self._last_cost = (st.id, found)
+            return {"success": True, "state_id": st.id, "estimate": found}
+
+    def calibrate_cost(self, slicer_grams: float = 0.0, slicer_minutes: float = 0.0, printer_id: str = "",
+                       material: str = "PLA", infill_percent: float = 15.0, price_per_kg: float = 0.0,
+                       price_per_litre: float = 0.0, holds: int = 0, layer_mm: float = 0.0,
+                       nozzle_mm: float = 0.0, scale_unit: str = "mm", purge_g: float = -1.0) -> dict:
+        """
+        Teach the estimate what your slicer said for this model (grams of the model, and
+        print time in minutes), so later estimates on the same printer come much closer.
+        """
+        from engine import cost as C
+        from engine import settings as SETTINGS
+
+        with self.lock:
+            st = self._require()
+            grams = float(V.number(slicer_grams, "slicer_grams", 0.0, 100000.0, 0.0))
+            minutes = float(V.number(slicer_minutes, "slicer_minutes", 0.0, 100000.0, 0.0))
+            if not grams and not minutes:
+                raise ServiceError("Type the grams or the print time your slicer shows for this model.")
+            args = (printer_id, material, infill_percent, price_per_kg, price_per_litre, holds,
+                    layer_mm, nozzle_mm, scale_unit, purge_g)
+            current, profile = self._cost(st, *args)
+            saved = dict(SETTINGS.get("cost_calibration") or {})
+            key = self._calibration_key(profile)
+            try:
+                factors = C.calibration_from(current, grams, minutes, before=saved.get(key))
+            except C.NotEstimable as why:
+                raise ServiceError(str(why))
+            saved[key] = factors
+            SETTINGS.put("cost_calibration", saved)
+            found, _ = self._cost(st, *args, calibration=factors)
+            self._last_cost = (st.id, found)
+            self.log(f"Cost estimate for {profile['name']} calibrated to your slicer", "ok")
+            return {"success": True, "state_id": st.id, "estimate": found, "calibration": factors}
+
+    def reset_cost_calibration(self, printer_id: str = "") -> dict:
+        """Forget what the slicer said for this printer; estimates go back to the defaults."""
+        from engine import printers as P
+        from engine import settings as SETTINGS
+
+        profile = P.profile(printer_id=str(printer_id or "")[:120])
+        saved = dict(SETTINGS.get("cost_calibration") or {})
+        saved.pop(self._calibration_key(profile), None)
+        SETTINGS.put("cost_calibration", saved)
+        return {"success": True}
 
     def slicers(self) -> dict:
         """The slicers installed on this PC, filament first. Changes nothing."""

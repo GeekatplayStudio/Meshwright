@@ -701,6 +701,71 @@
                     </details>
                 </section>
 
+                <!-- Cost and time: on the printer chosen in Print check. cost.js asks the engine
+                     by itself while the card is open; the numbers are estimates and say so. -->
+                <section class="card card-fold" id="cardCost">
+                    <details id="costFold" data-fold="cost">
+                        <summary><h2>Cost and time <span class="card-sub">rough, before you slice</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">How much filament or resin this model takes, what that costs and roughly
+                            how long it prints. Your slicer gives the exact figures; this is for deciding before you
+                            get that far.</p>
+                            <p class="colour-printer"><span id="costPrinterName">No printer chosen yet.</span>
+                                <button type="button" class="link" id="btnCostPrinter">Change printer</button></p>
+
+                            <label class="colour-inline" id="costMaterialRow" for="costMaterial"><span>Material</span>
+                                <select id="costMaterial"></select></label>
+                            <div id="costInfillField">
+                                <label class="colour-inline" for="costInfill"><span>Infill (%)</span>
+                                    <input type="number" id="costInfill" min="0" max="100" step="5" value="15"></label>
+                                <p class="hint">How full the inside is. 15 % is what most slicers start with; more is
+                                stronger and heavier.</p>
+                            </div>
+                            <div class="colour-inline cost-price">
+                                <label for="costPrice" id="costPriceLabel">Price of a 1 kg spool</label>
+                                <span class="cost-money">
+                                    <input type="text" id="costCurrency" maxlength="4" spellcheck="false" autocomplete="off"
+                                           aria-label="Currency symbol" title="Currency symbol: type your own">
+                                    <input type="number" id="costPrice" min="0" step="0.5" placeholder="optional">
+                                </span>
+                            </div>
+                            <p class="hint" id="costPriceHint">What a 1 kg spool of this filament costs. Leave it empty to skip the money.</p>
+                            <div class="hidden" id="costPurgeField">
+                                <label class="colour-inline" for="costPurge"><span>Purged at each filament change (g)</span>
+                                    <input type="number" id="costPurge" min="0" max="50" step="0.05"></label>
+                                <p class="hint">What the printer pushes out to clean the nozzle when the colour changes.
+                                Your slicer shows it as flushing or purge.
+                                <button type="button" class="link hidden" id="btnCostPurgeReset">Back to the usual amount</button></p>
+                            </div>
+
+                            <p class="hint cost-state" id="costState" role="status">Open a model to see how much it takes to print.</p>
+                            <div id="costError"></div>
+                            <div class="cost-result hidden" id="costResult" role="status" aria-live="polite"></div>
+
+                            <details class="colour-sub cost-calibrate" id="costCalibrateFold">
+                                <summary>Match my slicer</summary>
+                                <p class="hint">Slice this model once in your slicer and type what it says. Later
+                                estimates on this printer then come much closer.</p>
+                                <label class="colour-inline" for="costCalAmount"><span id="costCalAmountLabel">Filament for the model (g)</span>
+                                    <input type="number" id="costCalAmount" min="0" step="0.1"></label>
+                                <p class="hint" id="costCalAmountHint">The model's own weight. Leave out the purge or
+                                flushing your slicer lists on a line of its own.</p>
+                                <div class="colour-inline cost-cal-time">
+                                    <span id="costCalTimeLabel">Print time</span>
+                                    <span class="cost-hm" role="group" aria-labelledby="costCalTimeLabel">
+                                        <input type="number" id="costCalHours" min="0" step="1" aria-label="Hours"> <span>h</span>
+                                        <input type="number" id="costCalMinutes" min="0" max="59" step="1" aria-label="Minutes"> <span>min</span>
+                                    </span>
+                                </div>
+                                <button type="button" id="btnCostCalibrate" class="btn small" disabled>Save</button>
+                                <p class="cost-cal-note hidden" id="costCalNote" role="status"></p>
+                                <p class="cost-cal-state"><span class="hidden" id="costCalState"></span>
+                                    <button type="button" class="link hidden" id="btnCostForget">Forget</button></p>
+                            </details>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- Walls: for every print, coloured or not. The ids keep their colour- names
                      because colour.js runs them. -->
                 <section class="card card-fold" id="cardWalls">
@@ -1107,6 +1172,7 @@
 <script src="js/scale.js"></script>
 <script src="js/colour.js"></script>
 <script src="js/slicer.js"></script>
+<script src="js/cost.js"></script>
 <script src="js/walker.js"></script>
 <script src="js/pack.js"></script>
 <script src="js/batch.js"></script>

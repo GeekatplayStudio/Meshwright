@@ -2,7 +2,21 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
-## [Unreleased]
+## [2.4.1] - 2026-12-07
+
+See what a print costs and how long it takes before you open your slicer.
+
+### Added
+- **Cost and time, before you slice.** A new **Cost and time** card, under Print check, says roughly how
+  much filament the model takes (grams and metres) or how much resin (millilitres), what that costs at
+  your price per kilogram or litre, and about how long it prints on the printer you chose, each with how
+  far off it may be. A painted model adds its filament changes: the plastic purged and the time spent
+  swapping. Slice the model once and type in what your slicer says: from then on the estimates for that
+  printer come much closer. Supports are not counted yet.
+- **For AI assistants: make a model printable in one go.** The new `make_printable` tool runs repair,
+  the size check, wall thickening, the print check and the cost estimate in order for one printer,
+  each change its own undo step, and reports what every step did. The same steps come to the window
+  in the next version.
 
 ## [2.4.0] - 2026-12-07
 

@@ -425,6 +425,33 @@ is sliced as a single-wall shell — one perimeter thick, no infill — whatever
 Inside-out models are turned the right way out on the way to the file, so a mesh a slicer used to
 read as a cavity comes out as a solid.
 
+## Cost and time
+
+The **Cost and time** card, under Print check, answers "how much filament, how much money, how long?"
+before you open a slicer. It uses the printer chosen in Print check.
+
+For a filament printer, choose the **material** (PLA, PETG, ABS, ASA, TPU, PC, PA), the **infill** (15 %
+is what slicers use by default) and your **price per kilogram**. You get the grams and metres of
+filament, the money, and the print time. For a resin printer: millilitres of resin, the money at your
+price per litre, and the time, which depends on the model's height rather than its size.
+
+How it works: like a slicer, Meshwright puts a solid shell around the outside (two walls on the sides,
+five solid layers on top and three underneath) and fills the inside at the infill you chose. It weighs
+that at the material's density. Time is how fast that printer lays plastic on average, plus a moment
+per layer. Each number comes with how far off it may be, about a quarter for material and a third for
+time, because only a slicer plans every line. Supports are not counted yet.
+
+A painted model adds its **filament changes**: the plastic pushed out to clean the nozzle at each
+change (purge) and the time spent swapping. Both depend on the printer: a tool changer such as the P3C
+barely purges and swaps in seconds; a single nozzle with an AMS purges each time and takes about a
+minute. You can change the purge per change.
+
+**Match my slicer.** Slice this model once in your slicer and type in what it says for the model's
+weight and the print time. Meshwright learns how far off it was for that printer, and from then on its
+estimates for that printer come much closer. **Forget** goes back to the defaults.
+
+The model must be a closed solid to be weighed; if it is not, press **Repair** first.
+
 ## Open in slicer
 
 Under **Export** in the Export file card, **Open in** lists the slicers installed on your PC. Choose

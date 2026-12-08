@@ -910,6 +910,42 @@ class AppApi:
             return {"success": False, "canceled": True}
         return self.svc.export_model(path, fmt, scale_unit, align_origin)
 
+    # ------------------------------------------------------------------ make printable
+    @_guarded
+    @_heavy("make_printable")
+    def make_printable(self, printer_id: str = "", steps=None, fix_scale: bool = False, longest_mm: float = 0.0,
+                       nozzle_mm: float = 0.0, layer_mm: float = 0.0, scale_unit: str = "mm",
+                       material: str = "PLA", infill_percent: float = 15.0, price_per_kg: float = 0.0,
+                       price_per_litre: float = 0.0, holds: int = 0) -> dict:
+        return self.svc.make_printable(printer_id, steps, fix_scale, longest_mm, nozzle_mm, layer_mm,
+                                       scale_unit, material, infill_percent, price_per_kg, price_per_litre, holds)
+
+    @_guarded
+    def cancel_make_printable(self) -> dict:
+        return self.svc.cancel_make_printable()
+
+    # ------------------------------------------------------------------ cost and time
+    @_guarded
+    def estimate_cost(self, printer_id: str = "", material: str = "PLA", infill_percent: float = 15.0,
+                      price_per_kg: float = 0.0, price_per_litre: float = 0.0, holds: int = 0,
+                      layer_mm: float = 0.0, nozzle_mm: float = 0.0, scale_unit: str = "mm",
+                      purge_g: float = -1.0) -> dict:
+        return self.svc.estimate_cost(printer_id, material, infill_percent, price_per_kg, price_per_litre,
+                                      holds, layer_mm, nozzle_mm, scale_unit, purge_g)
+
+    @_guarded
+    def calibrate_cost(self, slicer_grams: float = 0.0, slicer_minutes: float = 0.0, printer_id: str = "",
+                       material: str = "PLA", infill_percent: float = 15.0, price_per_kg: float = 0.0,
+                       price_per_litre: float = 0.0, holds: int = 0, layer_mm: float = 0.0,
+                       nozzle_mm: float = 0.0, scale_unit: str = "mm", purge_g: float = -1.0) -> dict:
+        return self.svc.calibrate_cost(slicer_grams, slicer_minutes, printer_id, material, infill_percent,
+                                       price_per_kg, price_per_litre, holds, layer_mm, nozzle_mm,
+                                       scale_unit, purge_g)
+
+    @_guarded
+    def reset_cost_calibration(self, printer_id: str = "") -> dict:
+        return self.svc.reset_cost_calibration(printer_id)
+
     # ------------------------------------------------------------------ open in slicer
     @_guarded
     def list_slicers(self) -> dict:

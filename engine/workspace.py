@@ -237,7 +237,7 @@ _DOING = {
     "printability": "Print check", "reduce_colours": "Colour reduction",
     "tidy_colours": "Tidy colours", "unwrap": "UV unwrap", "pbr_gen": "Make texture maps",
     "bake_glb": "Save textured GLB", "fix_ring": "Ring fix", "pack": "Model pack",
-    "recover": "Recovery",
+    "recover": "Recovery", "make_printable": "Make printable",
 }
 
 

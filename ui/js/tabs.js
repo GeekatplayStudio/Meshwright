@@ -32,7 +32,14 @@
         'set_blender_path', 'blender_status', 'list_printers', 'list_slicers', 'resource_usage', 'workspace_memory',
         'recoverable_sessions', 'recover_session', 'discard_session', 'open_folder', 'inspect_model_parts',
         'load_model_file', 'load_demo_model', 'close_model', 'pack_choose_folder',
+        // Forgets what a slicer said for a printer: about the printer, not any model.
+        'reset_cost_calibration',
     ]);
+
+    // Quick looks that change nothing, which the card asks for again whenever its tab is
+    // shown (Cost and time). An answer that comes back after its tab was left is
+    // dropped without a word: no toast, and the tab is not marked as changed.
+    const QUIET = new Set(['estimate_cost']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.
@@ -44,14 +51,14 @@
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
         export_texture_folder: 'Saving the textures', export_report: 'Saving the report',
-        open_in_slicer: 'Opening in the slicer',
+        open_in_slicer: 'Opening in the slicer', calibrate_cost: 'Matching your slicer',
         reduce_colours: 'Colour reduction', thicken_walls: 'Thickening the walls', wall_check: 'Wall check',
         check_printability: 'Printer check', measure_ring: 'Ring measurement', fix_ring: 'Ring fix',
         fix_scale: 'Size fix', set_size: 'Resize', revert_to_original: 'Revert', undo: 'Undo', redo: 'Redo',
     };
 
     const logic = {
-        GLOBAL, DOING,
+        GLOBAL, DOING, QUIET,
 
         isGlobal(name) {
             return GLOBAL.has(name) || GLOBAL_PREFIXES.some(p => String(name).startsWith(p));
@@ -429,6 +436,7 @@
 
     /* An answer for a model that is not on screen: kept with its tab, said in a toast. */
     function keep(tab, name, res) {
+        if (QUIET.has(name)) { paint(tab); return; }
         const v = views.get(tab);
         if (v && res && typeof res === 'object') {
             if (res.success && res.state_id != null) {

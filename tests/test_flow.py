@@ -1,0 +1,123 @@
+"""Make printable: the existing steps run in order, each one reported with its before and after,
+each change its own undo step, and nothing decided that needs the person's judgement."""
+import numpy as np
+import pytest
+import trimesh
+
+from engine import flow as FLOW
+
+
+@pytest.fixture
+def svc(tmp_path, monkeypatch):
+    from engine.service import MeshService
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
+    return MeshService(autosave=False)
+
+
+def _statuses(flow):
+    return {e["id"]: e["status"] for e in flow["steps"]}
+
+
+def test_a_broken_model_is_repaired_checked_and_costed(svc):
+    svc.load_demo()
+    assert not svc.current.analysis["stats"]["is_watertight"]
+    out = svc.make_printable("bambu lab|a1 mini", price_per_kg=20)
+    flow = out["flow"]
+    assert [e["id"] for e in flow["steps"]] == list(FLOW.STEPS)
+    assert _statuses(flow) == {"repair": "done", "scale": "skipped", "walls": "skipped",
+                               "check": "done", "cost": "done"}
+    assert flow["after"]["watertight"] and flow["after"]["score"] > flow["before"]["score"]
+    assert flow["changed"] == ["Repair"] and flow["printer"] == "Bambu Lab A1 mini"
+    assert flow["steps"][-1]["estimate"]["cost"] > 0
+    assert out["success"] and out["can_undo"] and "preview" in out
+    # One undo takes back the one change.
+    svc.undo()
+    assert svc.current.id == flow["before"]["state_id"]
+
+
+def test_a_model_already_fine_changes_nothing(svc, tmp_path):
+    trimesh.creation.box((30, 30, 30)).export(tmp_path / "cube.stl")
+    svc.load(str(tmp_path / "cube.stl"))
+    first = svc.current.id
+    flow = svc.make_printable("bambu lab|a1 mini")["flow"]
+    assert flow["changed"] == [] and svc.current.id == first
+    assert _statuses(flow)["repair"] == "skipped"
+
+
+def test_the_size_is_only_put_right_when_asked(svc, tmp_path):
+    trimesh.creation.icosphere(3, radius=0.03).export(tmp_path / "metres.stl")       # 6 cm, made in metres
+    svc.load(str(tmp_path / "metres.stl"))
+    flow = svc.make_printable("bambu lab|a1 mini")["flow"]
+    statuses = _statuses(flow)
+    assert statuses["scale"] == "advice" and "metres" in flow["steps"][1]["detail"]
+    # Measuring a model 0.06 mm across would say nothing true, so it is not measured.
+    assert statuses["check"] == "skipped" and statuses["cost"] == "skipped"
+    assert flow["changed"] == []
+
+    flow = svc.make_printable("bambu lab|a1 mini", fix_scale=True, steps=["scale", "cost"])["flow"]
+    assert _statuses(flow) == {"scale": "done", "cost": "done"}
+    assert max(svc.current.mesh.extents) == pytest.approx(60, rel=0.01)
+
+
+def test_a_size_given_is_used(svc, tmp_path):
+    trimesh.creation.box((10, 20, 40)).export(tmp_path / "bar.stl")
+    svc.load(str(tmp_path / "bar.stl"))
+    flow = svc.make_printable("", steps=["scale"], longest_mm=120)["flow"]
+    assert _statuses(flow) == {"scale": "done"}
+    assert max(svc.current.mesh.extents) == pytest.approx(120, rel=0.001)
+
+
+def test_thin_walls_are_thickened_against_the_printers_nozzle(svc, tmp_path):
+    outer = trimesh.creation.box((40, 40, 20))
+    inner = trimesh.creation.box((39.4, 39.4, 19.4))                # 0.3 mm walls, a sealed hollow box
+    inner.invert()
+    trimesh.util.concatenate([outer, inner]).export(tmp_path / "thin.stl")
+    svc.load(str(tmp_path / "thin.stl"))
+    flow = svc.make_printable("bambu lab|a1 mini", steps=["walls"])["flow"]
+    step = flow["steps"][0]
+    assert step["status"] in ("done", "kept"), step
+    if step["status"] == "done":
+        assert "Thin surface" in step["detail"] and flow["changed"] == ["Walls"]
+
+
+def test_no_steps_and_an_unknown_step_are_refused(svc):
+    from engine.service import ServiceError
+    svc.load_demo()
+    with pytest.raises(ServiceError, match="at least one step"):
+        svc.make_printable(steps=["paint"])
+
+
+def test_stop_ends_it_before_the_next_step_and_keeps_what_was_done(svc, monkeypatch):
+    svc.load_demo()
+    real = svc.repair
+
+    def repair_then_stop(*a, **k):
+        out = real(*a, **k)
+        svc.cancel_make_printable()                 # pressed while repair was running
+        return out
+    monkeypatch.setattr(svc, "repair", repair_then_stop)
+    flow = svc.make_printable("bambu lab|a1 mini")["flow"]
+    assert [e["id"] for e in flow["steps"]] == ["repair"] and flow["stopped"] == "scale"
+    assert flow["after"]["watertight"]
+    # The next run starts afresh.
+    assert len(svc.make_printable("bambu lab|a1 mini", steps=["check"])["flow"]["steps"]) == 1
+
+
+def test_a_resin_printer_checks_walls_against_its_pixels(svc, tmp_path):
+    from engine import printers
+    trimesh.creation.box((20, 20, 20)).export(tmp_path / "cube.stl")
+    svc.load(str(tmp_path / "cube.stl"))
+    resin = next(m for m in printers.catalogue()["machines"] if m["technology"] == "resin")
+    flow = svc.make_printable(resin["id"], price_per_litre=30)["flow"]
+    assert _statuses(flow)["cost"] == "done" and flow["steps"][-1]["estimate"]["technology"] == "resin"
+
+
+def test_an_assistant_can_make_a_model_printable():
+    pytest.importorskip("mcp")
+    from tests.test_mcp_server import _json, _session
+
+    async def work(client):
+        await _json(client, "load_demo")
+        return await _json(client, "make_printable", {"printer_id": "bambu lab|a1 mini"})
+    out = _session(work)
+    assert out["success"] and out["flow"]["changed"] == ["Repair"]

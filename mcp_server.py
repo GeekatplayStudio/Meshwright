@@ -440,6 +440,34 @@ async def check_printer(ctx: Context, printer_id: str = "", technology: str = ""
                       heavy="printability")
 
 
+@mcp.tool(**_hints("Make printable", **EDIT))
+async def make_printable(ctx: Context, printer_id: str = "", steps: list[str] | None = None,
+                         fix_scale: bool = False, longest_mm: float = 0.0, material: str = "PLA",
+                         infill_percent: float = 15.0, price_per_kg: float = 0.0, price_per_litre: float = 0.0,
+                         scale_unit: str = "mm") -> str:
+    """Run the steps that make the model printable on one printer, in order: repair, size, walls,
+    print check, cost (or the ones in `steps`). Each change is its own state (undo takes back one
+    step); the result lists every step's status (done, skipped, kept, advice, failed), what it did,
+    and the model before and after. The size is only changed when fix_scale is true (wrong units)
+    or longest_mm is given. printer_id from list_printers."""
+    return await _run(ctx, service.make_printable, printer_id, steps, fix_scale, longest_mm, 0.0, 0.0,
+                      scale_unit, material, infill_percent, price_per_kg, price_per_litre, 0,
+                      heavy="make_printable")
+
+
+@mcp.tool(**_hints("Estimate material, cost and time", **LOOK))
+async def estimate_cost(ctx: Context, printer_id: str = "", material: str = "PLA", infill_percent: float = 15.0,
+                        price_per_kg: float = 0.0, price_per_litre: float = 0.0, holds: int = 0,
+                        layer_mm: float = 0.0, scale_unit: str = "mm") -> str:
+    """Rough material, money and time to print the model on one printer (printer_id from list_printers):
+    grams and metres of filament (material PLA, PETG, ABS, ASA, TPU, PC, PA; infill_percent) or ml of
+    resin, the cost at price_per_kg / price_per_litre, and print time, each with its error band.
+    A painted model adds its filament changes (purge grams, swap time; holds = filaments the printer
+    holds, 0 = from the printer). Supports are not counted. Needs a closed solid. Changes nothing."""
+    return await _run(ctx, service.estimate_cost, printer_id, material, infill_percent, price_per_kg,
+                      price_per_litre, holds, layer_mm, 0.0, scale_unit)
+
+
 @mcp.tool(**_hints("Measure wall thickness", **LOOK))
 async def check_walls(ctx: Context, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> str:
     """Measure wall thickness and report where it is thinner than min_wall_mm (or what nozzle_mm can print)."""
@@ -797,8 +825,9 @@ def prepare_for_print(path: str, printer: str = "", height_mm: str = "") -> str:
     return (f"Use the Meshwright tools to get {path} ready to print"
             + (f" on {printer}" if printer else "")
             + (f" at {height_mm} mm on its longest side" if height_mm else "") + ".\n"
-            "Load it and look at it with snapshot. Repair it, then deal with what the check still reports "
-            "(loose pieces, slivers, thin walls). Check it against the printer"
+            "Load it and look at it with snapshot. Run make_printable for the printer (it repairs, checks the "
+            "size, thickens thin walls, checks it against the printer and estimates the cost), then deal with "
+            "what it still reports (loose pieces, slivers, a size that looks wrong). Check it against the printer"
             + (" (find its id with list_printers)" if printer else "") + ". Look again with snapshot, "
             "then save a 3MF next to the original. Tell me what was wrong, what you changed and anything "
             "you left for me to decide. Never pass force=true unless I ask.")

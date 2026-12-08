@@ -60,6 +60,15 @@ test('calls not about the model on screen are left alone', () => {
     }
 });
 
+test('the cost estimate stays with its model; forgetting a slicer match is about the printer', () => {
+    assert.ok(!logic.isGlobal('estimate_cost'), 'an estimate is of the model on screen');
+    assert.ok(!logic.isGlobal('calibrate_cost'));
+    assert.ok(logic.isGlobal('reset_cost_calibration'));
+    assert.ok(logic.QUIET.has('estimate_cost'), 'a late estimate for another tab is dropped quietly');
+    assert.ok(!logic.QUIET.has('auto_fix_mesh'), 'a change that finished elsewhere is still announced');
+    assert.equal(logic.DOING.calibrate_cost, 'Matching your slicer');
+});
+
 test('what a tab keeps of an answer it did not draw has no geometry in it', () => {
     const res = { success: true, tab_id: 't1', state_id: 4, preview: { vertices: 'AAAA' }, uv_layout: { lines: [1] },
         analysis: { score: 90 } };
