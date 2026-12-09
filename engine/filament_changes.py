@@ -27,6 +27,8 @@ import math
 
 import numpy as np
 
+from engine import units as UNITS
+
 # Four metres of 0.2 mm layers. A model taller than that is in the wrong units;
 # it is still answered, with fewer, thicker layers, and a note.
 MAX_LAYERS = 20_000
@@ -207,7 +209,10 @@ def plan(mesh, slots, layer_mm: float, holds: int, mm_per_unit: float = 1.0) -> 
     if used_layer > layer_mm * 1.0001:
         notes.append(f"This model is {height:,.0f} mm tall, which is probably the wrong units, so it was "
                      f"counted in {MAX_LAYERS:,} layers of {used_layer:.2f} mm instead of {layer_mm:g} mm.")
-    elif present.shape[1] < FEW_LAYERS:
+    elif present.shape[1] < FEW_LAYERS and UNITS.looks_wrong(
+            float(np.ptp(np.asarray(mesh.vertices, dtype=np.float64), axis=0).max()) * float(mm_per_unit)):
+        # Judged on the largest side, as Diagnostics does: a flat tag a few layers tall
+        # but 40 mm across is made in millimetres.
         notes.append(f"This model is only {height:.3g} mm tall, a few layers, so it is probably in "
                      "metres or inches. Fix its size (Scale) and the count will mean something.")
     return {

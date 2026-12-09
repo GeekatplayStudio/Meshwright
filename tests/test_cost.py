@@ -73,6 +73,11 @@ def test_the_model_unit_scales_everything():
     assert any("metres or inches" in n for n in C.estimate(tiny)["notes"])
 
 
+def test_a_flat_tag_in_millimetres_is_not_called_metres_or_inches():
+    tag = trimesh.creation.box((40.0, 20.0, 0.6))                      # 3 layers, 40 mm across
+    assert not any("metres or inches" in n for n in C.estimate(tag)["notes"])
+
+
 # ---------------------------------------------------------------- resin
 def test_resin_is_volume_plus_supports_and_time_is_per_layer():
     out = C.estimate(_cube(), technology="resin", layer_mm=0.05, price_per_litre=40.0)

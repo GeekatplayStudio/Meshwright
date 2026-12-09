@@ -108,9 +108,15 @@ def test_colours_side_by_side_change_on_every_layer():
 
 
 def test_a_model_in_the_wrong_units_is_answered_with_a_note():
-    mesh = _box(height=0.5)                             # half a millimetre: probably metres
+    mesh = _box(height=0.5)
+    mesh.apply_scale(0.1)                               # 1 x 1 x 0.05 mm: probably metres
+    mesh.apply_scale((1.0, 1.0, 10.0))                  # keep it 0.5 mm tall, 3 layers
     plan = F.plan(mesh, np.ones(len(mesh.faces), np.uint8), 0.2, holds=4)
     assert plan["layers"] == 3 and "metres or inches" in plan["notes"][0]
+
+    tag = _box(height=0.3)                              # a flat tag 10 mm across, 2 layers
+    plan = F.plan(tag, np.ones(len(tag.faces), np.uint8), 0.2, holds=4)
+    assert not any("metres or inches" in n for n in plan["notes"])
 
     tall = _box(height=5000.0)                          # five metres: millimetres read as tenths
     plan = F.plan(tall, np.ones(len(tall.faces), np.uint8), 0.2, holds=4)

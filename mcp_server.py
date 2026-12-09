@@ -754,9 +754,9 @@ async def export_full_colour(path: str, ctx: Context, printer_id: str = "", meth
                              layer_mm: float = 0.0, first_layer_mm: float = 0.0, backing: str = "auto",
                              scale_unit: str = "mm") -> str:
     """Save a full-colour model (make_full_colour first) for the slicer. method mixed (default): a 3MF
-    Bambu Studio 2.5.3+ opens with its own mixed filaments: filament k = tool k of printer_id, then one
-    mixed filament per mix; it must be opened on its own on an empty plate (follows Bambu Studio's
-    published format; not yet tried in Bambu Studio itself). method bands: every mix cut into layer
+    Bambu Studio 2.5.3+ opens with its own mixed filaments: filament k = tool k of printer_id (none:
+    the filaments it was mixed from), then one mixed filament per mix; it must be opened on its own as
+    a project on an empty plate, or Bambu Studio drops the mixes. method bands: every mix cut into layer
     bands, for any slicer that reads painted 3MF; the slicer must then use exactly layer_mm and
     first_layer_mm. layer_mm 0 = 0.2 (mixed) or 0.12 (bands), first_layer_mm 0 = 0.2. backing = auto,
     white, black or none. Writes a -how-to-print.txt beside it; tell the person slicer_steps and notes.

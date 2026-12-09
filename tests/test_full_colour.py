@@ -308,6 +308,16 @@ def test_a_count_is_kept_to_and_a_model_with_fewer_colours_says_so():
     assert "only 3 different colours" in FULL.notes(made, 16, 0.0, 0)[0]
 
 
+def test_a_narrow_gradient_still_gets_the_count_asked_for():
+    """Review of 2.4.13: a 256-step grey ramp fills 32 five-bit bins, and was held to 32 groups."""
+    grey = np.repeat(np.arange(256, dtype=np.uint8)[:, None], 3, axis=1)
+    colours = FULL.Colours(grey, np.ones(256))
+    assert colours.bins == 32
+    grouped = FULL.group(colours, 64)
+    assert grouped["count"] == 64
+    assert FULL.group(colours, 16)["count"] == 16          # within the bins: grouped on them, as before
+
+
 # ====================================================================== the service
 def _sphere_uv(mesh, centre):
     v = mesh.vertices - centre
@@ -400,6 +410,22 @@ def test_own_filaments_without_a_printer_are_tools_one_to_n_and_a_missing_white_
     assert any("No filament is white" in n and "light tints" in n for n in out["full_colour"]["notes"])
 
 
+def test_own_filaments_without_a_printer_are_exported_as_the_preview_mixed_them(svc, tmp_path):
+    """Review of 2.4.13: with no printer the export wrote the generic five and re-mixed every colour."""
+    own = ["#FF0000", "#FFE000", "#0000FF"]
+    svc.load(_coloured_box(tmp_path, [(10, "#ff8800"), (5, "#2244aa")]))
+    svc.full_colour(0, 0, "", own)
+    preview = svc.mix_preview(own)["mix"]
+    for given in (own, None):                                 # the panel's list, or the paint's own
+        out = svc.export_full_colour(str(tmp_path / "own.3mf"), "", "mixed", inks=given)
+        assert [f["hex"].upper() for f in out["filaments"] if f["role"] == "colour"] == own
+        assert out["replanned"] == 0 and not any("mixed again" in n for n in out["notes"])
+        assert [c["label"] for c in out["colours"]] == [c["label"] for c in preview["colours"]]
+    # A printer named: its tools, and the colours mixed again are said.
+    out = svc.export_full_colour(str(tmp_path / "p3c.3mf"), P3C, "mixed")
+    assert out["replanned"] == 2 and any("2 of the 2 colours were mixed again" in n for n in out["notes"])
+
+
 def test_a_textured_model_keeps_its_gradient_as_many_mixes(svc, tmp_path):
     assert svc.load(_textured_ball(tmp_path, _gradient()))["success"]
     out = svc.full_colour(0, 0.8, P3C)
@@ -441,9 +467,17 @@ def test_other_filaments_replan_every_colour_and_a_colour_changed_by_hand_replan
     assert cmyw["replanned"] == 2 and [i["code"] for i in cmyw["inks"]] == ["C", "M", "Y", "W"]
     before = svc.mix_preview(printer_id=P3C)["mix"]["colours"]
     svc.set_filament_colour(2, "#20C040")
+    # The edit mixes the changed colour itself (review of 2.4.13: its stored recipe
+    # used to stay the old colour's), so the preview has nothing left to re-plan.
+    stored = svc.current.paint["palette"][1]["recipe"]
+    assert stored["asked"] == "#20C040"
     after = svc.mix_preview(printer_id=P3C)["mix"]
-    assert after["replanned"] == 1 and after["colours"][0] == before[0]
+    assert after["replanned"] == 0 and after["colours"][0] == before[0]
     assert after["colours"][1]["asked"] == "#20C040" and after["colours"][1]["label"] != before[1]["label"]
+    assert after["colours"][1]["label"] == stored["label"]
+    added = svc.add_filament("#E0E040")["state_id"]
+    assert svc.current.id == added and svc.current.paint["palette"][-1]["recipe"]["asked"] == "#E0E040"
+    assert svc._full_summary(svc.current.paint, {})["colours"] == 3
 
 
 def test_the_preview_of_an_old_paint_is_exactly_what_it_was(svc, tmp_path):
@@ -515,6 +549,20 @@ def test_the_mixed_3mf_paints_every_face_with_its_tool_or_mixed_state_and_reads_
     with open(out["readme"], encoding="utf-8") as f:
         readme = f.read()
     assert all(s in readme for s in steps) and "Bambu Studio 2.5.3" in readme and "8  Cyan 70 % + Yellow 30 %" in readme
+    assert "not yet" not in readme                                     # opened in Bambu Studio 2026-12-08
+
+
+def test_notes_that_cannot_be_saved_do_not_fail_the_3mf_that_was(svc, tmp_path, monkeypatch):
+    svc.load(_coloured_box(tmp_path, [(10, _fine_hex([(4, 100)])), (5, _fine_hex([(0, 70), (2, 30)]))]))
+    svc.full_colour(0, 0, P3C)
+
+    def locked(*_a, **_k):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(MIXOUT, "write_readme", locked)
+    for method in ("mixed", "bands"):
+        out = svc.export_full_colour(str(tmp_path / f"{method}.3mf"), P3C, method)
+        assert out["success"] and out["readme"] is None and os.path.exists(out["path"])
+        assert any("how-to-print notes could not be saved" in n for n in out["notes"])
 
 
 def test_the_layer_bands_cut_each_mix_in_its_cycle_and_count_what_the_preview_counts(svc, tmp_path):
@@ -575,6 +623,20 @@ def test_an_old_paint_is_not_exported_as_full_colour_and_a_big_full_paint_not_as
                                            "colour"):
         svc.export_model(str(tmp_path / "big.3mf"), "3mf")
     assert svc.export_model(str(tmp_path / "big.obj"), "obj")["success"]
+
+
+def test_a_model_without_its_own_colours_says_its_full_paint_was_grouped_again(svc, tmp_path):
+    box = trimesh.creation.box(extents=(20, 20, 10)).subdivide().subdivide()
+    path = str(tmp_path / "plain.stl")
+    box.export(path)
+    svc.load(path)
+    st = svc.current
+    assert svc._colour_source(st) is None
+    slots = np.where(st.mesh.triangles_center[:, 2] < 0, 1, 2).astype(np.uint8)
+    _push_hexes(svc, st, [_fine_hex([(0, 70), (2, 30)]), _fine_hex([(1, 100)])], slots)
+    out = svc.full_colour(16, 0, P3C)
+    assert out["success"] and out["full_colour"]["colours"] == 2
+    assert "grouped again" in out["full_colour"]["notes"][0] and "Undo" in out["full_colour"]["notes"][0]
 
 
 def _push_hexes(svc, st, hexes, slots, operation="test_full"):

@@ -145,8 +145,16 @@ def _weighted_percentile(values, weights, percentile: float) -> float:
 
 
 def _grouping(colours: Colours, k: int) -> tuple:
-    """(centres, distinct colour -> group, radius) for k groups."""
-    centres = kmeans(colours.bin_lab, colours.bin_weight, k)
+    """
+    (centres, distinct colour -> group, radius) for k groups. On the bins, which keeps
+    a textured model's million colours fast; but when there are fewer bins than groups
+    asked (a narrow gradient: skin, sky, a grey ramp), on the distinct colours, of
+    which there are then at most 512 a bin, so a gradient can still have its 64.
+    """
+    if k > colours.bins:
+        centres = kmeans(colours.lab, colours.weight, k)
+    else:
+        centres = kmeans(colours.bin_lab, colours.bin_weight, k)
     group = _nearest(colours.lab, centres)
     de = CM.delta_e2000(colours.lab, centres[group])
     return centres, group, _weighted_percentile(de, colours.weight, PERCENTILE)
@@ -159,7 +167,7 @@ def group(colours: Colours, count: int = 0) -> dict:
     percentile), count k, auto, reached (Auto found a k within AUTO_DE)}.
     """
     count = int(count)
-    most = int(min(FULL_MAX, colours.bins))
+    most = int(min(FULL_MAX, len(colours.weight)))
     if count:
         k = int(min(count, most))
         centres, member, radius = _grouping(colours, k)
@@ -264,14 +272,17 @@ def make(face_rgb, face_area, inks, count: int = 0, model=None) -> dict:
 def notes(made: dict, count: int, total_share_out: float, out_count: int) -> list:
     """Plain sentences about how the grouping went."""
     out = []
+    # DE is a colour difference: about 2 is the least most people notice side by side,
+    # 8 a clearly related shade. Said in words first, the figure after in brackets.
     if made["auto"] and made["reached"]:
         out.append(f"Auto found that {made['clusters']} colour{'s are' if made['clusters'] != 1 else ' is'} enough "
-                   f"for this model: all but its rarest 1 % of colours lie within DE {made['radius']:g} of "
-                   f"{'them' if made['clusters'] != 1 else 'it'} (the aim is DE {AUTO_DE:g} or less).")
+                   f"for this model: all but its rarest 1 % of colours are a close shade of one of "
+                   f"{'them' if made['clusters'] != 1 else 'it'} (colour difference {made['radius']:g}; "
+                   f"the aim is {AUTO_DE:g} or less).")
     elif made["auto"]:
-        out.append(f"Even {made['clusters']} colours leave some of this model's colours far from all of them: all but "
-                   f"the rarest 1 % lie within DE {made['radius']:g} (the aim is DE {AUTO_DE:g}). Small details may "
-                   "print in a nearby colour.")
+        out.append(f"Even {made['clusters']} colours leave some of this model's colours a visibly different shade "
+                   f"from all of them (colour difference {made['radius']:g} for all but the rarest 1 %; the aim is "
+                   f"{AUTO_DE:g}). Small details may print in a nearby colour.")
     elif count and made["clusters"] < count:
         out.append(f"This model shows only {made['clusters']} different colours, so {made['clusters']} are used "
                    f"rather than {count}.")
@@ -281,7 +292,7 @@ def notes(made: dict, count: int, total_share_out: float, out_count: int) -> lis
     if out_count:
         out.append(f"{out_count} colour{'s are' if out_count != 1 else ' is'} out of reach of these filaments "
                    f"({total_share_out:.0%} of the surface): {'they print' if out_count != 1 else 'it prints'} as the "
-                   f"nearest mix, more than DE {GAMUT.OUT_OF_GAMUT:g} away.")
+                   f"nearest mix, a visibly different shade (colour difference over {GAMUT.OUT_OF_GAMUT:g}).")
     return out
 
 

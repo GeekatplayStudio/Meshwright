@@ -267,17 +267,15 @@
             return METHODS.includes(method) ? method : 'mixed';
         },
 
-        /* The line under the method choice. Says beside the method that the mixed
-           filaments export follows Bambu Studio's published source and has not been tried
-           in Bambu Studio itself yet. */
+        /* The line under the method choice: which slicer each method is for. */
         methodHint(method) {
             if (logic.cleanMethod(method) === 'bands') {
                 return 'For any slicer that paints by colour: each mixed colour is cut into thin bands, one filament a '
                     + 'band. Set the same layer heights in your slicer, or the colours land in the wrong layers.';
             }
             return 'For Bambu Studio 2.5.3 or later (also Snapmaker Orca FullSpectrum): each colour becomes one of '
-                + 'its mixed filaments and the slicer mixes it as it prints. Made to Bambu Studio\'s published '
-                + 'format; not yet tried in Bambu Studio itself, so print the calibration card first.';
+                + 'its mixed filaments and the slicer mixes it as it prints. Open the file on its own, on an empty '
+                + 'plate, so the mixes come in.';
         },
 
         /* How the Layers view draws a mix for an export method: 'sublayers' (Bambu's
@@ -864,17 +862,18 @@
 
         /* Whether the Export full colour block shows, and what it says above its buttons.
            Shown for a filament printer with two or more colour tools, and with no
-           printer chosen (the engine then exports cyan, magenta, yellow, white and black
-           as five filaments); hidden for a resin printer or one with fewer than two
-           colour tools, which the notes above already explain. `src` is source().
-           Returns {show, ready, note}: `ready` false while the tools are being read. */
+           printer chosen (the engine then exports the filaments the colours were mixed
+           from, in order, as filaments 1 to N); hidden for a resin printer or one with
+           fewer than two colour tools, which the notes above already explain. `src` is
+           source(). Returns {show, ready, note}: `ready` false while the tools are being read. */
         exportShows(printer, src, inks) {
             const hidden = { show: false, ready: false, note: '' };
             if (!printer) {
                 const own = Array.isArray(inks) && inks.length && !logic.isDefault(inks);
                 return { show: true, ready: true,
-                    note: 'No printer is chosen, so the 3MF has cyan, magenta, yellow, white and black as filaments 1 to 5.'
-                        + (own ? ' That is not the inks above: choose your printer in Print check to export with your own filaments.' : '') };
+                    note: own
+                        ? `No printer is chosen, so the 3MF has the ${inks.length} filaments above, in that order, as filaments 1 to ${inks.length}.`
+                        : 'No printer is chosen, so the 3MF has cyan, magenta, yellow, white and black as filaments 1 to 5.' };
             }
             if (printer.technology === 'resin' || !src) return hidden;
             const tools = src.tools && Array.isArray(src.tools.slots) ? src.tools : null;
@@ -977,7 +976,8 @@
                 } else if (cut.length) {
                     lines.push(`${capital(cut.join(', '))}.`);
                 }
-                const readme = r.readme || (r.path ? `${baseName(r.path).replace(/\.3mf$/i, '')}-how-to-print.txt` : '');
+                // No readme: it could not be written, and a note says so.
+                const readme = r.readme || '';
                 if (readme) lines.push(`These steps are saved beside it too, in ${baseName(readme)}.`);
             }
             const steps = (Array.isArray(r.slicer_steps) ? r.slicer_steps : [])

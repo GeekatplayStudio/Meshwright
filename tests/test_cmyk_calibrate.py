@@ -241,7 +241,8 @@ def test_a_fit_no_better_than_the_card_is_reported_and_cannot_be_kept(tmp_path, 
     result = CAL.fit(card, measured)
     assert result["better"] is False and result["check"]["median"] >= result["before_mixed"]["median"]
     assert result["notes"][0].startswith("On tiles it was not fitted to, the fitted model is no closer")
-    assert any("is still DE" in n and "right tile" in n for n in result["notes"])
+    assert any("visibly different shade" in n and "colour difference" in n and "right tile" in n
+               for n in result["notes"])
 
     from engine.service import ServiceError
     shown = svc.fit_mixing_calibration(path, measured, "", False)

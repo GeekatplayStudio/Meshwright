@@ -177,14 +177,20 @@ def cycle(parts) -> list:
     layer that mix appears; this cycle counts equal layers from the bed, as the bands
     export cuts them. The order inside the repeat is the same.
     """
-    parts = [(int(ink), float(share)) for ink, share in parts]
+    return list(_cycle(tuple((int(ink), float(share)) for ink, share in parts)))
+
+
+# A plan asks for the cycle of every fine recipe (some 1,600 with nine inks), each a
+# few dozen Fraction sums: worked out once per recipe, not on every plan.
+@lru_cache(maxsize=16384)
+def _cycle(parts: tuple) -> tuple:
     total = sum(share for _, share in parts)
     if not parts or total <= 0:
         raise ValueError("A recipe needs at least one filament with a share.")
     snapped = [(ink, snap(share / total)) for ink, share in parts]
     snapped = [(ink, s) for ink, s in snapped if s > 0]
     if len(snapped) <= 1:
-        return [snapped[0][0] if snapped else max(parts, key=lambda p: p[1])[0]]
+        return (snapped[0][0] if snapped else max(parts, key=lambda p: p[1])[0],)
     whole = sum(s for _, s in snapped)
     shares = [s / whole for _, s in snapped]
     period = lcm(*(s.denominator for s in shares))
@@ -200,7 +206,7 @@ def cycle(parts) -> list:
                 chosen = k
         counters[chosen] -= 1
         out.append(snapped[chosen][0])
-    return out
+    return tuple(out)
 
 
 def sublayers(parts) -> list:

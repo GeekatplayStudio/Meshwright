@@ -1740,7 +1740,9 @@
             // '' as the path: the desktop part asks where to save, as Export does.
             res = kind === 'card'
                 ? await fn('', printerId, s.layer_mm, s.first_layer_mm, s.backing)
-                : await fn('', printerId, method, s.layer_mm, s.first_layer_mm, s.backing, mixUnit());
+                // No printer: the filaments listed above, as the preview mixed them.
+                : await fn('', printerId, method, s.layer_mm, s.first_layer_mm, s.backing, mixUnit(),
+                    printerId ? null : L.toSend(prefs.mix.inks));
         } catch (e) {
             res = { success: false, thrown: e && e.message ? e.message : String(e) };
         } finally {

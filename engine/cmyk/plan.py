@@ -106,7 +106,9 @@ def _choose(de, recipes, black, limit: float = GAMUT.OUT_OF_GAMUT) -> np.ndarray
     near = de <= nearest + T6_TOLERANCE
     near &= (de <= limit) | (nearest > limit)
     labs = np.array([r["lab"] for r in recipes], dtype=np.float64)
-    near &= GAMUT.distances(labs, labs)[de.argmin(axis=1)] <= T6_SAME_LOOK
+    # Only the rows of each target's nearest recipe: the whole recipe x recipe table is
+    # millions of DE2000s with nine inks, and the same rows of it.
+    near &= GAMUT.distances(labs[de.argmin(axis=1)], labs) <= T6_SAME_LOOK
     inks = np.array([len(r["parts"]) for r in recipes], dtype=np.float64)
     no_black = np.array([0.0 if black is not None and any(i == black for i, _ in r["parts"]) else 1.0
                          for r in recipes])

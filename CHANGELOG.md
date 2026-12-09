@@ -2,6 +2,37 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.14] - 2026-12-08
+
+Full colour, checked in Bambu Studio and tightened. From the second engineer's review of 2.4.13.
+
+### Fixed
+- **With no printer chosen, Export full colour now writes the filaments listed in the panel**, in
+  that order, with the mixes the panel showed. It used to write cyan, magenta, yellow, white and
+  black and quietly mix every colour again. When a chosen printer's tools do mean mixing colours
+  again, the result says how many.
+- **Asking for 64 colours on a smooth gradient gives 64.** A narrow range of colours (skin, sky, a
+  grey ramp) was held to 32 and told it had only 32 colours.
+- **A colour changed or added by hand gets its own mix straight away**, instead of keeping the old
+  colour's mix until the next preview.
+- **Making full colour again on a model with no colours of its own** says that it is grouping the
+  last full-colour paint again, which can join colours but not split them, and to Undo for more.
+- **A how-to-print file that cannot be saved no longer fails an export whose 3MF was saved.** The
+  result says so, and the steps are still shown.
+- The "only so many layers tall" note counts a first layer of a different height correctly.
+- A flat model only a few layers tall, such as a 0.6 mm tag 40 mm across, is no longer called
+  "probably in metres or inches" by Cost and time or filament changes. Only a model under 1.5 mm
+  on its largest side is.
+
+### Changed
+- **Bambu Studio mixed filaments are confirmed:** the exported 3MF opens in Bambu Studio with its
+  mixes loaded. The "not yet tried in Bambu Studio" warnings are gone.
+- Mixing a colour with many filaments is about a hundred times faster (0.7 s to under 0.01 s with
+  nine), which keeps the preview quick on printers with many tools.
+- Notes about colour accuracy say it in words first ("a close shade", "a visibly different shade"),
+  with the colour difference figure in brackets. Messages that pointed to Use CMYK now point to
+  Full colour or Print check.
+
 ## [2.4.13] - 2026-12-08
 
 **Full colour.** Print almost every colour of a model from five spools: cyan, magenta, yellow,

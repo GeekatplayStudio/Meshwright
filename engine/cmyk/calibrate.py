@@ -464,7 +464,8 @@ def fit(card: dict, measured, base: MODEL.Params = MODEL.PRUSA_V7) -> dict:
     better = check["median"] < before_mixed["median"]
     if not better:
         notes.append(f"On tiles it was not fitted to, the fitted model is no closer than the card's own predictions "
-                     f"(DE {check['median']:g} against {before_mixed['median']:g}), so it would not improve them. "
+                     f"(colour difference {check['median']:g} against {before_mixed['median']:g}), so it would not "
+                     "improve them. "
                      "Check that each colour was typed against the right tile and measured on a side wall, then "
                      "fit again.")
     for name in edge:
@@ -474,10 +475,11 @@ def fit(card: dict, measured, base: MODEL.Params = MODEL.PRUSA_V7) -> dict:
     if not info["settled"]:
         notes.append("The fit stopped at its time limit before it had fully settled, so it may be a little short of "
                      "its best. The figures above are for the model as it stopped.")
-    far =[(float(d), t) for d, t in zip(de_after, tiles) if d > LEFTOVER_DE]
+    far = [(float(d), t) for d, t in zip(de_after, tiles) if d > LEFTOVER_DE]
     for d, tile in sorted(far, key=lambda x: -x[0])[:3]:
-        notes.append(f"Tile {tile['pos']} ({tile['label']}) is still DE {d:.1f} off after the fit. Check that it was "
-                     "typed against the right tile and measured on a side wall, not the top.")
+        notes.append(f"Tile {tile['pos']} ({tile['label']}) still prints a visibly different shade from the fit "
+                     f"(colour difference {d:.1f}). Check that it was typed against the right tile and measured on a "
+                     "side wall, not the top.")
 
     per_tile = [{"pos": t["pos"], "label": t["label"], "predicted_hex": t["predicted_hex"],
                  "measured_hex": CM.lab_to_hex(measured[t["pos"]]), "fitted_hex": CM.lab_to_hex(lab),

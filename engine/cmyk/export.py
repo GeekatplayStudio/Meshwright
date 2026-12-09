@@ -196,7 +196,16 @@ FLAT_NORMAL_Z = 0.99
 FLAT_SHARE = 0.05
 
 
-def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int | None, layer_mm: float) -> list:
+def layers_words(layers: int, layer_mm: float, first_mm: float = 0.0) -> str:
+    """'12 layers of 0.12 mm', or '12 layers (the first 0.2 mm, then 0.12 mm)'."""
+    noun = f"{layers:,} layer{'s' if layers != 1 else ''}"
+    if first_mm > 0 and abs(first_mm - layer_mm) > 1e-9 and layers > 1:
+        return f"{noun} (the first {first_mm:g} mm, then {layer_mm:g} mm)"
+    return f"{noun} of {(first_mm if layers == 1 and first_mm > 0 else layer_mm):g} mm"
+
+
+def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int | None, layer_mm: float,
+                     first_mm: float = 0.0) -> list:
     """Sentences about mixed colours the layers cannot mix: on flat faces, or on too few layers.
     `layers` None skips the second (sublayers mix inside every layer, however few)."""
     face_recipe = np.asarray(face_recipe, dtype=np.int64)
@@ -215,7 +224,7 @@ def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int | N
     used = np.unique(face_recipe[on_mixed])
     longest = max(used, key=lambda r: len(pattern_list[r]))
     if layers is not None and layers < len(pattern_list[longest]):
-        notes.append(f"This model is only {layers} layer{'s' if layers != 1 else ''} of {layer_mm:g} mm tall, fewer "
+        notes.append(f"This model is only {layers_words(layers, layer_mm, first_mm)} tall, fewer "
                      f"than the {len(pattern_list[longest])} that {labels[longest]} takes to mix, so it prints as "
                      "single filaments. Check its size (Scale) and the unit it was made in, then export again.")
     return notes
@@ -268,8 +277,8 @@ def write_readme(path: str, title: str, steps, filament_list, backing, notes=(),
         lines += ["Backing: none. The painted colour fills the part.", ""]
     lines += list(notes) + ([""] if notes else []) + list(more)
     lines += [""] + list(ending if ending is not None else
-                         ["This is Meshwright's first mixed export. Do the steps above: the colours only mix",
-                          "if the slicer's layers are the ones the file was cut for."]) + [""]
+                         ["Do the steps above: the colours only mix if the slicer's layers are the ones the",
+                          "file was cut for."]) + [""]
     out = readme_path(path)
     with open(out, "w", encoding="utf-8", newline="\r\n") as handle:
         handle.write("\n".join(lines))

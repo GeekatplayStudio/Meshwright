@@ -27,6 +27,8 @@ import math
 
 import numpy as np
 
+from engine import units as UNITS
+
 # g/cm³, the values on the spool label of common filaments (PLA 1.24 is Prusament's
 # and Bambu's datasheet figure; the others are the usual published densities).
 MATERIALS = {
@@ -140,7 +142,8 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
     if volume <= 0:
         raise NotEstimable("This model encloses no volume, so there is nothing to print. "
                            "Repair it, or give it thickness where it was made.")
-    height = float(np.ptp(np.asarray(mesh.vertices, dtype=np.float64)[:, 2])) * scale
+    span = np.ptp(np.asarray(mesh.vertices, dtype=np.float64), axis=0) * scale
+    height, largest = float(span[2]), float(span.max())
     layer_mm = float(layer_mm)
     layers = max(1, int(math.ceil(height / layer_mm))) if layer_mm > 0 else 1
     calibration = calibration or {}
@@ -207,9 +210,11 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
         "band": {"material": band[0], "time": band[1]},
         "calibrated": calibrated, "notes": notes,
     })
-    if layers < 5:
-        notes.append(f"This model is only {height:.3g} mm tall, so it is probably in metres or inches. "
-                     "Set its real size (Scale) and estimate again.")
+    # Judged on the largest side, the line Diagnostics and Fix scale draw: a flat 0.3 mm
+    # tag 40 mm across is a few layers tall but made in millimetres all the same.
+    if layers < 5 and UNITS.looks_wrong(largest):
+        notes.append(f"This model measures only {largest:.3g} mm across, so it is probably in metres or "
+                     "inches. Set its real size (Scale) and estimate again.")
     return out
 
 

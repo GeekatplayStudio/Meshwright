@@ -488,14 +488,15 @@ would put a colour your tools can reach out of reach.
 Under the cost line, **Export full colour** saves a 3MF in one of two ways:
 
 - **Bambu Studio mixed filaments** (recommended). Filament 1 in the file is tool 1 of your printer,
-  filament 2 is tool 2, and so on; after them come the mixes as Bambu Studio's own mixed filaments,
+  filament 2 is tool 2, and so on (with no printer chosen, the filaments listed under Inks, in that
+  order); after them come the mixes as Bambu Studio's own mixed filaments,
   and every part of the model is painted with its filament or mix. Bambu Studio then prints the
   sublayers itself. **Open the file on its own in Bambu Studio 2.5.3 or later, on an empty plate**
   (double-click it, or File > Open): added to a plate that already has something on it, the mixes
   are lost. Turn on **Mixed color sublayer** under Quality for the smoothest mixes; Bambu's guide
   suggests 0.2 mm layers with a 0.4 mm nozzle. Snapmaker Orca's FullSpectrum edition reads the same
-  mixes. This is the first version, written from how Bambu Studio's own code reads mixed filaments
-  from other programs; if the mixes do not appear, use layer bands and tell us.
+  mixes. If the mixes do not appear, check the Bambu Studio version and that the file was opened
+  on its own, or use layer bands.
 - **Layer bands, any slicer.** Each mixed part of the surface is cut into thin bands, one per
   layer, and each band is painted with the filament that layer calls for, in turn (70 % cyan with
   30 % yellow prints 7 layers of cyan to 3 of yellow in every 10). Bambu Studio, Orca Slicer and

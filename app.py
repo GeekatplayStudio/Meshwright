@@ -544,20 +544,23 @@ class AppApi:
 
     @_guarded
     def export_full_colour(self, path: str = "", printer_id: str = "", method: str = "mixed", layer_mm: float = 0.0,
-                           first_layer_mm: float = 0.0, backing: str = "auto", scale_unit: str = "mm") -> dict:
+                           first_layer_mm: float = 0.0, backing: str = "auto", scale_unit: str = "mm",
+                           inks=None) -> dict:
         """
         The full-colour 3MF. The window sends no path and is asked where with the save
         dialog; what the engine can refuse first (no full-colour paint, no tool for the
-        backing, too many mixes, bad heights) is refused before it opens.
+        backing, too many mixes, bad heights) is refused before it opens. With no
+        printer, `inks` are the filaments listed in the panel.
         """
         if not path:
             with self.svc.lock:
                 self.svc._full_export_plan(self.svc._full_painted(), printer_id, method, layer_mm, first_layer_mm,
-                                           backing)
+                                           backing, inks)
             path = self._save_dialog(self.svc.default_export_name("-full-colour", ".3mf"), _MIXED_3MF)
             if not path:
                 return {"success": False, "canceled": True}
-        return self.svc.export_full_colour(path, printer_id, method, layer_mm, first_layer_mm, backing, scale_unit)
+        return self.svc.export_full_colour(path, printer_id, method, layer_mm, first_layer_mm, backing, scale_unit,
+                                           inks)
 
     @_guarded
     def mixing_card(self, path: str = "", printer_id: str = "", layer_mm: float = 0.0,

@@ -461,7 +461,8 @@ test('Export the mix shows for two or more colour tools, or no printer; never fo
     same([none.show, none.ready], [true, true]);
     assert.equal(none.note, 'No printer is chosen, so the 3MF has cyan, magenta, yellow, white and black as filaments 1 to 5.');
     const own = logic.exportShows(null, { use: 'inks' }, [{ hex: '#ff0000' }, { hex: '#00ff00' }]);
-    assert.match(own.note, /That is not the inks above: choose your printer in Print check/, 'other inks: said plainly');
+    assert.equal(own.note, 'No printer is chosen, so the 3MF has the 2 filaments above, in that order, as filaments 1 to 2.',
+        'other inks: exported as listed, as the preview mixed them');
 
     const hidden = { show: false, ready: false, note: '' };
     same(logic.exportShows({ ...p3c, technology: 'resin' }, { use: 'inks' }, []), hidden, 'resin');
@@ -505,6 +506,7 @@ test('the backing says which filament fills the inside, and why', () => {
 // What export_mixed sends back (2410 contract), for a P3C with five colour tools.
 const EXPORTED = {
     success: true, path: 'C:\\Users\\Ann\\Prints\\frog-mixed.3mf',
+    readme: 'C:\\Users\\Ann\\Prints\\frog-mixed-how-to-print.txt',
     filaments: [
         { tool: 1, role: 'colour', hex: '#009bc3', name: 'Cyan', code: 'C' },
         { tool: 2, role: 'colour', hex: '#c9378c', name: 'Magenta', code: 'M' },
@@ -943,10 +945,11 @@ test('the two ways, the Colours choice and the export method are remembered safe
     assert.equal(logic.isFull(null), false);
 });
 
-test('the method hint says the mixed export is untested in Bambu Studio, beside the method', () => {
+test('the method hint says which slicer each method is for, and how the mixes come in', () => {
     const mixed = logic.methodHint('mixed');
     assert.match(mixed, /^For Bambu Studio 2\.5\.3 or later \(also Snapmaker Orca FullSpectrum\)/);
-    assert.match(mixed, /not yet tried in Bambu Studio itself, so print the calibration card first\.$/);
+    assert.match(mixed, /Open the file on its own, on an empty plate, so the mixes come in\.$/);
+    assert.doesNotMatch(mixed, /not yet tried/);
     assert.match(logic.methodHint('bands'), /^For any slicer that paints by colour: .*Set the same layer heights in your slicer/);
     assert.match(logic.exportSettingsHint({ layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' }, 'mixed'),
         /^The layers are drawn and counted at 0\.12 mm, first layer 0\.2 mm; your slicer's own layer height decides the print\. Bambu's guide suggests 0\.2 mm layers with a 0\.4 mm nozzle for mixed colours\. Backing: White inside a light model/);
@@ -1064,7 +1067,7 @@ test('the fade of sublayers: one repeat is one layer, and the thinnest sublayer 
 
 test('the full-colour export result: mixed filaments for Bambu Studio, or layer bands', () => {
     const mixed = logic.exportResult({
-        success: true, method: 'mixed', path: 'C:/prints/frog-full.3mf',
+        success: true, method: 'mixed', path: 'C:/prints/frog-full.3mf', readme: 'C:/prints/frog-full-how-to-print.txt',
         filaments: [{ tool: 1, name: 'cyan' }, { tool: 2, name: 'Magenta' }, { tool: 3, name: 'Yellow' }, { tool: 4, name: 'White' }, { tool: 5, name: 'Black' }],
         mixes: [{ state: 6, label: 'C70 Y30' }, { state: 7, label: 'M60 Y40' }],
         backing: { tool: 4, name: 'White', why: 'The model is mostly light.' }, layer_mm: 0.12, layers: 300,
@@ -1080,6 +1083,9 @@ test('the full-colour export result: mixed filaments for Bambu Studio, or layer 
         'These steps are saved beside it too, in frog-full-how-to-print.txt.',
     ]);
     same(mixed.steps, ['Open this file on its own in Bambu Studio 2.5.3 or later, on an empty plate.']);
+    // The notes could not be saved: no line pointing at a file that is not there.
+    const noReadme = logic.exportResult({ success: true, method: 'mixed', path: 'C:/prints/frog-full.3mf', mixes: [] }, 'full');
+    assert.ok(!noReadme.lines.some(l => l.includes('saved beside it')));
     const bands = logic.exportResult({ success: true, method: 'bands', path: 'C:/p/a.3mf', layer_mm: 0.12, first_layer_mm: 0.2,
         layers: 100, faces_before: 1000, faces_after: 5000, mixed_colours: 3, backing: null }, 'full', 'none');
     assert.equal(bands.stepsLabel, 'Before you print, in your slicer:');
