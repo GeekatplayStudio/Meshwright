@@ -229,6 +229,30 @@ below is thrown away. Undo puts it back.
 If the model has holes where the cut goes, the cut face cannot be closed, and Meshwright says so
 and changes nothing: run **Repair** first, then cut.
 
+### Fit your printer
+
+For a model bigger than your printer. Choose your printer in **Print check** first; the Cut card
+then says whether the model fits it as it stands, and if not, how many parts it needs, for
+example *cut into 4 parts (2 side to side × 2 front to back)*.
+
+- **Cut to fit** makes those cuts: the fewest straight cuts that leave every part small enough
+  for the plate (5 mm is kept free round the edge for a brim) and the printer's height, with
+  equal parts along each direction. Every cut face is closed, as with Cut. The parts are moved a
+  little apart.
+- **Lay out on the plate** puts the parts flat on the plate, 5 mm apart, turning one a quarter if
+  it fits better that way. When one plate is not enough, the next plate is laid beside the first.
+  Pieces that touch or sit inside each other (an eye in a head) stay together as one part.
+  It also works on any model made of several pieces, not only one you cut.
+
+Both are one Undo step each. To keep the parts apart in your slicer, export **3MF** with **Each
+part its own object** ticked (it shows when the model has more than one piece): each part arrives
+as an object of its own, and the slicer's **Arrange** spreads them over its plates.
+
+The cuts follow the model as it stands now: turn it first if it would fit better lying down.
+Parts are told apart by the boxes round them, so the two halves of a slanted cut, whose boxes
+overlap, count as one part. **Print check** judges a model in parts part by part: it fits when
+each part fits the plate.
+
 ## Fix scale — a model in the wrong units
 
 A model file does not say which units its numbers are in. Meshwright reads them as millimetres,

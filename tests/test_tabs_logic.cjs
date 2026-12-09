@@ -75,6 +75,17 @@ test('the mixing preview stays with its model, and a late one for another tab is
     assert.equal(logic.DOING.mix_preview, undefined, 'never announced as finished work');
 });
 
+test('Fit your printer stays with its model: the plan is a quiet look, the cut and the lay-out are announced', () => {
+    for (const name of ['fit_plan', 'cut_to_fit', 'lay_out']) {
+        assert.ok(!logic.isGlobal(name), `${name}: about the model on screen when it was asked`);
+    }
+    assert.ok(logic.QUIET.has('fit_plan'), 'it changes nothing: a late plan for another tab is dropped quietly');
+    assert.equal(logic.DOING.fit_plan, undefined, 'never announced as finished work');
+    assert.ok(!logic.QUIET.has('cut_to_fit') && !logic.QUIET.has('lay_out'), 'a change that finished elsewhere is announced');
+    assert.equal(logic.DOING.cut_to_fit, 'Cutting to fit the printer');
+    assert.equal(logic.DOING.lay_out, 'Laying out the parts');
+});
+
 test('Make printable stays with its model; Stop reaches it on whichever tab it runs', () => {
     assert.ok(!logic.isGlobal('make_printable'), 'a run is about the model on screen when it was asked');
     assert.equal(logic.DOING.make_printable, 'Make printable', 'named in the "finished in another tab" toast');

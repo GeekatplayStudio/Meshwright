@@ -735,6 +735,21 @@ class AppApi:
         return self.svc.cut_flat_bottom(height_mm)
 
     @_guarded
+    def fit_plan(self, printer_id: str = "", build_mm=None, margin_mm=None, scale_unit: str = "mm") -> dict:
+        return self.svc.fit_plan(printer_id, build_mm, margin_mm, scale_unit)
+
+    @_guarded
+    @_heavy("cut_to_fit")
+    def cut_to_fit(self, printer_id: str = "", build_mm=None, margin_mm=None, gap_mm=None,
+                   scale_unit: str = "mm") -> dict:
+        return self.svc.cut_to_fit(printer_id, build_mm, margin_mm, gap_mm, scale_unit)
+
+    @_guarded
+    @_heavy("lay_out")
+    def lay_out(self, printer_id: str = "", build_mm=None, spacing_mm=None, scale_unit: str = "mm") -> dict:
+        return self.svc.lay_out(printer_id, build_mm, spacing_mm, scale_unit)
+
+    @_guarded
     @_heavy("optimize_pieces")
     def optimize_pieces(self, indices, keep_fraction: float = 0.5) -> dict:
         return self.svc.optimize_pieces(indices, keep_fraction)
@@ -1014,8 +1029,12 @@ class AppApi:
         return self.export_model_file("stl", scale_unit, align_origin)
 
     @_guarded
-    def export_model_file(self, export_format: str = "stl", scale_unit: str = "mm", align_origin: bool = True) -> dict:
+    def export_model_file(self, export_format: str = "stl", scale_unit: str = "mm", align_origin: bool = True,
+                          parts: bool = False) -> dict:
         self.svc._require()
+        if parts and str(export_format).lower() != "3mf":
+            # Said before the Save dialog, not after the person has chosen a name.
+            raise ValidationError("Each part its own object works for 3MF only. Choose 3MF, then save again.")
         export_formats = {
             "stl": ("STL", "*.stl"), "obj": ("Wavefront OBJ", "*.obj"),
             "ply": ("PLY", "*.ply"), "off": ("OFF", "*.off"),
@@ -1031,7 +1050,7 @@ class AppApi:
                                  (f'{label} ({pattern})', 'All files (*.*)'))
         if not path:
             return {"success": False, "canceled": True}
-        return self.svc.export_model(path, fmt, scale_unit, align_origin)
+        return self.svc.export_model(path, fmt, scale_unit, align_origin, parts=bool(parts))
 
     # ------------------------------------------------------------------ make printable
     @_guarded

@@ -2,6 +2,33 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.5.2] - 2026-12-09
+
+**Fit your printer.** Cut a model that is too big into the fewest parts that fit, and lay them
+out on the plate.
+
+### Added
+- **Cut to fit** (Cut card, *Fit your printer*). For the printer chosen in Print check, the card
+  says whether the model fits as it stands, and if not how many parts it needs. Cut to fit makes
+  the fewest straight cuts that leave every part within the plate (5 mm kept free round the edge)
+  and the printer's height, equal parts along each direction, every cut face closed.
+- **Lay out on the plate.** The parts go flat on the plate, 5 mm apart, each turned a quarter if
+  that fits better; further plates beside the first when one is not enough. Pieces that touch or
+  sit inside each other stay together. Works on any model of several pieces.
+- **Each part its own object** when exporting 3MF, with or without filament colours, so the
+  slicer receives the parts separately and its Arrange can spread them over its plates.
+- MCP tools `fit_plan`, `cut_to_fit` and `lay_out_parts` (77 in all); `export_model` takes `parts`.
+
+### Changed
+- **Print check** judges a model in separate parts part by part: it fits when each part fits the
+  plate, since the parts can go on plates of their own. Before, a model cut to fit and laid out
+  was measured as a whole and told to shrink.
+- **Moving pieces** starts at once on a large model: picking up the selection took about a fifth
+  of a second on 1.3 million faces, now a few thousandths.
+
+### Not yet
+- The cut face still shows one colour of the texture around it; a texture of its own is later work.
+
 ## [2.5.1] - 2026-12-08
 
 ### Fixed

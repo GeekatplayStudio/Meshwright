@@ -358,3 +358,151 @@ test('what was done is said in plain words, with what Undo does', () => {
     assert.equal(tiny.kind, 'warn');
     assert.match(tiny.notes[0], /add a brim in your slicer, or undo and cut a little higher/);
 });
+
+/* ---------------------------------------------------------------- fit your printer */
+const P1S = { printer: 'Bambu Lab P1S', build_mm: [256, 256, 256], margin_mm: 5 };
+
+test('the engine axes are named as the card names its directions', () => {
+    assert.equal(logic.axisWord('x'), 'side to side');
+    assert.equal(logic.axisWord('y'), 'front to back');
+    assert.equal(logic.axisWord('z'), 'across');
+    assert.equal(logic.axisWord('w'), '');
+    // The same words as the direction buttons, so the plan and the buttons agree.
+    assert.equal(logic.axisWord('x'), logic.dir('side').label.toLowerCase());
+    assert.equal(logic.axisWord('y'), logic.dir('front').label.toLowerCase());
+    assert.equal(logic.axisWord('z'), logic.dir('across').label.toLowerCase());
+});
+
+test('how the parts are cut is said one way or several', () => {
+    assert.equal(logic.howCut([2, 1, 1]), 'side to side');
+    assert.equal(logic.howCut([1, 1, 3]), 'across');
+    assert.equal(logic.howCut([2, 2, 1]), '(2 side to side × 2 front to back)');
+    assert.equal(logic.howCut([2, 3, 2]), '(2 side to side × 3 front to back × 2 across)');
+    assert.equal(logic.howCut([1, 1, 1]), '');
+    assert.equal(logic.howCut(null), '');
+    assert.equal(logic.size([256, 256, 256]), '256 × 256 × 256 mm');
+    assert.equal(logic.size([180, 180.5, 180]), '180 × 180.5 × 180 mm');
+    assert.equal(logic.size(null), '');
+    assert.equal(logic.count(1, 'part'), '1 part');
+    assert.equal(logic.count(4, 'plate'), '4 plates');
+});
+
+test('the plan line says whether the model fits, and how it would be cut', () => {
+    same(logic.planLine({ ...P1S, fits: true, parts: 1, counts: [1, 1, 1] }),
+        { text: 'Fits the Bambu Lab P1S as it stands.', note: '', kind: '' });
+    const big = logic.planLine({ ...P1S, fits: false, parts: 4, counts: [2, 2, 1], size_mm: [400, 300, 100] });
+    assert.equal(big.text, 'Too big for the Bambu Lab P1S (256 × 256 × 256 mm): cut into 4 parts (2 side to side × 2 front to back).');
+    assert.equal(big.kind, 'warn');
+    assert.equal(big.note, '', 'one piece: nothing more to say');
+    assert.equal(logic.planLine({ ...P1S, fits: false, parts: 2, counts: [1, 1, 2], size_mm: [100, 100, 400] }).text,
+        'Too big for the Bambu Lab P1S (256 × 256 × 256 mm): cut into 2 parts across.');
+    // Smaller than the plate, but not with the edge kept clear: the margin is the reason.
+    assert.equal(logic.planLine({ ...P1S, fits: false, parts: 2, counts: [2, 1, 1], size_mm: [254, 100, 100] }).text,
+        'Too big for the Bambu Lab P1S (256 × 256 × 256 mm, keeping 5 mm clear at the edge): cut into 2 parts side to side.');
+    // Pieces that are one part (an eye in a head): the whole is cut, nothing more to say.
+    const pieces = logic.planLine({ ...P1S, fits: false, parts: 2, counts: [2, 1, 1], size_mm: [400, 100, 100] }, { pieces: 3 });
+    assert.equal(pieces.note, '');
+    // Already in parts, at least one too big: the engine will not cut across them.
+    const parts = logic.planLine({ ...P1S, fits: false, parts: 4, counts: [2, 2, 1], size_mm: [800, 300, 100], parts_now: 2 });
+    assert.equal(parts.note, 'It is in 2 parts now, and at least one is too big. Undo back to the whole model, then Cut to fit.');
+    // Each part fits already (cut before, or brought back by Redo): no cut is offered.
+    same(logic.planLine({ ...P1S, fits: true, parts: 1, counts: [1, 1, 1], parts_now: 4 }),
+        { text: 'Each of its 4 parts fits the Bambu Lab P1S.', note: '', kind: '' });
+    same(logic.planLine(null), { text: '', note: '', kind: '' });
+});
+
+test('a state the card made is said as what was done, not planned again', () => {
+    assert.equal(logic.recordLine({ kind: 'fit', printer: 'Bambu Lab P1S', parts: 4 }).text,
+        'Cut into 4 parts that each fit the Bambu Lab P1S. Lay them out next.');
+    assert.equal(logic.recordLine({ kind: 'layout', printer: 'Bambu Lab P1S', parts: 4, plates: 1 }).text,
+        'Laid out: 4 parts on 1 plate of the Bambu Lab P1S.');
+    same(logic.recordLine(null), { text: '', note: '', kind: '' });
+});
+
+test('Cut to fit only when the model does not fit; Lay out whenever there is a model', () => {
+    const big = { fits: false }, fine = { fits: true };
+    same(logic.fitButtons({ hasModel: true, plan: big }), { cut: true, lay: true });
+    same(logic.fitButtons({ hasModel: true, plan: fine }), { cut: false, lay: true }, 'it fits: nothing to cut');
+    same(logic.fitButtons({ hasModel: true, plan: null }), { cut: false, lay: true }, 'no answer yet, or no printer');
+    same(logic.fitButtons({ hasModel: true, plan: big, record: { kind: 'fit' } }), { cut: false, lay: true },
+        'just cut to fit: the parts spread apart are not cut again');
+    same(logic.fitButtons({ hasModel: true, plan: big, busy: true }), { cut: false, lay: false }, 'not while busy');
+    same(logic.fitButtons({ hasModel: false, plan: big }), { cut: false, lay: false });
+    same(logic.fitButtons({ hasModel: true, plan: big, canCut: false, canLay: false }), { cut: false, lay: false },
+        'an older desktop part without the bridges');
+});
+
+test('the printer sent is the one chosen in Print check; no printer is not a fault', () => {
+    assert.equal(logic.printerArg({ id: 'bambu-p1s', name: 'Bambu Lab P1S' }), 'bambu-p1s');
+    assert.equal(logic.printerArg(null), '', 'empty: the engine uses the one it last checked against');
+    assert.equal(logic.printerArg({}), '');
+    assert.notEqual(logic.fitKey('t1#state #2', 'a'), logic.fitKey('t1#state #2', 'b'), 'another printer is asked again');
+    assert.notEqual(logic.fitKey('t1#state #2', 'a'), logic.fitKey('t1#state #3', 'a'), 'another state is asked again');
+    assert.equal(logic.needsPrinter('Choose your printer in Print check first, so Meshwright knows the size of its plate.'), true);
+    assert.equal(logic.needsPrinter('The model has no size to fit.'), false);
+    assert.equal(logic.needsPrinter(null), false);
+    // The window has no box for a build size: that part of the engine's words is left out.
+    assert.equal(logic.printerLine('Choose your printer in Print check first, so Meshwright knows the size of its '
+        + 'plate. A printer not in the list: type its build size.'),
+    'Choose your printer in Print check first, so Meshwright knows the size of its plate.');
+    assert.equal(logic.printerLine('Choose your printer in Print check first.'), 'Choose your printer in Print check first.');
+});
+
+test('what Cut to fit and Lay out did is said in plain words, with what Undo does', () => {
+    const cut = logic.fitSummary({ fit: { printer: 'Bambu Lab P1S', parts: 4, counts: [2, 2, 1], gap_mm: 5 } });
+    assert.equal(cut.status, 'Cut into 4 parts so each fits the Bambu Lab P1S. Lay them out next.');
+    same(cut.lines, [cut.status, 'The parts are 5 mm apart, and every cut face is closed flat.', 'Undo puts the model back together.']);
+    assert.equal(cut.kind, 'ok');
+
+    const one = logic.layoutSummary({ layout: { printer: 'Bambu Lab P1S', parts: 4, plates: 1, turned: 0 } });
+    assert.equal(one.status, 'Laid out: 4 parts on 1 plate of the Bambu Lab P1S.');
+    assert.ok(!one.lines.some(l => /second plate|Arrange/.test(l)), 'one plate: nothing about others');
+    assert.ok(one.lines.includes('To print, export as 3MF with Each part its own object ticked, so your slicer can move each part on its own.'));
+    assert.equal(one.lines[one.lines.length - 1], 'Undo puts the parts back where they were.');
+
+    const two = logic.layoutSummary({ layout: { printer: 'Bambu Lab P1S', parts: 7, plates: 2, turned: 2 } });
+    assert.equal(two.status, 'Laid out: 7 parts on 2 plates of the Bambu Lab P1S.');
+    assert.ok(two.lines.includes('The second plate is beside the first. In your slicer, Arrange spreads the parts over its plates.'));
+    assert.ok(two.lines.includes('2 parts were turned a quarter to fit better.'));
+    const three = logic.layoutSummary({ layout: { printer: 'X', parts: 9, plates: 3, turned: 1 } });
+    assert.ok(three.lines.includes('The other 2 plates are beside the first. In your slicer, Arrange spreads the parts over its plates.'));
+    assert.ok(three.lines.includes('1 part was turned a quarter to fit better.'));
+    const single = logic.layoutSummary({ layout: { printer: 'X', parts: 1, plates: 1, turned: 1 } });
+    assert.equal(single.status, 'Laid out: 1 part on 1 plate of the X.');
+    assert.ok(single.lines.includes('It was turned a quarter to fit better.'));
+    assert.ok(!single.lines.some(l => /Each part its own object/.test(l)), 'one part: no export advice about parts');
+});
+
+test('Export offers "Each part its own object" for 3MF of a model in pieces, off unless ticked', () => {
+    same(logic.exportParts({ format: '3mf', pieces: 4, ticked: false }), { shown: true, send: false });
+    same(logic.exportParts({ format: '3mf', pieces: 4, ticked: true }), { shown: true, send: true });
+    same(logic.exportParts({ format: '3mf', pieces: 1, ticked: true }), { shown: false, send: false }, 'one piece: an ordinary 3MF');
+    same(logic.exportParts({ format: 'stl', pieces: 4, ticked: true }), { shown: false, send: false }, '3MF only');
+    same(logic.exportParts({ format: '3MF', pieces: 2, ticked: true }), { shown: true, send: true });
+    same(logic.exportParts(), { shown: false, send: false });
+});
+
+/* ---------------------------------------------------------------- the page */
+test('every element the card uses is on the page, and Fit your printer sits under Flat bottom', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../ui/index.html'), 'utf8');
+    const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
+    const used = new Set([...source.matchAll(/\$\('([A-Za-z0-9_-]+)'\)/g)].map(m => m[1]));
+    for (const name of ['btnRepair', 'cardRepair']) used.delete(name);    // another card's, looked up only if there
+    for (const id of used) assert.ok(ids.has(id), `#${id} is used by cut.js but missing from index.html`);
+    for (const id of ['cutFitLine', 'cutFitNote', 'cutFitError', 'btnCutFit', 'btnLayOut', 'btnFitPrinter']) {
+        assert.ok(source.includes(`'${id}'`), `cut.js drives #${id}`);
+        assert.ok(ids.has(id), `#${id} is on the page`);
+    }
+    const card = html.slice(html.indexOf('id="cardCut"'), html.indexOf('</section>', html.indexOf('id="cardCut"')));
+    const at = s => { const i = card.indexOf(s); assert.ok(i >= 0, s); return i; };
+    assert.ok(at('id="cutFlatPart"') < at('id="cutFitPart"'), 'below the existing parts');
+    assert.ok(at('id="cutFitPart"') < at('id="cutResult"'), 'the result box stays last, under all three');
+    assert.match(card, />Fit your printer</);
+    assert.match(card, /id="btnCutFit"[^>]*disabled[^>]*>Cut to fit</);
+    assert.match(card, /id="btnLayOut"[^>]*disabled[^>]*>Lay out on the plate</);
+    // Export: the box is hidden and unticked until wanted, and app.js sends it only then.
+    assert.match(html, /<label class="check hidden" id="exportPartsRow"[\s\S]*?<input type="checkbox" id="chkExportParts"><span>Each part its own object<\/span>/);
+    const app = fs.readFileSync(path.join(__dirname, '../ui/js/app.js'), 'utf8');
+    assert.match(app, /if \(exportParts\(\)\.send\) args\.push\(true\);/, 'unticked, export is called exactly as before');
+    assert.match(app, /api\(\)\.export_model_file\(\.\.\.args\)/);
+});

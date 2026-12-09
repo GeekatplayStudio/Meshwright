@@ -594,6 +594,37 @@ async def cut_flat_bottom(ctx: Context, height_mm: float = 1.0) -> str:
     return await _run(ctx, service.cut_flat_bottom, height_mm, heavy="cut_flat_bottom")
 
 
+@mcp.tool(**_hints("Plan cuts to fit a printer", **LOOK))
+async def fit_plan(ctx: Context, printer_id: str = "", build_mm: list[float] | None = None,
+                   margin_mm: float = 5.0, scale_unit: str = "mm") -> str:
+    """Whether the model fits a printer as it stands, and if not, the fewest straight cuts that would
+    make every part fit: counts per axis, parts, and where each cut goes. printer_id from
+    list_printers (empty: the one last used in the print check), or build_mm = [width, depth, height]
+    for a printer not in the list. margin_mm is kept clear on the plate's width and depth. scale_unit: what
+    one unit of the model is ("mm", "cm", "in"), as for export_model. Changes nothing."""
+    return await _run(ctx, service.fit_plan, printer_id, build_mm, margin_mm, scale_unit)
+
+
+@mcp.tool(**_hints("Cut to fit a printer", **EDIT))
+async def cut_to_fit(ctx: Context, printer_id: str = "", build_mm: list[float] | None = None,
+                     margin_mm: float = 5.0, gap_mm: float = 5.0, scale_unit: str = "mm") -> str:
+    """Cut the model into the fewest equal parts that each fit the printer (see fit_plan), every cut
+    face closed, the parts moved gap_mm apart. Faces no cut touches keep their texture, colours and
+    filaments. Follow with lay_out_parts to put them on the plate. Undo takes it back."""
+    return await _run(ctx, service.cut_to_fit, printer_id, build_mm, margin_mm, gap_mm, scale_unit,
+                      heavy="cut_to_fit")
+
+
+@mcp.tool(**_hints("Lay the parts on the plate", **EDIT))
+async def lay_out_parts(ctx: Context, printer_id: str = "", build_mm: list[float] | None = None,
+                        spacing_mm: float = 5.0, scale_unit: str = "mm") -> str:
+    """Lay the model's parts flat on the printer's plate, spacing_mm apart, each turned a quarter if
+    that fits better, on further plates beside the first when one is not enough (layout.plates says
+    how many). Pieces whose boxes touch stay together as one part. Parts are only moved and turned.
+    Refused, with nothing changed, if a part is too big for the plate (use cut_to_fit). Undo takes it back."""
+    return await _run(ctx, service.lay_out, printer_id, build_mm, spacing_mm, scale_unit, heavy="lay_out")
+
+
 @mcp.tool(**_hints("Simplify some pieces", **EDIT))
 async def simplify_shells(indices: list[int], ctx: Context, keep_fraction: float = 0.5) -> str:
     """Reduce only the listed pieces, leaving the rest at full detail."""
@@ -907,12 +938,13 @@ async def export_stl(path: str, ctx: Context, scale_unit: str = "mm", align_orig
 
 @mcp.tool(**_hints("Save the model", **SAVE))
 async def export_model(path: str, ctx: Context, format: str = "", scale_unit: str = "mm",
-                       align_origin: bool = True) -> str:
+                       align_origin: bool = True, parts: bool = False) -> str:
     """Save the model. format: stl, 3mf (keeps filament colours, for the slicer), obj (with texture),
     obj_quads (four-sided faces, for sculpting and game tools), glb or gltf (with texture, for the web
-    and game engines), ply, off. Empty format takes it from the file extension."""
+    and game engines), ply, off. Empty format takes it from the file extension. parts (3MF only):
+    each part its own object, so the slicer's Arrange can spread them over its plates."""
     fmt = (format or os.path.splitext(path)[1].lstrip(".") or "stl").lower()
-    return await _run(ctx, service.export_model, path, fmt, scale_unit, align_origin)
+    return await _run(ctx, service.export_model, path, fmt, scale_unit, align_origin, parts)
 
 
 @mcp.tool(**_hints("Slicers on this PC", **LOOK))

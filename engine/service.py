@@ -1620,7 +1620,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                    "through the model.")
             return self._cut(st, n, origin, "above", 0.0, "cut_flat_bottom", {"height_mm": round(offset, 4)})
 
-    def _cut(self, st, n, origin, keep, gap, operation, detail) -> dict:
+    def _cuts(self, st, planes, keep, gap):
+        """
+        The model cut by each of `planes` ((normal, origin), in turn), with its texture
+        coordinates, colours and filaments carried through every cut. Returns
+        (vertices, faces, corner uv, rgb, paint, the last cut's info, faces cut in all).
+        """
         from engine import cut as CUT
 
         mesh = st.mesh
@@ -1630,30 +1635,278 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         layers = self._layers(st.paint)
         if layers is not None:
             values["paint"] = layers
-        with self._job(operation, "Cutting the model", faces=len(mesh.faces)):
+        vertices, faces, uv = mesh.vertices, mesh.faces, st.uv
+        info, cut_faces = None, 0
+        for n, origin in planes:
             try:
-                out = CUT.cut(mesh.vertices, mesh.faces, origin, n, keep=keep, gap=gap,
-                              corner_uv=st.uv, face_values=values or None)
+                out = CUT.cut(vertices, faces, origin, n, keep=keep, gap=gap,
+                              corner_uv=uv, face_values=values or None)
             except CUT.CutError as why:
                 raise ServiceError(f"{why} Nothing was changed.")
-            values = out["face_values"]
-            paint = None
-            if "paint" in values and st.paint is not None:
-                paint = dict(st.paint)
-                present = [key for key in self.PAINT_LAYERS if key in st.paint]
-                for column, key in enumerate(present):
-                    paint[key] = np.ascontiguousarray(values["paint"][:, column])
+            vertices, faces, uv, values = out["vertices"], out["faces"], out["corner_uv"], out["face_values"]
             info = out["info"]
+            cut_faces += info["faces_cut"]
+        paint = None
+        if "paint" in values and st.paint is not None:
+            paint = dict(st.paint)
+            present = [key for key in self.PAINT_LAYERS if key in st.paint]
+            for column, key in enumerate(present):
+                paint[key] = np.ascontiguousarray(values["paint"][:, column])
+        return vertices, faces, uv, values.get("rgb"), paint, info, cut_faces
+
+    def _cut(self, st, n, origin, keep, gap, operation, detail) -> dict:
+        with self._job(operation, "Cutting the model", faces=len(st.mesh.faces)):
+            vertices, faces, uv, rgb, paint, info, _ = self._cuts(st, [(n, origin)], keep, gap)
             area = info["cap_area"][1 if keep == "above" else 0]
-            parts = {"both": "two parts", "above": "the part above", "below": "the part below"}[keep]
+            parts = {"both": "both parts", "above": "the part above", "below": "the part below"}[keep]
             self.log(f"Cut the model across {info['faces_cut']:,} faces, keeping {parts}; the cut face is "
                      f"{area:,.1f} mm² ({info['loops']} outline{'' if info['loops'] == 1 else 's'})", "ok")
-            cut_mesh = trimesh.Trimesh(out["vertices"], out["faces"], process=False)
+            cut_mesh = trimesh.Trimesh(vertices, faces, process=False)
             res = self._commit(cut_mesh, operation,
                                {"keep": keep, "normal": [round(float(v), 6) for v in n], **detail},
-                               guard=False, uv=out["corner_uv"], rgb=values.get("rgb"), paint=paint)
+                               guard=False, uv=uv, rgb=rgb, paint=paint)
         res["cut"] = {"keep": keep, "gap_mm": gap if keep == "both" else 0.0, "area_mm2": round(area, 3),
                       "faces_cut": info["faces_cut"], "outlines": info["loops"], **detail}
+        return res
+
+    # ------------------------------------------------------------------ fitting the printer
+    def _plate(self, printer_id="", build_mm=None) -> dict:
+        """
+        The printer to fit: `printer_id` (empty: the one chosen in Print check) and its
+        build size, or `build_mm` (x, y, z) typed for a printer not in the list.
+        """
+        from engine import printers as P
+
+        pid = str(printer_id or "")[:120] or getattr(self, "_panel_printer", "") or ""
+        build = None
+        if isinstance(build_mm, (str, bytes)):
+            raise ServiceError("A build size needs three numbers above 0: width, depth and height in mm.")
+        if build_mm is not None and len(list(build_mm)):
+            build = [V.number(v, "build_mm", 0.0, 10000.0, 0.0) for v in list(build_mm)[:3]]
+            if len(build) != 3 or not all(build):
+                raise ServiceError("A build size needs three numbers above 0: width, depth and height in mm.")
+        profile = P.profile(printer_id=pid, build_mm=build)
+        if not all(profile["build_mm"]):
+            raise ServiceError("Choose your printer in Print check first, so Meshwright knows the size of its "
+                               "plate. A printer not in the list: type its build size.")
+        return profile
+
+    def _parts(self, st):
+        """
+        The model's parts: its pieces grouped where their boxes touch (fit_plate.groups).
+        Returns (lists of face numbers, one per part; the lowest corner of each part;
+        the highest).
+        """
+        from engine import fit_plate as FP
+
+        faces = np.asarray(st.mesh.faces, dtype=np.int64)
+        vertices = np.asarray(st.mesh.vertices, dtype=np.float64)
+        starts = np.asarray(st.shells.starts[:-1] if st.shells else [0], dtype=np.int64)
+        ends = np.asarray(st.shells.starts[1:] if st.shells else [len(faces)], dtype=np.int64)
+        order = None
+        if len(starts) > MAX_SHELLS:
+            # The last run is every piece past MAX_SHELLS in one (`_prepare`): its box
+            # spans them all, and after a cut it would join every part into one. Taken
+            # apart again here, by the corners its faces share.
+            from scipy.sparse import coo_matrix
+            from scipy.sparse.csgraph import connected_components
+
+            first = int(starts[-1])
+            rest = faces[first:]
+            local = rest - int(rest.min())
+            count = int(local.max()) + 1
+            graph = coo_matrix((np.ones(2 * len(local), dtype=bool),
+                                (np.concatenate([local[:, 0], local[:, 1]]),
+                                 np.concatenate([local[:, 1], local[:, 2]]))), shape=(count, count))
+            label = connected_components(graph, directed=False)[1][local[:, 0]]
+            _, label = np.unique(label, return_inverse=True)
+            inner = np.argsort(label, kind="stable")
+            order = np.concatenate([np.arange(first, dtype=np.int64), first + inner])
+            edges = first + np.concatenate([[0], np.cumsum(np.bincount(label))])
+            starts = np.concatenate([starts[:-1], edges[:-1]])
+            ends = np.concatenate([ends[:-1], edges[1:]])
+        corners = vertices[faces if order is None else faces[order]]
+        lows = np.minimum.reduceat(corners.min(axis=1), starts, axis=0)
+        highs = np.maximum.reduceat(corners.max(axis=1), starts, axis=0)
+        rows, part_lows, part_highs = [], [], []
+        for group in FP.groups(lows, highs):
+            run = np.concatenate([np.arange(starts[i], ends[i], dtype=np.int64) for i in group])
+            rows.append(run if order is None else order[run])
+            part_lows.append(lows[group].min(axis=0))
+            part_highs.append(highs[group].max(axis=0))
+        return rows, np.asarray(part_lows), np.asarray(part_highs)
+
+    UNIT_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4}
+
+    def _unit_mm(self, scale_unit) -> float:
+        """Millimetres in one unit of the model, as Export's "Model made in" says."""
+        return self.UNIT_MM[V.choice(scale_unit or "mm", "scale_unit", tuple(self.UNIT_MM), "mm")]
+
+    def _fit_plan(self, st, profile, margin, mm=1.0):
+        """
+        The cut plan for the whole model, in millimetres (`mm` in one model unit); but a
+        model already in parts that each fit (cut to fit before, or laid out) needs no
+        cut, whatever its overall size. Returns (plan, how many parts it is in now).
+        """
+        from engine import fit_plate as FP
+
+        vertices = np.asarray(st.mesh.vertices, dtype=np.float64)
+        try:
+            plan = FP.plan((vertices.max(axis=0) - vertices.min(axis=0)) * mm, profile["build_mm"], margin)
+            parts_now = 1
+            if not plan["fits"] and st.shells:
+                _, lows, highs = self._parts(st)
+                parts_now = len(lows)
+                if parts_now > 1:
+                    sizes = (highs - lows) * mm
+                    each = [FP.plan(size, profile["build_mm"], margin) for size in sizes]
+                    if all(p["fits"] for p in each):
+                        plan = each[int(np.argmax(sizes.prod(axis=1)))]       # the largest part's: no cut
+        except FP.FitError as why:
+            raise ServiceError(str(why))
+        return plan, parts_now
+
+    def fit_plan(self, printer_id: str = "", build_mm=None, margin_mm=None, scale_unit: str = "mm") -> dict:
+        """
+        Whether the model fits the printer as it stands, and if not, how it would be cut
+        to fit: the fewest straight cuts along its own axes that leave every part within
+        the plate (less `margin_mm`, default 5 mm, on its width and depth) and the
+        height. `scale_unit`: what one unit of the model is ("mm", "cm" or "in", as
+        Export's "Model made in"); every size here is in millimetres. Changes nothing.
+        """
+        from engine import fit_plate as FP
+
+        with self.lock:
+            st = self._require()
+            profile = self._plate(printer_id, build_mm)
+            margin = float(V.number(margin_mm, "margin_mm", 0.0, 100.0, FP.MARGIN_MM))
+            mm = self._unit_mm(scale_unit)
+            size = np.asarray(st.mesh.extents, dtype=np.float64) * mm
+            plan, parts_now = self._fit_plan(st, profile, margin, mm)
+            return {"success": True, "state_id": st.id, "printer": profile["name"],
+                    "size_mm": [round(float(v), 3) for v in size], "margin_mm": margin,
+                    "parts_now": parts_now, **plan}
+
+    def cut_to_fit(self, printer_id: str = "", build_mm=None, margin_mm=None, gap_mm=None,
+                   scale_unit: str = "mm") -> dict:
+        """
+        Cut the model into the fewest parts that each fit the printer (see `fit_plan`),
+        with equal parts along each axis and every cut face closed. The parts are moved
+        `gap_mm` (default 5 mm) apart; Lay out puts them on the plate. Every face no cut
+        touches keeps its texture, colour and filament. `scale_unit` as for `fit_plan`.
+        One Undo takes it back.
+        """
+        from engine import cut as CUT
+        from engine import fit_plate as FP
+
+        with self.lock:
+            st = self._require()
+            profile = self._plate(printer_id, build_mm)
+            margin = float(V.number(margin_mm, "margin_mm", 0.0, 100.0, FP.MARGIN_MM))
+            gap = float(V.number(gap_mm, "gap_mm", 1.0, 200.0, CUT.GAP_MM))
+            mm = self._unit_mm(scale_unit)
+            low = np.asarray(st.mesh.vertices, dtype=np.float64).min(axis=0)
+            plan, parts_now = self._fit_plan(st, profile, margin, mm)
+            if not plan["fits"] and parts_now > 1:
+                # Cutting the whole layout would slice across the gaps between parts that
+                # fit, leaving slivers; each part on its own is the job, which is not here yet.
+                raise ServiceError(f"This model is already in {parts_now} parts, and at least one is too big for "
+                                   f"the {profile['name']}. Undo back to the whole model, then Cut to fit for this "
+                                   "printer. Nothing was changed.")
+            if plan["fits"]:
+                already = (f"Each of its {parts_now} parts already fits the {profile['name']}"
+                           if parts_now > 1 else f"The model already fits the {profile['name']}")
+                return {"success": True, "unchanged": True, "state_id": st.id,
+                        "reason": f"{already}: nothing to cut.",
+                        "fit": {"printer": profile["name"], **plan}}
+            planes = []
+            for entry in plan["planes"]:
+                axis = FP.AXES.index(entry["axis"])
+                n = np.zeros(3)
+                n[axis] = 1.0
+                # From the far end back, so each cut moves only parts already cut off
+                # and the planes still to come stay where they were worked out.
+                for offset in sorted(entry["offsets_mm"], reverse=True):
+                    origin = np.zeros(3)
+                    origin[axis] = low[axis] + offset / mm
+                    planes.append((n, origin))
+            label = f"Cutting the model into {plan['parts']} parts"
+            with self._job("cut_to_fit", label, faces=len(st.mesh.faces)):
+                vertices, faces, uv, rgb, paint, _, cut_faces = self._cuts(st, planes, "both", gap / mm)
+                self.log(f"Cut the model into {plan['parts']} parts with {plan['cuts']} cut"
+                         f"{'' if plan['cuts'] == 1 else 's'} ({cut_faces:,} faces cut) so each fits the "
+                         f"{profile['name']}", "ok")
+                res = self._commit(trimesh.Trimesh(vertices, faces, process=False), "cut_to_fit",
+                                   {"printer": profile["name"], "parts": plan["parts"], "counts": plan["counts"]},
+                                   guard=False, uv=uv, rgb=rgb, paint=paint)
+        res["fit"] = {"printer": profile["name"], "gap_mm": gap, "margin_mm": margin, **plan}
+        # The parts there are now (pieces that touch are one): a cut through an arch
+        # leaves more than the plan's count.
+        with self.lock:
+            if self.current is not None and self.current.id == res.get("state_id"):
+                res["fit"]["planned"] = plan["parts"]
+                res["fit"]["parts"] = len(self._parts(self.current)[0])
+        return res
+
+    def lay_out(self, printer_id: str = "", build_mm=None, spacing_mm=None, scale_unit: str = "mm") -> dict:
+        """
+        Lay the model's parts flat on the printer's plate, `spacing_mm` apart (default
+        5 mm, at least 1, so they stay separate parts), each turned a quarter if that fits better; on further plates beside the
+        first when one is not enough. Pieces whose boxes touch stay together as one
+        part. Nothing is reshaped: each part is only moved and turned. `scale_unit` as
+        for `fit_plan`. One Undo takes it back.
+        """
+        from engine import fit_plate as FP
+
+        with self.lock:
+            st = self._require()
+            profile = self._plate(printer_id, build_mm)
+            spacing = float(V.number(spacing_mm, "spacing_mm", 1.0, 100.0, FP.SPACING_MM))
+            mm = self._unit_mm(scale_unit)
+            rows, lows, highs = self._parts(st)
+            size = (highs - lows) * mm                   # millimetres, as the plate
+            bed = profile["build_mm"]
+            try:
+                packed = FP.pack(size[:, :2], bed[:2], spacing)
+            except FP.FitError as why:
+                raise ServiceError(str(why))
+            tall = [i for i in range(len(rows)) if size[i, 2] > bed[2] * (1 + 1e-9)]
+            if packed["too_big"] or tall:
+                which = sorted(set(packed["too_big"]) | set(tall))
+                names = ", ".join(str(i + 1) for i in which[:6]) + ("…" if len(which) > 6 else "")
+                raise ServiceError(f"Part{'s' if len(which) > 1 else ''} {names} "
+                                   f"{'are' if len(which) > 1 else 'is'} too big for the {profile['name']} "
+                                   f"({bed[0]:g} × {bed[1]:g} × {bed[2]:g} mm). Use Cut to fit first. "
+                                   "Nothing was changed.")
+            faces = np.asarray(st.mesh.faces, dtype=np.int64)
+            vertices = np.array(st.mesh.vertices, dtype=np.float64)
+            quarter = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+            for i, spot in enumerate(packed["placed"]):
+                corners = np.unique(faces[rows[i]])
+                v = vertices[corners]
+                if spot["turned"]:
+                    v = v @ quarter.T
+                lo = v.min(axis=0)
+                # Plate p's nearest corner, with the first plate centred on the origin.
+                plate_x = spot["plate"] * (bed[0] + FP.PLATE_GAP_MM) - bed[0] / 2
+                target = np.array([plate_x + spot["x"], spot["y"] - bed[1] / 2, 0.0]) / mm
+                vertices[corners] = v + (target - lo)
+            moved = not np.allclose(vertices, st.mesh.vertices, atol=1e-9)
+            plates = packed["plates"]
+            if not moved:
+                return {"success": True, "unchanged": True, "state_id": st.id,
+                        "reason": "The parts are already laid out.",
+                        "layout": {"printer": profile["name"], "parts": len(rows), "plates": plates}}
+            mesh = trimesh.Trimesh(vertices, faces, process=False)
+            turned = sum(1 for spot in packed["placed"] if spot["turned"])
+            self.log(f"Laid {len(rows)} part{'' if len(rows) == 1 else 's'} on "
+                     f"{plates} plate{'' if plates == 1 else 's'} of the {profile['name']}"
+                     + (f", {turned} turned a quarter" if turned else ""), "ok")
+            # Same faces in the same order: texture, colours and filaments stay as they are.
+            res = self._commit(mesh, "lay_out", {"printer": profile["name"], "parts": len(rows), "plates": plates},
+                               guard=False, uv=st.uv)
+        res["layout"] = {"printer": profile["name"], "parts": len(rows), "plates": plates, "turned": turned,
+                         "spacing_mm": spacing, "build_mm": bed}
         return res
 
     def rotate(self, matrix) -> dict:
@@ -1782,11 +2035,24 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
     def export_stl(self, path: str, scale_unit="mm", align_origin=True) -> dict:
         return self.export_model(path, "stl", scale_unit, align_origin)
 
-    def export_model(self, path: str, export_format="stl", scale_unit="mm", align_origin=True) -> dict:
+    def export_model(self, path: str, export_format="stl", scale_unit="mm", align_origin=True,
+                     parts=False) -> dict:
+        """
+        Save the model as `export_format`. `parts` (3MF only): each part (pieces whose
+        boxes touch are one part) its own object, where it lies, so the slicer can place
+        them one by one; the slicer's Arrange spreads them over its plates.
+        """
         with self.lock:
             st = self._require()
             fmt = V.choice(export_format, "export_format", tuple(EXPORT_FORMATS) + (QUAD_FORMAT,), "stl")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
+            objects = None
+            if V.boolean(parts, False):
+                if fmt != "3mf":
+                    raise ServiceError("Each part its own object works for 3MF only. Choose 3MF, then save again.")
+                objects, _, _ = self._parts(st)
+                if len(objects) < 2:
+                    objects = None                       # one part: an ordinary 3MF
             if fmt == QUAD_FORMAT:
                 return self._export_quads(st, V.output_path(path, ".obj"), unit, V.boolean(align_origin, True))
             p = V.output_path(path, f".{fmt}")
@@ -1819,12 +2085,14 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                                   align_origin=V.boolean(align_origin, True))
                     elif painted:
                         res = export_painted(st.mesh, st.paint["slots"], st.paint["palette"], p, fmt,
-                                             scale_unit=unit, align_origin=V.boolean(align_origin, True))
+                                             scale_unit=unit, align_origin=V.boolean(align_origin, True),
+                                             objects=objects if fmt == "3mf" else None)
                     else:
                         res = export_to_format(st.mesh, p, fmt, scale_unit=unit,
                                                align_origin=V.boolean(align_origin, True),
                                                corner_uv=st.uv,
-                                               material=self.materials.as_trimesh_material(corner_uv=st.uv))
+                                               material=self.materials.as_trimesh_material(corner_uv=st.uv),
+                                               objects=objects)
                 except OSError as why:
                     # Said as the mixed export says it, not as "[Errno 13] Permission denied".
                     raise ServiceError(_cannot_write(p, why)) from why
@@ -1838,6 +2106,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if res.get("has_uv"):
                 self.log(f"Wrote UV coordinates and {res['texture_channels']} texture map(s) into the {fmt.upper()}", "ok")
             self.log(f"Saved {res['file_size_mb']} MB, {res['face_count']:,} faces", "ok")
+            if objects is not None:
+                res["parts"] = len(objects)
+                self.log(f"Each of the {len(objects)} parts is an object of its own: in the slicer, "
+                         "Arrange places them on the plate.", "ok")
             for w in res.get("warnings", []):
                 self.log(w, "warn")
             self.history.append({"operation": f"export_{fmt}", "path": p, "time": time.strftime("%H:%M:%S")})
@@ -2302,7 +2574,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             label = f"Checking against {profile['name']}"
             with self._job("printability", label, faces=len(st.mesh.faces)):
                 try:
-                    report = PA.check(st.mesh, profile, thorough=bool(thorough))
+                    # A model in separate parts fits when each part does: they can go on plates of their own.
+                    _, lows, highs = self._parts(st)
+                    sizes = (highs - lows) if len(lows) > 1 else None
+                    report = PA.check(st.mesh, profile, thorough=bool(thorough), part_sizes=sizes)
                 except PA.NotMeasurable as why:
                     raise ServiceError(str(why))
             lost = report.get("missing_share")

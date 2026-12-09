@@ -116,13 +116,16 @@ def prepare_for_export(mesh: trimesh.Trimesh, scale_unit: str = "mm", align_orig
 
 def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str = "stl",
                      scale_unit: str = "mm", align_origin: bool = True,
-                     corner_uv=None, material=None) -> dict:
+                     corner_uv=None, material=None, objects=None) -> dict:
     """
     Export a prepared mesh in one of the formats supported by trimesh.
 
     For OBJ and glTF the per-corner UV channel is expanded to per-vertex first, so
     the vertex split that a texture needs happens in the file and never in the mesh
     Meshwright is holding.
+
+    `objects` (3MF only): lists of face numbers, one per part, each written as an
+    object of its own, where it lies.
     """
     label, file_type = EXPORT_FORMATS[export_format]
 
@@ -143,7 +146,10 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
     out_dir = os.path.dirname(output_path)
     if out_dir and not os.path.isdir(out_dir):
         os.makedirs(out_dir, exist_ok=True)
-    export_mesh.export(output_path, file_type=file_type)
+    if objects is not None and export_format == "3mf":
+        _parts_scene(export_mesh, objects, output_path).export(output_path, file_type=file_type)
+    else:
+        export_mesh.export(output_path, file_type=file_type)
     if laid_down:
         # Everything reported below is what the person sees on screen, not how the
         # file happens to store it, so stand it back up before measuring.
@@ -152,8 +158,20 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
     return _summary(export_mesh, output_path, label, textured, material)
 
 
+def _parts_scene(mesh: trimesh.Trimesh, objects, output_path: str) -> trimesh.Scene:
+    """The parts of `mesh` (lists of its face numbers) as a scene, one object each, where they lie."""
+    name = os.path.splitext(os.path.basename(output_path))[0] or "Model"
+    scene = trimesh.Scene()
+    parts = mesh.submesh([np.asarray(rows, dtype=np.int64) for rows in objects], only_watertight=False,
+                         append=False)
+    for number, part in enumerate(parts, start=1):
+        title = f"{name} part {number}"
+        scene.add_geometry(part, node_name=title, geom_name=title)
+    return scene
+
+
 def export_painted(mesh: trimesh.Trimesh, slots, palette, output_path: str, export_format: str = "3mf",
-                   scale_unit: str = "mm", align_origin: bool = True) -> dict:
+                   scale_unit: str = "mm", align_origin: bool = True, objects=None) -> dict:
     """
     Export a model whose faces have been assigned to filaments.
 
@@ -168,7 +186,7 @@ def export_painted(mesh: trimesh.Trimesh, slots, palette, output_path: str, expo
     if len(export_mesh.faces) != len(slots):
         raise ValueError("The colours no longer match the model's faces. Reduce the colours again, then export.")
     if export_format == "3mf":
-        written = colour_export.write_3mf(export_mesh, slots, palette, output_path)
+        written = colour_export.write_3mf(export_mesh, slots, palette, output_path, objects=objects)
     elif export_format == "obj":
         written = colour_export.write_obj(export_mesh, slots, palette, output_path)
     else:

@@ -402,10 +402,10 @@
                     </details>
                 </section>
 
-                <!-- Cut: cut.js. A model in two parts, or a flat bottom; shut until wanted -->
+                <!-- Cut: cut.js. A model in two parts, a flat bottom, or cut and laid out to fit the printer; shut until wanted -->
                 <section class="card card-fold" id="cardCut">
                     <details id="cutFold" data-fold="cut">
-                        <summary><h2>Cut <span class="card-sub">in two, or a flat bottom</span></h2></summary>
+                        <summary><h2>Cut <span class="card-sub">in two, a flat bottom, or to fit your printer</span></h2></summary>
                         <div class="fold-body">
                             <div class="cut-part" id="cutSplitPart" role="group" aria-labelledby="cutSplitTitle">
                                 <h3 id="cutSplitTitle">Cut into parts</h3>
@@ -470,6 +470,21 @@
                                 <div class="cut-error print-doubt hidden" id="cutFlatError" role="alert"></div>
                                 <button type="button" id="btnCutFlat" class="btn btn-primary wide" disabled
                                         title="Cut the bottom off flat. Undo puts it back.">Cut flat bottom</button>
+                            </div>
+
+                            <div class="cut-part" id="cutFitPart" role="group" aria-labelledby="cutFitTitle">
+                                <h3 id="cutFitTitle">Fit your printer</h3>
+                                <p class="hint">For a model bigger than your printer's plate: cuts it into the fewest parts that each fit, then sets the parts out side by side on the plate. The printer is the one chosen in Print check.</p>
+                                <div class="cut-field">
+                                    <p class="cut-line hidden" id="cutFitLine"></p>
+                                    <p class="cut-note hidden" id="cutFitNote"></p>
+                                    <button type="button" class="link cut-fit-printer hidden" id="btnFitPrinter">Change printer</button>
+                                </div>
+                                <div class="cut-error print-doubt hidden" id="cutFitError" role="alert"></div>
+                                <button type="button" id="btnCutFit" class="btn btn-primary wide" disabled aria-describedby="cutFitLine cutFitNote"
+                                        title="Cut the model into parts that each fit the printer. Undo puts it back together.">Cut to fit</button>
+                                <button type="button" id="btnLayOut" class="btn wide" disabled aria-describedby="cutFitLine"
+                                        title="Set the parts out side by side on the printer's plate, on more plates if one is not enough. Undo puts them back.">Lay out on the plate</button>
                             </div>
 
                             <div class="cut-result hidden" id="cutResult" aria-live="polite"></div>
@@ -1222,6 +1237,8 @@
                                 </label>
                             </div>
                             <label class="check"><input type="checkbox" id="chkAlign" checked><span>Rest on build plate</span></label>
+                            <label class="check hidden" id="exportPartsRow"
+                                   title="Your slicer gets each part as a separate object, so it can move each one on its own and Arrange can spread them over its plates."><input type="checkbox" id="chkExportParts"><span>Each part its own object</span></label>
                             <p class="hint export-colour-note hidden" id="exportColourNote"></p>
                             <button id="btnExport" class="btn btn-primary wide" disabled>Export</button>
 

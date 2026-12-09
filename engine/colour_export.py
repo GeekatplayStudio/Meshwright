@@ -160,8 +160,14 @@ class _Writer:
             raise self._error
 
 
-def _write_model(put, name, vertices, faces, slots, lines, application=BAMBU_APPLICATION):
-    """The model part's text, handed to `put` a block at a time."""
+def _write_model(put, name, vertices, faces, slots, lines, application=BAMBU_APPLICATION, objects=None):
+    """
+    The model part's text, handed to `put` a block at a time. `objects`: optional
+    lists of face numbers, each written as an object of its own ("<name> part 1", ...)
+    with only the corners it uses; None writes the whole model as one object.
+    """
+    if objects is None:
+        objects = [None]
     put('<?xml version="1.0" encoding="UTF-8"?>\n'
         '<model unit="millimeter" xml:lang="en-US" '
         'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
@@ -172,21 +178,32 @@ def _write_model(put, name, vertices, faces, slots, lines, application=BAMBU_APP
         ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n'
         f' <metadata name="Title">{quoteattr(name)[1:-1]}</metadata>\n'
         ' <metadata name="Designer">Meshwright</metadata>\n'
-        f' <resources>\n  <object id="1" name={quoteattr(name)} type="model">\n   <mesh>\n    <vertices>\n')
-    for start in range(0, len(vertices), BLOCK):
-        put(_vertex_lines(vertices[start:start + BLOCK]))
-    put('    </vertices>\n    <triangles>\n')
-    for start in range(0, len(faces), BLOCK):
-        block = faces[start:start + BLOCK]
-        paint = slots[start:start + BLOCK].tolist()
-        put("".join(map(lines.__getitem__, paint)) % tuple(block.reshape(-1).tolist()))
-    put('    </triangles>\n   </mesh>\n  </object>\n </resources>\n'
-        ' <build>\n  <item objectid="1" printable="1"/>\n </build>\n</model>\n')
+        ' <resources>\n')
+    for number, rows in enumerate(objects, start=1):
+        if rows is None:
+            v, f, s, title = vertices, faces, slots, name
+        else:
+            rows = np.asarray(rows, dtype=np.int64)
+            used, inverse = np.unique(faces[rows], return_inverse=True)
+            v, f, s = vertices[used], inverse.reshape(-1, 3), slots[rows]
+            title = f"{name} part {number}"
+        put(f'  <object id="{number}" name={quoteattr(title)} type="model">\n   <mesh>\n    <vertices>\n')
+        for start in range(0, len(v), BLOCK):
+            put(_vertex_lines(v[start:start + BLOCK]))
+        put('    </vertices>\n    <triangles>\n')
+        for start in range(0, len(f), BLOCK):
+            block = f[start:start + BLOCK]
+            paint = s[start:start + BLOCK].tolist()
+            put("".join(map(lines.__getitem__, paint)) % tuple(block.reshape(-1).tolist()))
+        put('    </triangles>\n   </mesh>\n  </object>\n')
+    put(' </resources>\n <build>\n'
+        + "".join(f'  <item objectid="{number}" printable="1"/>\n' for number in range(1, len(objects) + 1))
+        + ' </build>\n</model>\n')
 
 
 def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool = False,
               mixed: dict | None = None, project_settings: dict | None = None,
-              application: str | None = None) -> dict:
+              application: str | None = None, objects=None) -> dict:
     """
     Write `mesh` as a 3MF whose triangles are painted with their filament.
 
@@ -220,6 +237,9 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
     Bambu Studio's would have them loaded as a whole project instead (bbs_3mf.cpp,
     read, not copied). So it must come with `application`, which must not claim that.
     `palette` may then run to MAX_PAINT_STATE entries (the tools, then the mixes).
+
+    `objects`: optional lists of face numbers, one per part, each written as an object
+    of its own, so the slicer can place the parts on the plate (or plates) one by one.
     """
     application = BAMBU_APPLICATION if application is None else str(application)
     if project_settings is not None and application.startswith("BambuStudio-"):
@@ -262,7 +282,7 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
                 writer = _Writer(out)
                 put = writer.put
                 try:
-                    _write_model(put, name, vertices, faces, slots, lines, application)
+                    _write_model(put, name, vertices, faces, slots, lines, application, objects)
                 except BaseException:
                     writer.close(failed=True)
                     raise

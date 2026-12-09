@@ -136,6 +136,7 @@ hiddenimports = [
     "engine.cmyk.dither",
     # Imported lazily by the service: cutting with a plane, and a flat bottom.
     "engine.cut",
+    "engine.fit_plate",
     # Imported lazily from app.py the first time the page asks about updates.
     "engine.updater",
     "engine.update_helper",

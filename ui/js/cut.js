@@ -13,10 +13,16 @@
  * the sheet. The engine says, quickly, how big the cut face would be there
  * (cut_preview), and the card says it in words.
  *
+ * A third has a model bigger than the printer's plate. Fit your printer asks the engine
+ * (fit_plan, a quiet look) whether it fits the printer chosen in Print check, and if not
+ * how it would be cut; Cut to fit cuts it into the fewest parts that each fit
+ * (cut_to_fit), and Lay out on the plate puts the parts flat on the plate (lay_out).
+ *
  * The rules and the words are in `logic`, apart from the page, so they can be tested
  * (tests/test_cut_logic.cjs): the three directions and what each side is called,
  * keeping the numbers in range, where the sheet goes, when the engine is asked again,
- * what is sent, and the sentence that says what was done.
+ * what is sent, and the sentence that says what was done. Export's "Each part its own
+ * object" box (app.js) asks `logic.exportParts` when to show it.
  *
  * Exposes window.meshwrightCut = { logic, refresh, leave }.
  */
@@ -63,11 +69,17 @@
     };
     const ORDER = ['across', 'side', 'front'];
 
+    // Fit your printer (engine/fit_plate.py through fit_plan, cut_to_fit and lay_out):
+    // the engine's axes, and the direction each one is called in this card.
+    const AXES = ['x', 'y', 'z'];
+    const AXIS_DIR = { x: 'side', y: 'front', z: 'across' };
+    const PLAN_MS = 150;          // a model or printer that changes again soon is asked about once
+
     const round1 = v => Math.round(v * 10) / 10;
 
     const logic = {
         DIRECTIONS, ORDER, KEEPS, GAP_DEFAULT, GAP_MIN, GAP_MAX, FLAT_DEFAULT, FLAT_MIN, FLAT_MAX,
-        SMALL_AREA, STEP, SLIDE_MS,
+        SMALL_AREA, STEP, SLIDE_MS, AXES, PLAN_MS,
 
         dir(key) {
             return DIRECTIONS[key] || DIRECTIONS.across;
@@ -345,6 +357,154 @@
                 lines: [status, `The cut face is closed flat (${area}).`, 'Undo brings the other part back.'],
             };
         },
+
+        /* ---------------- fit your printer ---------------- */
+
+        /* The engine's axes in the card's own direction names: x is Side to side, y is
+           Front to back, z is Across. */
+        axisWord(axis) {
+            const key = AXIS_DIR[axis];
+            return key ? DIRECTIONS[key].label.toLowerCase() : '';
+        },
+
+        /* "1 part", "4 parts". */
+        count(n, word) {
+            const v = Math.max(0, Math.round(Number(n) || 0));
+            return `${v} ${word}${v === 1 ? '' : 's'}`;
+        },
+
+        /* A plate or a model as people read its size: "256 × 256 × 256 mm". */
+        size(values) {
+            const v = Array.isArray(values) ? values : [];
+            return v.length === 3 ? `${v.map(x => logic.mm(x)).join(' × ')} mm` : '';
+        },
+
+        /* How the parts are cut, from the counts along x, y and z: "side to side" when
+           the cuts go one way, "(2 side to side × 2 front to back)" when they go more. */
+        howCut(counts) {
+            const c = Array.isArray(counts) ? counts.map(n => Math.round(Number(n) || 0)) : [];
+            const ways = AXES.map((axis, i) => ({ n: c[i], word: logic.axisWord(axis) })).filter(w => w.n > 1);
+            if (!ways.length) return '';
+            if (ways.length === 1) return ways[0].word;
+            return `(${ways.map(w => `${w.n} ${w.word}`).join(' × ')})`;
+        },
+
+        /* What is sent to fit_plan, cut_to_fit and lay_out first: the printer chosen in
+           Print check ('' lets the engine use the one it last checked against). */
+        printerArg(printer) {
+            return printer && printer.id ? String(printer.id) : '';
+        },
+
+        /* What a fit_plan is about: the model (tab and state) and the printer. */
+        fitKey(model, printerId) {
+            return JSON.stringify([String(model || ''), String(printerId || '')]);
+        },
+
+        /* An engine refusal that only choosing a printer puts right. */
+        needsPrinter(error) {
+            return /choose your printer/i.test(String(error || ''));
+        },
+
+        /* That refusal as the window says it: the engine's "type its build size" is for
+           its other callers (the window has no box for one), so it is left out here. */
+        printerLine(error) {
+            return String(error || '').replace(/\s*A printer not in the list:[^.]*\.?/i, '').trim();
+        },
+
+        /* The line under Fit your printer, from a fit_plan answer: {text, note, kind}.
+           `parts_now` in the answer: how many parts the model is in (pieces that touch are one). */
+        planLine(plan) {
+            if (!plan) return { text: '', note: '', kind: '' };
+            const printer = plan.printer || 'printer';
+            const now = Math.round(Number(plan.parts_now) || 0);
+            if (plan.fits) {
+                const text = now > 1 ? `Each of its ${now} parts fits the ${printer}.` : `Fits the ${printer} as it stands.`;
+                return { text, note: '', kind: '' };
+            }
+            const build = Array.isArray(plan.build_mm) ? plan.build_mm.map(Number) : [];
+            const size = Array.isArray(plan.size_mm) ? plan.size_mm.map(Number) : [];
+            const margin = Number(plan.margin_mm);
+            // Smaller than the plate, but not with the margin kept clear at its edge.
+            let tight = false;
+            if (build.length === 3 && size.length === 3 && margin > 0) {
+                const [bs, bl] = [Math.min(build[0], build[1]), Math.max(build[0], build[1])];
+                const [ms, ml] = [Math.min(size[0], size[1]), Math.max(size[0], size[1])];
+                tight = ms <= bs && ml <= bl && size[2] <= build[2];
+            }
+            const plate = logic.size(build);
+            const where = plate ? ` (${plate}${tight ? `, keeping ${logic.mm(margin)} mm clear at the edge` : ''})` : '';
+            const how = logic.howCut(plan.counts);
+            const text = `Too big for the ${printer}${where}: cut into ${logic.count(plan.parts, 'part')}${how ? ` ${how}` : ''}.`;
+            // In parts already (the engine has judged each), and at least one is too big:
+            // the engine will not cut across the parts, so say how to start again.
+            const note = now > 1
+                ? `It is in ${now} parts now, and at least one is too big. Undo back to the whole model, then Cut to fit.`
+                : '';
+            return { text, note, kind: 'warn' };
+        },
+
+        /* The line when this state is one the card made: cut to fit, or laid out. */
+        recordLine(record) {
+            if (!record) return { text: '', note: '', kind: '' };
+            const printer = record.printer || 'printer';
+            if (record.kind === 'layout') {
+                return { text: `Laid out: ${logic.count(record.parts, 'part')} on ${logic.count(record.plates, 'plate')} of the ${printer}.`, note: '', kind: '' };
+            }
+            return { text: `Cut into ${logic.count(record.parts, 'part')} that each fit the ${printer}. Lay them out next.`, note: '', kind: '' };
+        },
+
+        /* Which of the two buttons can be pressed. Cut to fit needs an answer that says
+           the model does not fit, and not a model the card has just cut or laid out
+           (its parts, spread apart, are bigger as a whole than the model was). */
+        fitButtons({ hasModel = false, busy = false, plan = null, record = null, canCut = true, canLay = true } = {}) {
+            const ready = !!hasModel && !busy;
+            return {
+                cut: ready && !!canCut && !!plan && plan.fits === false && !(Number(plan.parts_now) > 1) && !record,
+                lay: ready && !!canLay,
+            };
+        },
+
+        /* What the result of Cut to fit says: {status, lines, notes, kind}. */
+        fitSummary(res) {
+            const fit = (res && res.fit) || {};
+            const printer = fit.printer || 'printer';
+            const status = `Cut into ${logic.count(fit.parts, 'part')} so each fits the ${printer}. Lay them out next.`;
+            const apart = Number(fit.gap_mm) > 0 ? `The parts are ${logic.mm(fit.gap_mm)} mm apart` : 'The parts are apart';
+            const lines = [status, `${apart}, and every cut face is closed flat.`, 'Undo puts the model back together.'];
+            return { status, kind: 'ok', notes: [], lines };
+        },
+
+        /* What the result of Lay out says: {status, lines, notes, kind}. */
+        layoutSummary(res) {
+            const lay = (res && res.layout) || {};
+            const printer = lay.printer || 'printer';
+            const parts = Math.round(Number(lay.parts) || 0);
+            const plates = Math.round(Number(lay.plates) || 0);
+            const turned = Math.round(Number(lay.turned) || 0);
+            const status = `Laid out: ${logic.count(parts, 'part')} on ${logic.count(plates, 'plate')} of the ${printer}.`;
+            const lines = [status];
+            if (turned > 0) {
+                lines.push(turned === 1 && parts === 1 ? 'It was turned a quarter to fit better.'
+                    : `${turned === 1 ? '1 part was' : `${turned} parts were`} turned a quarter to fit better.`);
+            }
+            if (plates === 2) {
+                lines.push('The second plate is beside the first. In your slicer, Arrange spreads the parts over its plates.');
+            } else if (plates > 2) {
+                lines.push(`The other ${plates - 1} plates are beside the first. In your slicer, Arrange spreads the parts over its plates.`);
+            }
+            if (parts > 1) {
+                lines.push('To print, export as 3MF with Each part its own object ticked, so your slicer can move each part on its own.');
+            }
+            lines.push('Undo puts the parts back where they were.');
+            return { status, kind: 'ok', notes: [], lines };
+        },
+
+        /* Export's "Each part its own object": shown for 3MF when the model is in more
+           than one piece, and sent only while it is shown and ticked. */
+        exportParts({ format = '', pieces = 0, ticked = false } = {}) {
+            const shown = String(format || '').toLowerCase() === '3mf' && Number(pieces) > 1;
+            return { shown, send: shown && !!ticked };
+        },
     };
 
     /* ================================================================ the card */
@@ -360,6 +520,20 @@
     const REMEMBER = 'meshwright.cut';
     const MISSING = 'This copy of Meshwright cannot cut yet: its desktop part is older than this window. '
         + 'Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING_FIT = 'This copy of Meshwright cannot fit a model to a printer yet: its desktop part is older '
+        + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
+
+    /* What each button does while it works, and where its refusal is said. */
+    const RUNS = {
+        cut: { button: 'btnCut', doing: 'Cutting…', status: 'Cutting the model…', error: 'cutError',
+            stopped: 'Cutting stopped', failed: 'The cut did not work. Nothing was changed.' },
+        flat: { button: 'btnCutFlat', doing: 'Cutting…', status: 'Cutting a flat bottom…', error: 'cutFlatError',
+            stopped: 'Cutting stopped', failed: 'The cut did not work. Nothing was changed.' },
+        fit: { button: 'btnCutFit', doing: 'Cutting…', status: 'Cutting the model to fit the printer…', error: 'cutFitError',
+            stopped: 'Cutting stopped', failed: 'The cut did not work. Nothing was changed.' },
+        layout: { button: 'btnLayOut', doing: 'Laying out…', status: 'Laying out the parts…', error: 'cutFitError',
+            stopped: 'Laying out stopped', failed: 'The parts could not be laid out. Nothing was changed.' },
+    };
 
     function bridge(name) {
         const a = api();
@@ -398,6 +572,12 @@
         cut: { timer: 0, inflight: false, asked: '', wanted: '', args: null, seq: 0, answer: null },
         flat: { timer: 0, inflight: false, asked: '', wanted: '', args: null, seq: 0, answer: null },
     };
+    // Fit your printer: one fit_plan question at a time, like the cut sheet's.
+    const fit = { timer: 0, inflight: false, asked: '', wanted: '', printer: '', unit: 'mm', seq: 0, answer: null };
+    // States this card made (tab and state -> {kind: 'fit' | 'layout', printerId, printer,
+    // parts, plates}). Its parts, spread apart, are bigger as a whole than the model was,
+    // so on these the plan for the whole model would say to cut again.
+    const made = new Map();
 
     const isOpen = () => !!$('cutFold') && $('cutFold').open;
     const hasModel = () => !!app().hasModel;
@@ -501,6 +681,77 @@
         if (logic.fits(key, ch.wanted)) ch.answer = { key, res };
         render();
         placePlane();
+    }
+
+    /* ---------- fitting the printer (fit_plan) ---------- */
+    /* The printer chosen in Print check, or {} before its list has arrived. */
+    function printerNow() {
+        const p = window.meshwrightPrinter;
+        const now = p && p.current ? p.current() : null;
+        return now || {};
+    }
+
+    /* What one unit of the model is, as Export's "Model made in" says: the plate is in mm. */
+    function unitNow() {
+        const u = $('selUnit') ? $('selUnit').value : 'mm';
+        return ['mm', 'cm', 'in'].includes(u) ? u : 'mm';
+    }
+
+    /* What this card made of the model on screen, while it is for the same printer. */
+    function madeNow() {
+        const m = made.get(model);
+        return m && m.printerId === logic.printerArg(printerNow()) ? m : null;
+    }
+
+    function remember(kind, res, printerId) {
+        const said = kind === 'layout' ? res.layout : res.fit;
+        if (!said) return;
+        made.set(modelKey(), { kind, printerId, printer: said.printer, parts: said.parts, plates: said.plates });
+        while (made.size > 40) made.delete(made.keys().next().value);
+    }
+
+    function resetFit() {
+        clearTimeout(fit.timer);
+        fit.seq++;
+        fit.inflight = false;
+        fit.asked = '';
+        fit.wanted = '';
+        fit.answer = null;
+    }
+
+    /* Ask whether the model fits the printer, a moment after the last change. */
+    function askFit() {
+        if (!isOpen() || !hasModel()) return;
+        if (!bridge('fit_plan')) { renderFit(); return; }
+        fit.printer = logic.printerArg(printerNow());
+        fit.unit = unitNow();
+        fit.wanted = `${logic.fitKey(model, fit.printer)}|${fit.unit}`;
+        clearTimeout(fit.timer);
+        fit.timer = setTimeout(sendFit, PLAN_MS);
+        renderFit();
+    }
+
+    async function sendFit() {
+        if (logic.nextAsk(fit) !== 'send') return;
+        const fn = bridge('fit_plan');
+        if (!fn) return;
+        const key = fit.wanted, forModel = model, mine = fit.seq, printerId = fit.printer, unit = fit.unit;
+        fit.inflight = true;
+        fit.asked = key;
+        let res;
+        try {
+            res = await fn(printerId, null, null, unit);
+        } catch (e) {
+            res = { success: false, error: `The size could not be checked: ${e && e.message ? e.message : e}. Try again.` };
+        }
+        if (mine !== fit.seq) return;                   // the card started over meanwhile
+        fit.inflight = false;
+        if (forModel !== model) { fit.asked = ''; if (isOpen()) sendFit(); return; }
+        if (!res || res.stale) { fit.asked = ''; return; } // its tab was left; showing it again asks again
+        if (!logic.fits(key, fit.wanted)) { sendFit(); return; }   // the printer changed meanwhile
+        fit.answer = res.success ? { key, res }
+            : { key, error: res.error || 'The size could not be checked against your printer. Try again.' };
+        renderFit();
     }
 
     /* ---------- the sheet in the view ---------- */
@@ -638,6 +889,55 @@
         const flat = logic.validateFlat({ height: flatHeight(), length: FL });
         $('btnCut').disabled = busy || !ok || !cut.ok || !bridge('cut_plane');
         $('btnCutFlat').disabled = busy || !ok || !flat.ok || !bridge('cut_flat_bottom');
+        renderFitButtons();
+    }
+
+    /* The plan answer, when it is about the model and printer as they are now. */
+    function planNow() {
+        const a = fit.answer;
+        return a && a.res && logic.fits(a.key, fit.wanted) ? a.res : null;
+    }
+
+    function renderFitButtons() {
+        if (!$('btnCutFit')) return;
+        const can = logic.fitButtons({
+            hasModel: hasModel(), busy, plan: planNow(), record: madeNow(),
+            canCut: !!bridge('cut_to_fit'), canLay: !!bridge('lay_out'),
+        });
+        $('btnCutFit').disabled = !can.cut;
+        $('btnLayOut').disabled = !can.lay;
+    }
+
+    /* Fit your printer: the line that says whether the model fits, and the buttons. */
+    function renderFit() {
+        const line = $('cutFitLine');
+        if (!line) return;
+        const missing = hasModel() && !!api() && !bridge('fit_plan');
+        const record = hasModel() ? madeNow() : null;
+        let said = { text: '', note: '', kind: '' };
+        let noPrinter = false;
+        if (!hasModel()) said = { text: 'Open a model to fit it to your printer.', note: '', kind: '' };
+        else if (missing) said = { text: MISSING_FIT, note: '', kind: 'warn' };
+        else if (record) said = logic.recordLine(record);
+        else if (fit.answer && fit.answer.error) {
+            noPrinter = logic.needsPrinter(fit.answer.error);
+            // No printer chosen is not a fault: said plainly, with the way to choose one.
+            said = noPrinter ? { text: logic.printerLine(fit.answer.error), note: '', kind: '' }
+                : { text: fit.answer.error, note: '', kind: 'warn' };
+        } else if (fit.answer && fit.answer.res) said = logic.planLine(fit.answer.res);
+        else if (isOpen()) said = { text: 'Checking the size against your printer…', note: '', kind: '' };
+        line.textContent = said.text;
+        line.className = `cut-line${said.kind ? ` ${said.kind}` : ''}`;
+        line.classList.toggle('pending', !record && !!fit.answer && !logic.fits(fit.answer.key, fit.wanted));
+        line.classList.toggle('hidden', !said.text);
+        const note = $('cutFitNote');
+        note.textContent = said.note || '';
+        note.classList.toggle('hidden', !said.note);
+        const pick = $('btnFitPrinter');
+        const canPick = !!(window.meshwrightPrinter && window.meshwrightPrinter.goTo);
+        pick.classList.toggle('hidden', !hasModel() || missing || !canPick);
+        pick.textContent = noPrinter || !printerNow().id ? 'Choose your printer' : 'Change printer';
+        renderFitButtons();
     }
 
     function render() {
@@ -645,18 +945,22 @@
         renderInputs();
         renderLines();
         renderButtons();
+        renderFit();
     }
 
     /* ---------- errors and results ---------- */
+    let saidFor = '';          // the model state the result and error boxes are about
+
     function clearErrors() {
-        for (const id of ['cutError', 'cutFlatError']) {
+        for (const id of ['cutError', 'cutFlatError', 'cutFitError']) {
+            if (!$(id)) continue;
             $(id).innerHTML = '';
             $(id).classList.add('hidden');
         }
     }
 
     function showError(kind, message) {
-        const box = $(kind === 'flat' ? 'cutFlatError' : 'cutError');
+        const box = $((RUNS[kind] || RUNS.cut).error);
         box.innerHTML = '';
         box.appendChild(el('span', null, message));
         if (logic.suggestsRepair(message) && $('btnRepair')) {
@@ -671,6 +975,7 @@
             box.appendChild(el('div', 'cut-error-act')).appendChild(b);
         }
         box.classList.remove('hidden');
+        saidFor = modelKey();
     }
 
     function clearResult() {
@@ -691,6 +996,7 @@
             box.appendChild(n);
         }
         box.classList.remove('hidden');
+        saidFor = modelKey();
         if (window.meshwrightPanel) window.meshwrightPanel.reveal(box);
         box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
@@ -718,20 +1024,21 @@
     /* ---------- cutting ---------- */
     async function run(kind, call, args) {
         if (busy || !bridge(call)) return;
+        const how = RUNS[kind] || RUNS.cut;
         clearErrors();
         clearResult();
         busy = true;
-        const button = $(kind === 'flat' ? 'btnCutFlat' : 'btnCut');
+        const button = $(how.button);
         const label = button.textContent;
-        button.textContent = 'Cutting…';
+        button.textContent = how.doing;
         renderButtons();
-        setStatus(kind === 'flat' ? 'Cutting a flat bottom…' : 'Cutting the model…');
+        setStatus(how.status);
         const way = prefs.dir;
         let res = null;
         try {
             res = await api()[call](...args);
         } catch (e) {
-            res = { success: false, error: `Cutting stopped: ${e && e.message ? e.message : e}. Nothing was changed.` };
+            res = { success: false, error: `${how.stopped}: ${e && e.message ? e.message : e}. Nothing was changed.` };
         } finally {
             busy = false;
             stopChecking();
@@ -739,17 +1046,32 @@
             renderButtons();
         }
         if (res && res.stale) { setStatus('', 'ok'); return; }     // finished after its tab was left: tabs.js keeps it there
+        const fitting = kind === 'fit' || kind === 'layout';
         if (!res || !res.success) {
-            const why = (res && res.error) || 'The cut did not work. Nothing was changed.';
+            // The window has no box to type a build size in: that sentence is for assistants.
+            const why = fitting ? (logic.printerLine(res && res.error) || how.failed) : ((res && res.error) || how.failed);
             setStatus(why, 'error', 9000);
             showError(kind, why);
             return;
         }
-        if (res.unchanged) { setStatus('Nothing to change', 'ok', 2500); return; }
+        if (res.unchanged) {
+            if (fitting && res.reason) {
+                // "The model already fits the …: nothing to cut." / "The parts are already laid out."
+                showResult({ lines: [res.reason], notes: [] });
+                setStatus(res.reason, 'ok', 4000);
+            } else setStatus('Nothing to change', 'ok', 2500);
+            return;
+        }
         // A new shape: the cut starts again from halfway along it.
-        if (kind === 'cut') position = null;
+        if (kind !== 'flat') position = null;
         if (app().showModel && !app().showModel(res)) return;      // its tab is not on screen any more
-        const said = logic.summary(res, { kind, dir: way });
+        if (fitting) {
+            remember(kind, res, args[0]);
+            renderFit();
+        }
+        const said = kind === 'fit' ? logic.fitSummary(res)
+            : kind === 'layout' ? logic.layoutSummary(res)
+                : logic.summary(res, { kind, dir: way });
         showResult(said);
         setStatus(said.status, said.kind === 'warn' ? 'rejected' : 'ok', said.kind === 'warn' ? 8000 : 5000);
     }
@@ -768,9 +1090,20 @@
         run('flat', 'cut_flat_bottom', v.args);
     }
 
+    /* Fit your printer: the printer chosen in Print check, the engine's own margins. */
+    function cutToFit() {
+        if (busy) return;
+        run('fit', 'cut_to_fit', [logic.printerArg(printerNow()), null, null, null, unitNow()]);
+    }
+
+    function layOut() {
+        if (busy) return;
+        run('layout', 'lay_out', [logic.printerArg(printerNow()), null, null, unitNow()]);
+    }
+
     /* ---------- following the model ---------- */
     /* Every model result (load, undo, any edit, a tab shown) and a model closed (null). */
-    function refresh() {
+    function refresh(res) {
         if (!$('cardCut')) return;
         if (!hasModel()) {
             model = '';
@@ -779,6 +1112,7 @@
             position = null;
             resetChannel('cut');
             resetChannel('flat');
+            resetFit();
             clearErrors();
             clearResult();
             if (window.viewer && window.viewer.hideCutPlane) window.viewer.hideCutPlane();
@@ -792,20 +1126,34 @@
             position = null;
             resetChannel('cut');
             resetChannel('flat');
+            resetFit();
             clearErrors();
             clearResult();
         }
         tab = nowTab;
+        // A file opened into this tab starts its states over: what was made of the last
+        // one's says nothing about it.
+        if (res && /^(load|recover)/.test(String(res.operation || ''))) {
+            for (const key of [...made.keys()]) if (key.startsWith(`${nowTab}#`)) made.delete(key);
+        }
         model = modelKey();
+        // A result or a refusal is about the state it came from: after Undo, Redo or any
+        // other change it no longer holds ("run Repair first" after Repair, say).
+        if (saidFor && saidFor !== model) {
+            clearErrors();
+            clearResult();
+            saidFor = '';
+        }
         // The shape may have changed: what was measured the other ways no longer holds.
         // The way now shown, and across (Flat bottom), stay until their new answers come.
         for (const key of ORDER) if (key !== dir().key && key !== 'across') delete measures[key];
         // Asked again even if the state reads the same: the shape may still have moved.
         channels.cut.asked = '';
         channels.flat.asked = '';
+        fit.asked = '';
         render();
         placePlane();                     // where it was, until the new answer moves it
-        if (isOpen()) { ask('cut', 'open'); ask('flat', 'open'); }
+        if (isOpen()) { ask('cut', 'open'); ask('flat', 'open'); askFit(); }
     }
 
     /* Another tab is about to show: the sheet belongs to the model that is leaving. */
@@ -813,6 +1161,7 @@
         if (window.viewer && window.viewer.hideCutPlane) window.viewer.hideCutPlane();
         clearTimeout(channels.cut.timer);
         clearTimeout(channels.flat.timer);
+        clearTimeout(fit.timer);
     }
 
     /* ---------- wiring ---------- */
@@ -842,9 +1191,11 @@
                 placePlane();
                 ask('cut', 'open');
                 ask('flat', 'open');
+                askFit();
             } else {
                 leave();
                 renderLines();
+                renderFit();
             }
         });
 
@@ -942,9 +1293,25 @@
         $('btnCut').addEventListener('click', cut);
         $('btnCutFlat').addEventListener('click', cutFlat);
 
+        // Fit your printer.
+        $('btnCutFit').addEventListener('click', cutToFit);
+        $('btnLayOut').addEventListener('click', layOut);
+        $('btnFitPrinter').addEventListener('click', () => {
+            if (window.meshwrightPrinter && window.meshwrightPrinter.goTo) window.meshwrightPrinter.goTo();
+        });
+        // Another printer chosen in Print check: ask again about that one. (The event
+        // also comes for a new layer height; the same printer is not asked about twice.)
+        document.addEventListener('meshwright:printer', () => {
+            if (isOpen() && hasModel()) askFit();
+            else renderFit();
+        });
+        // "Model made in" changed under Export: the model's size in millimetres changed with it.
+        if ($('selUnit')) $('selUnit').addEventListener('change', () => { if (isOpen() && hasModel()) askFit(); });
+
         document.addEventListener('meshwright:progress', e => {
             const ev = (e && e.detail) || {};
-            if (busy && (ev.operation === 'cut_plane' || ev.operation === 'cut_flat_bottom') && ev.state === 'done') startChecking();
+            const ours = ev.operation === 'cut_plane' || ev.operation === 'cut_flat_bottom' || ev.operation === 'cut_to_fit';
+            if (busy && ours && ev.state === 'done') startChecking();
         });
         render();
     });

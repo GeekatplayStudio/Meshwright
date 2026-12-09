@@ -263,22 +263,31 @@ def _locate(points):
             "extent": round(float(np.linalg.norm(high - low)), 3)}
 
 
-def _fit(mesh, profile):
-    """Does it fit on the plate, and if not by how much."""
+def _fit(mesh, profile, part_sizes=None):
+    """
+    Does it fit on the plate, and if not by how much. `part_sizes` (x, y, z of each
+    part, when the model is in separate parts): each part must fit, not all of them
+    together, since they can go on plates of their own; the part that fits least is
+    the one reported.
+    """
     build = profile.get("build_mm") or [0, 0, 0]
     if not all(build):
         return None
-    size = np.asarray(mesh.extents, float)
     plate = np.asarray(build, float)
-    # The model may be turned on the plate, so compare its footprint either way round.
-    footprint = sorted(size[:2])
+    sizes = np.asarray([mesh.extents] if part_sizes is None else part_sizes, float).reshape(-1, 3)
+    # A part may be turned on the plate, so compare its footprint either way round.
+    footprint = np.sort(sizes[:, :2], axis=1)
     bed = sorted(plate[:2])
-    fits = footprint[0] <= bed[0] and footprint[1] <= bed[1] and size[2] <= plate[2]
+    scales = np.minimum.reduce([bed[0] / np.maximum(footprint[:, 0], 1e-9),
+                                bed[1] / np.maximum(footprint[:, 1], 1e-9),
+                                plate[2] / np.maximum(sizes[:, 2], 1e-9)])
+    worst = int(np.argmin(scales))
+    size, foot = sizes[worst], footprint[worst]
+    fits = foot[0] <= bed[0] and foot[1] <= bed[1] and size[2] <= plate[2]
     return {"fits": bool(fits), "size_mm": [round(float(v), 1) for v in size],
             "build_mm": [round(float(v), 1) for v in plate],
-            "largest_scale": round(float(min(bed[0] / max(footprint[0], 1e-9),
-                                             bed[1] / max(footprint[1], 1e-9),
-                                             plate[2] / max(size[2], 1e-9))), 2)}
+            "parts": int(len(sizes)),
+            "largest_scale": round(float(scales[worst]), 2)}
 
 
 def suggested_scale(mesh, profile, target_share=0.001, layers=12):
@@ -310,9 +319,10 @@ def suggested_scale(mesh, profile, target_share=0.001, layers=12):
 
 
 def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
-          with_scale: bool = True) -> dict:
+          with_scale: bool = True, part_sizes=None) -> dict:
     """
-    Measure a model against one printer.
+    Measure a model against one printer. `part_sizes`: the size of each part when the
+    model is in separate parts (see `_fit`).
 
     Never invents a verdict: where the two measurements disagree, or the mesh is in
     no state to be measured, that is what comes back.
@@ -324,7 +334,7 @@ def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
     # answer that is always available, and a model too big to print is also the
     # case most likely to be too big to slice at the printer's resolution — so
     # finding that out first means the person is told the useful thing either way.
-    fit = _fit(mesh, profile)
+    fit = _fit(mesh, profile, part_sizes)
     oversized = fit and not fit["fits"]
     try:
         scan = _scan_layers(mesh, profile, THOROUGH_LAYERS if thorough else QUICK_LAYERS)
@@ -389,7 +399,8 @@ def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
     if oversized:
         issues.append({
             "id": "too_big", "severity": "critical", "title": "Larger than the build volume",
-            "detail": (f"The model is {fit['size_mm'][0]} × {fit['size_mm'][1]} × {fit['size_mm'][2]} mm "
+            "detail": (("The largest part is" if fit.get("parts", 1) > 1 else "The model is")
+                       + f" {fit['size_mm'][0]} × {fit['size_mm'][1]} × {fit['size_mm'][2]} mm "
                        f"and the plate is {fit['build_mm'][0]} × {fit['build_mm'][1]} × {fit['build_mm'][2]} mm. "
                        f"It would fit at {fit['largest_scale']:.2f}× or smaller."),
             "count": 1, "location": None,

@@ -378,6 +378,7 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .cut-gap .hint { margin: 0 0 8px; }
 .cut-error { margin: 0 0 8px; }
 .cut-error-act { margin-top: 6px; }
+.cut-fit-printer { align-self: flex-start; padding: 2px 0; font-size: 12px; text-decoration: underline; }
 .cut-result { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.5; }
 .cut-result .cut-result-line { color: var(--text); }
 .cut-result .cut-result-line.muted { color: var(--muted); }

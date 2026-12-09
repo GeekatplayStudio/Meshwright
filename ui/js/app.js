@@ -150,6 +150,7 @@ document.addEventListener('DOMContentLoaded', () => {
         else if (view && view.attached && view.detail) showDetail(view.detail, true);
         if (res.analysis) renderAnalysis(res.analysis);
         renderShells(res.shells || null, quiet);
+        renderExportParts();
         updateStateUI(res);
         for (const id of ['btnRepair', 'btnReduce', 'btnExport', 'btnPack', 'sliderReduce', 'targetInput', 'btnUnwrapUV', 'btnLoadTexture', 'btnOpenUv', 'btnPrintCheck', 'btnRingMeasure']) {
             if ($(id)) $(id).disabled = false;
@@ -1288,6 +1289,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('cardShells').classList.add('hidden');
         $('shellList').innerHTML = '';
         $('shellCount').textContent = '';
+        renderExportParts();
         $('fileName').textContent = '';
         $('fileName').title = '';
         $('stateBadge').textContent = '';
@@ -1773,15 +1775,38 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* ---------- export ---------- */
+    /* "Each part its own object": for 3MF, when the model is in more than one piece
+       (the rule is cut.js's, next to Lay out on the plate, which leads here). */
+    function exportParts() {
+        const box = $('chkExportParts');
+        const ask = {
+            format: $('selExportFormat').value,
+            pieces: hasModel ? shellList.length : 0,
+            ticked: !!(box && box.checked),
+        };
+        const rule = window.meshwrightCut && window.meshwrightCut.logic && window.meshwrightCut.logic.exportParts;
+        if (rule) return rule(ask);
+        const shown = ask.format === '3mf' && ask.pieces > 1;
+        return { shown, send: shown && ask.ticked };
+    }
+    function renderExportParts() {
+        const row = $('exportPartsRow');
+        if (row) row.classList.toggle('hidden', !exportParts().shown);
+    }
+    $('selExportFormat').addEventListener('change', renderExportParts);
+
     $('btnExport').addEventListener('click', async () => {
         const format = $('selExportFormat').value;
         setStatus(`Exporting ${format.toUpperCase()}…`);
         $('btnExport').disabled = true;
         try {
-            const res = await api().export_model_file(format, $('selUnit').value, $('chkAlign').checked);
+            const args = [format, $('selUnit').value, $('chkAlign').checked];
+            if (exportParts().send) args.push(true);           // 3MF only: each part its own object
+            const res = await api().export_model_file(...args);
             if (res.canceled) { status.classList.add('hidden'); return; }
             if (!res.success) { setStatus(res.error, 'error', 6000); return; }
-            setStatus(`Saved ${res.result.filename} (${res.result.file_size_mb} MB)`, 'ok', 4000);
+            const parts = Number(res.result.parts) > 1 ? ` · ${res.result.parts} parts, each its own object` : '';
+            setStatus(`Saved ${res.result.filename} (${res.result.file_size_mb} MB)${parts}`, 'ok', 4000);
             showExportWarnings(res.result);
             if (window.meshwrightBrowser) window.meshwrightBrowser.pictureOfSaved(res.result.output_path);
         } catch (e) {
