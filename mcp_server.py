@@ -58,8 +58,11 @@ A good order of work:
    check_walls + thicken_walls, check_printer for one machine.
 4. For a lighter model: simplify (by fraction) or retopologize (to a face count); rebake=true keeps the texture.
 5. For multi-colour printing: colour_info, reduce_colours, then recolour / merge_colours / set_filament_colour.
+   To print a textured model in many colours by mixing cyan, magenta, yellow, white and black:
+   make_full_colour, mix_preview, then export_full_colour (tell the person its slicer_steps).
    To mix colours from a few filaments: cmyk_tools, mix_preview, then export_mixed_3mf (and tell the
-   person its slicer_steps); make_mixing_card prints a card to check the colours on their printer.
+   person its slicer_steps); make_mixing_card prints a card to check the colours on their printer, and
+   read_mixing_card + fit_mixing_calibration fit the colours to that card once it is measured.
 6. Save: export_model (stl, 3mf, obj, obj_quads, glb, gltf, ply, off), export_textures, make_model_pack.
 A whole folder: batch_fix_folder starts it in the background; check batch_status every so often.
 Results are JSON with success, a state_id and a short log of what was done. Big models take
@@ -734,6 +737,34 @@ async def export_mixed_3mf(path: str, ctx: Context, printer_id: str = "", layer_
     return await _run(ctx, service.export_mixed, path, printer_id, layer_mm, first_layer_mm, backing, scale_unit)
 
 
+@mcp.tool(**_hints("Make full colour by mixing", **EDIT))
+async def make_full_colour(ctx: Context, count: int = 0, min_detail_mm: float = 0.8, printer_id: str = "") -> str:
+    """Full colour: group the model's own colours (texture or vertex colours) into up to count colours
+    (0 = auto: as few as keep all but the rarest 1% of its colours within DE 8; else 2 to 64) and give
+    each a mix of printer_id's colour tools with free shares ("Cyan 70 % + Yellow 30 %"; empty = five
+    tools: cyan, magenta, yellow, white, black). Mixes that come out the same are joined, specks smaller
+    than min_detail_mm repainted. One undo step; the paint's palette entries carry hex (the colour asked
+    for) and recipe {parts [[ink, percent]], label, words, printed_hex, delta_e, out_of_gamut}. Then
+    mix_preview shows the mixes and cost, and export_full_colour writes the file."""
+    return await _run(ctx, service.full_colour, count, min_detail_mm, printer_id, heavy="full_colour")
+
+
+@mcp.tool(**_hints("Save a full-colour 3MF", **SAVE))
+async def export_full_colour(path: str, ctx: Context, printer_id: str = "", method: str = "mixed",
+                             layer_mm: float = 0.0, first_layer_mm: float = 0.0, backing: str = "auto",
+                             scale_unit: str = "mm") -> str:
+    """Save a full-colour model (make_full_colour first) for the slicer. method mixed (default): a 3MF
+    Bambu Studio 2.5.3+ opens with its own mixed filaments: filament k = tool k of printer_id, then one
+    mixed filament per mix; it must be opened on its own on an empty plate (follows Bambu Studio's
+    published format; not yet tried in Bambu Studio itself). method bands: every mix cut into layer
+    bands, for any slicer that reads painted 3MF; the slicer must then use exactly layer_mm and
+    first_layer_mm. layer_mm 0 = 0.2 (mixed) or 0.12 (bands), first_layer_mm 0 = 0.2. backing = auto,
+    white, black or none. Writes a -how-to-print.txt beside it; tell the person slicer_steps and notes.
+    Changes nothing in the model."""
+    return await _run(ctx, service.export_full_colour, path, printer_id, method, layer_mm, first_layer_mm,
+                      backing, scale_unit)
+
+
 @mcp.tool(**_hints("Make a mixing calibration card", **SAVE))
 async def make_mixing_card(path: str, ctx: Context, printer_id: str = "", layer_mm: float = 0.0,
                            first_layer_mm: float = 0.0, backing: str = "auto") -> str:
@@ -743,6 +774,47 @@ async def make_mixing_card(path: str, ctx: Context, printer_id: str = "", layer_
     Heights and backing as in export_mixed_3mf. Needs no model."""
     return await _run(ctx, service.mixing_card, path, printer_id, layer_mm, first_layer_mm, backing,
                       about_model=False)
+
+
+@mcp.tool(**_hints("Read a mixing calibration card", **LOOK))
+async def read_mixing_card(path: str, ctx: Context, printer_id: str = "") -> str:
+    """Read a printed calibration card's -card.json (written beside every card by make_mixing_card), to
+    measure it: its tiles (pos such as A1, recipe label, predicted colour, how many filaments), its
+    filaments and layer heights. matches = the card's filaments are the ones now loaded for printer_id
+    (empty = no printer); only then can a calibration from it be kept, and why says what to do when
+    not. At least min_mixed of the mixed tiles must be measured. Changes nothing."""
+    return await _run(ctx, service.read_mixing_card, path, printer_id, about_model=False)
+
+
+@mcp.tool(**_hints("Fit the mixing model to a measured card", destructive=False, idempotent=True))
+async def fit_mixing_calibration(card_path: str, ctx: Context, measured: dict[str, str] | str | None = None,
+                                 printer_id: str = "", save: bool = False) -> str:
+    """Fit the colour-mixing model to the measured colours of a printed calibration card. measured =
+    {"A1": "#aabbcc", ...} or text, one tile a line: "A1 #aabbcc", "A1 lab 52.1 -30.2 10.0" (CIE L*a*b*,
+    D65) or "A1 rgb 12 200 34". Measure tiles on a side wall, not the top. Each filament's own tile sets
+    the colour it really prints as; at least 6 mixed tiles fit the model. before = the card's own
+    predictions vs measured (DE2000 median, worst, count), after = the fitted model on the same tiles,
+    check = the fitted model on tiles left out of the fit (the honest figure); better = check beats the
+    card. save=true keeps it for printer_id and every preview, export and new card uses it from then
+    on, but only when better and the card's filaments are the ones loaded now. Tell the person the
+    figures and the notes. Does not change the model."""
+    return await _run(ctx, service.fit_mixing_calibration, card_path, measured, printer_id, save,
+                      about_model=False)
+
+
+@mcp.tool(**_hints("Show the mixing calibration", **LOOK))
+async def mixing_calibration(ctx: Context, printer_id: str = "") -> str:
+    """Whether a calibration is kept for printer_id (empty = no printer) and whether it applies to the
+    filaments loaded now (it applies only to the same filaments in the same order), with the date it
+    was fitted and how far predictions were off before and after. Changes nothing."""
+    return await _run(ctx, service.mixing_calibration, printer_id, about_model=False)
+
+
+@mcp.tool(**_hints("Forget the mixing calibration", destructive=True, idempotent=True))
+async def forget_mixing_calibration(ctx: Context, printer_id: str = "") -> str:
+    """Stop using the calibration kept for printer_id (empty = no printer): previews, exports and cards
+    go back to the published mixing model. Does not change the model."""
+    return await _run(ctx, service.forget_mixing_calibration, printer_id, about_model=False)
 
 
 @mcp.tool(**_hints("Show mixing tools", **LOOK))

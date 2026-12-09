@@ -1682,6 +1682,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 return self._export_quads(st, V.output_path(path, ".obj"), unit, V.boolean(align_origin, True))
             p = V.output_path(path, f".{fmt}")
             painted = st.paint is not None and fmt in ("3mf", "obj")
+            if painted and fmt == "3mf" and len(st.paint["palette"]) > FC.MAX_FILAMENTS:
+                # A full-colour paint of up to 64 colours is still just paint, but a
+                # plain 3MF holds 32 filaments; past that the colours print only as mixes.
+                raise ServiceError(f"This model has {len(st.paint['palette'])} colours, more than the "
+                                   f"{FC.MAX_FILAMENTS} filaments a 3MF can hold. Use Export full colour under Full "
+                                   "colour to print them by mixing, or reduce the colours to "
+                                   f"{FC.MAX_FILAMENTS} or fewer.")
             # STL has no colour of its own, but there is room in it to remember one per
             # triangle. Slicers do not read that; Meshwright does, when the file comes back.
             stl_rgb = stl_palette = None

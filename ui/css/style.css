@@ -1060,13 +1060,34 @@ body.working { cursor: progress; }
 .colour-notes { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 6px 0 8px; }
 .colour-notes:empty { display: none; }
 .colour-notes li { color: var(--muted); font-size: 12px; line-height: 1.5; padding-left: 10px; border-left: 2px solid var(--line); }
-/* Use CMYK: mixing colours from a few filaments, a preview. */
+/* The two ways to print the colours. Full colour hides what only One filament per
+   colour uses (the reduce fields, the filament changes, the hand tools, the plain 3MF
+   export) and shows its own block; colour.js sets .way-full on the card. */
+.colour-way { margin-bottom: 4px; }
+#cardColour.way-full .colour-way-filaments,
+#cardColour.way-full #colourChanges,
+#cardColour.way-full .colour-hand,
+#cardColour.way-full .colour-export,
+#cardColour.way-full .colour-full-pointer { display: none; }
+.colour-way-full { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
+.colour-way-full > .colour-field { margin-top: 4px; }
+.colour-way-full .colour-label { margin: 4px 0 0; }
+.colour-way-full .mix-tools-head .colour-label { margin: 0; }
+#cardColour .colour-way-full select { width: 104px; flex-shrink: 0; padding: 3px 20px 3px 6px; font-size: 12px; background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%; }
+.mix-weak { color: var(--warn); }
+.colour-full-pointer { margin: 6px 0; }
+/* Full colour's result: the views, the stats, the export and calibrating. */
 .colour-mix { margin: 8px 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); }
-.colour-mix > .hint { margin-top: 4px; }
-.colour-mix .check span { font-weight: 600; }
-.colour-mix:has(#chkColourMix:checked) .mix-honest { color: var(--warn); }
-.colour-mix-body { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+.colour-mix-body { display: flex; flex-direction: column; gap: 5px; }
 .colour-mix-body .colour-label { margin: 4px 0 0; }
+.mix-method { margin: 0; padding: 0; }
+.mix-method legend { margin-bottom: 4px; }
+/* A Full colour row: number, the model's colour, its name; the mix on the line under it. */
+.colour-palette.full li { grid-template-columns: 18px 32px 1fr; }
+.colour-palette.full.compact li { grid-template-columns: 20px 28px 1fr; }
+.colour-palette .colour-chip { display: block; width: 32px; height: 20px; border-radius: 4px; border: 1px solid var(--line); }
+.colour-palette.compact .colour-chip { width: 28px; height: 18px; }
+.mix-readout .mix-words { color: var(--text); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .mix-inks-actions { display: flex; align-items: center; gap: 10px; }
 .mix-inks { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; }
 .mix-inks li { display: flex; align-items: center; gap: 3px; padding: 2px 2px 2px 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
@@ -1074,8 +1095,62 @@ body.working { cursor: progress; }
 .mix-inks .link { font-size: 14px; line-height: 1; padding: 0 3px; }
 .mix-inks .link:disabled { opacity: .3; cursor: default; }
 #cardColour .mix-inks input[type=color] { width: 24px; height: 20px; }
-.mix-view { display: grid; grid-template-columns: repeat(3, 1fr); backdrop-filter: none; }
-.mix-view button { padding: 5px 2px; white-space: nowrap; }
+/* Two by two: the four labels ("Model's colours" ... "Out of reach") do not fit one row of the panel. */
+.mix-view { display: grid; grid-template-columns: 1fr 1fr; backdrop-filter: none; }
+.mix-view button { padding: 5px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mix-view button:nth-child(odd) { border-left: 0; }
+.mix-view button:nth-child(n+3) { border-top: 1px solid var(--line); }
+/* The Printed view's viewing distance: a slider with its words, and the two ends under it. */
+.mix-distance { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.mix-distance-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
+.mix-distance-head span { color: var(--text); }
+.mix-distance input[type=range] { width: 100%; flex: none; margin: 4px 0 0; }
+.mix-distance input[type=range]:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; }
+.mix-distance-ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 10.5px; }
+/* Calibrate to your printer: the status, the card's table, the fit and its result. */
+.mix-cal { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.mix-cal-status { font-size: 12px; color: var(--text); padding: 5px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--line); line-height: 1.45; }
+.mix-cal-status.good { border-left-color: var(--good); }
+.mix-cal-status.near { border-left-color: var(--warn); }
+.mix-cal .mix-export-actions .link { padding: 0; font-size: 12px; text-decoration: underline; }
+.mix-cal .mix-export-actions .link:disabled { opacity: .35; cursor: default; }
+.mix-cal-card { display: flex; flex-direction: column; gap: 5px; padding: 7px 9px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.mix-cal-card .mix-export-title .link { padding: 0; font-size: 12px; text-decoration: underline; }
+.mix-cal-why { color: var(--warn); }
+.card-fold .mix-cal-paste { margin-top: 0; background: var(--bg-2); }
+.mix-cal-paste .colour-label { margin: 0; line-height: 1.5; }
+.mix-cal-paste .colour-label .mono { color: var(--text); font-size: 11px; }
+.mix-cal-paste textarea { display: block; width: 100%; resize: vertical; min-height: 64px; background: var(--bg); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font-family: var(--mono); font-size: 11.5px; line-height: 1.45;
+    outline: none; user-select: text; }
+.mix-cal-paste textarea:focus { border-color: var(--accent); }
+.mix-cal-paste .colour-notes { margin: 0; }
+.mix-cal-table-wrap { max-height: 280px; overflow-y: auto; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
+.mix-cal-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.mix-cal-table th, .mix-cal-table td { padding: 3px 6px; text-align: left; border-top: 1px solid var(--line); vertical-align: middle; }
+.mix-cal-table thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-2); border-top: 0; color: var(--muted); font-weight: 500; font-size: 11px; }
+.mix-cal-table tbody th { font-weight: 600; color: var(--muted); }
+.mix-cal-table tbody th .mix-cal-recipe { display: block; font-weight: 400; }
+.mix-cal-table .mix-cal-recipe { font-family: var(--mono); font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
+.mix-cal-table tr.pure .mix-cal-recipe { color: var(--muted); }
+.mix-cal-swatch { display: inline-block; width: 18px; height: 14px; border-radius: 3px; border: 1px solid var(--line); vertical-align: middle; }
+.mix-cal-swatch.none { background: repeating-linear-gradient(45deg, var(--bg-3) 0 3px, var(--bg) 3px 6px); }
+.mix-cal-measure { display: flex; align-items: center; gap: 4px; }
+#cardColour .mix-cal-measure input[type=color] { width: 24px; height: 20px; flex-shrink: 0; }
+#cardColour .mix-cal-table tr.unset input[type=color] { opacity: .35; border-style: dashed; }
+.mix-cal-measure input[type=text] { width: 72px; min-width: 0; background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px;
+    padding: 2px 5px; font-size: 11.5px; outline: none; user-select: text; }
+.mix-cal-measure input[type=text]:focus { border-color: var(--accent); }
+.mix-cal-measure input[type=text][aria-invalid="true"] { border-color: var(--bad); }
+.mix-cal-measure input[type=text]::placeholder { color: var(--muted); opacity: .6; }
+.mix-cal-stale { color: var(--warn); }
+.mix-cal-result { display: flex; flex-direction: column; gap: 5px; padding: 7px 9px; border-radius: 6px; background: var(--bg-2); border-left: 3px solid var(--line); font-size: 12px; line-height: 1.45; color: var(--text); }
+.mix-cal-result.good { border-left-color: var(--good); }
+.mix-cal-result.near { border-left-color: var(--warn); }
+.mix-cal-verdict { font-weight: 600; }
+.card-fold .mix-cal-tiles { margin-top: 0; background: var(--bg); }
+.mix-cal-tiles .mix-cal-table td.mono { white-space: nowrap; font-size: 11px; }
+.mix-cal-tiles .mix-cal-table td.mix-cal-swatches { white-space: nowrap; }
 .mix-view button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .mix-view-key { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--bad); vertical-align: baseline; margin: 0 1px; }
 .mix-summary:empty { display: none; }
@@ -1086,7 +1161,7 @@ body.working { cursor: progress; }
 .mix-summary .hint { margin-top: 4px; font-size: 11px; }
 .mix-summary.pending { opacity: .55; }
 #colourMixError:empty { display: none; }
-/* The printer's tools under Use CMYK: a summary always in sight, the rows in a fold. */
+/* The printer's tools under Full colour: a summary always in sight, the rows in a fold. */
 .mix-tools, .mix-inks-block { display: flex; flex-direction: column; gap: 5px; }
 .mix-tools-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .mix-tools-head .colour-label { margin: 0; }
@@ -1121,7 +1196,7 @@ body.working { cursor: progress; }
 .mix-stats.good { border-left-color: var(--good); }
 .mix-stats.near { border-left-color: var(--warn); }
 .mix-stats.pending { opacity: .55; }
-/* Export the mix: heights, backing, the two saves, and what to do in the slicer after. */
+/* Export full colour: method, heights, backing, the save, and what to do in the slicer after. */
 .mix-export { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 .colour-mix-body .mix-export-head { margin: 0; color: var(--text); font-weight: 600; }
 .mix-export-note.warn { color: var(--warn); }

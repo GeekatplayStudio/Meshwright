@@ -109,6 +109,10 @@ test('a mixed 3MF is saved from its own tab\'s model; the calibration card belon
     assert.ok(logic.isGlobal('mixing_card'), 'made from the tools alone, never held back for another tab');
     assert.ok(!logic.QUIET.has('mixing_card'));
     assert.equal(logic.DOING.mixing_card, undefined, 'never announced as work finished in another tab');
+    for (const name of ['read_mixing_card', 'fit_mixing_calibration', 'mixing_calibration', 'forget_mixing_calibration']) {
+        assert.ok(logic.isGlobal(name), `${name}: calibrating is about the printer, so no tab holds it back`);
+        assert.ok(!logic.QUIET.has(name));
+    }
 });
 
 test('a mixed 3MF saved while its tab was away is kept for its result box', () => {
@@ -318,4 +322,17 @@ test('sizes read as people say them', () => {
     assert.equal(logic.bytes(1000), 'less than 1 MB');
     assert.equal(logic.bytes(5 * 1024 * 1024), '5 MB');
     assert.equal(logic.bytes(2.5 * 1024 ** 3), '2.5 GB');
+});
+
+test('Full colour is of its own tab\'s model: the paint and the full-colour 3MF both', () => {
+    for (const name of ['full_colour', 'export_full_colour']) {
+        assert.ok(!logic.isGlobal(name), `${name}: about the model on screen when it was asked`);
+        assert.ok(!logic.QUIET.has(name), `${name}: a change or a save that finished elsewhere is announced`);
+    }
+    assert.equal(logic.DOING.full_colour, 'Full colour', 'named in the "finished in another tab" toast');
+    assert.equal(logic.DOING.export_full_colour, 'Saving the full-colour 3MF');
+    assert.ok(logic.keeps('export_full_colour', { success: true, path: 'C:/x/frog-full.3mf', slicer_steps: ['a'] }),
+        'its slicer steps wait for its tab');
+    assert.ok(!logic.keeps('export_full_colour', { success: false, canceled: true }));
+    assert.ok(!logic.keeps('full_colour', { success: true, state_id: 7 }), 'the paint is fetched with the tab, not kept');
 });

@@ -15,8 +15,8 @@ alone. The tiles are joined to the plate (manifold3d union) into one watertight
 solid, which is what the slicer and the banding both need.
 
 Beside it go a legend (HTML, to print and write the measured colours on) and a JSON
-of the same tiles with their predicted colours, which a later release fits the mixing
-model to (PRD milestone M4).
+of the same tiles with their predicted colours, which engine/cmyk/calibrate.py fits
+the mixing model to (PRD milestone M4).
 """
 import html
 import json
@@ -114,9 +114,16 @@ def geometry(count: int) -> tuple:
     return mesh, part
 
 
-def recipes(inks) -> list:
-    """Every recipe the inks make, simplest first: [{parts, label, hex, lab}]."""
-    built = PALETTE.build([i["hex"] for i in inks])["recipes"]
+def recipes(inks, model=None) -> list:
+    """
+    Every recipe the inks make, simplest first: [{parts, label, hex, lab}]. `model`
+    (a model.Fitted from a calibration that applies to these inks) predicts the
+    colours with it; None is the published model.
+    """
+    if model is not None:
+        built = PALETTE.build([i["hex"] for i in inks], params=model.params, printed=model.printed)["recipes"]
+    else:
+        built = PALETTE.build([i["hex"] for i in inks])["recipes"]
     codes = [i["code"] for i in inks]
     return [{"parts": r["parts"], "label": PALETTE.label(r["parts"], codes), "hex": r["hex"],
              "lab": [round(float(v), 2) for v in r["lab"]]} for r in built]
@@ -131,7 +138,8 @@ def fits(card_mm, build_mm) -> bool:
     return h <= z and ((w <= x and d <= y) or (w <= y and d <= x))
 
 
-def legend_html(title: str, tiles, rows: int, cols: int, layer_mm: float, first_mm: float, backing, inks) -> str:
+def legend_html(title: str, tiles, rows: int, cols: int, layer_mm: float, first_mm: float, backing, inks,
+                calibrated: bool = False) -> str:
     """A self-contained page: the grid as printed, then a list with a column to write in."""
     def swatch(hex_):
         return (f'<span class="sw" style="background:{html.escape(hex_)}"></span>'
@@ -159,6 +167,10 @@ def legend_html(title: str, tiles, rows: int, cols: int, layer_mm: float, first_
     listed.append("</table>")
     ink_line = ", ".join(f'T{i["tool"]} {html.escape(i["name"])} ({html.escape(i["code"])})' for i in inks)
     back = (f'T{backing["tool"]} {html.escape(backing["name"])}' if backing else "none")
+    about = ("Predicted colours are Meshwright's mixing model (prusa-fdm-mixer, re-implemented), calibrated "
+             "to a card you measured on your printer." if calibrated else
+             "Predicted colours are Meshwright's mixing model (prusa-fdm-mixer, re-implemented), before any "
+             "calibration on your printer.")
     return f"""<!DOCTYPE html>
 <html lang="en-GB"><head><meta charset="utf-8"><title>{html.escape(title)}</title>
 <style>
@@ -177,21 +189,27 @@ not the mix. Measure them all in one sitting, under the same light, and write ea
 column.</p>
 {''.join(grid)}
 {''.join(listed)}
-<p>Predicted colours are Meshwright's mixing model (prusa-fdm-mixer, re-implemented), before any
-calibration on your printer.</p>
+<p>{about}</p>
 </body></html>
 """
 
 
-def write_side_files(path: str, title: str, tiles, rows, cols, layer_mm, first_mm, backing, inks) -> tuple:
-    """Write the legend and the JSON beside the card; returns their paths."""
+def write_side_files(path: str, title: str, tiles, rows, cols, layer_mm, first_mm, backing, inks,
+                     extra: dict | None = None) -> tuple:
+    """
+    Write the legend and the JSON beside the card; returns their paths. `extra` adds
+    keys to the JSON (2.4.13: printer_id, printer, calibrated and, when calibrated,
+    params); the keys a 2.4.10 card has are written as they always were.
+    """
+    extra = dict(extra or {})
     stem = os.path.splitext(path)[0]
     legend, data = stem + "-legend.html", stem + "-card.json"
     with open(legend, "w", encoding="utf-8") as handle:
-        handle.write(legend_html(title, tiles, rows, cols, layer_mm, first_mm, backing, inks))
+        handle.write(legend_html(title, tiles, rows, cols, layer_mm, first_mm, backing, inks,
+                                 bool(extra.get("calibrated"))))
     with open(data, "w", encoding="utf-8") as handle:
         json.dump({"written_by": "Meshwright", "layer_mm": layer_mm, "first_layer_mm": first_mm,
                    "backing": backing, "inks": inks, "rows": rows, "cols": cols,
                    "tiles": [{k: t[k] for k in ("pos", "parts", "label", "predicted_hex", "predicted_lab")}
-                             for t in tiles]}, handle, indent=1)
+                             for t in tiles], **extra}, handle, indent=1)
     return legend, data

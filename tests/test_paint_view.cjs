@@ -477,3 +477,247 @@ test('Fill patch sends the clicked point, but not for a drag', () => {
     send('pointerup', { clientX: 90 });
     assert.equal(fills.length, 1);
 });
+
+/* ---------------------------------------------------------------- the Printed view */
+// Filament 1 is a mix of red and blue, a layer of each; filament 2 is grey on its own.
+const PRINTED = {
+    bands: [{ slot: 1, pattern: ['#ff0000', '#0000ff'] }, { slot: 2, pattern: ['#808080'] }],
+    layer_mm: 0.12, first_layer_mm: 0.2, mm_per_unit: 1, distance_mm: 600,
+    see_cpd: 10, gone_cpd: 30, aa_from: 0.35, aa_to: 0.7,
+};
+const texel = (viewer, slot, i) => {
+    const data = viewer.printedLook.texture.image.data;
+    const at = (slot * viewer.printedLook.texture.image.width + i) * 4;
+    return [data[at], data[at + 1], data[at + 2]];
+};
+const head = (viewer, slot) => {
+    const data = viewer.printedLook.texture.image.data;
+    const at = slot * viewer.printedLook.texture.image.width * 4;
+    return [data[at], data[at + 1], data[at + 2], data[at + 3]];
+};
+
+test('Printed draws over the paint with a material of its own, the slots handed over without a copy', () => {
+    const viewer = makeViewer();
+    const slots = new Uint8Array([1, 1, 1, 2, 2, 2]);
+    viewer.loadGeometry(preview(slots), [1, 1]);
+    viewer.showPaint(PALETTE);
+    viewer.needsRender = false;
+    assert.equal(viewer.showPrinted(PRINTED), true);
+    assert.equal(viewer.needsRender, true);
+    const look = viewer.printedLook;
+    assert.equal(viewer.mesh.material, look.material);
+    assert.notEqual(look.material, viewer.materials.paint, 'the plain paint keeps its own material and program');
+    assert.equal(look.material.vertexColors, true, 'the predicted colours still come from the colour buffer');
+    assert.equal(look.material.customProgramCacheKey(), 'meshwright-printed-2');
+    assert.equal(viewer.printedActive(), true);
+    const attr = viewer.mesh.geometry.getAttribute('paintSlot');
+    assert.equal(attr.itemSize, 1);
+    assert.equal(attr.array, slots, 'the paint\'s own slot array, not a copy');
+    // Row = slot; texel 0 [length, sublayers?, thinnest, repeat in layers], then the bands
+    // in linear light, then the first layer's colour (sublayers only).
+    assert.equal(look.texture.image.width, 12);
+    assert.equal(look.texture.image.height, 256);
+    assert.deepEqual(head(viewer, 1), [2, 0, 1, 2], 'a cycle of two layers: thinnest stripe one layer, repeat two');
+    assert.equal(texel(viewer, 1, 0)[0], 2);
+    assert.deepEqual(texel(viewer, 1, 1), [1, 0, 0]);
+    assert.deepEqual(texel(viewer, 1, 2), [0, 0, 1]);
+    assert.equal(texel(viewer, 2, 0)[0], 1);
+    assert.ok(Math.abs(texel(viewer, 2, 1)[0] - 0.2158) < 0.002, 'sRGB grey stored as linear light');
+    assert.equal(texel(viewer, 0, 0)[0], 0, 'a slot with no bands shows its predicted colour');
+    assert.equal(texel(viewer, 3, 0)[0], 0);
+    const u = look.uniforms;
+    assert.deepEqual([u.printedLayer.value, u.printedFirst.value, u.printedUnit.value, u.printedDistance.value],
+        [0.12, 0.2, 1, 600]);
+    assert.deepEqual([u.printedSeeCpd.value, u.printedGoneCpd.value, u.printedAaFrom.value, u.printedAaTo.value],
+        [10, 30, 0.35, 0.7]);
+    assert.equal(u.printedBands.value, look.texture);
+});
+
+test('a new distance changes one number; new bands write the texture again', () => {
+    const viewer = makeViewer();
+    viewer.loadGeometry(preview(new Uint8Array([1, 1, 1, 2, 2, 2])), null);
+    viewer.showPaint(PALETTE);
+    viewer.showPrinted(PRINTED);
+    const look = viewer.printedLook;
+    const version = look.texture.version;
+    viewer.showPrinted({ ...PRINTED, distance_mm: 4000, layer_mm: 0.2, mm_per_unit: 25.4 });
+    assert.equal(look.uniforms.printedDistance.value, 4000);
+    assert.equal(look.uniforms.printedLayer.value, 0.2);
+    assert.equal(look.uniforms.printedUnit.value, 25.4);
+    assert.equal(look.texture.version, version, 'the same bands are not sent to the graphics card again');
+    viewer.showPrinted({ ...PRINTED, bands: [{ slot: 2, pattern: ['#00ff00', '#ff0000', '#ff0000', '#ff0000'] }] });
+    assert.ok(look.texture.version > version);
+    assert.equal(texel(viewer, 1, 0)[0], 0, 'the old bands are gone');
+    assert.equal(texel(viewer, 2, 0)[0], 4);
+    assert.deepEqual(texel(viewer, 2, 1), [0, 1, 0]);
+    assert.equal(viewer.printedLook, look, 'one material for good: its program is compiled once');
+});
+
+test('bands it cannot draw are left out, and heights that make no sense turn Printed off', () => {
+    const viewer = makeViewer();
+    viewer.loadGeometry(preview(new Uint8Array([1, 1, 1, 2, 2, 2])), null);
+    viewer.showPaint(PALETTE);
+    viewer.showPrinted({ ...PRINTED, bands: [{ slot: 300, pattern: ['#ff0000'] }, { slot: 1, pattern: new Array(11).fill('#ff0000') },
+        { slot: 2, pattern: [] }, null,
+        { slot: 3, mode: 'sublayers', pattern: ['#ff0000', '#0000ff'], fractions: [0.5] },
+        { slot: 4, mode: 'sublayers', pattern: ['#ff0000', '#0000ff'], fractions: [0.5, -1] }] });
+    assert.equal(viewer.printed.bands.length, 0);
+    assert.equal(viewer.showPrinted({ ...PRINTED, layer_mm: 0 }), false);
+    assert.equal(viewer.printed, null);
+    assert.equal(viewer.mesh.material, viewer.materials.paint, 'back to the plain paint');
+});
+
+test('the pieces win over Printed, and it comes back with the paint when they are put away', () => {
+    const viewer = makeViewer();
+    viewer.loadGeometry(preview(new Uint8Array([1, 1, 1, 2, 2, 2])), [1, 1]);
+    viewer.showPaint(PALETTE);
+    viewer.showPrinted(PRINTED);
+    viewer.showShells(new Set([0]));
+    assert.equal(viewer.mesh.material, viewer.materials.shells);
+    assert.equal(viewer.printedActive(), false);
+    assert.equal(viewer.showPrinted(PRINTED), false, 'remembered, but the pieces keep the view');
+    assert.equal(viewer.mesh.material, viewer.materials.shells);
+    viewer.hideShells();
+    assert.equal(viewer.mesh.material, viewer.printedLook.material);
+    assert.deepEqual(colourOf(viewer, 0), [1, 0, 0], 'the colour buffer holds the paint again, not the piece colours');
+});
+
+test('another view drops Printed cleanly, and hiding the paint takes it with it', () => {
+    const viewer = makeViewer();
+    viewer.loadGeometry(preview(new Uint8Array([1, 1, 1, 2, 2, 2])), null);
+    viewer.showPaint(PALETTE);
+    viewer.showPrinted(PRINTED);
+    viewer.hidePrinted();
+    assert.equal(viewer.mesh.material, viewer.materials.paint);
+    assert.equal(viewer.printed, null);
+    viewer.showPrinted(PRINTED);
+    viewer.setMode('clay');
+    assert.equal(viewer.mesh.material, viewer.printedLook.material, 'a shading mode waits behind it, as behind the paint');
+    viewer.hidePaint();
+    assert.equal(viewer.mesh.material, viewer.materials.clay);
+    assert.equal(viewer.printed, null);
+    viewer.showPaint(PALETTE);
+    assert.equal(viewer.mesh.material, viewer.materials.paint, 'the paint comes back plain until Printed is asked for again');
+    viewer.hidePrinted();
+    assert.equal(viewer.mesh.material, viewer.materials.paint, 'hiding Printed when it is not up changes nothing');
+});
+
+test('a reload keeps Printed for the new paint, and never draws it on a model with none', () => {
+    const viewer = makeViewer();
+    viewer.loadGeometry(preview(new Uint8Array([1, 1, 1, 2, 2, 2])), null);
+    viewer.showPaint(PALETTE);
+    viewer.showPrinted(PRINTED);
+    viewer.loadGeometry(preview(null), null);
+    assert.equal(viewer.mesh.material, viewer.materials.shaded);
+    assert.equal(viewer.mesh.geometry.getAttribute('paintSlot'), undefined);
+    const redo = new Uint8Array([2, 2, 2, 1, 1, 1]);
+    viewer.loadGeometry(preview(redo), null);
+    assert.equal(viewer.mesh.material, viewer.printedLook.material, 'still wanted, so back without being asked');
+    assert.equal(viewer.mesh.geometry.getAttribute('paintSlot').array, redo, 'the new geometry\'s own slots');
+    viewer.clearTextures = () => {};
+    viewer.reset();
+    assert.equal(viewer.printed, null);
+});
+
+test('the bands go into the shipped Three.js shader where it expects them', () => {
+    const uniforms = { printedBands: { value: null }, printedLayer: { value: 0.12 } };
+    const shader = { vertexShader: THREE.ShaderLib.standard.vertexShader,
+        fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} };
+    Viewer.printedShader(shader, uniforms);
+    assert.equal(shader.uniforms.printedLayer, uniforms.printedLayer, 'the same objects, so a new value needs no recompile');
+    assert.match(shader.vertexShader, /attribute float paintSlot;/);
+    assert.match(shader.vertexShader, /#include <begin_vertex>\s+vPrintedSlot = paintSlot;\s+vPrintedY = position\.y;/);
+    const f = shader.fragmentShader;
+    assert.ok(f.indexOf('texelFetch(printedBands') > f.indexOf('#include <color_fragment>'),
+        'drawn over the predicted colour, after the vertex colour is applied');
+    assert.ok(f.indexOf('texelFetch(printedBands') < f.indexOf('#include <lights_fragment_begin>'), 'and before the lighting');
+    assert.match(f, /1\.0 - smoothstep\(printedSeeCpd, printedGoneCpd, printedCpd\)/);
+    assert.match(f, /1\.0 - smoothstep\(printedAaFrom, printedAaTo, printedDu \/ printedHead\.b\)/);
+    assert.ok(f.indexOf('fwidth(printedU)') < f.indexOf('if (printedLen > 0.5)'),
+        'the derivative is taken before any branch, so its 2 x 2 neighbours always run it too');
+    assert.match(f, /for \(int printedI = 1; printedI <= 10; printedI\+\+\)/, 'the loop bound is the longest repeat held');
+    assert.match(f, /texelFetch\(printedBands, ivec2\(11, printedRow\), 0\)\.rgb/, "the first layer's colour is the last texel");
+    // A shader without the anchors is left alone rather than broken.
+    const odd = { vertexShader: 'void main() {}', fragmentShader: 'void main() {}', uniforms: {} };
+    Viewer.printedShader(odd, uniforms);
+    assert.equal(odd.vertexShader, 'void main() {}');
+    assert.equal(odd.uniforms.printedLayer, undefined);
+});
+
+/* ------------------------------------------- Layers view: sublayers, and the shader's pick */
+// The shader's choice of colour (viewer.js PRINTED_FRAGMENT_BODY), step for step, read from
+// the very texture the viewer wrote: texel reads, the layer coordinate, the sublayer loop,
+// the first layer, and a cycle's mod. Held against mix.js printedInkAt below.
+const mixSource = fs.readFileSync(path.join(__dirname, '../ui/js/mix.js'), 'utf8');
+const mixContext = vm.createContext({ window: {}, console });
+vm.runInContext(mixSource, mixContext);
+const mixLogic = mixContext.window.meshwrightMix.logic;
+function shaderInk(viewer, slot, zMm, layer, first) {
+    const { data, width } = viewer.printedLook.texture.image;
+    const tex = x => Array.from(data.slice((slot * width + x) * 4, (slot * width + x) * 4 + 4));
+    const h = tex(0);
+    if (!(h[0] > 0.5)) return null;
+    const u = zMm < first ? zMm / first : 1 + (zMm - first) / layer;
+    const k = Math.floor(u);
+    if (h[1] > 0.5 && k > 0.5) {
+        const f = u - k;
+        const last = Math.trunc(h[0] + 0.5);
+        let ink = tex(last);
+        for (let i = 1; i <= 10; i++) {
+            if (i > last) break;
+            const part = tex(i);
+            if (f < part[3]) { ink = part; break; }
+        }
+        return ink.slice(0, 3);
+    }
+    if (h[1] > 0.5) return tex(11).slice(0, 3);
+    const x = k + 0.5;
+    const band = Math.trunc(x - h[0] * Math.floor(x / h[0]));   // GLSL mod, then int()
+    return tex(1 + band).slice(0, 3);
+}
+const linearOf = hex => { const c = new THREE.Color(); c.setStyle(hex); return [c.r, c.g, c.b]; };
+const near = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+
+test('a sublayer band: its shares as the tops of each sublayer, its first layer last, its shape in texel 0', () => {
+    const viewer = makeViewer();
+    viewer.loadGeometry(preview(new Uint8Array([1, 1, 1, 2, 2, 2])), null);
+    viewer.showPaint(PALETTE);
+    const band = { slot: 1, mode: 'sublayers', pattern: ['#00ffff', '#ffff00', '#ff00ff'], fractions: [0.5, 0.3, 0.2], first: '#ffff00' };
+    assert.equal(viewer.showPrinted({ ...PRINTED, bands: [band, { slot: 2, pattern: ['#808080'] }] }), true);
+    const shape = mixLogic.printedShape(band);
+    assert.deepEqual(head(viewer, 1).map(v => Math.round(v * 1e6) / 1e6), [3, 1, shape.thinnest, shape.period],
+        'texel 0 is what mix.js printedShape says: three sublayers, the thinnest 0.2 of a layer, a repeat of one layer');
+    const data = viewer.printedLook.texture.image.data;
+    const alpha = i => data[(1 * 12 + i) * 4 + 3];
+    assert.ok(Math.abs(alpha(1) - 0.5) < 1e-6 && Math.abs(alpha(2) - 0.8) < 1e-6 && alpha(3) === 1,
+        'each sublayer\'s top, the shares added up from the bottom, the top one at the top of the layer');
+    assert.deepEqual(texel(viewer, 1, 11), [1, 1, 0], 'the first layer\'s colour');
+    assert.deepEqual(head(viewer, 2), [1, 0, 1, 1], 'a colour of one filament is a cycle of one');
+    // Shares that do not add up to one are scaled to: a sublayer is a share of its layer.
+    viewer.showPrinted({ ...PRINTED, bands: [{ ...band, fractions: [5, 3, 2] }] });
+    assert.ok(Math.abs(data[(1 * 12 + 2) * 4 + 3] - 0.8) < 1e-6);
+});
+
+test('the shader picks the colour mix.js printedInkAt says, in both ways, at every height', () => {
+    const viewer = makeViewer();
+    viewer.loadGeometry(preview(new Uint8Array([1, 1, 1, 2, 2, 2])), null);
+    viewer.showPaint(PALETTE);
+    const mix = {
+        inks: [{ hex: '#00FFFF', name: 'Cyan' }, { hex: '#FF00FF', name: 'Magenta' }, { hex: '#FFFF00', name: 'Yellow' }],
+        colours: [
+            { slot: 1, parts: [[0, 70], [2, 30]], pattern: [0, 2, 0, 0, 2, 0, 0, 2, 0, 0], sublayers: [[0, 0.7], [2, 0.3]] },
+            { slot: 2, parts: [[0, 40], [1, 30], [2, 30]], pattern: [1, 0, 2], sublayers: [[0, 0.4], [1, 0.3], [2, 0.3]] },
+        ],
+    };
+    for (const mode of ['cycle', 'sublayers']) {
+        const opts = mixLogic.printedOptions({ mix, layer_mm: 0.12, first_layer_mm: 0.2, distance_mm: 600, mode });
+        viewer.showPrinted(opts);
+        for (const band of opts.bands) {
+            for (let z = 0.005; z < 2.5; z += 0.0137) {
+                const want = mixLogic.printedInkAt(band, z, 0.12, 0.2);
+                const got = shaderInk(viewer, band.slot, z, 0.12, 0.2);
+                assert.ok(near(got, linearOf(want)), `${mode}, slot ${band.slot}, ${z.toFixed(4)} mm: shader ${got}, mix.js ${want}`);
+            }
+        }
+    }
+});

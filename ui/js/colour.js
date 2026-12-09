@@ -15,6 +15,14 @@
  * in which slot matters more than anything else here: the exported 3MF paints with
  * the slicer's filament 1, 2, 3…, so the order is said in words, not left to a list.
  *
+ * There are two ways to print the colours, chosen at the top of the card and
+ * remembered: One filament per colour (the count, grouping and Reduce colours below)
+ * and Full colour, which groups the model's own colours into up to 64 and mixes each
+ * from the printer's Colour tools (cyan, magenta, yellow, white and black by default):
+ * the tools or inks, a Colours choice, Make full colour, then the views, the stats,
+ * Export full colour, calibrating and the card (mix.js has the rules and the words).
+ * A Full colour paint is just paint: switching back keeps it until Reduce colours runs.
+ *
  * Once a model is painted, three tools change it by hand, each shut until wanted:
  * the model's own colours as a list of chips to send to filaments, a colour range
  * (hue, how strong, how bright) sent to one filament, and a brush that paints on
@@ -39,6 +47,7 @@
         count: 4, mode: 'families', detail: 0.8, ownedOnly: false, owned: [], ownedOpen: false,
         range: RANGE, brushSize: 2, brushMode: 'paint', brushLimit: 'all',
         open: { swatches: false, range: false, brush: false, tools: false },
+        way: 'filaments', fullCount: 0,
     };
     // Ready-made ranges for the colour range tool. Hue in degrees as a colour picker
     // shows it; strength and brightness in percent.
@@ -65,19 +74,41 @@
     const NO_PRINTER_TOP = 7;          // the buttons offered before a printer is known
     const CHANGES_WAIT_MS = 300;
 
-    // Use CMYK (mix.js): mixing each colour from a few filaments, previewed here and
-    // saved by Export the mix.
+    // Full colour (mix.js): each colour mixed from a few filaments, previewed here and
+    // saved by Export full colour.
     const MX = () => (window.meshwrightMix && window.meshwrightMix.logic) || null;
     const MIX_WAIT_MS = 150;
     const MIX_MISSING = 'This copy of Meshwright cannot preview mixed colours yet: its desktop part is older '
         + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
+    const FULL_MISSING = 'This copy of Meshwright cannot print in full colour yet: its desktop part is older '
+        + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
+    const FULL_NO_COLOURS = 'This model has no colours of its own. Paint it, or open a textured model, then try again.';
     let mixAnswer = null;     // {mix, key}: the last answer, and the colours and inks it is about
     let mixAsked = '';        // what was last asked, so the same question is not asked twice
     let mixSeq = 0;
     let mixTimer = 0;
     let mixError = '';
-    let mixView = 'asked';    // what the viewport shows while mixing is on: asked, ideal or reach
-    // Export the mix: which save is under way ('mixed', 'card' or ''), the result box
+    let mixView = 'asked';    // what the viewport shows in Full colour: asked, ideal, printed (Layers) or reach
+    // Calibrate to your printer (2.4.13): the engine's `calibration` status for the
+    // printer mixed with, the card being measured, what was typed for each card (kept
+    // per card path while the app runs, so closing the table loses nothing), the last
+    // fit, and which call is under way ('read', 'fit', 'save', 'forget' or '').
+    let calStatus = null;        // {printerId, cal}
+    let calStatusAsked = null;   // the printer mixing_calibration was last asked about
+    let calEpoch = 0;            // grows when a calibration is kept or forgotten: the mixes are asked again
+    let calCard = null;          // read_mixing_card's answer for the card on screen, tiles cleaned
+    const calTyped = new Map();  // card path -> {POS: text as typed or picked}
+    const calExact = new Map();  // card path -> {POS: 'lab 52.1 -30.2 10.0'}: a pasted reading, sent as written
+    let calFit = null;           // {path, key, res}: the last fit, of exactly these measurements
+    let calBusy = '';
+    let calError = '';
+    let calSeq = 0;
+    let calRefreshing = '';      // a card being read again quietly (the printer or filaments changed)
+    let calDrawnFit = null;      // the fit the result box was last built for: rebuilt only when it changes
+    let calPasteErrors = [];
+    const CAL_MISSING = 'Calibrating needs a newer desktop part than this copy of Meshwright has. Close Meshwright '
+        + 'and run install.bat again to bring both up to date.';
+    // Export full colour: which save is under way ('full', 'card' or ''), the result box
     // of each tab's last one (mix.js exportResult; '' is the calibration card, which is
     // of no model) and why the last one failed.
     let mixExporting = '';
@@ -87,7 +118,7 @@
     let mixExportError = '';
     let mixExportErrorTab = '';  // the tab whose save failed ('' for the card, which is of no model)
     let mixExportDrawn = null;   // the result the box was last built for: rebuilt only when it changes
-    const MIX_EXPORT_MISSING = 'This copy of Meshwright cannot export mixed colours yet: its desktop part is older '
+    const MIX_EXPORT_MISSING = 'This copy of Meshwright cannot export full colour yet: its desktop part is older '
         + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
     // The tools of the printer chosen in Print check (cmyk_tools), whose Colour tools are
     // the inks while one is chosen. {printerId, tools (as shown), confirmed (as the engine
@@ -284,6 +315,10 @@
     const own = () => (colours && Array.isArray(colours.own) && colours.own.length ? colours.own : null);
     const viewSwitch = () => logic.viewSwitch(!!paint(), !!own());
     const hasModel = () => !!app().hasModel;
+    // Full colour is the way chosen; and with a Full colour paint on the model, its
+    // views, stats and export are about it.
+    const wayFull = () => prefs.way === 'full' && !!MX();
+    const fullOn = () => wayFull() && MX().isFull(paint());
 
     /* ---------- remembered choices ---------- */
     function loadPrefs() {
@@ -303,11 +338,19 @@
         if (!['all', 'range', 'swatches'].includes(prefs.brushLimit)) prefs.brushLimit = 'all';
         const open = prefs.open && typeof prefs.open === 'object' ? prefs.open : {};
         prefs.open = { swatches: !!open.swatches, range: !!open.range, brush: !!open.brush, tools: !!open.tools };
-        // Use CMYK and the inks loaded for it; which view was showing is not kept.
+        // How to print the colours (One filament per colour unless Full colour was chosen)
+        // and how many colours Full colour makes (0 = Auto).
+        prefs.way = MX() ? MX().cleanWay(prefs.way) : 'filaments';
+        prefs.fullCount = MX() ? MX().cleanFullCount(prefs.fullCount) : 0;
+        // The inks Full colour mixes when no printer's tools are used; which view was
+        // showing is not kept. The old "Use CMYK" switch (mix.on) is no longer read.
         const mixSaved = prefs.mix && typeof prefs.mix === 'object' ? prefs.mix : {};
-        // Export the mix: the layer heights and the backing, kept with the rest.
-        prefs.mix = { on: !!mixSaved.on, inks: MX() ? MX().cleanInks(mixSaved.inks) : [],
-            ...(MX() ? MX().cleanExport(mixSaved) : {}) };
+        // Export full colour: the method, the layer heights and the backing, kept with the
+        // rest, and the distance the Layers view is seen from.
+        prefs.mix = { inks: MX() ? MX().cleanInks(mixSaved.inks) : [],
+            ...(MX() ? MX().cleanExport(mixSaved) : {}),
+            method: MX() ? MX().cleanMethod(mixSaved.method) : 'mixed',
+            distance_mm: MX() ? MX().cleanDistance(mixSaved.distance_mm) : 600 };
     }
     function savePrefs() {
         try { localStorage.setItem(REMEMBER, JSON.stringify(prefs)); } catch { /* a preference, not a requirement */ }
@@ -419,7 +462,8 @@
 
     function scheduleChanges() {
         const fn = bridge('filament_changes');
-        if (!paint() || !hasModel() || !fn) { forgetChanges(); return; }
+        // Full colour counts its own changes (the stats line under its views).
+        if (!paint() || !hasModel() || !fn || wayFull()) { forgetChanges(); return; }
         // Shut card: nothing to show it in. Opening the card renders, and asks then.
         if (!$('colourFold').open) return;
         const printer = printerNow();
@@ -532,8 +576,8 @@
         const line = $('colourSource');
         line.classList.remove('missing');
         if (!hasModel()) { line.textContent = 'Open a model to start.'; return; }
-        if (api() && !bridge('reduce_colours')) {
-            line.textContent = MISSING;
+        if (api() && !bridge(wayFull() ? 'full_colour' : 'reduce_colours')) {
+            line.textContent = wayFull() ? FULL_MISSING : MISSING;
             line.classList.add('missing');
             return;
         }
@@ -547,7 +591,9 @@
         const from = colours.source === 'texture' ? 'Colours come from the texture.'
             : 'Colours come from the model\'s own colours.';
         const n = palette().length;
-        if (n) {
+        if (n && MX() && MX().isFull(paint())) {
+            line.textContent = `${from} Painted in full colour, with ${n} mixed colour${n === 1 ? '' : 's'}.`;
+        } else if (n) {
             line.textContent = `${from} Painted with ${n} filament${n === 1 ? '' : 's'}.`;
         } else if (own() && !$('chkColourShow').checked) {
             // Hidden by a shading mode, or by the switch: say so where the colours are described.
@@ -569,14 +615,23 @@
 
     function renderResult() {
         const p = paint();
-        $('colourResult').classList.toggle('hidden', !p);
-        if (!p) return;
+        const L = MX();
+        const isFull = !!L && L.isFull(p);
+        // Full colour shows the result of Make full colour only; a paint from Reduce
+        // colours is said in one line instead (colourFullBefore).
+        const shown = !!p && !(wayFull() && !isFull);
+        $('colourResult').classList.toggle('hidden', !shown);
+        renderFullBefore();
+        renderPointer();
+        if (!shown) return;
         const list = palette();
         const compact = isCompact();
+        const full = fullOn();
         renderOrder();
 
         const box = $('colourPalette');
         box.classList.toggle('compact', compact);
+        box.classList.toggle('full', full);
         box.innerHTML = '';
         for (const entry of list) {
             const slot = Number(entry.slot);
@@ -585,6 +640,27 @@
             const number = document.createElement('span');
             number.className = 'colour-slot';
             number.textContent = slot;
+
+            if (full) {
+                // A colour of the model and, on the line under it, the mix that prints it
+                // (renderMixRows). Nothing here to change by hand: Make full colour again.
+                const chip = document.createElement('span');
+                chip.className = 'colour-chip';
+                chip.style.background = cleanHex(entry.hex);
+                chip.title = `The model's colour here: ${cleanHex(entry.hex).toUpperCase()}`;
+                chip.setAttribute('aria-hidden', 'true');
+                const name = document.createElement('span');
+                name.className = 'colour-name';
+                const called = entry.name || cleanHex(entry.hex).toUpperCase();
+                name.innerHTML = `<b>${text(called)}</b><span class="share">${pct(entry.share)}</span>`;
+                name.title = `Colour ${slot}: ${called}, ${pct(entry.share)} of the surface`;
+                const readout = document.createElement('span');
+                readout.className = 'mix-readout';
+                readout.dataset.slot = slot;
+                li.append(number, chip, name, readout);
+                box.appendChild(li);
+                continue;
+            }
 
             const swatch = document.createElement('input');
             swatch.type = 'color';
@@ -621,13 +697,7 @@
                 if (into) mergeInto(slot, into, merge);
             });
 
-            // Its mixing recipe while Use CMYK is on, on a line of its own under the row,
-            // filled in place by renderMixRows.
-            const readout = document.createElement('span');
-            readout.className = 'mix-readout';
-            readout.dataset.slot = slot;
-
-            li.append(number, swatch, name, merge, readout);
+            li.append(number, swatch, name, merge);
             box.appendChild(li);
         }
 
@@ -646,6 +716,14 @@
     function renderOrder() {
         const list = palette();
         const order = $('colourOrder');
+        if (fullOn()) {
+            // The filaments loaded are the mixing ones, not one per colour.
+            const inks = mixFresh() && Array.isArray(mixAnswer.mix.inks) ? mixAnswer.mix.inks
+                : (Array.isArray(paint().inks) ? paint().inks : []);
+            order.textContent = MX().fullLead(list.length, inks);
+            order.title = 'Export full colour, below, writes the mixes for your slicer.';
+            return;
+        }
         if (isCompact()) {
             order.textContent = FL().orderLead(list.length, printerHolds());
         } else {
@@ -653,6 +731,30 @@
                 + list.map(e => `<span class="mono">${text(e.slot)}</span> ${text(e.name)}`).join(', ') + '.';
         }
         order.title = 'The exported 3MF paints with the slicer\'s filament 1, 2, 3… in this order.';
+    }
+
+    /* Full colour chosen while the paint is from Reduce colours: one line instead of the result. */
+    function renderFullBefore() {
+        const line = $('colourFullBefore');
+        const p = paint();
+        const show = wayFull() && !!p && !MX().isFull(p);
+        line.classList.toggle('hidden', !show);
+        if (!show) return;
+        const n = palette().length;
+        line.textContent = `The model is painted with ${n} filament${n === 1 ? '' : 's'} from Reduce colours. `
+            + 'Make full colour starts again from the model\'s own colours; Undo brings the filaments back.';
+    }
+
+    /* The line where Use CMYK was: a pointer to Full colour, or, for a Full colour paint
+       seen from One filament per colour, what it is and where its export is. */
+    function renderPointer() {
+        const line = $('colourFullPointer');
+        if (!line) return;
+        const n = palette().length;
+        line.textContent = MX() && MX().isFull(paint())
+            ? `This model is painted in full colour, with ${n} mixed colour${n === 1 ? '' : 's'}. To export the mixes, `
+                + 'choose Full colour above. Reduce colours paints it with single filaments instead.'
+            : 'To print many more colours by mixing cyan, magenta, yellow, white and black, choose Full colour above.';
     }
 
     function updateExportNote() {
@@ -663,6 +765,13 @@
         const fmt = $('selExportFormat').value;
         note.classList.remove('hidden');
         note.classList.toggle('warn', fmt !== '3mf' && fmt !== 'obj');
+        // A Full colour paint of more colours than a plain 3MF has filaments: its own export.
+        if (fmt === '3mf' && MX() && MX().isFull(paint()) && n > MAX_COUNT) {
+            note.classList.add('warn');
+            note.textContent = `This model is painted in full colour with ${n} colours, more than the ${MAX_COUNT} `
+                + 'filaments a plain 3MF can have. Use Export full colour under Colour printing instead.';
+            return;
+        }
         if (fmt === '3mf') {
             note.textContent = `Opens already painted in Bambu Studio or Orca Slicer, with the ${n} filaments `
                 + 'in the order shown under Colour printing.';
@@ -678,10 +787,32 @@
         }
     }
 
+    /* Make full colour: ready once there is a model with colours of its own and the
+       filaments to mix are known (the printer's tools are read first). */
+    function renderFullButton(ready) {
+        const b = $('btnColourFull');
+        if (!b || !wayFull()) return;
+        const has = hasModel();
+        const waiting = mixSource().use === 'wait';
+        const can = !!bridge('full_colour');
+        b.disabled = !ready || !can || !(colours && colours.available) || waiting;
+        let title = '';
+        if (has && colours && !colours.available) title = FULL_NO_COLOURS;
+        else if (api() && !can) title = FULL_MISSING;
+        else if (waiting) title = 'Waiting for the printer\'s tools to be read. It takes a moment.';
+        else if (MX().isFull(paint())) title = 'Starts again from the model\'s own colours, with the filaments and Colours chosen above.';
+        b.title = title;
+        if (!busy) b.textContent = MX().isFull(paint()) ? 'Make full colour again' : 'Make full colour';
+    }
+
     function updateButtons() {
         const has = hasModel();
         const ready = has && !busy;
         const p = !!paint();
+        const wayIsFull = wayFull();
+        $('btnColourReduce').classList.toggle('hidden', wayIsFull);
+        $('btnColourFull').classList.toggle('hidden', !wayIsFull);
+        renderFullButton(ready);
         $('btnColourReduce').disabled = !ready || !(colours && colours.available);
         $('btnColourReduce').title = has && colours && !colours.available
             ? 'This model has no colours to reduce.' : '';
@@ -740,11 +871,18 @@
         $('btnColourBrush').setAttribute('aria-pressed', brushOn ? 'true' : 'false');
         $('btnColourBrush').textContent = brushOn ? 'Stop painting' : 'Paint on model';
         $('btnColourTidy').disabled = !ready || !p;
-        // Export the mix waits while the paint is being changed.
+        // Export full colour waits while the paint is being changed.
         renderMixExport();
     }
 
+    /* The way chosen: its radio, and the card's class that hides what the other way uses. */
+    function renderWay() {
+        document.querySelectorAll('input[name="colourWay"]').forEach(r => { r.checked = r.value === prefs.way; });
+        $('cardColour').classList.toggle('way-full', wayFull());
+    }
+
     function render() {
+        renderWay();
         renderSource();
         renderResult();
         renderMix();
@@ -764,11 +902,12 @@
         const shows = $('chkColourShow').checked ? viewSwitch().shows : null;
         if (shows === 'paint') {
             if (claim && app().dropPieceHighlight) app().dropPieceHighlight();
-            v.showPaint(shownPalette());
+            putPaint(v);
         } else if (shows === 'own' && v.hasPaint()) {
             // Not reduced yet, but the model came with a colour on every face: show them.
             stopBrush();
             if (claim && app().dropPieceHighlight) app().dropPieceHighlight();
+            if (v.hidePrinted) v.hidePrinted();
             v.showPaint(own());
         } else {
             // Painting on colours nobody can see would be guesswork.
@@ -789,7 +928,7 @@
         });
     }
 
-    /* ---------- Use CMYK: mixing each colour from a few filaments ----------
+    /* ---------- Full colour: mixing each colour from a few filaments ----------
        The preview asks the engine (mix_preview, which changes nothing) for the
        recipe of each filament colour, shows it beside each row, and can draw the model
        in the mixed colours. Only the colours handed to the viewer change, never the
@@ -801,7 +940,7 @@
        they are about one state of one model: the same colours painted elsewhere, at
        another size or in another tab need counting again. The recipes are not. */
     // The model's unit sets its height in millimetres, and so the layers counted; the
-    // layer heights chosen under Export the mix set how many layers there are.
+    // layer heights chosen under Export full colour set how many layers there are.
     const mixUnit = () => ($('selUnit') ? $('selUnit').value : 'mm');
     const mixLayers = () => (MX() ? MX().cleanExport(prefs.mix) : { layer_mm: 0, first_layer_mm: 0, backing: 'auto' });
     const mixModel = () => (MX()
@@ -825,7 +964,16 @@
     /* The inks or tools as a key; with tools, the printer too. 'wait' matches no
        answer. The layer heights key the stats only (mixModel). */
     function mixSourceKey() {
-        return MX().sourceKey(mixSource(), printerNow(), prefs.mix.inks);
+        // A calibration kept or forgotten changes every prediction: the answer before it
+        // is about the old model, and the mixes are asked for again.
+        return `${MX().sourceKey(mixSource(), printerNow(), prefs.mix.inks)}#cal${calEpoch}`;
+    }
+
+    /* The printer a calibration belongs to: the one whose tools are mixed, else '' (no
+       printer, or the inks list), as the engine keys them. */
+    function calPrinterId() {
+        const p = printerNow();
+        return p && p.technology !== 'resin' && mixSource().use !== 'inks' ? String(p.id || '') : '';
     }
 
     /* ---------- the printer's tools ---------- */
@@ -877,7 +1025,8 @@
                 toolsState = { printerId, tools: null, confirmed: null, custom: false, warnings: [],
                     loading: false, saving: false, failed: true };
                 toolsError = `${said || `The tools of this printer could not be read${why}.`} `
-                    + 'Mixing uses the inks below for now. Turn Use CMYK off and on to try again.';
+                    + 'Mixing uses the inks below for now. To try again, choose One filament per colour above, '
+                    + 'then Full colour.';
             }
         } else {
             toolsState = {
@@ -943,11 +1092,12 @@
         })();
     }
 
-    /* What the viewport shows: Asked unless mixing is on, in sight and up to date. */
+    /* What the viewport shows: the model's colours unless Full colour is on, in sight
+       and up to date. */
     function shownView() {
         const L = MX();
         if (!L) return 'asked';
-        return L.effectiveView(mixView, { on: prefs.mix.on, open: $('colourFold').open, painted: !!paint(), fresh: mixFresh() });
+        return L.effectiveView(mixView, { on: fullOn(), open: $('colourFold').open, painted: !!paint(), fresh: mixFresh() });
     }
 
     function shownPalette() {
@@ -955,14 +1105,35 @@
         if (view === 'asked') return palette();
         const css = getComputedStyle(document.documentElement);
         const token = name => css.getPropertyValue(name).trim() || undefined;
-        return MX().viewPalette(palette(), mixAnswer.mix, view, { warn: token('--bad'), dim: token('--muted') });
+        return MX().viewPalette(palette(), mixAnswer.mix, view, { warn: token('--bad'), dim: token('--muted'),
+            cycle: MX().printedMode(prefs.mix.method) === 'cycle' });
+    }
+
+    /* What the viewer's Layers view is handed (mix.js printedOptions), or null when
+       another view is on screen. Drawn as the export method chosen prints: sublayers
+       for Bambu Studio's mixed filaments, a cycle of whole layers for layer bands. */
+    function printedNow() {
+        if (shownView() !== 'printed') return null;
+        const s = mixLayers();
+        return MX().printedOptions({ mix: mixAnswer.mix, unit: mixUnit(), layer_mm: s.layer_mm,
+            first_layer_mm: s.first_layer_mm, distance_mm: prefs.mix.distance_mm,
+            mode: MX().printedMode(prefs.mix.method) });
+    }
+
+    /* The paint on the model in the chosen view: the Printed bands first (or none), then
+       the palette, so the frame drawn holds both. */
+    function putPaint(v) {
+        const printed = printedNow();
+        if (printed && v.showPrinted) v.showPrinted(printed);
+        else if (v.hidePrinted) v.hidePrinted();
+        v.showPaint(shownPalette());
     }
 
     /* Put the colours of the chosen view on the model, if the filaments are what it shows. */
     function followMixView() {
         const v = viewer();
         if (!v || !$('chkColourShow').checked || viewSwitch().shows !== 'paint') return;
-        v.showPaint(shownPalette());
+        putPaint(v);
     }
 
     function forgetMix() {
@@ -975,7 +1146,7 @@
 
     function scheduleMix() {
         const L = MX();
-        if (!L || !prefs.mix.on || !paint() || !hasModel() || !$('colourFold').open) {
+        if (!L || !fullOn() || !hasModel() || !$('colourFold').open) {
             // Nothing to show it in (a shut card, no paint): a question on its way is
             // dropped, and asked again once there is.
             if (mixAsked && !mixFresh()) { clearTimeout(mixTimer); mixSeq++; mixAsked = ''; }
@@ -1021,10 +1192,11 @@
         const model = mixModel();
         const unit = mixUnit();
         const layers = mixLayers();
+        const calPid = calPrinterId();
         let res;
         try {
             // With the printer's tools, the engine mixes its Colour tools and counts the
-            // changes at the layer heights chosen under Export the mix, the ones the
+            // changes at the layer heights chosen under Export full colour, the ones the
             // export cuts at; otherwise it mixes the inks listed here.
             res = src.use === 'tools' && printer
                 ? await fn(null, null, printer.id, layers.layer_mm, unit, layers.first_layer_mm)
@@ -1040,8 +1212,9 @@
             const said = String((res && res.error) || '').trim();
             const why = res && res.thrown ? ` (${res.thrown})` : '';
             const what = src.use === 'tools' ? 'a tool' : 'an ink';
-            mixError = `${said || `The mixes could not be worked out${why}. Try changing ${what}, or turn Use CMYK off and on again.`} `
-                + 'If it keeps happening, the Console has the details.';
+            const fallback = `The mixes could not be worked out${why}. Try changing ${what}, or choose One filament `
+                + 'per colour above and then Full colour again.';
+            mixError = `${said || fallback} If it keeps happening, the Console has the details.`;
             renderMix();
             return;
         }
@@ -1050,31 +1223,71 @@
         // with (a newer question would have changed mixSeq). The stats may sit beside
         // the mix or in it: either is taken.
         const stats = res.mix.stats || res.stats || null;
+        // A Full colour paint is counted both ways: whole layers in turn (layer bands, and
+        // Bambu with sublayers off) and every filament on every layer (Bambu's sublayers).
+        const sublayerStats = res.mix.stats_sublayers || res.stats_sublayers || null;
         mixAnswer = { mix: res.mix, key: `${L.answerKey(res.mix)}|${sourceKey}`, stats: src.use === 'tools' ? stats : null,
+            statsSublayers: src.use === 'tools' ? sublayerStats : null,
             // The state the engine counted, when it says; else the one on screen when asked.
             // Either way, at the unit and layer heights it was asked with.
             model: res.state_id != null && stateNow != null
                 ? L.statsKey({ tab: tabNow, state: res.state_id, unit, ...layers }) : model };
+        // Whether a calibration applies to the very inks just mixed (engine 2.4.13): the
+        // freshest word on it there is.
+        if (res.calibration && typeof res.calibration === 'object') calStatus = { printerId: calPid, cal: res.calibration };
         renderMix();
         followMixView();
     }
 
     function renderMix() {
         const L = MX();
-        const block = $('colourMix');
-        block.classList.toggle('hidden', !L || !paint());
-        if (!L || !paint()) return;
-        const on = !!prefs.mix.on;
-        $('chkColourMix').checked = on;
-        $('colourMixBody').classList.toggle('hidden', !on);
-        $('colourMixError').innerHTML = on && mixError ? `<div class="ring-note">${text(mixError)}</div>` : '';
-        renderMixTools();
-        renderInks();
+        renderFullSetup();
+        const on = !!L && fullOn();
+        $('colourMix').classList.toggle('hidden', !on);
+        if (!on) { renderMixExport(); return; }
+        $('colourMixError').innerHTML = mixError ? `<div class="ring-note">${text(mixError)}</div>` : '';
         renderMixView();
         renderMixSummary();
         renderMixStats();
         renderMixRows();
         renderMixExport();
+    }
+
+    /* Full colour's first steps, shown whenever it is the way chosen, painted or not:
+       the filaments to mix (the printer's tools, read first, or the inks list), what a
+       missing white or black costs, and the Colours choice. */
+    function renderFullSetup() {
+        const L = MX();
+        const show = !!L && wayFull();
+        $('colourWayFull').classList.toggle('hidden', !show);
+        if (!show) return;
+        if (mixSource().use === 'wait') ensureTools();
+        renderMixTools();
+        renderInks();
+        renderWeak();
+        // The tools arriving (or changing) is what Make full colour may be waiting for.
+        renderFullButton(hasModel() && !busy);
+        const sel = $('selFullCount');
+        if (!sel.options.length) {
+            sel.innerHTML = L.fullCountOptions()
+                .map(o => `<option value="${text(o.value)}" title="${text(o.title)}">${text(o.label)}</option>`).join('');
+        }
+        if (document.activeElement !== sel && sel.value !== String(prefs.fullCount)) sel.value = String(prefs.fullCount);
+        const opt = sel.options[sel.selectedIndex];
+        sel.title = opt ? opt.title : '';
+    }
+
+    /* No white or no black among the filaments mixed: the colours will be weaker. */
+    function renderWeak() {
+        const L = MX();
+        const note = $('colourFullWeak');
+        const src = mixSource();
+        let inks = null;
+        if (src.use === 'tools') inks = src.tools.slots.filter(s => s && s.role === 'colour').map(s => ({ hex: s.hex, code: s.code }));
+        else if (src.use === 'inks') inks = prefs.mix.inks;
+        const said = inks ? L.weakNote(inks, { tools: src.use === 'tools' }) : { text: '' };
+        note.textContent = said.text;
+        note.classList.toggle('hidden', !said.text);
     }
 
     /* The Tools block, or the line saying why the inks list is used instead. */
@@ -1173,8 +1386,10 @@
         const box = $('colourMixStats');
         // An answer about the tools just before stays readable, faded, while the next is worked out.
         const withTools = ['tools', 'wait'].includes(mixSource().use);
-        const said = prefs.mix.on && paint() && withTools && mixAnswer && mixAnswer.stats
-            ? MX().statsLine(mixAnswer.stats) : null;
+        // Counted the way the export method chosen prints: sublayers for Bambu's mixed filaments.
+        const stats = mixAnswer && MX().printedMode(prefs.mix.method) === 'sublayers' && mixAnswer.statsSublayers
+            ? mixAnswer.statsSublayers : mixAnswer && mixAnswer.stats;
+        const said = fullOn() && withTools && stats ? MX().statsLine(stats) : null;
         box.classList.toggle('hidden', !said);
         if (!said) { box.textContent = ''; box.removeAttribute('title'); return; }
         box.className = `mix-stats ${said.tone}${mixFresh() && mixStatsFresh() ? '' : ' pending'}`;
@@ -1255,14 +1470,51 @@
         const fresh = mixFresh();
         const out = fresh ? (mixAnswer.mix.colours || []).filter(c => c.out_of_gamut).length : 0;
         const hint = $('colourMixViewHint');
+        renderMixDistance();
         if (mixView !== 'asked' && !fresh) {
             hint.textContent = mixError
                 ? 'The model shows its own colours: the mixes could not be worked out (the reason is below).'
                 : 'Working out the mixes… The model shows its own colours until then.';
         } else {
             const key = mixView === 'reach' && out ? '<span class="mix-view-key" aria-hidden="true"></span> ' : '';
-            hint.innerHTML = key + text(L.viewHint(mixView, out));
+            const cal = calNow();
+            const s = mixLayers();
+            hint.innerHTML = key + text(L.viewHint(mixView, out, {
+                calibrated: !!(cal && cal.kept && cal.applies),
+                distance_mm: prefs.mix.distance_mm, layer_mm: s.layer_mm, first_layer_mm: s.first_layer_mm,
+                exportShown: mixView === 'printed' ? !!exportShows().show : true,
+                mode: L.printedMode(prefs.mix.method),
+            }));
         }
+    }
+
+    /* The viewing distance under the switch, while Printed is chosen. */
+    function renderMixDistance() {
+        const L = MX();
+        const box = $('colourMixDistance');
+        if (!box) return;
+        box.classList.toggle('hidden', mixView !== 'printed');
+        const range = $('colourMixDistanceRange');
+        const steps = L.distanceSteps();
+        range.max = String(steps.length - 1);
+        const at = L.distanceIndex(prefs.mix.distance_mm);
+        if (Number(range.value) !== at) range.value = String(at);
+        const said = L.distanceText(prefs.mix.distance_mm);
+        $('colourMixDistanceValue').textContent = said;
+        range.setAttribute('aria-valuetext', said);
+        range.title = `${said}. How far away the model is seen from: the stripes of each mix blend into one colour further off.`;
+    }
+
+    /* The slider moved: the shader's distance changes (no engine call), the words follow. */
+    function setMixDistance(index, save) {
+        const L = MX();
+        const steps = L ? L.distanceSteps() : [];
+        const step = steps[Math.max(0, Math.min(steps.length - 1, Math.round(Number(index) || 0)))];
+        if (!step) return;
+        prefs.mix.distance_mm = step.mm;
+        if (save) savePrefs();
+        renderMixView();
+        followMixView();
     }
 
     function chooseView(view, focus) {
@@ -1279,7 +1531,7 @@
 
     function renderMixSummary() {
         const box = $('colourMixSummary');
-        if (!prefs.mix.on || !paint()) { box.innerHTML = ''; return; }
+        if (!fullOn()) { box.innerHTML = ''; return; }
         if (!mixFresh()) {
             box.classList.add('pending');
             // An answer about the colours just before stays readable while the next is worked out.
@@ -1291,34 +1543,43 @@
         box.innerHTML = `<div class="mix-line ${said.tone}">${text(said.line)}</div><p class="hint">${text(said.small)}</p>`;
     }
 
-    /* Each filament's recipe, beside its name, changed in place. */
+    /* Each colour's mix, on the line under its row, changed in place: "Cyan 70 % +
+       Yellow 30 %" (in the compact list "C70 Y30"), the colour it prints as and the
+       badge. From the preview when it is about these colours and filaments, else from
+       the recipe Make full colour gave each colour, so the list is never empty. */
     function renderMixRows() {
         const L = MX();
-        const fresh = prefs.mix.on && mixFresh();
+        if (!fullOn()) return;
+        const fresh = mixFresh();
         const bySlot = new Map(fresh ? (mixAnswer.mix.colours || []).map(c => [Number(c.slot), c]) : []);
-        const inks = fresh ? mixAnswer.mix.inks : [];
+        const inks = fresh && Array.isArray(mixAnswer.mix.inks) ? mixAnswer.mix.inks
+            : (Array.isArray(paint().inks) ? paint().inks : []);
         const limit = fresh ? Number(mixAnswer.mix.limit) || L.LIMIT_DE : L.LIMIT_DE;
+        const compact = isCompact();
         $('colourPalette').querySelectorAll('.mix-readout').forEach(el => {
-            const c = bySlot.get(Number(el.dataset.slot));
+            const slot = Number(el.dataset.slot);
+            const c = bySlot.get(slot) || L.recipeColour(entryOf(slot));
             if (!c) { el.innerHTML = ''; el.removeAttribute('title'); return; }
             const b = L.badge(c.delta_e, c.out_of_gamut, limit);
+            const words = compact ? (L.partsCodes(c.parts, inks) || c.label) : (L.partsInWords(c.parts, inks) || c.label);
             el.innerHTML = `<span class="mix-swatch" style="background:${cleanHex(c.hex)}"></span>`
-                + `<span class="mix-label">${text(c.label)}</span>`
+                + `<span class="${compact ? 'mix-label' : 'mix-words'}">${text(words)}</span>`
                 + `<span class="mix-badge ${b.tone}">${text(b.text)}</span>`;
-            el.title = L.describeColour(c, inks, limit);
+            el.title = L.describeColour(c, inks, limit, true);
         });
     }
 
-    /* ---------- Export the mix ----------
-       The layer heights and backing, the two saves (export_mixed, mixing_card) and the
-       result box after one. Neither save changes the model. The selects are filled once
-       from mix.js; the result box is built again only when there is a new result, so a
-       click on it is never lost to a rebuild. */
+    /* ---------- Export full colour ----------
+       The method (Bambu Studio mixed filaments or layer bands), the layer heights and
+       backing, the two saves (export_full_colour, mixing_card) and the result box after
+       one. Neither save changes the model. The selects are filled once from mix.js; the
+       result box is built again only when there is a new result, so a click on it is
+       never lost to a rebuild. */
     function exportShows() {
         const L = MX();
         if (!L) return { show: false, ready: false, note: '' };
         const said = L.exportShows(printerNow(), mixSource(), prefs.mix.inks);
-        if (said.show && api() && !bridge('export_mixed') && !bridge('mixing_card')) {
+        if (said.show && api() && !bridge('export_full_colour') && !bridge('mixing_card')) {
             // An older desktop part: one line says so instead of buttons that cannot work.
             return { show: true, ready: false, note: MIX_EXPORT_MISSING, missing: true };
         }
@@ -1342,11 +1603,14 @@
         const L = MX();
         const block = $('colourMixExport');
         if (!block) return;
-        const said = L && prefs.mix.on && paint() ? exportShows() : { show: false };
+        const said = L && fullOn() ? exportShows() : { show: false };
         block.classList.toggle('hidden', !said.show);
         if (!said.show) return;
         fillExportSelects();
         const s = L.cleanExport(prefs.mix);
+        const method = L.cleanMethod(prefs.mix.method);
+        document.querySelectorAll('input[name="fullMethod"]').forEach(r => { r.checked = r.value === method; });
+        $('colourFullMethodHint').textContent = L.methodHint(method);
         const put = (id, value) => {
             const sel = $(id);
             if (document.activeElement !== sel && sel.value !== String(value)) sel.value = String(value);
@@ -1356,30 +1620,37 @@
         put('selMixLayer', s.layer_mm);
         put('selMixFirst', s.first_layer_mm);
         put('selMixBacking', s.backing);
-        $('colourMixExportSettingsHint').textContent = L.exportSettingsHint(s);
+        $('colourMixExportSettingsHint').textContent = L.exportSettingsHint(s, method);
+        const canExport = !!bridge('export_full_colour');
+        // The export alone missing (a desktop part that has the card but not this): said
+        // beside the button that cannot work.
+        const noteText = said.note || (api() && !canExport && !said.missing ? MIX_EXPORT_MISSING : '');
         const note = $('colourMixExportNote');
-        note.textContent = said.note || '';
-        note.classList.toggle('hidden', !said.note);
-        note.classList.toggle('warn', !!said.missing);
+        note.textContent = noteText;
+        note.classList.toggle('hidden', !noteText);
+        note.classList.toggle('warn', !!said.missing || (api() && !canExport));
         const can = said.ready && !busy && !mixExporting && hasModel();
-        const mixed = $('btnMixExport'), card = $('btnMixCard');
-        mixed.disabled = !can || !bridge('export_mixed');
+        const full = $('btnFullExport'), card = $('btnMixCard');
+        full.disabled = !can || !canExport;
         card.disabled = !said.ready || !!mixExporting || !bridge('mixing_card');
-        mixed.textContent = mixExporting === 'mixed' ? 'Exporting…' : 'Export mixed 3MF…';
+        full.textContent = mixExporting === 'full' ? 'Exporting…' : 'Export full-colour 3MF…';
         card.textContent = mixExporting === 'card' ? 'Making the card…' : 'Make calibration card…';
-        mixed.title = said.ready ? 'Save a 3MF that prints each mixed colour as thin layers of your filaments'
-            : (said.note || '');
+        full.title = said.ready && canExport
+            ? (method === 'bands' ? 'Save a 3MF that prints each mixed colour as thin bands of your filaments'
+                : 'Save a 3MF whose colours open as mixed filaments in Bambu Studio')
+            : (noteText || '');
         card.title = said.ready ? 'Save a card of small test tiles, one for each mix, to print first and compare'
             : (said.note || '');
         const failed = mixExportError && L.exportBelongs(mixExportErrorTab, tabNow) ? mixExportError : '';
         $('colourMixExportError').innerHTML = failed ? `<div class="ring-note">${text(failed)}</div>` : '';
         renderMixExportResult();
+        renderCalibration(!!said.missing);
     }
 
     function renderMixExportResult() {
         const box = $('colourMixExportResult');
-        // A mixed 3MF is of one tab's model, so its result shows on that tab only; the
-        // calibration card is of no model and shows on any.
+        // A full-colour 3MF is of one tab's model, so its result shows on that tab only;
+        // the calibration card is of no model and shows on any.
         const r = exportShownNow();
         if (mixExportDrawn === r) return;
         mixExportDrawn = r;
@@ -1423,15 +1694,29 @@
         // The stats are counted at these heights: asked again, faded until then.
         renderMix();
         scheduleMix();
+        // The Layers view draws its bands at these heights.
+        followMixView();
     }
 
-    /* Save the mixed 3MF ('mixed') or the calibration card ('card'): the save dialog
-       (the desktop part opens it, as for every export), the engine, then the result. */
+    /* The export method changed: the Layers view draws the mixes the way it prints. */
+    function setMethod(method) {
+        const L = MX();
+        if (!L) return;
+        prefs.mix = { ...prefs.mix, method: L.cleanMethod(method) };
+        savePrefs();
+        mixExportError = '';
+        renderMix();
+        followMixView();
+    }
+
+    /* Save the full-colour 3MF ('full') or the calibration card ('card'): the save
+       dialog (the desktop part opens it, as for every export), the engine, then the
+       result. */
     async function exportMix(kind) {
         const L = MX();
-        const name = kind === 'card' ? 'mixing_card' : 'export_mixed';
+        const name = kind === 'card' ? 'mixing_card' : 'export_full_colour';
         const fn = bridge(name);
-        if (!L || mixExporting || (kind === 'mixed' && busy)) return;
+        if (!L || mixExporting || (kind === 'full' && busy)) return;
         if (!fn) {
             mixExportError = api() ? MIX_EXPORT_MISSING : 'Meshwright is still starting. Try again in a moment.';
             mixExportErrorTab = '';
@@ -1443,18 +1728,19 @@
         const printer = printerNow();
         const printerId = printer && printer.technology !== 'resin' ? String(printer.id || '') : '';
         const s = L.cleanExport(prefs.mix);
+        const method = L.cleanMethod(prefs.mix.method);
         const tab = kind === 'card' ? '' : String(tabNow || '');
         mixExporting = kind;
         mixExportError = '';
         renderMixExport();
         updateButtons();
-        if (app().setStatus) app().setStatus(kind === 'card' ? 'Making the calibration card…' : 'Exporting the mixed 3MF…');
+        if (app().setStatus) app().setStatus(kind === 'card' ? 'Making the calibration card…' : 'Exporting the full-colour 3MF…');
         let res;
         try {
             // '' as the path: the desktop part asks where to save, as Export does.
             res = kind === 'card'
                 ? await fn('', printerId, s.layer_mm, s.first_layer_mm, s.backing)
-                : await fn('', printerId, s.layer_mm, s.first_layer_mm, s.backing, mixUnit());
+                : await fn('', printerId, method, s.layer_mm, s.first_layer_mm, s.backing, mixUnit());
         } catch (e) {
             res = { success: false, thrown: e && e.message ? e.message : String(e) };
         } finally {
@@ -1466,7 +1752,10 @@
         } else if (!res || !res.success) {
             mixExportError = L.exportError(res, kind);
             mixExportErrorTab = tab;
-            if (app().setStatus) app().setStatus('Export the mix: that did not work, see Colour printing for why', 'error', 5000);
+            if (app().setStatus) {
+                app().setStatus(`${kind === 'card' ? 'The calibration card' : 'Export full colour'}: that did not work, `
+                    + 'see Colour printing for why', 'error', 5000);
+            }
         } else {
             const kept = keepExportResult(tab, L.exportResult(res, kind, s.backing));
             if (app().setStatus) app().setStatus(`Saved ${kept.file || 'the file'}`, 'ok', 4000);
@@ -1479,26 +1768,488 @@
         }
     }
 
-    /* A mixed 3MF that was saved while its tab was not on screen (tabs.js kept the
-       answer): its result box, with the slicer steps, now that the tab is back. */
+    /* A mixed 3MF (2.4.10) or a full-colour 3MF that was saved while its tab was not on
+       screen (tabs.js kept the answer): its result box, with the slicer steps, now that
+       the tab is back. */
     function exported(res, tab) {
         const L = MX();
         if (!L || !res || !res.success) return;
         keepExportResult(tab, L.exportResult(res, 'mixed', L.cleanExport(prefs.mix).backing));
         renderMixExport();
     }
+    function exportedFull(res, tab) {
+        const L = MX();
+        if (!L || !res || !res.success) return;
+        keepExportResult(tab, L.exportResult(res, 'full', L.cleanExport(prefs.mix).backing));
+        renderMixExport();
+    }
 
-    function setMixOn(on) {
-        prefs.mix.on = !!on;
+    /* ---------- Calibrate to your printer ----------
+       The card's -card.json is read (read_mixing_card, which opens the Open dialog when
+       given no path), each tile's measured colour typed, picked or pasted into a table,
+       and the mixing model fitted to them (fit_mixing_calibration). "Use this
+       calibration" keeps the fit for this printer and these filaments; from then on the
+       engine predicts with it, so the mixes are asked for again. The table is built
+       once per card and changed in place, so a colour being picked is never pulled out
+       from under the pointer; the result box only when there is a new fit. */
+
+    /* The status for the printer mixed with now, or null when it is not known yet. */
+    function calNow() {
+        const pid = calPrinterId();
+        return calStatus && calStatus.printerId === pid ? calStatus.cal : null;
+    }
+
+    /* Ask whether a calibration is kept, once per printer (mix_preview says so too, for
+       the inks it mixed, and its word replaces this). */
+    function ensureCalibration() {
+        const fn = bridge('mixing_calibration');
+        const pid = calPrinterId();
+        if (!fn || calStatusAsked === pid || (calStatus && calStatus.printerId === pid)) return;
+        calStatusAsked = pid;
+        (async () => {
+            let res;
+            try { res = await fn(pid); } catch (e) { res = null; }
+            // Only fills a gap: a newer status (a mix answer, a fit kept) is not replaced.
+            if (res && res.success && res.calibration && !(calStatus && calStatus.printerId === pid)) {
+                calStatus = { printerId: pid, cal: res.calibration };
+                renderCalibration();
+                renderMixView();
+            }
+        })();
+    }
+
+    const calTypedNow = () => (calCard ? calTyped.get(calCard.path) || {} : {});
+    const calExactNow = () => (calCard ? calExact.get(calCard.path) || {} : {});
+    const calMatchKey = () => MX().sourceKey(mixSource(), printerNow(), prefs.mix.inks);
+
+    function renderCalibration(hide) {
+        const L = MX();
+        const block = $('colourMixCal');
+        if (!block) return;
+        const canRead = !!bridge('read_mixing_card');
+        const canFit = !!bridge('fit_mixing_calibration');
+        const any = canRead || canFit || !!bridge('mixing_calibration');
+        // Hidden with no desktop part at all (the page on its own) or when Export full colour
+        // already says the desktop part is too old.
+        const show = !!L && !!api() && !hide;
+        block.classList.toggle('hidden', !show);
+        if (!show) return;
+        const status = $('colourMixCalStatus');
+        const open = $('btnMixCalOpen'), forget = $('btnMixCalForget');
+        if (!any) {
+            status.className = 'mix-cal-status near';
+            status.textContent = CAL_MISSING;
+            open.classList.add('hidden');
+            forget.classList.add('hidden');
+            $('colourMixCalCard').classList.add('hidden');
+            return;
+        }
+        ensureCalibration();
+        const said = L.calibrationLine(calNow(), { layer_mm: mixLayers().layer_mm });
+        status.className = `mix-cal-status ${said.tone}`;
+        status.textContent = said.text;
+        const canForget = said.forget && !!bridge('forget_mixing_calibration');
+        forget.classList.toggle('hidden', !canForget);
+        forget.disabled = !!calBusy;
+        open.classList.toggle('hidden', !canRead);
+        open.disabled = !!calBusy;
+        open.textContent = calBusy === 'read' ? 'Opening the card…' : 'Calibrate from your printed card…';
+        $('colourMixCalError').innerHTML = calError ? `<div class="ring-note">${text(calError)}</div>` : '';
+        renderCalCard();
+    }
+
+    /* The card's table, the paste box, Fit, the result and Use. */
+    function renderCalCard() {
+        const L = MX();
+        const box = $('colourMixCalCard');
+        box.classList.toggle('hidden', !calCard);
+        if (!calCard) return;
+        // The printer or the filaments changed since the card was read: whether it matches
+        // them is asked again, quietly (a path, so no dialog).
+        const match = calMatchKey();
+        if (calCard.readWith !== match && match !== 'wait' && !calBusy && calRefreshing !== match) readCard(calCard.path, true);
+        $('colourMixCalFile').textContent = String(calCard.path || '').split(/[\\/]/).pop();
+        $('colourMixCalFile').title = String(calCard.path || '');
+        const why = $('colourMixCalWhy');
+        const mismatch = calCard.matches === false;
+        why.classList.toggle('hidden', !mismatch);
+        why.textContent = mismatch
+            ? `${String(calCard.why || '').trim() || 'This card was printed with other filaments than the ones mixed now.'} `
+                + 'You can still fit it to see how close it comes, but it cannot be used for these filaments.'
+            : '';
+        renderCalRows();
+        renderCalCounts();
+        renderCalResult();
+    }
+
+    /* One row per tile, built again only for another card. */
+    /* `force` writes every box, even the one with the focus: a Fill or a Clear
+       replaces what is typed, where a refresh while typing must not. */
+    function renderCalRows(force) {
+        const body = $('colourMixCalRows');
+        const tiles = calCard.tiles;
+        const sig = `${calCard.path}|${tiles.length}`;
+        if (body.dataset.sig !== sig) {
+            // Two columns, so the table fits the panel without scrolling sideways: the tile
+            // (position, predicted swatch, recipe under them) and the measured colour.
+            body.innerHTML = tiles.map(t => {
+                const label = t.label || '';
+                const kind = t.inks >= 2 ? 'mixed' : 'single filament';
+                return `<tr data-pos="${text(t.pos)}" class="${t.inks >= 2 ? 'mixed' : 'pure'}">`
+                    + `<th scope="row"><span class="mono">${text(t.pos)}</span> `
+                    + `<span class="mix-cal-swatch" style="background:${cleanHex(t.predicted_hex)}" `
+                    + `title="Predicted ${text(String(t.predicted_hex || '').toUpperCase())}"></span>`
+                    + `<span class="mix-cal-recipe" title="${text(`${label} (${kind})`)}">${text(label)}</span></th>`
+                    + '<td class="mix-cal-measure">'
+                    + `<input type="color" aria-label="Pick the measured colour of tile ${text(t.pos)}, ${text(label)}">`
+                    + `<input type="text" class="mono" maxlength="9" placeholder="#RRGGBB" spellcheck="false" autocomplete="off" `
+                    + `aria-label="Measured colour of tile ${text(t.pos)}, ${text(label)}, as #RRGGBB"></td></tr>`;
+            }).join('');
+            body.dataset.sig = sig;
+        }
+        const typed = calTypedNow();
+        const exact = calExactNow();
+        body.querySelectorAll('tr[data-pos]').forEach(tr => {
+            const pos = tr.dataset.pos;
+            const tile = tiles.find(t => t.pos === pos);
+            const raw = typed[pos] == null ? '' : String(typed[pos]);
+            const hex = MX().hexInput(raw);
+            const [picker, box] = tr.querySelectorAll('input');
+            if ((force || document.activeElement !== box) && box.value !== raw) box.value = raw;
+            if (force || document.activeElement !== picker) picker.value = hex || cleanHex(tile && tile.predicted_hex);
+            tr.classList.toggle('unset', !hex);
+            const bad = !!raw.trim() && !hex;
+            box.setAttribute('aria-invalid', bad ? 'true' : 'false');
+            box.title = bad ? 'This is not a colour. Write it as #RRGGBB, or clear it.'
+                : (hex && exact[pos] ? `Pasted as ${exact[pos]}: the fit gets that reading exactly.` : '');
+            picker.disabled = box.disabled = calBusy === 'fit' || calBusy === 'save';
+        });
+    }
+
+    /* The count line, Fit, and whether a fit on screen is still about these values. */
+    function renderCalCounts() {
+        const L = MX();
+        const typed = calTypedNow();
+        const least = calCard.min_mixed;
+        const st = L.fitState({ tiles: calCard.tiles, typed, busy: !!calBusy, canFit: !!bridge('fit_mixing_calibration'),
+            minMixed: least });
+        $('colourMixCalCount').textContent = `${L.countLine(calCard.tiles, typed, least)}${st.why ? ` ${st.why}` : ''}`;
+        const fit = $('btnMixCalFit');
+        fit.disabled = !st.enabled;
+        fit.textContent = calBusy === 'fit' ? 'Fitting…' : 'Fit';
+        $('btnMixCalClear').disabled = !!calBusy || !st.count.total && !st.count.invalid.length;
+        const key = L.measuredKey(calCard.path, L.measuredToSend(calCard.tiles, typed, calExactNow()));
+        const shown = calFit && calFit.path === calCard.path ? calFit : null;
+        const stale = !!shown && shown.key !== key;
+        $('colourMixCalStale').classList.toggle('hidden', !stale);
+        const use = L.useState({ fit: shown, key, card: calCard, busy: !!calBusy, canSave: !!bridge('fit_mixing_calibration') });
+        const btn = $('btnMixCalUse');
+        btn.classList.toggle('hidden', !use.show);
+        btn.disabled = !use.enabled;
+        btn.textContent = calBusy === 'save' ? 'Keeping it…' : 'Use this calibration';
+        const note = $('colourMixCalUseNote');
+        const kept = shown && !stale && shown.res && shown.res.saved;
+        const words = kept ? 'This calibration is in use: the mixes, the export and new cards now predict with it.'
+            : (!stale && use.why) || '';
+        note.textContent = words;
+        note.classList.toggle('hidden', !words);
+    }
+
+    /* The result of the last fit of this card: built again only for a new fit. */
+    function renderCalResult() {
+        const L = MX();
+        const box = $('colourMixCalResult');
+        const shown = calFit && calCard && calFit.path === calCard.path ? calFit : null;
+        if (calDrawnFit === shown) return;
+        calDrawnFit = shown;
+        box.classList.toggle('hidden', !shown);
+        if (!shown) { box.innerHTML = ''; return; }
+        const said = L.fitLines(shown.res);
+        const tiles = L.fitTiles(shown.res);
+        const sw = h => (h ? `<span class="mix-cal-swatch" style="background:${cleanHex(h)}" title="${text(h.toUpperCase())}"></span>`
+            : '<span class="mix-cal-swatch none" title="Not measured"></span>');
+        const dE = v => (v == null ? '–' : v.toFixed(1));
+        box.className = `mix-cal-result ${said.tone}`;
+        box.innerHTML = `<div class="mix-export-title"><b>Fit result</b></div>`
+            + `<div class="mix-cal-verdict">${text(said.verdict)}</div>`
+            + (said.lines.length ? `<ul class="mix-export-facts">${said.lines.map(l => `<li>${text(l)}</li>`).join('')}</ul>` : '')
+            + (tiles.length
+                ? '<details class="colour-sub mix-cal-tiles"><summary>Each tile</summary>'
+                    + '<div class="mix-cal-table-wrap"><table class="mix-cal-table"><thead><tr><th scope="col">Tile</th>'
+                    + '<th scope="col">Predicted, measured, fitted</th><th scope="col">ΔE before, after</th></tr></thead><tbody>'
+                    + tiles.map(t => `<tr><th scope="row" class="mono" title="${text(t.label)}">${text(t.pos)}</th>`
+                        + `<td class="mix-cal-swatches">${sw(t.predicted)} ${sw(t.measured)} ${sw(t.fitted)}</td>`
+                        + `<td class="mono">${dE(t.before)} → ${dE(t.after)}</td></tr>`).join('')
+                    + '</tbody></table></div></details>'
+                : '');
+    }
+
+    /* Read a card: '' opens the Open dialog. `quiet` reads the same card again to see
+       whether it matches the filaments now mixed, and keeps quiet if that fails. */
+    async function readCard(path, quiet) {
+        const L = MX();
+        const fn = bridge('read_mixing_card');
+        if (!L) return;
+        if (!fn) {
+            if (!quiet) { calError = api() ? CAL_MISSING : 'Meshwright is still starting. Try again in a moment.'; renderCalibration(); }
+            return;
+        }
+        if (calBusy && !quiet) return;
+        const pid = calPrinterId();
+        const readWith = calMatchKey();
+        const seq = ++calSeq;
+        if (quiet) calRefreshing = readWith;
+        else { calBusy = 'read'; calError = ''; renderCalibration(); }
+        let res;
+        try {
+            res = await fn(path || '', pid);
+        } catch (e) {
+            res = { success: false, thrown: e && e.message ? e.message : String(e) };
+        } finally {
+            if (!quiet) calBusy = '';
+        }
+        if (quiet) calRefreshing = '';
+        // Cancelled in the dialog, or answered after a tab was left: nothing to say.
+        if (seq !== calSeq || (res && (res.canceled || res.stale))) { renderCalibration(); return; }
+        if (!res || !res.success) {
+            if (!quiet) {
+                calError = L.calibrationError(res, 'Reading the card');
+                if (app().setStatus) app().setStatus('Calibrating: the card could not be read, see Colour printing for why', 'error', 5000);
+            } else if (calCard) {
+                calCard.readWith = readWith;     // not asked again in a loop; the next change asks
+            }
+            renderCalibration();
+            return;
+        }
+        const tiles = (Array.isArray(res.tiles) ? res.tiles : [])
+            .filter(t => t && typeof t === 'object' && String(t.pos || '').trim())
+            .map(t => ({ pos: String(t.pos).trim().toUpperCase(), label: String(t.label || ''),
+                predicted_hex: String(t.predicted_hex || ''), inks: Math.round(Number(t.inks) || 0) }));
+        const path0 = String(res.path || path || '');
+        calCard = { ...res, path: path0, tiles, readWith };
+        if (!calTyped.has(path0)) calTyped.set(path0, {});
+        if (!calExact.has(path0)) calExact.set(path0, {});
+        calError = '';
+        renderCalibration();
+        if (!quiet) {
+            const first = $('colourMixCalRows').querySelector('input[type=text]');
+            if (first) first.focus();
+            const card = $('colourMixCalCard');
+            if (card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
+        }
+    }
+
+    /* A tile's value typed or picked. `fromPicker` writes the picked colour in the box. */
+    function setCalValue(pos, value, fromPicker) {
+        if (!calCard) return;
+        const typed = { ...calTypedNow() };
+        const v = String(value == null ? '' : value);
+        const before = MX().hexInput(typed[pos]);
+        if (v.trim()) typed[pos] = fromPicker ? v.toUpperCase() : v; else delete typed[pos];
+        calTyped.set(calCard.path, typed);
+        // A pasted reading is sent as written only while the box still shows its colour.
+        if (MX().hexInput(typed[pos]) !== before) {
+            const exact = { ...calExactNow() };
+            delete exact[pos];
+            calExact.set(calCard.path, exact);
+        }
+        if (fromPicker) {
+            const box = $('colourMixCalRows').querySelector(`tr[data-pos="${CSS.escape(pos)}"] input[type=text]`);
+            if (box) box.value = typed[pos] || '';
+        }
+        renderCalRows();
+        renderCalCounts();
+    }
+
+    /* Pasted lines: the preview says what Fill the table would do. */
+    function previewPaste() {
+        const L = MX();
+        if (!calCard) return;
+        const parsed = L.parseMeasured($('colourMixCalPasteText').value, calCard.tiles.map(t => t.pos));
+        $('colourMixCalPasteNote').textContent = L.pasteNote(parsed);
+        $('btnMixCalPasteFill').disabled = !Object.keys(parsed.values).length;
+    }
+
+    function fillFromPaste() {
+        const L = MX();
+        if (!calCard) return;
+        const parsed = L.parseMeasured($('colourMixCalPasteText').value, calCard.tiles.map(t => t.pos));
+        const values = Object.entries(parsed.values);
+        if (!values.length) return;
+        const typed = { ...calTypedNow() };
+        const exact = { ...calExactNow() };
+        for (const [pos, hex] of values) {
+            typed[pos] = hex.toUpperCase();
+            if (parsed.exact[pos]) exact[pos] = parsed.exact[pos]; else delete exact[pos];
+        }
+        calTyped.set(calCard.path, typed);
+        calExact.set(calCard.path, exact);
+        calPasteErrors = parsed.errors.slice(0, 5);
+        $('colourMixCalPasteNote').textContent = `Filled in ${values.length === 1 ? '1 tile' : `${values.length} tiles`}.`
+            + (parsed.errors.length ? ` ${parsed.errors.length === 1 ? '1 line was' : `${parsed.errors.length} lines were`} `
+                + 'left out (below).' : '');
+        $('colourMixCalPasteErrors').innerHTML = calPasteErrors.length
+            ? `<ul class="colour-notes">${calPasteErrors.map(e => `<li>${text(e)}</li>`).join('')}</ul>` : '';
+        renderCalRows(true);
+        renderCalCounts();
+    }
+
+    /* Fit (save false) or keep the fit (save true). */
+    async function fitCalibration(save) {
+        const L = MX();
+        const fn = bridge('fit_mixing_calibration');
+        if (!L || !calCard || calBusy) return;
+        if (!fn) { calError = CAL_MISSING; renderCalibration(); return; }
+        const typed = calTypedNow();
+        if (!save && !L.fitState({ tiles: calCard.tiles, typed, minMixed: calCard.min_mixed }).enabled) return;
+        const measured = L.measuredToSend(calCard.tiles, typed, calExactNow());
+        const key = L.measuredKey(calCard.path, measured);
+        const path = calCard.path;
+        const pid = calPrinterId();
+        calBusy = save ? 'save' : 'fit';
+        calError = '';
+        renderCalibration();
+        if (app().setStatus) app().setStatus(save ? 'Keeping the calibration…' : 'Fitting the mixing model to your card…');
+        let res;
+        try {
+            res = await fn(path, measured, pid, !!save);
+        } catch (e) {
+            res = { success: false, thrown: e && e.message ? e.message : String(e) };
+        } finally {
+            calBusy = '';
+        }
+        if (res && res.stale) { if (app().setStatus) app().setStatus(''); renderCalibration(); return; }
+        if (!res || !res.success || (save && res.saved === false)) {
+            calError = res && res.success
+                ? 'The calibration was not kept. Fit again, then press Use this calibration.'
+                : L.calibrationError(res, save ? 'Keeping the calibration' : 'The fit');
+            if (app().setStatus) app().setStatus('Calibrating: that did not work, see Colour printing for why', 'error', 5000);
+            renderCalibration();
+            return;
+        }
+        calFit = { path, key, res: save ? { ...res, saved: true } : res };
+        if (res.calibration && typeof res.calibration === 'object') calStatus = { printerId: pid, cal: res.calibration };
+        if (save) {
+            // Every prediction changes: the mixes are asked for again with the calibration.
+            calEpoch++;
+            if (app().setStatus) app().setStatus('Calibration kept: the mixes now predict with it', 'ok', 4000);
+            renderMix();
+            scheduleMix();
+            followMixView();
+        } else if (app().setStatus) {
+            app().setStatus('Fitted: the result is in Colour printing', 'ok', 3000);
+        }
+        renderCalibration();
+        const focus = save ? $('btnMixCalOpen') : ($('btnMixCalUse').classList.contains('hidden') ? $('btnMixCalFit') : $('btnMixCalUse'));
+        if (focus && !focus.disabled) focus.focus();
+    }
+
+    /* Stop using the calibration kept for this printer. */
+    async function forgetCalibration() {
+        const L = MX();
+        const fn = bridge('forget_mixing_calibration');
+        if (!L || !fn || calBusy) return;
+        const pid = calPrinterId();
+        calBusy = 'forget';
+        calError = '';
+        renderCalibration();
+        let res;
+        try {
+            res = await fn(pid);
+        } catch (e) {
+            res = { success: false, thrown: e && e.message ? e.message : String(e) };
+        } finally {
+            calBusy = '';
+        }
+        if (res && res.stale) {
+            renderCalibration();
+            return;
+        }
+        if (!res || !res.success) {
+            calError = L.calibrationError(res, 'Stopping the calibration');
+        } else {
+            calStatus = { printerId: pid, cal: res.calibration && typeof res.calibration === 'object' ? res.calibration : { kept: false } };
+            // A fit kept a moment ago can be kept again.
+            if (calFit && calFit.res && calFit.res.saved) calFit = { ...calFit, res: { ...calFit.res, saved: false } };
+            calEpoch++;
+            if (app().setStatus) app().setStatus('Calibration no longer used: predictions use the published mixing model', 'ok', 4000);
+            renderMix();
+            scheduleMix();
+            followMixView();
+        }
+        renderCalibration();
+        const open = $('btnMixCalOpen');
+        if (open && !open.disabled && !open.classList.contains('hidden')) open.focus();
+    }
+
+    function closeCalCard() {
+        // What was typed stays with the card's path (calTyped), and so does its fit.
+        calCard = null;
+        calSeq++;
+        calPasteErrors = [];
+        $('colourMixCalPasteErrors').innerHTML = '';
+        renderCalibration();
+        const open = $('btnMixCalOpen');
+        if (open && !open.classList.contains('hidden')) open.focus();
+    }
+
+    /* How to print the colours: 'filaments' or 'full'. Neither changes the paint: a
+       Full colour paint stays on the model until Reduce colours (or Undo) replaces it. */
+    function setWay(way) {
+        const L = MX();
+        if (!L) return;
+        const next = L.cleanWay(way);
+        if (next === prefs.way) return;
+        prefs.way = next;
         savePrefs();
-        // Switched off, the model goes back to its own colours; switched on, it starts there.
-        mixView = 'asked';
-        if (!on) { clearTimeout(mixTimer); mixAsked = ''; mixError = ''; }
-        // Tools that could not be read are read again when it is switched back on.
-        if (!on && toolsState && toolsState.failed) forgetTools();
-        renderMix();
-        scheduleMix();
+        // The hand tools are One filament per colour's: a brush stroke half-way stops.
+        stopBrush();
+        clearTimeout(mixTimer);
+        mixAsked = '';
+        mixError = '';
+        showError('');
+        // Tools that could not be read are read again when Full colour is chosen again.
+        if (next === 'full' && toolsState && toolsState.failed) forgetTools();
+        render();
         followMixView();
+    }
+
+    /* Make full colour: the model's own colours grouped into up to the Colours chosen,
+       each mixed from the filaments above, as one undo step. */
+    function makeFull() {
+        const L = MX();
+        const fn = bridge('full_colour');
+        if (!L) return;
+        if (!fn) { showError(api() ? FULL_MISSING : 'Meshwright is still starting. Try again in a moment.'); return; }
+        if (colours && !colours.available) { showError(FULL_NO_COLOURS); return; }
+        const src = mixSource();
+        if (src.use === 'wait') return;
+        showError('');
+        prefs.detail = clampDetail($('colourDetail').value);
+        $('colourDetail').value = prefs.detail;
+        savePrefs();
+        const printer = printerNow();
+        const count = L.cleanFullCount(prefs.fullCount);
+        return run($('btnColourFull'), 'Making full colour…', async () => {
+            if (app().setStatus) app().setStatus('Making full colour: grouping the model\'s colours and mixing each…');
+            // With the printer's tools the engine mixes its Colour tools; otherwise the inks listed here.
+            const res = src.use === 'tools' && printer
+                ? await fn(count, prefs.detail, String(printer.id || ''), null)
+                : await fn(count, prefs.detail, '', L.toSend(prefs.mix.inks));
+            if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
+            if (!res || !res.success) {
+                showError((res && res.error) || 'The full-colour paint could not be made. Try again, or choose fewer '
+                    + 'Colours. If it keeps happening, the Console has the details.');
+                if (app().setStatus) app().setStatus('Full colour: that did not work, see Colour printing for why', 'error', 5000);
+                return;
+            }
+            keepWalls = true;
+            takeOver = true;
+            $('chkColourShow').checked = true;
+            show(res, PAINT_VIEW);
+            const n = palette().length;
+            if (app().setStatus) app().setStatus(`Full colour: ${n} colour${n === 1 ? '' : 's'}, each mixed from your filaments`, 'ok', 4000);
+        });
     }
 
     /* ---------- running things ---------- */
@@ -2514,13 +3265,14 @@
             renderCount();
             if (paint()) renderOrder();
             scheduleChanges();
-            // Use CMYK mixes with this printer's tools, counted at its layer height.
+            // Full colour mixes with this printer's tools, counted at its layer height.
             if (toolsState && toolsState.printerId !== now) forgetTools();
             renderMix();
             scheduleMix();
         });
         // The model's unit sets its height in millimetres, and so the layers.
-        if ($('selUnit')) $('selUnit').addEventListener('change', () => { scheduleChanges(); scheduleMix(); });
+        // The Printed view's bands are counted in millimetres too.
+        if ($('selUnit')) $('selUnit').addEventListener('change', () => { scheduleChanges(); scheduleMix(); followMixView(); });
         $('colourChanges').addEventListener('click', e => {
             if (e.target.closest('.colour-changes-printer') && window.meshwrightPrinter && window.meshwrightPrinter.goTo) {
                 window.meshwrightPrinter.goTo();
@@ -2710,8 +3462,19 @@
         $('btnColourTidy').addEventListener('click', tidy);
         $('colourDetail').addEventListener('change', renderTidyHint);
 
-        // ---- Use CMYK ----
-        $('chkColourMix').addEventListener('change', () => setMixOn($('chkColourMix').checked));
+        // ---- How to print the colours, and Full colour ----
+        document.querySelectorAll('input[name="colourWay"]').forEach(r => {
+            r.addEventListener('change', () => { if (r.checked) setWay(r.value); });
+        });
+        $('btnColourFull').addEventListener('click', makeFull);
+        $('selFullCount').addEventListener('change', () => {
+            prefs.fullCount = MX() ? MX().cleanFullCount($('selFullCount').value) : 0;
+            savePrefs();
+            renderFullSetup();
+        });
+        document.querySelectorAll('input[name="fullMethod"]').forEach(r => {
+            r.addEventListener('change', () => { if (r.checked) setMethod(r.value); });
+        });
         $('colourInks').addEventListener('change', e => {
             const li = e.target.closest('li[data-index]');
             if (!li || e.target.type !== 'color' || !MX()) return;
@@ -2752,17 +3515,17 @@
             const first = $('colourToolsList').querySelector('select');
             if (first) first.focus();
         });
-        $('colourMixBody').addEventListener('click', e => {
+        $('colourWayFull').addEventListener('click', e => {
             if (e.target.closest('.mix-tools-printer') && window.meshwrightPrinter && window.meshwrightPrinter.goTo) {
                 window.meshwrightPrinter.goTo();
             }
         });
-        // Export the mix: the heights and backing are kept; the two saves; Hide on a result.
+        // Export full colour: the heights and backing are kept; the two saves; Hide on a result.
         fillExportSelects();
         [['selMixLayer', 'layer_mm'], ['selMixFirst', 'first_layer_mm'], ['selMixBacking', 'backing']].forEach(([id, key]) => {
             $(id).addEventListener('change', () => setMixExport(key, $(id).value));
         });
-        $('btnMixExport').addEventListener('click', () => exportMix('mixed'));
+        $('btnFullExport').addEventListener('click', () => exportMix('full'));
         $('btnMixCard').addEventListener('click', () => exportMix('card'));
         $('colourMixExportResult').addEventListener('click', e => {
             if (!e.target.closest('[data-dismiss]')) return;
@@ -2771,7 +3534,7 @@
             renderMixExport();
             // The box under the pointer is gone: focus goes to a control that can take
             // it (a disabled button cannot, and the keyboard would start from the top).
-            const next = [$('btnMixExport'), $('btnMixCard'), $('selMixLayer')].find(el => el && !el.disabled);
+            const next = [$('btnFullExport'), $('btnMixCard'), $('selMixLayer')].find(el => el && !el.disabled);
             if (next) next.focus();
         });
 
@@ -2792,12 +3555,45 @@
         });
         // Shut, the card cannot say what Ideal or Out of reach mean: the model shows its own colours.
         fold.addEventListener('toggle', followMixView);
+        // The Printed view's distance: follows the slider as it moves, kept once let go.
+        $('colourMixDistanceRange').addEventListener('input', () => setMixDistance($('colourMixDistanceRange').value, false));
+        $('colourMixDistanceRange').addEventListener('change', () => setMixDistance($('colourMixDistanceRange').value, true));
+
+        // Calibrate to your printer.
+        $('btnMixCalOpen').addEventListener('click', () => readCard('', false));
+        $('btnMixCalForget').addEventListener('click', forgetCalibration);
+        $('btnMixCalClose').addEventListener('click', closeCalCard);
+        $('btnMixCalFit').addEventListener('click', () => fitCalibration(false));
+        $('btnMixCalUse').addEventListener('click', () => fitCalibration(true));
+        $('btnMixCalClear').addEventListener('click', () => {
+            if (!calCard || calBusy) return;
+            calTyped.set(calCard.path, {});
+            calExact.set(calCard.path, {});
+            renderCalRows(true);
+            renderCalCounts();
+            const first = $('colourMixCalRows').querySelector('input[type=text]');
+            if (first) first.focus();
+        });
+        $('colourMixCalRows').addEventListener('input', e => {
+            const tr = e.target.closest('tr[data-pos]');
+            if (!tr) return;
+            setCalValue(tr.dataset.pos, e.target.value, e.target.type === 'color');
+        });
+        $('colourMixCalRows').addEventListener('change', e => {
+            // Let go of a box: a colour written as #abc or aabbcc is shown as #AABBCC.
+            const tr = e.target.closest('tr[data-pos]');
+            if (!tr || e.target.type !== 'text' || !MX()) return;
+            const hex = MX().hexInput(e.target.value);
+            if (hex) { e.target.value = hex.toUpperCase(); setCalValue(tr.dataset.pos, e.target.value, false); }
+        });
+        $('colourMixCalPasteText').addEventListener('input', previewPaste);
+        $('btnMixCalPasteFill').addEventListener('click', fillFromPaste);
 
         render();
     });
 
     window.meshwrightColour = {
-        refresh, clear, dropPaintView, stopBrush, logic, checkWalls, snapshot, restore, leave, exported,
+        refresh, clear, dropPaintView, stopBrush, logic, checkWalls, snapshot, restore, leave, exported, exportedFull,
         // Whether the model on screen is painted with filaments (Open in slicer picks a filament slicer).
         painted: () => !!paint() && hasModel(),
     };

@@ -57,6 +57,21 @@ RELS = (
     '</Relationships>\n')
 
 
+# The highest paint state Bambu Studio 2.5.3 reads: 32 physical filaments and 64 mixed
+# ones after them (Model.hpp, MAX_FILAMENT_COUNT; states are kept in a signed byte). The
+# code itself has no limit; an older Bambu Studio misreads anything past 17 or so as
+# another filament, which is why ordinary exports stay at 32 (filament_colours).
+MAX_PAINT_STATE = 96
+# Where a slicer project keeps its settings. Meshwright writes it only for the
+# full-colour export, with the three keys Bambu Studio reads from a 3MF it did not make
+# itself (see write_3mf).
+PROJECT_SETTINGS = "Metadata/project_settings.config"
+# What the Application metadata says by default. "BambuStudio-" is what made older
+# builds treat paint_color as their own painting; a file that says it must not also
+# carry project settings, which Bambu Studio would then load as a whole project.
+BAMBU_APPLICATION = "BambuStudio-01.10.00.00"
+
+
 def paint_code(slot: int) -> str:
     """
     Bambu Studio's code for "this whole triangle is filament `slot`" (1-based).
@@ -70,10 +85,13 @@ def paint_code(slot: int) -> str:
     TriangleSelector::serialize, and its CONST_FILAMENTS table in Model.cpp.
     Checked by opening files written this way in Bambu Studio and saving them back
     out: the codes survive.
+
+    The same rule carries on past 32 to the mixed filaments (33 "0FFC", 80
+    "2FFFFFC", 96 "3FFFFFFC"), up to MAX_PAINT_STATE.
     """
     slot = int(slot)
-    if slot < 1 or slot > FC.MAX_FILAMENTS:
-        raise ValueError(f"filament {slot} is outside 1..{FC.MAX_FILAMENTS}")
+    if slot < 1 or slot > MAX_PAINT_STATE:
+        raise ValueError(f"filament {slot} is outside 1..{MAX_PAINT_STATE}")
     if slot < 3:
         return "4" if slot == 1 else "8"
     more, rest = divmod(slot - 3, 15)
@@ -142,7 +160,7 @@ class _Writer:
             raise self._error
 
 
-def _write_model(put, name, vertices, faces, slots, lines):
+def _write_model(put, name, vertices, faces, slots, lines, application=BAMBU_APPLICATION):
     """The model part's text, handed to `put` a block at a time."""
     put('<?xml version="1.0" encoding="UTF-8"?>\n'
         '<model unit="millimeter" xml:lang="en-US" '
@@ -150,7 +168,7 @@ def _write_model(put, name, vertices, faces, slots, lines):
         'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">\n'
         # The "BambuStudio-" prefix is what makes the slicer read paint_color
         # as its own painting rather than ignore an attribute it does not know.
-        ' <metadata name="Application">BambuStudio-01.10.00.00</metadata>\n'
+        f' <metadata name="Application">{quoteattr(application)[1:-1]}</metadata>\n'
         ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n'
         f' <metadata name="Title">{quoteattr(name)[1:-1]}</metadata>\n'
         ' <metadata name="Designer">Meshwright</metadata>\n'
@@ -167,7 +185,8 @@ def _write_model(put, name, vertices, faces, slots, lines):
 
 
 def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool = False,
-              mixed: dict | None = None) -> dict:
+              mixed: dict | None = None, project_settings: dict | None = None,
+              application: str | None = None) -> dict:
     """
     Write `mesh` as a 3MF whose triangles are painted with their filament.
 
@@ -193,7 +212,18 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
 
     The colours are still kept, for Meshwright alone, in PALETTE_ENTRY — so opening
     the file here again shows each filament in the colour it was exported with.
+
+    `project_settings` is the one exception, for the full-colour export only: written
+    as PROJECT_SETTINGS (JSON). Bambu Studio 2.5.3 reads a third-party file's settings
+    for just three keys (filament_colour, filament_type, mixed_filament_definitions)
+    and only when the Application is not "BambuStudio-"; a file that claimed to be
+    Bambu Studio's would have them loaded as a whole project instead (bbs_3mf.cpp,
+    read, not copied). So it must come with `application`, which must not claim that.
+    `palette` may then run to MAX_PAINT_STATE entries (the tools, then the mixes).
     """
+    application = BAMBU_APPLICATION if application is None else str(application)
+    if project_settings is not None and application.startswith("BambuStudio-"):
+        raise ValueError("A 3MF with project settings must not say it was made by Bambu Studio.")
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64)
     slots = np.asarray(slots, dtype=np.int64).reshape(-1)
@@ -201,6 +231,11 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
         raise ValueError("There must be one filament number for every face.")
     if not len(palette):
         raise ValueError("There are no filament colours to write.")
+    # Past 32 the paint states are mixed filaments, which mean something only beside
+    # the mixed_filament_definitions of project settings.
+    limit = MAX_PAINT_STATE if project_settings is not None else FC.MAX_FILAMENTS
+    if len(palette) > limit:
+        raise ValueError(f"A 3MF can hold at most {limit} filaments here; {len(palette)} were given.")
     if len(slots) and (slots.min() < 1 or slots.max() > len(palette)):
         raise ValueError("A face is painted with a filament that is not in the palette.")
     name = name or os.path.splitext(os.path.basename(path))[0]
@@ -227,7 +262,7 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
                 writer = _Writer(out)
                 put = writer.put
                 try:
-                    _write_model(put, name, vertices, faces, slots, lines)
+                    _write_model(put, name, vertices, faces, slots, lines, application)
                 except BaseException:
                     writer.close(failed=True)
                     raise
@@ -244,6 +279,8 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
             if mixed is not None:
                 saved["mixed"] = mixed
             archive.writestr(PALETTE_ENTRY, json.dumps(saved, indent=1))
+            if project_settings is not None:
+                archive.writestr(PROJECT_SETTINGS, json.dumps(project_settings, indent=1))
         os.replace(part, path)
     except BaseException:
         with contextlib.suppress(OSError):

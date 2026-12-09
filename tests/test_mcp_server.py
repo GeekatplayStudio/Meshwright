@@ -37,13 +37,15 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
         "move_shells", "rotate", "set_size", "thicken_walls", "fix_ring", "unwrap_uvs", "make_textures",
         "reload_textures", "reduce_colours", "recolour", "set_filament_colour", "add_filament",
         "merge_colours", "tidy_colours", "clear_colours", "mix_preview", "cmyk_tools", "set_cmyk_tools",
-        "export_mixed_3mf", "make_mixing_card", "undo", "redo", "revert", "export_stl",
+        "export_mixed_3mf", "make_mixing_card", "read_mixing_card", "fit_mixing_calibration",
+        "mixing_calibration", "forget_mixing_calibration", "make_full_colour", "export_full_colour",
+        "undo", "redo", "revert", "export_stl",
         "export_model", "export_textures", "make_model_pack", "export_report",
         "batch_fix_folder", "batch_status", "batch_control"}
     for tool in tools.tools:
         assert tool.description and tool.annotations is not None, tool.name
     # docs/MCP.md and the README give this count; change them with it.
-    assert len(tools.tools) == 65
+    assert len(tools.tools) == 71
     looks = {t.name for t in tools.tools if t.annotations.read_only_hint}
     assert {"analyze", "snapshot", "check_printer", "check_walls", "colour_info", "states"} <= looks
     assert not looks & {"repair", "export_model", "thicken_walls", "close_model"}
@@ -172,6 +174,77 @@ def test_an_assistant_can_export_a_mixed_3mf_and_make_a_calibration_card(tmp_pat
         preview = await _json(client, "mix_preview", {"printer_id": "bambu lab|p3c", "layer_mm": 0.12,
                                                       "first_layer_mm": 0.2})
         assert preview["stats"] == mixed["stats"]
+
+    _session(work)
+
+
+def test_an_assistant_can_make_a_model_full_colour_and_save_it_mixed(tmp_path, monkeypatch):
+    import numpy as np
+    import trimesh
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
+    ball = trimesh.creation.icosphere(subdivisions=3, radius=20)
+    rgba = np.full((len(ball.faces), 4), 255, np.uint8)
+    rgba[:, :3] = np.where(ball.triangles_center[:, 2:3] > 0, [60, 160, 90], [200, 90, 60])
+    ball.visual.face_colors = rgba
+    ball.export(tmp_path / "ball.ply")
+
+    async def work(client):
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert not tools["make_full_colour"].annotations.read_only_hint
+        assert {"path", "printer_id", "method", "layer_mm", "first_layer_mm", "backing", "scale_unit"} <= \
+            set(tools["export_full_colour"].input_schema["properties"])
+
+        await _json(client, "load_model", {"path": str(tmp_path / "ball.ply")})
+        early = await _json(client, "export_full_colour", {"path": str(tmp_path / "ball.3mf")})
+        assert early["success"] is False and "Make full colour" in early["error"]
+        made = await _json(client, "make_full_colour", {"printer_id": "bambu lab|p3c"})
+        assert made["success"] and made["full_colour"]["colours"] == 2
+        preview = await _json(client, "mix_preview", {"printer_id": "bambu lab|p3c"})
+        assert preview["ratios"] == "fine" and len(preview["mix"]["colours"]) == 2
+        saved = await _json(client, "export_full_colour", {"path": str(tmp_path / "ball.3mf"),
+                                                           "printer_id": "bambu lab|p3c"})
+        assert saved["success"] and saved["method"] == "mixed" and os.path.exists(saved["readme"])
+        assert saved["slicer_steps"] and len(saved["colours"]) == 2
+
+    _session(work)
+
+
+def test_an_assistant_can_calibrate_the_mixing_to_a_measured_card(tmp_path, monkeypatch):
+    import numpy as np
+
+    from engine import colour_math as CM
+    from engine.cmyk import calibrate as CAL
+    from engine.cmyk import model as MODEL
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
+    darker = MODEL.PRUSA_V7.with_(yn_n=2.4, l_intercept=-3.5)
+
+    async def work(client):
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert tools["read_mixing_card"].annotations.read_only_hint
+        assert tools["mixing_calibration"].annotations.read_only_hint
+        assert not tools["fit_mixing_calibration"].annotations.read_only_hint
+        assert tools["forget_mixing_calibration"].annotations.destructive_hint
+        assert {"card_path", "measured", "printer_id", "save"} <= \
+            set(tools["fit_mixing_calibration"].input_schema["properties"])
+
+        card = await _json(client, "make_mixing_card", {"path": str(tmp_path / "card.3mf"),
+                                                        "printer_id": "bambu lab|p3c"})
+        read = await _json(client, "read_mixing_card", {"path": card["data"], "printer_id": "bambu lab|p3c"})
+        assert read["success"] and read["matches"] and len(read["tiles"]) == card["tiles"]
+        tiles = CAL.read_card(card["data"])["tiles"]
+        rgb = np.array([CM.hex_to_rgb(i["hex"]) for i in read["inks"]])
+        lab = MODEL.mix_many(rgb, CAL._shares([t["parts"] for t in tiles], len(rgb)), darker)
+        text = "\n".join(f"{t['pos']} {CM.lab_to_hex(v)}" for t, v in zip(tiles, lab))
+        fitted = await _json(client, "fit_mixing_calibration", {"card_path": card["data"], "measured": text,
+                                                                "printer_id": "bambu lab|p3c", "save": True})
+        assert fitted["success"] and fitted["saved"] and fitted["after"]["median"] < fitted["before"]["median"]
+        status = await _json(client, "mixing_calibration", {"printer_id": "bambu lab|p3c"})
+        assert status["calibration"]["applies"]
+        table = await _json(client, "fit_mixing_calibration", {"card_path": card["data"], "printer_id": "bambu lab|p3c",
+                                                               "measured": {"A1": "#zz0000"}})
+        assert table["success"] is False and "A1" in table["error"]
+        gone = await _json(client, "forget_mixing_calibration", {"printer_id": "bambu lab|p3c"})
+        assert gone["success"] and gone["calibration"]["kept"] is False
 
     _session(work)
 

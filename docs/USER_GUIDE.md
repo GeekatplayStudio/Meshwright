@@ -323,7 +323,17 @@ or materials from a design program shows those. If a painted 3MF does not say wh
 filaments are, each filament is shown in a stand-in colour of its own so you can still see
 which parts are which.
 
-The card reads top to bottom in the order you use it:
+**Two ways to print colour.** At the top of the card, **How to print the colours** offers:
+
+- **One filament per colour** — the model's colours are reduced to as many filaments as you load,
+  and each colour prints in one of them. Best for models with a few clear colours: a figure with
+  a red coat, black boots and white gloves. This is described first, below.
+- **Full colour (mix C, M, Y, white and black)** — almost every colour of the model is printed by
+  mixing thin layers of cyan, magenta, yellow, white and black, the way a paper printer mixes ink.
+  Best for textured models with shading, skin, gradients and many colours. See
+  [Full colour](#full-colour-mixing-c-m-y-white-and-black) below.
+
+With **One filament per colour**, the card reads top to bottom in the order you use it:
 
 1. **How many filaments** — how many to use for this print. The choices follow the printer chosen
    in **Print check**: an A1 mini with its AMS lite offers 2 to 4. **Filaments it holds** says how
@@ -403,14 +413,34 @@ list: set them to match, or press **Sync** to read the real spools off the print
 3MF in Meshwright again and it shows the colours you exported it with. OBJ keeps
 the colours for other programs. An STL saved here remembers its colours for Meshwright itself — open it again and they are back — but slicers do not read colour from an STL, so print from the 3MF.
 
-### Mixing colours from a few filaments (CMYK)
+### Full colour: mixing C, M, Y, white and black
 
 A printer cannot blend plastic in the nozzle, but it can print thin layers of different filaments
-one after another, and from a little way off the eye sees the mix, like the dots in printed
-pictures. With cyan, magenta, yellow, white and black loaded, that makes a few dozen colours
-from five spools.
+one on top of another, and from a little way off the eye sees the mix, like the dots in a printed
+picture. Bambu Studio 2.5.3 and later does this itself with **mixed filaments**: a mix such as
+*Cyan 70 % + Yellow 30 %* is a filament of its own in the slicer, and each layer of it is split into
+thinner sublayers of each filament. With cyan, magenta, yellow, white and black loaded, that is
+hundreds of colours from five spools. White makes colours lighter and black makes them deeper, so
+load both.
 
-Turn on **Use CMYK** in the Colour printing card once the model has its filament colours.
+1. Choose **Full colour** under *How to print the colours*.
+2. Check the filaments (the **Tools** block below, or the **Inks** with no printer chosen).
+3. Choose **Colours**: *Auto* (as many as the model needs, up to 64, the most Bambu Studio takes)
+   or 16, 32 or 64. Fewer colours means bigger even patches.
+4. **Smallest colour detail** merges specks smaller than this, as in the other way.
+5. Click **Make full colour**. There is no *Reduce colours* step: Meshwright takes the model's own
+   colours (its texture or vertex colours), groups them, and gives each group the mix that prints
+   closest. Two groups that end on the same mix become one. It is one Undo.
+
+The list then shows each colour with its mix, such as *C70 Y30* (hover for *Cyan 70 % + Yellow
+30 %* and the colour it prints as), and how close the mix comes: *matches*, *close*, or *out of
+reach* when it is more than 6 away (ΔE, the usual measure of how different two colours look; under
+about 2 most people cannot tell them apart). A colour no mix can reach, such as a bright screen
+green, keeps its hue and gives up some strength: a vivid violet prints as a softer violet, never
+as a grey.
+
+If no tool holds white (or black), a note says the colours will be weaker: no light tints and
+pastels without white, no deep darks without black.
 
 With a filament printer chosen in **Print check**, a **Tools** block shows that printer's tools,
 one row each, under a line such as *7 tools · tool changer, about 6 s a change* for a Bambu Lab
@@ -428,14 +458,19 @@ With no printer chosen, or a resin printer, the **Inks** row shows the filaments
 (cyan, magenta, yellow, white and black to start with); change any of them to the colour of your
 own spool, add more (up to 9) or remove some (down to 2).
 
-Each colour in the list then shows its **recipe**, such as *C1 : Y1* (one layer
-of cyan, then one of yellow, again and again) or *C1 : Y3*, and how close the mix comes:
-*matches*, *close*, or *out of reach* when it is more than 6 away (ΔE, the usual
-measure of how different two colours look; under about 2 most people cannot tell them apart).
+Switch the view to see the result on the model: **Model's colours** are the colours it came with,
+**Printed colours** draws every colour as its mix really prints, **Layers** draws the filaments
+themselves, and **Out of reach** marks the colours the loaded filaments cannot make.
 
-Switch the view to see the result on the model: **Ideal** draws every colour as its mix really
-prints, and **Out of reach** marks the colours the loaded filaments cannot make. A bright
-screen green is a common one: no mix of real filaments is that vivid.
+**Layers** shows each mixed colour as the stripes of filament it is made of, at the layer height
+and first layer chosen under *Export full colour* below: with Bambu Studio's mixed filaments, thin
+sublayers of each filament inside every layer; with layer bands, one filament a layer in turn.
+Under it, the **Seen from** slider goes from *Up close* (25 cm) through *Arm's length* (60 cm)
+to *Across the room* (4 m). The further away, the more the stripes blend into the mixed colour, as
+they do for the eye: at 0.12 mm most mixes look like one colour from arm's length, while at 0.2 mm
+you may still see the stripes. The slider is the distance you look at the print from, so zooming the
+view in or out does not change how blended the stripes are. It is a guide for normal eyesight; a
+light filament can soften the stripes a little more than shown.
 
 With your printer's tools in use, one line under the summary says what mixing would cost: *Up to
 2 changes a layer · about 25 min extra · 0 g purged* on a tool changer. A mixed colour changes
@@ -448,39 +483,77 @@ and with black loaded, the one that uses black for a dark colour: fewer tool cha
 nobody can tell apart. It never swaps in a recipe of another colour family, and never one that
 would put a colour your tools can reach out of reach.
 
-#### Printing the mixes: Export the mix
+#### Printing it: Export full colour
 
-Under the cost line, **Export the mix** saves a 3MF that prints every mixed colour as its layers.
-Each mixed part of the surface is cut into thin bands, one per layer, and each band is painted with
-the filament its recipe calls for on that layer: *C1 : Y3* prints cyan, yellow, yellow, yellow,
-and again. The model stays one closed solid, and Bambu Studio, Orca Slicer and Creality Print open
-it painted. Filament 1 in the file is tool 1 of your printer, filament 2 is tool 2, and so on.
+Under the cost line, **Export full colour** saves a 3MF in one of two ways:
 
-1. Choose the **Layer height** (0.12 mm to start with; 0.08 mm blends better and takes longer) and
-   the **First layer** (0.2 mm). The cost line above counts at these heights.
+- **Bambu Studio mixed filaments** (recommended). Filament 1 in the file is tool 1 of your printer,
+  filament 2 is tool 2, and so on; after them come the mixes as Bambu Studio's own mixed filaments,
+  and every part of the model is painted with its filament or mix. Bambu Studio then prints the
+  sublayers itself. **Open the file on its own in Bambu Studio 2.5.3 or later, on an empty plate**
+  (double-click it, or File > Open): added to a plate that already has something on it, the mixes
+  are lost. Turn on **Mixed color sublayer** under Quality for the smoothest mixes; Bambu's guide
+  suggests 0.2 mm layers with a 0.4 mm nozzle. Snapmaker Orca's FullSpectrum edition reads the same
+  mixes. This is the first version, written from how Bambu Studio's own code reads mixed filaments
+  from other programs; if the mixes do not appear, use layer bands and tell us.
+- **Layer bands, any slicer.** Each mixed part of the surface is cut into thin bands, one per
+  layer, and each band is painted with the filament that layer calls for, in turn (70 % cyan with
+  30 % yellow prints 7 layers of cyan to 3 of yellow in every 10). Bambu Studio, Orca Slicer and
+  Creality Print open it painted. Set the slicer to **the same layer height and first layer**: any
+  other height prints the colours in the wrong layers.
+
+1. Choose the method, the **Layer height** and the **First layer**. The cost line above counts at
+   these heights.
 2. Choose the **Backing inside the walls**: *Auto* puts white behind a light model and black behind
    a dark one, which makes the colours stronger; or pick *White*, *Black* or *None*.
-3. Click **Export mixed 3MF…** and save it. The card lists the filaments by tool and the settings
-   to make in the slicer; the same list is saved beside the file as *…-how-to-print.txt*.
-4. In the slicer, make those settings before you slice: **the same layer height and first layer**
-   (any other height prints the colours in the wrong layers), the object's filament set to the
-   backing, and *Maximum width of a segmented region* set to 0.8 mm so only the outer walls are
-   coloured.
+3. Click **Export full-colour 3MF…** and save it. The card lists the filaments by tool and the
+   settings to make in the slicer; the same list is saved beside the file as *…-how-to-print.txt*.
+4. In the slicer, make those settings before you slice: the object's filament set to the backing,
+   and *Maximum width of a segmented region* set to 0.8 mm so only the outer walls are coloured.
+
+Switching back to **One filament per colour** keeps the full-colour paint on the model until you
+reduce the colours again. The ordinary **Export colour 3MF** takes at most 32 colours; with more, it
+says to use Export full colour.
 
 Layers mix on the sides of a model, not on its flat tops and bottoms: a flat face is printed in
 one layer, so it shows one filament of its recipe. If much of a mixed colour lies flat, or the
 model is too thin to hold a whole recipe, the card under the button says so; turn the model so
 those colours are on its sides.
 
-**Make calibration card…** saves a small card of towers, one for every recipe your tools can mix,
+**Make calibration card…** (under *Calibrate to your printer*) saves a small card of towers, one for each of the main mixes your tools can make,
 with a legend page beside it (*…-legend.html*) that says which tower is which, counting from the
 small marker cube in one corner. Print it before a big model: it shows how each mix really comes
 out on your printer and filaments. Look at, and measure, each tower on a side wall, not its top.
 
-This is the first version of printing the mixes: print the card first, and follow the slicer
-settings. The usual **Export** still prints each colour as its own filament. The mixing predictions come from Prusa Research's
+This is the first version of printing in full colour: print the card first, and follow the slicer
+settings. The mixing predictions come from Prusa Research's
 measurements of real prints (their prusa-fdm-mixer model, MIT licence), made on a Prusa XL with
-Prusament and Fiberlogy PLA; other filaments and printers can differ a little.
+Prusament and Fiberlogy PLA; other filaments and printers can differ a little. Calibrating fixes that.
+
+#### Calibrate to your printer
+
+Once you have printed the calibration card, Meshwright can learn how mixes really come out on your
+printer and filaments.
+
+1. Measure each tower on a side wall: with a colorimeter, or from a photo taken in even light (a
+   light box, or daylight with no direct sun), all towers in the same sitting.
+2. Under *Calibrate to your printer*, click **Calibrate from your printed card…** and choose the
+   *…-card.json* file saved beside the card. A table lists every tower (the table calls them tiles,
+   as the legend does).
+3. Type each measured colour as *#RRGGBB*, or pick it, or paste a list into **Paste measurements**
+   and click **Fill the table**, one tile a line: `A1 #2a8fb8`, or `A1 lab 52.1 -30.2 10.0` from a colorimeter, or
+   `A1 rgb 42 143 184`. Measure the single-filament towers too: they tell Meshwright what your
+   spools really look like.
+4. Click **Fit** (it needs at least 6 of the mixed towers). Meshwright says how far off the
+   predictions were before, how far they are now, and how far off it is on towers it was not fitted
+   to: the honest figure for colours you have not measured.
+5. If the fit is better, click **Use this calibration**. From then on Printed colours, Layers, the
+   mixes chosen, the export and any new card use it, for that printer and those filaments.
+
+A calibration belongs to one printer and one set of filaments. Change a filament and it is set aside
+(the line under the heading says why) until you load those filaments again or calibrate anew. It was
+measured at the card's layer height; a different height may come out a little differently, and the
+line says so. **Stop using it** goes back to the published model.
 
 ## Wall thickness
 

@@ -591,20 +591,38 @@ def _slicer_settings(archive):
     if not any(palette):
         # Meshwright's own export: the palette is in a file no slicer reads, because
         # one that names its filaments is opened as a project. See colour_export.
-        from engine.colour_export import PALETTE_ENTRY
-        text = archive.read(PALETTE_ENTRY)
-        palette, origin = [], "meshwright"
-        if text:
-            try:
-                saved = json.loads(text.decode("utf-8", "replace"))
-                entries = sorted(saved.get("filaments", []), key=lambda e: int(e.get("slot", 0)))
-                palette = [None] * max([int(e.get("slot", 0)) for e in entries] + [0])
-                for entry in entries:
-                    if int(entry.get("slot", 0)) >= 1:
-                        palette[int(entry["slot"]) - 1] = _colour(entry.get("hex"))
-            except (ValueError, TypeError, AttributeError):
-                palette = []
+        palette, origin = _meshwright_palette(archive), "meshwright"
+    elif archive.read(_palette_entry()):
+        # Meshwright's full-colour export names its physical filaments in the project
+        # settings (Bambu Studio needs them there) and paints mixes as the states after
+        # them, which only its own palette file gives a colour.
+        own = _meshwright_palette(archive)
+        palette = list(palette) + [None] * max(0, len(own) - len(palette))
+        palette = [mine if mine is not None else (own[i] if i < len(own) else None)
+                   for i, mine in enumerate(palette)]
     return objects, parts, ranges, palette, (origin if any(palette) else None)
+
+
+def _palette_entry() -> str:
+    from engine.colour_export import PALETTE_ENTRY
+    return PALETTE_ENTRY
+
+
+def _meshwright_palette(archive) -> list:
+    """The filament colours Meshwright kept in its own palette file, by number, or []."""
+    text = archive.read(_palette_entry())
+    if not text:
+        return []
+    try:
+        saved = json.loads(text.decode("utf-8", "replace"))
+        entries = sorted(saved.get("filaments", []), key=lambda e: int(e.get("slot", 0)))
+        palette = [None] * max([int(e.get("slot", 0)) for e in entries] + [0])
+        for entry in entries:
+            if int(entry.get("slot", 0)) >= 1:
+                palette[int(entry["slot"]) - 1] = _colour(entry.get("hex"))
+        return palette
+    except (ValueError, TypeError, AttributeError):
+        return []
 
 
 # --------------------------------------------------------------------------- reading

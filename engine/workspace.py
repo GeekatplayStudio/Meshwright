@@ -234,7 +234,7 @@ _DOING = {
     "load": "Opening", "repair": "Repair", "fix_slivers": "Fix slivers",
     "simplify": "Simplify", "retopo": "Simplify", "optimize_pieces": "Simplify pieces",
     "merge_pieces": "Merge pieces", "thicken_walls": "Thicken walls", "wall_check": "Wall check",
-    "printability": "Print check", "reduce_colours": "Colour reduction",
+    "printability": "Print check", "reduce_colours": "Colour reduction", "full_colour": "Full colour",
     "tidy_colours": "Tidy colours", "unwrap": "UV unwrap", "pbr_gen": "Make texture maps",
     "bake_glb": "Save textured GLB", "fix_ring": "Ring fix", "pack": "Model pack",
     "recover": "Recovery", "make_printable": "Make printable",

@@ -40,6 +40,90 @@ function meshLineGeometry(geometry) {
     return lines;
 }
 
+/* The Printed (Layers) view: the paint material, with each mixed colour drawn as it
+   prints. The vertex colour is the mix's predicted colour (the Printed colours view);
+   over it, the filament at the fragment's height, faded by how far away it is seen
+   (mix.js printedWeight, mirrored here line for line) and by how many stripes share
+   one pixel, so a far or tiny model never shows moire. Two ways (mix.js printedInkAt):
+   - cycle (layer bands, engine/cmyk/bands.py): layer k prints pattern[k % len];
+   - sublayers (Bambu Studio mixed filaments): the first layer prints `first`; from the
+     second up each layer is split into the recipe's shares, bottom to top.
+   Bands come from a small float texture, one row per filament slot: texel 0 = [length
+   (0: no bands, show the predicted colour), 1 for sublayers, the thinnest stripe in
+   layers, one repeat in layers] (mix.js printedShape); texels 1..length = the colours
+   in linear light, alpha the top of that sublayer (the shares added up from the
+   bottom; 1 in a cycle); the last texel = the first layer's colour (sublayers). The
+   slot is the paint's own per-vertex slot array, handed to the GPU as a 1-wide
+   attribute without a copy. Heights are object space: the geometry is turned Z-up to
+   Y-up and stands on y = 0 (loadGeometry). */
+const PRINTED_BANDS = 10;                      // mix.js MAX_BANDS: longest repeat held
+const PRINTED_WIDTH = PRINTED_BANDS + 2;       // the head, the bands, the first layer
+const PRINTED_FIRST_TEXEL = PRINTED_BANDS + 1;
+const PRINTED_ROWS = 256;                      // one row per filament slot (a byte)
+const PRINTED_CACHE_KEY = 'meshwright-printed-2';
+const PRINTED_VERTEX_HEAD = `
+attribute float paintSlot;
+flat varying float vPrintedSlot;
+varying float vPrintedY;
+`;
+const PRINTED_VERTEX_BODY = `
+vPrintedSlot = paintSlot;
+vPrintedY = position.y;
+`;
+const PRINTED_FRAGMENT_HEAD = `
+uniform sampler2D printedBands;
+uniform float printedLayer;
+uniform float printedFirst;
+uniform float printedUnit;
+uniform float printedDistance;
+uniform float printedSeeCpd;
+uniform float printedGoneCpd;
+uniform float printedAaFrom;
+uniform float printedAaTo;
+flat varying float vPrintedSlot;
+varying float vPrintedY;
+`;
+// The layer coordinate and its screen derivative are worked out before any branch, so
+// fwidth always sees its neighbours in the same 2 x 2 block.
+const PRINTED_FRAGMENT_BODY = `
+{
+    int printedRow = int(vPrintedSlot + 0.5);
+    vec4 printedHead = texelFetch(printedBands, ivec2(0, printedRow), 0);
+    float printedLen = printedHead.r;
+    float printedZ = max(vPrintedY * printedUnit, 0.0);
+    float printedU = printedZ < printedFirst ? printedZ / printedFirst
+        : 1.0 + (printedZ - printedFirst) / printedLayer;
+    float printedDu = fwidth(printedU);
+    if (printedLen > 0.5) {
+        float printedK = floor(printedU);
+        vec3 printedInk;
+        if (printedHead.g > 0.5 && printedK > 0.5) {
+            float printedF = printedU - printedK;
+            int printedLast = int(printedLen + 0.5);
+            printedInk = texelFetch(printedBands, ivec2(printedLast, printedRow), 0).rgb;
+            for (int printedI = 1; printedI <= ${PRINTED_BANDS}; printedI++) {
+                if (printedI > printedLast) break;
+                vec4 printedPart = texelFetch(printedBands, ivec2(printedI, printedRow), 0);
+                if (printedF < printedPart.a) { printedInk = printedPart.rgb; break; }
+            }
+        } else if (printedHead.g > 0.5) {
+            printedInk = texelFetch(printedBands, ivec2(${PRINTED_FIRST_TEXEL}, printedRow), 0).rgb;
+        } else {
+            int printedBand = int(mod(printedK + 0.5, printedLen));
+            printedInk = texelFetch(printedBands, ivec2(1 + printedBand, printedRow), 0).rgb;
+        }
+        float printedWeight = 1.0;
+        if (printedLen > 1.5) {
+            float printedCpd = printedDistance * 0.017453292519943295 / (printedHead.a * printedLayer);
+            float printedSee = 1.0 - smoothstep(printedSeeCpd, printedGoneCpd, printedCpd);
+            float printedSharp = 1.0 - smoothstep(printedAaFrom, printedAaTo, printedDu / printedHead.b);
+            printedWeight = printedSee * printedSharp;
+        }
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * printedInk, printedWeight);
+    }
+}
+`;
+
 /* r155 made lights physically based: a light of intensity 1 now gives 1/π of
    what it did, so every intensity this file sets (including the Power slider's)
    is scaled back up to look as it was tuned. */
@@ -63,6 +147,10 @@ class ModelViewer {
         this.paintColours = null;
         this.paintKey = '';
         this.paintMode = false;
+        // The Printed view over the paint (showPrinted), or null; its material, texture
+        // and uniforms are made the first time it is asked for.
+        this.printed = null;
+        this.printedLook = null;
         this.init();
     }
 
@@ -845,6 +933,9 @@ class ModelViewer {
 
     hidePaint() {
         this.paintMode = false;
+        // The Printed view is a way of drawing the paint: it goes with it, and is asked
+        // for again by whoever shows the paint next.
+        this.printed = null;
         if (this.mesh && !this.shellMode) this.mesh.material = this.materials[this.mode];
         this.requestRender();
     }
@@ -872,8 +963,168 @@ class ModelViewer {
             geometry.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
             geometry.userData.paintKey = this.paintKey;
         }
-        this.mesh.material = this.materials.paint;
+        this.mesh.material = this.printed ? this.printedMaterialFor(geometry) : this.materials.paint;
         this.requestRender();
+    }
+
+    /* ---------- the Printed view ----------
+       Draw each mixed colour as it prints over the paint. `opts`: {bands, layer_mm,
+       first_layer_mm, mm_per_unit, distance_mm, see_cpd, gone_cpd, aa_from, aa_to}
+       (mix.js printedOptions). A band is {slot, pattern: [hex, ...]} (a cycle: one
+       colour a layer) or {slot, mode: 'sublayers', pattern: [hex, ...] bottom to top,
+       fractions: [share, ...], first: hex} (each layer split, the first layer `first`).
+       The paint's palette should be the predicted colours (the Printed colours view):
+       that is what the stripes fade into. Kept like the paint view across a reload, an
+       undo and a tab switch; the piece overlay still wins while it is up, and
+       hidePaint() drops it. Returns whether it is on screen now. */
+    showPrinted(opts) {
+        const o = opts && typeof opts === 'object' ? opts : {};
+        const pos = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+        const layer = pos(o.layer_mm), unit = pos(o.mm_per_unit), distance = pos(o.distance_mm);
+        if (!layer || !unit || !distance) { this.hidePrinted(); return false; }
+        const bands = [];
+        for (const b of Array.isArray(o.bands) ? o.bands : []) {
+            const band = ModelViewer.printedBand(b);
+            if (band) bands.push(band);
+        }
+        this.printed = {
+            bands,
+            key: bands.map(b => `${b.slot}:${b.sublayers ? `s${b.first}|${b.fractions.join('/')}|` : ''}${b.pattern.join('/')}`).join(','),
+            layer_mm: layer,
+            first_layer_mm: pos(o.first_layer_mm) || layer,
+            mm_per_unit: unit,
+            distance_mm: distance,
+            see_cpd: pos(o.see_cpd) || 10,
+            gone_cpd: pos(o.gone_cpd) || 30,
+            aa_from: pos(o.aa_from) || 0.35,
+            aa_to: pos(o.aa_to) || 0.7,
+        };
+        const shown = this.paintActive() && !this.shellMode;
+        if (shown) this.applyPaint();
+        this.requestRender();
+        return shown;
+    }
+
+    /* One band made safe to write, or null when it cannot be drawn: {slot, pattern,
+       sublayers, fractions (shares summing to 1), first, thinnest, period} (as mix.js
+       printedShape). A sublayer band whose shares make no sense is left out. */
+    static printedBand(b) {
+        const slot = Number(b && b.slot);
+        const pattern = b && Array.isArray(b.pattern) ? b.pattern.map(String) : [];
+        if (!Number.isInteger(slot) || slot < 0 || slot >= PRINTED_ROWS) return null;
+        if (!pattern.length || pattern.length > PRINTED_BANDS) return null;
+        if (b.mode === 'sublayers' && pattern.length > 1) {
+            const raw = Array.isArray(b.fractions) ? b.fractions.map(Number) : [];
+            if (raw.length !== pattern.length || raw.some(f => !(f > 0) || !Number.isFinite(f))) return null;
+            const total = raw.reduce((sum, f) => sum + f, 0);
+            const fractions = raw.map(f => f / total);
+            return { slot, pattern, sublayers: true, fractions, first: String(b.first || pattern[0]),
+                thinnest: Math.min(...fractions), period: 1 };
+        }
+        return { slot, pattern, sublayers: false, fractions: null, first: null, thinnest: 1, period: pattern.length };
+    }
+
+    /* Back to the plain paint (or whatever showed under it). */
+    hidePrinted() {
+        const was = !!this.printed;
+        this.printed = null;
+        if (was && this.mesh && this.printedLook && this.mesh.material === this.printedLook.material) {
+            if (this.paintActive() && !this.shellMode) this.applyPaint();
+            else this.mesh.material = this.materials[this.mode];
+        }
+        this.requestRender();
+    }
+
+    /* The Printed view is wanted and the paint is on screen to draw it with. */
+    printedActive() {
+        const look = this.printedLook, mesh = this.mesh;   // a read: nothing drawn changes
+        return !!(this.printed && look && mesh && this.paintActive() && !this.shellMode && Object.is(mesh.material, look.material));
+    }
+
+    /* The Printed material, made ready for `geometry`: the slot attribute (the paint's
+       own array, no copy), the bands texture and the uniforms. */
+    printedMaterialFor(geometry) {
+        const look = this.printedLook || (this.printedLook = ModelViewer.makePrintedLook(this.materials.paint));
+        const p = this.printed;
+        const slots = geometry.getAttribute('paintSlot');
+        if (!slots || slots.array !== this.paintSlots) {
+            geometry.setAttribute('paintSlot', new THREE.BufferAttribute(this.paintSlots, 1));
+        }
+        if (look.key !== p.key) {
+            const data = look.texture.image.data;
+            data.fill(0);
+            const c = new THREE.Color();
+            // A swatch is sRGB; the texture holds linear light, as the colour buffer does.
+            const put = (at, hex, alpha) => {
+                try { c.setStyle(hex); } catch { c.setHex(0x808080); }
+                data[at] = c.r; data[at + 1] = c.g; data[at + 2] = c.b; data[at + 3] = alpha;
+            };
+            for (const b of p.bands) {
+                const row = b.slot * PRINTED_WIDTH * 4;
+                data[row] = b.pattern.length;
+                data[row + 1] = b.sublayers ? 1 : 0;
+                data[row + 2] = b.thinnest;
+                data[row + 3] = b.period;
+                let top = 0;
+                b.pattern.forEach((hex, i) => {
+                    top += b.sublayers ? b.fractions[i] : 0;
+                    // The top sublayer reaches the top of the layer, whatever rounding left.
+                    put(row + (i + 1) * 4, hex, !b.sublayers || i === b.pattern.length - 1 ? 1 : top);
+                });
+                if (b.sublayers) put(row + PRINTED_FIRST_TEXEL * 4, b.first, 1);
+            }
+            look.texture.needsUpdate = true;
+            look.key = p.key;
+        }
+        const u = look.uniforms;
+        u.printedLayer.value = p.layer_mm;
+        u.printedFirst.value = p.first_layer_mm;
+        u.printedUnit.value = p.mm_per_unit;
+        u.printedDistance.value = p.distance_mm;
+        u.printedSeeCpd.value = p.see_cpd;
+        u.printedGoneCpd.value = p.gone_cpd;
+        u.printedAaFrom.value = p.aa_from;
+        u.printedAaTo.value = p.aa_to;
+        this.requestRender();
+        return look.material;
+    }
+
+    /* The Printed material: a copy of the paint material with the bands added to its
+       shader (its own program cache key, so the plain paint keeps its program), the
+       texture and the uniforms it reads. */
+    static makePrintedLook(paint) {
+        const texture = new THREE.DataTexture(new Float32Array(PRINTED_WIDTH * PRINTED_ROWS * 4),
+            PRINTED_WIDTH, PRINTED_ROWS, THREE.RGBAFormat, THREE.FloatType);
+        texture.magFilter = texture.minFilter = THREE.NearestFilter;
+        texture.generateMipmaps = false;
+        // Filled, and sent to the graphics card, by printedMaterialFor (its key starts empty).
+        const uniforms = {
+            printedBands: { value: texture },
+            printedLayer: { value: 0.12 }, printedFirst: { value: 0.2 }, printedUnit: { value: 1 },
+            printedDistance: { value: 600 }, printedSeeCpd: { value: 10 }, printedGoneCpd: { value: 30 },
+            printedAaFrom: { value: 0.35 }, printedAaTo: { value: 0.7 },
+        };
+        const material = paint.clone();
+        material.name = 'printed';
+        material.onBeforeCompile = shader => ModelViewer.printedShader(shader, uniforms);
+        material.customProgramCacheKey = () => PRINTED_CACHE_KEY;
+        return { material, texture, uniforms, key: null };
+    }
+
+    /* Add the bands to a MeshStandardMaterial shader. Both anchors or neither: should
+       a Three.js upgrade move one, the model shows its predicted colours (a warning in
+       the Console) rather than a broken shader, and tests/test_paint_view.cjs fails. */
+    static printedShader(shader, uniforms) {
+        const vertexAt = '#include <begin_vertex>', fragmentAt = '#include <color_fragment>';
+        if (!shader.vertexShader.includes(vertexAt) || !shader.fragmentShader.includes(fragmentAt)) {
+            console.warn('The Printed view could not be added to this version of the 3D view: it shows the predicted colours instead.');
+            return shader;
+        }
+        Object.assign(shader.uniforms, uniforms);
+        shader.vertexShader = PRINTED_VERTEX_HEAD + shader.vertexShader.replace(vertexAt, `${vertexAt}\n${PRINTED_VERTEX_BODY}`);
+        shader.fragmentShader = PRINTED_FRAGMENT_HEAD
+            + shader.fragmentShader.replace(fragmentAt, `${fragmentAt}\n${PRINTED_FRAGMENT_BODY}`);
+        return shader;
     }
 
     /* Map a backend (Z-up) point into viewer space. */
@@ -1363,6 +1614,7 @@ class ModelViewer {
         this.paintColours = null;
         this.paintKey = '';
         this.paintMode = false;
+        this.printed = null;
         this.shapeBox = null;
         if (this.brush || this.brushStroke) this.setBrush(null);   // no model, nothing to paint
         this.setMode('shaded');
@@ -1841,6 +2093,7 @@ class ModelViewer {
             modelGroup: this.modelGroup, mesh: this.mesh, wire: this.wire, edgeLines: this.edgeLines,
             shapeBox: this.shapeBox, modelOffset: this.modelOffset, shellFaceCounts: this.shellFaceCounts,
             paintSlots: this.paintSlots, paintColours: this.paintColours, paintKey: this.paintKey, paintMode: this.paintMode,
+            printed: this.printed,
             maps, textureData: this.textureData, displaceMm: this.displaceMm,
             pbr: { roughness: pbr.roughness, metalness: pbr.metalness, aoMapIntensity: pbr.aoMapIntensity,
                    normalScale: pbr.normalScale ? pbr.normalScale.clone() : null,
@@ -1852,6 +2105,7 @@ class ModelViewer {
         this.shapeBox = this.modelOffset = this.shellFaceCounts = null;
         this.paintSlots = this.paintColours = null;
         this.paintKey = '';
+        this.printed = null;
         this.shellMode = false;
         this.textureData = null;
         this.drawn = null;
@@ -1893,6 +2147,8 @@ class ModelViewer {
         this.paintColours = slot.paintColours || null;
         this.paintKey = slot.paintKey || '';
         this.paintMode = !!slot.paintMode;
+        // Its own bands: the texture is shared, so they are written again (applyPaint).
+        this.printed = slot.printed || null;
         this.shellMode = false;
         this.drawn = { key: slot.key ? slot.key.slice() : null, detail: slot.detail || null };
         this.scene.add(this.modelGroup);

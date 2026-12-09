@@ -115,7 +115,51 @@ def _choose(de, recipes, black, limit: float = GAMUT.OUT_OF_GAMUT) -> np.ndarray
     return np.argmin(np.where(near, score, np.inf), axis=1)
 
 
-def plan(colours, inks=None, shares=None, limit: float = GAMUT.OUT_OF_GAMUT, fewer_swaps: bool = True) -> dict:
+# A colour out of reach (nearest recipe further than `limit` DE2000) is matched by keeping
+# its hue: OKLCh distance with the hue difference counted HUE_WEIGHT times. DE2000 is made
+# for small differences (under about 5); far outside what the inks can make, its blue-region
+# terms rank a dark teal-grey nearer to a vivid violet than a duller violet is. Lightness and
+# chroma keep their own weight, so a lime stays a yellow-green rather than turning cream.
+# Engine's own figure, chosen on screen colours far out of reach (violet, lime, yellow, red).
+HUE_WEIGHT = 2.0
+
+
+def _keep_hue(asked, recipes) -> np.ndarray:
+    """For each asked hex, the recipe nearest in OKLCh with hue weighted HUE_WEIGHT times."""
+    from engine import filament_colours as FC
+
+    t = FC.srgb_to_oklab(np.array([CM.hex_to_rgb(c) for c in asked]))
+    r = FC.srgb_to_oklab(np.array([CM.hex_to_rgb(x["hex"]) for x in recipes]))
+    tl, tc, th = t[:, 0:1], np.hypot(t[:, 1:2], t[:, 2:3]), np.arctan2(t[:, 2:3], t[:, 1:2])
+    rl, rc, rh = r[None, :, 0], np.hypot(r[None, :, 1], r[None, :, 2]), np.arctan2(r[None, :, 2], r[None, :, 1])
+    # The chord between the two hues on the circle of their chroma (CIE's hue difference).
+    dh = 2.0 * np.sqrt(tc * rc) * np.sin((rh - th) / 2.0)
+    return np.argmin((rl - tl) ** 2 + (rc - tc) ** 2 + (HUE_WEIGHT * dh) ** 2, axis=1)
+
+
+def _cycle_hex(recipe, inks, model) -> str:
+    """
+    The colour a fine recipe prints as when it is cycled layer by layer (the bands
+    export, or Bambu Studio with Mixed color sublayer off): the cycle prints the
+    snapped shares (palette.snap), which can be up to about DE2000 2 from the shares
+    asked for (85 % white with 15 % black cycles as 6 : 1). Sublayers print the shares
+    themselves, which is the recipe's own `hex`.
+    """
+    from engine.cmyk import model as MODEL
+
+    pattern = recipe["pattern"]
+    if len(set(pattern)) <= 1:
+        return recipe["hex"]
+    source = list(model.printed) if model is not None else [i["hex"] for i in inks]
+    counts = {}
+    for ink in pattern:
+        counts[ink] = counts.get(ink, 0) + 1
+    return MODEL.mix([(source[ink], n) for ink, n in counts.items()],
+                     model.params if model is not None else MODEL.PRUSA_V7)["hex"]
+
+
+def plan(colours, inks=None, shares=None, limit: float = GAMUT.OUT_OF_GAMUT, fewer_swaps: bool = True,
+         model=None, ratios: str = "layers") -> dict:
     """
     For each colour in `colours` (hex), the recipe from `inks` that comes closest.
 
@@ -124,14 +168,39 @@ def plan(colours, inks=None, shares=None, limit: float = GAMUT.OUT_OF_GAMUT, few
     model each colour covers, used to say how much of it cannot be matched.
     `fewer_swaps` (T6, on by default) takes a simpler recipe, or one with black,
     over one at most T6_TOLERANCE nearer; off, the nearest recipe always wins.
+    `model` (a model.Fitted, from a calibration that applies to these inks) predicts
+    with its parameters and printed ink colours; None is the published model.
+    Each ink in the answer carries `printed_hex`: the calibration's, else its own hex.
+
+    `ratios="fine"` chooses from the free-share recipes (palette.py): parts are
+    [ink, percent], each colour also carries `words` ("Cyan 70 % + Yellow 30 %"),
+    `pattern` (palette.cycle, ink indices) and `sublayers` (palette.sublayers), and
+    the answer says `ratios: "fine"`. The default is the layer recipes, unchanged.
     """
+    fine = ratios == "fine"
     inks = _inks(inks)
     codes = [i["code"] for i in inks]
-    built = PALETTE.build([i["hex"] for i in inks])
+    if model is not None:
+        if len(model.printed) != len(inks):
+            raise ValueError("The calibration is for a different number of filaments")
+        built = (PALETTE.build([i["hex"] for i in inks], params=model.params, printed=model.printed, ratios="fine")
+                 if fine else PALETTE.build([i["hex"] for i in inks], params=model.params, printed=model.printed))
+        for ink, printed in zip(inks, model.printed):
+            ink["printed_hex"] = CM.rgb_to_hex(CM.hex_to_rgb(printed))
+    else:
+        built = PALETTE.build([i["hex"] for i in inks], ratios="fine") if fine else PALETTE.build([i["hex"] for i in inks])
+        for ink in inks:
+            ink["printed_hex"] = ink["hex"]
     recipes = built["recipes"]
+    names = [i["name"].capitalize() if i["name"] and i["name"][0].islower() else i["name"] for i in inks]
     for r in recipes:
-        r["label"] = PALETTE.label(r["parts"], codes)
-        r["layers"] = sum(layers for _, layers in r["parts"])
+        if fine:
+            r["label"] = PALETTE.fine_label(r["parts"], codes)
+            r["pattern"] = PALETTE.cycle(r["parts"])
+            r["layers"] = len(r["pattern"])
+        else:
+            r["label"] = PALETTE.label(r["parts"], codes)
+            r["layers"] = sum(layers for _, layers in r["parts"])
         r["lab"] = [round(v, 2) for v in r["lab"]]
 
     asked = [CM.rgb_to_hex(CM.hex_to_rgb(c)) for c in colours]
@@ -144,6 +213,18 @@ def plan(colours, inks=None, shares=None, limit: float = GAMUT.OUT_OF_GAMUT, few
         de = table[np.arange(len(asked)), best]
     else:
         best, de = GAMUT.nearest(targets, [r["lab"] for r in recipes])
+    if fine and asked:
+        # Out of reach in Full colour: keep the hue (see HUE_WEIGHT). Within reach the
+        # nearest (with T6) stands. The layer recipes keep their old answers.
+        far = np.asarray(de) > limit
+        if far.any():
+            best = np.array(best, dtype=np.int64)
+            de = np.array(de, dtype=np.float64)
+            picks = _keep_hue([asked[i] for i in np.flatnonzero(far)], recipes)
+            labs = np.array([r["lab"] for r in recipes], dtype=np.float64)
+            for i, pick in zip(np.flatnonzero(far), picks):
+                best[i] = int(pick)
+                de[i] = float(CM.delta_e2000(targets[i], labs[int(pick)]))
     out, missed = [], 0.0
     for index, colour in enumerate(asked):
         recipe = recipes[int(best[index])]
@@ -155,8 +236,15 @@ def plan(colours, inks=None, shares=None, limit: float = GAMUT.OUT_OF_GAMUT, few
         out.append({"asked": colour, "recipe": int(best[index]), "label": recipe["label"],
                     "parts": recipe["parts"], "hex": recipe["hex"], "delta_e": round(off, 1),
                     "out_of_gamut": far, "share": share})
-    return {"inks": inks, "candidates": built["candidates"], "merged": built["merged"],
-            "palette": recipes, "colours": out, "limit": limit, "fewer_swaps": bool(fewer_swaps),
-            "out_of_gamut": sum(1 for c in out if c["out_of_gamut"]),
-            "out_of_gamut_share": round(missed, 4) if shares is not None else None,
-            "worst": round(max((c["delta_e"] for c in out), default=0.0), 1)}
+        if fine:
+            out[-1].update(words=PALETTE.words(recipe["parts"], names), pattern=list(recipe["pattern"]),
+                           sublayers=PALETTE.sublayers(recipe["parts"]),
+                           cycle_hex=_cycle_hex(recipe, inks, model))
+    answer = {"inks": inks, "candidates": built["candidates"], "merged": built["merged"],
+              "palette": recipes, "colours": out, "limit": limit, "fewer_swaps": bool(fewer_swaps),
+              "out_of_gamut": sum(1 for c in out if c["out_of_gamut"]),
+              "out_of_gamut_share": round(missed, 4) if shares is not None else None,
+              "worst": round(max((c["delta_e"] for c in out), default=0.0), 1)}
+    if fine:
+        answer["ratios"] = "fine"
+    return answer

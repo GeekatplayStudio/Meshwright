@@ -71,9 +71,9 @@ def _height(value, default: float, span: tuple, what: str) -> float:
     return round(number, 4)
 
 
-def heights(layer_mm=0, first_layer_mm=0) -> tuple:
+def heights(layer_mm=0, first_layer_mm=0, default_layer: float = DEFAULT_LAYER_MM) -> tuple:
     """(layer, first layer) in mm, 0 taking the defaults; outside the ranges refused in words."""
-    return (_height(layer_mm, DEFAULT_LAYER_MM, LAYER_RANGE, "layer height"),
+    return (_height(layer_mm, default_layer, LAYER_RANGE, "layer height"),
             _height(first_layer_mm, DEFAULT_FIRST_MM, FIRST_RANGE, "first layer height"))
 
 
@@ -196,8 +196,9 @@ FLAT_NORMAL_Z = 0.99
 FLAT_SHARE = 0.05
 
 
-def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int, layer_mm: float) -> list:
-    """Sentences about mixed colours the layers cannot mix: on flat faces, or on too few layers."""
+def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int | None, layer_mm: float) -> list:
+    """Sentences about mixed colours the layers cannot mix: on flat faces, or on too few layers.
+    `layers` None skips the second (sublayers mix inside every layer, however few)."""
     face_recipe = np.asarray(face_recipe, dtype=np.int64)
     mixed = np.array([len(set(p)) > 1 for p in pattern_list], dtype=bool)
     on_mixed = mixed[face_recipe] if len(face_recipe) else np.zeros(0, dtype=bool)
@@ -213,7 +214,7 @@ def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int, la
                      "model so those colours are on its sides, or expect them in a single colour.")
     used = np.unique(face_recipe[on_mixed])
     longest = max(used, key=lambda r: len(pattern_list[r]))
-    if layers < len(pattern_list[longest]):
+    if layers is not None and layers < len(pattern_list[longest]):
         notes.append(f"This model is only {layers} layer{'s' if layers != 1 else ''} of {layer_mm:g} mm tall, fewer "
                      f"than the {len(pattern_list[longest])} that {labels[longest]} takes to mix, so it prints as "
                      "single filaments. Check its size (Scale) and the unit it was made in, then export again.")
@@ -250,9 +251,11 @@ def readme_path(path: str) -> str:
     return os.path.splitext(path)[0] + "-how-to-print.txt"
 
 
-def write_readme(path: str, title: str, steps, filament_list, backing, notes=(), more=()) -> str:
+def write_readme(path: str, title: str, steps, filament_list, backing, notes=(), more=(),
+                 intro: str = "Before you slice, in Bambu Studio, Orca Slicer or Creality Print:",
+                 ending=None) -> str:
     """Write the steps and the filament list beside the 3MF; returns its path."""
-    lines = [title, "=" * len(title), "", "Before you slice, in Bambu Studio, Orca Slicer or Creality Print:", ""]
+    lines = [title, "=" * len(title), "", intro, ""]
     lines += [f"{number}. {step}" for number, step in enumerate(steps, start=1)]
     lines += ["", "Filaments (filament number = tool number):", ""]
     for f in filament_list:
@@ -264,8 +267,9 @@ def write_readme(path: str, title: str, steps, filament_list, backing, notes=(),
     else:
         lines += ["Backing: none. The painted colour fills the part.", ""]
     lines += list(notes) + ([""] if notes else []) + list(more)
-    lines += ["", "This is Meshwright's first mixed export. Do the steps above: the colours only mix",
-              "if the slicer's layers are the ones the file was cut for.", ""]
+    lines += [""] + list(ending if ending is not None else
+                         ["This is Meshwright's first mixed export. Do the steps above: the colours only mix",
+                          "if the slicer's layers are the ones the file was cut for."]) + [""]
     out = readme_path(path)
     with open(out, "w", encoding="utf-8", newline="\r\n") as handle:
         handle.write("\n".join(lines))
@@ -276,3 +280,109 @@ def write(mesh_mm, face_tool, filament_list, path: str, mixed: dict, name: str =
     """The 3MF itself: every triangle painted, filament k = tool k."""
     palette = [{"hex": f["hex"], "name": f["name"]} for f in filament_list]
     return CE.write_3mf(mesh_mm, face_tool, palette, path, name=name, paint_all=True, mixed=mixed)
+
+
+# ---------------------------------------------------------------- full colour: Bambu Studio's mixed filaments
+# Bambu Studio 2.5.3 holds at most 32 physical filaments and 64 mixed ones after them
+# (Model.hpp MAX_PHYSICAL_FILAMENT_COUNT, MAX_MIXED_FILAMENT_COUNT).
+MAX_PHYSICAL = 32
+MAX_MIXES = 64
+# Full colour with Bambu Studio's mixed filaments: its guide suggests 0.2 mm mixed
+# layers on a 0.4 mm nozzle (second-hand, BAMBU-MIXING-FINDINGS); the bands export
+# keeps the Fast preset's 0.12 mm, since there the file itself is cut in layers.
+MIXED_LAYER_MM = 0.2
+# The setting's name exactly as Bambu Studio shows it (PrintConfig.cpp's label: the
+# slicer spells it the American way, and a person searching its settings for
+# "colour" would not find it).
+SUBLAYER_SETTING = "Mixed color sublayer"
+FULL_METHODS = ("mixed", "bands")
+
+
+def _ids(tools) -> str:
+    """A g-tag's filament ids: single digits run together ("135"), else with slashes."""
+    return "".join(str(t) for t in tools) if max(tools) <= 9 else "/".join(str(t) for t in tools)
+
+
+def mixed_definitions(recipes, numbers, tool_count: int) -> tuple:
+    """
+    Paint states and Bambu Studio's `mixed_filament_definitions` for full-colour recipes.
+
+    `recipes` are the palette's recipes (parts [[ink, percent]]), `numbers[ink]` the
+    tool of each colour ink, `tool_count` how many tools (physical filaments) the file
+    lists. A recipe of one ink paints its tool's state; each different mix is a row,
+    and a row's state is tool_count + 1 + its place among the rows (Bambu Studio's
+    rule for the external format: ExternalMixedFilament.hpp, read, not copied):
+
+        two inks    "a,b,1,1,<b's percent>"
+        three inks  "a,b,1,1,50,g<ids>,w<p/p/p>,m0"   (the g/w tags carry the shares;
+                                                         m0 is the layer-cycle mode)
+
+    Components are in ascending tool number, the order Bambu prints sublayers in.
+    Returns (state of each recipe, [{state, tools, parts [[tool, percent]], row}], the
+    definitions joined by ';'). Refused in words past MAX_PHYSICAL tools or MAX_MIXES.
+    """
+    if tool_count > MAX_PHYSICAL:
+        raise ExportError(f"Bambu Studio's mixed filaments work with at most {MAX_PHYSICAL} tools; this printer has "
+                          f"{tool_count}. Choose the Layer bands method instead.")
+    states, rows, seen = [], [], {}
+    for parts in (r["parts"] for r in recipes):
+        by_tool = sorted((int(numbers[int(ink)]), int(round(float(share)))) for ink, share in parts)
+        if len(by_tool) == 1:
+            states.append(by_tool[0][0])
+            continue
+        key = tuple(by_tool)
+        if key not in seen:
+            tools = [t for t, _ in by_tool]
+            shares = [p for _, p in by_tool]
+            if len(set(tools)) != len(tools) or sum(shares) != 100 or min(shares) <= 0:
+                raise ExportError("A mix has shares that do not add up. Make full colour again, then export.")
+            if len(by_tool) == 2:
+                row = f"{tools[0]},{tools[1]},1,1,{shares[1]}"
+            elif len(by_tool) == 3:
+                row = f"{tools[0]},{tools[1]},1,1,50,g{_ids(tools)},w{'/'.join(str(p) for p in shares)},m0"
+            else:
+                raise ExportError("A mix uses more than three filaments, which Bambu Studio's mixed filaments do not "
+                                  "take. Make full colour again, then export.")
+            seen[key] = tool_count + 1 + len(rows)
+            rows.append({"state": seen[key], "tools": tools, "parts": [list(p) for p in by_tool], "row": row})
+        states.append(seen[key])
+    if len(rows) > MAX_MIXES:
+        raise ExportError(f"This paint needs {len(rows)} mixed colours, more than the {MAX_MIXES} Bambu Studio takes. "
+                          "Make full colour again with 64 colours or fewer, or choose the Layer bands method.")
+    return states, rows, ";".join(r["row"] for r in rows)
+
+
+def project_settings(filament_list, definitions: str) -> dict:
+    """
+    The three keys Bambu Studio reads from a third-party 3MF's project settings: the
+    physical filaments' colours (tool order, support and spare grey), their type (PLA:
+    Meshwright does not know what is loaded, and Bambu picks the printer's own PLA
+    preset for it), and the mixes. Nothing else, so nothing else is taken over.
+    """
+    return {"filament_colour": [f["hex"] for f in filament_list],
+            "filament_type": ["PLA"] * len(filament_list),
+            "mixed_filament_definitions": definitions}
+
+
+def full_steps(method: str, layer_mm: float, first_layer_mm: float, backing, filament_list, mixes: int) -> list:
+    """The slicer steps of a full-colour export, as plain sentences, in order."""
+    if method != "mixed":
+        return slicer_steps(layer_mm, first_layer_mm, backing, filament_list)
+    colours = [f"T{f['tool']} {f['name']}" for f in filament_list if f["role"] == "colour"]
+    unused = [f"T{f['tool']}" for f in filament_list if f["role"] != "colour"]
+    loaded = f"The filaments come in as {', '.join(colours)}"
+    loaded += (f" and {mixes} mixed colour{'s' if mixes != 1 else ''} after them." if mixes else
+               ". Every colour here is one filament, so there are no mixed colours.")
+    if unused:
+        loaded += f" {_and(unused)} {'is' if len(unused) == 1 else 'are'} not used by this print."
+    steps = ["Open this file on its own in Bambu Studio 2.5.3 or later, on an empty plate (double-click it, or "
+             "File > Open). Added to a plate that has other things on it, the mixes are lost.", loaded,
+             f"Turn on '{SUBLAYER_SETTING}' under Quality for the smoothest mixes. Bambu's guide suggests "
+             f"{MIXED_LAYER_MM:g} mm layers with a 0.4 mm nozzle."]
+    if backing:
+        steps.append(f"Set the object's filament to {backing['tool']} ({backing['name']}): right-click it, "
+                     "Change filament. That is the backing inside the walls.")
+        steps.append(f"Under the multi-material settings, set 'Maximum width of a segmented region' to "
+                     f"{SEGMENT_MM:g} mm, so only the outer walls are coloured and the inside is the backing.")
+    steps.append("Mixed colours work best on upright walls; flat tops show one filament.")
+    return steps

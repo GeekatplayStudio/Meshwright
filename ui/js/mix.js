@@ -1,10 +1,16 @@
 /*
- * Mixing colours from a few filaments ("Use CMYK" in Colour printing): the rules,
+ * Mixing colours from a few filaments ("Full colour" in Colour printing): the rules,
  * kept apart from the page so they can be tested (tests/test_mix_logic.cjs).
  *
- * The engine (engine/cmyk/plan.py, through mix_preview) finds, for each filament
- * colour of a painted model, the recipe of layers that comes closest, the colour that
- * recipe really prints as, and how far that is from the colour asked for (DE2000).
+ * Colour printing has two ways (`WAYS`): One filament per colour (Reduce colours,
+ * filament_colours) and Full colour, which groups the model's own colours into up to
+ * 64 and mixes each from cyan, magenta, yellow, white and black (engine full_colour).
+ * Which way is chosen, the Colours choice and the export method are cleaned here.
+ *
+ * The engine (engine/cmyk/plan.py, through mix_preview) finds, for each colour of a
+ * painted model, the recipe that comes closest (shares in percent for Full colour,
+ * whole layers for older paint), the colour that recipe really prints as, and how far
+ * that is from the colour asked for (DE2000).
  * Everything a person reads about it is worded here: the badge beside each colour,
  * the recipe in words, the one-line summary. The inks (the filaments loaded for
  * mixing) are checked and remembered here too, and so is which colour the viewport
@@ -16,11 +22,22 @@
  * line, the checks made before a change is sent, and the stats line (changes a
  * layer, extra minutes, plastic purged).
  *
- * The usual Export still prints each colour as its own filament. "Export the mix"
- * (engine export_mixed) writes a 3MF in which each mixed colour is cut into layer
- * bands, one filament a band, and mixing_card a card of test tiles. Its words live
+ * The usual Export prints each colour as its own filament. "Export full colour"
+ * (engine export_full_colour) writes a 3MF either for Bambu Studio's mixed filaments
+ * (method 'mixed') or with each mixed colour cut into layer bands, one filament a band
+ * (method 'bands', any slicer), and mixing_card a card of test tiles. Its words live
  * here too: which settings are offered, when the block shows, the result after a
  * save (file, filaments, backing, triangles) and the steps to take in the slicer.
+ *
+ * The Layers view (key 'printed') draws each mix as it prints, fading into the mix's
+ * predicted colour as the chosen viewing distance grows (viewer.js showPrinted mirrors
+ * printedInkAt and printedWeight in its shader): 'sublayers' for Bambu's mixed
+ * filaments (from the second layer each layer split by the recipe's shares, lowest
+ * tool at the bottom), 'cycle' for layer bands (one filament a layer, in the recipe's
+ * repeat). Calibrating reads the card's -card.json, takes
+ * the measured colour of each tile, and fits the mixing model to them (engine
+ * fit_mixing_calibration): the paste preview, the sentences and when Fit and "Use
+ * this calibration" can be pressed are here too.
  *
  * Exposes window.meshwrightMix = { logic }.
  */
@@ -45,7 +62,53 @@
     ];
     // Offered in turn when an ink is added, each one not already loaded.
     const ADD_STARTERS = ['#d22b2b', '#1e5bc6', '#2e9d4b', '#f07c1a', '#8a8f98', '#6a3d9a', '#ffffff', '#000000', '#7a4a2a'];
-    const VIEWS = ['asked', 'ideal', 'reach'];
+    const VIEWS = ['asked', 'ideal', 'printed', 'reach'];
+    // The Printed view (viewer.js showPrinted). How many stripe cycles fit in one degree
+    // of sight decides whether the layers can be told apart: under SEE_CPD they are
+    // plain, past GONE_CPD they have blended into one colour. 30 cycles a degree is
+    // 20/20 acuity (one arcminute a stripe); low-contrast filament stripes go before it.
+    const SEE_CPD = 10;
+    const GONE_CPD = 30;
+    // On screen: a layer under about 1.4 pixels tall (0.7 layers a pixel) cannot be
+    // drawn without moire, so the stripes fade out between these two.
+    const AA_FROM = 0.35;
+    const AA_TO = 0.7;
+    // The longest repeat the shader holds: the engine snaps shares to tenths at most, so
+    // a cycle is up to 10 layers, and Bambu's mixed filaments have up to 3 sublayers. A
+    // longer one shows its predicted colour instead of wrong stripes.
+    const MAX_BANDS = 10;
+    // The two ways the Layers view draws a mix (viewer.js PRINTED_FRAGMENT).
+    const PRINTED_MODES = ['cycle', 'sublayers'];
+    // The two ways to print the colours, and Full colour's choices: how many colours
+    // (0 = Auto, engine/cmyk/fullcolour.py FULL_MAX = 64) and the export method.
+    const WAYS = ['filaments', 'full'];
+    const FULL_COUNTS = [0, 16, 32, 64];
+    const FULL_MAX = 64;
+    const METHODS = ['mixed', 'bands'];
+    // White and black among the inks: without them light tints and deep darks cannot be
+    // mixed. As the engine judges them (engine/cmyk/fullcolour.py WHITE_L, WHITE_CHROMA;
+    // plan.py black_ink, BLACK_L): a white is lighter than L* 80 with chroma under 20 (a
+    // bright yellow is not one); a black is the ink lettered K, else one darker than L* 35.
+    const WHITE_L = 80;
+    const WHITE_CHROMA = 20;
+    const BLACK_L = 35;
+    // Viewing distances on the slider, log spaced from 25 cm to 4 m.
+    const DISTANCES = [
+        { mm: 250, label: 'Up close' },
+        { mm: 400, label: 'In your hand' },
+        { mm: 600, label: 'Arm\'s length' },
+        { mm: 1000, label: 'Across a table' },
+        { mm: 1600, label: 'A few steps away' },
+        { mm: 2500, label: 'On a shelf' },
+        { mm: 4000, label: 'Across the room' },
+    ];
+    const DEFAULT_DISTANCE_MM = 600;
+    // Millimetres in one unit of the model, as engine/units.py UNITS has them.
+    const UNIT_MM = { mm: 1, cm: 10, m: 1000, in: 25.4 };
+    // Calibrating: engine/cmyk/calibrate.py MIN_MIXED, the fewest measured mixed tiles a
+    // fit is made from.
+    const MIN_MIXED = 6;
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     // What a printer's tool can hold (engine cmyk_tools): a colour to mix with, support
     // material, something else (a spare, such as TPU), or nothing in use.
     const ROLES = ['colour', 'support', 'spare', 'off'];
@@ -56,7 +119,7 @@
         spare: 'This tool holds something else, such as TPU. It is not used for mixing.',
         off: 'This tool is not used.',
     };
-    // Export the mix (engine/cmyk/export.py): the layer heights offered, and the backing,
+    // Export full colour (engine/cmyk/export.py): the layer heights offered, and the backing,
     // the one filament inside the walls. The export and the cost line count the same
     // layers: the first is `first_layer_mm`, every one after it `layer_mm`.
     const LAYERS = [
@@ -108,9 +171,158 @@
         return `${p < 10 ? p.toFixed(1) : Math.round(p)}%`;
     };
 
+    const smoothstep = (a, b, x) => {
+        const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
+    };
+    const SHORT_HEX = /^(?:#?([0-9a-f]{6})|#([0-9a-f]{3}))$/i;
+    /* '#abc', 'aabbcc', '#AABBCC' as '#aabbcc'; anything else null ('abc' too: three
+       digits need the #, as the engine reads them). */
+    const hexOf = value => {
+        const m = SHORT_HEX.exec(String(value == null ? '' : value).trim());
+        if (!m) return null;
+        const h = m[1] || m[2].split('').map(c => c + c).join('');
+        return `#${h.toLowerCase()}`;
+    };
+    const toHex = rgb => '#' + rgb.map(v => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('');
+    /* CIE L*a*b* (D65) as the nearest screen colour, as engine/colour_math.py lab_to_hex. */
+    const labToHex = (L, a, b) => {
+        const fy = (L + 16) / 116, fx = a / 500 + fy, fz = fy - b / 200;
+        const inv = f => (f ** 3 > 0.008856 ? f ** 3 : (f - 16 / 116) / 7.787);
+        const X = 0.95047 * inv(fx), Y = inv(fy), Z = 1.08883 * inv(fz);
+        const lin = [
+            3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z,
+            -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z,
+            0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z,
+        ];
+        return toHex(lin.map(c => {
+            const x = Math.min(1, Math.max(0, c));
+            return (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055) * 255;
+        }));
+    };
+    // engine/cmyk/calibrate.py: a tile is 1-3 letters and 1-3 digits; a colour is #RRGGBB
+    // (the # may be left off) or #RGB (the # needed, or "abc" would read as a colour).
+    const POSITION = /^[a-z]{1,3}\d{1,3}$/i;
+    const HEX6 = /^#?[0-9a-f]{6}$/i;
+    const HEX3 = /^#[0-9a-f]{3}$/i;
+    const LAB_WORDS = ['lab', 'cielab', 'l*a*b*'];
+    const RGB_WORDS = ['rgb', 'srgb'];
+    /* A line as quoted back in a message, as the engine quotes it: plain characters, 40 at most. */
+    const shownLine = line => {
+        const t = String(line).trim().replace(/[^\x20-\x7e]/g, '?');
+        return t.length <= 40 ? t : `${t.slice(0, 37)}...`;
+    };
+
+    /* A hex colour as CIE L*a*b* (D65), as engine/colour_math.py hex_to_lab. */
+    const hexToLab = hex => {
+        const h = String(hex || '');
+        if (!HEX.test(h)) return null;
+        const lin = [1, 3, 5].map(i => {
+            const c = parseInt(h.slice(i, i + 2), 16) / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        const X = (0.4124564 * lin[0] + 0.3575761 * lin[1] + 0.1804375 * lin[2]) / 0.95047;
+        const Y = 0.2126729 * lin[0] + 0.7151522 * lin[1] + 0.0721750 * lin[2];
+        const Z = (0.0193339 * lin[0] + 0.1191920 * lin[1] + 0.9503041 * lin[2]) / 1.08883;
+        const f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+        const fx = f(X), fy = f(Y), fz = f(Z);
+        return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+    };
+
     const logic = {
         MIN_INKS, MAX_INKS, MATCH_DE, LIMIT_DE, VIEWS,
+        SEE_CPD, GONE_CPD, AA_FROM, AA_TO, MAX_BANDS, MIN_MIXED, DEFAULT_DISTANCE_MM,
+        PRINTED_MODES: [...PRINTED_MODES], WAYS: [...WAYS], FULL_COUNTS: [...FULL_COUNTS], FULL_MAX,
+        METHODS: [...METHODS],
         DEFAULT_INKS: DEFAULT_INKS.map(i => ({ ...i })),
+
+        /* ---------------------------------------------------------- the two ways */
+
+        /* How to print the colours, as remembered: 'filaments' (One filament per colour,
+           the default) or 'full' (Full colour). */
+        cleanWay(way) {
+            return WAYS.includes(way) ? way : 'filaments';
+        },
+
+        /* How many colours Full colour makes: 0 (Auto), 16, 32 or 64; anything else Auto. */
+        cleanFullCount(count) {
+            const n = Math.round(Number(count));
+            return FULL_COUNTS.includes(n) ? n : 0;
+        },
+
+        /* The Colours select, in order: [{value, label, title}]. */
+        fullCountOptions() {
+            return FULL_COUNTS.map(n => (n
+                ? { value: String(n), label: `${n}`,
+                    title: n === 16 ? 'Up to 16 colours: the quickest to slice, with broad patches of colour.'
+                        : n === 32 ? 'Up to 32 colours: finer shading, still quick to slice.'
+                            : 'Up to 64 colours, the most there can be: the finest shading.' }
+                : { value: '0', label: 'Auto',
+                    title: 'As few colours as keep the model looking like itself, up to 64.' }));
+        },
+
+        /* The export method, as remembered: 'mixed' (Bambu Studio mixed filaments, the
+           default) or 'bands' (layer bands, any slicer). */
+        cleanMethod(method) {
+            return METHODS.includes(method) ? method : 'mixed';
+        },
+
+        /* The line under the method choice. Says beside the method that the mixed
+           filaments export follows Bambu Studio's published source and has not been tried
+           in Bambu Studio itself yet. */
+        methodHint(method) {
+            if (logic.cleanMethod(method) === 'bands') {
+                return 'For any slicer that paints by colour: each mixed colour is cut into thin bands, one filament a '
+                    + 'band. Set the same layer heights in your slicer, or the colours land in the wrong layers.';
+            }
+            return 'For Bambu Studio 2.5.3 or later (also Snapmaker Orca FullSpectrum): each colour becomes one of '
+                + 'its mixed filaments and the slicer mixes it as it prints. Made to Bambu Studio\'s published '
+                + 'format; not yet tried in Bambu Studio itself, so print the calibration card first.';
+        },
+
+        /* How the Layers view draws a mix for an export method: 'sublayers' (Bambu's
+           mixed filaments) or 'cycle' (layer bands). */
+        printedMode(method) {
+            return logic.cleanMethod(method) === 'bands' ? 'cycle' : 'sublayers';
+        },
+
+        /* Whether a paint is Full colour's (engine paint.mode "full"). */
+        isFull(paint) {
+            return !!(paint && typeof paint === 'object' && paint.mode === 'full');
+        },
+
+        /* Which of white and black the inks lack, and what that costs, in words:
+           {white, black, text}. `tools`: the inks are the printer's Colour tools (the
+           advice is to set a tool to that colour), else the inks list. Empty text when
+           both are there. */
+        weakNote(inks, { tools = false } = {}) {
+            const list = (Array.isArray(inks) ? inks : []).map(i => (typeof i === 'string' ? { hex: i } : i || {}));
+            const labs = list.map(i => hexToLab(lower(i.hex))).filter(Boolean);
+            const white = labs.some(l => l[0] > WHITE_L && Math.hypot(l[1], l[2]) < WHITE_CHROMA);
+            const black = list.some(i => String(i.code || '').toUpperCase() === 'K') || labs.some(l => l[0] < BLACK_L);
+            if (!labs.length || (white && black)) return { white, black, text: '' };
+            const how = colour => (tools ? `Load ${colour} in a tool and set it to Colour` : `Add a ${colour} ink`);
+            let text;
+            if (!white && !black) {
+                text = 'There is no white and no black to mix with, so the colours will be weaker: no light tints and '
+                    + `no deep darks. ${how('white')}, and the same for black, to get them.`;
+            } else if (!white) {
+                text = `There is no white to mix with, so the colours will be weaker: no light tints or pastels. ${how('white')} to get them.`;
+            } else {
+                text = `There is no black to mix with, so the colours will be weaker: no deep darks or shadows. ${how('black')} to get them.`;
+            }
+            return { white, black, text };
+        },
+
+        /* The line above the colours of a Full colour paint. */
+        fullLead(count, inks) {
+            const n = Math.max(0, Math.round(Number(count) || 0));
+            const names = (Array.isArray(inks) ? inks : []).map(i => logic.inkName(i)).filter(Boolean);
+            const from = names.length ? ` from ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}`
+                : ' from your filaments';
+            return `${plural(n, 'colour')}, each mixed${from}. You load only those filaments; every colour is printed `
+                + 'by mixing them.';
+        },
 
         /* ---------------------------------------------------------- the inks */
 
@@ -229,10 +441,68 @@
             return `${said.join(', ')}, repeated.`;
         },
 
-        /* The tooltip of a colour's readout: the recipe, what it prints as, and the badge. */
-        describeColour(colour, inks, limit = LIMIT_DE) {
+        /* A recipe as shares: [[ink, share], ...] with whole percents summing to 100,
+           largest remainder first. Parts in percent (Full colour) and parts in layers
+           (older paint) both come out as percents of the whole. */
+        partsPercent(parts) {
+            const list = (Array.isArray(parts) ? parts : [])
+                .filter(p => Array.isArray(p) && Number.isFinite(Number(p[1])) && Number(p[1]) > 0)
+                .map(p => [Number(p[0]), Number(p[1])]);
+            const total = list.reduce((s, p) => s + p[1], 0);
+            if (!(total > 0)) return [];
+            const raw = list.map(p => (p[1] * 100) / total);
+            const out = raw.map(Math.floor);
+            let left = 100 - out.reduce((s, v) => s + v, 0);
+            raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1])
+                .forEach(([, i]) => { if (left > 0) { out[i]++; left--; } });
+            return list.map((p, i) => [p[0], out[i]]);
+        },
+
+        /* A Full colour recipe in words: "Cyan 70 % + Yellow 30 %" (as the engine's
+           `words` and the how-to-print text write it), or "Cyan on its own". */
+        partsInWords(parts, inks) {
+            const list = logic.partsPercent(parts);
+            const name = i => logic.inkName((inks || [])[Number(i)]);
+            if (!list.length) return '';
+            if (list.length === 1) return `${name(list[0][0])} on its own`;
+            return list.map(([i, p]) => `${name(i)} ${p} %`).join(' + ');
+        },
+
+        /* The same in the compact list: "C70 Y30", or "C". */
+        partsCodes(parts, inks) {
+            const list = logic.partsPercent(parts);
+            const code = i => {
+                const ink = (inks || [])[Number(i)];
+                return (ink && ink.code) || (ink && ink.name ? String(ink.name).charAt(0).toUpperCase() : '?');
+            };
+            if (list.length === 1) return code(list[0][0]);
+            return list.map(([i, p]) => `${code(i)}${p}`).join(' ');
+        },
+
+        /* A Full colour palette entry's own recipe ({parts, label, printed_hex, delta_e,
+           out_of_gamut}, engine full_colour) as a colour of a mix_preview answer, so a
+           row can show it before the preview is in. Null without a recipe. */
+        recipeColour(entry) {
+            const r = entry && entry.recipe && typeof entry.recipe === 'object' ? entry.recipe : null;
+            if (!r || !Array.isArray(r.parts) || !r.parts.length) return null;
+            return {
+                slot: Number(entry.slot), asked: lower(entry.hex), parts: r.parts, label: String(r.label || ''),
+                hex: HEX.test(String(r.printed_hex || '')) ? lower(r.printed_hex) : lower(entry.hex),
+                delta_e: num(r.delta_e), out_of_gamut: !!r.out_of_gamut,
+            };
+        },
+
+        /* The tooltip of a colour's readout: the recipe, what it prints as, and the badge.
+           `fine`: a Full colour recipe, said in percent. */
+        describeColour(colour, inks, limit = LIMIT_DE, fine = false) {
             if (!colour) return '';
             const b = logic.badge(colour.delta_e, colour.out_of_gamut, limit);
+            if (fine) {
+                const words = logic.partsInWords(colour.parts, inks);
+                return `${words}${words.endsWith('own') ? ', no mixing' : ''}. `
+                    + `Prints as ${String(colour.hex || '').toUpperCase()} where the model has `
+                    + `${String(colour.asked || '').toUpperCase()}. ${b.title}`;
+            }
             return `${colour.label}: ${logic.recipeInWords(colour.parts, inks)} `
                 + `Prints as ${String(colour.hex || '').toUpperCase()} where you asked for `
                 + `${String(colour.asked || '').toUpperCase()}. ${b.title}`;
@@ -272,6 +542,11 @@
                 tone = 'far';
             }
             const merged = Number(mix && mix.merged) || 0;
+            if (mix && mix.ratios === 'fine') {
+                // Full colour: each colour has a mix of its own, in shares of 5 or 10 %.
+                return { tone, line, small: `Each colour is its own mix of these ${fil}, in shares of 5 % or 10 %. `
+                    + 'ΔE is how different two colours look: up to 2.3 hardly anyone can tell, over 6 anyone can.' };
+            }
             const small = `${plural(recipes, 'recipe')} from these ${fil}`
                 + (merged ? ` (${merged} more looked the same as another, so ${merged === 1 ? 'it was' : 'they were'} left out).` : '.')
                 + ' ΔE is how different two colours look: up to 2.3 hardly anyone can tell, over 6 anyone can.';
@@ -338,7 +613,7 @@
 
         /* What the stats (changes a layer, minutes, purge) were counted for: one state
            of one model in one tab, its unit (which sets its height in millimetres), and
-           the layer heights chosen under Export the mix. Any of them changed, the stats
+           the layer heights chosen under Export full colour. Any of them changed, the stats
            are counted again; the recipes stay. */
         statsKey({ tab = '', state = null, unit = 'mm', layer_mm, first_layer_mm } = {}) {
             const s = logic.cleanExport({ layer_mm, first_layer_mm });
@@ -571,15 +846,23 @@
             return BACKINGS.map(b => ({ ...b }));
         },
 
-        /* The line under the settings: what the heights mean, and what the backing is. */
-        exportSettingsHint(settings) {
+        /* The line under the settings: what the heights mean, and what the backing is.
+           `method` 'mixed' (Bambu Studio mixed filaments): the slicer cuts the layers, so
+           the heights are for the Layers view and the counts; anything else: the bands
+           are cut at them, so the slicer must use the same. */
+        exportSettingsHint(settings, method) {
             const s = logic.cleanExport(settings);
             const backing = BACKINGS.find(b => b.value === s.backing);
+            if (method === 'mixed') {
+                return `The layers are drawn and counted at ${s.layer_mm} mm, first layer ${s.first_layer_mm} mm; `
+                    + 'your slicer\'s own layer height decides the print. Bambu\'s guide suggests 0.2 mm layers with a '
+                    + `0.4 mm nozzle for mixed colours. Backing: ${backing.title}`;
+            }
             return `Set the same heights in your slicer (${s.layer_mm} mm, first layer ${s.first_layer_mm} mm), `
                 + `or the colours land in the wrong layers. Backing: ${backing.title}`;
         },
 
-        /* Whether the Export the mix block shows, and what it says above its buttons.
+        /* Whether the Export full colour block shows, and what it says above its buttons.
            Shown for a filament printer with two or more colour tools, and with no
            printer chosen (the engine then exports cyan, magenta, yellow, white and black
            as five filaments); hidden for a resin printer or one with fewer than two
@@ -637,10 +920,26 @@
         },
 
         /* The result box after a save: {title, file, path, lines, steps, stepsLabel}.
-           `kind` is 'mixed' (export_mixed) or 'card' (mixing_card); `asked` the backing
-           chosen. Every string the engine sent stays a string: the page escapes it. */
+           `kind` is 'full' (export_full_colour), 'mixed' (export_mixed) or 'card'
+           (mixing_card); `asked` the backing chosen. Every string the engine sent stays a
+           string: the page escapes it. */
         exportResult(res, kind, asked) {
             const r = res && typeof res === 'object' ? res : {};
+            if (kind === 'full') {
+                // Layer bands are the mixed 3MF's own cut; mixed filaments are Bambu's.
+                const bands = r.method === 'bands';
+                const out = logic.exportResult(bands ? r : { ...r, faces_before: null, faces_after: null, layer_mm: null,
+                    first_layer_mm: null, layers: null }, 'mixed', asked);
+                const mixes = Array.isArray(r.mixes) ? r.mixes.length : 0;
+                if (!bands) {
+                    const at = out.lines.findIndex(l => l.startsWith('Filaments: ')) + 1;
+                    out.lines.splice(at, 0, mixes
+                        ? `${plural(mixes, 'mixed colour')}, each a mixed filament: Bambu Studio lists ${mixes === 1 ? 'it' : 'them'} after the filaments.`
+                        : 'No colour needed mixing: each prints in one filament.');
+                }
+                return { ...out, title: 'Full-colour 3MF saved',
+                    stepsLabel: bands ? 'Before you print, in your slicer:' : 'To print it, in Bambu Studio:' };
+            }
             const lines = [];
             const fil = logic.filamentList(r.filaments);
             const layer = num(r.layer_mm), first = num(r.first_layer_mm);
@@ -718,31 +1017,37 @@
             const said = String((res && res.error) || '').trim();
             if (said) return said;
             const why = res && res.thrown ? ` (${res.thrown})` : '';
-            const what = kind === 'card' ? 'The calibration card' : 'The mixed 3MF';
+            const what = kind === 'card' ? 'The calibration card' : (kind === 'full' ? 'The full-colour 3MF' : 'The mixed 3MF');
             return `${what} could not be saved${why}. Try again. If it keeps happening, the Console has the details.`;
         },
 
         /* ---------------------------------------------------------- the viewport */
 
-        /* The view to draw: Asked unless mixing is on, the card can be seen, the model
-           is painted and the answer is about the colours on screen. */
+        /* The view to draw: Asked (the model's colours) unless Full colour is chosen with
+           a Full colour paint on the model (`on`), the card can be seen, the model is
+           painted and the answer is about the colours on screen. */
         effectiveView(view, { on, open, painted, fresh } = {}) {
             if (!on || !open || !painted || !fresh) return 'asked';
             return VIEWS.includes(view) ? view : 'asked';
         },
 
         /* The palette the viewport draws for a view: the model's own filament colours
-           (Asked), each one's mixed colour (Ideal), or the out-of-reach ones in `warn`
-           and the rest faded toward `dim` (Out of reach). Only colours change; the
-           paint itself is never touched. */
-        viewPalette(palette, mix, view, { warn = '#e5534b', dim = '#8a9099', fade = 0.7 } = {}) {
+           (Asked), each one's mixed colour (Ideal, and Printed, where it is the colour
+           the stripes blend into from far away), or the out-of-reach ones in `warn` and
+           the rest faded toward `dim` (Out of reach). Only colours change; the paint
+           itself is never touched. `cycle`: the mixes print as layer bands, whose
+           colour (the engine's `cycle_hex`, when it sends one) can differ a little from
+           sublayers'. */
+        viewPalette(palette, mix, view, { warn = '#e5534b', dim = '#8a9099', fade = 0.7, cycle = false } = {}) {
             const list = Array.isArray(palette) ? palette : [];
-            if (view !== 'ideal' && view !== 'reach') return list;
+            if (view !== 'ideal' && view !== 'printed' && view !== 'reach') return list;
             const bySlot = new Map(((mix && mix.colours) || []).map((c, i) => [Number(c.slot != null ? c.slot : i + 1), c]));
             return list.map(e => {
                 const m = bySlot.get(Number(e.slot));
                 if (!m || !HEX.test(String(m.hex || ''))) return e;
-                if (view === 'ideal') return { ...e, hex: lower(m.hex) };
+                if (view === 'ideal' || view === 'printed') {
+                    return { ...e, hex: lower(cycle && HEX.test(String(m.cycle_hex || '')) ? m.cycle_hex : m.hex) };
+                }
                 return { ...e, hex: m.out_of_gamut ? lower(warn) : logic.blend(m.hex, dim, fade) };
             });
         },
@@ -756,18 +1061,571 @@
             return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('');
         },
 
-        /* The line under the view switch, saying what the model now shows. */
-        viewHint(view, outCount) {
+        /* The line under the view switch, saying what the model now shows. `opts`:
+           {calibrated} when the predictions come from the person's own card, and for
+           Printed {distance_mm, layer_mm, first_layer_mm}. */
+        viewHint(view, outCount, opts = {}) {
             if (view === 'ideal') {
-                return 'The model shows what each colour would really print as when mixed from these filaments '
-                    + '(predicted from measured prints; your spools may differ a little).';
+                return opts.calibrated
+                    ? 'The model shows what each colour would really print as when mixed from these filaments '
+                        + '(predicted from your own calibration card).'
+                    : 'The model shows what each colour would really print as when mixed from these filaments '
+                        + '(predicted from measured prints; your spools may differ a little).';
             }
+            if (view === 'printed') return logic.printedHint(opts);
             if (view === 'reach') {
                 return outCount
                     ? `Red marks the ${plural(outCount, 'colour')} these filaments can't mix; the rest are greyed out.`
                     : 'Every colour can be mixed from these filaments, so nothing is marked.';
             }
-            return 'The model shows the colours it is painted with.';
+            return 'The model shows its own colours: the ones each mix aims for.';
+        },
+
+        /* ---------------------------------------------------------- the Layers view */
+        /* Each mixed colour drawn as it prints (key 'printed'). Two ways, by the export
+           method (printedMode):
+           - 'cycle' (layer bands, engine/cmyk/bands.py, and Bambu with sublayers off):
+             one filament a layer, the band at height z is pattern[k % len], k the layer z
+             is in at the layer heights chosen under Export full colour.
+           - 'sublayers' (Bambu Studio mixed filaments, Mixed colour sublayer on): the
+             first layer is never split and prints the first filament of the pattern; from
+             the second layer up each layer is split into the recipe's shares, the lowest
+             tool number at the bottom and the highest on top.
+           From far enough away the stripes blend into the mix's predicted colour (the
+           Printed colours view), which the viewer draws underneath. */
+
+        /* Per filament slot, what the viewer draws, in `mode` ('cycle', the default, or
+           'sublayers'):
+           - cycle: {slot, pattern: [hex, ...]}, one colour a layer. `colours[i].pattern`
+             holds ink indices in layer order (engine 2.4.13); an older engine's answer has
+             only `parts` ([[ink, layers], ...]), which give the same repeat.
+           - sublayers: {slot, mode: 'sublayers', pattern: [hex, ...] bottom to top,
+             fractions: [share, ...] summing to 1, first: hex}. From `colours[i].sublayers`
+             ([[ink, fraction], ...] in tool order), else from `parts` in ink order (the
+             inks are listed in tool order); `first` from pattern[0], else the bottom one.
+           Each colour is the ink's `printed_hex` (its measured colour when a calibration
+           applies), else the colour as entered. A mix of one colour is that colour, as a
+           cycle of one; a colour with nothing usable is left out, and shows its predicted
+           colour. */
+        printedBands(mix, mode = 'cycle') {
+            const inks = mix && Array.isArray(mix.inks) ? mix.inks : [];
+            const inkHex = j => {
+                const ink = Number.isInteger(j) && j >= 0 ? inks[j] : null;
+                if (!ink) return null;
+                const h = HEX.test(String(ink.printed_hex || '')) ? ink.printed_hex : ink.hex;
+                return HEX.test(String(h || '')) ? lower(h) : null;
+            };
+            const repeat = c => {
+                if (Array.isArray(c.pattern) && c.pattern.length) return c.pattern.map(Number);
+                if (!Array.isArray(c.parts)) return [];
+                const out = [];
+                for (const part of c.parts) {
+                    const n = Array.isArray(part) ? Math.round(Number(part[1])) : NaN;
+                    if (!(n >= 1) || n > MAX_BANDS) return [];
+                    for (let k = 0; k < n; k++) out.push(Number(part[0]));
+                }
+                return out;
+            };
+            // [[ink, share], ...] bottom to top, shares summing to 1; [] when unusable.
+            const split = c => {
+                const pair = p => (Array.isArray(p) ? [Number(p[0]), Number(p[1])]
+                    : (p && typeof p === 'object' ? [Number(p.ink), Number(p.fraction != null ? p.fraction : p.share)] : [NaN, NaN]));
+                const given = Array.isArray(c.sublayers) && c.sublayers.length;
+                const list = (given ? c.sublayers : (Array.isArray(c.parts) ? c.parts : [])).map(pair);
+                if (!list.length || list.some(([i, f]) => !Number.isInteger(i) || !(f > 0))) return [];
+                if (!given) list.sort((a, b) => a[0] - b[0]);
+                const total = list.reduce((s, p) => s + p[1], 0);
+                return list.map(([i, f]) => [i, f / total]);
+            };
+            const sublayers = mode === 'sublayers';
+            const out = [];
+            ((mix && Array.isArray(mix.colours)) ? mix.colours : []).forEach((c, i) => {
+                if (!c || typeof c !== 'object') return;
+                const slot = Number(c.slot != null ? c.slot : i + 1);
+                if (!Number.isInteger(slot) || slot < 0 || slot > 255) return;
+                if (sublayers) {
+                    const parts = split(c);
+                    if (!parts.length || parts.length > MAX_BANDS) return;
+                    const pattern = parts.map(([j]) => inkHex(j));
+                    if (pattern.some(h => !h)) return;
+                    if (pattern.every(h => h === pattern[0])) { out.push({ slot, pattern: [pattern[0]] }); return; }
+                    const ids = repeat(c);
+                    const first = (ids.length && inkHex(ids[0])) || pattern[0];
+                    out.push({ slot, mode: 'sublayers', pattern, fractions: parts.map(([, f]) => f), first });
+                    return;
+                }
+                const ids = repeat(c);
+                if (!ids.length || ids.length > MAX_BANDS) return;
+                const pattern = ids.map(inkHex);
+                if (pattern.some(h => !h)) return;
+                out.push({ slot, pattern: pattern.every(h => h === pattern[0]) ? [pattern[0]] : pattern });
+            });
+            return out;
+        },
+
+        /* What the shader needs to know of a band besides its colours, as viewer.js
+           writes it in texel 0: {len, sublayers, period, thinnest}. `period` is one
+           repeat in layers (a cycle: its length; sublayers: one layer), `thinnest` the
+           thinnest stripe in layers (a cycle: 1; sublayers: the smallest share). */
+        printedShape(band) {
+            const b = band && typeof band === 'object' ? band : {};
+            const len = Array.isArray(b.pattern) ? b.pattern.length : 0;
+            if (b.mode === 'sublayers' && len > 1) {
+                const f = (Array.isArray(b.fractions) ? b.fractions : []).map(Number).filter(v => v > 0);
+                return { len, sublayers: true, period: 1, thinnest: f.length ? Math.min(...f) : 1 / len };
+            }
+            return { len, sublayers: false, period: len, thinnest: 1 };
+        },
+
+        /* Millimetres in one unit of the model ('mm', 'cm', 'm', 'in'); 1 for anything else. */
+        mmPerUnit(unit) {
+            return UNIT_MM[unit] || 1;
+        },
+
+        /* The layer coordinate of a height (mm above the bed): 0 to 1 through the first
+           layer, then one more for every layer_mm. Its whole part is the layer, its
+           fraction how far up that layer. As viewer.js printedU. */
+        layerCoord(zMm, layerMm, firstMm) {
+            const z = Math.max(0, Number(zMm) || 0);
+            const layer = Number(layerMm), first = Number(firstMm) > 0 ? Number(firstMm) : layer;
+            if (!(layer > 0)) return 0;
+            return z < first ? z / first : 1 + (z - first) / layer;
+        },
+
+        /* The layer a height (mm above the bed) is in: 0 under the first layer's top,
+           then one more for every layer_mm. As engine filament_changes.layer_coordinate. */
+        layerAt(zMm, layerMm, firstMm) {
+            const z = Math.max(0, Number(zMm) || 0);
+            const layer = Number(layerMm), first = Number(firstMm) > 0 ? Number(firstMm) : layer;
+            if (!(layer > 0)) return 0;
+            return z < first ? 0 : 1 + Math.floor((z - first) / layer);
+        },
+
+        /* The band colour at a height: pattern[k % len]. */
+        bandAt(pattern, zMm, layerMm, firstMm) {
+            const list = Array.isArray(pattern) ? pattern : [];
+            if (!list.length) return null;
+            return list[logic.layerAt(zMm, layerMm, firstMm) % list.length];
+        },
+
+        /* Which sublayer a point `f` (0..1) up a layer is in: the first whose top (the
+           shares added up from the bottom) is above it; the top one at the very top. */
+        sublayerAt(fractions, f) {
+            const list = Array.isArray(fractions) ? fractions.map(Number) : [];
+            if (!list.length) return -1;
+            let top = 0;
+            for (let i = 0; i < list.length; i++) {
+                top += list[i];
+                if (Number(f) < top) return i;
+            }
+            return list.length - 1;
+        },
+
+        /* The colour at a height, as the shader picks it (viewer.js PRINTED_FRAGMENT):
+           a cycle's pattern[k % len]; sublayers: `first` on the first layer, then the
+           sublayer the height is in. */
+        printedInkAt(band, zMm, layerMm, firstMm) {
+            const b = band && typeof band === 'object' ? band : {};
+            const list = Array.isArray(b.pattern) ? b.pattern : [];
+            if (!list.length) return null;
+            if (b.mode !== 'sublayers' || list.length < 2) return logic.bandAt(list, zMm, layerMm, firstMm);
+            const k = logic.layerAt(zMm, layerMm, firstMm);
+            if (k === 0) return b.first || list[0];
+            const u = logic.layerCoord(zMm, layerMm, firstMm);
+            return list[logic.sublayerAt(b.fractions, u - Math.floor(u))];
+        },
+
+        /* How many stripe cycles (one repeat of the recipe, `len` layers) fit in one
+           degree of sight from `distanceMm` away. */
+        cyclesPerDegree(len, layerMm, distanceMm) {
+            const period = Number(len) * Number(layerMm);
+            if (!(period > 0)) return Infinity;
+            return Number(distanceMm) * (Math.PI / 180) / period;
+        },
+
+        /* How plainly the stripes show from that far, 1 (plain) to 0 (blended). */
+        printedSee(len, layerMm, distanceMm) {
+            return 1 - smoothstep(SEE_CPD, GONE_CPD, logic.cyclesPerDegree(len, layerMm, distanceMm));
+        },
+
+        /* How much of the stripes the screen can draw, from how many stripes fall on one
+           pixel: 1 while a stripe is a few pixels tall, 0 once it is under a pixel or so. */
+        printedSharp(layersPerPixel) {
+            return 1 - smoothstep(AA_FROM, AA_TO, Math.abs(Number(layersPerPixel) || 0));
+        },
+
+        /* The share of the band colour over the predicted one, as the shader works it out
+           (viewer.js PRINTED_FRAGMENT): a mix of one colour is always that colour. `period`
+           (layers in one repeat, default `len`) and `thinnest` (the thinnest stripe in
+           layers, default 1) are printedShape's; layers_per_pixel is fwidth of the layer
+           coordinate. */
+        printedWeight({ len, layer_mm, distance_mm, layers_per_pixel = 0, period, thinnest } = {}) {
+            if (!(Number(len) > 1)) return 1;
+            const p = Number(period) > 0 ? Number(period) : Number(len);
+            const t = Number(thinnest) > 0 ? Number(thinnest) : 1;
+            return logic.printedSee(p, layer_mm, distance_mm) * logic.printedSharp(Number(layers_per_pixel) / t);
+        },
+
+        /* The slider's stops: [{mm, label}], nearest first. */
+        distanceSteps() {
+            return DISTANCES.map(d => ({ ...d }));
+        },
+
+        /* A remembered distance made safe: the nearest stop (in log terms), else arm's length. */
+        cleanDistance(mm) {
+            const v = Number(mm);
+            if (!(v > 0) || !Number.isFinite(v)) return DEFAULT_DISTANCE_MM;
+            return DISTANCES[logic.distanceIndex(v)].mm;
+        },
+
+        /* Which stop a distance is nearest. */
+        distanceIndex(mm) {
+            const v = Number(mm) > 0 ? Math.log(Number(mm)) : Math.log(DEFAULT_DISTANCE_MM);
+            let best = 0;
+            DISTANCES.forEach((d, i) => {
+                if (Math.abs(Math.log(d.mm) - v) < Math.abs(Math.log(DISTANCES[best].mm) - v)) best = i;
+            });
+            return best;
+        },
+
+        /* A distance as it is said: 600 → "60 cm", 1600 → "1.6 m", 4000 → "4 m". */
+        distanceShort(mm) {
+            const v = logic.cleanDistance(mm);
+            return v < 1000 ? `${Math.round(v / 10)} cm` : `${short(v / 1000)} m`;
+        },
+
+        /* The slider's words: "Arm's length, 60 cm". */
+        distanceText(mm) {
+            const v = logic.cleanDistance(mm);
+            return `${DISTANCES[logic.distanceIndex(v)].label}, ${logic.distanceShort(v)}`;
+        },
+
+        /* The hint under the switch while Layers is chosen. `mode` is printedMode's:
+           'sublayers' (Bambu Studio mixed filaments) or 'cycle' (layer bands).
+           `exportShown` false (Export full colour is hidden, e.g. a resin printer
+           chosen): the heights are said without pointing at a block that is not there. */
+        printedHint({ distance_mm, layer_mm, first_layer_mm, exportShown = true, mode = 'cycle' } = {}) {
+            const d = logic.cleanDistance(distance_mm);
+            const label = DISTANCES[logic.distanceIndex(d)].label;
+            const s = logic.cleanExport({ layer_mm, first_layer_mm });
+            const how = mode === 'sublayers'
+                ? ' Each layer is split into thin sublayers of its filaments, as Bambu Studio prints mixed colours with '
+                    + '"Mixed color sublayer" turned on; the first layer is one filament.'
+                : ' Each layer is one filament, in turn, as the layer bands print.';
+            return `The model shows the layers of each mix as they print, seen from ${logic.distanceShort(d)} away `
+                + `(${label.charAt(0).toLowerCase()}${label.slice(1)}), however far you zoom. Move the slider to see when `
+                + `the stripes blend.${how} Drawn at ${s.layer_mm} mm layers, first layer ${s.first_layer_mm} mm`
+                + (exportShown ? ', as chosen under Export full colour.' : '.');
+        },
+
+        /* What viewer.showPrinted is handed for an answer: the bands in `mode` ('cycle'
+           or 'sublayers'), the heights in mm, the model's unit, the distance and the fade
+           constants (the shader's uniforms). */
+        printedOptions({ mix, unit = 'mm', layer_mm, first_layer_mm, distance_mm, mode = 'cycle' } = {}) {
+            const s = logic.cleanExport({ layer_mm, first_layer_mm });
+            return {
+                bands: logic.printedBands(mix, PRINTED_MODES.includes(mode) ? mode : 'cycle'),
+                layer_mm: s.layer_mm,
+                first_layer_mm: s.first_layer_mm,
+                mm_per_unit: logic.mmPerUnit(unit),
+                distance_mm: logic.cleanDistance(distance_mm),
+                see_cpd: SEE_CPD, gone_cpd: GONE_CPD, aa_from: AA_FROM, aa_to: AA_TO,
+            };
+        },
+
+        /* ---------------------------------------------------------- calibrating */
+        /* The card's tiles are measured (typed, picked or pasted), the engine fits the
+           mixing model to them, and "Use this calibration" keeps it for this printer and
+           these filaments. The engine is the authority on every rule; these say it first. */
+
+        /* An ISO date ("2026-12-08", or with a time) as "8 Dec 2026"; '' when it is not one. */
+        dateText(iso) {
+            const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+            if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return '';
+            return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
+        },
+
+        /* The status line from the engine's `calibration`: {tone, text, forget}. `forget`
+           says whether "Stop using it" is offered (a calibration is kept). */
+        calibrationLine(cal, { layer_mm } = {}) {
+            const c = cal && typeof cal === 'object' ? cal : null;
+            if (!c || !c.kept) {
+                return { tone: '', forget: false,
+                    text: 'Predictions use the published mixing model. Print the calibration card, measure its tiles, '
+                        + 'then calibrate here to match your printer.' };
+            }
+            if (!c.applies) {
+                return { tone: 'near', forget: true,
+                    text: sentence(c.why) || 'Your calibration is for other filaments. Load those again, or make and '
+                        + 'measure a new card.' };
+            }
+            const when = logic.dateText(c.fitted);
+            const after = num(c.after_median), before = num(c.before_median), check = num(c.check_median);
+            let text = `Calibrated to your card${when ? ` on ${when}` : ''}`;
+            if (after != null) {
+                text += `: predictions are now ΔE ${de(after)} off on average`;
+                const was = [];
+                if (before != null) was.push(`were ${de(before)}`);
+                if (check != null) was.push(`ΔE ${de(check)} on tiles it was not fitted to`);
+                text += was.length ? ` (${was.join('; ')}).` : '.';
+            } else {
+                text += '.';
+            }
+            // The card's layer height, beside the export's when they differ: the fit is of
+            // stripes that thick, and the engine does not refuse another height.
+            const card = num(c.layer_mm), now = num(layer_mm);
+            if (card != null && now != null && Math.abs(card - now) > 1e-6) {
+                text += ` Your card was printed at ${Math.round(card * 1000) / 1000} mm layers and Export full colour is set to `
+                    + `${now} mm, so the mixes may come out a little differently. Set ${Math.round(card * 1000) / 1000} mm `
+                    + 'to match the card.';
+                return { tone: 'near', forget: true, text };
+            }
+            return { tone: 'good', forget: true, text };
+        },
+
+        /* A hex colour as typed in a tile's box: '#aabbcc', or null when it is not one. */
+        hexInput(value) {
+            return hexOf(value);
+        },
+
+        /* Pasted measurements, read for the preview with the engine's rules
+           (engine/cmyk/calibrate.py parse_measured, whose word is final). One tile a
+           line: "A1 #aabbcc", "A1,#aabbcc", "A1;aabbcc", "A1 lab 52.1 -30.2 10.0" (CIE
+           L*a*b*, D65) or "A1 rgb 12 200 34"; spaces, commas, semicolons, colons and = all
+           separate. Blank lines, lines starting "# " and one header line first (no colour
+           in it) are skipped. `positions` are the card's tiles. Returns {values: {POS:
+           hex}, exact: {POS: 'lab ...'}, read, errors: [sentence]}: `exact` keeps a
+           measured L*a*b* or RGB reading as written, so the fit gets it unrounded. */
+        parseMeasured(text, positions) {
+            const known = new Set((Array.isArray(positions) ? positions : []).map(p => String(p).toUpperCase()));
+            const values = {};
+            const exact = {};
+            const lineOf = {};
+            const errors = [];
+            let read = 0, headerAllowed = true;
+            String(text == null ? '' : text).split(/\r\n|\r|\n/).forEach((raw, i) => {
+                const line = raw.trim();
+                if (!line || line === '#' || line.startsWith('# ')) return;
+                const where = `Line ${i + 1}`;
+                const shown = shownLine(line);
+                const fields = line.split(/[\s,;:=]+/).filter(Boolean);
+                const pos = String(fields[0] || '').toUpperCase();
+                if (!POSITION.test(pos)) {
+                    // One header line ("Tile, Colour") may come first: no tile and no colour.
+                    if (headerAllowed && !fields.some(f => HEX6.test(f))) { headerAllowed = false; return; }
+                    errors.push(`${where} (${shown}) does not start with a tile position such as A1. `
+                        + 'Write each tile as A1 #RRGGBB, one a line, then try again.');
+                    return;
+                }
+                headerAllowed = false;
+                const rest = fields.slice(1);
+                const kind = String(rest[0] || '').toLowerCase();
+                const lab = LAB_WORDS.includes(kind), rgb = RGB_WORDS.includes(kind);
+                let hex = null;
+                if (lab || rgb) {
+                    const n = rest.slice(1).map(Number);
+                    const ok = rest.length === 4 && n.every(Number.isFinite);
+                    if (lab && ok && n[0] >= 0 && n[0] <= 100 && Math.abs(n[1]) <= 150 && Math.abs(n[2]) <= 150) {
+                        hex = labToHex(n[0], n[1], n[2]);
+                    }
+                    if (rgb && ok && n.every(v => v >= 0 && v <= 255)) hex = toHex(n);
+                    if (!hex) {
+                        errors.push(lab
+                            ? `${where} (${shown}) is not a colour. Write it as ${pos} lab 52.1 -30.2 10.0 `
+                                + '(lightness from 0 to 100), then try again.'
+                            : `${where} (${shown}) is not a colour. Write it as ${pos} rgb 12 200 34 `
+                                + '(each from 0 to 255), then try again.');
+                        return;
+                    }
+                } else if (rest.length === 1 && (HEX6.test(rest[0]) || HEX3.test(rest[0]))) {
+                    hex = hexOf(rest[0]);
+                } else {
+                    errors.push(`${where} (${shown}) is not a colour. Write it as #RRGGBB, then try again.`);
+                    return;
+                }
+                if (known.size && !known.has(pos)) {
+                    errors.push(`${where} (${shown}) names tile ${pos}, which is not on this card. Check the position `
+                        + 'against the card\'s legend, then try again.');
+                    return;
+                }
+                if (lineOf[pos]) {
+                    errors.push(`${where} (${shown}) gives tile ${pos} a second time (${lineOf[pos].toLowerCase()} gave it `
+                        + 'first). Keep one of them, then try again.');
+                    return;
+                }
+                lineOf[pos] = where;
+                values[pos] = hex;
+                if (lab || rgb) exact[pos] = `${kind} ${rest.slice(1).join(' ')}`;
+                read++;
+            });
+            return { values, exact, read, errors };
+        },
+
+        /* The line under the paste box: what Fill the table would do. */
+        pasteNote(parsed) {
+            const p = parsed || { read: 0, errors: [] };
+            const tiles = Object.keys(p.values || {}).length;
+            if (!tiles && !p.errors.length) return '';
+            const parts = [];
+            if (tiles) parts.push(`${plural(tiles, 'tile')} read.`);
+            if (p.errors.length) {
+                parts.push(`${plural(p.errors.length, 'line')} could not be read: ${p.errors[0]}`);
+                if (p.errors.length > 1) parts.push(`(and ${p.errors.length - 1} more)`);
+            }
+            return parts.join(' ');
+        },
+
+        /* How many tiles are measured: {mixed, pure, total, invalid: [POS]}. `typed` is
+           {POS: text as in the box}; a tile with two or more filaments is mixed. */
+        measuredCount(tiles, typed) {
+            const t = typed && typeof typed === 'object' ? typed : {};
+            let mixed = 0, pure = 0;
+            const invalid = [];
+            for (const tile of Array.isArray(tiles) ? tiles : []) {
+                const pos = String(tile && tile.pos || '').toUpperCase();
+                const raw = t[pos];
+                if (raw == null || String(raw).trim() === '') continue;
+                if (!hexOf(raw)) { invalid.push(pos); continue; }
+                if (Number(tile.inks) >= 2) mixed++; else pure++;
+            }
+            return { mixed, pure, total: mixed + pure, invalid };
+        },
+
+        /* What is sent as `measured`: {POS: colour} for every tile filled in correctly,
+           the reading as pasted when there is one (`exact`: "lab 52.1 -30.2 10.0", which
+           the engine keeps unrounded), else '#rrggbb'. */
+        measuredToSend(tiles, typed, exact) {
+            const t = typed && typeof typed === 'object' ? typed : {};
+            const x = exact && typeof exact === 'object' ? exact : {};
+            const out = {};
+            for (const tile of Array.isArray(tiles) ? tiles : []) {
+                const pos = String(tile && tile.pos || '').toUpperCase();
+                const hex = hexOf(t[pos]);
+                if (hex) out[pos] = typeof x[pos] === 'string' && x[pos].trim() ? x[pos].trim() : hex;
+            }
+            return out;
+        },
+
+        /* The measurements as a key, so a fit is known to be about exactly these. */
+        measuredKey(path, measured) {
+            const m = measured && typeof measured === 'object' ? measured : {};
+            return `${String(path || '')}|${Object.keys(m).sort().map(k => `${k}${m[k]}`).join(',')}`;
+        },
+
+        /* Whether Fit can be pressed: {enabled, why, count}. */
+        fitState({ tiles, typed, busy = false, canFit = true, minMixed = MIN_MIXED } = {}) {
+            const count = logic.measuredCount(tiles, typed);
+            const least = Number(minMixed) >= 1 ? Math.round(Number(minMixed)) : MIN_MIXED;
+            if (!canFit) {
+                return { enabled: false, count, why: 'This copy of Meshwright cannot fit a calibration yet. Close it and run '
+                    + 'install.bat again to bring it up to date.' };
+            }
+            if (count.invalid.length) {
+                const bad = count.invalid;
+                if (bad.length === 1) {
+                    return { enabled: false, count, why: `${bad[0]} is not a colour. Write it as #RRGGBB, or clear it.` };
+                }
+                const named = bad.length > 3 ? `${bad.slice(0, 3).join(', ')} and ${bad.length - 3} more`
+                    : `${bad.slice(0, -1).join(', ')} and ${bad[bad.length - 1]}`;
+                return { enabled: false, count, why: `${named} are not colours. Write them as #RRGGBB, or clear them.` };
+            }
+            if (count.mixed < least) {
+                return { enabled: false, count,
+                    why: `Measure at least ${least} of the mixed tiles (the ones with two or three filaments); `
+                        + `${count.mixed} ${count.mixed === 1 ? 'is' : 'are'} filled in.` };
+            }
+            return { enabled: !busy, count, why: '' };
+        },
+
+        /* The count line under the table. */
+        countLine(tiles, typed, minMixed = MIN_MIXED) {
+            const list = Array.isArray(tiles) ? tiles : [];
+            const c = logic.measuredCount(list, typed);
+            const mixedAll = list.filter(t => Number(t && t.inks) >= 2).length;
+            const least = Number(minMixed) >= 1 ? Math.round(Number(minMixed)) : MIN_MIXED;
+            return `${c.total} of ${plural(list.length, 'tile')} measured: ${c.mixed} of the ${mixedAll} mixed, `
+                + `${c.pure} single filament. Fit needs ${least} mixed.`;
+        },
+
+        /* The fit's result in words: {tone, lines, verdict}. Medians are the middle
+           tile's ΔE ("on average" to a person); the check is on tiles left out of the fit. */
+        fitLines(res) {
+            const r = res && typeof res === 'object' ? res : {};
+            const stat = v => (v && typeof v === 'object' ? v : { median: v });
+            const before = stat(r.before), after = stat(r.after);
+            const check = num(r.check != null && typeof r.check === 'object' ? r.check.median : r.check);
+            // What the check is held against: the card's own predictions on the mixed tiles.
+            const mixedBefore = num(r.before_mixed != null && typeof r.before_mixed === 'object'
+                ? r.before_mixed.median : r.before_mixed);
+            const lines = [];
+            if (num(before.median) != null) {
+                const extra = [];
+                if (num(before.worst) != null) extra.push(`worst ${de(before.worst)}`);
+                if (num(before.count) != null) extra.push(plural(Math.round(num(before.count)), 'tile'));
+                lines.push(`Before: the card's own predictions were off by ΔE ${de(before.median)} on average`
+                    + `${extra.length ? ` (${extra.join(', ')})` : ''}.`);
+            }
+            if (num(after.median) != null) {
+                lines.push(`Fitted: off by ΔE ${de(after.median)} on average`
+                    + (num(after.worst) != null ? ` (worst ${de(after.worst)})` : '') + ' on the tiles it was fitted to.');
+            }
+            if (check != null) {
+                lines.push(`On tiles it was not fitted to: ΔE ${de(check)}`
+                    + (mixedBefore != null ? `, where the card's own predictions were off by ΔE ${de(mixedBefore)}` : '')
+                    + '. This is the fairest guide to the colours you have not measured.');
+            }
+            for (const ink of Array.isArray(r.inks) ? r.inks : []) {
+                if (!ink || !HEX.test(String(ink.printed_hex || '')) || lower(ink.printed_hex) === lower(ink.hex)) continue;
+                lines.push(`${logic.inkName(ink)} prints as ${String(ink.printed_hex).toUpperCase()} on its own `
+                    + `(entered as ${String(ink.hex || '').toUpperCase()}).`);
+            }
+            for (const n of Array.isArray(r.notes) ? r.notes : []) {
+                if (typeof n === 'string' && n.trim()) lines.push(sentence(n));
+            }
+            const better = !!r.better;
+            const verdict = better
+                ? 'The fit brings the predictions closer to how your printer really prints.'
+                : 'The fit is no closer than the card\'s own predictions on tiles it was not fitted to, so it is not offered. '
+                    + 'Check the measurements (a photo in uneven light can be well off), or fill in more tiles, then fit again.';
+            return { tone: better ? 'good' : 'near', lines, verdict };
+        },
+
+        /* Per tile, for the foldable list: [{pos, label, predicted, measured, fitted, before, after}]. */
+        fitTiles(res) {
+            const list = res && Array.isArray(res.per_tile) ? res.per_tile : [];
+            const hex = h => (HEX.test(String(h || '')) ? lower(h) : null);
+            return list.filter(t => t && typeof t === 'object').map(t => ({
+                pos: String(t.pos || ''), label: String(t.label || ''),
+                predicted: hex(t.predicted_hex), measured: hex(t.measured_hex), fitted: hex(t.fitted_hex),
+                before: num(t.de_before), after: num(t.de_after),
+            }));
+        },
+
+        /* Whether "Use this calibration" is offered, and if not, why: {show, why}. Only for
+           a fit that is better, of these very measurements, of a card whose filaments are
+           the ones now mixed, and not kept already. */
+        useState({ fit, key, card, busy = false, canSave = true } = {}) {
+            if (!fit || !fit.res || fit.key !== key) return { show: false, enabled: false, why: '' };
+            if (fit.res.saved) return { show: false, enabled: false, why: '' };
+            if (!fit.res.better) return { show: false, enabled: false, why: '' };
+            // Whether the card's filaments are the ones mixed now: the card's answer, read
+            // again whenever the printer or filaments change, else the fit's own.
+            const judge = card && typeof card.matches === 'boolean' ? card : fit.res;
+            const off = judge.matches === false ? judge : null;
+            if (off) {
+                return { show: false, enabled: false,
+                    why: sentence(off.why) || 'This card was printed with other filaments, so its calibration cannot be used for these.' };
+            }
+            if (!canSave) return { show: false, enabled: false, why: '' };
+            return { show: true, enabled: !busy, why: '' };
+        },
+
+        /* A failed calibration call in words: the engine's own sentence when it gave one. */
+        calibrationError(res, what) {
+            const said = String((res && res.error) || '').trim();
+            if (said) return said;
+            const why = res && res.thrown ? ` (${res.thrown})` : '';
+            return `${capital(what || 'that')} did not work${why}. Try again. If it keeps happening, the Console has the details.`;
         },
     };
 

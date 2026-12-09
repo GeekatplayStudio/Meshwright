@@ -376,9 +376,17 @@ def layer_pattern(parts) -> list:
     return [int(ink) for ink, layers in parts for _ in range(int(layers))]
 
 
-def stats(present, recipes, change: dict, layer_mm: float, first_layer_mm: float | None = None) -> dict:
+def stats(present, recipes, change: dict, layer_mm: float, first_layer_mm: float | None = None,
+          patterns=None, first=None) -> dict:
     """
     Tool changes when every painted colour is printed by layer alternation.
+
+    `patterns` (optional, one per recipe) replaces layer_pattern(parts): a list of
+    steps, each an ink or a list of inks printed together on that layer. A fine
+    recipe's cycle (palette.cycle) is a list of inks; Bambu Studio's Mixed color
+    sublayer prints every ink of the mix on each layer, which is one step holding all
+    of them. `first` (optional, one step per recipe) is what layer 0 prints instead:
+    Bambu never splits the first layer, it prints the first ink of the cycle.
 
     `layer_mm` and `first_layer_mm` are only reported: `present` was counted with them
     (filament_changes.colours_per_layer), and the mixed export cuts its bands on the
@@ -399,20 +407,31 @@ def stats(present, recipes, change: dict, layer_mm: float, first_layer_mm: float
     """
     from engine import filament_changes as FCH
 
+    def each(step):
+        return [int(i) for i in step] if isinstance(step, (list, tuple)) else [int(step)]
+
     present = np.asarray(present, dtype=bool)
     count = int(present.shape[1]) if present.ndim == 2 else 0
     width = 1 + max((ink for parts in recipes for ink, _ in parts), default=-1)
+    if patterns is not None:
+        width = max([width] + [1 + i for p in patterns for step in p for i in each(step)])
     inks = np.zeros((max(width, 1), max(count, 1)), dtype=bool)[:, :count]
     layer = np.arange(count)
     for number, parts in enumerate(recipes, start=1):
         if number >= present.shape[0] or not present[number].any():
             continue
-        pattern = layer_pattern(parts)
+        pattern = layer_pattern(parts) if patterns is None else list(patterns[number - 1])
         if not pattern:
             continue
         phase = layer % len(pattern)
+        on = present[number].copy()
+        if first is not None and first[number - 1] is not None and count:
+            for ink in each(first[number - 1]):
+                inks[ink, 0] |= on[0]
+            on[0] = False
         for step, ink in enumerate(pattern):
-            inks[ink] |= present[number] & (phase == step)
+            for one in each(ink):
+                inks[one] |= on & (phase == step)
 
     sequence, at = FCH.print_order(inks) if count else ([], [])
     per_layer = np.bincount(np.asarray(at, dtype=np.int64), minlength=count) if count else np.zeros(0, int)

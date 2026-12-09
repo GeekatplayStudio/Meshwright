@@ -2,6 +2,47 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.13] - 2026-12-08
+
+**Full colour.** Print almost every colour of a model from five spools: cyan, magenta, yellow,
+white and black, mixed in thin layers the way Bambu Studio's new colour mixing prints them.
+
+### Added
+- **Two ways to print colour.** Colour printing now starts with *How to print the colours*: **One
+  filament per colour** (Reduce colours, as before) or **Full colour (mix C, M, Y, white and
+  black)**.
+- **Make full colour.** Takes the model's own colours, texture or vertex colours, with no reducing
+  first: groups them into up to 64 colours (Auto, 16, 32 or 64) and gives each the mix that prints
+  closest, at any ratio from 15 % to 85 % of two filaments or three (*Cyan 70 % + Yellow 30 %*).
+  White and black make tints and shadows; without them a note says the colours will be weaker. A
+  colour no mix can reach keeps its hue rather than turning grey.
+- **Export full colour**, two ways: **Bambu Studio mixed filaments** (the mixes as Bambu Studio's
+  own mixed filaments after your printer's tools, so Bambu Studio 2.5.3 or later splits each layer
+  into sublayers itself; open the file on its own, on an empty plate), or **layer bands** any
+  slicer reads (one filament a layer, in turn). The slicer steps are shown and saved beside the file.
+- **Layers view and Seen from slider.** *Show on the model* has the model's colours, the colours it
+  will print as, the **Layers** themselves (sublayers, or bands) and Out of reach. A slider from
+  25 cm to 4 m shows how far away the stripes blend into one colour.
+- **Calibrate to your printer.** Print the calibration card, measure its towers (a colorimeter, or
+  an evenly lit photo), and type or paste the colours in: `#RRGGBB`, Lab or RGB, one tile a line.
+  **Fit** adjusts the mixing model to your measurements and says how far off the predictions were
+  before, how far they are now, and how far on towers it was not fitted to. **Use this
+  calibration** keeps it for that printer and those filaments. **Stop using it** goes back.
+- Six new MCP tools: `make_full_colour`, `export_full_colour`, `read_mixing_card`,
+  `fit_mixing_calibration`, `mixing_calibration` and `forget_mixing_calibration` (71 in all).
+
+### Changed
+- **Use CMYK is gone from after Reduce colours.** Mixing the few colours left after a reduce threw
+  away what mixing is for; its tools, views, export, card and calibration now live in Full colour.
+- The ordinary Export colour 3MF refuses more than 32 colours and points to Export full colour.
+- The calibration card's data file records the printer it was made for. Older cards still open.
+
+### Note
+- The Bambu Studio mixed-filament file follows how Bambu Studio's own (open) code reads mixed
+  filaments from other programs; it has not yet been opened in Bambu Studio by us. If the mixes do
+  not appear, export as layer bands. The calibration fit is tested on Prusa Research's published
+  measurements and made-up cards, not yet on a card printed on our own test printer.
+
 ## [2.4.12] - 2026-12-08
 
 Saves that cannot leave a broken file, and plainer words when a save fails. From the second

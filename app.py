@@ -89,6 +89,10 @@ _call = threading.local()
 
 # What the save dialog offers for a mixed 3MF and a calibration card.
 _MIXED_3MF = ('3MF (*.3mf)', 'All files (*.*)')
+# The card's data file is <name>-card.json. pywebview's filter cannot say "-card.json"
+# (it takes only *.ext patterns), so the dialog shows JSON files and read_card refuses
+# any that is not a card, in words.
+_CARD_JSON = ('Calibration card data (*.json)', 'All files (*.*)')
 
 
 def _bound_tab():
@@ -534,6 +538,28 @@ class AppApi:
         return self.svc.export_mixed(path, printer_id, layer_mm, first_layer_mm, backing, scale_unit)
 
     @_guarded
+    @_heavy("full_colour")
+    def full_colour(self, count: int = 0, min_detail_mm: float = 0.8, printer_id: str = "", inks=None) -> dict:
+        return self.svc.full_colour(count=count, min_detail_mm=min_detail_mm, printer_id=printer_id, inks=inks)
+
+    @_guarded
+    def export_full_colour(self, path: str = "", printer_id: str = "", method: str = "mixed", layer_mm: float = 0.0,
+                           first_layer_mm: float = 0.0, backing: str = "auto", scale_unit: str = "mm") -> dict:
+        """
+        The full-colour 3MF. The window sends no path and is asked where with the save
+        dialog; what the engine can refuse first (no full-colour paint, no tool for the
+        backing, too many mixes, bad heights) is refused before it opens.
+        """
+        if not path:
+            with self.svc.lock:
+                self.svc._full_export_plan(self.svc._full_painted(), printer_id, method, layer_mm, first_layer_mm,
+                                           backing)
+            path = self._save_dialog(self.svc.default_export_name("-full-colour", ".3mf"), _MIXED_3MF)
+            if not path:
+                return {"success": False, "canceled": True}
+        return self.svc.export_full_colour(path, printer_id, method, layer_mm, first_layer_mm, backing, scale_unit)
+
+    @_guarded
     def mixing_card(self, path: str = "", printer_id: str = "", layer_mm: float = 0.0,
                     first_layer_mm: float = 0.0, backing: str = "auto") -> dict:
         """The calibration card, with its legend and data beside it. Needs no model.
@@ -545,6 +571,30 @@ class AppApi:
             if not path:
                 return {"success": False, "canceled": True}
         return self.svc.mixing_card(path, printer_id, layer_mm, first_layer_mm, backing)
+
+    @_guarded
+    def read_mixing_card(self, path: str = "", printer_id: str = "") -> dict:
+        """A printed card's -card.json, to measure it. The window sends no path and is
+        asked which file with the Open dialog; an assistant or a test gives one."""
+        if not path:
+            path = self._dialog("open calibration card", webview.FileDialog.OPEN, allow_multiple=False,
+                                file_types=_CARD_JSON)
+            if not path:
+                return {"success": False, "canceled": True}
+        return self.svc.read_mixing_card(path, printer_id)
+
+    @_guarded
+    def fit_mixing_calibration(self, card_path: str = "", measured=None, printer_id: str = "",
+                               save: bool = False) -> dict:
+        return self.svc.fit_mixing_calibration(card_path, measured, printer_id, save)
+
+    @_guarded
+    def mixing_calibration(self, printer_id: str = "") -> dict:
+        return self.svc.mixing_calibration(printer_id)
+
+    @_guarded
+    def forget_mixing_calibration(self, printer_id: str = "") -> dict:
+        return self.svc.forget_mixing_calibration(printer_id)
 
     @_guarded
     def cmyk_tools(self, printer_id: str = "") -> dict:

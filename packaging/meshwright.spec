@@ -128,6 +128,10 @@ hiddenimports = [
     "engine.cmyk.bands",
     "engine.cmyk.export",
     "engine.cmyk.card",
+    # Imported lazily by the service: fitting the mixing model to a measured card.
+    "engine.cmyk.calibrate",
+    # Imported lazily by the service: full colour (grouping the model's own colours into mixes).
+    "engine.cmyk.fullcolour",
     # Imported lazily from app.py the first time the page asks about updates.
     "engine.updater",
     "engine.update_helper",

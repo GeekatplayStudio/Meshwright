@@ -27,6 +27,9 @@ MIN_COUNT, MAX_COUNT = 2, FC.MAX_FILAMENTS
 MAX_HOLDS = 64
 # With nothing else to go on: two lines of a 0.4 mm nozzle.
 DEFAULT_NOZZLE_MM = 0.4
+# Said when a full-colour export is asked of a model without a full-colour paint.
+NOT_FULL_YET = ("This model's colours are not full colour yet. Choose Full colour under How to print the colours, "
+                "press Make full colour, then export.")
 # A model whose longest side is under this many minimum walls is not a model with
 # thin walls; it is a model in the wrong units (8 mm across at the usual 0.8 mm).
 TOO_SMALL_WALLS = 10.0
@@ -50,6 +53,11 @@ def _cannot_write(path: str, error: OSError | None = None) -> str:
     return (f"Meshwright could not save {os.path.basename(path)} in {os.path.dirname(path)}. The file may be "
             "open in another program, its name may hold a character Windows does not allow, or the folder may "
             "not allow saving. Close it there or choose another name or folder, then try again.")
+
+
+def _norm_hex(value) -> str:
+    """A colour as '#RRGGBB' in capitals, so two spellings of one colour compare equal."""
+    return FC.rgb_to_hex(FC.hex_to_rgb(value))
 
 
 def _lightness(hex_: str) -> float:
@@ -186,7 +194,7 @@ class ColourServiceMixin:
             _fail("The colours have not been reduced to filaments yet. Do that first.")
         return st
 
-    def _detail(self, st, asked_mm: float):
+    def _detail(self, st, asked_mm: float, again: str = "reduce the colours again"):
         """
         The smallest patch of colour worth keeping, and a note if it had to be adjusted.
 
@@ -205,10 +213,37 @@ class ColourServiceMixin:
                                   "Set its real size when you export.")
         return size / 100.0, (f"This model is {size:.3g} mm across, so specks were judged at {size / 100.0:.2g} mm, "
                               f"a hundredth of its size, instead of {asked_mm:g} mm: that keeps its small "
-                              "colours. If it should be bigger, set its real size (Scale), then reduce the "
-                              "colours again.")
+                              f"colours. If it should be bigger, set its real size (Scale), then {again}.")
 
     # ------------------------------------------------------------------ reduce
+    def _refine_for_colour(self, st, source):
+        """
+        Triangles much larger than the picture painted on them cannot hold its edges: a
+        logo on the side of a twelve-triangle box would come out as twelve flat colours.
+        Split them first, when that is really the case (a geometry step of its own,
+        "refine_for_colour", before the paint step).
+
+        Returns (state to paint, (faces before, after) or None, a failed commit's result
+        to hand back or None).
+        """
+        # A model already too big to split once (refine would stop before its first
+        # pass) is not measured for it: on a million faces that measuring alone took
+        # 1.5 s, for a split that could never happen.
+        if source == "texture" and len(st.uv) == len(st.mesh.faces) \
+                and len(st.mesh.faces) * 4 <= FC.REFINE_MAX_FACES \
+                and FC.mixed_share(st.uv, self.materials.albedo, st.mesh.area_faces) > FC.REFINE_MIXED_SHARE:
+            with self._job("colours", "Splitting large triangles so colour edges stay sharp",
+                           faces=len(st.mesh.faces)):
+                mesh, uv, levels = FC.refine(st.mesh, st.uv)
+            if levels:
+                refined = (len(st.mesh.faces), len(mesh.faces))
+                committed = self._commit(mesh, "refine_for_colour", {"faces": len(mesh.faces)},
+                                         guard=False, uv=uv)
+                if not committed.get("success"):
+                    return st, None, committed
+                return self.current, refined, None
+        return st, None, None
+
     def reduce_colours(self, count: int = 4, mode: str = "families", filaments=None,
                        min_detail_mm: float = 0.8, priority: str = "area") -> dict:
         """
@@ -243,22 +278,9 @@ class ColourServiceMixin:
                 _fail("This model has no colours to work from. Open a model with a texture or "
                       "vertex colours, or load its colour image in the Textures panel first.")
 
-            # Triangles much larger than the picture painted on them cannot hold its
-            # edges: a logo on the side of a twelve-triangle box would come out as
-            # twelve flat colours. Split them first, when that is really the case.
-            refined = None
-            if source == "texture" and len(st.uv) == len(st.mesh.faces) \
-                    and FC.mixed_share(st.uv, self.materials.albedo, st.mesh.area_faces) > FC.REFINE_MIXED_SHARE:
-                with self._job("colours", "Splitting large triangles so colour edges stay sharp",
-                               faces=len(st.mesh.faces)):
-                    mesh, uv, levels = FC.refine(st.mesh, st.uv)
-                if levels:
-                    refined = (len(st.mesh.faces), len(mesh.faces))
-                    committed = self._commit(mesh, "refine_for_colour", {"faces": len(mesh.faces)},
-                                             guard=False, uv=uv)
-                    if not committed.get("success"):
-                        return committed
-                    st = self.current
+            st, refined, failed = self._refine_for_colour(st, source)
+            if failed is not None:
+                return failed
 
             with self._job("colours", f"Reducing the colours to {count} filaments", faces=len(st.mesh.faces)):
                 face_rgb = self._face_colours(st)
@@ -385,7 +407,12 @@ class ColourServiceMixin:
         with self.lock:
             st = self._painted()
             palette = [dict(entry) for entry in st.paint["palette"]]
-            if len(palette) >= MAX_COUNT:
+            if st.paint.get("mode") == "full":
+                from engine.cmyk.fullcolour import FULL_MAX
+                if len(palette) >= FULL_MAX:
+                    _fail(f"There are already {len(palette)} colours, which is the most full colour can mix. "
+                          "Merge two of them first.")
+            elif len(palette) >= MAX_COUNT:
                 _fail(f"There are already {MAX_COUNT} filaments, which is the most Meshwright can make. "
                       "Merge two of them first.")
             try:
@@ -559,8 +586,15 @@ class ColourServiceMixin:
         for filament_changes, so both count the same layers. `first_layer_mm` is the
         first layer's height (0: as tall as the rest, as before); give the same heights
         as export_mixed and both count the same layers. Changes nothing.
+
+        Each colour carries `pattern`, the ink (index into `mix.inks`) of each layer of
+        one repeat, and each ink `printed_hex`, the colour it really prints as. When a
+        calibration kept for this printer applies to these inks, the recipes and their
+        colours are predicted with it; `calibration` says whether one is kept and
+        whether it applies.
         """
         from engine import printers as P
+        from engine.cmyk import calibrate as CAL
         from engine.cmyk import plan as MIX
         from engine.cmyk import tools as TOOLS
 
@@ -604,27 +638,483 @@ class ColourServiceMixin:
                 asked = [str(c) for c in list(colours)[:MAX_COUNT * 4]]
             else:
                 st = self._painted()
+                if st.paint.get("mode") == "full":
+                    # A full-colour paint answers from its own recipes (fine shares).
+                    return self._full_preview(st, list(inks or []), named, machine, tools, layer, unit, first)
                 palette = st.paint["palette"]
                 asked = [e["hex"] for e in palette]
                 shares = [float(e.get("share", 0.0)) for e in palette]
                 slots = list(range(1, len(palette) + 1))
         try:
-            found = MIX.plan(asked, given or None, shares=shares)
+            fitted, calibration = CAL.applying(TOOLS._key(machine), [i["hex"] for i in MIX._inks(given or None)])
+            found = MIX.plan(asked, given or None, shares=shares, model=fitted)
         except ValueError as why:
             _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
         if slots:
             for slot, entry in zip(slots, found["colours"]):
                 entry["slot"] = slot
+        for entry in found["colours"]:
+            # The Printed view draws these: layer k of the colour is pattern[k % len].
+            entry["pattern"] = TOOLS.layer_pattern(entry["parts"])
         if inks:
             # Inks of the caller's own: the tools are those inks, changed the printer's way.
             tools = TOOLS.from_inks(found["inks"], tools["change"])
-        out = {"success": True, "mix": found, "tools": tools}
+        out = {"success": True, "mix": found, "tools": tools, "calibration": calibration}
         if st is not None:
             out["state_id"] = st.id
             present, used, used_first = self._mix_layers(st, layer, unit, first)
             out["stats"] = TOOLS.stats(present, [c["parts"] for c in found["colours"]], tools["change"], used,
                                        used_first)
         return out
+
+    # ------------------------------------------------------------------ full colour (2.4.13)
+    @staticmethod
+    def _stamp(fitted, status) -> dict | None:
+        """What a paint records of the calibration its recipes were predicted with."""
+        if fitted is None:
+            return None
+        return {"params": fitted.params.to_dict(), "printed": list(fitted.printed), "fitted": status.get("fitted")}
+
+    @staticmethod
+    def _same_stamp(one, other) -> bool:
+        if one is None or other is None:
+            return one is None and other is None
+        return one.get("params") == other.get("params") and list(one.get("printed") or []) == \
+            list(other.get("printed") or [])
+
+    def _full_inks(self, printer_id, inks):
+        """
+        (machine, tools, colour inks, their tool numbers) for full colour: `inks` when
+        given (a person's own filaments with no filament printer: tools 1..n), else the
+        named printer's colour tools, else the tools for no printer (the generic five,
+        or the person's own for it), as the exports use. Refused in words.
+        """
+        from engine.cmyk import export as MIXOUT
+        from engine.cmyk import plan as MIX
+        from engine.cmyk import tools as TOOLS
+
+        if inks is not None and (not isinstance(inks, (list, tuple))
+                                 or any(not isinstance(v, (str, dict)) for v in inks)):
+            _fail("`inks` must be a list of colours like #1F5FD0. Give them as a list, then try again.")
+        given = list(inks or [])
+        named = str(printer_id or "").strip()
+        machine = self._tools_machine(named) if named else None
+        tools = TOOLS.answer(machine)["tools"]
+        if given:
+            if not MIX.MIN_INKS <= len(given) <= MIX.MAX_INKS:
+                _fail(f"Full colour mixes between {MIX.MIN_INKS} and {MIX.MAX_INKS} filaments; {len(given)} "
+                      f"{'was' if len(given) == 1 else 'were'} given. Change the list, then try again.")
+            try:
+                mix_inks = MIX._inks(given)
+            except ValueError as why:
+                _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+            tools = TOOLS.from_inks(mix_inks, tools["change"])
+            return machine, tools, mix_inks, list(range(1, len(mix_inks) + 1))
+        try:
+            MIXOUT.check_tools(tools)
+        except MIXOUT.ExportError as why:
+            _fail(str(why))
+        return machine, tools, TOOLS.colour_inks(tools), MIXOUT.colour_tools(tools)
+
+    def full_colour(self, count: int = 0, min_detail_mm: float = 0.8, printer_id: str = "", inks=None) -> dict:
+        """
+        Full colour: the model's own colours (texture or vertex colours) grouped into up
+        to `count` colours (0 = Auto: as few as hold every colour but the rarest 1 %
+        within DE 8; else 2 to 64, the panel offering 16, 32 and 64), each printed as a
+        mix of the colour filaments with free shares ("Cyan 70 % + Yellow 30 %").
+
+        The filaments are `inks` when given (hex colours, 2 to 9), else the colour tools
+        of `printer_id`, else the tools for no printer (cyan, magenta, yellow, white and
+        black unless the person set their own). Groups that end on the same mix are
+        joined, specks smaller than `min_detail_mm` repainted, and the result is one
+        undo step of paint (`mode: "full"`): each palette entry's `hex` is the colour
+        asked for and its `recipe` the mix, what it prints as and how far off that is.
+        """
+        from engine.cmyk import calibrate as CAL
+        from engine.cmyk import fullcolour as FULL
+        from engine.cmyk import tools as TOOLS
+
+        with self.lock:
+            st = self._require()
+            try:
+                asked = float(count if count not in (None, "") else 0)
+            except (TypeError, ValueError):
+                asked = float("nan")
+            if not (asked == 0 or (2 <= asked <= FULL.FULL_MAX)) or asked != int(asked):
+                _fail(f"Choose Auto, or a number of colours from 2 to {FULL.FULL_MAX} (16, 32 or 64 in the panel), "
+                      "then try again.")
+            count = int(asked)
+            detail_mm = float(V.number(min_detail_mm, "min_detail_mm", 0.0, 20.0, 0.8))
+            machine, _, mix_inks, numbers = self._full_inks(printer_id, inks)
+
+            source = self._colour_source(st)
+            if source is None and st.paint is None:
+                _fail("This model has no colours of its own. Paint it, or open a textured model, then try again.")
+            if len(st.mesh.faces) > FULL.MAX_FACES:
+                _fail(f"This model has {len(st.mesh.faces):,} faces, more than the {FULL.MAX_FACES:,} Full colour "
+                      "works on. Simplify it first, then make full colour again.")
+            st, refined, failed = self._refine_for_colour(st, source)
+            if failed is not None:
+                return failed
+
+            what = f"{count} colours" if count else "as many colours as it needs"
+            with self._job("colours", f"Grouping the model's colours into {what} and mixing each",
+                           faces=len(st.mesh.faces)):
+                face_rgb = self._face_colours(st) if source is not None else self._shown_colours(st)
+                if face_rgb is None or len(face_rgb) != len(st.mesh.faces):
+                    _fail("The colours could not be read off this model's surface. Try Unwrap UV "
+                          "again in the Textures panel, or re-open the file.")
+                area = np.asarray(st.mesh.area_faces, dtype=np.float64)
+                hand = self._hand(st)
+                if hand is not None:
+                    face_rgb = np.array(face_rgb, dtype=np.uint8)
+                    painted = np.array([FC.hex_to_rgb(e["hex"]) for e in st.paint["palette"]], dtype=np.uint8)
+                    face_rgb[hand] = painted[st.paint["slots"][hand].astype(np.int64) - 1]
+                fitted, calibration = CAL.applying(TOOLS._key(machine), [i["hex"] for i in mix_inks])
+                try:
+                    made = FULL.make(face_rgb, area, mix_inks, count, model=fitted)
+                except ValueError as why:
+                    _fail(f"{str(why).rstrip('.')}.")
+                speck, size_note = self._detail(st, detail_mm, "make full colour again")
+                slots, repainted = FC.despeckle(st.mesh, made["slots"], speck)
+                if detail_mm > 0:
+                    slots, teeth = FC.smooth_boundaries(st.mesh, slots)
+                    slots, again = FC.despeckle(st.mesh, slots, speck)
+                    repainted += teeth + again
+                if hand is not None:
+                    slots = np.array(slots)
+                    repainted = max(0, repainted - int((slots[hand] != made["slots"][hand]).sum()))
+                    slots[hand] = made["slots"][hand]
+                palette = [FULL.entry(number, e) for number, e in enumerate(made["entries"], start=1)]
+                slots, palette = FC.compact(slots, FC.measure(slots, area, palette))
+                palette = FC.measure(slots, area, palette)
+                swatch, table = FC.swatches(face_rgb, area)
+
+            out_of_reach = [e for e in palette if e["recipe"]["out_of_gamut"]]
+            notes = FULL.notes(made, count, sum(e["share"] for e in out_of_reach), len(out_of_reach))
+            missing = FULL.missing_inks_note(mix_inks)
+            if missing:
+                notes.append(missing)
+            if size_note:
+                notes.append(size_note)
+            if refined:
+                notes.append(f"The model's triangles were larger than the detail in its colours, so they were "
+                             f"split ({refined[0]:,} → {refined[1]:,} faces) to keep colour edges sharp. "
+                             "The shape is unchanged.")
+            if repainted:
+                notes.append(f"{repainted:,} faces in specks smaller than {speck:.3g} mm, or sticking out "
+                             "of a colour's edge, were repainted to match their surroundings.")
+            if hand is not None:
+                notes.append(f"{int(hand.sum()):,} faces you painted by hand were counted as the colour "
+                             "you gave them, not the colour of the texture underneath.")
+            ink_list = [{"hex": i["hex"], "name": i["name"], "code": i["code"], "tool": number,
+                         "printed_hex": i.get("printed_hex", i["hex"])} for i, number in zip(made["inks"], numbers)]
+            paint = {"slots": slots, "palette": palette, "notes": notes, "mode": "full", "ratios": "fine",
+                     "requested": count, "min_detail_mm": detail_mm, "repainted": int(repainted), "filaments": [],
+                     "source": source or "paint", "swatch": swatch, "auto": slots, "swatches": table,
+                     "inks": ink_list, "printer_id": machine["id"] if machine else "",
+                     "inks_given": bool(inks), "calibration": self._stamp(fitted, calibration),
+                     "clusters": made["clusters"], "radius_de": made["radius"], "auto_de": FULL.AUTO_DE,
+                     "reached": made["reached"]}
+            if hand is not None:
+                paint["hand"] = hand.astype(np.uint8)
+            paint["swatches"] = self._swatch_table(paint, area)
+            new = self._push_paint(st, paint, "full_colour", {"colours": len(palette)})
+            self.log(f"State #{new.id} (colours): full colour, {len(palette)} colour{'s' if len(palette) != 1 else ''} "
+                     f"mixed from {', '.join(i['name'] for i in ink_list)}", "ok")
+            for note in notes:
+                self.log(note, "info")
+            out = self._result(new)
+            out["full_colour"] = self._full_summary(new.paint, calibration)
+            return out
+
+    @staticmethod
+    def _full_summary(paint, calibration) -> dict:
+        """The figures the panel's result line shows for a full-colour paint."""
+        palette = paint["palette"]
+        out_of_reach = [e for e in palette if e["recipe"]["out_of_gamut"]]
+        return {"colours": len(palette), "clusters": paint.get("clusters"), "radius_de": paint.get("radius_de"),
+                "auto": not paint.get("requested"), "reached": paint.get("reached"),
+                "out_of_gamut": len(out_of_reach), "out_of_gamut_share": round(sum(e["share"] for e in out_of_reach), 4),
+                "worst": round(max((e["recipe"]["delta_e"] for e in palette), default=0.0), 1),
+                "mixed": sum(1 for e in palette if len(e["recipe"]["parts"]) > 1),
+                "inks": paint["inks"], "calibration": calibration, "notes": paint.get("notes", [])}
+
+    def _full_recipes(self, st, inks_now, fitted, status=None) -> tuple:
+        """
+        The recipe of every palette entry of a full-colour paint for `inks_now` and the
+        calibration `fitted`: the paint's own where it still holds, re-planned (fine
+        shares) where it does not. All of them when the filaments or the calibration
+        changed; only the stale ones (a colour changed or added by hand) otherwise, so
+        an edit to one colour never moves another's mix.
+
+        Returns (recipes, mixing inks with printed_hex, how many were re-planned).
+        """
+        from engine.cmyk import fullcolour as FULL
+
+        paint = st.paint
+        palette = paint["palette"]
+        kept_inks = paint.get("inks") or []
+        same_inks = [_norm_hex(i["hex"]) for i in kept_inks] == [_norm_hex(i["hex"]) for i in inks_now]
+        same_model = self._same_stamp(paint.get("calibration"), self._stamp(fitted, status or {}))
+        stale = [index for index, e in enumerate(palette)
+                 if not (same_inks and same_model) or not isinstance(e.get("recipe"), dict)
+                 or str(e["recipe"].get("asked", "")).upper() != str(e["hex"]).upper()]
+        recipes = [e.get("recipe") for e in palette]
+        if not stale and same_inks:
+            inks = [{"hex": i["hex"], "name": i["name"], "code": i["code"],
+                     "printed_hex": i.get("printed_hex", i["hex"])} for i in kept_inks]
+            return recipes, inks, 0
+        try:
+            found, fresh = FULL.recipes_for([palette[i]["hex"] for i in stale], [dict(i) for i in inks_now],
+                                            shares=[float(palette[i].get("share", 0.0)) for i in stale],
+                                            model=fitted)
+        except ValueError as why:
+            _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+        for index, made in zip(stale, fresh):
+            recipes[index] = made
+        return recipes, found["inks"], len(stale)
+
+    def _full_preview(self, st, inks, named, machine, tools, layer, unit, first) -> dict:
+        """mix_preview for a full-colour paint (the lock is held)."""
+        from engine.cmyk import calibrate as CAL
+        from engine.cmyk import plan as MIX
+        from engine.cmyk import tools as TOOLS
+
+        paint = st.paint
+        if inks:
+            try:
+                inks_now = MIX._inks(inks)
+            except ValueError as why:
+                _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+            key = TOOLS._key(machine)
+        elif named:
+            inks_now, key = TOOLS.colour_inks(tools), TOOLS._key(machine)
+        else:
+            # No printer and no filaments named: the paint's own, judged against the
+            # calibration of the printer it was made for.
+            inks_now = [{k: i[k] for k in ("hex", "name", "code")} for i in paint.get("inks") or []]
+            key = str(paint.get("printer_id") or "")
+            try:
+                machine = TOOLS.machine(key) if key else None
+            except TOOLS.ToolsError:
+                machine, key = None, ""
+            tools = TOOLS.answer(machine)["tools"] if not paint.get("inks_given") else \
+                TOOLS.from_inks(MIX._inks(inks_now), TOOLS.default_tools(None)["change"])
+        if len(inks_now) < MIX.MIN_INKS:
+            _fail("This full-colour paint does not say which filaments it was mixed from. Make full colour "
+                  "again, then try again.")
+        fitted, calibration = CAL.applying(key, [i["hex"] for i in inks_now])
+        recipes, mix_inks, replanned = self._full_recipes(st, inks_now, fitted, calibration)
+        palette = paint["palette"]
+        colours = []
+        for number, (entry, r) in enumerate(zip(palette, recipes), start=1):
+            colours.append({"slot": number, "asked": entry["hex"], "label": r["label"], "words": r["words"],
+                            "parts": [list(p) for p in r["parts"]], "hex": r["printed_hex"],
+                            "cycle_hex": r.get("cycle_hex", r["printed_hex"]), "delta_e": r["delta_e"],
+                            "out_of_gamut": bool(r["out_of_gamut"]), "share": float(entry.get("share", 0.0)),
+                            "pattern": list(r["pattern"]), "sublayers": [list(s) for s in r["sublayers"]]})
+        out_share = sum(c["share"] for c in colours if c["out_of_gamut"])
+        from engine.cmyk import gamut as GAMUT
+        found = {"inks": mix_inks, "colours": colours, "limit": GAMUT.OUT_OF_GAMUT, "fewer_swaps": True,
+                 "out_of_gamut": sum(1 for c in colours if c["out_of_gamut"]),
+                 "out_of_gamut_share": round(out_share, 4),
+                 "worst": round(max((c["delta_e"] for c in colours), default=0.0), 1),
+                 "ratios": "fine", "replanned": replanned}
+        if inks:
+            tools = TOOLS.from_inks(mix_inks, tools["change"])
+        out = {"success": True, "mix": found, "tools": tools, "calibration": calibration, "ratios": "fine",
+               "state_id": st.id}
+        present, used, used_first = self._mix_layers(st, layer, unit, first)
+        parts = [c["parts"] for c in colours]
+        out["stats"] = TOOLS.stats(present, parts, tools["change"], used, used_first,
+                                   patterns=[c["pattern"] for c in colours])
+        out["stats_sublayers"] = TOOLS.stats(present, parts, tools["change"], used, used_first,
+                                             patterns=[[sorted({int(i) for i, _ in p})] for p in parts],
+                                             first=[c["pattern"][0] for c in colours])
+        return out
+
+    def _full_painted(self):
+        """The current state, refused in the Full colour path's own words when it has no full-colour paint."""
+        st = self._require()
+        if st.paint is None or st.paint.get("mode") != "full":
+            _fail(NOT_FULL_YET)
+        return st
+
+    def _full_export_plan(self, st, printer_id, method, layer_mm, first_layer_mm, backing) -> dict:
+        """
+        Everything a full-colour export decides before it writes, each refused in
+        words: cheap (no geometry), so the window asks it before the save dialog opens.
+        """
+        from engine.cmyk import calibrate as CAL
+        from engine.cmyk import export as MIXOUT
+        from engine.cmyk import tools as TOOLS
+
+        if st.paint is None or st.paint.get("mode") != "full":
+            _fail(NOT_FULL_YET)
+        method = str(method or "mixed").strip().lower()
+        if method not in MIXOUT.FULL_METHODS:
+            _fail(f"The method must be Bambu Studio mixed filaments (mixed) or Layer bands (bands); "
+                  f"'{method[:20]}' is not one of them.")
+        try:
+            layer, first = MIXOUT.heights(layer_mm, first_layer_mm,
+                                          MIXOUT.MIXED_LAYER_MM if method == "mixed" else MIXOUT.DEFAULT_LAYER_MM)
+        except MIXOUT.ExportError as why:
+            _fail(str(why))
+        machine, tools = self._mix_tools(printer_id)
+        inks_now, numbers = TOOLS.colour_inks(tools), MIXOUT.colour_tools(tools)
+        fitted, calibration = CAL.applying(TOOLS._key(machine), [i["hex"] for i in inks_now])
+        recipes, mix_inks, replanned = self._full_recipes(st, inks_now, fitted, calibration)
+        palette = st.paint["palette"]
+        slots = st.paint["slots"].astype(np.int64)
+        if len(slots) != len(st.mesh.faces) or (len(slots) and slots.max() > len(palette)):
+            _fail("The colours no longer match the model's faces. Make full colour again, then export.")
+        area = np.bincount(np.clip(slots, 0, len(palette)), weights=np.asarray(st.mesh.area_faces),
+                           minlength=len(palette) + 1)[1:]
+        try:
+            chosen, notes = MIXOUT.choose_backing(backing, tools, [(r["printed_hex"], a)
+                                                                   for r, a in zip(recipes, area)])
+            states, rows, definitions = (MIXOUT.mixed_definitions(recipes, numbers, int(tools["count"]))
+                                         if method == "mixed" else (None, [], ""))
+        except MIXOUT.ExportError as why:
+            _fail(str(why))
+        patterns = [[numbers[int(i)] for i in r["pattern"]] for r in recipes]
+        return {"method": method, "layer": layer, "first": first, "machine": machine, "tools": tools,
+                "numbers": numbers, "inks": mix_inks, "recipes": recipes, "palette": palette, "slots": slots,
+                "area": area, "chosen": chosen, "notes": notes, "states": states, "rows": rows,
+                "definitions": definitions, "patterns": patterns, "fitted": fitted, "calibration": calibration,
+                "replanned": replanned}
+
+    def export_full_colour(self, path: str, printer_id: str = "", method: str = "mixed", layer_mm: float = 0.0,
+                           first_layer_mm: float = 0.0, backing: str = "auto", scale_unit: str = "mm") -> dict:
+        """
+        Write a full-colour paint for the slicer. `method` "mixed" (the default): a 3MF
+        that Bambu Studio 2.5.3 or later opens with its own mixed filaments (filament k
+        = tool k, then one mixed filament per mix, every triangle painted whole), to be
+        opened on its own on an empty plate. "bands": the 2.4.10 export, each mix cut
+        into layer bands of its cycle, for any slicer that reads painted 3MF.
+
+        Heights: `layer_mm` 0 is 0.2 mm for mixed (Bambu's guide) and 0.12 mm for bands;
+        `first_layer_mm` 0 is 0.2 mm. For mixed they only count the cost (the slicer
+        decides its layers); for bands the slicer must use exactly these. `backing` as
+        export_mixed. A `-how-to-print.txt` beside the file has the slicer steps, which
+        the result carries too. Changes nothing in the model.
+        """
+        from engine import colour_export as CE
+        from engine import filament_changes as FCH
+        from engine.cmyk import bands as BANDS
+        from engine.cmyk import export as MIXOUT
+        from engine.cmyk import tools as TOOLS
+        from engine.mesh_exporter import prepare_for_export
+        from engine.version import __version__
+
+        with self.lock:
+            st = self._full_painted()
+            unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
+            plan = self._full_export_plan(st, printer_id, method, layer_mm, first_layer_mm, backing)
+            p = V.output_path(path, ".3mf")
+            method, layer, first, machine, tools = (plan["method"], plan["layer"], plan["first"], plan["machine"],
+                                                    plan["tools"])
+            palette, slots, area, recipes = plan["palette"], plan["slots"], plan["area"], plan["recipes"]
+            chosen, notes, patterns = plan["chosen"], list(plan["notes"]), plan["patterns"]
+            filament_list = MIXOUT.filaments(tools)
+            face_recipe = np.clip(slots - 1, 0, len(palette) - 1)
+            ink_patterns = [list(r["pattern"]) for r in recipes]
+            parts = [r["parts"] for r in recipes]
+
+            title = "the mixed filaments" if method == "mixed" else f"{layer:g} mm layer bands"
+            with self._job("export", f"Writing full colour as {title}", faces=len(st.mesh.faces)):
+                mesh_mm = prepare_for_export(st.mesh, unit, True)
+                try:
+                    layers = BANDS.layers_of(mesh_mm, layer, first)["count"]
+                except BANDS.BandsError as why:
+                    _fail(str(why))
+                present, used, _ = FCH.colours_per_layer(st.mesh, slots, layer, mm_per_unit=UNITS.UNITS[unit][1],
+                                                         first_mm=first)
+                cycle_stats = TOOLS.stats(present, parts, tools["change"], used, first, patterns=ink_patterns)
+                listed = [{"slot": number, "asked": e["hex"], "label": r["label"], "words": r["words"],
+                           "parts": [list(x) for x in r["parts"]], "hex": r["printed_hex"],
+                           "cycle_hex": r.get("cycle_hex", r["printed_hex"]), "delta_e": r["delta_e"],
+                           "tools": pattern}
+                          for number, (e, r, pattern) in enumerate(zip(palette, recipes, patterns), start=1)]
+                meta = {"mode": "full", "method": method, "layer_mm": layer, "first_layer_mm": first,
+                        "backing_tool": chosen["tool"] if chosen else None, "tools": int(tools["count"]),
+                        "recipes": listed}
+                if method == "mixed":
+                    states = np.asarray(plan["states"], dtype=np.int64)
+                    face_state = states[face_recipe]
+                    out_mesh = mesh_mm
+                    stats = TOOLS.stats(present, parts, tools["change"], used, first,
+                                        patterns=[[sorted({int(i) for i, _ in x})] for x in parts],
+                                        first=[x[0] for x in ink_patterns])
+                    for item, state in zip(listed, plan["states"]):
+                        item["state"] = int(state)
+                    mixes = [{"state": row["state"], "tools": row["tools"], "parts": row["parts"],
+                              "label": next(i["label"] for i in listed if i["state"] == row["state"]),
+                              "words": next(i["words"] for i in listed if i["state"] == row["state"]),
+                              "hex": next(i["hex"] for i in listed if i["state"] == row["state"])}
+                             for row in plan["rows"]]
+                    meta["definitions"] = plan["definitions"]
+                    notes += MIXOUT.cannot_mix_notes(mesh_mm, face_recipe, patterns, [r["label"] for r in recipes],
+                                                     None, layer)
+                    steps = MIXOUT.full_steps("mixed", layer, first, chosen, filament_list, len(mixes))
+                    file_palette = ([{"hex": f["hex"], "name": f["name"]} for f in filament_list]
+                                    + [{"hex": m["hex"], "name": f"Mix {m['label']}"} for m in mixes])
+                    write = (lambda: CE.write_3mf(
+                        out_mesh, face_state, file_palette, p, paint_all=True, mixed=meta,
+                        project_settings=MIXOUT.project_settings(filament_list, plan["definitions"]),
+                        application=f"Meshwright-{__version__}"))
+                    intro = "Before you slice, in Bambu Studio 2.5.3 or later:"
+                    ending = ["This export follows Bambu Studio's published mixed-filament format. It has not yet been",
+                              "opened in Bambu Studio itself: if the mixes do not appear, use the Layer bands method."]
+                    more = (["Mixed colours (filament number in Bambu Studio, then the mix):", ""]
+                            + [f"  {m['state']}  {m['words']}, prints as {m['hex']}" for m in mixes] + [""])
+                else:
+                    try:
+                        out_mesh, face_state = BANDS.band(mesh_mm, face_recipe, patterns, layer, first, 1.0)
+                    except BANDS.BandsError as why:
+                        _fail(str(why))
+                    stats = cycle_stats
+                    mixes = []
+                    notes += MIXOUT.cannot_mix_notes(mesh_mm, face_recipe, patterns, [r["label"] for r in recipes],
+                                                     layers, layer)
+                    steps = MIXOUT.full_steps("bands", layer, first, chosen, filament_list, 0)
+                    write = lambda: MIXOUT.write(out_mesh, face_state, filament_list, p, meta)    # noqa: E731
+                    intro, ending, more = ("Before you slice, in Bambu Studio, Orca Slicer or Creality Print:",
+                                           None, [])
+                in_use = sorted({int(t) for pattern in patterns for t in pattern})
+                try:
+                    write()
+                    readme = MIXOUT.write_readme(
+                        p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, notes,
+                        more + ["Colours and their mixes:", ""]
+                        + [f"  {r['asked']} -> {r['words']}, prints as {r['hex']} (off by DE {r['delta_e']:g})"
+                           for r in listed]
+                        + ["", f"Tools used: {', '.join(f'T{t}' for t in in_use)}. About {stats['changes']:,} tool "
+                           f"changes over {layers:,} layers of {layer:g} mm."]
+                        + ([f"The colours are predicted with your calibration of {plan['calibration']['fitted']}."]
+                           if plan["fitted"] is not None else []),
+                        intro=intro, ending=ending)
+                except OSError as why:
+                    _fail(_cannot_write(p, why))
+
+            mixed_colours = sum(1 for x, a in zip(parts, area) if len(x) > 1 and a > 0)
+            self.log(f"Full-colour 3MF saved ({'mixed filaments' if method == 'mixed' else 'layer bands'}): "
+                     f"{len(palette)} colours, {mixed_colours} of them mixed, {len(out_mesh.faces):,} faces", "ok")
+            for step_number, step in enumerate(steps, start=1):
+                self.log(f"In the slicer, {step_number}: {step}", "info")
+            for note in notes:
+                self.log(note, "warn")
+            self.history.append({"operation": "export_full_colour_3mf", "path": p, "method": method,
+                                 "time": time.strftime("%H:%M:%S")})
+            self._remember_save(p, "3mf")
+            return {"success": True, "state_id": st.id, "path": p, "readme": readme, "method": method,
+                    "filaments": filament_list, "mixes": mixes, "colours": listed, "backing": chosen,
+                    "layer_mm": layer, "first_layer_mm": first, "layers": layers,
+                    "faces_before": int(len(st.mesh.faces)), "faces_after": int(len(out_mesh.faces)),
+                    "mixed_colours": mixed_colours, "stats": stats, "stats_cycle": cycle_stats,
+                    "slicer_steps": steps, "notes": notes, "printer": _printer_name(machine),
+                    "calibrated": plan["fitted"] is not None, "replanned": plan["replanned"]}
 
     # ------------------------------------------------------------------ mixed export (CMYK, T1 + T4 + T6)
     def _mix_tools(self, printer_id) -> tuple:
@@ -660,11 +1150,13 @@ class ColourServiceMixin:
         it before the save dialog opens and a refusal ("No tool holds white") comes
         before a file is picked, not after.
         """
+        from engine.cmyk import calibrate as CAL
         from engine.cmyk import export as MIXOUT
         from engine.cmyk import plan as MIX
         from engine.cmyk import tools as TOOLS
 
         layer, first, machine, tools = self._mix_settings(printer_id, layer_mm, first_layer_mm)
+        fitted, calibration = CAL.applying(TOOLS._key(machine), [i["hex"] for i in TOOLS.colour_inks(tools)])
         palette = st.paint["palette"]
         slots = st.paint["slots"].astype(np.int64)
         if len(slots) != len(st.mesh.faces):
@@ -673,7 +1165,7 @@ class ColourServiceMixin:
                            minlength=len(palette) + 1)[1:]
         try:
             found = MIX.plan([e["hex"] for e in palette], TOOLS.colour_inks(tools),
-                             shares=[float(a) for a in area / max(float(area.sum()), 1e-12)])
+                             shares=[float(a) for a in area / max(float(area.sum()), 1e-12)], model=fitted)
         except ValueError as why:
             _fail(f"{str(why).rstrip('.')}. Check the tools under Use CMYK, then try again.")
         parts = [c["parts"] for c in found["colours"]]
@@ -684,12 +1176,14 @@ class ColourServiceMixin:
             _fail(str(why))
         return {"layer": layer, "first": first, "machine": machine, "tools": tools, "palette": palette,
                 "slots": slots, "area": area, "found": found, "parts": parts,
-                "patterns": MIXOUT.patterns(parts, tools), "chosen": chosen, "notes": notes}
+                "patterns": MIXOUT.patterns(parts, tools), "chosen": chosen, "notes": notes,
+                "fitted": fitted, "calibration": calibration}
 
     def _card_plan(self, printer_id, layer_mm, first_layer_mm, backing) -> dict:
         """What a calibration card decides before it is built: the settings, the
         recipes, the backing and whether the card fits the plate, each refused in
         words. The window asks it before the save dialog opens, like _mixed_plan."""
+        from engine.cmyk import calibrate as CAL
         from engine.cmyk import card as CARD
         from engine.cmyk import export as MIXOUT
         from engine.cmyk import tools as TOOLS
@@ -700,7 +1194,10 @@ class ColourServiceMixin:
         except MIXOUT.ExportError as why:
             _fail(str(why))
         inks = TOOLS.colour_inks(tools)
-        recipes = CARD.recipes(inks)
+        # A card made while a calibration applies predicts with it, so measuring it
+        # again shows how far the calibration itself is off.
+        fitted, calibration = CAL.applying(TOOLS._key(machine), [i["hex"] for i in inks])
+        recipes = CARD.recipes(inks, model=fitted)
         rows, cols = CARD.layout(len(recipes))
         card_mm = CARD.size(rows, cols)
         build = (machine or {}).get("build_mm")
@@ -710,7 +1207,8 @@ class ColourServiceMixin:
                   "as Colour under What each tool holds, then make the card again.")
         return {"layer": layer, "first": first, "machine": machine, "tools": tools, "inks": inks,
                 "numbers": MIXOUT.colour_tools(tools), "chosen": chosen, "notes": notes,
-                "recipes": recipes, "rows": rows, "cols": cols, "card_mm": card_mm}
+                "recipes": recipes, "rows": rows, "cols": cols, "card_mm": card_mm,
+                "fitted": fitted, "calibration": calibration}
 
     def export_mixed(self, path: str, printer_id: str = "", layer_mm: float = 0.0, first_layer_mm: float = 0.0,
                      backing: str = "auto", scale_unit: str = "mm") -> dict:
@@ -772,7 +1270,9 @@ class ColourServiceMixin:
                         + [f"  {r['asked']} -> {r['label']}, prints as {r['hex']} (off by DE {r['delta_e']:g})"
                            for r in recipes]
                         + ["", f"Tools used: {', '.join(f'T{t}' for t in in_use)}. {stats['changes']:,} tool "
-                           f"changes over {layers:,} layers."])
+                           f"changes over {layers:,} layers."]
+                        + ([f"The colours are predicted with your calibration of {plan['calibration']['fitted']}."]
+                           if plan["fitted"] is not None else []))
                 except OSError as why:
                     _fail(_cannot_write(p, why))
 
@@ -790,7 +1290,7 @@ class ColourServiceMixin:
                     "backing": chosen, "layer_mm": layer, "first_layer_mm": first, "layers": layers,
                     "faces_before": int(len(st.mesh.faces)), "faces_after": int(len(out_mesh.faces)),
                     "mixed_colours": mixed_colours, "stats": stats, "slicer_steps": steps, "notes": notes,
-                    "printer": _printer_name(machine)}
+                    "printer": _printer_name(machine), "calibrated": plan["fitted"] is not None}
 
     def mixing_card(self, path: str, printer_id: str = "", layer_mm: float = 0.0, first_layer_mm: float = 0.0,
                     backing: str = "auto") -> dict:
@@ -833,6 +1333,13 @@ class ColourServiceMixin:
                      for index, (r, pattern) in enumerate(zip(recipes, patterns))]
             filament_list = MIXOUT.filaments(tools)
             ink_list = [{"tool": number, **ink} for number, ink in zip(numbers, inks)]
+            fitted = plan["fitted"]
+            extra = {"printer_id": machine["id"] if machine else "", "printer": _printer_name(machine),
+                     "calibrated": fitted is not None}
+            if fitted is not None:
+                extra["params"] = fitted.params.to_dict()
+                for ink, printed in zip(ink_list, fitted.printed):
+                    ink["printed_hex"] = printed
             mixed = {"layer_mm": layer, "first_layer_mm": first, "backing_tool": chosen["tool"] if chosen else None,
                      "recipes": [{"pos": t["pos"], "label": t["label"], "parts": t["parts"],
                                   "hex": t["predicted_hex"], "tools": t["tools"]} for t in tiles],
@@ -841,7 +1348,8 @@ class ColourServiceMixin:
             steps = MIXOUT.slicer_steps(layer, first, chosen, filament_list)
             try:
                 MIXOUT.write(out_mesh, face_tool, filament_list, p, mixed)
-                legend, data = CARD.write_side_files(p, title, tiles, rows, cols, layer, first, chosen, ink_list)
+                legend, data = CARD.write_side_files(p, title, tiles, rows, cols, layer, first, chosen, ink_list,
+                                                     extra)
                 readme = MIXOUT.write_readme(
                     p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, notes,
                     [f"{len(tiles)} tiles in {rows} rows (A, B, ...) of {cols}. Row A is the back row, beside the "
@@ -861,7 +1369,134 @@ class ColourServiceMixin:
                               for t in tiles],
                 "slicer_steps": steps, "filaments": filament_list, "backing": chosen, "notes": notes,
                 "layer_mm": layer, "first_layer_mm": first, "faces": int(len(out_mesh.faces)),
-                "printer": _printer_name(machine)}
+                "printer": _printer_name(machine), "calibrated": fitted is not None}
+
+    # ------------------------------------------------------------------ calibration (PRD M4)
+    def _calibration_tools(self, printer_id) -> tuple:
+        """(machine, key, colour inks now loaded) for a printer, as the export and the card
+        see it: '' is no printer (the generic tools, or the person's own for it)."""
+        from engine.cmyk import tools as TOOLS
+
+        named = str(printer_id or "").strip()
+        machine = self._tools_machine(named) if named else None
+        return machine, TOOLS._key(machine), TOOLS.colour_inks(TOOLS.answer(machine)["tools"])
+
+    @staticmethod
+    def _card_matches(card: dict, machine, inks_now) -> tuple:
+        """(matches, why): whether a card's filaments are the ones now loaded for this
+        printer, and was printed for it. A card made before 2.4.13 names no printer; one
+        made with no printer chosen names "", and either is judged by its filaments."""
+        from engine.cmyk import calibrate as CAL
+
+        def listed(inks):
+            return ", ".join(CAL._ink_name(i) for i in inks) or "none"
+
+        made_for = card.get("printer_id")
+        if made_for and (machine is None or machine["id"] != made_for):
+            chosen = f"the {_printer_name(machine)} is chosen" if machine else "no printer is chosen"
+            return False, (f"This card was printed for the {card.get('printer') or made_for}, but {chosen}. Choose "
+                           "that printer under Use CMYK to calibrate it, or make and measure a card on this one.")
+        if [i["hex"] for i in card["inks"]] != [i["hex"] for i in inks_now]:
+            numbered = [dict(i, tool=n) for n, i in enumerate(inks_now, start=1)] if inks_now else []
+            return False, (f"This card was made with other filaments ({listed(card['inks'])}) than the ones loaded now "
+                           f"({listed(numbered)}). Load the card's filaments under What each tool holds, or make and "
+                           "measure a new card.")
+        return True, ""
+
+    def read_mixing_card(self, path: str, printer_id: str = "") -> dict:
+        """
+        Read a calibration card's `-card.json` (written beside every card) to measure
+        it: its tiles with their recipes and predicted colours, its filaments and
+        layers. `matches` says whether the card's filaments are the ones now loaded for
+        `printer_id` (the printer the panel shows; '' for none); only then can a
+        calibration from it be kept, and `why` says what to do when not. Changes nothing.
+        """
+        from engine.cmyk import calibrate as CAL
+
+        try:
+            card = CAL.read_card(path)
+        except CAL.CalibrationError as why:
+            _fail(str(why))
+        machine, _, inks_now = self._calibration_tools(printer_id)
+        matches, why = self._card_matches(card, machine, inks_now)
+        mixed = sum(1 for t in card["tiles"] if len(t["parts"]) > 1)
+        self.log(f"Calibration card read: {len(card['tiles'])} tiles ({mixed} mixed) from "
+                 f"{os.path.basename(card['path'])}", "ok")
+        return {"success": True, "path": card["path"],
+                "tiles": [{"pos": t["pos"], "label": t["label"], "predicted_hex": t["predicted_hex"],
+                           "inks": len(t["parts"])} for t in card["tiles"]],
+                "inks": card["inks"], "layer_mm": card["layer_mm"], "first_layer_mm": card["first_layer_mm"],
+                "printer_id": card["printer_id"], "printer": card["printer"], "rows": card["rows"],
+                "cols": card["cols"], "calibrated": card["calibrated"], "mixed": mixed, "min_mixed": CAL.MIN_MIXED,
+                "matches": matches, "why": why}
+
+    def fit_mixing_calibration(self, card_path: str, measured=None, printer_id: str = "",
+                               save: bool = False) -> dict:
+        """
+        Fit the mixing model to a printed card's measured colours. `measured` is
+        {position: colour} or text, one tile a line ("A1 #aabbcc", "A1 lab 52 -30 10",
+        "A1 rgb 12 200 34"). Each filament's own tile sets the colour it really prints
+        as; the measured mixes fit the model. `before` is how far the card's own
+        predictions were off, `after` the fitted model on the same tiles, and `check`
+        the fitted model on tiles left out of the fit (the honest figure). `better`
+        says whether `check` beats the card. With `save` the fit is kept for
+        `printer_id` and used from then on, but only when it is better and the card's
+        filaments are the ones now loaded; refused in words otherwise.
+        """
+        from engine.cmyk import calibrate as CAL
+
+        save = V.boolean(save, False)
+        try:
+            card = CAL.read_card(card_path)
+            measured_lab = CAL.parse_measured(measured, [t["pos"] for t in card["tiles"]], lab=True)
+            machine, key, inks_now = self._calibration_tools(printer_id)
+            result = CAL.fit(card, measured_lab)
+        except CAL.CalibrationError as why:
+            _fail(str(why))
+        matches, why = self._card_matches(card, machine, inks_now)
+        saved = False
+        if save:
+            if not result["better"]:
+                _fail("This calibration is not kept: on tiles it was not fitted to, it is no closer than the card's "
+                      "own predictions. Check the measurements against the legend, then fit again.")
+            if not matches:
+                _fail(why)
+            CAL.keep(key, card, result)
+            saved = True
+            self.log(f"Calibration kept for {_printer_name(machine) or 'mixing with no printer chosen'}: predictions "
+                     f"now DE {result['after']['median']:g} off on the card (were {result['before']['median']:g}), "
+                     f"DE {result['check']['median']:g} on tiles left out of the fit", "ok")
+        else:
+            self.log(f"Calibration fitted to {result['tiles']} tiles: DE {result['before']['median']:g} before, "
+                     f"{result['after']['median']:g} after, {result['check']['median']:g} on tiles left out",
+                     "ok" if result["better"] else "warn")
+        _, status = CAL.applying(key, [i["hex"] for i in inks_now])
+        return {"success": True, "before": result["before"], "after": result["after"], "check": result["check"],
+                "before_mixed": result["before_mixed"], "better": result["better"], "per_tile": result["per_tile"],
+                "inks": result["inks"], "params": result["params"], "notes": result["notes"], "saved": saved,
+                "matches": matches, "why": why, "tiles": result["tiles"], "mixed": result["mixed"],
+                "calibration": status}
+
+    def mixing_calibration(self, printer_id: str = "") -> dict:
+        """Whether a calibration is kept for `printer_id` ('' for none) and whether it
+        applies to the filaments loaded now, with its figures. Changes nothing."""
+        from engine.cmyk import calibrate as CAL
+
+        _, key, inks_now = self._calibration_tools(printer_id)
+        return {"success": True, "calibration": CAL.applying(key, [i["hex"] for i in inks_now])[1]}
+
+    def forget_mixing_calibration(self, printer_id: str = "") -> dict:
+        """Stop using the calibration kept for `printer_id`: predictions go back to the
+        published mixing model."""
+        from engine.cmyk import calibrate as CAL
+
+        machine, key, inks_now = self._calibration_tools(printer_id)
+        had = CAL.entry(key) is not None
+        CAL.forget(key)
+        if had:
+            self.log(f"Calibration for {_printer_name(machine) or 'mixing with no printer chosen'} forgotten: "
+                     "predictions use the published mixing model again", "ok")
+        return {"success": True, "forgotten": had, "calibration": CAL.applying(key, [i["hex"] for i in inks_now])[1]}
 
     # ------------------------------------------------------------------ choosing by hand
     def _measured(self, st, paint, palette=None) -> dict:

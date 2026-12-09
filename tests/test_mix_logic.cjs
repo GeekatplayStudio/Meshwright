@@ -1,7 +1,8 @@
 /*
- * Use CMYK in Colour printing (ui/js/mix.js): the badge beside each colour, the recipe
+ * Full colour in Colour printing (ui/js/mix.js): the badge beside each colour, the recipe
  * in words, the summary line, the inks that are remembered and sent, and which colour
- * the viewport draws each filament in for the Asked, Ideal and Out of reach views.
+ * the viewport draws each filament in for the Asked, Ideal, Printed and Out of reach views,
+ * the Printed view's bands, fade and distance, and calibrating to a printed card.
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -191,7 +192,7 @@ test('Ideal draws each filament in its mix; Out of reach marks the far ones and 
 });
 
 test('the line under the view switch says what the model shows', () => {
-    assert.equal(logic.viewHint('asked', 2), 'The model shows the colours it is painted with.');
+    assert.equal(logic.viewHint('asked', 2), 'The model shows its own colours: the ones each mix aims for.');
     assert.match(logic.viewHint('ideal', 0), /really print as.*predicted from measured prints/);
     assert.equal(logic.viewHint('reach', 2), 'Red marks the 2 colours these filaments can\'t mix; the rest are greyed out.');
     assert.equal(logic.viewHint('reach', 1), 'Red marks the 1 colour these filaments can\'t mix; the rest are greyed out.');
@@ -612,4 +613,531 @@ test('a failed save says the engine\'s own sentence; only an unexplained one poi
         'The mixed 3MF could not be saved (boom). Try again. If it keeps happening, the Console has the details.');
     assert.equal(logic.exportError(null, 'card'),
         'The calibration card could not be saved. Try again. If it keeps happening, the Console has the details.');
+});
+
+/* ---------------------------------------------------------------- the Printed view */
+// mix_preview from the 2.4.13 engine: each colour's repeat as ink indices, each ink's printed colour.
+const PRINTED_MIX = {
+    inks: [
+        { hex: '#009BC3', printed_hex: '#0A9FC0', name: 'Cyan', code: 'C' },
+        { hex: '#C9378C', printed_hex: '#C9378C', name: 'Magenta', code: 'M' },
+        { hex: '#F6B921', name: 'Yellow', code: 'Y' },
+    ],
+    colours: [
+        { slot: 1, parts: [[0, 1], [2, 3]], pattern: [0, 2, 2, 2], hex: '#6aa84f' },
+        { slot: 2, parts: [[1, 1]], pattern: [1], hex: '#c9378c' },
+        { slot: 3, parts: [[0, 1], [1, 1]], hex: '#5a5aa0' },                  // an older engine: no pattern
+        { slot: 4, parts: [[0, 1], [7, 1]], pattern: [0, 7], hex: '#123456' },  // an ink that is not there
+        { slot: 5, pattern: [2, 2], hex: '#f6b921' },
+    ],
+};
+
+test('Printed is a fourth view, between Ideal and Out of reach, and fades into the Ideal colours', () => {
+    same(logic.VIEWS, ['asked', 'ideal', 'printed', 'reach']);
+    assert.equal(logic.effectiveView('printed', { on: true, open: true, painted: true, fresh: true }), 'printed');
+    assert.equal(logic.effectiveView('printed', { on: true, open: true, painted: true, fresh: false }), 'asked');
+    same(logic.viewPalette(PALETTE, MIX, 'printed'), logic.viewPalette(PALETTE, MIX, 'ideal'),
+        'the colour underneath the stripes is the predicted one');
+});
+
+test('each mix becomes its repeat of printed colours, in layer order', () => {
+    same(logic.printedBands(PRINTED_MIX), [
+        { slot: 1, pattern: ['#0a9fc0', '#f6b921', '#f6b921', '#f6b921'] },
+        { slot: 2, pattern: ['#c9378c'] },
+        { slot: 3, pattern: ['#0a9fc0', '#c9378c'] },
+        { slot: 5, pattern: ['#f6b921'] },
+    ]);
+    // The measured colour of an ink when the engine sends one, else the colour as entered.
+    assert.equal(logic.printedBands(PRINTED_MIX)[0].pattern[1], '#f6b921');
+    same(logic.printedBands(null), []);
+    same(logic.printedBands({ inks: PRINTED_MIX.inks, colours: [{ slot: 1, pattern: new Array(11).fill(0) }] }), [],
+        'a repeat longer than the shader holds shows its predicted colour instead');
+    same(logic.printedBands({ inks: PRINTED_MIX.inks, colours: [{ slot: 300, pattern: [0, 1] }] }), []);
+});
+
+test('the band at a height follows the export: first layer, then every layer after it, counted from the bed', () => {
+    // 0.2 mm first layer, 0.12 mm after it (engine filament_changes.layer_coordinate).
+    assert.equal(logic.layerAt(0.05, 0.12, 0.2), 0);
+    assert.equal(logic.layerAt(0.19, 0.12, 0.2), 0);
+    assert.equal(logic.layerAt(0.21, 0.12, 0.2), 1);
+    assert.equal(logic.layerAt(0.31, 0.12, 0.2), 1);
+    assert.equal(logic.layerAt(0.33, 0.12, 0.2), 2);
+    assert.equal(logic.layerAt(1.0, 0.2, 0.2), 5);
+    const p = ['c', 'y', 'y', 'y'];
+    same([0.1, 0.25, 0.4, 0.5, 0.62, 0.75].map(z => logic.bandAt(p, z, 0.12, 0.2)), ['c', 'y', 'y', 'y', 'c', 'y']);
+    assert.equal(logic.bandAt([], 1, 0.12, 0.2), null);
+    assert.equal(logic.mmPerUnit('in'), 25.4);
+    assert.equal(logic.mmPerUnit('cm'), 10);
+    assert.equal(logic.mmPerUnit('mm'), 1);
+    assert.equal(logic.mmPerUnit('furlongs'), 1);
+});
+
+test('the stripes fade by how many cycles fit in a degree of sight, and below a pixel', () => {
+    assert.equal(logic.SEE_CPD, 10);
+    assert.equal(logic.GONE_CPD, 30);
+    // C1 : Y1 at 0.12 mm from arm's length: 43.6 cycles a degree, blended.
+    assert.ok(Math.abs(logic.cyclesPerDegree(2, 0.12, 600) - 43.63) < 0.01);
+    assert.equal(logic.printedSee(2, 0.12, 600), 0);
+    // C1 : Y3 up close: 9.1 cycles a degree, plain.
+    assert.equal(logic.printedSee(4, 0.12, 250), 1);
+    const half = logic.printedSee(2, 0.12, 250);
+    assert.ok(half > 0.6 && half < 0.67, `C1 : Y1 up close is partly seen, ${half}`);
+    // Further away, never more visible.
+    const at = logic.distanceSteps().map(d => logic.printedSee(4, 0.2, d.mm));
+    at.forEach((v, i) => { if (i) assert.ok(v <= at[i - 1]); });
+    assert.equal(logic.printedSharp(0.2), 1);
+    assert.equal(logic.printedSharp(1), 0);
+    assert.ok(Math.abs(logic.printedSharp(0.525) - 0.5) < 1e-9);
+    assert.equal(logic.printedWeight({ len: 1, layer_mm: 0.12, distance_mm: 4000, layers_per_pixel: 5 }), 1,
+        'a colour of one filament is that filament at any distance');
+    assert.equal(logic.printedWeight({ len: 4, layer_mm: 0.12, distance_mm: 250, layers_per_pixel: 0.1 }), 1);
+    assert.equal(logic.printedWeight({ len: 4, layer_mm: 0.12, distance_mm: 250, layers_per_pixel: 1 }), 0);
+});
+
+test('the shader works the fade out exactly as printedWeight does', () => {
+    const viewer = fs.readFileSync(path.join(__dirname, '../ui/js/viewer.js'), 'utf8');
+    assert.match(viewer, new RegExp(`const PRINTED_BANDS = ${logic.MAX_BANDS};`));
+    assert.match(viewer, /printedDistance \* 0\.017453292519943295 \/ \(printedHead\.a \* printedLayer\)/,
+        'mm × (π/180) ÷ one repeat (texel 0 alpha: the repeat in layers, printedShape period)');
+    assert.match(viewer, /1\.0 - smoothstep\(printedSeeCpd, printedGoneCpd, printedCpd\)/);
+    assert.match(viewer, /float printedDu = fwidth\(printedU\);/);
+    assert.match(viewer, /1\.0 - smoothstep\(printedAaFrom, printedAaTo, printedDu \/ printedHead\.b\)/,
+        'stripes a pixel: layers a pixel over the thinnest stripe (texel 0 blue, printedShape thinnest)');
+    assert.match(viewer, /if \(printedLen > 1\.5\)/, 'one filament on its own is never faded');
+    assert.match(viewer, /printedZ < printedFirst \? printedZ \/ printedFirst\s*: 1\.0 \+ \(printedZ - printedFirst\) \/ printedLayer/);
+    assert.ok(Math.abs(Math.PI / 180 - 0.017453292519943295) < 1e-15);
+    const opts = logic.printedOptions({ mix: PRINTED_MIX, unit: 'cm', layer_mm: 0.16, first_layer_mm: 0.25, distance_mm: 900 });
+    same({ ...opts, bands: opts.bands.length }, { bands: 4, layer_mm: 0.16, first_layer_mm: 0.25, mm_per_unit: 10,
+        distance_mm: 1000, see_cpd: 10, gone_cpd: 30, aa_from: 0.35, aa_to: 0.7 });
+    const odd = logic.printedOptions({ mix: PRINTED_MIX, layer_mm: 0.13, first_layer_mm: 9 });
+    assert.equal(odd.layer_mm, 0.12, 'a height not offered goes back to the default, as the export does');
+    assert.equal(odd.first_layer_mm, 0.2);
+    assert.equal(odd.mm_per_unit, 1);
+    assert.equal(odd.distance_mm, 600);
+});
+
+test('the distance slider: seven log steps from up close to across the room, said in words', () => {
+    const steps = logic.distanceSteps();
+    same(steps.map(s => s.mm), [250, 400, 600, 1000, 1600, 2500, 4000]);
+    steps.forEach((s, i) => { if (i) { const r = s.mm / steps[i - 1].mm; assert.ok(r >= 1.5 && r <= 1.7, `step ${i} is ×${r}`); } });
+    assert.equal(logic.DEFAULT_DISTANCE_MM, 600);
+    assert.equal(logic.distanceText(600), 'Arm\'s length, 60 cm');
+    assert.equal(logic.distanceText(250), 'Up close, 25 cm');
+    assert.equal(logic.distanceText(1600), 'A few steps away, 1.6 m');
+    assert.equal(logic.distanceText(4000), 'Across the room, 4 m');
+    assert.equal(logic.distanceText(1000), 'Across a table, 1 m');
+    assert.equal(logic.cleanDistance(700), 600, 'a remembered value snaps to the nearest step');
+    assert.equal(logic.cleanDistance(9000), 4000);
+    assert.equal(logic.cleanDistance(-3), 600);
+    assert.equal(logic.cleanDistance('nope'), 600);
+    assert.equal(logic.cleanDistance(undefined), 600);
+    assert.equal(logic.distanceIndex(600), 2);
+    assert.equal(logic.distanceIndex(4000), 6);
+});
+
+test('the hint under the switch says the distance and the layer heights the bands are drawn at', () => {
+    assert.equal(logic.viewHint('printed', 0, { distance_mm: 600, layer_mm: 0.12, first_layer_mm: 0.2 }),
+        'The model shows the layers of each mix as they print, seen from 60 cm away (arm\'s length), however far you zoom. '
+        + 'Move the slider to see when the stripes blend. Each layer is one filament, in turn, as the layer bands print. '
+        + 'Drawn at 0.12 mm layers, first layer 0.2 mm, as chosen under Export full colour.');
+    assert.match(logic.viewHint('printed', 0, { distance_mm: 4000, layer_mm: 0.2, first_layer_mm: 0.3 }),
+        /seen from 4 m away \(across the room\).*Drawn at 0\.2 mm layers, first layer 0\.3 mm/);
+    assert.match(logic.viewHint('printed', 0), /seen from 60 cm away \(arm's length\)/, 'the defaults with nothing given');
+    const hidden = logic.viewHint('printed', 0, { distance_mm: 600, layer_mm: 0.12, first_layer_mm: 0.2, exportShown: false });
+    assert.match(hidden, /Drawn at 0\.12 mm layers, first layer 0\.2 mm\.$/);
+    assert.doesNotMatch(hidden, /Export full colour/, 'no pointer to a block that is hidden');
+    assert.match(logic.viewHint('printed', 0, { mode: 'sublayers' }),
+        /Each layer is split into thin sublayers of its filaments, as Bambu Studio prints mixed colours with "Mixed color sublayer" turned on; the first layer is one filament\./);
+    assert.match(logic.viewHint('ideal', 0, { calibrated: true }), /predicted from your own calibration card/);
+    assert.match(logic.viewHint('ideal', 0, { calibrated: false }), /predicted from measured prints/);
+});
+
+/* ---------------------------------------------------------------- calibrating */
+const TILES = [
+    { pos: 'A1', label: 'C', inks: 1 }, { pos: 'A2', label: 'M', inks: 1 },
+    { pos: 'A3', label: 'C1 : M1', inks: 2 }, { pos: 'A4', label: 'C1 : M3', inks: 2 },
+    { pos: 'A5', label: 'C3 : M1', inks: 2 }, { pos: 'B1', label: 'C1 : Y1', inks: 2 },
+    { pos: 'B2', label: 'M1 : Y1', inks: 2 }, { pos: 'B3', label: 'C1 : M1 : Y1', inks: 3 },
+    { pos: 'B4', label: 'C1 : Y3', inks: 2 }, { pos: 'A9', label: 'Y', inks: 1 },
+];
+const POSITIONS = TILES.map(t => t.pos);
+
+test('the status line: none kept, kept for these filaments, or kept for others', () => {
+    const none = logic.calibrationLine({ kept: false, applies: false, why: '' });
+    assert.equal(none.text, 'Predictions use the published mixing model. Print the calibration card, measure its tiles, '
+        + 'then calibrate here to match your printer.');
+    assert.equal(none.forget, false);
+    same(logic.calibrationLine(null), none, 'an older engine says nothing: the same line');
+    const kept = logic.calibrationLine({ kept: true, applies: true, fitted: '2026-12-08', before_median: 7.24,
+        after_median: 2.06, check_median: 2.81, tiles: 30, layer_mm: 0.12 });
+    assert.equal(kept.text, 'Calibrated to your card on 8 Dec 2026: predictions are now ΔE 2.1 off on average '
+        + '(were 7.2; ΔE 2.8 on tiles it was not fitted to).');
+    assert.equal(kept.tone, 'good');
+    assert.equal(kept.forget, true);
+    assert.equal(logic.calibrationLine({ kept: true, applies: true, fitted: '2026-01-31T10:00:00', after_median: 3 }).text,
+        'Calibrated to your card on 31 Jan 2026: predictions are now ΔE 3.0 off on average.');
+    const other = logic.calibrationLine({ kept: true, applies: false,
+        why: 'Your calibration is for other filaments (T1 Cyan, T2 Magenta). Load those again, or make and measure a new card.' });
+    assert.match(other.text, /^Your calibration is for other filaments \(T1 Cyan, T2 Magenta\)\./);
+    assert.equal(other.forget, true, 'it can still be let go of');
+    assert.match(logic.calibrationLine({ kept: true, applies: false }).text, /^Your calibration is for other filaments\./);
+    const thicker = logic.calibrationLine({ kept: true, applies: true, fitted: '2026-12-08', after_median: 2, layer_mm: 0.16 },
+        { layer_mm: 0.12 });
+    assert.equal(thicker.tone, 'near');
+    assert.match(thicker.text, /Your card was printed at 0\.16 mm layers and Export full colour is set to 0\.12 mm, so the mixes may come out a little differently\. Set 0\.16 mm to match the card\.$/);
+    assert.equal(logic.calibrationLine({ kept: true, applies: true, after_median: 2, layer_mm: 0.12 }, { layer_mm: 0.12 }).tone, 'good');
+    assert.equal(logic.dateText('not a date'), '');
+    assert.equal(logic.dateText('2026-13-01'), '');
+});
+
+test('pasted lines are read in every format the engine takes, and the ones it cannot read are named', () => {
+    const text = [
+        'Tile, Colour',            // 1: a header
+        'A1 #5a9e61',              // 2
+        'A2,#ABC',                 // 3: short hex
+        'b1;aabbcc',               // 4: no hash, small letters
+        '# measured on Tuesday',   // 5: a comment
+        '',                        // 6
+        'A3 lab 100 0 0',          // 7
+        'A4 rgb 12 200 34',        // 8
+        'A9 #12zz00',              // 9
+        'Z9 #112233',              // 10
+        'A5 rgb 300 0 0',          // 11
+        'B2 lab 53.2408 80.0925 67.2032', // 12: red
+        'not a tile #123456',      // 13
+    ].join('\r\n');
+    const parsed = logic.parseMeasured(text, POSITIONS);
+    same(parsed.values, { A1: '#5a9e61', A2: '#aabbcc', B1: '#aabbcc', A3: '#ffffff', A4: '#0cc822', B2: '#ff0000' });
+    same(parsed.exact, { A3: 'lab 100 0 0', A4: 'rgb 12 200 34', B2: 'lab 53.2408 80.0925 67.2032' },
+        'a measured reading is kept as written, so the fit gets it unrounded');
+    assert.equal(parsed.read, 6);
+    same(parsed.errors, [
+        'Line 9 (A9 #12zz00) is not a colour. Write it as #RRGGBB, then try again.',
+        'Line 10 (Z9 #112233) names tile Z9, which is not on this card. Check the position against the card\'s legend, then try again.',
+        'Line 11 (A5 rgb 300 0 0) is not a colour. Write it as A5 rgb 12 200 34 (each from 0 to 255), then try again.',
+        'Line 13 (not a tile #123456) does not start with a tile position such as A1. Write each tile as A1 #RRGGBB, '
+            + 'one a line, then try again.',
+    ]);
+    assert.equal(logic.pasteNote(parsed), '6 tiles read. 4 lines could not be read: Line 9 (A9 #12zz00) is not a colour. '
+        + 'Write it as #RRGGBB, then try again. (and 3 more)');
+    assert.equal(logic.pasteNote(logic.parseMeasured('', POSITIONS)), '');
+    same(logic.parseMeasured('A3 lab 120 0 0', POSITIONS).errors,
+        ['Line 1 (A3 lab 120 0 0) is not a colour. Write it as A3 lab 52.1 -30.2 10.0 (lightness from 0 to 100), then try again.']);
+    same(logic.parseMeasured('A1 #000000', []).values, { A1: '#000000' }, 'with no positions known, any tile is taken');
+    // The engine's own rules (engine/cmyk/calibrate.py parse_measured).
+    same(logic.parseMeasured('A1: #112233\nA2 = 445566\nAB12\t#778899', ['A1', 'A2', 'AB12']).values,
+        { A1: '#112233', A2: '#445566', AB12: '#778899' }, 'colons, equals signs and tabs separate too');
+    same(logic.parseMeasured('A1 abc', ['A1']).errors, ['Line 1 (A1 abc) is not a colour. Write it as #RRGGBB, then try again.'],
+        'three digits need the #');
+    same(logic.parseMeasured('A1 #112233\nB1 #000000\na1 #445566', ['A1', 'B1']).errors,
+        ['Line 3 (a1 #445566) gives tile A1 a second time (line 1 gave it first). Keep one of them, then try again.']);
+    same(logic.parseMeasured('Tile Colour\nWhat Else\nA1 #112233', ['A1']).errors.length, 1, 'one header line, not two');
+    same(logic.parseMeasured('Tile 112233', ['A1']).errors.length, 1, 'a line with a colour in it is not a header');
+    same(logic.parseMeasured('A1 lab 50 200 0', ['A1']).errors.length, 1, 'a* and b* stay within 150');
+    assert.match(logic.parseMeasured(`A1 ${'x'.repeat(60)}`, ['A1']).errors[0], /^Line 1 \(A1 x{34}\.\.\.\) is not a colour/);
+});
+
+test('Fit waits for six measured mixed tiles, and for every box to hold a colour', () => {
+    const six = { A3: '#111111', A4: '#222222', A5: '#333333', B1: '#444444', B2: '#555555', B3: '#666666' };
+    const five = { ...six };
+    delete five.B3;
+    const short = logic.fitState({ tiles: TILES, typed: { ...five, A1: '#0a9fc0', A2: '#c9378c' } });
+    assert.equal(short.enabled, false);
+    assert.equal(short.why, 'Measure at least 6 of the mixed tiles (the ones with two or three filaments); 5 are filled in.');
+    same(short.count, { mixed: 5, pure: 2, total: 7, invalid: [] });
+    assert.equal(logic.fitState({ tiles: TILES, typed: six }).enabled, true);
+    assert.equal(logic.fitState({ tiles: TILES, typed: six, busy: true }).enabled, false);
+    const bad = logic.fitState({ tiles: TILES, typed: { ...six, B4: '#12zz00', A1: 'blue' } });
+    assert.equal(bad.enabled, false);
+    assert.equal(bad.why, 'A1 and B4 are not colours. Write them as #RRGGBB, or clear them.');
+    assert.equal(logic.fitState({ tiles: TILES, typed: { ...six, A1: 'blue' } }).why, 'A1 is not a colour. Write it as #RRGGBB, or clear it.');
+    assert.equal(logic.fitState({ tiles: TILES, typed: { A1: 'x', A2: 'x', A3: 'x', A4: 'x', A5: 'x' } }).why,
+        'A1, A2, A3 and 2 more are not colours. Write them as #RRGGBB, or clear them.');
+    assert.match(logic.fitState({ tiles: TILES, typed: six, canFit: false }).why, /run install\.bat again/);
+    assert.equal(logic.countLine(TILES, { ...six, A1: '#0a9fc0', B4: '' }),
+        '7 of 10 tiles measured: 6 of the 7 mixed, 1 single filament. Fit needs 6 mixed.');
+    same(logic.measuredToSend(TILES, { a3: '#111111', A3: '#AbC', A4: 'nope', Q1: '#123456' }), { A3: '#aabbcc' },
+        'only tiles of this card, written as colours');
+    same(logic.measuredToSend(TILES, { A3: '#FFFFFF', A4: '#0CC822' }, { A3: 'lab 100 0 0', A5: 'lab 1 2 3' }),
+        { A3: 'lab 100 0 0', A4: '#0cc822' }, 'a pasted reading goes as written; a tile not filled in is not sent');
+    assert.equal(logic.fitState({ tiles: TILES, typed: six, minMixed: 7 }).enabled, false, 'the card says how many it needs');
+    assert.equal(logic.measuredKey('c.json', { B1: '#1', A1: '#2' }), logic.measuredKey('c.json', { A1: '#2', B1: '#1' }));
+    assert.notEqual(logic.measuredKey('c.json', { A1: '#2' }), logic.measuredKey('d.json', { A1: '#2' }));
+    assert.equal(logic.hexInput(' #AbC '), '#aabbcc');
+    assert.equal(logic.hexInput('12345'), null);
+});
+
+test('the fit in words: before, after, the check on tiles left out, and whether it is worth using', () => {
+    const res = {
+        success: true, better: true,
+        before: { median: 7.24, worst: 15.1, count: 30 }, after: { median: 2.06, worst: 5.5, count: 30 },
+        check: { median: 2.81, worst: 6, count: 24 }, before_mixed: { median: 8.4, worst: 15.1, count: 24 },
+        inks: [{ code: 'C', name: 'cyan', hex: '#009BC3', printed_hex: '#0A9FC0' }, { code: 'M', name: 'Magenta', hex: '#C9378C', printed_hex: '#c9378c' }],
+        notes: ['yellow was not measured, so its entered colour is used'],
+        per_tile: [{ pos: 'A3', label: 'C1 : M1', predicted_hex: '#5A5AA0', measured_hex: '#55559A', fitted_hex: '#56569B', de_before: 3.2, de_after: 0.6 }],
+    };
+    const said = logic.fitLines(res);
+    assert.equal(said.tone, 'good');
+    same(said.lines, [
+        'Before: the card\'s own predictions were off by ΔE 7.2 on average (worst 15.1, 30 tiles).',
+        'Fitted: off by ΔE 2.1 on average (worst 5.5) on the tiles it was fitted to.',
+        'On tiles it was not fitted to: ΔE 2.8, where the card\'s own predictions were off by ΔE 8.4. '
+            + 'This is the fairest guide to the colours you have not measured.',
+        'Cyan prints as #0A9FC0 on its own (entered as #009BC3).',
+        'Yellow was not measured, so its entered colour is used.',
+    ]);
+    assert.match(said.verdict, /closer to how your printer really prints/);
+    assert.match(logic.fitLines({ ...res, check: 3.333, before_mixed: undefined }).lines[2], /^On tiles it was not fitted to: ΔE 3\.3\. /);
+    const worse = logic.fitLines({ ...res, better: false });
+    assert.equal(worse.tone, 'near');
+    assert.match(worse.verdict, /^The fit is no closer than the card's own predictions on tiles it was not fitted to, so it is not offered\./);
+    same(logic.fitTiles(res), [{ pos: 'A3', label: 'C1 : M1', predicted: '#5a5aa0', measured: '#55559a', fitted: '#56569b', before: 3.2, after: 0.6 }]);
+    same(logic.fitTiles({}), []);
+});
+
+test('Use this calibration is offered only for a better fit of these measurements, on a card of these filaments', () => {
+    const fit = { path: 'c.json', key: 'k', res: { better: true } };
+    same(logic.useState({ fit, key: 'k', card: { matches: true } }), { show: true, enabled: true, why: '' });
+    assert.equal(logic.useState({ fit, key: 'k', card: { matches: true }, busy: true }).enabled, false);
+    assert.equal(logic.useState({ fit, key: 'other', card: { matches: true } }).show, false, 'a measurement changed since');
+    assert.equal(logic.useState({ fit: { ...fit, res: { better: false } }, key: 'k', card: { matches: true } }).show, false);
+    assert.equal(logic.useState({ fit: { ...fit, res: { better: true, saved: true } }, key: 'k', card: { matches: true } }).show, false,
+        'already in use');
+    const mismatch = logic.useState({ fit, key: 'k', card: { matches: false, why: 'This card was printed with T1 Red and T2 Blue' } });
+    assert.equal(mismatch.show, false);
+    assert.equal(mismatch.why, 'This card was printed with T1 Red and T2 Blue.');
+    assert.equal(logic.useState({ fit: null, key: 'k' }).show, false);
+    const lateMismatch = logic.useState({ fit: { ...fit, res: { better: true, matches: false, why: 'This card was printed for the Bambu Lab P3C, but the Bambu Lab A1 mini is chosen.' } },
+        key: 'k', card: {} });
+    assert.equal(lateMismatch.show, false, 'the fit\'s own word on the filaments counts when the card has none');
+    assert.match(lateMismatch.why, /^This card was printed for the Bambu Lab P3C/);
+    assert.equal(logic.useState({ fit: { ...fit, res: { better: true, matches: false } }, key: 'k', card: { matches: true } }).show,
+        true, 'the card read again since (the right printer chosen back) is the fresher word');
+    assert.equal(logic.useState({ fit, key: 'k', card: { matches: true }, canSave: false }).show, false);
+    assert.equal(logic.calibrationError({ success: false, error: 'This is not a Meshwright calibration card file. Choose the -card.json saved beside the card\'s 3MF.' }, 'Reading the card'),
+        'This is not a Meshwright calibration card file. Choose the -card.json saved beside the card\'s 3MF.');
+    assert.equal(logic.calibrationError({ success: false, thrown: 'boom' }, 'the fit'),
+        'The fit did not work (boom). Try again. If it keeps happening, the Console has the details.');
+});
+
+/* ---------------------------------------------------------------- Full colour (2.4.13) */
+test('the two ways, the Colours choice and the export method are remembered safely', () => {
+    same(logic.WAYS, ['filaments', 'full']);
+    assert.equal(logic.cleanWay('full'), 'full');
+    assert.equal(logic.cleanWay(undefined), 'filaments', 'One filament per colour unless Full colour was chosen');
+    assert.equal(logic.cleanWay('cmyk'), 'filaments');
+    same(logic.FULL_COUNTS, [0, 16, 32, 64]);
+    assert.equal(logic.cleanFullCount('32'), 32);
+    assert.equal(logic.cleanFullCount(48), 0, 'a count not offered is Auto');
+    assert.equal(logic.cleanFullCount(null), 0);
+    same(logic.fullCountOptions().map(o => [o.value, o.label]), [['0', 'Auto'], ['16', '16'], ['32', '32'], ['64', '64']]);
+    assert.ok(logic.fullCountOptions().every(o => o.title.length > 20), 'each says what it gives');
+    assert.equal(logic.cleanMethod('bands'), 'bands');
+    assert.equal(logic.cleanMethod('mixed'), 'mixed');
+    assert.equal(logic.cleanMethod(''), 'mixed', 'Bambu Studio mixed filaments by default');
+    assert.equal(logic.printedMode('mixed'), 'sublayers');
+    assert.equal(logic.printedMode('bands'), 'cycle');
+    assert.equal(logic.printedMode(undefined), 'sublayers');
+    assert.equal(logic.isFull({ mode: 'full', palette: [] }), true);
+    assert.equal(logic.isFull({ palette: [] }), false, 'a paint from Reduce colours');
+    assert.equal(logic.isFull(null), false);
+});
+
+test('the method hint says the mixed export is untested in Bambu Studio, beside the method', () => {
+    const mixed = logic.methodHint('mixed');
+    assert.match(mixed, /^For Bambu Studio 2\.5\.3 or later \(also Snapmaker Orca FullSpectrum\)/);
+    assert.match(mixed, /not yet tried in Bambu Studio itself, so print the calibration card first\.$/);
+    assert.match(logic.methodHint('bands'), /^For any slicer that paints by colour: .*Set the same layer heights in your slicer/);
+    assert.match(logic.exportSettingsHint({ layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' }, 'mixed'),
+        /^The layers are drawn and counted at 0\.12 mm, first layer 0\.2 mm; your slicer's own layer height decides the print\. Bambu's guide suggests 0\.2 mm layers with a 0\.4 mm nozzle for mixed colours\. Backing: White inside a light model/);
+    assert.match(logic.exportSettingsHint({ layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' }, 'bands'),
+        /^Set the same heights in your slicer \(0\.12 mm, first layer 0\.2 mm\)/);
+});
+
+test('without white or without black the colours are weaker, and the note says what to load', () => {
+    assert.equal(logic.weakNote(CMYWK).text, '', 'C, M, Y, white and black: nothing to say');
+    const noWhite = logic.weakNote(CMYWK.filter(i => i.code !== 'W'), { tools: true });
+    assert.equal(noWhite.white, false);
+    assert.equal(noWhite.text, 'There is no white to mix with, so the colours will be weaker: no light tints or pastels. '
+        + 'Load white in a tool and set it to Colour to get them.');
+    const noBlack = logic.weakNote(CMYWK.filter(i => i.code !== 'K'));
+    assert.equal(noBlack.text, 'There is no black to mix with, so the colours will be weaker: no deep darks or shadows. '
+        + 'Add a black ink to get them.');
+    assert.match(logic.weakNote(CMYWK.slice(0, 3)).text, /^There is no white and no black to mix with/);
+    assert.equal(logic.weakNote([{ hex: '#ffffff' }, { hex: '#000000' }, { hex: '#d22b2b' }]).text, '');
+    assert.notEqual(logic.weakNote([{ hex: '#f6b921' }, { hex: '#000000' }]).text, '', 'yellow is not white');
+    assert.equal(logic.weakNote([]).text, '', 'nothing known yet: nothing said');
+});
+
+test('a Full colour recipe reads in percent, and in codes in the compact list', () => {
+    assert.equal(logic.partsInWords([[0, 70], [2, 30]], CMYWK), 'Cyan 70 % + Yellow 30 %');
+    assert.equal(logic.partsInWords([[0, 40], [1, 30], [3, 30]], CMYWK), 'Cyan 40 % + Magenta 30 % + White 30 %');
+    assert.equal(logic.partsInWords([[4, 100]], CMYWK), 'Black on its own');
+    assert.equal(logic.partsInWords([[0, 1], [2, 3]], CMYWK), 'Cyan 25 % + Yellow 75 %', 'layers read as shares too');
+    same(logic.partsPercent([[0, 1], [1, 1], [2, 1]]), [[0, 34], [1, 33], [2, 33]], 'whole percents that add up to 100');
+    assert.equal(logic.partsCodes([[0, 70], [2, 30]], CMYWK), 'C70 Y30');
+    assert.equal(logic.partsCodes([[3, 100]], CMYWK), 'W');
+    assert.equal(logic.partsInWords([], CMYWK), '');
+    const said = logic.describeColour({ parts: [[0, 70], [2, 30]], hex: '#519E5F', asked: '#4FA060', delta_e: 1.2,
+        out_of_gamut: false }, CMYWK, 6, true);
+    assert.match(said, /^Cyan 70 % \+ Yellow 30 %\. Prints as #519E5F where the model has #4FA060\. The mix matches/);
+});
+
+test('a row shows the recipe Make full colour gave it until the preview is in', () => {
+    const entry = { slot: 3, hex: '#4FA060', name: 'green', share: 0.2,
+        recipe: { parts: [[0, 70], [2, 30]], label: 'C70 Y30', printed_hex: '#519E5F', delta_e: 1.2, out_of_gamut: false } };
+    same(logic.recipeColour(entry), { slot: 3, asked: '#4fa060', parts: [[0, 70], [2, 30]], label: 'C70 Y30',
+        hex: '#519e5f', delta_e: 1.2, out_of_gamut: false });
+    assert.equal(logic.recipeColour({ slot: 1, hex: '#ffffff' }), null, 'a paint from Reduce colours has no recipe');
+    assert.equal(logic.recipeColour(null), null);
+});
+
+test('the line above a Full colour list names the filaments loaded', () => {
+    assert.equal(logic.fullLead(24, CMYWK), '24 colours, each mixed from Cyan, Magenta, Yellow, White and Black. '
+        + 'You load only those filaments; every colour is printed by mixing them.');
+    assert.equal(logic.fullLead(1, []), '1 colour, each mixed from your filaments. You load only those filaments; '
+        + 'every colour is printed by mixing them.');
+});
+
+// mix_preview on a Full colour paint (engine 2.4.13): shares in percent, the layer cycle
+// Bambu prints with sublayers off, and the sublayers in tool order.
+const FULL_MIX = {
+    ratios: 'fine',
+    inks: [{ hex: '#009BC3', printed_hex: '#0A9FC0', name: 'Cyan', code: 'C' }, { hex: '#C9378C', name: 'Magenta', code: 'M' },
+        { hex: '#F6B921', name: 'Yellow', code: 'Y' }],
+    colours: [
+        { slot: 1, parts: [[0, 70], [2, 30]], pattern: [0, 2, 0, 0, 2, 0, 0, 2, 0, 0], sublayers: [[0, 0.7], [2, 0.3]], hex: '#519e5f' },
+        { slot: 2, parts: [[2, 60], [1, 40]], pattern: [2, 1, 2, 1, 2], sublayers: [[1, 0.4], [2, 0.6]], hex: '#e07050' },
+        { slot: 3, parts: [[1, 100]], pattern: [1], sublayers: [[1, 1]], hex: '#c9378c' },
+        { slot: 4, parts: [[0, 50], [2, 50]], hex: '#7aa070' },                     // no sublayers: from the parts
+        { slot: 5, parts: [[0, 50], [9, 50]], sublayers: [[0, 0.5], [9, 0.5]] },  // an ink that is not there
+    ],
+};
+
+test('sublayers: each layer split by the shares, lowest tool at the bottom; the first layer the pattern\'s first', () => {
+    const bands = logic.printedBands(FULL_MIX, 'sublayers');
+    same(bands, [
+        { slot: 1, mode: 'sublayers', pattern: ['#0a9fc0', '#f6b921'], fractions: [0.7, 0.3], first: '#0a9fc0' },
+        { slot: 2, mode: 'sublayers', pattern: ['#c9378c', '#f6b921'], fractions: [0.4, 0.6], first: '#f6b921' },
+        { slot: 3, pattern: ['#c9378c'] },
+        { slot: 4, mode: 'sublayers', pattern: ['#0a9fc0', '#f6b921'], fractions: [0.5, 0.5], first: '#0a9fc0' },
+    ]);
+    const b = bands[0];
+    // 0.2 mm first layer, then 0.12 mm layers: layer 1 is 0.2 to 0.32 mm, cyan to 0.284, yellow above.
+    assert.equal(logic.printedInkAt(b, 0.1, 0.12, 0.2), '#0a9fc0', 'the first layer is never split');
+    assert.equal(logic.printedInkAt(bands[1], 0.1, 0.12, 0.2), '#f6b921', 'it prints the first filament of the pattern');
+    assert.equal(logic.printedInkAt(b, 0.25, 0.12, 0.2), '#0a9fc0');
+    assert.equal(logic.printedInkAt(b, 0.29, 0.12, 0.2), '#f6b921');
+    assert.equal(logic.printedInkAt(b, 0.33, 0.12, 0.2), '#0a9fc0', 'the next layer starts at the bottom again');
+    assert.equal(logic.sublayerAt([0.4, 0.3, 0.3], 0.39), 0);
+    assert.equal(logic.sublayerAt([0.4, 0.3, 0.3], 0.4), 1);
+    assert.equal(logic.sublayerAt([0.4, 0.3, 0.3], 0.999), 2);
+    assert.equal(logic.sublayerAt([0.4, 0.3, 0.3], 1), 2, 'the very top is the top sublayer');
+    same(logic.printedShape(b), { len: 2, sublayers: true, period: 1, thinnest: 0.3 });
+    same(logic.printedShape({ slot: 1, pattern: ['#000000', '#ffffff', '#ffffff'] }), { len: 3, sublayers: false, period: 3, thinnest: 1 });
+    same(logic.printedShape(bands[2]), { len: 1, sublayers: false, period: 1, thinnest: 1 });
+});
+
+test('cycle: the recipe\'s pattern a layer at a time, up to ten layers', () => {
+    const bands = logic.printedBands(FULL_MIX, 'cycle');
+    same(bands[0], { slot: 1, pattern: ['#0a9fc0', '#f6b921', '#0a9fc0', '#0a9fc0', '#f6b921', '#0a9fc0', '#0a9fc0', '#f6b921', '#0a9fc0', '#0a9fc0'] });
+    assert.equal(logic.MAX_BANDS, 10);
+    same([0.1, 0.25, 0.37].map(z => logic.printedInkAt(bands[0], z, 0.12, 0.2)), ['#0a9fc0', '#f6b921', '#0a9fc0']);
+    assert.equal(logic.printedBands(FULL_MIX, 'cycle').length, 3, 'parts in percent with no pattern give no cycle; a missing ink none');
+    const opts = logic.printedOptions({ mix: FULL_MIX, mode: 'sublayers' });
+    assert.equal(opts.bands[0].mode, 'sublayers');
+    assert.equal(logic.printedOptions({ mix: FULL_MIX, mode: 'nonsense' }).bands[0].mode, undefined, 'anything else draws a cycle');
+});
+
+test('the fade of sublayers: one repeat is one layer, and the thinnest sublayer decides the pixel limit', () => {
+    // C70 Y30 at 0.12 mm from 60 cm: 87 cycles a degree, long blended.
+    assert.equal(logic.printedWeight({ len: 2, layer_mm: 0.12, distance_mm: 600, period: 1, thinnest: 0.3 }), 0);
+    // Up close at 0.2 mm: 21.8 cycles a degree, partly seen.
+    const close = logic.printedWeight({ len: 2, layer_mm: 0.2, distance_mm: 250, period: 1, thinnest: 0.3 });
+    assert.ok(close > 0 && close < 1, `${close}`);
+    // A layer four pixels tall (0.25 layers a pixel) has a 0.3 sublayer of 1.2 pixels: too thin to draw.
+    assert.equal(logic.printedWeight({ len: 2, layer_mm: 0.12, distance_mm: 10, layers_per_pixel: 0.25, period: 1, thinnest: 0.3 }), 0);
+    assert.equal(logic.printedWeight({ len: 2, layer_mm: 0.12, distance_mm: 10, layers_per_pixel: 0.25 }), 1,
+        'the same layer as a cycle is four pixels a stripe');
+    assert.equal(logic.printedWeight({ len: 1, layer_mm: 0.12, distance_mm: 4000, period: 1, thinnest: 1 }), 1);
+});
+
+test('the full-colour export result: mixed filaments for Bambu Studio, or layer bands', () => {
+    const mixed = logic.exportResult({
+        success: true, method: 'mixed', path: 'C:/prints/frog-full.3mf',
+        filaments: [{ tool: 1, name: 'cyan' }, { tool: 2, name: 'Magenta' }, { tool: 3, name: 'Yellow' }, { tool: 4, name: 'White' }, { tool: 5, name: 'Black' }],
+        mixes: [{ state: 6, label: 'C70 Y30' }, { state: 7, label: 'M60 Y40' }],
+        backing: { tool: 4, name: 'White', why: 'The model is mostly light.' }, layer_mm: 0.12, layers: 300,
+        slicer_steps: ['Open this file on its own in Bambu Studio 2.5.3 or later, on an empty plate.', '  '],
+    }, 'full', 'auto');
+    assert.equal(mixed.title, 'Full-colour 3MF saved');
+    assert.equal(mixed.file, 'frog-full.3mf');
+    assert.equal(mixed.stepsLabel, 'To print it, in Bambu Studio:');
+    same(mixed.lines, [
+        'Filaments: T1 Cyan, T2 Magenta, T3 Yellow, T4 White, T5 Black.',
+        '2 mixed colours, each a mixed filament: Bambu Studio lists them after the filaments.',
+        'Backing inside the walls: T4 White. The model is mostly light.',
+        'These steps are saved beside it too, in frog-full-how-to-print.txt.',
+    ]);
+    same(mixed.steps, ['Open this file on its own in Bambu Studio 2.5.3 or later, on an empty plate.']);
+    const bands = logic.exportResult({ success: true, method: 'bands', path: 'C:/p/a.3mf', layer_mm: 0.12, first_layer_mm: 0.2,
+        layers: 100, faces_before: 1000, faces_after: 5000, mixed_colours: 3, backing: null }, 'full', 'none');
+    assert.equal(bands.stepsLabel, 'Before you print, in your slicer:');
+    assert.ok(bands.lines.includes('0.12 mm layers, first layer 0.2 mm, 100 layers in all: 3 mixed colours cut into bands, 1,000 triangles became 5,000.'));
+    assert.equal(logic.exportResult({ success: true, method: 'mixed', mixes: [] }, 'full').lines[0],
+        'No colour needed mixing: each prints in one filament.');
+    assert.equal(logic.exportError({ success: false }, 'full'),
+        'The full-colour 3MF could not be saved. Try again. If it keeps happening, the Console has the details.');
+});
+
+test('with layer bands chosen, the Printed colours are the colours the bands print as', () => {
+    const mix = { colours: [{ slot: 1, hex: '#519E5F', cycle_hex: '#4F9A60' }, { slot: 2, hex: '#C9378C' }] };
+    const pal = [{ slot: 1, hex: '#4fa060' }, { slot: 2, hex: '#c9378c' }];
+    same(logic.viewPalette(pal, mix, 'ideal', { cycle: true }).map(e => e.hex), ['#4f9a60', '#c9378c'],
+        'the cycle\'s own prediction, else the mix\'s');
+    same(logic.viewPalette(pal, mix, 'printed').map(e => e.hex), ['#519e5f', '#c9378c'], 'sublayers: the mix\'s');
+});
+
+test('the page: two ways at the top of Colour printing, the Use CMYK pieces moved into Full colour, not copied', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../ui/index.html'), 'utf8');
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+    const twice = ids.filter((id, i) => ids.indexOf(id) !== i);
+    same(twice, [], 'no id appears twice');
+    assert.doesNotMatch(html, /id="chkColourMix"/, 'the Use CMYK checkbox is gone');
+    assert.doesNotMatch(html, />Use CMYK</);
+    assert.match(html, /To print many more colours by mixing\s+cyan, magenta, yellow, white and black, choose Full colour above\./);
+    const card = html.slice(html.indexOf('id="cardColour"'), html.indexOf('</section>', html.indexOf('id="cardColour"')));
+    const at = s => { const i = card.indexOf(s); assert.ok(i >= 0, s); return i; };
+    assert.ok(at('name="colourWay" value="filaments"') < at('id="colourSource"'), 'the switch is the first thing under the intro');
+    assert.ok(at('name="colourWay" value="full"') < at('id="colourWayFilaments"'));
+    const fullStart = at('id="colourWayFull"'), detail = at('id="colourDetail"');
+    for (const id of ['colourTools', 'colourInksBlock', 'colourFullWeak', 'selFullCount']) {
+        const i = at(`id="${id}"`);
+        assert.ok(i > fullStart && i < detail, `${id} is in the Full colour block, before the detail and Make full colour`);
+    }
+    assert.ok(at('id="btnColourFull"') > detail, 'Make full colour comes after the detail, beside Reduce colours');
+    for (const id of ['colourMixView', 'colourMixDistance', 'colourMixStats', 'colourMixExport', 'colourFullMethod',
+        'btnFullExport', 'colourMixCal', 'btnMixCard']) {
+        assert.ok(at(`id="${id}"`) > at('id="colourMix"'), `${id} is in Full colour's result`);
+    }
+    assert.ok(at('id="btnMixCard"') > at('id="colourMixCal"'), 'the card is made from the calibration block');
+    for (const [view, label] of [['asked', 'Model\'s colours'], ['ideal', 'Printed colours'], ['printed', 'Layers'], ['reach', 'Out of reach']]) {
+        assert.match(card, new RegExp(`data-view="${view}"[^>]*>${label}</button>`), label);
+    }
+});
+
+test('a Full colour answer has no shared recipe list: the summary says each colour is its own mix', () => {
+    const fine = { ratios: 'fine', inks: CMYWK, colours: MIX.colours };
+    const said = logic.summary(fine, PALETTE);
+    assert.equal(said.line, logic.summary(MIX, PALETTE).line, 'the same verdict on the colours');
+    assert.match(said.small, /^Each colour is its own mix of these 5 filaments, in shares of 5 % or 10 %\. ΔE is how different/);
+    assert.doesNotMatch(said.small, /recipe/);
+});
+
+test('white and black are judged as the engine judges them', () => {
+    assert.equal(logic.weakNote([{ hex: '#d0d0d0' }, { hex: '#000000' }]).white, true, 'a light grey (L* 83) lightens like a white');
+    assert.equal(logic.weakNote([{ hex: '#fce300' }, { hex: '#000000' }]).white, false, "Bambu's yellow (L* 89) is not a white");
+    assert.equal(logic.weakNote([{ hex: '#ffffff' }, { hex: '#3a3a6a', code: 'K' }]).black, true, 'the ink lettered K is the black');
+    assert.equal(logic.weakNote([{ hex: '#ffffff' }, { hex: '#1e3a1e' }]).black, true, 'darker than L* 35');
+    assert.equal(logic.weakNote([{ hex: '#ffffff' }, { hex: '#2e9d4b' }]).black, false, 'a mid green is not a black');
 });

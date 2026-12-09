@@ -499,80 +499,139 @@
                     <details id="colourFold">
                         <summary><h2>Colour printing <span class="card-sub">several filaments</span></h2></summary>
                         <p class="hint">For a printer that holds more than one filament, such as a Bambu Lab
-                        with an AMS. Meshwright reduces the model's colours to the filaments you will load,
-                        shows the result on the model, and exports a 3MF that opens already painted.</p>
+                        with an AMS. Meshwright paints the model with the filaments you will load, shows the
+                        result on the model, and exports a 3MF that opens already painted.</p>
+
+                        <!-- The two ways to print the colours (colour.js prefs.way, mix.js WAYS). Full colour
+                             hides the reduce fields and shows its own block, result and export. -->
+                        <fieldset class="colour-field colour-modes colour-way" id="colourWay">
+                            <legend class="colour-label">How to print the colours</legend>
+                            <label class="colour-mode"><input type="radio" name="colourWay" value="filaments" aria-describedby="colourWayFilamentsHint">
+                                <span><strong>One filament per colour</strong>
+                                <small id="colourWayFilamentsHint">The model's colours are reduced to the few filaments you load, and each part prints in one of them.</small></span></label>
+                            <label class="colour-mode"><input type="radio" name="colourWay" value="full" aria-describedby="colourWayFullHint">
+                                <span><strong>Full colour (mix C, M, Y, white and black)</strong>
+                                <small id="colourWayFullHint">Prints almost any colour of the model by mixing thin layers of cyan, magenta, yellow, white and black.</small></span></label>
+                        </fieldset>
 
                         <p class="colour-source" id="colourSource" role="status">Open a model to start.</p>
                         <!-- The one switch for colours in the viewport: the filaments once reduced,
                              the model's own colours before that. colour.js names it for which. -->
                         <label class="check colour-show hidden"><input type="checkbox" id="chkColourShow" checked><span>Show filament colours in the viewport</span></label>
 
-                        <!-- Filaments the printer holds: the printer is chosen in Print check,
-                             printer.js runs this box and remembers it for each printer. -->
-                        <div class="colour-field colour-holds" id="colourHoldsField">
-                            <span class="colour-label" id="colourHoldsLabel">Filaments your printer holds</span>
-                            <p class="colour-printer"><span id="colourPrinterName">No printer chosen yet.</span>
-                                <button type="button" class="link" id="btnColourPrinter">Change printer</button></p>
-                            <div class="holds-row" id="colourHoldsRow">
-                                <div class="stepper" role="group" aria-labelledby="colourHoldsLabel">
-                                    <button type="button" class="btn small" id="btnHoldsLess" aria-label="One filament fewer" title="One fewer">&minus;</button>
-                                    <input type="number" id="colourHolds" min="1" max="64" step="1" value="1" aria-labelledby="colourHoldsLabel">
-                                    <button type="button" class="btn small" id="btnHoldsMore" aria-label="One filament more" title="One more">+</button>
+                        <!-- One filament per colour: what the printer holds, how many, and how to choose them. -->
+                        <div class="colour-way-filaments" id="colourWayFilaments">
+                            <!-- Filaments the printer holds: the printer is chosen in Print check,
+                                 printer.js runs this box and remembers it for each printer. -->
+                            <div class="colour-field colour-holds" id="colourHoldsField">
+                                <span class="colour-label" id="colourHoldsLabel">Filaments your printer holds</span>
+                                <p class="colour-printer"><span id="colourPrinterName">No printer chosen yet.</span>
+                                    <button type="button" class="link" id="btnColourPrinter">Change printer</button></p>
+                                <div class="holds-row" id="colourHoldsRow">
+                                    <div class="stepper" role="group" aria-labelledby="colourHoldsLabel">
+                                        <button type="button" class="btn small" id="btnHoldsLess" aria-label="One filament fewer" title="One fewer">&minus;</button>
+                                        <input type="number" id="colourHolds" min="1" max="64" step="1" value="1" aria-labelledby="colourHoldsLabel">
+                                        <button type="button" class="btn small" id="btnHoldsMore" aria-label="One filament more" title="One more">+</button>
+                                    </div>
+                                    <button type="button" class="link hidden" id="btnHoldsReset">Reset</button>
                                 </div>
-                                <button type="button" class="link hidden" id="btnHoldsReset">Reset</button>
+                                <p class="hint hidden" id="colourHoldsResin">This is a resin printer. It prints in one
+                                material at a time, so there are no filaments to count. Choose a filament printer to
+                                print in colour.</p>
+                                <p class="hint" id="colourHoldsHint"></p>
                             </div>
-                            <p class="hint hidden" id="colourHoldsResin">This is a resin printer. It prints in one
-                            material at a time, so there are no filaments to count. Choose a filament printer to
-                            print in colour.</p>
-                            <p class="hint" id="colourHoldsHint"></p>
+
+                            <div class="colour-field">
+                                <span class="colour-label" id="colourCountLabel">How many filaments</span>
+                                <!-- colour.js builds the buttons: 2 up to what the printer holds, and + for more. -->
+                                <div class="colour-count-row">
+                                    <div class="seg colour-count" id="colourCount" role="radiogroup" aria-labelledby="colourCountLabel"></div>
+                                    <button type="button" class="btn small colour-count-more" id="btnColourCountMore"
+                                            aria-label="Offer one more filament"
+                                            title="One more filament than offered. More than your printer holds means swapping spools by hand.">+</button>
+                                </div>
+                                <p class="hint colour-count-warn hidden" id="colourCountWarn" role="status"></p>
+                                <p class="hint" id="colourCountHint">Up to what your printer holds. + offers more, if you
+                                will swap spools by hand.</p>
+                            </div>
+
+                            <fieldset class="colour-field colour-modes">
+                                <legend class="colour-label">How to group colours</legend>
+                                <label class="colour-mode"><input type="radio" name="colourMode" value="families">
+                                    <span><strong>Keep shades together</strong>
+                                    <small>Light blue, dark blue and navy all become one blue.</small></span></label>
+                                <label class="colour-mode"><input type="radio" name="colourMode" value="closest">
+                                    <span><strong>Closest match</strong>
+                                    <small>The nearest colours to the original, even if two are shades of the same colour.</small></span></label>
+                                <label class="colour-mode"><input type="radio" name="colourMode" value="primary">
+                                    <span><strong>Plain primary colours</strong>
+                                    <small>Snap to standard red, blue, yellow, black, white&hellip;</small></span></label>
+                            </fieldset>
+
+                            <fieldset class="colour-field colour-modes">
+                                <legend class="colour-label">Which colours to keep</legend>
+                                <p class="hint colour-legend-hint">When the model has more colours than filaments.</p>
+                                <label class="colour-mode"><input type="radio" name="colourPriority" value="area">
+                                    <span><strong>The biggest areas</strong>
+                                    <small>Colours that cover the most surface win. A small detail can lose its colour to a second shade of a large one.</small></span></label>
+                                <label class="colour-mode"><input type="radio" name="colourPriority" value="difference">
+                                    <span><strong>The most different colours</strong>
+                                    <small>Colours that look alike are combined first, so a small red is kept ahead of a second blue.</small></span></label>
+                            </fieldset>
+
+                            <details class="colour-owned" id="colourOwnedFold">
+                                <summary>Only use filaments I own</summary>
+                                <label class="check"><input type="checkbox" id="chkColourOwned"><span>Choose only from these colours</span></label>
+                                <p class="hint">Add the spools you have. Meshwright then matches the model to them
+                                instead of picking shades you would have to buy.</p>
+                                <ul class="colour-owned-list" id="colourOwnedList"></ul>
+                                <button type="button" id="btnColourAddOwned" class="btn small">Add a colour</button>
+                            </details>
                         </div>
 
-                        <div class="colour-field">
-                            <span class="colour-label" id="colourCountLabel">How many filaments</span>
-                            <!-- colour.js builds the buttons: 2 up to what the printer holds, and + for more. -->
-                            <div class="colour-count-row">
-                                <div class="seg colour-count" id="colourCount" role="radiogroup" aria-labelledby="colourCountLabel"></div>
-                                <button type="button" class="btn small colour-count-more" id="btnColourCountMore"
-                                        aria-label="Offer one more filament"
-                                        title="One more filament than offered. More than your printer holds means swapping spools by hand.">+</button>
+                        <!-- Full colour: the filaments to mix (the printer's Colour tools, or the inks list),
+                             how many colours, then Make full colour below. -->
+                        <div class="colour-way-full hidden" id="colourWayFull">
+                            <!-- The tools of the printer chosen in Print check: the ones set to
+                                 Colour are what is mixed (mix.js has the words, colour.js runs it). -->
+                            <div class="mix-tools hidden" id="colourTools">
+                                <div class="mix-tools-head">
+                                    <span class="colour-label" id="colourToolsLabel">Tools on your printer</span>
+                                    <button type="button" class="link mix-tools-printer">Change printer</button>
+                                </div>
+                                <div class="mix-tools-summary" id="colourToolsSummary"></div>
+                                <ul class="colour-notes mix-tools-warn" id="colourToolsWarn"></ul>
+                                <details class="colour-sub mix-tools-fold" id="colourToolsFold">
+                                    <summary>What each tool holds <small id="colourToolsCount"></small></summary>
+                                    <ol class="mix-tools-list" id="colourToolsList" aria-labelledby="colourToolsLabel"></ol>
+                                    <p class="hint">Colour tools are mixed. Support and Spare tools are left out.
+                                    Off is a tool you do not use.</p>
+                                    <button type="button" class="link hidden" id="btnColourToolsReset"
+                                            title="Undo your changes and use the tools this printer comes with">Reset to this printer's tools</button>
+                                </details>
+                                <div id="colourToolsError"></div>
                             </div>
-                            <p class="hint colour-count-warn hidden" id="colourCountWarn" role="status"></p>
-                            <p class="hint" id="colourCountHint">Up to what your printer holds. + offers more, if you
-                            will swap spools by hand.</p>
+                            <p class="hint mix-tools-note hidden" id="colourToolsNote"></p>
+
+                            <div class="mix-inks-block" id="colourInksBlock">
+                                <span class="colour-label" id="colourInksLabel">Inks: the filaments you load to mix</span>
+                                <ul class="mix-inks" id="colourInks" aria-labelledby="colourInksLabel"></ul>
+                                <div class="mix-inks-actions">
+                                    <button type="button" class="btn small" id="btnColourInkAdd">Add an ink</button>
+                                    <button type="button" class="link" id="btnColourInksReset"
+                                            title="Back to cyan, magenta, yellow, white and black">Reset to CMYWK</button>
+                                </div>
+                                <p class="hint" id="colourInksHint">Click a colour to match your spool. 2 to 9 filaments.</p>
+                            </div>
+
+                            <p class="hint mix-weak hidden" id="colourFullWeak" role="status"></p>
+                            <div class="colour-field">
+                                <label class="colour-inline" for="selFullCount"><span>Colours</span>
+                                    <select id="selFullCount" aria-describedby="colourFullCountHint"></select></label>
+                                <p class="hint" id="colourFullCountHint">How many colours the model is grouped into. Auto
+                                uses as few as keep it looking like itself, up to 64; more keeps finer shading.</p>
+                            </div>
                         </div>
-
-                        <fieldset class="colour-field colour-modes">
-                            <legend class="colour-label">How to group colours</legend>
-                            <label class="colour-mode"><input type="radio" name="colourMode" value="families">
-                                <span><strong>Keep shades together</strong>
-                                <small>Light blue, dark blue and navy all become one blue.</small></span></label>
-                            <label class="colour-mode"><input type="radio" name="colourMode" value="closest">
-                                <span><strong>Closest match</strong>
-                                <small>The nearest colours to the original, even if two are shades of the same colour.</small></span></label>
-                            <label class="colour-mode"><input type="radio" name="colourMode" value="primary">
-                                <span><strong>Plain primary colours</strong>
-                                <small>Snap to standard red, blue, yellow, black, white&hellip;</small></span></label>
-                        </fieldset>
-
-                        <fieldset class="colour-field colour-modes">
-                            <legend class="colour-label">Which colours to keep</legend>
-                            <p class="hint colour-legend-hint">When the model has more colours than filaments.</p>
-                            <label class="colour-mode"><input type="radio" name="colourPriority" value="area">
-                                <span><strong>The biggest areas</strong>
-                                <small>Colours that cover the most surface win. A small detail can lose its colour to a second shade of a large one.</small></span></label>
-                            <label class="colour-mode"><input type="radio" name="colourPriority" value="difference">
-                                <span><strong>The most different colours</strong>
-                                <small>Colours that look alike are combined first, so a small red is kept ahead of a second blue.</small></span></label>
-                        </fieldset>
-
-                        <details class="colour-owned" id="colourOwnedFold">
-                            <summary>Only use filaments I own</summary>
-                            <label class="check"><input type="checkbox" id="chkColourOwned"><span>Choose only from these colours</span></label>
-                            <p class="hint">Add the spools you have. Meshwright then matches the model to them
-                            instead of picking shades you would have to buy.</p>
-                            <ul class="colour-owned-list" id="colourOwnedList"></ul>
-                            <button type="button" id="btnColourAddOwned" class="btn small">Add a colour</button>
-                        </details>
 
                         <div class="colour-field">
                             <label class="colour-inline" for="colourDetail"><span>Smallest colour detail (mm)</span>
@@ -583,76 +642,67 @@
 
                         <div class="colour-actions" id="colourActions">
                             <button type="button" id="btnColourReduce" class="btn btn-primary" disabled>Reduce colours</button>
+                            <button type="button" id="btnColourFull" class="btn btn-primary hidden" disabled>Make full colour</button>
                         </div>
                         <div id="colourError"></div>
+                        <p class="hint hidden" id="colourFullBefore" role="status"></p>
 
                         <div class="colour-result hidden" id="colourResult">
                             <p class="colour-order" id="colourOrder"></p>
                             <ul class="colour-palette" id="colourPalette"></ul>
                             <ul class="colour-notes" id="colourNotes"></ul>
 
-                            <!-- Mixing colours from a few filaments, a layer of each in turn (mix.js has
-                                 the rules, colour.js runs it). Previewed here, saved by Export the mix. -->
-                            <div class="colour-mix" id="colourMix">
-                                <label class="check"><input type="checkbox" id="chkColourMix"><span>Use CMYK</span></label>
-                                <p class="hint">Mix colours by printing thin layers of a few filaments in turn, like
-                                printer ink. <span class="mix-honest" id="colourMixHonest">The usual Export still prints
-                                each colour as its own filament. To print the mixes, use Export the mix below.</span></p>
-                                <div class="colour-mix-body hidden" id="colourMixBody">
-                                    <!-- The tools of the printer chosen in Print check: the ones set to
-                                         Colour are what is mixed (mix.js has the words, colour.js runs it). -->
-                                    <div class="mix-tools hidden" id="colourTools">
-                                        <div class="mix-tools-head">
-                                            <span class="colour-label" id="colourToolsLabel">Tools on your printer</span>
-                                            <button type="button" class="link mix-tools-printer">Change printer</button>
-                                        </div>
-                                        <div class="mix-tools-summary" id="colourToolsSummary"></div>
-                                        <ul class="colour-notes mix-tools-warn" id="colourToolsWarn"></ul>
-                                        <details class="colour-sub mix-tools-fold" id="colourToolsFold">
-                                            <summary>What each tool holds <small id="colourToolsCount"></small></summary>
-                                            <ol class="mix-tools-list" id="colourToolsList" aria-labelledby="colourToolsLabel"></ol>
-                                            <p class="hint">Colour tools are mixed. Support and Spare tools are left out.
-                                            Off is a tool you do not use.</p>
-                                            <button type="button" class="link hidden" id="btnColourToolsReset"
-                                                    title="Undo your changes and use the tools this printer comes with">Reset to this printer's tools</button>
-                                        </details>
-                                        <div id="colourToolsError"></div>
-                                    </div>
-                                    <p class="hint mix-tools-note hidden" id="colourToolsNote"></p>
+                            <!-- One filament per colour: mixing is the other way, chosen above. -->
+                            <p class="hint colour-full-pointer" id="colourFullPointer">To print many more colours by mixing
+                            cyan, magenta, yellow, white and black, choose Full colour above.</p>
 
-                                    <div class="mix-inks-block" id="colourInksBlock">
-                                        <span class="colour-label" id="colourInksLabel">Inks: the filaments you load to mix</span>
-                                        <ul class="mix-inks" id="colourInks" aria-labelledby="colourInksLabel"></ul>
-                                        <div class="mix-inks-actions">
-                                            <button type="button" class="btn small" id="btnColourInkAdd">Add an ink</button>
-                                            <button type="button" class="link" id="btnColourInksReset"
-                                                    title="Back to cyan, magenta, yellow, white and black">Reset to CMYWK</button>
-                                        </div>
-                                        <p class="hint" id="colourInksHint">Click a colour to match your spool. 2 to 9 filaments.</p>
-                                    </div>
-
+                            <!-- Full colour's result: the views, the stats, Export full colour, calibrating
+                                 and the card (mix.js has the rules, colour.js runs it). -->
+                            <div class="colour-mix hidden" id="colourMix">
+                                <div class="colour-mix-body" id="colourMixBody">
                                     <span class="colour-label" id="colourMixViewLabel">Show on the model</span>
                                     <div class="seg small mix-view" id="colourMixView" role="radiogroup" aria-labelledby="colourMixViewLabel">
                                         <button type="button" role="radio" data-view="asked"
-                                                title="The colours the model is painted with">Asked</button>
+                                                title="The model's own colours, the ones each mix aims for">Model's colours</button>
                                         <button type="button" role="radio" data-view="ideal"
-                                                title="What each colour would really print as, mixed from these filaments">Ideal</button>
+                                                title="What each colour would really print as, mixed from these filaments">Printed colours</button>
+                                        <button type="button" role="radio" data-view="printed"
+                                                title="The layers of each mix as they print, blending as you move away">Layers</button>
                                         <button type="button" role="radio" data-view="reach"
                                                 title="Mark the colours these filaments can't mix">Out of reach</button>
+                                    </div>
+                                    <!-- The Printed view's viewing distance (mix.js distanceSteps): the stripes
+                                         fade into the mixed colour as it grows. -->
+                                    <div class="mix-distance hidden" id="colourMixDistance">
+                                        <div class="mix-distance-head">
+                                            <label for="colourMixDistanceRange">Seen from</label>
+                                            <span id="colourMixDistanceValue" aria-hidden="true">Arm's length, 60 cm</span>
+                                        </div>
+                                        <input type="range" id="colourMixDistanceRange" min="0" max="6" step="1" value="2"
+                                               aria-describedby="colourMixViewHint">
+                                        <div class="mix-distance-ends" aria-hidden="true"><span>Up close</span><span>Across the room</span></div>
                                     </div>
                                     <p class="hint" id="colourMixViewHint"></p>
                                     <div class="mix-summary" id="colourMixSummary" role="status" aria-live="polite"></div>
                                     <div class="mix-stats hidden" id="colourMixStats" role="status" aria-live="polite"></div>
                                     <div id="colourMixError"></div>
-
-                                    <!-- Export the mix: a 3MF that prints each mixed colour as layer bands,
-                                         and a calibration card. Shown for a filament printer with two or more
-                                         colour tools, or no printer (mix.js exportShows). -->
+                                    <!-- Export full colour: a 3MF for Bambu Studio's mixed filaments or in layer
+                                         bands, and the calibration card. Shown for a filament printer with two or
+                                         more colour tools, or no printer (mix.js exportShows). -->
                                     <div class="mix-export hidden" id="colourMixExport" role="group" aria-labelledby="colourMixExportLabel">
-                                        <span class="colour-label mix-export-head" id="colourMixExportLabel">Export the mix</span>
-                                        <p class="hint">Saves a 3MF that prints each mixed colour as thin layers of your
-                                        filaments in turn. This is the first version: print the calibration card first
-                                        to see how the mixes really come out, and follow the slicer steps shown after saving.</p>
+                                        <span class="colour-label mix-export-head" id="colourMixExportLabel">Export full colour</span>
+                                        <p class="hint">Saves a 3MF with every colour as a mix of your filaments. Follow the
+                                        steps shown after saving: the slicer needs one or two settings for the mixes.</p>
+                                        <fieldset class="colour-modes mix-method" id="colourFullMethod" aria-describedby="colourFullMethodHint">
+                                            <legend class="colour-label">For which slicer</legend>
+                                            <label class="colour-mode"><input type="radio" name="fullMethod" value="mixed">
+                                                <span><strong>Bambu Studio mixed filaments</strong>
+                                                <small>Bambu Studio 2.5.3 or later, or Snapmaker Orca FullSpectrum. Mixes in the slicer.</small></span></label>
+                                            <label class="colour-mode"><input type="radio" name="fullMethod" value="bands">
+                                                <span><strong>Layer bands, any slicer</strong>
+                                                <small>Each mixed colour is cut into thin bands of one filament each.</small></span></label>
+                                        </fieldset>
+                                        <p class="hint" id="colourFullMethodHint"></p>
                                         <p class="hint mix-export-note hidden" id="colourMixExportNote"></p>
                                         <div class="mix-export-settings">
                                             <label class="colour-inline" for="selMixLayer"><span>Layer height</span>
@@ -664,11 +714,69 @@
                                         </div>
                                         <p class="hint" id="colourMixExportSettingsHint"></p>
                                         <div class="mix-export-actions">
-                                            <button type="button" class="btn btn-primary small" id="btnMixExport" aria-describedby="colourMixExportNote" disabled>Export mixed 3MF…</button>
-                                            <button type="button" class="btn small" id="btnMixCard" aria-describedby="colourMixExportNote" disabled>Make calibration card…</button>
+                                            <button type="button" class="btn btn-primary small" id="btnFullExport" aria-describedby="colourMixExportNote" disabled>Export full-colour 3MF…</button>
                                         </div>
                                         <div id="colourMixExportError" role="alert"></div>
                                         <div class="mix-export-result hidden" id="colourMixExportResult" role="status" aria-live="polite"></div>
+
+                                        <!-- Calibrate to your printer: the printed card's tiles measured, the mixing
+                                             model fitted to them and kept for this printer and these filaments
+                                             (mix.js has the words, colour.js runs it). -->
+                                        <div class="mix-cal hidden" id="colourMixCal" role="group" aria-labelledby="colourMixCalLabel">
+                                            <span class="colour-label mix-export-head" id="colourMixCalLabel">Calibrate to your printer</span>
+                                            <div class="mix-cal-status" id="colourMixCalStatus" role="status" aria-live="polite"></div>
+                                            <div class="mix-export-actions">
+                                                <button type="button" class="btn small" id="btnMixCard" aria-describedby="colourMixExportNote" disabled>Make calibration card…</button>
+                                                <button type="button" class="btn small" id="btnMixCalOpen"
+                                                        title="Open the -card.json saved beside your calibration card's 3MF, then type in the colours of its printed tiles">Calibrate from your printed card…</button>
+                                                <button type="button" class="link hidden" id="btnMixCalForget"
+                                                        title="Go back to the published mixing model for this printer">Stop using it</button>
+                                            </div>
+                                            <div id="colourMixCalError" role="alert"></div>
+                                            <div class="mix-cal-card hidden" id="colourMixCalCard" role="region" aria-labelledby="colourMixCalTitle">
+                                                <div class="mix-export-title"><b id="colourMixCalTitle">Your card's tiles</b>
+                                                    <button type="button" class="link" id="btnMixCalClose"
+                                                            title="Put the table away. What you typed is kept until Meshwright closes.">Close</button></div>
+                                                <div class="mix-export-file" id="colourMixCalFile"></div>
+                                                <p class="hint mix-cal-why hidden" id="colourMixCalWhy"></p>
+                                                <p class="hint">For each printed tile, type the colour it really shows, or click the swatch
+                                                and pick it: measured with a colour meter, or picked from an evenly lit photo. Fill in at
+                                                least 6 mixed tiles; the more, the better the fit. Tiles of one filament tell it what
+                                                that filament really prints as.</p>
+                                                <details class="colour-sub mix-cal-paste" id="colourMixCalPaste">
+                                                    <summary>Paste measurements</summary>
+                                                    <label class="colour-label" for="colourMixCalPasteText">One tile a line, such as
+                                                        <span class="mono">A1 #5A9E61</span>, <span class="mono">A1 lab 52.1 -30.2 10.0</span>
+                                                        or <span class="mono">A1 rgb 12 200 34</span></label>
+                                                    <textarea id="colourMixCalPasteText" rows="4" spellcheck="false" autocomplete="off"
+                                                              aria-describedby="colourMixCalPasteNote"></textarea>
+                                                    <p class="hint" id="colourMixCalPasteNote" aria-live="polite"></p>
+                                                    <button type="button" class="btn small" id="btnMixCalPasteFill" disabled>Fill the table</button>
+                                                    <div id="colourMixCalPasteErrors" role="alert"></div>
+                                                </details>
+                                                <div class="mix-cal-table-wrap">
+                                                    <table class="mix-cal-table" aria-labelledby="colourMixCalTitle">
+                                                        <thead><tr><th scope="col">Tile, predicted, recipe</th>
+                                                            <th scope="col">Measured</th></tr></thead>
+                                                        <tbody id="colourMixCalRows"></tbody>
+                                                    </table>
+                                                </div>
+                                                <p class="hint" id="colourMixCalCount" aria-live="polite"></p>
+                                                <div class="mix-export-actions">
+                                                    <button type="button" class="btn btn-primary small" id="btnMixCalFit"
+                                                            aria-describedby="colourMixCalCount" disabled>Fit</button>
+                                                    <button type="button" class="link" id="btnMixCalClear">Clear the measurements</button>
+                                                </div>
+                                                <p class="hint mix-cal-stale hidden" id="colourMixCalStale">You changed a measurement since
+                                                this fit. Press Fit again to see the new result.</p>
+                                                <div class="mix-cal-result hidden" id="colourMixCalResult" role="status" aria-live="polite"></div>
+                                                <div class="mix-export-actions">
+                                                    <button type="button" class="btn btn-primary small hidden" id="btnMixCalUse"
+                                                            aria-describedby="colourMixCalUseNote">Use this calibration</button>
+                                                </div>
+                                                <p class="hint hidden" id="colourMixCalUseNote"></p>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -678,112 +786,115 @@
                             <p class="hint hidden" id="colourPiecesNote">While you pick pieces in Separate pieces, their
                             colours show instead. Turn off Highlight there to see the filaments again.</p>
 
-                            <!-- Choosing by hand. Each is shut until wanted; most people never need them. -->
-                            <h3 class="colour-step">Change it by hand <small>(optional)</small></h3>
-                            <div class="colour-add">
-                                <input type="color" id="colourAddHex" value="#d22b2b" aria-label="Colour of the filament to add">
-                                <button type="button" id="btnColourAddFilament" class="btn small">Add filament</button>
-                                <span class="hint" id="colourAddHint">For a colour the model barely has, such as a red mouth.</span>
-                            </div>
+                            <!-- Choosing by hand (One filament per colour). Each is shut until wanted; most
+                                 people never need them. -->
+                            <div class="colour-hand" id="colourHand">
+                                <h3 class="colour-step">Change it by hand <small>(optional)</small></h3>
+                                <div class="colour-add">
+                                    <input type="color" id="colourAddHex" value="#d22b2b" aria-label="Colour of the filament to add">
+                                    <button type="button" id="btnColourAddFilament" class="btn small">Add filament</button>
+                                    <span class="hint" id="colourAddHint">For a colour the model barely has, such as a red mouth.</span>
+                                </div>
 
-                            <details class="colour-sub" id="colourSwatchFold">
-                                <summary>Model colours &rarr; filaments</summary>
-                                <p class="hint">The model's own colours, grouped. The small number on each is the
-                                filament it prints in now (with + when it is spread over several). Click colours to
-                                select them, then pick a filament.</p>
-                                <div class="swatch-grid" id="colourSwatches" role="group" aria-label="The model's own colours"></div>
-                                <p class="hint hidden" id="colourSwatchNone">Reduce the colours again to see the list of
-                                this model's colours.</p>
-                                <div class="colour-apply" id="colourSwatchApply">
-                                    <div class="colour-apply-head">
-                                        <span class="colour-label" id="colourSwatchTargetLabel">Print the selected colours in</span>
-                                        <button type="button" id="btnColourSwatchClear" class="link" disabled>Clear selection</button>
+                                <details class="colour-sub" id="colourSwatchFold">
+                                    <summary>Model colours &rarr; filaments</summary>
+                                    <p class="hint">The model's own colours, grouped. The small number on each is the
+                                    filament it prints in now (with + when it is spread over several). Click colours to
+                                    select them, then pick a filament.</p>
+                                    <div class="swatch-grid" id="colourSwatches" role="group" aria-label="The model's own colours"></div>
+                                    <p class="hint hidden" id="colourSwatchNone">Reduce the colours again to see the list of
+                                    this model's colours.</p>
+                                    <div class="colour-apply" id="colourSwatchApply">
+                                        <div class="colour-apply-head">
+                                            <span class="colour-label" id="colourSwatchTargetLabel">Print the selected colours in</span>
+                                            <button type="button" id="btnColourSwatchClear" class="link" disabled>Clear selection</button>
+                                        </div>
+                                        <div class="filament-pick" id="colourSwatchTarget" role="radiogroup" aria-labelledby="colourSwatchTargetLabel"></div>
+                                        <button type="button" id="btnColourSwatchApply" class="btn btn-primary" disabled>Print the selected colours</button>
                                     </div>
-                                    <div class="filament-pick" id="colourSwatchTarget" role="radiogroup" aria-labelledby="colourSwatchTargetLabel"></div>
-                                    <button type="button" id="btnColourSwatchApply" class="btn btn-primary" disabled>Print the selected colours</button>
-                                </div>
-                            </details>
+                                </details>
 
-                            <details class="colour-sub" id="colourRangeFold">
-                                <summary>Colour range</summary>
-                                <p class="hint">Send every part of the model in a range of colours to one filament:
-                                all the reds, say, or everything very dark.</p>
-                                <div class="colour-presets" id="colourRangePresets">
-                                    <button type="button" class="btn small" data-preset="reds">Reds</button>
-                                    <button type="button" class="btn small" data-preset="yellows">Yellows</button>
-                                    <button type="button" class="btn small" data-preset="greens">Greens</button>
-                                    <button type="button" class="btn small" data-preset="blues">Blues</button>
-                                    <button type="button" class="btn small" data-preset="purples">Purples</button>
-                                    <button type="button" class="btn small" data-preset="whites">Whites</button>
-                                    <button type="button" class="btn small" data-preset="darks">Darks</button>
-                                </div>
-                                <label class="check"><input type="checkbox" id="chkColourHue" checked><span>Only these hues</span></label>
-                                <div class="hue-strip" id="colourHueStrip" aria-hidden="true"><div class="hue-dim" id="colourHueDimA"></div><div class="hue-dim" id="colourHueDimB"></div></div>
-                                <div class="range-grid" id="colourHueRows">
-                                    <label for="colourHueFrom">From</label>
-                                    <input type="range" id="colourHueFrom" class="hue-slider" min="0" max="360" step="1">
-                                    <input type="number" id="colourHueFromNum" min="0" max="360" step="1" aria-label="Hue from, in degrees">
-                                    <label for="colourHueTo">To</label>
-                                    <input type="range" id="colourHueTo" class="hue-slider" min="0" max="360" step="1">
-                                    <input type="number" id="colourHueToNum" min="0" max="360" step="1" aria-label="Hue to, in degrees">
-                                </div>
-                                <p class="hint">Going past red wraps round: from 330 to 30 is all the reds. A hue never
-                                includes greys, white or black; use brightness for those.</p>
-                                <span class="colour-label">How strong the colour is <small>(0 grey, 100 pure colour)</small></span>
-                                <div class="range-grid">
-                                    <label for="colourSatFrom">From</label>
-                                    <input type="range" id="colourSatFrom" min="0" max="100" step="1">
-                                    <span class="mono range-value" id="colourSatFromValue"></span>
-                                    <label for="colourSatTo">To</label>
-                                    <input type="range" id="colourSatTo" min="0" max="100" step="1">
-                                    <span class="mono range-value" id="colourSatToValue"></span>
-                                </div>
-                                <span class="colour-label">Brightness <small>(0 black, 100 brightest)</small></span>
-                                <div class="range-grid">
-                                    <label for="colourBrightFrom">From</label>
-                                    <input type="range" id="colourBrightFrom" min="0" max="100" step="1">
-                                    <span class="mono range-value" id="colourBrightFromValue"></span>
-                                    <label for="colourBrightTo">To</label>
-                                    <input type="range" id="colourBrightTo" min="0" max="100" step="1">
-                                    <span class="mono range-value" id="colourBrightToValue"></span>
-                                </div>
-                                <p class="colour-match" id="colourRangeMatch" role="status"></p>
-                                <span class="colour-label" id="colourRangeTargetLabel">Print it in</span>
-                                <div class="filament-pick" id="colourRangeTarget" role="radiogroup" aria-labelledby="colourRangeTargetLabel"></div>
-                                <button type="button" id="btnColourRangeApply" class="btn btn-primary wide" disabled>Apply to whole model</button>
-                            </details>
+                                <details class="colour-sub" id="colourRangeFold">
+                                    <summary>Colour range</summary>
+                                    <p class="hint">Send every part of the model in a range of colours to one filament:
+                                    all the reds, say, or everything very dark.</p>
+                                    <div class="colour-presets" id="colourRangePresets">
+                                        <button type="button" class="btn small" data-preset="reds">Reds</button>
+                                        <button type="button" class="btn small" data-preset="yellows">Yellows</button>
+                                        <button type="button" class="btn small" data-preset="greens">Greens</button>
+                                        <button type="button" class="btn small" data-preset="blues">Blues</button>
+                                        <button type="button" class="btn small" data-preset="purples">Purples</button>
+                                        <button type="button" class="btn small" data-preset="whites">Whites</button>
+                                        <button type="button" class="btn small" data-preset="darks">Darks</button>
+                                    </div>
+                                    <label class="check"><input type="checkbox" id="chkColourHue" checked><span>Only these hues</span></label>
+                                    <div class="hue-strip" id="colourHueStrip" aria-hidden="true"><div class="hue-dim" id="colourHueDimA"></div><div class="hue-dim" id="colourHueDimB"></div></div>
+                                    <div class="range-grid" id="colourHueRows">
+                                        <label for="colourHueFrom">From</label>
+                                        <input type="range" id="colourHueFrom" class="hue-slider" min="0" max="360" step="1">
+                                        <input type="number" id="colourHueFromNum" min="0" max="360" step="1" aria-label="Hue from, in degrees">
+                                        <label for="colourHueTo">To</label>
+                                        <input type="range" id="colourHueTo" class="hue-slider" min="0" max="360" step="1">
+                                        <input type="number" id="colourHueToNum" min="0" max="360" step="1" aria-label="Hue to, in degrees">
+                                    </div>
+                                    <p class="hint">Going past red wraps round: from 330 to 30 is all the reds. A hue never
+                                    includes greys, white or black; use brightness for those.</p>
+                                    <span class="colour-label">How strong the colour is <small>(0 grey, 100 pure colour)</small></span>
+                                    <div class="range-grid">
+                                        <label for="colourSatFrom">From</label>
+                                        <input type="range" id="colourSatFrom" min="0" max="100" step="1">
+                                        <span class="mono range-value" id="colourSatFromValue"></span>
+                                        <label for="colourSatTo">To</label>
+                                        <input type="range" id="colourSatTo" min="0" max="100" step="1">
+                                        <span class="mono range-value" id="colourSatToValue"></span>
+                                    </div>
+                                    <span class="colour-label">Brightness <small>(0 black, 100 brightest)</small></span>
+                                    <div class="range-grid">
+                                        <label for="colourBrightFrom">From</label>
+                                        <input type="range" id="colourBrightFrom" min="0" max="100" step="1">
+                                        <span class="mono range-value" id="colourBrightFromValue"></span>
+                                        <label for="colourBrightTo">To</label>
+                                        <input type="range" id="colourBrightTo" min="0" max="100" step="1">
+                                        <span class="mono range-value" id="colourBrightToValue"></span>
+                                    </div>
+                                    <p class="colour-match" id="colourRangeMatch" role="status"></p>
+                                    <span class="colour-label" id="colourRangeTargetLabel">Print it in</span>
+                                    <div class="filament-pick" id="colourRangeTarget" role="radiogroup" aria-labelledby="colourRangeTargetLabel"></div>
+                                    <button type="button" id="btnColourRangeApply" class="btn btn-primary wide" disabled>Apply to whole model</button>
+                                </details>
 
-                            <details class="colour-sub" id="colourBrushFold">
-                                <summary>Brush</summary>
-                                <p class="hint">Paint straight onto the model, for the places no colour range can
-                                find on its own.</p>
-                                <button type="button" id="btnColourBrush" class="btn wide" aria-pressed="false" disabled>Paint on model</button>
-                                <div class="seg colour-brush-mode" id="colourBrushMode" role="radiogroup" aria-label="What a click on the model does">
-                                    <button type="button" data-mode="paint" role="radio">Brush</button>
-                                    <button type="button" data-mode="replace" role="radio">Replace colour</button>
-                                    <button type="button" data-mode="fill" role="radio">Fill patch</button>
-                                </div>
-                                <p class="hint" id="colourBrushModeHint"></p>
-                                <div id="colourReplaceRow" class="hidden">
-                                    <span class="colour-label" id="colourReplaceFromLabel">Replace</span>
-                                    <div class="filament-pick" id="colourReplaceFrom" role="radiogroup" aria-labelledby="colourReplaceFromLabel"></div>
-                                </div>
-                                <span class="colour-label" id="colourBrushTargetLabel">Paint with</span>
-                                <div class="filament-pick" id="colourBrushTarget" role="radiogroup" aria-labelledby="colourBrushTargetLabel"></div>
-                                <div class="colour-inline colour-brush-size">
-                                    <label for="colourBrushSize">Brush size</label>
-                                    <input type="range" id="colourBrushSize" min="0.5" max="15" step="0.5" value="2">
-                                    <span class="mono" id="colourBrushSizeValue">2%</span>
-                                </div>
-                                <label class="colour-inline" id="colourBrushLimitRow" for="colourBrushLimit"><span>Only paint over</span>
-                                    <select id="colourBrushLimit"></select></label>
-                                <p class="hint">Drag on the model to paint; each stroke is one Undo. Drag on empty space
-                                to turn the view. Right-drag, the wheel and Shift-drag work as usual. Esc stops painting.</p>
-                            </details>
+                                <details class="colour-sub" id="colourBrushFold">
+                                    <summary>Brush</summary>
+                                    <p class="hint">Paint straight onto the model, for the places no colour range can
+                                    find on its own.</p>
+                                    <button type="button" id="btnColourBrush" class="btn wide" aria-pressed="false" disabled>Paint on model</button>
+                                    <div class="seg colour-brush-mode" id="colourBrushMode" role="radiogroup" aria-label="What a click on the model does">
+                                        <button type="button" data-mode="paint" role="radio">Brush</button>
+                                        <button type="button" data-mode="replace" role="radio">Replace colour</button>
+                                        <button type="button" data-mode="fill" role="radio">Fill patch</button>
+                                    </div>
+                                    <p class="hint" id="colourBrushModeHint"></p>
+                                    <div id="colourReplaceRow" class="hidden">
+                                        <span class="colour-label" id="colourReplaceFromLabel">Replace</span>
+                                        <div class="filament-pick" id="colourReplaceFrom" role="radiogroup" aria-labelledby="colourReplaceFromLabel"></div>
+                                    </div>
+                                    <span class="colour-label" id="colourBrushTargetLabel">Paint with</span>
+                                    <div class="filament-pick" id="colourBrushTarget" role="radiogroup" aria-labelledby="colourBrushTargetLabel"></div>
+                                    <div class="colour-inline colour-brush-size">
+                                        <label for="colourBrushSize">Brush size</label>
+                                        <input type="range" id="colourBrushSize" min="0.5" max="15" step="0.5" value="2">
+                                        <span class="mono" id="colourBrushSizeValue">2%</span>
+                                    </div>
+                                    <label class="colour-inline" id="colourBrushLimitRow" for="colourBrushLimit"><span>Only paint over</span>
+                                        <select id="colourBrushLimit"></select></label>
+                                    <p class="hint">Drag on the model to paint; each stroke is one Undo. Drag on empty space
+                                    to turn the view. Right-drag, the wheel and Shift-drag work as usual. Esc stops painting.</p>
+                                </details>
 
-                            <button type="button" id="btnColourTidy" class="btn wide" disabled>Tidy specks and edges</button>
-                            <p class="hint" id="colourTidyHint"></p>
-                            <p class="colour-edit-note hidden" id="colourEditNote" role="status"></p>
+                                <button type="button" id="btnColourTidy" class="btn wide" disabled>Tidy specks and edges</button>
+                                <p class="hint" id="colourTidyHint"></p>
+                                <p class="colour-edit-note hidden" id="colourEditNote" role="status"></p>
+                            </div>
                             <button type="button" id="btnColourClear" class="btn wide hidden"
                                     title="Takes the filament colours off so the model shows its own colours again. Undo brings the filaments back.">Back to original colours</button>
                         </div>

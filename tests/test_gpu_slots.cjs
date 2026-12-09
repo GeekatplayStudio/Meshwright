@@ -252,3 +252,30 @@ test('a model turned or moved on screen is not kept under the engine\'s key', ()
     assert.equal(v.detachModel().key, null, 'a copy drawn without a key is never reused');
     assert.equal(v.detachModel(), null, 'nothing on screen: nothing to keep');
 });
+
+test('a tab left in the Printed view comes back in it, with its own bands', () => {
+    const v = bareViewer();
+    const g = box(10);
+    const count = new Float32Array(g.vertices).length / 3;
+    const slots = new Uint8Array(count).fill(1);
+    v.loadGeometry({ ...g, paint_slots: slots }, null, { gpuKey: [3, null], fresh: true });
+    v.showPaint([{ slot: 1, hex: '#808080' }]);
+    const bands = [{ slot: 1, pattern: ['#ff0000', '#0000ff'] }];
+    v.showPrinted({ bands, layer_mm: 0.12, first_layer_mm: 0.2, mm_per_unit: 1, distance_mm: 600 });
+    const mine = v.printedLook.material;
+    const slot = v.detachModel();
+    assert.equal(v.printed, null, 'the empty viewer shows nothing in Printed');
+
+    // Another model, painted and shown plain, meanwhile.
+    const other = box(20);
+    v.loadGeometry({ ...other, paint_slots: new Uint8Array(new Float32Array(other.vertices).length / 3).fill(2) }, null,
+        { gpuKey: [9, null], fresh: true });
+    v.showPaint([{ slot: 2, hex: '#00ff00' }]);
+    assert.equal(v.mesh.material, v.materials.paint);
+
+    assert.ok(v.attachModel(slot));
+    assert.equal(v.mesh.material, mine, 'back in Printed');
+    assert.equal(v.mesh.geometry.getAttribute('paintSlot').array, slots);
+    const data = v.printedLook.texture.image.data;
+    assert.equal(data[1 * 12 * 4], 2, 'its own bands are in the texture again');
+});
