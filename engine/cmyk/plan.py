@@ -31,6 +31,11 @@ T6_TOLERANCE = 1.0
 # (CIE L*, 0 black to 100 white). The roadmap's figure: a forest green or a mid blue
 # sits above it, and putting one of those in place of C + M + Y would change the hue.
 BLACK_L = 35.0
+# T6 swaps one recipe for another only when the two print as neighbours: no further
+# apart than this (DE2000 between the two printed colours). Recipes in the palette are
+# never closer than palette.MERGE_DE (3); 10 is still the same colour family, where 25
+# is white for green or grey for violet.
+T6_SAME_LOOK = 10.0
 
 # Cyan, magenta, yellow, white and black, the five a seven-tool printer such as the
 # Bambu Lab H2C or P3C holds for colour (the other two go to support and a spare).
@@ -85,14 +90,23 @@ def black_ink(inks) -> int | None:
     return darkest if lightness[darkest] < BLACK_L else None
 
 
-def _choose(de, recipes, black) -> np.ndarray:
+def _choose(de, recipes, black, limit: float = GAMUT.OUT_OF_GAMUT) -> np.ndarray:
     """
     T6: for each row of `de` (target x recipe DE2000), the recipe with the fewest inks
     among those within T6_TOLERANCE of the nearest; then one with the black ink in it;
     then the nearest of those.
+
+    Two things a simpler recipe may not do. It may not take a colour that can be matched
+    (within `limit`) out of reach: the person would be told it cannot be printed when it
+    can. And it may not look like another colour altogether than the nearest recipe
+    (T6_SAME_LOOK): far from the target, "one DE further off" says nothing about hue,
+    and a pale green would print white because white is one filament.
     """
     nearest = de.min(axis=1, keepdims=True)
     near = de <= nearest + T6_TOLERANCE
+    near &= (de <= limit) | (nearest > limit)
+    labs = np.array([r["lab"] for r in recipes], dtype=np.float64)
+    near &= GAMUT.distances(labs, labs)[de.argmin(axis=1)] <= T6_SAME_LOOK
     inks = np.array([len(r["parts"]) for r in recipes], dtype=np.float64)
     no_black = np.array([0.0 if black is not None and any(i == black for i, _ in r["parts"]) else 1.0
                          for r in recipes])
@@ -126,7 +140,7 @@ def plan(colours, inks=None, shares=None, limit: float = GAMUT.OUT_OF_GAMUT, few
     targets = [CM.hex_to_lab(c) for c in asked]
     if fewer_swaps and asked:
         table = GAMUT.distances(targets, [r["lab"] for r in recipes])
-        best = _choose(table, recipes, black_ink(inks))
+        best = _choose(table, recipes, black_ink(inks), limit)
         de = table[np.arange(len(asked)), best]
     else:
         best, de = GAMUT.nearest(targets, [r["lab"] for r in recipes])

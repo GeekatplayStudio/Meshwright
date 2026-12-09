@@ -2,6 +2,37 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.11] - 2026-12-08
+
+A second engineer's review of 2.4.10's mixed export, every finding checked before it was taken.
+
+### Fixed
+- **A model saved with four decimals no longer exports with tiny holes.** A corner exactly a
+  ten-thousandth of a millimetre from a layer boundary was counted on the boundary for one step of
+  the cut and off it for the next, and a sliver of surface went missing there. Both steps now read
+  the same answer, and the export stays one closed solid.
+- **Fewer tool changes no longer changes the colour.** The simpler recipe is taken only when it
+  prints within ΔE 10 of the nearest and keeps a colour in reach that was. Before, a pale green
+  could print white and a violet grey, because they were "one filament".
+- **A refusal comes before the save dialog.** A backing no tool holds, or a calibration card too
+  big for the plate, is said before you pick a file, not after.
+- **A file that cannot be saved is said in plain words** (open in another program, a character
+  Windows does not allow, a folder that does not allow saving), not as a Windows error code.
+- **An export finished on another tab keeps its result.** Come back to the tab and the card with
+  the slicer steps is there, not only a passing notice.
+
+### Changed
+- **The export says what will not mix.** A flat top or bottom is printed in one layer, so a mixed
+  colour there shows one filament of its recipe; when much of the mixed colour lies flat, or the
+  model is too thin to hold a whole recipe, the card under the button says so.
+- **Measure the calibration card on the sides.** The legend and the how-to-print file now say to
+  read each tower on a side wall: its top is one layer and one filament.
+- **Mixed 3MFs save about twice as fast** (940,000 faces: 2.7 s to 1.4 s) and are about a fifth
+  bigger; the model inside is the same, byte for byte. The ordinary colour 3MF uses the same writer.
+- **The cut needs about half the memory** on big models: it works through the surface in slices.
+- The export card's warnings, errors and settings are read out by screen readers, and the keyboard
+  lands on a button that can be pressed when the result is closed.
+
 ## [2.4.10] - 2026-12-08
 
 Print the mixes: a 3MF that prints every mixed colour as its layers, and a calibration card.

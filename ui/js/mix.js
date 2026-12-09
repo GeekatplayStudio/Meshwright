@@ -644,6 +644,10 @@
             const lines = [];
             const fil = logic.filamentList(r.filaments);
             const layer = num(r.layer_mm), first = num(r.first_layer_mm);
+            // What did not go as asked (engine `notes`), unless the backing line says it already.
+            const why = r.backing && typeof r.backing === 'object' ? sentence(r.backing.why) : '';
+            const notes = (Array.isArray(r.notes) ? r.notes : [])
+                .filter(n => typeof n === 'string' && n.trim()).map(sentence).filter(n => n !== why);
             if (kind === 'card') {
                 const tiles = Math.max(0, Math.round(num(r.tiles) || 0));
                 const rows = Math.max(0, Math.round(num(r.rows) || 0)), cols = Math.max(0, Math.round(num(r.cols) || 0));
@@ -656,9 +660,11 @@
                 }
                 if (fil) lines.push(`Filaments: ${fil}.`);
                 if (r.backing !== undefined) lines.push(logic.backingLine(r.backing, asked));
+                lines.push(...notes);
             } else {
                 if (fil) lines.push(`Filaments: ${fil}.`);
                 lines.push(logic.backingLine(r.backing, asked));
+                lines.push(...notes);
                 const before = num(r.faces_before), after = num(r.faces_after);
                 const layers = Math.max(0, Math.round(num(r.layers) || 0));
                 const mixed = Math.max(0, Math.round(num(r.mixed_colours) || 0));
@@ -685,6 +691,12 @@
                 steps,
                 stepsLabel: kind === 'card' ? 'Before you print the card, in your slicer:' : 'Before you print, in your slicer:',
             };
+        },
+
+        /* Whether the result or the error of a save shows on the tab on screen: a mixed
+           3MF is of one tab's model (`tab`), the calibration card ('') of none. */
+        exportBelongs(tab, tabNow) {
+            return !tab || String(tab) === String(tabNow || '');
         },
 
         /* A failed save in words: the engine's own sentence when it gave one (it already

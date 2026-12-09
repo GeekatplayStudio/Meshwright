@@ -82,6 +82,7 @@
     let mixExporting = '';
     let mixExportShown = null;
     let mixExportError = '';
+    let mixExportErrorTab = '';  // the tab whose save failed ('' for the card, which is of no model)
     let mixExportDrawn = null;   // the result the box was last built for: rebuilt only when it changes
     const MIX_EXPORT_MISSING = 'This copy of Meshwright cannot export mixed colours yet: its desktop part is older '
         + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
@@ -994,7 +995,14 @@
         }
         // With the printer's tools the question is about this paint too (the stats).
         const want = mixSource().use === 'tools' ? `${mixWantKey()}|${mixModel()}` : mixWantKey();
-        if ((mixFresh() && mixStatsFresh()) || want === mixAsked) return;
+        if (mixFresh() && mixStatsFresh()) {
+            // What is on screen answers this. A question still on its way is about
+            // something else by now (a layer height tried and put back): dropped, or its
+            // answer would replace this one and stay faded with nothing asked after it.
+            if (mixAsked && mixAsked !== want) { clearTimeout(mixTimer); mixSeq++; mixAsked = ''; }
+            return;
+        }
+        if (want === mixAsked) return;
         mixAsked = want;
         clearTimeout(mixTimer);
         const seq = ++mixSeq;
@@ -1360,7 +1368,8 @@
             : (said.note || '');
         card.title = said.ready ? 'Save a card of small test tiles, one for each mix, to print first and compare'
             : (said.note || '');
-        $('colourMixExportError').innerHTML = mixExportError ? `<div class="ring-note">${text(mixExportError)}</div>` : '';
+        const failed = mixExportError && L.exportBelongs(mixExportErrorTab, tabNow) ? mixExportError : '';
+        $('colourMixExportError').innerHTML = failed ? `<div class="ring-note">${text(failed)}</div>` : '';
         renderMixExportResult();
     }
 
@@ -1368,8 +1377,7 @@
         const box = $('colourMixExportResult');
         // A mixed 3MF is of one tab's model, so its result shows on that tab only; the
         // calibration card is of no model and shows on any.
-        const r = mixExportShown && (!mixExportShown.tab || mixExportShown.tab === String(tabNow || ''))
-            ? mixExportShown : null;
+        const r = mixExportShown && MX().exportBelongs(mixExportShown.tab, tabNow) ? mixExportShown : null;
         if (mixExportDrawn === r) return;
         mixExportDrawn = r;
         box.classList.toggle('hidden', !r);
@@ -1390,6 +1398,9 @@
         const next = L.cleanExport({ ...prefs.mix, [key]: value });
         prefs.mix = { ...prefs.mix, ...next };
         savePrefs();
+        // A refusal was about the settings as they were ("No tool holds white..."):
+        // it goes once one is changed.
+        mixExportError = '';
         // The stats are counted at these heights: asked again, faded until then.
         renderMix();
         scheduleMix();
@@ -1404,6 +1415,7 @@
         if (!L || mixExporting || (kind === 'mixed' && busy)) return;
         if (!fn) {
             mixExportError = api() ? MIX_EXPORT_MISSING : 'Meshwright is still starting. Try again in a moment.';
+            mixExportErrorTab = '';
             renderMixExport();
             return;
         }
@@ -1434,6 +1446,7 @@
             if (app().setStatus) app().setStatus('');
         } else if (!res || !res.success) {
             mixExportError = L.exportError(res, kind);
+            mixExportErrorTab = tab;
             if (app().setStatus) app().setStatus('Export the mix: that did not work, see Colour printing for why', 'error', 5000);
         } else {
             mixExportShown = { ...L.exportResult(res, kind, s.backing), tab };
@@ -1445,6 +1458,15 @@
             const box = $('colourMixExportResult');
             if (box && box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
         }
+    }
+
+    /* A mixed 3MF that was saved while its tab was not on screen (tabs.js kept the
+       answer): its result box, with the slicer steps, now that the tab is back. */
+    function exported(res, tab) {
+        const L = MX();
+        if (!L || !res || !res.success) return;
+        mixExportShown = { ...L.exportResult(res, 'mixed', L.cleanExport(prefs.mix).backing), tab: String(tab || '') };
+        renderMixExport();
     }
 
     function setMixOn(on) {
@@ -2725,7 +2747,10 @@
             if (!e.target.closest('[data-dismiss]')) return;
             mixExportShown = null;
             renderMixExport();
-            $('btnMixExport').focus();
+            // The box under the pointer is gone: focus goes to a control that can take
+            // it (a disabled button cannot, and the keyboard would start from the top).
+            const next = [$('btnMixExport'), $('btnMixCard'), $('selMixLayer')].find(el => el && !el.disabled);
+            if (next) next.focus();
         });
 
         const toolsFold = $('colourToolsFold');
@@ -2750,7 +2775,7 @@
     });
 
     window.meshwrightColour = {
-        refresh, clear, dropPaintView, stopBrush, logic, checkWalls, snapshot, restore, leave,
+        refresh, clear, dropPaintView, stopBrush, logic, checkWalls, snapshot, restore, leave, exported,
         // Whether the model on screen is painted with filaments (Open in slicer picks a filament slicer).
         painted: () => !!paint() && hasModel(),
     };

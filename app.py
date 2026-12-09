@@ -522,11 +522,12 @@ class AppApi:
         """
         The mixed 3MF. The window sends no path and is asked where with the save dialog
         the other exports use; an assistant or a test gives one. What the engine can
-        refuse without the dialog (nothing painted) is refused before it opens.
+        refuse without the dialog (nothing painted, no recipe, no tool for the backing
+        asked) is refused before it opens.
         """
         if not path:
-            self.svc._painted()
-            self.svc._mix_settings(printer_id, layer_mm, first_layer_mm)
+            with self.svc.lock:
+                self.svc._mixed_plan(self.svc._painted(), printer_id, layer_mm, first_layer_mm, backing)
             path = self._save_dialog(self.svc.default_export_name("-mixed", ".3mf"), _MIXED_3MF)
             if not path:
                 return {"success": False, "canceled": True}
@@ -535,9 +536,11 @@ class AppApi:
     @_guarded
     def mixing_card(self, path: str = "", printer_id: str = "", layer_mm: float = 0.0,
                     first_layer_mm: float = 0.0, backing: str = "auto") -> dict:
-        """The calibration card, with its legend and data beside it. Needs no model."""
+        """The calibration card, with its legend and data beside it. Needs no model.
+        What can be refused before the save dialog (backing, card too big for the
+        plate) is refused before it opens."""
         if not path:
-            self.svc._mix_settings(printer_id, layer_mm, first_layer_mm)
+            self.svc._card_plan(printer_id, layer_mm, first_layer_mm, backing)
             path = self._save_dialog("mixing-card.3mf", _MIXED_3MF)
             if not path:
                 return {"success": False, "canceled": True}

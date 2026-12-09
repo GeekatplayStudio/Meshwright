@@ -523,6 +523,29 @@ const EXPORTED = {
     ],
 };
 
+test('a mixed 3MF\'s result or error shows on its own tab only; the card\'s on any', () => {
+    assert.ok(logic.exportBelongs('t1', 't1'));
+    assert.ok(!logic.exportBelongs('t1', 't2'), 'another model\'s tab: not its save');
+    assert.ok(!logic.exportBelongs('t1', null));
+    assert.ok(logic.exportBelongs('', 't2'), 'the calibration card is of no model');
+    assert.ok(logic.exportBelongs(undefined, null));
+});
+
+test('what did not go as asked is said in the result box, once', () => {
+    const none = 'No tool holds white or black, so there is no backing: the colour fills the part. '
+        + 'Load white or black on a tool for brighter or deeper colours.';
+    const said = logic.exportResult({ ...EXPORTED, backing: null, notes: [none, '  ', 7] }, 'mixed', 'auto');
+    assert.equal(said.lines[1], 'No backing: the inside prints in the object\'s own filament in your slicer.');
+    assert.equal(said.lines[2], none, 'why Auto chose nothing, and what to do about it');
+    const swapped = 'Auto would take white, but no tool holds white, so black backs the colours instead.';
+    const other = logic.exportResult({ ...EXPORTED, backing: { tool: 5, name: 'Black', why: swapped }, notes: [swapped] }, 'mixed', 'auto');
+    assert.equal(other.lines.filter(l => l.includes('Auto would take white')).length, 1, 'not said twice');
+    assert.equal(logic.exportResult({ ...EXPORTED, notes: undefined }, 'mixed', 'auto').lines.length,
+        logic.exportResult(EXPORTED, 'mixed', 'auto').lines.length);
+    const card = logic.exportResult({ success: true, path: 'c.3mf', tiles: 4, backing: null, notes: [none] }, 'card', 'auto');
+    assert.equal(card.lines[card.lines.length - 1], none);
+});
+
 test('after a mixed 3MF is saved: the file, the filaments, the backing, the triangles and the slicer steps', () => {
     const said = logic.exportResult(EXPORTED, 'mixed', 'auto');
     assert.equal(said.title, 'Mixed 3MF saved');

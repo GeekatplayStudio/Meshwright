@@ -185,6 +185,14 @@
             return Math.max(min, Math.min(max, share));
         },
 
+        /* Whether an answer that finished away from its tab is put aside for the panel
+           that shows it once the tab is back: the results of the checks, and a saved
+           mixed 3MF, whose slicer steps are shown nowhere else in the window. */
+        keeps(name, res) {
+            if (!res || typeof res !== 'object' || !res.success) return false;
+            return !!(res.report || res.ring || res.flow) || name === 'export_mixed';
+        },
+
         /* A result without its geometry: what a tab keeps of an answer it did not draw. */
         strip(res) {
             if (!res || typeof res !== 'object') return res;
@@ -456,7 +464,7 @@
                 v.updated = true;
                 follow(v, res);
             }
-            if (res.success && (res.report || res.ring || res.flow)) {
+            if (logic.keeps(name, res)) {
                 v.kept = v.kept || [];
                 v.kept.push({ name, res: logic.strip(res) });
                 if (v.kept.length > 8) v.kept.shift();
@@ -477,7 +485,9 @@
             return;
         }
         if (!res.success || (!what && res.state_id == null)) return;
-        const saved = res.result && res.result.filename ? ` Saved ${res.result.filename}.` : '';
+        const file = res.result && res.result.filename ? res.result.filename
+            : (name === 'export_mixed' && res.path ? String(res.path).split(/[\\/]/).pop() : '');
+        const saved = file ? ` Saved ${file}.` : '';
         toast(`tab-done-${tab}`, {
             kind: 'ok', ms: 9000,
             title: `${what || 'A change'} finished in ${who}`,
@@ -683,6 +693,7 @@
                 if (k.res.report && k.name === 'check_printability' && window.meshwrightPrinter.restore) window.meshwrightPrinter.restore(k.res.report);
                 if (k.res.ring && k.name === 'measure_ring' && window.meshwrightRing.restore) window.meshwrightRing.restore({ report: k.res.ring });
                 if (k.res.flow && k.name === 'make_printable' && window.meshwrightFlow) window.meshwrightFlow.restore(k.res.flow);
+                if (k.name === 'export_mixed' && window.meshwrightColour && window.meshwrightColour.exported) window.meshwrightColour.exported(k.res, id);
             });
         }
         if (!saved) return;

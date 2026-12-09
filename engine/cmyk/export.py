@@ -188,6 +188,38 @@ def choose_backing(choice: str, tools: dict, printed=None, for_card: bool = Fals
     return None, notes
 
 
+# ---------------------------------------------------------------- what cannot mix
+# A face this close to level (the cosine of 8 degrees) is printed in one layer or in
+# stripes millimetres wide: one filament of its recipe at a time, never the mix.
+FLAT_NORMAL_Z = 0.99
+# Said only when this much of the mixed colour lies flat.
+FLAT_SHARE = 0.05
+
+
+def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int, layer_mm: float) -> list:
+    """Sentences about mixed colours the layers cannot mix: on flat faces, or on too few layers."""
+    face_recipe = np.asarray(face_recipe, dtype=np.int64)
+    mixed = np.array([len(set(p)) > 1 for p in pattern_list], dtype=bool)
+    on_mixed = mixed[face_recipe] if len(face_recipe) else np.zeros(0, dtype=bool)
+    notes = []
+    if not on_mixed.any():
+        return notes
+    area = np.asarray(mesh_mm.area_faces, dtype=np.float64)
+    flat = on_mixed & (np.abs(np.asarray(mesh_mm.face_normals)[:, 2]) > FLAT_NORMAL_Z)
+    share = float(area[flat].sum() / max(float(area[on_mixed].sum()), 1e-12))
+    if share >= FLAT_SHARE:
+        notes.append(f"About {share * 100:.0f}% of the mixed colour lies on flat faces (tops and bottoms). A flat "
+                     "face is printed in one layer, so it shows one filament of its recipe, not the mix. Turn the "
+                     "model so those colours are on its sides, or expect them in a single colour.")
+    used = np.unique(face_recipe[on_mixed])
+    longest = max(used, key=lambda r: len(pattern_list[r]))
+    if layers < len(pattern_list[longest]):
+        notes.append(f"This model is only {layers} layer{'s' if layers != 1 else ''} of {layer_mm:g} mm tall, fewer "
+                     f"than the {len(pattern_list[longest])} that {labels[longest]} takes to mix, so it prints as "
+                     "single filaments. Check its size (Scale) and the unit it was made in, then export again.")
+    return notes
+
+
 # ---------------------------------------------------------------- what to do in the slicer
 def slicer_steps(layer_mm: float, first_layer_mm: float, backing, filament_list) -> list:
     """The settings the person must make in the slicer, as plain sentences, in order."""

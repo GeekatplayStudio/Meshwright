@@ -111,6 +111,15 @@ test('a mixed 3MF is saved from its own tab\'s model; the calibration card belon
     assert.equal(logic.DOING.mixing_card, undefined, 'never announced as work finished in another tab');
 });
 
+test('a mixed 3MF saved while its tab was away is kept for its result box', () => {
+    assert.ok(logic.keeps('export_mixed', { success: true, state_id: 4, path: 'C:/x/frog-mixed.3mf', slicer_steps: ['a'] }));
+    assert.ok(!logic.keeps('export_mixed', { success: false, error: 'no' }), 'a failure is said in the toast');
+    assert.ok(!logic.keeps('export_mixed', { success: false, canceled: true }));
+    assert.ok(logic.keeps('check_printability', { success: true, report: {} }));
+    assert.ok(!logic.keeps('undo', { success: true, state_id: 5 }), 'a change is fetched with the tab, not kept');
+    assert.ok(!logic.keeps('undo', null));
+});
+
 test('what a tab keeps of an answer it did not draw has no geometry in it', () => {
     const res = { success: true, tab_id: 't1', state_id: 4, preview: { vertices: 'AAAA' }, uv_layout: { lines: [1] },
         analysis: { score: 90 } };

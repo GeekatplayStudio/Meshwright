@@ -172,7 +172,9 @@ vertical-align:middle;margin-right:4px}} .m{{color:#777}} .blank{{width:160px}}
 <h1>{html.escape(title)}</h1>
 <p>Layer height {layer_mm:g} mm, first layer {first_mm:g} mm. Backing: {back}. Filaments: {ink_line}.</p>
 <p>Row A is the back row, beside the small marker cube; columns count from the left. Measure every tile
-in one sitting, under the same light, and write each colour in the Measured column.</p>
+on one of its side walls, not on its top: the top is a single layer and shows one filament of the recipe,
+not the mix. Measure them all in one sitting, under the same light, and write each colour in the Measured
+column.</p>
 {''.join(grid)}
 {''.join(listed)}
 <p>Predicted colours are Meshwright's mixing model (prusa-fdm-mixer, re-implemented), before any

@@ -42,6 +42,12 @@ def _printer_name(machine) -> str | None:
     return P.display_name(machine) if machine else None
 
 
+def _cannot_write(path: str) -> str:
+    return (f"Meshwright could not save {os.path.basename(path)} in {os.path.dirname(path)}. The file may be "
+            "open in another program, its name may hold a character Windows does not allow, or the folder may "
+            "not allow saving. Close it there or choose another name or folder, then try again.")
+
+
 def _lightness(hex_: str) -> float:
     from engine import colour_math as CM
     return float(CM.hex_to_lab(hex_)[0])
@@ -636,6 +642,65 @@ class ColourServiceMixin:
         machine, tools = self._mix_tools(printer_id)
         return layer, first, machine, tools
 
+    def _mixed_plan(self, st, printer_id, layer_mm, first_layer_mm, backing) -> dict:
+        """
+        Everything a mixed export decides before it writes: the settings, the recipes
+        and the backing, each refused in words. Cheap (no geometry), so the window asks
+        it before the save dialog opens and a refusal ("No tool holds white") comes
+        before a file is picked, not after.
+        """
+        from engine.cmyk import export as MIXOUT
+        from engine.cmyk import plan as MIX
+        from engine.cmyk import tools as TOOLS
+
+        layer, first, machine, tools = self._mix_settings(printer_id, layer_mm, first_layer_mm)
+        palette = st.paint["palette"]
+        slots = st.paint["slots"].astype(np.int64)
+        if len(slots) != len(st.mesh.faces):
+            _fail("The colours no longer match the model's faces. Reduce the colours again, then export.")
+        area = np.bincount(np.clip(slots, 0, len(palette)), weights=np.asarray(st.mesh.area_faces),
+                           minlength=len(palette) + 1)[1:]
+        try:
+            found = MIX.plan([e["hex"] for e in palette], TOOLS.colour_inks(tools),
+                             shares=[float(a) for a in area / max(float(area.sum()), 1e-12)])
+        except ValueError as why:
+            _fail(f"{str(why).rstrip('.')}. Check the tools under Use CMYK, then try again.")
+        parts = [c["parts"] for c in found["colours"]]
+        try:
+            chosen, notes = MIXOUT.choose_backing(backing, tools, [(c["hex"], a) for c, a in
+                                                                   zip(found["colours"], area)])
+        except MIXOUT.ExportError as why:
+            _fail(str(why))
+        return {"layer": layer, "first": first, "machine": machine, "tools": tools, "palette": palette,
+                "slots": slots, "area": area, "found": found, "parts": parts,
+                "patterns": MIXOUT.patterns(parts, tools), "chosen": chosen, "notes": notes}
+
+    def _card_plan(self, printer_id, layer_mm, first_layer_mm, backing) -> dict:
+        """What a calibration card decides before it is built: the settings, the
+        recipes, the backing and whether the card fits the plate, each refused in
+        words. The window asks it before the save dialog opens, like _mixed_plan."""
+        from engine.cmyk import card as CARD
+        from engine.cmyk import export as MIXOUT
+        from engine.cmyk import tools as TOOLS
+
+        layer, first, machine, tools = self._mix_settings(printer_id, layer_mm, first_layer_mm)
+        try:
+            chosen, notes = MIXOUT.choose_backing(backing, tools, for_card=True)
+        except MIXOUT.ExportError as why:
+            _fail(str(why))
+        inks = TOOLS.colour_inks(tools)
+        recipes = CARD.recipes(inks)
+        rows, cols = CARD.layout(len(recipes))
+        card_mm = CARD.size(rows, cols)
+        build = (machine or {}).get("build_mm")
+        if machine and not CARD.fits(card_mm, build):
+            _fail(f"The card is {card_mm[0]:g} x {card_mm[1]:g} mm, larger than the plate of the "
+                  f"{_printer_name(machine)} ({float(build[0]):g} x {float(build[1]):g} mm). Mark fewer tools "
+                  "as Colour under What each tool holds, then make the card again.")
+        return {"layer": layer, "first": first, "machine": machine, "tools": tools, "inks": inks,
+                "numbers": MIXOUT.colour_tools(tools), "chosen": chosen, "notes": notes,
+                "recipes": recipes, "rows": rows, "cols": cols, "card_mm": card_mm}
+
     def export_mixed(self, path: str, printer_id: str = "", layer_mm: float = 0.0, first_layer_mm: float = 0.0,
                      backing: str = "auto", scale_unit: str = "mm") -> dict:
         """
@@ -653,33 +718,17 @@ class ColourServiceMixin:
         from engine import filament_changes as FCH
         from engine.cmyk import bands as BANDS
         from engine.cmyk import export as MIXOUT
-        from engine.cmyk import plan as MIX
         from engine.cmyk import tools as TOOLS
         from engine.mesh_exporter import prepare_for_export
 
         with self.lock:
             st = self._painted()
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
-            layer, first, machine, tools = self._mix_settings(printer_id, layer_mm, first_layer_mm)
+            plan = self._mixed_plan(st, printer_id, layer_mm, first_layer_mm, backing)
             p = V.output_path(path, ".3mf")
-            palette = st.paint["palette"]
-            slots = st.paint["slots"].astype(np.int64)
-            if len(slots) != len(st.mesh.faces):
-                _fail("The colours no longer match the model's faces. Reduce the colours again, then export.")
-            area = np.bincount(np.clip(slots, 0, len(palette)), weights=np.asarray(st.mesh.area_faces),
-                               minlength=len(palette) + 1)[1:]
-            try:
-                found = MIX.plan([e["hex"] for e in palette], TOOLS.colour_inks(tools),
-                                 shares=[float(a) for a in area / max(float(area.sum()), 1e-12)])
-            except ValueError as why:
-                _fail(f"{str(why).rstrip('.')}. Check the tools under Use CMYK, then try again.")
-            parts = [c["parts"] for c in found["colours"]]
-            patterns = MIXOUT.patterns(parts, tools)
-            try:
-                chosen, notes = MIXOUT.choose_backing(backing, tools, [(c["hex"], a) for c, a in
-                                                                       zip(found["colours"], area)])
-            except MIXOUT.ExportError as why:
-                _fail(str(why))
+            layer, first, machine, tools = plan["layer"], plan["first"], plan["machine"], plan["tools"]
+            palette, slots, area, found = plan["palette"], plan["slots"], plan["area"], plan["found"]
+            parts, patterns, chosen, notes = plan["parts"], plan["patterns"], plan["chosen"], plan["notes"]
             filament_list = MIXOUT.filaments(tools)
 
             with self._job("export", f"Cutting the mixed colours into {layer:g} mm layers",
@@ -700,16 +749,21 @@ class ColourServiceMixin:
                            for number, (c, pattern) in enumerate(zip(found["colours"], patterns), start=1)]
                 mixed = {"layer_mm": layer, "first_layer_mm": first,
                          "backing_tool": chosen["tool"] if chosen else None, "recipes": recipes}
-                MIXOUT.write(out_mesh, face_tool, filament_list, p, mixed)
+                notes = notes + MIXOUT.cannot_mix_notes(mesh_mm, np.clip(slots - 1, 0, len(palette) - 1), patterns,
+                                                        [c["label"] for c in found["colours"]], layers, layer)
                 steps = MIXOUT.slicer_steps(layer, first, chosen, filament_list)
                 in_use = sorted({int(t) for pattern in patterns for t in pattern})
-                readme = MIXOUT.write_readme(
-                    p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, notes,
-                    ["Colours and their recipes (filament per layer, from the bed up):", ""]
-                    + [f"  {r['asked']} -> {r['label']}, prints as {r['hex']} (off by DE {r['delta_e']:g})"
-                       for r in recipes]
-                    + ["", f"Tools used: {', '.join(f'T{t}' for t in in_use)}. {stats['changes']:,} tool changes "
-                       f"over {layers:,} layers."])
+                try:
+                    MIXOUT.write(out_mesh, face_tool, filament_list, p, mixed)
+                    readme = MIXOUT.write_readme(
+                        p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, notes,
+                        ["Colours and their recipes (filament per layer, from the bed up):", ""]
+                        + [f"  {r['asked']} -> {r['label']}, prints as {r['hex']} (off by DE {r['delta_e']:g})"
+                           for r in recipes]
+                        + ["", f"Tools used: {', '.join(f'T{t}' for t in in_use)}. {stats['changes']:,} tool "
+                           f"changes over {layers:,} layers."])
+                except OSError:
+                    _fail(_cannot_write(p))
 
             mixed_colours = sum(1 for parts_, a in zip(parts, area) if len(parts_) > 1 and a > 0)
             self.log(f"Mixed 3MF saved: {len(out_mesh.faces):,} faces ({len(st.mesh.faces):,} before), "
@@ -738,24 +792,12 @@ class ColourServiceMixin:
         from engine.cmyk import bands as BANDS
         from engine.cmyk import card as CARD
         from engine.cmyk import export as MIXOUT
-        from engine.cmyk import tools as TOOLS
 
-        layer, first, machine, tools = self._mix_settings(printer_id, layer_mm, first_layer_mm)
+        plan = self._card_plan(printer_id, layer_mm, first_layer_mm, backing)
         p = V.output_path(path, ".3mf")
-        inks = TOOLS.colour_inks(tools)
-        numbers = MIXOUT.colour_tools(tools)
-        try:
-            chosen, notes = MIXOUT.choose_backing(backing, tools, for_card=True)
-        except MIXOUT.ExportError as why:
-            _fail(str(why))
-        recipes = CARD.recipes(inks)
-        rows, cols = CARD.layout(len(recipes))
-        card_mm = CARD.size(rows, cols)
-        build = (machine or {}).get("build_mm")
-        if machine and not CARD.fits(card_mm, build):
-            _fail(f"The card is {card_mm[0]:g} x {card_mm[1]:g} mm, larger than the plate of the "
-                  f"{_printer_name(machine)} ({float(build[0]):g} x {float(build[1]):g} mm). Mark fewer tools "
-                  "as Colour under What each tool holds, then make the card again.")
+        layer, first, machine, tools = plan["layer"], plan["first"], plan["machine"], plan["tools"]
+        inks, numbers, chosen, notes = plan["inks"], plan["numbers"], plan["chosen"], plan["notes"]
+        recipes, rows, cols, card_mm = plan["recipes"], plan["rows"], plan["cols"], plan["card_mm"]
 
         with self._job("export", f"Making a calibration card of {len(recipes)} colours", faces=0):
             try:
@@ -784,14 +826,19 @@ class ColourServiceMixin:
                      "recipes": [{"pos": t["pos"], "label": t["label"], "parts": t["parts"],
                                   "hex": t["predicted_hex"], "tools": t["tools"]} for t in tiles],
                      "card": True}
-            MIXOUT.write(out_mesh, face_tool, filament_list, p, mixed)
             title = f"Meshwright mixing card: {_printer_name(machine) or 'no printer chosen'}"
-            legend, data = CARD.write_side_files(p, title, tiles, rows, cols, layer, first, chosen, ink_list)
             steps = MIXOUT.slicer_steps(layer, first, chosen, filament_list)
-            readme = MIXOUT.write_readme(
-                p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, notes,
-                [f"{len(tiles)} tiles in {rows} rows (A, B, ...) of {cols}. Row A is the back row, beside the "
-                 "small marker cube.", f"The legend to fill in: {os.path.basename(legend)}"])
+            try:
+                MIXOUT.write(out_mesh, face_tool, filament_list, p, mixed)
+                legend, data = CARD.write_side_files(p, title, tiles, rows, cols, layer, first, chosen, ink_list)
+                readme = MIXOUT.write_readme(
+                    p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, notes,
+                    [f"{len(tiles)} tiles in {rows} rows (A, B, ...) of {cols}. Row A is the back row, beside the "
+                     "small marker cube.", "Measure each tile on a side wall, not on its top: the top is one "
+                     "layer and shows one filament of the recipe.",
+                     f"The legend to fill in: {os.path.basename(legend)}"])
+            except OSError:
+                _fail(_cannot_write(p))
         self.log(f"Calibration card saved: {len(tiles)} colours in {rows} rows of {cols}, "
                  f"{card_mm[0]:g} x {card_mm[1]:g} mm, with its legend", "ok")
         for note in notes:

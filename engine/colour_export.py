@@ -19,6 +19,8 @@ its colours, and which spool each belongs to.
 """
 import json
 import os
+import queue
+import threading
 import zipfile
 from xml.sax.saxutils import quoteattr
 
@@ -83,6 +85,86 @@ def _number(values) -> list:
             else f"{v:.6f}".rstrip("0").rstrip(".") for v in values]
 
 
+_VERTEX = '     <vertex x="%s" y="%s" z="%s"/>\n'
+# Deflate level of the model inside the 3MF. Squeezing the text is most of the time an
+# export takes (measured on 2.9 million triangles, 266 MB of text: level 6 takes 6.1 s
+# for 37 MB, level 3 2.5 s for 45 MB, level 1 1.4 s for 49 MB), and a slicer reads all
+# three alike.
+MODEL_LEVEL = 3
+
+
+def _vertex_lines(block) -> str:
+    """
+    A block of vertices as their <vertex> lines, every number as _number writes it, but
+    all of them formatted by one % instead of an f-string each.
+    """
+    flat = np.asarray(block, dtype=np.float64).reshape(-1)
+    flat = np.where(np.abs(flat) < 5e-7, 0.0, flat)          # as _number: never "-0"
+    numbers = (("%.6f\n" * len(flat)) % tuple(flat.tolist())).split("\n")
+    numbers.pop()
+    return (_VERTEX * (len(flat) // 3)) % tuple([n.rstrip("0").rstrip(".") for n in numbers])
+
+
+class _Writer:
+    """
+    Writes to `out` on a thread of its own, in order, so the text of the next block is
+    made while the last one is being squeezed (zlib lets go of the interpreter while it
+    works). At most two blocks wait, so a slow disk holds the writing back instead of
+    filling the memory. An error on the thread is raised by the next put or by close.
+    """
+
+    def __init__(self, out):
+        self._out, self._queue, self._error = out, queue.Queue(maxsize=2), None
+        self._thread = threading.Thread(target=self._run, name="3mf-writer", daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        while True:
+            data = self._queue.get()
+            if data is None:
+                return
+            if self._error is None:
+                try:
+                    self._out.write(data)
+                except BaseException as error:           # noqa: BLE001 - handed to the caller
+                    self._error = error
+
+    def put(self, text: str):
+        if self._error is not None:
+            raise self._error
+        self._queue.put(text.encode("utf-8"))
+
+    def close(self, failed: bool = False):
+        self._queue.put(None)
+        self._thread.join()
+        if self._error is not None and not failed:
+            raise self._error
+
+
+def _write_model(put, name, vertices, faces, slots, lines):
+    """The model part's text, handed to `put` a block at a time."""
+    put('<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<model unit="millimeter" xml:lang="en-US" '
+        'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+        'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">\n'
+        # The "BambuStudio-" prefix is what makes the slicer read paint_color
+        # as its own painting rather than ignore an attribute it does not know.
+        ' <metadata name="Application">BambuStudio-01.10.00.00</metadata>\n'
+        ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n'
+        f' <metadata name="Title">{quoteattr(name)[1:-1]}</metadata>\n'
+        ' <metadata name="Designer">Meshwright</metadata>\n'
+        f' <resources>\n  <object id="1" name={quoteattr(name)} type="model">\n   <mesh>\n    <vertices>\n')
+    for start in range(0, len(vertices), BLOCK):
+        put(_vertex_lines(vertices[start:start + BLOCK]))
+    put('    </vertices>\n    <triangles>\n')
+    for start in range(0, len(faces), BLOCK):
+        block = faces[start:start + BLOCK]
+        paint = slots[start:start + BLOCK].tolist()
+        put("".join(map(lines.__getitem__, paint)) % tuple(block.reshape(-1).tolist()))
+    put('    </triangles>\n   </mesh>\n  </object>\n </resources>\n'
+        ' <build>\n  <item objectid="1" printable="1"/>\n </build>\n</model>\n')
+
+
 def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool = False,
               mixed: dict | None = None) -> dict:
     """
@@ -121,44 +203,29 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
     if len(slots) and (slots.min() < 1 or slots.max() > len(palette)):
         raise ValueError("A face is painted with a filament that is not in the palette.")
     name = name or os.path.splitext(os.path.basename(path))[0]
-    codes = [""] + [paint_code(slot) for slot in range(1, len(palette) + 1)]
+    # One line per filament with its paint code already in it; the corners are filled in
+    # a block at a time.
+    lines = [""] + [f'     <triangle v1="%d" v2="%d" v3="%d" paint_color="{paint_code(slot)}"/>\n'
+                    for slot in range(1, len(palette) + 1)]
+    if not paint_all:
+        lines[1] = '     <triangle v1="%d" v2="%d" v3="%d"/>\n'
 
     folder = os.path.dirname(path)
     if folder and not os.path.isdir(folder):
         os.makedirs(folder, exist_ok=True)
 
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=MODEL_LEVEL) as archive:
         archive.writestr("[Content_Types].xml", CONTENT_TYPES)
         archive.writestr("_rels/.rels", RELS)
         with archive.open("3D/3dmodel.model", "w", force_zip64=True) as out:
-            def put(text):
-                out.write(text.encode("utf-8"))
-
-            put('<?xml version="1.0" encoding="UTF-8"?>\n'
-                '<model unit="millimeter" xml:lang="en-US" '
-                'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
-                'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">\n'
-                # The "BambuStudio-" prefix is what makes the slicer read paint_color
-                # as its own painting rather than ignore an attribute it does not know.
-                ' <metadata name="Application">BambuStudio-01.10.00.00</metadata>\n'
-                ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n'
-                f' <metadata name="Title">{quoteattr(name)[1:-1]}</metadata>\n'
-                ' <metadata name="Designer">Meshwright</metadata>\n'
-                f' <resources>\n  <object id="1" name={quoteattr(name)} type="model">\n   <mesh>\n    <vertices>\n')
-            for start in range(0, len(vertices), BLOCK):
-                block = vertices[start:start + BLOCK]
-                x, y, z = (_number(block[:, axis]) for axis in range(3))
-                put("".join(f'     <vertex x="{a}" y="{b}" z="{c}"/>\n' for a, b, c in zip(x, y, z)))
-            put('    </vertices>\n    <triangles>\n')
-            for start in range(0, len(faces), BLOCK):
-                block = faces[start:start + BLOCK].tolist()
-                paint = slots[start:start + BLOCK].tolist()
-                put("".join(
-                    f'     <triangle v1="{a}" v2="{b}" v3="{c}"/>\n' if slot == 1 and not paint_all else
-                    f'     <triangle v1="{a}" v2="{b}" v3="{c}" paint_color="{codes[slot]}"/>\n'
-                    for (a, b, c), slot in zip(block, paint)))
-            put('    </triangles>\n   </mesh>\n  </object>\n </resources>\n'
-                ' <build>\n  <item objectid="1" printable="1"/>\n </build>\n</model>\n')
+            writer = _Writer(out)
+            put = writer.put
+            try:
+                _write_model(put, name, vertices, faces, slots, lines)
+            except BaseException:
+                writer.close(failed=True)
+                raise
+            writer.close()
         # Filament n is palette[n - 1], whatever the entries' own slot numbers say,
         # because that is how the paint codes above were assigned.
         saved = {

@@ -445,7 +445,8 @@ in Print check; your slicer may order the colours differently.
 
 When two recipes look almost the same (within 1 ΔE), Meshwright takes the one with fewer filaments,
 and with black loaded, the one that uses black for a dark colour: fewer tool changes for a colour
-nobody can tell apart.
+nobody can tell apart. It never swaps in a recipe of another colour family, and never one that
+would put a colour your tools can reach out of reach.
 
 #### Printing the mixes: Export the mix
 
@@ -466,10 +467,15 @@ it painted. Filament 1 in the file is tool 1 of your printer, filament 2 is tool
    backing, and *Maximum width of a segmented region* set to 0.8 mm so only the outer walls are
    coloured.
 
+Layers mix on the sides of a model, not on its flat tops and bottoms: a flat face is printed in
+one layer, so it shows one filament of its recipe. If much of a mixed colour lies flat, or the
+model is too thin to hold a whole recipe, the card under the button says so; turn the model so
+those colours are on its sides.
+
 **Make calibration card…** saves a small card of towers, one for every recipe your tools can mix,
 with a legend page beside it (*…-legend.html*) that says which tower is which, counting from the
 small marker cube in one corner. Print it before a big model: it shows how each mix really comes
-out on your printer and filaments.
+out on your printer and filaments. Look at, and measure, each tower on a side wall, not its top.
 
 This is the first version of printing the mixes: print the card first, and follow the slicer
 settings. The usual **Export** still prints each colour as its own filament. The mixing predictions come from Prusa Research's

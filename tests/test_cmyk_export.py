@@ -450,6 +450,14 @@ def test_the_window_exports_through_the_save_dialog_and_never_writes_when_it_is_
         count = len(asked)
         assert "holds one filament" in api.export_mixed("", ENDER)["error"]
         assert "layer height" in api.mixing_card("", P3C, 0.9)["error"]
+        # A backing no tool holds, and a card too big for the plate: said before a file is picked.
+        assert "No tool holds black" in api.export_mixed("", A1_MINI, 0.12, 0.2, "black")["error"]
+        assert "No tool holds black" in api.mixing_card("", A1_MINI, 0.12, 0.2, "black")["error"]
+        real = printers.find
+        monkeypatch.setattr(printers, "find",
+                            lambda pid: dict(real(pid), build_mm=[60, 60, 60]) if real(pid) else real(pid))
+        assert "larger than the plate" in api.mixing_card("", P3C)["error"]
+        monkeypatch.setattr(printers, "find", real)
         assert len(asked) == count
 
         chosen = str(tmp_path / "chosen.3mf")

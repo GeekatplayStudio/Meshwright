@@ -656,18 +656,18 @@
                                         <p class="hint mix-export-note hidden" id="colourMixExportNote"></p>
                                         <div class="mix-export-settings">
                                             <label class="colour-inline" for="selMixLayer"><span>Layer height</span>
-                                                <select id="selMixLayer"></select></label>
+                                                <select id="selMixLayer" aria-describedby="colourMixExportSettingsHint"></select></label>
                                             <label class="colour-inline" for="selMixFirst"><span>First layer</span>
-                                                <select id="selMixFirst"></select></label>
+                                                <select id="selMixFirst" aria-describedby="colourMixExportSettingsHint"></select></label>
                                             <label class="colour-inline" for="selMixBacking"><span>Backing inside the walls</span>
-                                                <select id="selMixBacking"></select></label>
+                                                <select id="selMixBacking" aria-describedby="colourMixExportSettingsHint"></select></label>
                                         </div>
                                         <p class="hint" id="colourMixExportSettingsHint"></p>
                                         <div class="mix-export-actions">
-                                            <button type="button" class="btn btn-primary small" id="btnMixExport" disabled>Export mixed 3MF…</button>
-                                            <button type="button" class="btn small" id="btnMixCard" disabled>Make calibration card…</button>
+                                            <button type="button" class="btn btn-primary small" id="btnMixExport" aria-describedby="colourMixExportNote" disabled>Export mixed 3MF…</button>
+                                            <button type="button" class="btn small" id="btnMixCard" aria-describedby="colourMixExportNote" disabled>Make calibration card…</button>
                                         </div>
-                                        <div id="colourMixExportError"></div>
+                                        <div id="colourMixExportError" role="alert"></div>
                                         <div class="mix-export-result hidden" id="colourMixExportResult" role="status" aria-live="polite"></div>
                                     </div>
                                 </div>

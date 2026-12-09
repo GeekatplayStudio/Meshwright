@@ -48,6 +48,8 @@ MAX_FACES_OUT = 6_000_000
 # A tenth of a micron: a hundred times the 3MF's written precision (six decimals of a
 # millimetre), so no two points this keeps apart are written as one.
 SNAP_MM = 1e-4
+# How many outline points (corners and crossings) are worked at once: about 150 MB.
+SLICE_POINTS = 1_000_000
 
 
 class BandsError(ValueError):
@@ -127,6 +129,12 @@ def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm
         plane = np.clip(np.rint(u), 1, count - 1).astype(np.int64)
         on = np.abs(above - FCH.plane_height(plane, layer_mm, first_layer_mm)) <= SNAP_MM
         lo[on], hi[on] = plane[on] - 1, plane[on]
+        # A corner more than SNAP_MM from every boundary is in the layer between the two
+        # around it, whatever rounding made of floor(u) (it cannot differ, but nothing
+        # below may depend on that).
+        off = ~on
+        lo[off] = hi[off] = np.where(above[off] < FCH.plane_height(plane[off], layer_mm, first_layer_mm),
+                                     plane[off] - 1, plane[off])
 
     recipe_tool0 = table[:, 0]
     cut = mixed_recipe[face_recipe]
@@ -147,10 +155,12 @@ def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm
     first_plane = np.zeros(len(unique), dtype=np.int64)
     if count > 1 and split.any():
         e = np.flatnonzero(split)
-        z_low, z_high = above[low_end[e]], above[high_end[e]]
-        # Planes strictly between the ends, each more than SNAP_MM from both.
-        start = np.maximum(np.floor(coordinate(z_low + SNAP_MM)).astype(np.int64) + 1, 1)
-        stop = np.minimum(np.ceil(coordinate(z_high - SNAP_MM)).astype(np.int64) - 1, count - 1)
+        # Planes strictly between the ends, each more than SNAP_MM from both. Read off
+        # the corners' own layers (lo, hi), never worked out a second time from the
+        # heights: a corner exactly SNAP_MM from a boundary must not be "on it" for its
+        # layers and "off it" for its edges, which opened the surface there.
+        start = hi[low_end[e]] + 1                    # on plane p: p + 1; inside layer k: k + 1
+        stop = lo[high_end[e]]                        # on plane p: p - 1; inside layer k: k
         crossings[e] = np.maximum(stop - start + 1, 0)
         first_plane[e] = start
     offset = np.cumsum(crossings) - crossings              # first new vertex of each edge, after n
@@ -192,107 +202,118 @@ def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm
                          f"more than the {MAX_FACES_OUT:,} Meshwright writes. Choose a taller layer height, or "
                          "reduce the model first (Simplify), then export again.")
 
-    # ------------------------------------------------ each changed face's outline
-    # Corner 0, the points along edge 0 -> 1 in that direction, corner 1, ... as one
-    # flat list per face: the outline in the face's own winding.
-    changed = np.flatnonzero(touched)
-    q_faces, q_edges = faces[changed], face_edge[changed]
-    segment = 1 + crossings[q_edges].reshape(-1)            # a corner and the points after it
-    segment_start = np.cumsum(segment) - segment
-    length = segment.reshape(-1, 3).sum(axis=1)
-    face_start = np.cumsum(length) - length
-    outline = int(segment.sum())
-    which = np.repeat(np.arange(len(segment)), segment)
-    k_in = np.arange(outline) - segment_start[which]
-    local = which // 3
-    edge = q_edges.reshape(-1)[which]
-    from_vertex = q_faces.reshape(-1)[which]
-    corner = k_in == 0
-    along = np.where(low_end[edge] == from_vertex, k_in - 1, crossings[edge] - k_in)
-    vid = np.where(corner, from_vertex, n + offset[edge] + along)
-    point_plane = first_plane[edge] + along
-    v_lo = np.where(corner, lo[from_vertex], point_plane - 1)
-    v_hi = np.where(corner, hi[from_vertex], point_plane)
-
     out_faces = [faces[kept_faces]]
     out_tools = [kept_tool]
     out_source = [kept_faces]
     extra = []
 
-    # ------------------------------------------------ cut faces: one polygon per band
-    is_banded = banded[changed]
-    if is_banded.any():
-        mine = is_banded[local]
-        idx = np.flatnonzero(mine)
-        two = idx[v_hi[idx] != v_lo[idx]]
-        entry = np.concatenate([idx, two])
-        layer = np.concatenate([v_lo[idx], v_hi[two]])
-        face_of = local[entry]
-        lowest = np.full(len(changed), np.iinfo(np.int64).max)
-        highest = np.full(len(changed), -1)
-        np.minimum.at(lowest, local[idx], v_lo[idx])
-        np.maximum.at(highest, local[idx], v_hi[idx])
-        span = np.where(is_banded, highest - lowest + 1, 0)
-        band_start = np.cumsum(span) - span
-        group = band_start[face_of] + layer - lowest[face_of]
-        order = np.argsort(group * np.int64(outline) + entry, kind="stable")
-        entry, layer, group = entry[order], layer[order], group[order]
-        groups = int(span.sum())
-        size = np.bincount(group, minlength=groups)
-        # A band whose every point lies on its upper boundary is the edge of the band
-        # below, not a band: a flat face on a boundary belongs to the layer above it.
-        upper = (v_lo[entry] == layer) & (v_hi[entry] == layer + 1)
-        flat = np.bincount(group, weights=upper, minlength=groups) >= size
-        keep = (size >= 3) & ~flat
-        start = np.cumsum(size) - size
-        triangles = np.where(keep, size - 2, 0)
-        tri_group = np.repeat(np.arange(groups), triangles)
-        j = np.arange(int(triangles.sum())) - (np.cumsum(triangles) - triangles)[tri_group] + 1
-        first = start[tri_group]
-        ring = vid[entry]
-        out_faces.append(np.column_stack([ring[first], ring[first + j], ring[first + j + 1]]))
-        group_face = changed[local[entry[first]]]
-        group_layer = layer[first]
-        recipe = face_recipe[group_face]
-        out_tools.append(table[recipe, group_layer % lengths[recipe]])
-        out_source.append(group_face)
+    # The changed faces are worked a slice at a time: each face's outline is its own, and
+    # the tables below hold some twenty numbers for every corner and crossing of the
+    # slice, which for a whole model of a million faces was 1.5 GB at once.
+    all_changed = np.flatnonzero(touched)
+    weight = np.cumsum(3 + on_face[all_changed])
+    cuts = np.searchsorted(weight, np.arange(SLICE_POINTS, int(weight[-1]) if len(weight) else 0, SLICE_POINTS))
+    centres = 0
+    for changed in np.split(all_changed, cuts):
+        if not len(changed):
+            continue
+        # ------------------------------------------------ each changed face's outline
+        # Corner 0, the points along edge 0 -> 1 in that direction, corner 1, ... as one
+        # flat list per face: the outline in the face's own winding.
+        q_faces, q_edges = faces[changed], face_edge[changed]
+        segment = 1 + crossings[q_edges].reshape(-1)            # a corner and the points after it
+        segment_start = np.cumsum(segment) - segment
+        length = segment.reshape(-1, 3).sum(axis=1)
+        face_start = np.cumsum(length) - length
+        outline = int(segment.sum())
+        which = np.repeat(np.arange(len(segment)), segment)
+        k_in = np.arange(outline) - segment_start[which]
+        local = which // 3
+        edge = q_edges.reshape(-1)[which]
+        from_vertex = q_faces.reshape(-1)[which]
+        corner = k_in == 0
+        along = np.where(low_end[edge] == from_vertex, k_in - 1, crossings[edge] - k_in)
+        vid = np.where(corner, from_vertex, n + offset[edge] + along)
+        point_plane = first_plane[edge] + along
+        v_lo = np.where(corner, lo[from_vertex], point_plane - 1)
+        v_hi = np.where(corner, hi[from_vertex], point_plane)
 
-    # ------------------------------------------------ neighbours: same tool, more points
-    is_redone = redone[changed]
-    if is_redone.any():
-        pts = crossings[q_edges] > 0                         # (q, 3)
-        single = is_redone & (pts.sum(axis=1) == 1)
-        multi = is_redone & (pts.sum(axis=1) > 1)
-        if single.any():
-            rows = np.flatnonzero(single)
-            # The corner opposite the edge with points starts the fan: edge i runs from
-            # corner i to i + 1, so the opposite corner is i + 2.
-            pivot_corner = (np.argmax(pts[rows], axis=1) + 2) % 3
-            pivot = segment_start.reshape(-1, 3)[rows, pivot_corner] - face_start[rows]
-            fan = length[rows] - 2
-            row = np.repeat(np.arange(len(rows)), fan)
-            t_ = np.arange(int(fan.sum())) - (np.cumsum(fan) - fan)[row]
-            size_ = length[rows][row]
-            base_ = face_start[rows][row]
-            piv = pivot[row]
-            out_faces.append(np.column_stack([vid[base_ + piv], vid[base_ + (piv + 1 + t_) % size_],
-                                              vid[base_ + (piv + 2 + t_) % size_]]))
-            src = changed[rows][row]
-            out_tools.append(recipe_tool0[face_recipe[src]])
-            out_source.append(src)
-        if multi.any():
-            rows = np.flatnonzero(multi)
-            centre_id = n + total_new + np.arange(len(rows))
-            extra.append(vertices[q_faces[rows]].mean(axis=1))
-            fan = length[rows]
-            row = np.repeat(np.arange(len(rows)), fan)
-            t_ = np.arange(int(fan.sum())) - (np.cumsum(fan) - fan)[row]
-            size_ = length[rows][row]
-            base_ = face_start[rows][row]
-            out_faces.append(np.column_stack([centre_id[row], vid[base_ + t_], vid[base_ + (t_ + 1) % size_]]))
-            src = changed[rows][row]
-            out_tools.append(recipe_tool0[face_recipe[src]])
-            out_source.append(src)
+        # ------------------------------------------------ cut faces: one polygon per band
+        is_banded = banded[changed]
+        if is_banded.any():
+            mine = is_banded[local]
+            idx = np.flatnonzero(mine)
+            two = idx[v_hi[idx] != v_lo[idx]]
+            entry = np.concatenate([idx, two])
+            layer = np.concatenate([v_lo[idx], v_hi[two]])
+            face_of = local[entry]
+            lowest = np.full(len(changed), np.iinfo(np.int64).max)
+            highest = np.full(len(changed), -1)
+            np.minimum.at(lowest, local[idx], v_lo[idx])
+            np.maximum.at(highest, local[idx], v_hi[idx])
+            span = np.where(is_banded, highest - lowest + 1, 0)
+            band_start = np.cumsum(span) - span
+            group = band_start[face_of] + layer - lowest[face_of]
+            order = np.argsort(group * np.int64(outline) + entry, kind="stable")
+            entry, layer, group = entry[order], layer[order], group[order]
+            groups = int(span.sum())
+            size = np.bincount(group, minlength=groups)
+            # A band whose every point lies on its upper boundary is the edge of the band
+            # below, not a band: a flat face on a boundary belongs to the layer above it.
+            upper = (v_lo[entry] == layer) & (v_hi[entry] == layer + 1)
+            flat = np.bincount(group, weights=upper, minlength=groups) >= size
+            keep = (size >= 3) & ~flat
+            start = np.cumsum(size) - size
+            triangles = np.where(keep, size - 2, 0)
+            tri_group = np.repeat(np.arange(groups), triangles)
+            j = np.arange(int(triangles.sum())) - (np.cumsum(triangles) - triangles)[tri_group] + 1
+            first = start[tri_group]
+            ring = vid[entry]
+            out_faces.append(np.column_stack([ring[first], ring[first + j], ring[first + j + 1]]))
+            group_face = changed[local[entry[first]]]
+            group_layer = layer[first]
+            recipe = face_recipe[group_face]
+            out_tools.append(table[recipe, group_layer % lengths[recipe]])
+            out_source.append(group_face)
+
+        # ------------------------------------------------ neighbours: same tool, more points
+        is_redone = redone[changed]
+        if is_redone.any():
+            pts = crossings[q_edges] > 0                         # (q, 3)
+            single = is_redone & (pts.sum(axis=1) == 1)
+            multi = is_redone & (pts.sum(axis=1) > 1)
+            if single.any():
+                rows = np.flatnonzero(single)
+                # The corner opposite the edge with points starts the fan: edge i runs from
+                # corner i to i + 1, so the opposite corner is i + 2.
+                pivot_corner = (np.argmax(pts[rows], axis=1) + 2) % 3
+                pivot = segment_start.reshape(-1, 3)[rows, pivot_corner] - face_start[rows]
+                fan = length[rows] - 2
+                row = np.repeat(np.arange(len(rows)), fan)
+                t_ = np.arange(int(fan.sum())) - (np.cumsum(fan) - fan)[row]
+                size_ = length[rows][row]
+                base_ = face_start[rows][row]
+                piv = pivot[row]
+                out_faces.append(np.column_stack([vid[base_ + piv], vid[base_ + (piv + 1 + t_) % size_],
+                                                  vid[base_ + (piv + 2 + t_) % size_]]))
+                src = changed[rows][row]
+                out_tools.append(recipe_tool0[face_recipe[src]])
+                out_source.append(src)
+            if multi.any():
+                rows = np.flatnonzero(multi)
+                centre_id = n + total_new + centres + np.arange(len(rows))
+                extra.append(vertices[q_faces[rows]].mean(axis=1))
+                fan = length[rows]
+                row = np.repeat(np.arange(len(rows)), fan)
+                t_ = np.arange(int(fan.sum())) - (np.cumsum(fan) - fan)[row]
+                size_ = length[rows][row]
+                base_ = face_start[rows][row]
+                out_faces.append(np.column_stack([centre_id[row], vid[base_ + t_], vid[base_ + (t_ + 1) % size_]]))
+                src = changed[rows][row]
+                out_tools.append(recipe_tool0[face_recipe[src]])
+                out_source.append(src)
+        if extra:
+            centres = sum(len(e) for e in extra)
 
     all_vertices = np.concatenate([vertices, points] + extra) if (total_new or extra) else vertices
     out = trimesh.Trimesh(all_vertices, np.concatenate(out_faces).astype(np.int64), process=False)

@@ -710,11 +710,13 @@ async def mix_preview(ctx: Context, inks: list[str] | None = None, colours: list
     printer_id that printer's colour tools from cmyk_tools). Per colour: the recipe ("C1 : Y3" = one
     layer cyan to three yellow), the colour it really prints as, and the DE2000 from the colour asked
     for (over 6 = out of reach). A recipe with fewer filaments, or one using black, is preferred when it
-    is within DE 1 of the nearest. colours = hex colours to ask about instead of the model's. On a painted
+    is within DE 1 of the nearest, prints within DE 10 of it and keeps a colour in reach that was.
+    colours = hex colours to ask about instead of the model's. On a painted
     model, stats: tool changes in all and the most in one layer, extra minutes and grams purged, at
     layer_mm (0 = the printer's layer height, else 0.2) with a first layer of first_layer_mm (0 = as
     tall as the rest); scale_unit = the model's unit (mm, cm, in), as in filament_changes. Changes
-    nothing; export_mixed_3mf writes the file with the same recipes and layers."""
+    nothing; export_mixed_3mf writes the file with the same recipes and layers. Its defaults differ
+    (0.12 and 0.2 mm), so to see an export's cost give the same layer_mm and first_layer_mm to both."""
     return await _run(ctx, service.mix_preview, inks, colours, printer_id, layer_mm, scale_unit, first_layer_mm)
 
 
@@ -727,7 +729,8 @@ async def export_mixed_3mf(path: str, ctx: Context, printer_id: str = "", layer_
     white, black). layer_mm 0 = 0.12, first_layer_mm 0 = 0.2 (0.04-0.4 and 0.04-0.6); the slicer must
     use exactly these. backing = auto, white, black or none: the filament inside the walls. Writes a
     -how-to-print.txt beside it; slicer_steps in the result are the settings the person must make in
-    the slicer, so tell them. Changes nothing in the model."""
+    the slicer, so tell them; notes say what will not print as asked (mixed colour on flat faces shows
+    one filament; too few layers to mix). Changes nothing in the model."""
     return await _run(ctx, service.export_mixed, path, printer_id, layer_mm, first_layer_mm, backing, scale_unit)
 
 
