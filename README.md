@@ -428,6 +428,9 @@ Every change creates a **numbered state**.
 - A change that would **add critical problems** or **discard most of the geometry** is rejected, your previous state is kept, and you are offered "apply anyway".
 - Every accepted state is saved to disk in the background. Close Meshwright, or have it stop unexpectedly, and the next start brings every tab back with its undo history.
 - **Revert to original** is explicit, confirmed, and itself undoable.
+- **A save never breaks the file you had.** Every export is written whole beside its name and swapped
+  in only when it is complete, so a save that fails part-way (a full disk, a USB stick pulled out)
+  leaves the earlier file exactly as it was.
 - Closing a tab that has changes (× on the tab, <kbd>Ctrl</kbd>+<kbd>W</kbd>, or <kbd>Del</kbd>) asks first; a model as it was opened closes straight away.
 
 #### Always know what it is doing
@@ -590,6 +593,9 @@ from the shape of a model would stand some up and lay others down with no way to
 
 **Blender projects** (`.blend`) require an installed Blender. Meshwright finds Blender on PATH or in standard Windows/macOS locations; set `MESHWRIGHT_BLENDER` to its executable for a custom installation. The active scene is imported with modifiers, object transforms, and glTF-compatible materials through a temporary GLB. Source files are left unchanged. Anything Blender would keep out of a render — a rig's controller widgets, objects switched off in the outliner — is left behind, and whatever remains is listed so you can open only the parts you want. Blender coordinates retain their numeric scale; choose the right unit under *Model made in* when exporting. The file browser lists Blender projects without generating a thumbnail.
 
+Text formats (OBJ, ASCII STL, PLY headers, OFF) open whatever character set they were saved in —
+UTF-8, or the older Windows one that many programs still use for names with accents.
+
 Every export is unit-scaled, rested on the build plate, checked for solidity and named
 `<original>-GS-<timestamp>-fixed.<ext>`, so it never overwrites what you opened.
 
@@ -680,6 +686,18 @@ without opening it, in a fraction of the time that would take. Files you opened 
 
 The black terminal window that opens next to it is the activity log. Keep it open — closing it
 closes Meshwright.
+
+### A file will not open
+
+Meshwright says why in plain words and leaves the models you have open as they were:
+
+- **"This STL is incomplete (the file stops part-way)"** — the download or export was interrupted.
+  Download or export it again.
+- **"…contains no triangles"** — the file holds only points (a scan's point cloud) or nothing at
+  all. Export it again as a mesh: STL, OBJ, GLB or 3MF.
+- **"Meshwright could not read…"** or an FBX the reader cannot open — the file is damaged or not
+  really the format its name says. Export it again; if the program offers GLB, OBJ or STL, use one
+  of those. A damaged FBX is read in a separate process, so it can never close Meshwright.
 
 ### The exported STL slices as a thin shell — one layer, no infill
 
