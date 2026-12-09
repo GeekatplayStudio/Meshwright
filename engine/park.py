@@ -81,6 +81,20 @@ LOW_DISK_BYTES = 10 * GB
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
 
+def _affine_fit(a, b):
+    """
+    The 4x3 affine map taking corners `a` to `b` (b = a @ m[:3] + m[3]), or None when
+    no such map holds for every corner to within a millionth of the piece's size.
+    """
+    sample = a if len(a) <= 4096 else a[np.linspace(0, len(a) - 1, 4096).astype(np.int64)]
+    target = b if len(b) <= 4096 else b[np.linspace(0, len(b) - 1, 4096).astype(np.int64)]
+    m, *_ = np.linalg.lstsq(np.hstack([sample, np.ones((len(sample), 1))]), target, rcond=None)
+    scale = max(float(np.ptp(b, axis=0).max()) if len(b) else 0.0, 1.0)
+    if not np.all(np.isfinite(m)) or np.abs(a @ m[:3] + m[3] - b).max() > 1e-6 * scale:
+        return None
+    return m
+
+
 class Unspillable(Exception):
     """A value this format cannot hold exactly. It stays in memory instead."""
 
@@ -1796,6 +1810,67 @@ class ParkMixin:
             vertices.astype(np.float64), matrix).astype(vertices.dtype)
         self._displays[(target.gid, key)] = {"base": turned, "tree": None}
 
+    def _carry_display(self, source, target) -> None:
+        """
+        A display copy for a step that kept every face and only moved corners (a move,
+        a layout, a resize): the one before, with each piece's corners moved as that
+        piece's own corners moved, instead of decimating the whole mesh again (several
+        seconds at 1.3 M faces).
+
+        How each piece moved is worked out from its corners, not told: an affine fit
+        of the old corners to the new, checked against every one of them. A piece that
+        did not move as one solid (part of the leftover run beyond the listed pieces,
+        say) leaves the copy to be built again as before. Only for decimated copies; a
+        full-detail copy is the mesh itself, built again exactly and cheaply.
+        """
+        if not self.lean_history or source is None or source is target:
+            return
+        from engine.preview import display_key
+        counts = list(source.shells.counts) if source.shells else None
+        if counts != (list(target.shells.counts) if target.shells else None):
+            return
+        if source.shells and source.shells._fixed:
+            return
+        key = display_key(self.preview_max_faces, counts, self.preview_detail)
+        entry = self._displays.get((source.gid, key))
+        base = entry.get("base") if entry else None
+        if base is None or not base.get("reduce_now"):
+            return
+        old_mesh, new_mesh = source.peek("mesh"), target.peek("mesh")
+        if old_mesh is None or new_mesh is None or len(old_mesh.vertices) != len(new_mesh.vertices) \
+                or not np.array_equal(old_mesh.faces, new_mesh.faces):
+            return
+        old_uv, new_uv = source.peek("uv"), target.peek("uv")
+        if old_uv is not new_uv and (old_uv is None or new_uv is None or not np.array_equal(old_uv, new_uv)):
+            return                                       # the copy carries the texture layout too
+        if (new_uv is None) != (base.get("split_uv") is None):
+            return                                       # a copy with a texture layout for a model without one
+        faces = np.asarray(new_mesh.faces)
+        old_v = np.asarray(old_mesh.vertices, dtype=np.float64)
+        new_v = np.asarray(new_mesh.vertices, dtype=np.float64)
+        starts = source.shells.starts if counts else np.array([0, len(faces)], dtype=np.int64)
+        shown_faces = np.asarray(base["faces"])
+        shown = np.asarray(base["vertices"])
+        runs = base.get("shell_face_counts") or [len(shown_faces)]
+        if len(runs) != len(starts) - 1:
+            return
+        shown_starts = np.concatenate([[0], np.cumsum(runs)]).astype(np.int64)
+        out = np.array(shown, copy=True)
+        for i in range(len(starts) - 1):
+            run = faces[starts[i]:starts[i + 1]]
+            if not len(run):
+                continue
+            lo, hi = int(run.min()), int(run.max()) + 1        # a piece's corners are a block of their own
+            a, b = old_v[lo:hi], new_v[lo:hi]
+            if np.array_equal(a, b):
+                continue
+            fit = _affine_fit(a, b)
+            if fit is None:
+                return
+            where = np.unique(shown_faces[shown_starts[i]:shown_starts[i + 1]])
+            out[where] = (shown[where].astype(np.float64) @ fit[:3] + fit[3]).astype(shown.dtype)
+        self._displays[(target.gid, key)] = {"base": dict(base, vertices=out), "tree": None}
+
     def _remember_display(self, st) -> None:
         cache = self._preview_cache
         base = cache.get("base")
@@ -2295,6 +2370,7 @@ class ParkMixin:
             self._centre_cache = None
             self._hsv_cache = None
             self._snapshot_cache = None
+            self._topo_cache = None
             for st in list(self._states) + list(self._redo):
                 st.shells.release()
             mesh = self.current.peek("mesh")

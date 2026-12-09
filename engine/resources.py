@@ -572,7 +572,7 @@ def held_bytes(service) -> int:
         total += mesh_bytes(getattr(service, "original", None))
         for name in ("_original_uv", "_original_rgb", "_original_maps"):
             total += loose_bytes(getattr(service, name, None))
-    for name in ("_preview_cache", "_own_cache", "_hsv_cache", "_centre_cache", "_snapshot_cache"):
+    for name in ("_preview_cache", "_own_cache", "_hsv_cache", "_centre_cache", "_snapshot_cache", "_topo_cache"):
         total += loose_bytes(getattr(service, name, None))
     for entry in list((getattr(service, "_displays", None) or {}).values()):
         total += loose_bytes(entry.get("base"))        # display copies kept for undo and redo

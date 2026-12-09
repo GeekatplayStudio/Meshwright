@@ -12,6 +12,7 @@ import trimesh
 from engine import validation as V
 from engine.demo_model import DEMO_NAME, build_demo_mesh
 from engine.estimation import describe_duration, describe_estimate, estimate_retopo, estimate_seconds
+from engine import mesh_analysis as MA
 from engine.mesh_analysis import analyze_mesh
 from engine.mesh_cleanup import fix_slivers
 from engine import filament_colours as FC
@@ -476,6 +477,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         self._hsv_cache = None
         self._centre_cache = None
         self._snapshot_cache = None
+        # The faces-only half of the last analysis and the pieces it found, keyed on a
+        # fingerprint of the faces (see `_prepare`).
+        self._topo_cache = None
 
     # ================================================================ state
     @property
@@ -581,6 +585,20 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         onto geometry it already matched — on a five-million-face model that is the
         difference between a hundred milliseconds and several minutes.
         """
+        print_in = MA.faces_print(mesh)
+        kept = self._topo_cache
+        if kept is not None and kept["print"] == print_in:
+            # The very faces of the last mesh prepared (a move, a turn, a resize, a
+            # layout): the same pieces as runs of the same faces, already in order, and
+            # the same topology. Separating and the faces-only half of the analysis are
+            # skipped: about two seconds of a move at 1.3 M faces.
+            counts = kept["counts"]
+            shells = Shells(mesh, counts) if counts else []
+            if counts:
+                shells.summary = self._summary_of(mesh, shells, kept["topo"])
+            with self._timer("Analysing"):
+                analysis = analyze_mesh(mesh, self.file_path or "", topo=kept["topo"])
+            return mesh, analysis, shells, None
         shells = []
         face_order = None
         try:
@@ -599,7 +617,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 mesh = trimesh.util.concatenate(shells)
                 face_order = np.concatenate(groups) if len(groups) > 1 else np.asarray(groups[0])
         with self._timer("Analysing"):
-            analysis = analyze_mesh(mesh, self.file_path or "")
+            topo = MA.topology(mesh)
+            analysis = analyze_mesh(mesh, self.file_path or "", topo=topo)
+        # A single piece found here (only stray corners besides it) is no pieces at all
+        # the next time the same faces come through, as it would be if separated again.
+        counts = tuple(len(s.faces) for s in shells) if len(shells) > 1 else None
+        self._topo_cache = {"print": print_in if face_order is None else MA.faces_print(mesh),
+                            "topo": topo, "counts": counts}
         return mesh, analysis, shells, face_order
 
     def _worse(self, before: dict, after: dict) -> str | None:
@@ -733,6 +757,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         st.maps = dict(self.materials.maps)
         self._next_id += 1
         self._states.append(st)
+        # Every face kept and only corners moved: the display copy follows the corners.
+        self._carry_display(prev_state, st)
         if len(self._states) > UNDO_DEPTH:
             self._states.pop(0)
         self._redo.clear()
@@ -882,6 +908,43 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         """
         return [st.id, self.preview_detail]
 
+    def _topo_for(self, mesh):
+        """The faces-only half of the last analysis, if `mesh` has those very faces; else None."""
+        kept = self._topo_cache
+        if kept is not None and kept["print"] == MA.faces_print(mesh):
+            return kept["topo"]
+        return None
+
+    @staticmethod
+    def _summary_of(mesh, shells, topo) -> list | None:
+        """
+        The pieces panel for `shells` of `mesh`, without building a piece: faces,
+        closed and size from runs of the faces, volume by trimesh's own sum over each
+        piece's triangles, so every number is the one a built piece would give.
+        None when the pieces are not plain runs.
+        """
+        if shells._fixed or topo is None or topo["faces"] != len(mesh.faces):
+            return None
+        every = np.asarray(mesh.triangles)              # kept by the mesh: the analysis reads the same ones
+        crosses = np.asarray(mesh.triangles_cross)
+        closed = topo["face_closed"]
+        out = []
+        for i, count in enumerate(shells.counts):
+            lo, hi = int(shells.starts[i]), int(shells.starts[i + 1])
+            triangles = every[lo:hi]
+            corners = triangles.reshape(-1, 3)
+            size = corners.max(axis=0) - corners.min(axis=0)
+            watertight = bool(closed[lo:hi].all())
+            volume = None
+            if watertight:
+                # trimesh.triangles.mass_properties(...).volume: its first integral, summed the same way.
+                volume = float((crosses[lo:hi, 0] * (triangles[:, 0, 0] + triangles[:, 1, 0]
+                                                     + triangles[:, 2, 0])).sum() / 6.0)
+            out.append({"index": i, "faces": int(count), "watertight": watertight,
+                        "size_mm": [round(float(x), 2) for x in size],
+                        "volume_cm3": round(abs(volume) / 1000.0, 3) if watertight else None})
+        return out
+
     @staticmethod
     def _shell_summary(st: _State) -> list:
         """
@@ -1021,6 +1084,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         self._hsv_cache = None
         self._centre_cache = None
         self._snapshot_cache = None
+        self._topo_cache = None
 
     def resident_bytes(self) -> int:
         """
@@ -2000,7 +2064,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     pts = np.asarray(loc["points"], dtype=float)
                     loc["points"] = np.round((r @ (pts - centre).T).T + centre, 3).tolist()
                     loc["center"] = np.round(r @ (np.asarray(loc["center"]) - centre) + centre, 3).tolist()
-            analysis["stats"] = analyze_mesh(mesh, self.file_path or "")["stats"]
+            analysis["stats"] = analyze_mesh(mesh, self.file_path or "", topo=self._topo_for(mesh))["stats"]
             self._share(mesh, st.mesh)
             # A rigid transform leaves the topology alone, so the UV channel is
             # still exactly right — carry it, do not re-project it.

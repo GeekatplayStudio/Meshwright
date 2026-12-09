@@ -2,6 +2,21 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.5.4] - 2026-12-09
+
+**Quicker moves.** Edits that move a model or its pieces without changing its shape now take
+about a third of the time on big models.
+
+### Changed
+- **Moving pieces, Set size, Fix scale, Lay out on the plate and turning a model** reuse what
+  Meshwright already knows about the model's faces (its pieces, holes, edges) instead of working
+  it all out again, and the viewport moves the copy it is already drawing instead of making a new
+  one. On a model of 1.3 million faces a move or a resize takes about 1.2 seconds instead of 4.
+  The results are exactly the same as before: every check, every number in the pieces list.
+- **Checking a model** after any edit is a little quicker too: looking for duplicate corners and
+  very thin triangles now skips what cannot be one, with the same answers.
+- Saving straight after a move, a resize or a turn no longer measures the model a second time.
+
 ## [2.5.3] - 2026-12-09
 
 **Review release.** A second engineer went through the whole app for hidden bugs and slow spots.
