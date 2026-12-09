@@ -797,6 +797,9 @@
         }
         tab = nowTab;
         model = modelKey();
+        // The shape may have changed: what was measured the other ways no longer holds.
+        // The way now shown, and across (Flat bottom), stay until their new answers come.
+        for (const key of ORDER) if (key !== dir().key && key !== 'across') delete measures[key];
         // Asked again even if the state reads the same: the shape may still have moved.
         channels.cut.asked = '';
         channels.flat.asked = '';

@@ -5,7 +5,8 @@ solid of its own (roadmap 2.5.0: plane cut and flat bottom).
 The plane is a point and a normal. "Above" is the side the normal points to.
 
 How it cuts, so nothing else moves:
-  1. Each corner's signed distance to the plane; one within a hair of it is put on it.
+  1. Each corner's signed distance to the plane; one within a hair of it counts as on
+     it (it is not moved).
   2. Every edge that passes through the plane gets one new point there, keyed by the
      edge and worked out from its lower-numbered end, so the two faces sharing the
      edge share the point to the last bit and the surface stays closed.
@@ -33,9 +34,12 @@ import numpy as np
 # How far the upper part is moved from the lower one when both are kept, in
 # millimetres: far enough apart to be two pieces, near enough to see they fit.
 GAP_MM = 5.0
-# A corner nearer the plane than this share of the model's size is put on the plane,
-# so a cut through a corner or along a flat face makes no sliver faces.
-SNAP = 1e-9
+# A corner nearer the plane than this share of the model's size counts as on the
+# plane (it is not moved), so a cut through a corner or along a flat face makes no
+# sliver faces. Model files store corners as float32 (about 6e-8 of their size), so
+# this is well above that: a level of corners "exactly" 5 mm up is a few 1e-7 mm off
+# a plane asked for at 5 mm. 1e-6 is 0.1 micron on a 100 mm model.
+SNAP = 1e-6
 KEEPS = ("both", "above", "below")
 
 
@@ -228,12 +232,16 @@ def _loops(faces, on_plane):
     chained into closed loops, each in the direction its own face runs it. Raises
     CutError when one does not close.
     """
-    e = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    # Only edges lying in the plane can be on the outline, and every face using such an
+    # edge has it among its own edges in the plane: count among those alone.
+    on = on_plane[faces]
+    e = np.concatenate([faces[on[:, i] & on[:, j]][:, [i, j]] for i, j in ((0, 1), (1, 2), (2, 0))])
+    if not len(e):
+        return []
     lo, hi = e.min(axis=1), e.max(axis=1)
-    key = lo.astype(np.int64) * (int(faces.max()) + 1) + hi
+    key = lo.astype(np.int64) * (int(e.max()) + 1) + hi
     _, inverse, counts = np.unique(key, return_inverse=True, return_counts=True)
-    open_edge = counts[inverse] == 1
-    boundary = e[open_edge & on_plane[e[:, 0]] & on_plane[e[:, 1]]]
+    boundary = e[counts[inverse] == 1]
     if not len(boundary):
         return []
     following = {}
@@ -335,7 +343,6 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
     on_plane = np.zeros(len(V), dtype=bool)
     on_plane[: len(vertices)] = d == 0
     on_plane[len(vertices):] = True
-    areas_all = np.linalg.norm(np.cross(V[Fo[:, 1]] - V[Fo[:, 0]], V[Fo[:, 2]] - V[Fo[:, 0]]), axis=1) / 2
 
     parts_wanted = {"both": (-1, 1), "above": (1,), "below": (-1,)}[keep]
     out_v, out_f, out_src, out_part, out_uv = [], [], [], [], []
@@ -358,14 +365,18 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
         along = rows[along_mask[f].sum(axis=1) >= 2]
         if not len(along):
             along = rows
-        weights = areas_all[along]
+        fa = Fo[along]
+        weights = np.linalg.norm(np.cross(V[fa[:, 1]] - V[fa[:, 0]], V[fa[:, 2]] - V[fa[:, 0]]), axis=1) / 2
         if len(cap):
             ca = np.linalg.norm(np.cross(V[cap[:, 1]] - V[cap[:, 0]], V[cap[:, 2]] - V[cap[:, 0]]), axis=1) / 2
             cap_area[0 if which < 0 else 1] = float(ca.sum())
         if which not in parts_wanted:
             continue
         # This part's own corners, renumbered from 0.
-        used = np.unique(np.concatenate([f.ravel(), cap.ravel()]))
+        seen = np.zeros(len(V), dtype=bool)
+        seen[f] = True
+        seen[cap] = True
+        used = np.flatnonzero(seen)
         remap = np.full(len(V), -1, dtype=np.int64)
         remap[used] = np.arange(len(used)) + offset
         pv = V[used].copy()

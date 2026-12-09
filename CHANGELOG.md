@@ -2,6 +2,17 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.5.1] - 2026-12-08
+
+### Fixed
+From the second engineer's review of 2.5.0:
+- **A cut at a round height** on a model saved with single-precision corners (most STL, OBJ and
+  GLB files) could leave hair-thin slivers along the cut. Corners that lie on the plane are now
+  recognised as on it, so the cut is clean.
+- **Cutting is about three times faster** on large models.
+- **The Cut card** could show the old size of the model in the other directions after an edit,
+  until it measured again. It now measures again.
+
 ## [2.5.0] - 2026-12-08
 
 **Cut.** Cut a model in two with a flat plane, or cut a flat bottom so it stands firm.

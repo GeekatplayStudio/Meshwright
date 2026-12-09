@@ -135,6 +135,22 @@ def test_a_cut_through_corners_and_along_edges_makes_no_slivers():
         CUT.cut(box.vertices, box.faces, [0, 0, 5], [0, 0, 1])
 
 
+def test_corners_stored_as_float32_at_a_round_height_are_cut_cleanly():
+    """Model files store float32 corners: a level "exactly" 5 mm up is a few 1e-7 mm off a
+    plane asked for there. It must be taken as on the plane, not split a hair from its end."""
+    box = trimesh.creation.box([20, 20, 10]).subdivide().subdivide().subdivide()
+    box.apply_translation([0.3, 0.7, -3.7])
+    vertices = box.vertices.astype(np.float32).astype(np.float64)
+    low = vertices[:, 2].min()
+    out = CUT.cut(vertices, box.faces, [0, 0, low + 5.0], [0, 0, 1], gap=2)
+    areas = np.linalg.norm(np.cross(*(out["vertices"][out["faces"][:, i]] - out["vertices"][out["faces"][:, 0]]
+                                      for i in (1, 2))), axis=1) / 2
+    assert areas.min() > 1e-9, "no sliver faces"
+    assert out["info"]["faces_cut"] == 0, "the level lies in the plane: nothing to split"
+    for part in _parts(out):
+        assert part.is_watertight
+
+
 def test_the_section_area_is_right_when_the_plane_passes_through_corners(ball):
     """The default place is the middle, where a symmetric model has corners and edges
     lying in the plane: the preview must say what the cut makes."""
