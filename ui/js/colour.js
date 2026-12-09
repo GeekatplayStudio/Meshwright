@@ -65,7 +65,8 @@
     const NO_PRINTER_TOP = 7;          // the buttons offered before a printer is known
     const CHANGES_WAIT_MS = 300;
 
-    // Use CMYK (mix.js): mixing each colour from a few filaments, a preview only.
+    // Use CMYK (mix.js): mixing each colour from a few filaments, previewed here and
+    // saved by Export the mix.
     const MX = () => (window.meshwrightMix && window.meshwrightMix.logic) || null;
     const MIX_WAIT_MS = 150;
     const MIX_MISSING = 'This copy of Meshwright cannot preview mixed colours yet: its desktop part is older '
@@ -76,6 +77,14 @@
     let mixTimer = 0;
     let mixError = '';
     let mixView = 'asked';    // what the viewport shows while mixing is on: asked, ideal or reach
+    // Export the mix: which save is under way ('mixed', 'card' or ''), the result box
+    // of the last one (mix.js exportResult) and why the last one failed.
+    let mixExporting = '';
+    let mixExportShown = null;
+    let mixExportError = '';
+    let mixExportDrawn = null;   // the result the box was last built for: rebuilt only when it changes
+    const MIX_EXPORT_MISSING = 'This copy of Meshwright cannot export mixed colours yet: its desktop part is older '
+        + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
     // The tools of the printer chosen in Print check (cmyk_tools), whose Colour tools are
     // the inks while one is chosen. {printerId, tools (as shown), confirmed (as the engine
     // last kept them), custom, warnings, loading, saving, failed}; null until asked.
@@ -292,7 +301,9 @@
         prefs.open = { swatches: !!open.swatches, range: !!open.range, brush: !!open.brush, tools: !!open.tools };
         // Use CMYK and the inks loaded for it; which view was showing is not kept.
         const mixSaved = prefs.mix && typeof prefs.mix === 'object' ? prefs.mix : {};
-        prefs.mix = { on: !!mixSaved.on, inks: MX() ? MX().cleanInks(mixSaved.inks) : [] };
+        // Export the mix: the layer heights and the backing, kept with the rest.
+        prefs.mix = { on: !!mixSaved.on, inks: MX() ? MX().cleanInks(mixSaved.inks) : [],
+            ...(MX() ? MX().cleanExport(mixSaved) : {}) };
     }
     function savePrefs() {
         try { localStorage.setItem(REMEMBER, JSON.stringify(prefs)); } catch { /* a preference, not a requirement */ }
@@ -725,6 +736,8 @@
         $('btnColourBrush').setAttribute('aria-pressed', brushOn ? 'true' : 'false');
         $('btnColourBrush').textContent = brushOn ? 'Stop painting' : 'Paint on model';
         $('btnColourTidy').disabled = !ready || !p;
+        // Export the mix waits while the paint is being changed.
+        renderMixExport();
     }
 
     function render() {
@@ -773,7 +786,7 @@
     }
 
     /* ---------- Use CMYK: mixing each colour from a few filaments ----------
-       A preview only: it asks the engine (mix_preview, which changes nothing) for the
+       The preview asks the engine (mix_preview, which changes nothing) for the
        recipe of each filament colour, shows it beside each row, and can draw the model
        in the mixed colours. Only the colours handed to the viewer change, never the
        paint, and an answer counts only for the very colours and inks it was asked
@@ -783,9 +796,13 @@
     /* The stats (changes a layer, minutes, purge) are counted from the paint itself, so
        they are about one state of one model: the same colours painted elsewhere, at
        another size or in another tab need counting again. The recipes are not. */
-    // The model's unit sets its height in millimetres, and so the layers counted.
+    // The model's unit sets its height in millimetres, and so the layers counted; the
+    // layer heights chosen under Export the mix set how many layers there are.
     const mixUnit = () => ($('selUnit') ? $('selUnit').value : 'mm');
-    const mixModel = () => `${tabNow || ''}#${stateNow}#${mixUnit()}`;
+    const mixLayers = () => (MX() ? MX().cleanExport(prefs.mix) : { layer_mm: 0, first_layer_mm: 0, backing: 'auto' });
+    const mixModel = () => (MX()
+        ? MX().statsKey({ tab: tabNow, state: stateNow, unit: mixUnit(), ...mixLayers() })
+        : `${tabNow || ''}#${stateNow}#${mixUnit()}`);
     const mixStatsFresh = () => mixSource().use !== 'tools' || !!(mixAnswer && mixAnswer.model === mixModel());
 
     function mixWantKey() {
@@ -801,8 +818,8 @@
         return MX().source(printerNow(), toolsState, { canAsk: !!bridge('cmyk_tools') });
     }
 
-    /* The inks or tools as a key; with tools, the printer and its layer height too
-       (the stats are counted in layers). 'wait' matches no answer. */
+    /* The inks or tools as a key; with tools, the printer too. 'wait' matches no
+       answer. The layer heights key the stats only (mixModel). */
     function mixSourceKey() {
         return MX().sourceKey(mixSource(), printerNow(), prefs.mix.inks);
     }
@@ -992,13 +1009,15 @@
         const printer = printerNow();
         const model = mixModel();
         const unit = mixUnit();
+        const layers = mixLayers();
         let res;
         try {
             // With the printer's tools, the engine mixes its Colour tools and counts the
-            // changes for its layer height; otherwise it mixes the inks listed here.
+            // changes at the layer heights chosen under Export the mix, the ones the
+            // export cuts at; otherwise it mixes the inks listed here.
             res = src.use === 'tools' && printer
-                ? await fn(null, null, printer.id, Number(printer.layer_mm) || 0, unit)
-                : await fn(L.toSend(prefs.mix.inks), null, '', 0, unit);
+                ? await fn(null, null, printer.id, layers.layer_mm, unit, layers.first_layer_mm)
+                : await fn(L.toSend(prefs.mix.inks), null, '', layers.layer_mm, unit, layers.first_layer_mm);
         } catch (e) {
             res = { success: false, thrown: e && e.message ? e.message : String(e) };
         }
@@ -1022,7 +1041,9 @@
         const stats = res.mix.stats || res.stats || null;
         mixAnswer = { mix: res.mix, key: `${L.answerKey(res.mix)}|${sourceKey}`, stats: src.use === 'tools' ? stats : null,
             // The state the engine counted, when it says; else the one on screen when asked.
-            model: res.state_id != null && stateNow != null ? `${tabNow || ''}#${res.state_id}#${unit}` : model };
+            // Either way, at the unit and layer heights it was asked with.
+            model: res.state_id != null && stateNow != null
+                ? L.statsKey({ tab: tabNow, state: res.state_id, unit, ...layers }) : model };
         renderMix();
         followMixView();
     }
@@ -1042,6 +1063,7 @@
         renderMixSummary();
         renderMixStats();
         renderMixRows();
+        renderMixExport();
     }
 
     /* The Tools block, or the line saying why the inks list is used instead. */
@@ -1274,6 +1296,155 @@
                 + `<span class="mix-badge ${b.tone}">${text(b.text)}</span>`;
             el.title = L.describeColour(c, inks, limit);
         });
+    }
+
+    /* ---------- Export the mix ----------
+       The layer heights and backing, the two saves (export_mixed, mixing_card) and the
+       result box after one. Neither save changes the model. The selects are filled once
+       from mix.js; the result box is built again only when there is a new result, so a
+       click on it is never lost to a rebuild. */
+    function exportShows() {
+        const L = MX();
+        if (!L) return { show: false, ready: false, note: '' };
+        const said = L.exportShows(printerNow(), mixSource(), prefs.mix.inks);
+        if (said.show && api() && !bridge('export_mixed') && !bridge('mixing_card')) {
+            // An older desktop part: one line says so instead of buttons that cannot work.
+            return { show: true, ready: false, note: MIX_EXPORT_MISSING, missing: true };
+        }
+        return said;
+    }
+
+    function fillExportSelects() {
+        const L = MX();
+        if (!L) return;
+        const fill = (id, options) => {
+            const sel = $(id);
+            if (!sel || sel.options.length) return;
+            sel.innerHTML = options.map(o => `<option value="${text(o.value)}" title="${text(o.title)}">${text(o.label)}</option>`).join('');
+        };
+        fill('selMixLayer', L.layerOptions());
+        fill('selMixFirst', L.firstLayerOptions());
+        fill('selMixBacking', L.backingOptions());
+    }
+
+    function renderMixExport() {
+        const L = MX();
+        const block = $('colourMixExport');
+        if (!block) return;
+        const said = L && prefs.mix.on && paint() ? exportShows() : { show: false };
+        block.classList.toggle('hidden', !said.show);
+        if (!said.show) return;
+        fillExportSelects();
+        const s = L.cleanExport(prefs.mix);
+        const put = (id, value) => {
+            const sel = $(id);
+            if (document.activeElement !== sel && sel.value !== String(value)) sel.value = String(value);
+            const opt = sel.options[sel.selectedIndex];
+            sel.title = opt ? opt.title : '';
+        };
+        put('selMixLayer', s.layer_mm);
+        put('selMixFirst', s.first_layer_mm);
+        put('selMixBacking', s.backing);
+        $('colourMixExportSettingsHint').textContent = L.exportSettingsHint(s);
+        const note = $('colourMixExportNote');
+        note.textContent = said.note || '';
+        note.classList.toggle('hidden', !said.note);
+        note.classList.toggle('warn', !!said.missing);
+        const can = said.ready && !busy && !mixExporting && hasModel();
+        const mixed = $('btnMixExport'), card = $('btnMixCard');
+        mixed.disabled = !can || !bridge('export_mixed');
+        card.disabled = !said.ready || !!mixExporting || !bridge('mixing_card');
+        mixed.textContent = mixExporting === 'mixed' ? 'Exporting…' : 'Export mixed 3MF…';
+        card.textContent = mixExporting === 'card' ? 'Making the card…' : 'Make calibration card…';
+        mixed.title = said.ready ? 'Save a 3MF that prints each mixed colour as thin layers of your filaments'
+            : (said.note || '');
+        card.title = said.ready ? 'Save a card of small test tiles, one for each mix, to print first and compare'
+            : (said.note || '');
+        $('colourMixExportError').innerHTML = mixExportError ? `<div class="ring-note">${text(mixExportError)}</div>` : '';
+        renderMixExportResult();
+    }
+
+    function renderMixExportResult() {
+        const box = $('colourMixExportResult');
+        // A mixed 3MF is of one tab's model, so its result shows on that tab only; the
+        // calibration card is of no model and shows on any.
+        const r = mixExportShown && (!mixExportShown.tab || mixExportShown.tab === String(tabNow || ''))
+            ? mixExportShown : null;
+        if (mixExportDrawn === r) return;
+        mixExportDrawn = r;
+        box.classList.toggle('hidden', !r);
+        if (!r) { box.innerHTML = ''; return; }
+        box.innerHTML = `<div class="mix-export-title"><b>${text(r.title)}</b>`
+            + `<button type="button" class="link" data-dismiss title="Hide this. The file stays where you saved it.">Hide</button></div>`
+            + (r.file ? `<div class="mix-export-file" title="${text(r.path)}">${text(r.file)}</div>` : '')
+            + (r.lines.length ? `<ul class="mix-export-facts">${r.lines.map(l => `<li>${text(l)}</li>`).join('')}</ul>` : '')
+            + (r.steps.length
+                ? `<span class="colour-label">${text(r.stepsLabel)}</span>`
+                    + `<ol class="mix-export-steps">${r.steps.map(s => `<li>${text(s)}</li>`).join('')}</ol>`
+                : '');
+    }
+
+    function setMixExport(key, value) {
+        const L = MX();
+        if (!L) return;
+        const next = L.cleanExport({ ...prefs.mix, [key]: value });
+        prefs.mix = { ...prefs.mix, ...next };
+        savePrefs();
+        // The stats are counted at these heights: asked again, faded until then.
+        renderMix();
+        scheduleMix();
+    }
+
+    /* Save the mixed 3MF ('mixed') or the calibration card ('card'): the save dialog
+       (the desktop part opens it, as for every export), the engine, then the result. */
+    async function exportMix(kind) {
+        const L = MX();
+        const name = kind === 'card' ? 'mixing_card' : 'export_mixed';
+        const fn = bridge(name);
+        if (!L || mixExporting || (kind === 'mixed' && busy)) return;
+        if (!fn) {
+            mixExportError = api() ? MIX_EXPORT_MISSING : 'Meshwright is still starting. Try again in a moment.';
+            renderMixExport();
+            return;
+        }
+        const said = exportShows();
+        if (!said.ready) return;
+        const printer = printerNow();
+        const printerId = printer && printer.technology !== 'resin' ? String(printer.id || '') : '';
+        const s = L.cleanExport(prefs.mix);
+        const tab = kind === 'card' ? '' : String(tabNow || '');
+        mixExporting = kind;
+        mixExportError = '';
+        renderMixExport();
+        updateButtons();
+        if (app().setStatus) app().setStatus(kind === 'card' ? 'Making the calibration card…' : 'Exporting the mixed 3MF…');
+        let res;
+        try {
+            // '' as the path: the desktop part asks where to save, as Export does.
+            res = kind === 'card'
+                ? await fn('', printerId, s.layer_mm, s.first_layer_mm, s.backing)
+                : await fn('', printerId, s.layer_mm, s.first_layer_mm, s.backing, mixUnit());
+        } catch (e) {
+            res = { success: false, thrown: e && e.message ? e.message : String(e) };
+        } finally {
+            mixExporting = '';
+        }
+        if (res && (res.canceled || res.stale)) {
+            // Cancelled in the dialog, or finished after its tab was left (tabs.js says so).
+            if (app().setStatus) app().setStatus('');
+        } else if (!res || !res.success) {
+            mixExportError = L.exportError(res, kind);
+            if (app().setStatus) app().setStatus('Export the mix: that did not work, see Colour printing for why', 'error', 5000);
+        } else {
+            mixExportShown = { ...L.exportResult(res, kind, s.backing), tab };
+            if (app().setStatus) app().setStatus(`Saved ${mixExportShown.file || 'the file'}`, 'ok', 4000);
+        }
+        renderMixExport();
+        updateButtons();
+        if (mixExportShown && res && res.success) {
+            const box = $('colourMixExportResult');
+            if (box && box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
+        }
     }
 
     function setMixOn(on) {
@@ -2205,6 +2376,8 @@
         stateNow = null;
         forgetChanges();
         forgetMix();
+        mixExportShown = null;
+        mixExportError = '';
         keepWalls = takeOver = false;
         picked = new Set();
         pickedFrom = '';
@@ -2541,6 +2714,20 @@
                 window.meshwrightPrinter.goTo();
             }
         });
+        // Export the mix: the heights and backing are kept; the two saves; Hide on a result.
+        fillExportSelects();
+        [['selMixLayer', 'layer_mm'], ['selMixFirst', 'first_layer_mm'], ['selMixBacking', 'backing']].forEach(([id, key]) => {
+            $(id).addEventListener('change', () => setMixExport(key, $(id).value));
+        });
+        $('btnMixExport').addEventListener('click', () => exportMix('mixed'));
+        $('btnMixCard').addEventListener('click', () => exportMix('card'));
+        $('colourMixExportResult').addEventListener('click', e => {
+            if (!e.target.closest('[data-dismiss]')) return;
+            mixExportShown = null;
+            renderMixExport();
+            $('btnMixExport').focus();
+        });
+
         const toolsFold = $('colourToolsFold');
         toolsFold.open = !!prefs.open.tools;
         toolsFold.addEventListener('toggle', () => { prefs.open.tools = toolsFold.open; savePrefs(); });

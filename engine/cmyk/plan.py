@@ -3,8 +3,15 @@ How a model's colours would print if they were mixed from a few filaments.
 
 Given the filaments loaded (the inks) and the colours wanted, this finds the
 recipe for each colour, the colour that recipe really prints as, and how far that
-is from the colour asked for. It changes nothing: in this release mixing is a
-preview, and an export still prints each colour as its own filament.
+is from the colour asked for. It changes nothing; the preview and the mixed export
+(engine/cmyk/export.py) both ask it, so what is shown is what is written.
+
+Fewer swaps (PRD technique T6, black replacement). The nearest recipe is not always
+the one to print: a three-ink mix that lands 0.4 DE2000 nearer than a two-ink one
+costs a tool change on every layer of its repeat for a difference nobody can see.
+So among the recipes within T6_TOLERANCE of the nearest, the one with the fewest
+inks wins; then one that uses the black filament (grey-component replacement: a
+dark made with K rather than C + M + Y is truer and cheaper); then the nearest.
 """
 import numpy as np
 
@@ -15,6 +22,15 @@ from engine.cmyk import palette as PALETTE
 
 # Two filaments are the fewest that mix; nine is the biggest tool changer planned for.
 MIN_INKS, MAX_INKS = 2, 9
+# T6: a recipe this much further off (DE2000) than the nearest may still be taken
+# for fewer inks or for using the black. The roadmap's figure: DE2000 1 is commonly
+# taken as a just-noticeable difference side by side, and it is far below what layer
+# stripes and filament batches already move a printed colour.
+T6_TOLERANCE = 1.0
+# With no ink lettered K, the darkest counts as the black only below this lightness
+# (CIE L*, 0 black to 100 white). The roadmap's figure: a forest green or a mid blue
+# sits above it, and putting one of those in place of C + M + Y would change the hue.
+BLACK_L = 35.0
 
 # Cyan, magenta, yellow, white and black, the five a seven-tool printer such as the
 # Bambu Lab H2C or P3C holds for colour (the other two go to support and a spare).
@@ -52,13 +68,48 @@ def _inks(inks) -> list:
     return out
 
 
-def plan(colours, inks=None, shares=None, limit: float = GAMUT.OUT_OF_GAMUT) -> dict:
+def black_ink(inks) -> int | None:
+    """
+    Which of `inks` is the black (its index), or None: the one lettered K, else the
+    darkest when it is darker than BLACK_L. A forest green or a mid blue is dark, but
+    not a black to put in place of C + M + Y.
+    """
+    inks = list(inks)
+    for index, ink in enumerate(inks):
+        if str(ink.get("code", "")).upper() == "K":
+            return index
+    if not inks:
+        return None
+    lightness = [float(CM.hex_to_lab(i["hex"])[0]) for i in inks]
+    darkest = int(np.argmin(lightness))
+    return darkest if lightness[darkest] < BLACK_L else None
+
+
+def _choose(de, recipes, black) -> np.ndarray:
+    """
+    T6: for each row of `de` (target x recipe DE2000), the recipe with the fewest inks
+    among those within T6_TOLERANCE of the nearest; then one with the black ink in it;
+    then the nearest of those.
+    """
+    nearest = de.min(axis=1, keepdims=True)
+    near = de <= nearest + T6_TOLERANCE
+    inks = np.array([len(r["parts"]) for r in recipes], dtype=np.float64)
+    no_black = np.array([0.0 if black is not None and any(i == black for i, _ in r["parts"]) else 1.0
+                         for r in recipes])
+    # One number orders all three: a DE2000 between real colours stays far below 1000.
+    score = inks[None, :] * 1e7 + no_black[None, :] * 1e4 + de
+    return np.argmin(np.where(near, score, np.inf), axis=1)
+
+
+def plan(colours, inks=None, shares=None, limit: float = GAMUT.OUT_OF_GAMUT, fewer_swaps: bool = True) -> dict:
     """
     For each colour in `colours` (hex), the recipe from `inks` that comes closest.
 
     `inks` is a list of hex colours or {hex, name, code}; None loads cyan, magenta,
     yellow, white and black. `shares` (one per colour, optional) is how much of the
     model each colour covers, used to say how much of it cannot be matched.
+    `fewer_swaps` (T6, on by default) takes a simpler recipe, or one with black,
+    over one at most T6_TOLERANCE nearer; off, the nearest recipe always wins.
     """
     inks = _inks(inks)
     codes = [i["code"] for i in inks]
@@ -72,7 +123,13 @@ def plan(colours, inks=None, shares=None, limit: float = GAMUT.OUT_OF_GAMUT) -> 
     asked = [CM.rgb_to_hex(CM.hex_to_rgb(c)) for c in colours]
     if shares is not None and len(shares) != len(asked):
         raise ValueError("There must be one share for each colour.")
-    best, de = GAMUT.nearest([CM.hex_to_lab(c) for c in asked], [r["lab"] for r in recipes])
+    targets = [CM.hex_to_lab(c) for c in asked]
+    if fewer_swaps and asked:
+        table = GAMUT.distances(targets, [r["lab"] for r in recipes])
+        best = _choose(table, recipes, black_ink(inks))
+        de = table[np.arange(len(asked)), best]
+    else:
+        best, de = GAMUT.nearest(targets, [r["lab"] for r in recipes])
     out, missed = [], 0.0
     for index, colour in enumerate(asked):
         recipe = recipes[int(best[index])]
@@ -85,7 +142,7 @@ def plan(colours, inks=None, shares=None, limit: float = GAMUT.OUT_OF_GAMUT) -> 
                     "parts": recipe["parts"], "hex": recipe["hex"], "delta_e": round(off, 1),
                     "out_of_gamut": far, "share": share})
     return {"inks": inks, "candidates": built["candidates"], "merged": built["merged"],
-            "palette": recipes, "colours": out, "limit": limit,
+            "palette": recipes, "colours": out, "limit": limit, "fewer_swaps": bool(fewer_swaps),
             "out_of_gamut": sum(1 for c in out if c["out_of_gamut"]),
             "out_of_gamut_share": round(missed, 4) if shares is not None else None,
             "worst": round(max((c["delta_e"] for c in out), default=0.0), 1)}

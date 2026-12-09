@@ -37,11 +37,13 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
         "move_shells", "rotate", "set_size", "thicken_walls", "fix_ring", "unwrap_uvs", "make_textures",
         "reload_textures", "reduce_colours", "recolour", "set_filament_colour", "add_filament",
         "merge_colours", "tidy_colours", "clear_colours", "mix_preview", "cmyk_tools", "set_cmyk_tools",
-        "undo", "redo", "revert", "export_stl",
+        "export_mixed_3mf", "make_mixing_card", "undo", "redo", "revert", "export_stl",
         "export_model", "export_textures", "make_model_pack", "export_report",
         "batch_fix_folder", "batch_status", "batch_control"}
     for tool in tools.tools:
         assert tool.description and tool.annotations is not None, tool.name
+    # docs/MCP.md and the README give this count; change them with it.
+    assert len(tools.tools) == 65
     looks = {t.name for t in tools.tools if t.annotations.read_only_hint}
     assert {"analyze", "snapshot", "check_printer", "check_walls", "colour_info", "states"} <= looks
     assert not looks & {"repair", "export_model", "thicken_walls", "close_model"}
@@ -135,6 +137,41 @@ def test_an_assistant_can_read_set_and_reset_a_printers_mixing_tools(tmp_path, m
         assert wrong["success"] is False and "has 7 tools" in wrong["error"]
         back = await _json(client, "set_cmyk_tools", {"printer_id": "bambu lab|p3c"})
         assert back["success"] and not back["custom"]
+
+    _session(work)
+
+
+def test_an_assistant_can_export_a_mixed_3mf_and_make_a_calibration_card(tmp_path, monkeypatch):
+    import numpy as np
+    import trimesh
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
+    ball = trimesh.creation.icosphere(subdivisions=3, radius=20)
+    rgba = np.full((len(ball.faces), 4), 255, np.uint8)
+    rgba[:, :3] = np.where(ball.triangles_center[:, 2:3] > 0, [60, 160, 90], [200, 90, 60])
+    ball.visual.face_colors = rgba
+    ball.export(tmp_path / "ball.ply")
+
+    async def work(client):
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert {"path", "printer_id", "layer_mm", "first_layer_mm", "backing", "scale_unit"} <= \
+            set(tools["export_mixed_3mf"].input_schema["properties"])
+        assert not tools["make_mixing_card"].annotations.read_only_hint
+        assert "first_layer_mm" in tools["mix_preview"].input_schema["properties"]
+
+        card = await _json(client, "make_mixing_card", {"path": str(tmp_path / "card.3mf"),
+                                                        "printer_id": "bambu lab|p3c"})
+        assert card["success"] and card["tiles"] > 20 and os.path.exists(card["legend"])
+
+        await _json(client, "load_model", {"path": str(tmp_path / "ball.ply")})
+        unpainted = await _json(client, "export_mixed_3mf", {"path": str(tmp_path / "ball.3mf")})
+        assert unpainted["success"] is False and "reduced to filaments" in unpainted["error"]
+        await _json(client, "reduce_colours", {"count": 2})
+        mixed = await _json(client, "export_mixed_3mf", {"path": str(tmp_path / "ball.3mf"),
+                                                         "printer_id": "bambu lab|p3c"})
+        assert mixed["success"] and mixed["slicer_steps"] and os.path.exists(mixed["readme"])
+        preview = await _json(client, "mix_preview", {"printer_id": "bambu lab|p3c", "layer_mm": 0.12,
+                                                      "first_layer_mm": 0.2})
+        assert preview["stats"] == mixed["stats"]
 
     _session(work)
 

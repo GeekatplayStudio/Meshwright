@@ -335,7 +335,7 @@ def test_the_stats_of_a_box_painted_in_two_bands_match_a_count_by_hand(svc, tmp_
     assert [c["label"] for c in out["mix"]["colours"]] == ["C1 : Y3", "M"]
     assert out["stats"] == {"colours_used": 3, "max_swaps_per_layer": 1, "mean_swaps_per_layer": 0.26,
                             "changes": 13, "layers": 50, "extra_minutes": 1.3, "purge_g": 0.0,
-                            "change_kind": "toolchanger", "layer_mm": 0.2}
+                            "change_kind": "toolchanger", "layer_mm": 0.2, "first_layer_mm": 0.2}
     assert out["tools"] == svc.cmyk_tools(P3C)["tools"]
 
     # The same paint on one nozzle: a minute and 0.3 g a change.

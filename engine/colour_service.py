@@ -9,6 +9,7 @@ the palette those numbers mean. The paint lives on the state beside the mesh, so
 is undone, redone and carried through repair like everything else, and it is what a
 colour export writes.
 """
+import os
 import time
 
 import numpy as np
@@ -34,6 +35,16 @@ TOO_SMALL_WALLS = 10.0
 def _fail(message: str):
     from engine.service import ServiceError
     raise ServiceError(message)
+
+
+def _printer_name(machine) -> str | None:
+    from engine import printers as P
+    return P.display_name(machine) if machine else None
+
+
+def _lightness(hex_: str) -> float:
+    from engine import colour_math as CM
+    return float(CM.hex_to_lab(hex_)[0])
 
 
 class ColourServiceMixin:
@@ -477,21 +488,42 @@ class ColourServiceMixin:
                  + (" (your own)" if out["custom"] else " (its own again)"), "ok")
         return out
 
-    def _mix_layers(self, st, layer: float, unit: str = "mm"):
-        """Which filament shows on which layer of the paint, kept while the paint and size stay the same."""
+    def _mix_layers(self, st, layer: float, unit: str = "mm", first: float | None = None):
+        """
+        Which filament shows on which layer of the paint, kept while the paint and size
+        stay the same: (present, layer height used, first layer height used).
+        """
         from engine import filament_changes as FCH
 
         kept = getattr(self, "_mix_layers_cache", None)
         if (kept is not None and kept[0] is st.mesh and kept[1] is st.paint["slots"]
-                and kept[2] == (layer, unit)):
-            return kept[3], kept[4]
+                and kept[2] == (layer, unit, first)):
+            return kept[3], kept[4], kept[5]
         present, used, _ = FCH.colours_per_layer(st.mesh, st.paint["slots"], layer,
-                                                 mm_per_unit=UNITS.UNITS[unit][1])
-        self._mix_layers_cache = (st.mesh, st.paint["slots"], (layer, unit), present, used)
-        return present, used
+                                                 mm_per_unit=UNITS.UNITS[unit][1], first_mm=first)
+        # Past MAX_LAYERS every layer was made taller, the first included.
+        used_first = used if (first is None or used != layer) else first
+        self._mix_layers_cache = (st.mesh, st.paint["slots"], (layer, unit, first), present, used, used_first)
+        return present, used, used_first
+
+    @staticmethod
+    def _first_layer(first_layer_mm) -> float | None:
+        """A first layer height for the cost count, None for "as tall as the rest" (0)."""
+        from engine.cmyk import export as MIXOUT
+
+        try:
+            asked = float(first_layer_mm or 0)
+        except (TypeError, ValueError):
+            asked = float("nan")
+        if asked == 0:
+            return None
+        try:
+            return MIXOUT.heights(0, asked)[1]
+        except MIXOUT.ExportError as why:
+            _fail(str(why))
 
     def mix_preview(self, inks=None, colours=None, printer_id: str = "", layer_mm: float = 0.0,
-                    scale_unit: str = "mm") -> dict:
+                    scale_unit: str = "mm", first_layer_mm: float = 0.0) -> dict:
         """
         How this model's filament colours would print if each were mixed by
         alternating layers of the filaments in `inks` (hex colours, or {hex, name,
@@ -507,13 +539,15 @@ class ColourServiceMixin:
         what mixing costs at `layer_mm` (0: the printer's own layer height, else
         0.2 mm): tool changes in all and per layer, and the minutes and grams of
         purge they take. `scale_unit` is the unit the model is in (mm, cm or in), as
-        for filament_changes, so both count the same layers. Changes nothing: export
-        still prints each colour as its own filament.
+        for filament_changes, so both count the same layers. `first_layer_mm` is the
+        first layer's height (0: as tall as the rest, as before); give the same heights
+        as export_mixed and both count the same layers. Changes nothing.
         """
         from engine import printers as P
         from engine.cmyk import plan as MIX
         from engine.cmyk import tools as TOOLS
 
+        first = self._first_layer(first_layer_mm)
         for what, value in (("inks", inks), ("colours", colours)):
             if value is not None and (not isinstance(value, (list, tuple))
                                       or any(not isinstance(v, (str, dict)) for v in value)):
@@ -570,9 +604,206 @@ class ColourServiceMixin:
         out = {"success": True, "mix": found, "tools": tools}
         if st is not None:
             out["state_id"] = st.id
-            present, used = self._mix_layers(st, layer, unit)
-            out["stats"] = TOOLS.stats(present, [c["parts"] for c in found["colours"]], tools["change"], used)
+            present, used, used_first = self._mix_layers(st, layer, unit, first)
+            out["stats"] = TOOLS.stats(present, [c["parts"] for c in found["colours"]], tools["change"], used,
+                                       used_first)
         return out
+
+    # ------------------------------------------------------------------ mixed export (CMYK, T1 + T4 + T6)
+    def _mix_tools(self, printer_id) -> tuple:
+        """(machine, tools) for an export: the named printer's, or with none the generic five."""
+        from engine.cmyk import export as MIXOUT
+        from engine.cmyk import tools as TOOLS
+
+        named = str(printer_id or "").strip()
+        machine = self._tools_machine(named) if named else None
+        tools = TOOLS.answer(machine)["tools"]
+        try:
+            MIXOUT.check_tools(tools)
+        except MIXOUT.ExportError as why:
+            _fail(str(why))
+        return machine, tools
+
+    def _mix_settings(self, printer_id, layer_mm, first_layer_mm) -> tuple:
+        """(layer, first layer, machine, tools) for an export or a card, refused in words.
+        The window asks this before it opens the save dialog, so a refusal comes first."""
+        from engine.cmyk import export as MIXOUT
+
+        try:
+            layer, first = MIXOUT.heights(layer_mm, first_layer_mm)
+        except MIXOUT.ExportError as why:
+            _fail(str(why))
+        machine, tools = self._mix_tools(printer_id)
+        return layer, first, machine, tools
+
+    def export_mixed(self, path: str, printer_id: str = "", layer_mm: float = 0.0, first_layer_mm: float = 0.0,
+                     backing: str = "auto", scale_unit: str = "mm") -> dict:
+        """
+        Write the painted model as a 3MF whose mixed colours print by layer alternation:
+        each mixed colour's triangles are cut at the layer boundaries and every band is
+        painted with the tool its recipe names for that layer, the same recipes and
+        layers mix_preview shows. Filament k in the file is tool k of the printer.
+
+        `layer_mm` 0 is 0.12 mm and `first_layer_mm` 0 is 0.2 mm; the slicer must use
+        exactly these. `backing` (auto, white, black, none) is the filament inside the
+        walls, set in the slicer as the object's filament. A `-how-to-print.txt` beside
+        the file lists the slicer steps, which the result also carries
+        (`slicer_steps`). Changes nothing in the model.
+        """
+        from engine import filament_changes as FCH
+        from engine.cmyk import bands as BANDS
+        from engine.cmyk import export as MIXOUT
+        from engine.cmyk import plan as MIX
+        from engine.cmyk import tools as TOOLS
+        from engine.mesh_exporter import prepare_for_export
+
+        with self.lock:
+            st = self._painted()
+            unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
+            layer, first, machine, tools = self._mix_settings(printer_id, layer_mm, first_layer_mm)
+            p = V.output_path(path, ".3mf")
+            palette = st.paint["palette"]
+            slots = st.paint["slots"].astype(np.int64)
+            if len(slots) != len(st.mesh.faces):
+                _fail("The colours no longer match the model's faces. Reduce the colours again, then export.")
+            area = np.bincount(np.clip(slots, 0, len(palette)), weights=np.asarray(st.mesh.area_faces),
+                               minlength=len(palette) + 1)[1:]
+            try:
+                found = MIX.plan([e["hex"] for e in palette], TOOLS.colour_inks(tools),
+                                 shares=[float(a) for a in area / max(float(area.sum()), 1e-12)])
+            except ValueError as why:
+                _fail(f"{str(why).rstrip('.')}. Check the tools under Use CMYK, then try again.")
+            parts = [c["parts"] for c in found["colours"]]
+            patterns = MIXOUT.patterns(parts, tools)
+            try:
+                chosen, notes = MIXOUT.choose_backing(backing, tools, [(c["hex"], a) for c, a in
+                                                                       zip(found["colours"], area)])
+            except MIXOUT.ExportError as why:
+                _fail(str(why))
+            filament_list = MIXOUT.filaments(tools)
+
+            with self._job("export", f"Cutting the mixed colours into {layer:g} mm layers",
+                           faces=len(st.mesh.faces)):
+                mesh_mm = prepare_for_export(st.mesh, unit, True)
+                try:
+                    out_mesh, face_tool = BANDS.band(mesh_mm, np.clip(slots - 1, 0, len(palette) - 1), patterns,
+                                                     layer, first, 1.0)
+                    layers = BANDS.layers_of(mesh_mm, layer, first)["count"]
+                except BANDS.BandsError as why:
+                    _fail(str(why))
+                # The cost of the same layers, counted the way the preview counts them.
+                present, used, _ = FCH.colours_per_layer(st.mesh, slots, layer, mm_per_unit=UNITS.UNITS[unit][1],
+                                                         first_mm=first)
+                stats = TOOLS.stats(present, parts, tools["change"], used, first)
+                recipes = [{"slot": number, "asked": c["asked"], "label": c["label"], "parts": c["parts"],
+                            "hex": c["hex"], "delta_e": c["delta_e"], "tools": pattern}
+                           for number, (c, pattern) in enumerate(zip(found["colours"], patterns), start=1)]
+                mixed = {"layer_mm": layer, "first_layer_mm": first,
+                         "backing_tool": chosen["tool"] if chosen else None, "recipes": recipes}
+                MIXOUT.write(out_mesh, face_tool, filament_list, p, mixed)
+                steps = MIXOUT.slicer_steps(layer, first, chosen, filament_list)
+                in_use = sorted({int(t) for pattern in patterns for t in pattern})
+                readme = MIXOUT.write_readme(
+                    p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, notes,
+                    ["Colours and their recipes (filament per layer, from the bed up):", ""]
+                    + [f"  {r['asked']} -> {r['label']}, prints as {r['hex']} (off by DE {r['delta_e']:g})"
+                       for r in recipes]
+                    + ["", f"Tools used: {', '.join(f'T{t}' for t in in_use)}. {stats['changes']:,} tool changes "
+                       f"over {layers:,} layers."])
+
+            mixed_colours = sum(1 for parts_, a in zip(parts, area) if len(parts_) > 1 and a > 0)
+            self.log(f"Mixed 3MF saved: {len(out_mesh.faces):,} faces ({len(st.mesh.faces):,} before), "
+                     f"{mixed_colours} colour{'s' if mixed_colours != 1 else ''} mixed over {layers:,} layers "
+                     f"of {layer:g} mm", "ok")
+            for step_number, step in enumerate(steps, start=1):
+                self.log(f"In the slicer, {step_number}: {step}", "info")
+            for note in notes:
+                self.log(note, "warn")
+            self.history.append({"operation": "export_mixed_3mf", "path": p, "time": time.strftime("%H:%M:%S")})
+            self._remember_save(p, "3mf")
+            return {"success": True, "state_id": st.id, "path": p, "readme": readme, "filaments": filament_list,
+                    "backing": chosen, "layer_mm": layer, "first_layer_mm": first, "layers": layers,
+                    "faces_before": int(len(st.mesh.faces)), "faces_after": int(len(out_mesh.faces)),
+                    "mixed_colours": mixed_colours, "stats": stats, "slicer_steps": steps, "notes": notes,
+                    "printer": _printer_name(machine)}
+
+    def mixing_card(self, path: str, printer_id: str = "", layer_mm: float = 0.0, first_layer_mm: float = 0.0,
+                    backing: str = "auto") -> dict:
+        """
+        Write a calibration card: one 10 mm tile per recipe the printer's colour tools
+        can mix, printed with the same layer bands as a mixed export, with a legend
+        (HTML, to fill in the measured colours) and the predicted colours as JSON.
+        Needs no model and changes nothing.
+        """
+        from engine.cmyk import bands as BANDS
+        from engine.cmyk import card as CARD
+        from engine.cmyk import export as MIXOUT
+        from engine.cmyk import tools as TOOLS
+
+        layer, first, machine, tools = self._mix_settings(printer_id, layer_mm, first_layer_mm)
+        p = V.output_path(path, ".3mf")
+        inks = TOOLS.colour_inks(tools)
+        numbers = MIXOUT.colour_tools(tools)
+        try:
+            chosen, notes = MIXOUT.choose_backing(backing, tools, for_card=True)
+        except MIXOUT.ExportError as why:
+            _fail(str(why))
+        recipes = CARD.recipes(inks)
+        rows, cols = CARD.layout(len(recipes))
+        card_mm = CARD.size(rows, cols)
+        build = (machine or {}).get("build_mm")
+        if machine and not CARD.fits(card_mm, build):
+            _fail(f"The card is {card_mm[0]:g} x {card_mm[1]:g} mm, larger than the plate of the "
+                  f"{_printer_name(machine)} ({float(build[0]):g} x {float(build[1]):g} mm). Mark fewer tools "
+                  "as Colour under What each tool holds, then make the card again.")
+
+        with self._job("export", f"Making a calibration card of {len(recipes)} colours", faces=0):
+            try:
+                mesh, part = CARD.geometry(len(recipes))
+            except CARD.CardError as why:
+                _fail(str(why))
+            # The plate is the backing; with none, the lightest colour tool, so the
+            # tiles stand on something neutral. The marker is whichever ink stands out
+            # most against the plate.
+            lightness = [float(_lightness(i["hex"])) for i in inks]
+            plate_ink = (numbers.index(chosen["tool"]) if chosen else int(np.argmax(lightness)))
+            marker_ink = int(np.argmin(lightness)) if lightness[plate_ink] >= 50 else int(np.argmax(lightness))
+            patterns = MIXOUT.patterns([r["parts"] for r in recipes], tools)
+            patterns += [[numbers[plate_ink]], [numbers[marker_ink]]]
+            face_recipe = np.where(part >= 0, part, np.where(part == -1, len(recipes), len(recipes) + 1))
+            try:
+                out_mesh, face_tool = BANDS.band(mesh, face_recipe, patterns, layer, first, 1.0)
+            except BANDS.BandsError as why:
+                _fail(str(why))
+            tiles = [{"pos": CARD.position(index, cols), "parts": r["parts"], "label": r["label"],
+                      "predicted_hex": r["hex"], "predicted_lab": r["lab"], "tools": pattern}
+                     for index, (r, pattern) in enumerate(zip(recipes, patterns))]
+            filament_list = MIXOUT.filaments(tools)
+            ink_list = [{"tool": number, **ink} for number, ink in zip(numbers, inks)]
+            mixed = {"layer_mm": layer, "first_layer_mm": first, "backing_tool": chosen["tool"] if chosen else None,
+                     "recipes": [{"pos": t["pos"], "label": t["label"], "parts": t["parts"],
+                                  "hex": t["predicted_hex"], "tools": t["tools"]} for t in tiles],
+                     "card": True}
+            MIXOUT.write(out_mesh, face_tool, filament_list, p, mixed)
+            title = f"Meshwright mixing card: {_printer_name(machine) or 'no printer chosen'}"
+            legend, data = CARD.write_side_files(p, title, tiles, rows, cols, layer, first, chosen, ink_list)
+            steps = MIXOUT.slicer_steps(layer, first, chosen, filament_list)
+            readme = MIXOUT.write_readme(
+                p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, notes,
+                [f"{len(tiles)} tiles in {rows} rows (A, B, ...) of {cols}. Row A is the back row, beside the "
+                 "small marker cube.", f"The legend to fill in: {os.path.basename(legend)}"])
+        self.log(f"Calibration card saved: {len(tiles)} colours in {rows} rows of {cols}, "
+                 f"{card_mm[0]:g} x {card_mm[1]:g} mm, with its legend", "ok")
+        for note in notes:
+            self.log(note, "warn")
+        self._remember_save(p, "3mf")
+        return {"success": True, "path": p, "legend": legend, "data": data, "readme": readme,
+                "tiles": len(tiles), "rows": rows, "cols": cols, "size_mm": card_mm,
+                "tile_list": [{"pos": t["pos"], "label": t["label"], "predicted_hex": t["predicted_hex"]}
+                              for t in tiles],
+                "slicer_steps": steps, "filaments": filament_list, "backing": chosen, "notes": notes,
+                "layer_mm": layer, "first_layer_mm": first, "faces": int(len(out_mesh.faces)),
+                "printer": _printer_name(machine)}
 
     # ------------------------------------------------------------------ choosing by hand
     def _measured(self, st, paint, palette=None) -> dict:

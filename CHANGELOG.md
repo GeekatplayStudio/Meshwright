@@ -2,6 +2,36 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.10] - 2026-12-08
+
+Print the mixes: a 3MF that prints every mixed colour as its layers, and a calibration card.
+
+### Added
+- **Export the mix.** Under Use CMYK, **Export mixed 3MF…** saves the painted model with every mixed
+  part of its surface cut into one band per layer, each band painted with the filament its recipe
+  calls for on that layer (*C1 : Y3*: cyan, yellow, yellow, yellow, again). The model stays one
+  closed solid and opens painted in Bambu Studio, Orca Slicer and Creality Print. Filament 1 in the
+  file is tool 1 of your printer, and so on for every tool. Choose the layer height (0.12 mm to start
+  with) and the first layer (0.2 mm); the cost line counts at the same heights.
+- **A backing inside the walls.** *Auto* puts white behind a light model and black behind a dark
+  one, for stronger colour; or choose white, black or none.
+- **The slicer settings to make**, numbered on the card and saved beside the file as
+  *…-how-to-print.txt*: the same layer heights, the object's filament for the backing, and the width
+  of the coloured walls.
+- **Calibration card.** **Make calibration card…** saves a card of towers, one per recipe your tools
+  can mix, with a marker cube in one corner, a legend page (*…-legend.html*) that says which tower is
+  which with room to write what you measure, and the data for the calibration to come.
+- **Fewer tool changes for the same colour.** When two recipes look almost the same, the one with
+  fewer filaments is used, and with black loaded, black for dark colours. The preview and the export
+  agree.
+- **For assistants (MCP):** `export_mixed_3mf` and `make_mixing_card`; `mix_preview` takes
+  `first_layer_mm`. 65 tools in all.
+
+### Notes
+- This is the first version of printing the mixes: print the calibration card first, and make the
+  slicer settings. The usual Export still prints each colour as its own filament. Bambu Studio's own
+  mixed-filament format comes once it has been tried against a real project.
+
 ## [2.4.9] - 2026-12-08
 
 Faster welds and mesh pictures, a truer deviation figure, and settings that cannot be wiped.

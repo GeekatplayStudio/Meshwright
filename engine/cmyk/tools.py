@@ -376,9 +376,14 @@ def layer_pattern(parts) -> list:
     return [int(ink) for ink, layers in parts for _ in range(int(layers))]
 
 
-def stats(present, recipes, change: dict, layer_mm: float) -> dict:
+def stats(present, recipes, change: dict, layer_mm: float, first_layer_mm: float | None = None) -> dict:
     """
     Tool changes when every painted colour is printed by layer alternation.
+
+    `layer_mm` and `first_layer_mm` are only reported: `present` was counted with them
+    (filament_changes.colours_per_layer), and the mixed export cuts its bands on the
+    same layers, so the cost line and the file count the same thing. No first layer
+    given means it was as tall as the rest.
 
     `present[s, L]` says filament s of the paint (1-based; row 0 unused) shows on layer
     L, as filament_changes.colours_per_layer gives it; `recipes[s - 1]` is that
@@ -424,4 +429,5 @@ def stats(present, recipes, change: dict, layer_mm: float) -> dict:
         "purge_g": round(changes * float(change["purge_g"]), 1),
         "change_kind": change["kind"],
         "layer_mm": round(float(layer_mm), 4),
+        "first_layer_mm": round(float(layer_mm if first_layer_mm is None else first_layer_mm), 4),
     }

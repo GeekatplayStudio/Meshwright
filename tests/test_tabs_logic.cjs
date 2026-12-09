@@ -102,6 +102,15 @@ test('a printer\'s tools for Use CMYK are an app setting; the preview that uses 
     assert.ok(logic.QUIET.has('mix_preview'));
 });
 
+test('a mixed 3MF is saved from its own tab\'s model; the calibration card belongs to no model', () => {
+    assert.ok(!logic.isGlobal('export_mixed'), 'the mixed 3MF is of the model on screen when it was asked');
+    assert.ok(!logic.QUIET.has('export_mixed'), 'a save that finished elsewhere is announced, not dropped');
+    assert.equal(logic.DOING.export_mixed, 'Saving the mixed 3MF', 'named in the "finished in another tab" toast');
+    assert.ok(logic.isGlobal('mixing_card'), 'made from the tools alone, never held back for another tab');
+    assert.ok(!logic.QUIET.has('mixing_card'));
+    assert.equal(logic.DOING.mixing_card, undefined, 'never announced as work finished in another tab');
+});
+
 test('what a tab keeps of an answer it did not draw has no geometry in it', () => {
     const res = { success: true, tab_id: 't1', state_id: 4, preview: { vertices: 'AAAA' }, uv_layout: { lines: [1] },
         analysis: { score: 90 } };

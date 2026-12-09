@@ -87,6 +87,10 @@ def tab_event(event: dict):
 _call = threading.local()
 
 
+# What the save dialog offers for a mixed 3MF and a calibration card.
+_MIXED_3MF = ('3MF (*.3mf)', 'All files (*.*)')
+
+
 def _bound_tab():
     """The tab the current call is about, or None outside a call (or with no model open)."""
     return getattr(_call, "tab_id", None)
@@ -508,9 +512,36 @@ class AppApi:
 
     @_guarded
     def mix_preview(self, inks=None, colours=None, printer_id: str = "", layer_mm: float = 0.0,
-                    scale_unit: str = "mm") -> dict:
+                    scale_unit: str = "mm", first_layer_mm: float = 0.0) -> dict:
         return self.svc.mix_preview(inks=inks, colours=colours, printer_id=printer_id, layer_mm=layer_mm,
-                                    scale_unit=scale_unit)
+                                    scale_unit=scale_unit, first_layer_mm=first_layer_mm)
+
+    @_guarded
+    def export_mixed(self, path: str = "", printer_id: str = "", layer_mm: float = 0.0,
+                     first_layer_mm: float = 0.0, backing: str = "auto", scale_unit: str = "mm") -> dict:
+        """
+        The mixed 3MF. The window sends no path and is asked where with the save dialog
+        the other exports use; an assistant or a test gives one. What the engine can
+        refuse without the dialog (nothing painted) is refused before it opens.
+        """
+        if not path:
+            self.svc._painted()
+            self.svc._mix_settings(printer_id, layer_mm, first_layer_mm)
+            path = self._save_dialog(self.svc.default_export_name("-mixed", ".3mf"), _MIXED_3MF)
+            if not path:
+                return {"success": False, "canceled": True}
+        return self.svc.export_mixed(path, printer_id, layer_mm, first_layer_mm, backing, scale_unit)
+
+    @_guarded
+    def mixing_card(self, path: str = "", printer_id: str = "", layer_mm: float = 0.0,
+                    first_layer_mm: float = 0.0, backing: str = "auto") -> dict:
+        """The calibration card, with its legend and data beside it. Needs no model."""
+        if not path:
+            self.svc._mix_settings(printer_id, layer_mm, first_layer_mm)
+            path = self._save_dialog("mixing-card.3mf", _MIXED_3MF)
+            if not path:
+                return {"success": False, "canceled": True}
+        return self.svc.mixing_card(path, printer_id, layer_mm, first_layer_mm, backing)
 
     @_guarded
     def cmyk_tools(self, printer_id: str = "") -> dict:

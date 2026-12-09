@@ -16,8 +16,11 @@
  * line, the checks made before a change is sent, and the stats line (changes a
  * layer, extra minutes, plastic purged).
  *
- * In this release mixing is a preview only: the export still prints each colour as
- * its own filament, and the card says so whenever the switch is on.
+ * The usual Export still prints each colour as its own filament. "Export the mix"
+ * (engine export_mixed) writes a 3MF in which each mixed colour is cut into layer
+ * bands, one filament a band, and mixing_card a card of test tiles. Its words live
+ * here too: which settings are offered, when the block shows, the result after a
+ * save (file, filaments, backing, triangles) and the steps to take in the slicer.
  *
  * Exposes window.meshwrightMix = { logic }.
  */
@@ -52,6 +55,32 @@
         support: 'This tool holds support material. It is not used for mixing.',
         spare: 'This tool holds something else, such as TPU. It is not used for mixing.',
         off: 'This tool is not used.',
+    };
+    // Export the mix (engine/cmyk/export.py): the layer heights offered, and the backing,
+    // the one filament inside the walls. The export and the cost line count the same
+    // layers: the first is `first_layer_mm`, every one after it `layer_mm`.
+    const LAYERS = [
+        { value: 0.08, title: 'The smoothest mixes, and the most changes of filament: the slowest print.' },
+        { value: 0.12, title: 'The usual height for mixing: the bands of colour blend at arm\'s length.' },
+        { value: 0.16, title: 'Fewer changes of filament. Up close you may see the bands of each colour.' },
+        { value: 0.2, title: 'The fewest changes, and the quickest print. The bands of colour are easier to see.' },
+    ];
+    const FIRST_LAYERS = [0.1, 0.15, 0.2, 0.25, 0.3];
+    const BACKINGS = [
+        { value: 'auto', label: 'Auto',
+            title: 'White inside a light model, black inside a dark one, chosen from the painted colours.' },
+        { value: 'white', label: 'White', title: 'White inside the walls: light colours stay bright.' },
+        { value: 'black', label: 'Black', title: 'Black inside the walls: dark colours stay deep.' },
+        { value: 'none', label: 'None',
+            title: 'Nothing chosen: the inside prints in the object\'s own filament in your slicer.' },
+    ];
+    const EXPORT_DEFAULTS = { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' };
+    const thousands = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const baseName = p => String(p || '').split(/[\\/]/).pop();
+    const sentence = s => {
+        const t = String(s == null ? '' : s).trim();
+        if (!t) return '';
+        return capital(/[.!?]$/.test(t) ? t : `${t}.`);
     };
 
     const HEX = /^#[0-9a-f]{6}$/i;
@@ -296,14 +325,24 @@
             return { use: 'tools', tools: t.tools };
         },
 
-        /* That source as a key; with tools, the printer and its layer height too (the
-           stats are counted in layers). 'wait' matches no answer. */
+        /* That source as a key: the printer and its tools, or the inks. 'wait' matches
+           no answer. The layer heights are not in it: the recipes do not depend on them,
+           only the stats do (statsKey). */
         sourceKey(src, printer, inks) {
             if (!src || src.use === 'wait') return 'wait';
             if (src.use === 'tools') {
-                return `tools:${printer.id}:${Number(printer.layer_mm) || 0}:${logic.toolsKey(src.tools)}`;
+                return `tools:${printer.id}:${logic.toolsKey(src.tools)}`;
             }
             return `inks:${logic.inksKey(inks)}`;
+        },
+
+        /* What the stats (changes a layer, minutes, purge) were counted for: one state
+           of one model in one tab, its unit (which sets its height in millimetres), and
+           the layer heights chosen under Export the mix. Any of them changed, the stats
+           are counted again; the recipes stay. */
+        statsKey({ tab = '', state = null, unit = 'mm', layer_mm, first_layer_mm } = {}) {
+            const s = logic.cleanExport({ layer_mm, first_layer_mm });
+            return `${tab || ''}#${state}#${unit}#${s.layer_mm}#${s.first_layer_mm}`;
         },
 
         /* The tools as the engine sent them, made safe to show and send back. A colour
@@ -493,6 +532,169 @@
                 + (single ? ' and purge of this printer' : ' of this printer')
                 + '; your slicer may count a little differently.';
             return { tone: single && purge > 0 ? 'near' : '', line, title };
+        },
+
+        /* ---------------------------------------------------------- export the mix */
+
+        LAYER_CHOICES: LAYERS.map(l => l.value),
+        FIRST_LAYER_CHOICES: [...FIRST_LAYERS],
+        BACKINGS: BACKINGS.map(b => b.value),
+        EXPORT_DEFAULTS: { ...EXPORT_DEFAULTS },
+
+        /* The remembered export settings, made safe to send: a value not offered goes
+           back to its default (0.12 mm, first layer 0.2 mm, Auto). */
+        cleanExport(saved) {
+            const src = saved && typeof saved === 'object' ? saved : {};
+            const pick = (v, list, fallback) => {
+                const n = Number(v);
+                const hit = v == null || v === '' ? undefined : list.find(x => Math.abs(x - n) < 1e-9);
+                return hit !== undefined ? hit : fallback;
+            };
+            return {
+                layer_mm: pick(src.layer_mm, LAYERS.map(l => l.value), EXPORT_DEFAULTS.layer_mm),
+                first_layer_mm: pick(src.first_layer_mm, FIRST_LAYERS, EXPORT_DEFAULTS.first_layer_mm),
+                backing: BACKINGS.some(b => b.value === src.backing) ? src.backing : EXPORT_DEFAULTS.backing,
+            };
+        },
+
+        /* The choices for the three selects, in order: [{value, label, title}]. */
+        layerOptions() {
+            return LAYERS.map(l => ({ value: String(l.value), label: `${l.value} mm`, title: l.title }));
+        },
+        firstLayerOptions() {
+            return FIRST_LAYERS.map(v => ({ value: String(v), label: `${v} mm`,
+                title: v === EXPORT_DEFAULTS.first_layer_mm
+                    ? 'The first layer Bambu Studio and Orca Slicer use unless you change it.'
+                    : 'Only the first layer, the one on the plate. Set the same in your slicer.' }));
+        },
+        backingOptions() {
+            return BACKINGS.map(b => ({ ...b }));
+        },
+
+        /* The line under the settings: what the heights mean, and what the backing is. */
+        exportSettingsHint(settings) {
+            const s = logic.cleanExport(settings);
+            const backing = BACKINGS.find(b => b.value === s.backing);
+            return `Set the same heights in your slicer (${s.layer_mm} mm, first layer ${s.first_layer_mm} mm), `
+                + `or the colours land in the wrong layers. Backing: ${backing.title}`;
+        },
+
+        /* Whether the Export the mix block shows, and what it says above its buttons.
+           Shown for a filament printer with two or more colour tools, and with no
+           printer chosen (the engine then exports cyan, magenta, yellow, white and black
+           as five filaments); hidden for a resin printer or one with fewer than two
+           colour tools, which the notes above already explain. `src` is source().
+           Returns {show, ready, note}: `ready` false while the tools are being read. */
+        exportShows(printer, src, inks) {
+            const hidden = { show: false, ready: false, note: '' };
+            if (!printer) {
+                const own = Array.isArray(inks) && inks.length && !logic.isDefault(inks);
+                return { show: true, ready: true,
+                    note: 'No printer is chosen, so the 3MF has cyan, magenta, yellow, white and black as filaments 1 to 5.'
+                        + (own ? ' That is not the inks above: choose your printer in Print check to export with your own filaments.' : '') };
+            }
+            if (printer.technology === 'resin' || !src) return hidden;
+            const tools = src.tools && Array.isArray(src.tools.slots) ? src.tools : null;
+            const colours = tools ? tools.slots.filter(s => s && s.role === 'colour').length : 0;
+            if (src.use === 'tools' || (src.use === 'wait' && tools)) {
+                if (colours < MIN_INKS) return hidden;
+                const n = tools.slots.length;
+                const name = printer.name ? `the ${printer.name}` : 'your printer';
+                return { show: true, ready: src.use === 'tools',
+                    note: src.use === 'tools'
+                        ? `Filaments 1 to ${n} in the 3MF are the ${plural(n, 'tool')} of ${name}, in the same order.`
+                        : 'Waiting for the printer\'s tools…' };
+            }
+            return hidden;
+        },
+
+        /* The filaments in the order the slicer numbers them: "T1 Cyan, T2 Magenta, T6 Support". */
+        filamentList(filaments) {
+            const list = Array.isArray(filaments) ? filaments : [];
+            const said = { support: 'Support', spare: 'Spare', off: 'Not used' };
+            return list.map((f, i) => {
+                const src = f && typeof f === 'object' ? f : {};
+                const n = num(src.tool) != null && num(src.tool) > 0 ? Math.round(num(src.tool)) : i + 1;
+                const name = typeof src.name === 'string' && src.name.trim() ? capital(src.name.trim())
+                    : (said[src.role] || String(src.hex || '').toUpperCase() || 'Colour');
+                return `T${n} ${name}`;
+            }).join(', ');
+        },
+
+        /* The backing in words: which filament fills the inside, and why. */
+        backingLine(backing, asked) {
+            if (backing && typeof backing === 'object') {
+                const n = num(backing.tool) != null && num(backing.tool) > 0 ? Math.round(num(backing.tool)) : null;
+                const name = typeof backing.name === 'string' && backing.name.trim() ? capital(backing.name.trim())
+                    : String(backing.hex || '').toUpperCase();
+                const who = n ? `T${n} ${name}`.trim() : name;
+                const why = sentence(backing.why);
+                return `Backing inside the walls: ${who}.${why ? ` ${why}` : ''}`;
+            }
+            return asked === 'none'
+                ? 'No backing, as you chose: the inside prints in the object\'s own filament in your slicer.'
+                : 'No backing: the inside prints in the object\'s own filament in your slicer.';
+        },
+
+        /* The result box after a save: {title, file, path, lines, steps, stepsLabel}.
+           `kind` is 'mixed' (export_mixed) or 'card' (mixing_card); `asked` the backing
+           chosen. Every string the engine sent stays a string: the page escapes it. */
+        exportResult(res, kind, asked) {
+            const r = res && typeof res === 'object' ? res : {};
+            const lines = [];
+            const fil = logic.filamentList(r.filaments);
+            const layer = num(r.layer_mm), first = num(r.first_layer_mm);
+            if (kind === 'card') {
+                const tiles = Math.max(0, Math.round(num(r.tiles) || 0));
+                const rows = Math.max(0, Math.round(num(r.rows) || 0)), cols = Math.max(0, Math.round(num(r.cols) || 0));
+                const size = Array.isArray(r.size_mm) ? r.size_mm.map(num).filter(v => v != null) : [num(r.size_mm)].filter(v => v != null);
+                const across = size.length >= 2 ? ` · ${short(size[0])} × ${short(size[1])} mm` : (size.length ? ` · ${short(size[0])} mm across` : '');
+                if (tiles) lines.push(`${plural(tiles, 'tile')}, one for each mix${rows && cols ? `, in ${plural(rows, 'row')} of ${cols}` : ''}${across}.`);
+                if (r.legend) {
+                    lines.push(`The legend is beside it: ${baseName(r.legend)}. Open it in your browser to see which `
+                        + 'tile is which mix, and note what each one really looks like.');
+                }
+                if (fil) lines.push(`Filaments: ${fil}.`);
+                if (r.backing !== undefined) lines.push(logic.backingLine(r.backing, asked));
+            } else {
+                if (fil) lines.push(`Filaments: ${fil}.`);
+                lines.push(logic.backingLine(r.backing, asked));
+                const before = num(r.faces_before), after = num(r.faces_after);
+                const layers = Math.max(0, Math.round(num(r.layers) || 0));
+                const mixed = Math.max(0, Math.round(num(r.mixed_colours) || 0));
+                const cut = [];
+                if (layer) cut.push(`${layer} mm layers${first ? `, first layer ${first} mm` : ''}`);
+                if (layers) cut.push(`${plural(layers, 'layer')} in all`);
+                if (before != null && after != null) {
+                    const what = mixed ? `${plural(mixed, 'mixed colour')} cut into bands` : 'nothing needed cutting';
+                    lines.push(`${capital(cut.join(', '))}${cut.length ? ': ' : ''}${what}, `
+                        + `${thousands(before)} triangles became ${thousands(after)}.`);
+                } else if (cut.length) {
+                    lines.push(`${capital(cut.join(', '))}.`);
+                }
+                const readme = r.readme || (r.path ? `${baseName(r.path).replace(/\.3mf$/i, '')}-how-to-print.txt` : '');
+                if (readme) lines.push(`These steps are saved beside it too, in ${baseName(readme)}.`);
+            }
+            const steps = (Array.isArray(r.slicer_steps) ? r.slicer_steps : [])
+                .filter(s => typeof s === 'string' && s.trim()).map(s => s.trim());
+            return {
+                title: kind === 'card' ? 'Calibration card saved' : 'Mixed 3MF saved',
+                file: baseName(r.path),
+                path: String(r.path || ''),
+                lines,
+                steps,
+                stepsLabel: kind === 'card' ? 'Before you print the card, in your slicer:' : 'Before you print, in your slicer:',
+            };
+        },
+
+        /* A failed save in words: the engine's own sentence when it gave one (it already
+           says what to do); otherwise what failed, and the Console for the details. */
+        exportError(res, kind) {
+            const said = String((res && res.error) || '').trim();
+            if (said) return said;
+            const why = res && res.thrown ? ` (${res.thrown})` : '';
+            const what = kind === 'card' ? 'The calibration card' : 'The mixed 3MF';
+            return `${what} could not be saved${why}. Try again. If it keeps happening, the Console has the details.`;
         },
 
         /* ---------------------------------------------------------- the viewport */

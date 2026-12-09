@@ -253,12 +253,13 @@ test('where the inks come from: the tools once read, the inks list otherwise', (
     assert.equal(logic.source(fdm, read).tools, tools);
 });
 
-test('the source key changes with the printer, its layer height, a tool, or an ink', () => {
+test('the source key changes with the printer, a tool, or an ink; not with a layer height', () => {
     const fdm = { id: 'p3c', technology: 'fdm', layer_mm: 0.2 };
     const tools = logic.cleanTools({ count: 2, slots: [{ role: 'colour', hex: '#009BC3' }, { role: 'colour', hex: '#C9378C' }] });
     const src = { use: 'tools', tools };
     const key = logic.sourceKey(src, fdm, []);
-    assert.notEqual(logic.sourceKey(src, { ...fdm, layer_mm: 0.12 }, []), key);
+    assert.equal(logic.sourceKey(src, { ...fdm, layer_mm: 0.12 }, []), key,
+        'the recipes do not depend on the printer\'s layer height: the mix is counted at the one chosen under Export the mix');
     assert.notEqual(logic.sourceKey(src, { ...fdm, id: 'mk4' }, []), key);
     assert.notEqual(logic.sourceKey({ use: 'tools', tools: logic.setSlotColour(tools, 1, '#f6b921') }, fdm, []), key);
     assert.equal(logic.sourceKey({ use: 'wait', tools }, fdm, []), 'wait', 'waiting matches no answer');
@@ -409,4 +410,166 @@ test('the stats line: changes a layer, extra time and plastic purged, each an es
     assert.equal(none.tone, 'good');
     assert.equal(logic.statsLine(null), null, 'no stats (not painted): no line');
     assert.equal(logic.statsLine('soon'), null);
+});
+
+/* ---------------------------------------------------------------- export the mix */
+test('the stats are counted again when the layer heights change; the recipes are not', () => {
+    const at = extra => logic.statsKey({ tab: 't1', state: 4, unit: 'mm', layer_mm: 0.12, first_layer_mm: 0.2, ...extra });
+    const key = at({});
+    assert.equal(key, 't1#4#mm#0.12#0.2');
+    assert.notEqual(at({ layer_mm: 0.08 }), key, 'another layer height: other layers counted');
+    assert.notEqual(at({ first_layer_mm: 0.3 }), key, 'another first layer: the bands move');
+    assert.notEqual(at({ unit: 'cm' }), key, 'another unit: another height in millimetres');
+    assert.notEqual(at({ state: 5 }), key, 'another state of the paint');
+    assert.notEqual(at({ tab: 't2' }), key, 'another tab');
+    assert.equal(at({ layer_mm: '0.12' }), key, 'a select\'s string value is the same height');
+    assert.equal(logic.statsKey({ tab: null, state: 1 }), '#1#mm#0.12#0.2', 'nothing chosen: the defaults');
+});
+
+test('the export settings offered, and the remembered ones made safe', () => {
+    same(logic.LAYER_CHOICES, [0.08, 0.12, 0.16, 0.2]);
+    same(logic.FIRST_LAYER_CHOICES, [0.1, 0.15, 0.2, 0.25, 0.3]);
+    same(logic.BACKINGS, ['auto', 'white', 'black', 'none']);
+    same(logic.cleanExport(null), { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' }, 'the defaults');
+    same(logic.cleanExport({ layer_mm: '0.08', first_layer_mm: 0.3, backing: 'black', on: true }),
+        { layer_mm: 0.08, first_layer_mm: 0.3, backing: 'black' }, 'only the three settings');
+    same(logic.cleanExport({ layer_mm: 0.1, first_layer_mm: 'thick', backing: 'grey' }),
+        { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' }, 'a value not offered goes back to its default');
+    same(logic.cleanExport({ layer_mm: 0, first_layer_mm: '' }).layer_mm, 0.12);
+    same(logic.layerOptions().map(o => [o.value, o.label]),
+        [['0.08', '0.08 mm'], ['0.12', '0.12 mm'], ['0.16', '0.16 mm'], ['0.2', '0.2 mm']]);
+    assert.ok(logic.layerOptions().every(o => o.title.length > 20), 'each height says what it means');
+    same(logic.firstLayerOptions().map(o => o.value), ['0.1', '0.15', '0.2', '0.25', '0.3']);
+    assert.match(logic.firstLayerOptions()[2].title, /Bambu Studio and Orca Slicer use/);
+    same(logic.backingOptions().map(o => o.label), ['Auto', 'White', 'Black', 'None']);
+    assert.match(logic.backingOptions()[0].title, /White inside a light model, black inside a dark one/);
+    assert.equal(logic.exportSettingsHint({ layer_mm: 0.16, first_layer_mm: 0.25, backing: 'none' }),
+        'Set the same heights in your slicer (0.16 mm, first layer 0.25 mm), or the colours land in the wrong layers. '
+        + 'Backing: Nothing chosen: the inside prints in the object\'s own filament in your slicer.');
+});
+
+test('Export the mix shows for two or more colour tools, or no printer; never for resin or one filament', () => {
+    const p3c = { id: 'p3c', name: 'Bambu Lab P3C', technology: 'fdm' };
+    const tools = logic.cleanTools(P3C);
+    const ready = logic.exportShows(p3c, { use: 'tools', tools }, []);
+    assert.equal(ready.show, true);
+    assert.equal(ready.ready, true);
+    assert.equal(ready.note, 'Filaments 1 to 7 in the 3MF are the 7 tools of the Bambu Lab P3C, in the same order.');
+
+    const none = logic.exportShows(null, { use: 'inks' }, logic.DEFAULT_INKS);
+    same([none.show, none.ready], [true, true]);
+    assert.equal(none.note, 'No printer is chosen, so the 3MF has cyan, magenta, yellow, white and black as filaments 1 to 5.');
+    const own = logic.exportShows(null, { use: 'inks' }, [{ hex: '#ff0000' }, { hex: '#00ff00' }]);
+    assert.match(own.note, /That is not the inks above: choose your printer in Print check/, 'other inks: said plainly');
+
+    const hidden = { show: false, ready: false, note: '' };
+    same(logic.exportShows({ ...p3c, technology: 'resin' }, { use: 'inks' }, []), hidden, 'resin');
+    const one = { count: 1, change: P3C.change, slots: [{ role: 'colour', hex: '#009bc3' }] };
+    same(logic.exportShows(p3c, { use: 'tools', tools: logic.cleanTools(one) }, []), hidden, 'one filament');
+    const oneColour = logic.cleanTools({ ...AMS, slots: [AMS.slots[0], { role: 'support' }, { role: 'off' }, { role: 'spare' }] });
+    same(logic.exportShows(p3c, { use: 'tools', tools: oneColour }, []), hidden, 'one colour tool among four');
+    same(logic.exportShows(p3c, { use: 'inks', note: '', link: '', failed: true }, []), hidden, 'tools that could not be read');
+    same(logic.exportShows(p3c, { use: 'wait', tools: null }, []), hidden, 'tools not read yet');
+
+    const saving = logic.exportShows(p3c, { use: 'wait', tools }, []);
+    same([saving.show, saving.ready], [true, false], 'a change being kept: in sight, the buttons wait');
+    assert.equal(saving.note, 'Waiting for the printer\'s tools…');
+});
+
+test('the filaments are listed as the slicer numbers them', () => {
+    const filaments = [
+        { tool: 1, role: 'colour', hex: '#009bc3', name: 'Cyan', code: 'C' },
+        { tool: 2, role: 'colour', hex: '#c9378c', name: 'magenta', code: 'M' },
+        { tool: 3, role: 'colour', hex: '#1e5bc6', name: '', code: '' },
+        { tool: 4, role: 'support', hex: '#808080', name: 'Support' },
+        { tool: 5, role: 'spare', hex: '#808080' },
+        { tool: 6, role: 'off', hex: '#808080' },
+    ];
+    assert.equal(logic.filamentList(filaments), 'T1 Cyan, T2 Magenta, T3 #1E5BC6, T4 Support, T5 Spare, T6 Not used');
+    assert.equal(logic.filamentList([{ name: 'cyan' }, { name: 'yellow' }]), 'T1 Cyan, T2 Yellow', 'no tool number: their order');
+    assert.equal(logic.filamentList(null), '');
+});
+
+test('the backing says which filament fills the inside, and why', () => {
+    assert.equal(logic.backingLine({ tool: 4, hex: '#e4e4e5', name: 'white', why: 'the painted surface is light on average' }, 'auto'),
+        'Backing inside the walls: T4 White. The painted surface is light on average.');
+    assert.equal(logic.backingLine({ tool: 5, hex: '#252e2e', name: 'Black', why: 'You chose black.' }, 'black'),
+        'Backing inside the walls: T5 Black. You chose black.');
+    assert.equal(logic.backingLine({ tool: 4, hex: '#e4e4e5', name: 'White' }, 'white'), 'Backing inside the walls: T4 White.');
+    assert.equal(logic.backingLine(null, 'none'),
+        'No backing, as you chose: the inside prints in the object\'s own filament in your slicer.');
+    assert.equal(logic.backingLine(null, 'auto'), 'No backing: the inside prints in the object\'s own filament in your slicer.');
+});
+
+// What export_mixed sends back (2410 contract), for a P3C with five colour tools.
+const EXPORTED = {
+    success: true, path: 'C:\\Users\\Ann\\Prints\\frog-mixed.3mf',
+    filaments: [
+        { tool: 1, role: 'colour', hex: '#009bc3', name: 'Cyan', code: 'C' },
+        { tool: 2, role: 'colour', hex: '#c9378c', name: 'Magenta', code: 'M' },
+        { tool: 3, role: 'colour', hex: '#f6b921', name: 'Yellow', code: 'Y' },
+        { tool: 4, role: 'colour', hex: '#e4e4e5', name: 'White', code: 'W' },
+        { tool: 5, role: 'colour', hex: '#252e2e', name: 'Black', code: 'K' },
+        { tool: 6, role: 'support', hex: '#808080', name: 'Support', code: '' },
+        { tool: 7, role: 'spare', hex: '#808080', name: 'Spare', code: '' },
+    ],
+    backing: { tool: 4, hex: '#e4e4e5', name: 'White', why: 'The painted surface is light on average, so white keeps it bright.' },
+    layer_mm: 0.12, first_layer_mm: 0.2, layers: 512, faces_before: 120000, faces_after: 1453200, mixed_colours: 3,
+    stats: {},
+    slicer_steps: [
+        'Set the layer height to 0.12 mm and the first layer to 0.2 mm. Any other height prints the colours in the wrong layers.',
+        'Set the object\'s filament to 4 (White): right-click it, Change filament. That is the backing inside the walls.',
+        '  ', 7,
+    ],
+};
+
+test('after a mixed 3MF is saved: the file, the filaments, the backing, the triangles and the slicer steps', () => {
+    const said = logic.exportResult(EXPORTED, 'mixed', 'auto');
+    assert.equal(said.title, 'Mixed 3MF saved');
+    assert.equal(said.file, 'frog-mixed.3mf');
+    assert.equal(said.path, EXPORTED.path, 'the whole path, for the tooltip');
+    same(said.lines, [
+        'Filaments: T1 Cyan, T2 Magenta, T3 Yellow, T4 White, T5 Black, T6 Support, T7 Spare.',
+        'Backing inside the walls: T4 White. The painted surface is light on average, so white keeps it bright.',
+        '0.12 mm layers, first layer 0.2 mm, 512 layers in all: 3 mixed colours cut into bands, 120,000 triangles became 1,453,200.',
+        'These steps are saved beside it too, in frog-mixed-how-to-print.txt.',
+    ]);
+    same(said.steps, EXPORTED.slicer_steps.slice(0, 2), 'only the steps that are words');
+    assert.equal(said.stepsLabel, 'Before you print, in your slicer:');
+
+    const plain = logic.exportResult({ ...EXPORTED, mixed_colours: 0, faces_after: 120000, backing: null, readme: 'D:/x/read me.txt' }, 'mixed', 'none');
+    assert.match(plain.lines[1], /^No backing, as you chose/);
+    assert.match(plain.lines[2], /nothing needed cutting, 120,000 triangles became 120,000\.$/);
+    assert.equal(plain.lines[3], 'These steps are saved beside it too, in read me.txt.', 'the engine\'s own name for it wins');
+    const one = logic.exportResult({ ...EXPORTED, mixed_colours: 1, layers: 1 }, 'mixed', 'auto');
+    assert.match(one.lines[2], /1 layer in all: 1 mixed colour cut into bands/);
+});
+
+test('after a calibration card is saved: tiles, the legend beside it, filaments and steps', () => {
+    const card = {
+        success: true, path: 'D:/prints/mixing-card.3mf', legend: 'D:/prints/mixing-card-legend.html',
+        data: 'D:/prints/mixing-card-card.json', tiles: 44, rows: 7, cols: 7, size_mm: [82.4, 82.4, 13.2],
+        filaments: EXPORTED.filaments.slice(0, 5), slicer_steps: ['Set the layer height to 0.12 mm and the first layer to 0.2 mm.'],
+    };
+    const said = logic.exportResult(card, 'card', 'auto');
+    assert.equal(said.title, 'Calibration card saved');
+    assert.equal(said.file, 'mixing-card.3mf');
+    same(said.lines, [
+        '44 tiles, one for each mix, in 7 rows of 7 · 82.4 × 82.4 mm.',
+        'The legend is beside it: mixing-card-legend.html. Open it in your browser to see which tile is which mix, '
+            + 'and note what each one really looks like.',
+        'Filaments: T1 Cyan, T2 Magenta, T3 Yellow, T4 White, T5 Black.',
+    ]);
+    assert.equal(said.stepsLabel, 'Before you print the card, in your slicer:');
+    assert.equal(logic.exportResult({ ...card, size_mm: 60, rows: 0 }, 'card').lines[0], '44 tiles, one for each mix · 60 mm across.');
+    assert.equal(logic.exportResult({ ...card, backing: null }, 'card', 'none').lines[3].slice(0, 26), 'No backing, as you chose: ');
+});
+
+test('a failed save says the engine\'s own sentence; only an unexplained one points at the Console', () => {
+    const rule = 'This model has 7,200,000 triangles after cutting, more than 6,000,000. Raise the layer height or reduce the model first.';
+    assert.equal(logic.exportError({ success: false, error: `  ${rule} ` }, 'mixed'), rule);
+    assert.equal(logic.exportError({ success: false, thrown: 'boom' }, 'mixed'),
+        'The mixed 3MF could not be saved (boom). Try again. If it keeps happening, the Console has the details.');
+    assert.equal(logic.exportError(null, 'card'),
+        'The calibration card could not be saved. Try again. If it keeps happening, the Console has the details.');
 });

@@ -9,6 +9,10 @@ layers of the filaments it holds, and how close each of a model's colours can co
     plan.py     the recipe for each of a model's colours from the inks loaded
     tools.py    a printer's tools (what each holds, how it changes) and what mixing
                 on them costs in tool changes, minutes and purge
+    bands.py    the surface cut at the slicer's layer boundaries, each band painted
+                with the tool its recipe names for that layer
+    export.py   the mixed 3MF: filament k = tool k, the backing, the slicer steps
+    card.py     the calibration card: a tile per recipe, its legend and data
 
-Nothing here changes a model or an export; it describes what mixing would print.
+Nothing here changes a model; the export writes a copy of it.
 """

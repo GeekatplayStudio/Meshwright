@@ -124,6 +124,10 @@ hiddenimports = [
     "engine.cmyk.gamut",
     "engine.cmyk.plan",
     "engine.cmyk.tools",
+    # Imported lazily by the service: the mixed 3MF export and the calibration card.
+    "engine.cmyk.bands",
+    "engine.cmyk.export",
+    "engine.cmyk.card",
     # Imported lazily from app.py the first time the page asks about updates.
     "engine.updater",
     "engine.update_helper",

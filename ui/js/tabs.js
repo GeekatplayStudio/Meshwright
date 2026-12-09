@@ -40,6 +40,8 @@
         'pack_brand', 'set_pack_background', 'set_pack_logo', 'clear_pack_brand',
         // What each tool of a printer holds for Use CMYK: about the printer, kept for every model.
         'cmyk_tools', 'set_cmyk_tools',
+        // A card of test tiles for those tools: made from no model, so it belongs to none.
+        'mixing_card',
     ]);
 
     // Quick looks that change nothing, which the card asks for again whenever its tab is
@@ -59,6 +61,7 @@
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
         export_texture_folder: 'Saving the textures', export_report: 'Saving the report',
+        export_mixed: 'Saving the mixed 3MF',
         open_in_slicer: 'Opening in the slicer', calibrate_cost: 'Matching your slicer',
         reduce_colours: 'Colour reduction', thicken_walls: 'Thickening the walls', wall_check: 'Wall check',
         check_printability: 'Printer check', measure_ring: 'Ring measurement', fix_ring: 'Ring fix',

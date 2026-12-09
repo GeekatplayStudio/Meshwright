@@ -1121,6 +1121,26 @@ body.working { cursor: progress; }
 .mix-stats.good { border-left-color: var(--good); }
 .mix-stats.near { border-left-color: var(--warn); }
 .mix-stats.pending { opacity: .55; }
+/* Export the mix: heights, backing, the two saves, and what to do in the slicer after. */
+.mix-export { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.colour-mix-body .mix-export-head { margin: 0; color: var(--text); font-weight: 600; }
+.mix-export-note.warn { color: var(--warn); }
+.mix-export-settings { display: flex; flex-direction: column; gap: 2px; }
+.mix-export-settings .colour-inline { margin-bottom: 0; }
+#cardColour .mix-export-settings select { width: 104px; flex-shrink: 0; padding: 3px 20px 3px 6px; font-size: 12px; background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%; }
+.mix-export-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+#colourMixExportError:empty { display: none; }
+.mix-export-result { display: flex; flex-direction: column; gap: 5px; padding: 7px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--good); font-size: 12px; line-height: 1.45; color: var(--text); }
+.mix-export-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.mix-export-title b { font-weight: 600; }
+.mix-export-title .link { padding: 0; font-size: 12px; text-decoration: underline; }
+.mix-export-file { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.mix-export-facts { list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.mix-export-facts li { padding-left: 8px; border-left: 2px solid var(--line); }
+.mix-export-result .colour-label { margin: 2px 0 0; }
+.mix-export-steps { padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.mix-export-steps li { padding-left: 2px; }
+.mix-export-steps li::marker { color: var(--accent); font-weight: 600; }
 /* Each filament's recipe, on a line under its row: the mixed colour, the layers, how near it comes. */
 .colour-palette .mix-readout { grid-column: 2 / -1; display: flex; align-items: center; gap: 6px; margin-top: -2px; font-size: 11px; color: var(--muted); min-width: 0; white-space: nowrap; }
 .colour-palette .mix-readout:empty { display: none; }

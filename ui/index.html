@@ -592,12 +592,12 @@
                             <ul class="colour-notes" id="colourNotes"></ul>
 
                             <!-- Mixing colours from a few filaments, a layer of each in turn (mix.js has
-                                 the rules, colour.js runs it). A preview only in this release. -->
+                                 the rules, colour.js runs it). Previewed here, saved by Export the mix. -->
                             <div class="colour-mix" id="colourMix">
                                 <label class="check"><input type="checkbox" id="chkColourMix"><span>Use CMYK</span></label>
                                 <p class="hint">Mix colours by printing thin layers of a few filaments in turn, like
-                                printer ink. <span class="mix-honest" id="colourMixHonest">Preview only for now: export
-                                still prints each colour as its own filament.</span></p>
+                                printer ink. <span class="mix-honest" id="colourMixHonest">The usual Export still prints
+                                each colour as its own filament. To print the mixes, use Export the mix below.</span></p>
                                 <div class="colour-mix-body hidden" id="colourMixBody">
                                     <!-- The tools of the printer chosen in Print check: the ones set to
                                          Colour are what is mixed (mix.js has the words, colour.js runs it). -->
@@ -644,6 +644,32 @@
                                     <div class="mix-summary" id="colourMixSummary" role="status" aria-live="polite"></div>
                                     <div class="mix-stats hidden" id="colourMixStats" role="status" aria-live="polite"></div>
                                     <div id="colourMixError"></div>
+
+                                    <!-- Export the mix: a 3MF that prints each mixed colour as layer bands,
+                                         and a calibration card. Shown for a filament printer with two or more
+                                         colour tools, or no printer (mix.js exportShows). -->
+                                    <div class="mix-export hidden" id="colourMixExport" role="group" aria-labelledby="colourMixExportLabel">
+                                        <span class="colour-label mix-export-head" id="colourMixExportLabel">Export the mix</span>
+                                        <p class="hint">Saves a 3MF that prints each mixed colour as thin layers of your
+                                        filaments in turn. This is the first version: print the calibration card first
+                                        to see how the mixes really come out, and follow the slicer steps shown after saving.</p>
+                                        <p class="hint mix-export-note hidden" id="colourMixExportNote"></p>
+                                        <div class="mix-export-settings">
+                                            <label class="colour-inline" for="selMixLayer"><span>Layer height</span>
+                                                <select id="selMixLayer"></select></label>
+                                            <label class="colour-inline" for="selMixFirst"><span>First layer</span>
+                                                <select id="selMixFirst"></select></label>
+                                            <label class="colour-inline" for="selMixBacking"><span>Backing inside the walls</span>
+                                                <select id="selMixBacking"></select></label>
+                                        </div>
+                                        <p class="hint" id="colourMixExportSettingsHint"></p>
+                                        <div class="mix-export-actions">
+                                            <button type="button" class="btn btn-primary small" id="btnMixExport" disabled>Export mixed 3MF…</button>
+                                            <button type="button" class="btn small" id="btnMixCard" disabled>Make calibration card…</button>
+                                        </div>
+                                        <div id="colourMixExportError"></div>
+                                        <div class="mix-export-result hidden" id="colourMixExportResult" role="status" aria-live="polite"></div>
+                                    </div>
                                 </div>
                             </div>
 

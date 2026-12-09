@@ -38,19 +38,49 @@ _EDGE = 1e-6
 LISTED_SWAPS = 50
 
 
-def _layer_spans(mesh, layer_mm: float, mm_per_unit: float = 1.0):
+def layer_coordinate(above_mm, layer_mm: float, first_mm: float | None = None):
+    """
+    Height above the bed in layers: layer k spans [k, k + 1).
+
+    The slicer's own model: the first layer is `first_mm` thick (Bambu Studio and Orca
+    default to 0.2 mm whatever the rest are), every layer after it `layer_mm`. With no
+    first layer given, or one equal to the rest, it is the plain height / layer_mm the
+    count has always used, to the last bit, so old callers count exactly as before.
+    """
+    above = np.asarray(above_mm, dtype=np.float64)
+    if first_mm is None or float(first_mm) == float(layer_mm):
+        return above / layer_mm
+    first = float(first_mm)
+    return np.where(above < first, above / first, 1.0 + (above - first) / layer_mm)
+
+
+def layer_count(height_mm: float, layer_mm: float, first_mm: float | None = None) -> int:
+    """How many layers a model `height_mm` tall prints in: the first, then the rest."""
+    if not height_mm > 0:
+        return 1
+    return max(1, int(math.ceil(float(layer_coordinate(height_mm, layer_mm, first_mm)) - _EDGE)))
+
+
+def plane_height(plane, layer_mm: float, first_mm: float | None = None):
+    """Height above the bed of the boundary under layer `plane` (1 is the top of the first layer)."""
+    first = float(layer_mm if first_mm is None else first_mm)
+    return first + (np.asarray(plane, dtype=np.float64) - 1.0) * layer_mm
+
+
+def _layer_spans(mesh, layer_mm: float, mm_per_unit: float = 1.0, first_mm: float | None = None):
     """(first layer, last layer, layer count, layer height used, base z, height) for every face, in mm."""
     z = np.asarray(mesh.vertices, dtype=np.float64)[:, 2] * float(mm_per_unit)
     tri_z = z[np.asarray(mesh.faces, dtype=np.int64)]
     low, high = tri_z.min(axis=1), tri_z.max(axis=1)
     base, top = float(low.min()), float(high.max())
     height = top - base
-    count = max(1, int(math.ceil(height / layer_mm - _EDGE))) if height > 0 else 1
+    count = layer_count(height, layer_mm, first_mm)
     if count > MAX_LAYERS:
         count = MAX_LAYERS
         layer_mm = height / MAX_LAYERS
-    first = np.floor((low - base) / layer_mm + _EDGE).astype(np.int64)
-    last = np.ceil((high - base) / layer_mm - _EDGE).astype(np.int64) - 1
+        first_mm = None                          # thicker layers all the way up; the note says so
+    first = np.floor(layer_coordinate(low - base, layer_mm, first_mm) + _EDGE).astype(np.int64)
+    last = np.ceil(layer_coordinate(high - base, layer_mm, first_mm) - _EDGE).astype(np.int64) - 1
     # A flat face lies on one boundary: it belongs to the layer above it (its top surface).
     last = np.maximum(last, first)
     np.clip(first, 0, count - 1, out=first)
@@ -58,13 +88,15 @@ def _layer_spans(mesh, layer_mm: float, mm_per_unit: float = 1.0):
     return first, last, count, layer_mm, base, height
 
 
-def colours_per_layer(mesh, slots, layer_mm: float, mm_per_unit: float = 1.0):
+def colours_per_layer(mesh, slots, layer_mm: float, mm_per_unit: float = 1.0, first_mm: float | None = None):
     """
     (present, layer height used, model height): present[s, l] is True where filament
-    s (1-based; row 0 unused) shows on layer l.
+    s (1-based; row 0 unused) shows on layer l. `first_mm` is the first layer's height
+    (None: the same as the rest). When the layer height had to be raised (a model in
+    the wrong units, past MAX_LAYERS) every layer is that height, the first included.
     """
     slots = np.asarray(slots, dtype=np.int64)
-    first, last, count, layer_mm, _, height = _layer_spans(mesh, layer_mm, mm_per_unit)
+    first, last, count, layer_mm, _, height = _layer_spans(mesh, layer_mm, mm_per_unit, first_mm)
     width = int(slots.max()) + 1 if len(slots) else 1
     stride = count + 1
     # A face covers layers first..last: +1 where it starts, -1 just after it ends,

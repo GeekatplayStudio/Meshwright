@@ -403,7 +403,7 @@ list: set them to match, or press **Sync** to read the real spools off the print
 3MF in Meshwright again and it shows the colours you exported it with. OBJ keeps
 the colours for other programs. An STL saved here remembers its colours for Meshwright itself — open it again and they are back — but slicers do not read colour from an STL, so print from the 3MF.
 
-### Mixing colours from a few filaments (CMYK preview)
+### Mixing colours from a few filaments (CMYK)
 
 A printer cannot blend plastic in the nozzle, but it can print thin layers of different filaments
 one after another, and from a little way off the eye sees the mix, like the dots in printed
@@ -443,8 +443,36 @@ tool from layer to layer, so a tool changer adds seconds a change, while a singl
 about a minute and a little purged plastic each time. It is an estimate at the layer height set
 in Print check; your slicer may order the colours differently.
 
-This release is a **preview**: exporting still prints each colour as its own filament. Printing
-the mixes comes in a following release. The mixing predictions come from Prusa Research's
+When two recipes look almost the same (within 1 ΔE), Meshwright takes the one with fewer filaments,
+and with black loaded, the one that uses black for a dark colour: fewer tool changes for a colour
+nobody can tell apart.
+
+#### Printing the mixes: Export the mix
+
+Under the cost line, **Export the mix** saves a 3MF that prints every mixed colour as its layers.
+Each mixed part of the surface is cut into thin bands, one per layer, and each band is painted with
+the filament its recipe calls for on that layer: *C1 : Y3* prints cyan, yellow, yellow, yellow,
+and again. The model stays one closed solid, and Bambu Studio, Orca Slicer and Creality Print open
+it painted. Filament 1 in the file is tool 1 of your printer, filament 2 is tool 2, and so on.
+
+1. Choose the **Layer height** (0.12 mm to start with; 0.08 mm blends better and takes longer) and
+   the **First layer** (0.2 mm). The cost line above counts at these heights.
+2. Choose the **Backing inside the walls**: *Auto* puts white behind a light model and black behind
+   a dark one, which makes the colours stronger; or pick *White*, *Black* or *None*.
+3. Click **Export mixed 3MF…** and save it. The card lists the filaments by tool and the settings
+   to make in the slicer; the same list is saved beside the file as *…-how-to-print.txt*.
+4. In the slicer, make those settings before you slice: **the same layer height and first layer**
+   (any other height prints the colours in the wrong layers), the object's filament set to the
+   backing, and *Maximum width of a segmented region* set to 0.8 mm so only the outer walls are
+   coloured.
+
+**Make calibration card…** saves a small card of towers, one for every recipe your tools can mix,
+with a legend page beside it (*…-legend.html*) that says which tower is which, counting from the
+small marker cube in one corner. Print it before a big model: it shows how each mix really comes
+out on your printer and filaments.
+
+This is the first version of printing the mixes: print the card first, and follow the slicer
+settings. The usual **Export** still prints each colour as its own filament. The mixing predictions come from Prusa Research's
 measurements of real prints (their prusa-fdm-mixer model, MIT licence), made on a Prusa XL with
 Prusament and Fiberlogy PLA; other filaments and printers can differ a little.
 

@@ -58,6 +58,8 @@ A good order of work:
    check_walls + thicken_walls, check_printer for one machine.
 4. For a lighter model: simplify (by fraction) or retopologize (to a face count); rebake=true keeps the texture.
 5. For multi-colour printing: colour_info, reduce_colours, then recolour / merge_colours / set_filament_colour.
+   To mix colours from a few filaments: cmyk_tools, mix_preview, then export_mixed_3mf (and tell the
+   person its slicer_steps); make_mixing_card prints a card to check the colours on their printer.
 6. Save: export_model (stl, 3mf, obj, obj_quads, glb, gltf, ply, off), export_textures, make_model_pack.
 A whole folder: batch_fix_folder starts it in the background; check batch_status every so often.
 Results are JSON with success, a state_id and a short log of what was done. Big models take
@@ -701,16 +703,43 @@ async def filament_changes(ctx: Context, holds: int = 0, layer_mm: float = 0.2, 
 
 @mcp.tool(**_hints("Preview colour mixing", **LOOK))
 async def mix_preview(ctx: Context, inks: list[str] | None = None, colours: list[str] | None = None,
-                      printer_id: str = "", layer_mm: float = 0.0, scale_unit: str = "mm") -> str:
+                      printer_id: str = "", layer_mm: float = 0.0, scale_unit: str = "mm",
+                      first_layer_mm: float = 0.0) -> str:
     """How each of the model's filament colours would print if mixed by alternating layers of a few
     filaments (inks = 2 to 9 hex colours; empty = cyan, magenta, yellow, white, black, or with
     printer_id that printer's colour tools from cmyk_tools). Per colour: the recipe ("C1 : Y3" = one
     layer cyan to three yellow), the colour it really prints as, and the DE2000 from the colour asked
-    for (over 6 = out of reach). colours = hex colours to ask about instead of the model's. On a painted
+    for (over 6 = out of reach). A recipe with fewer filaments, or one using black, is preferred when it
+    is within DE 1 of the nearest. colours = hex colours to ask about instead of the model's. On a painted
     model, stats: tool changes in all and the most in one layer, extra minutes and grams purged, at
-    layer_mm (0 = the printer's layer height, else 0.2); scale_unit = the model's unit (mm, cm, in), as
-    in filament_changes. A preview: export still prints each colour as its own filament."""
-    return await _run(ctx, service.mix_preview, inks, colours, printer_id, layer_mm, scale_unit)
+    layer_mm (0 = the printer's layer height, else 0.2) with a first layer of first_layer_mm (0 = as
+    tall as the rest); scale_unit = the model's unit (mm, cm, in), as in filament_changes. Changes
+    nothing; export_mixed_3mf writes the file with the same recipes and layers."""
+    return await _run(ctx, service.mix_preview, inks, colours, printer_id, layer_mm, scale_unit, first_layer_mm)
+
+
+@mcp.tool(**_hints("Save a mixed-colour 3MF", **SAVE))
+async def export_mixed_3mf(path: str, ctx: Context, printer_id: str = "", layer_mm: float = 0.0,
+                           first_layer_mm: float = 0.0, backing: str = "auto", scale_unit: str = "mm") -> str:
+    """Save the painted model as a 3MF that prints its colours mixed by alternating layers (the recipes
+    mix_preview shows): each mixed colour is cut at the layer boundaries and every band painted with its
+    tool. Filament k in the file = tool k of printer_id (empty = five tools: cyan, magenta, yellow,
+    white, black). layer_mm 0 = 0.12, first_layer_mm 0 = 0.2 (0.04-0.4 and 0.04-0.6); the slicer must
+    use exactly these. backing = auto, white, black or none: the filament inside the walls. Writes a
+    -how-to-print.txt beside it; slicer_steps in the result are the settings the person must make in
+    the slicer, so tell them. Changes nothing in the model."""
+    return await _run(ctx, service.export_mixed, path, printer_id, layer_mm, first_layer_mm, backing, scale_unit)
+
+
+@mcp.tool(**_hints("Make a mixing calibration card", **SAVE))
+async def make_mixing_card(path: str, ctx: Context, printer_id: str = "", layer_mm: float = 0.0,
+                           first_layer_mm: float = 0.0, backing: str = "auto") -> str:
+    """Save a calibration card 3MF: one 10 mm tile per colour printer_id's colour tools can mix, on a
+    plate, printed with the same layer bands as export_mixed_3mf, plus a legend (HTML, rows A.. and
+    columns 1.., with a column to write the measured colour in) and a JSON of the predicted colours.
+    Heights and backing as in export_mixed_3mf. Needs no model."""
+    return await _run(ctx, service.mixing_card, path, printer_id, layer_mm, first_layer_mm, backing,
+                      about_model=False)
 
 
 @mcp.tool(**_hints("Show mixing tools", **LOOK))

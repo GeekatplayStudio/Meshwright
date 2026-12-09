@@ -83,7 +83,8 @@ def _number(values) -> list:
             else f"{v:.6f}".rstrip("0").rstrip(".") for v in values]
 
 
-def write_3mf(mesh, slots, palette, path: str, name: str = "") -> dict:
+def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool = False,
+              mixed: dict | None = None) -> dict:
     """
     Write `mesh` as a 3MF whose triangles are painted with their filament.
 
@@ -91,6 +92,12 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "") -> dict:
     is the object's own, so its triangles are left unpainted — which is how the
     slicers themselves write it, and keeps the file small on a model that is mostly
     one colour.
+
+    `paint_all` paints filament 1's triangles too ("4"). A mixed export needs it: there
+    the object's own filament is the backing inside the walls, which the person sets
+    in the slicer, and a triangle left unpainted would print in the backing instead of
+    in tool 1. `mixed`, when given, is kept beside the palette in PALETTE_ENTRY (the
+    layer heights, the backing tool and the recipes), so the file says what it is.
 
     The file deliberately says nothing about the printer or the spools. A 3MF that
     names its own filaments is treated by Bambu Studio as a project: it replaces the
@@ -147,21 +154,25 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "") -> dict:
                 block = faces[start:start + BLOCK].tolist()
                 paint = slots[start:start + BLOCK].tolist()
                 put("".join(
-                    f'     <triangle v1="{a}" v2="{b}" v3="{c}"/>\n' if slot == 1 else
+                    f'     <triangle v1="{a}" v2="{b}" v3="{c}"/>\n' if slot == 1 and not paint_all else
                     f'     <triangle v1="{a}" v2="{b}" v3="{c}" paint_color="{codes[slot]}"/>\n'
                     for (a, b, c), slot in zip(block, paint)))
             put('    </triangles>\n   </mesh>\n  </object>\n </resources>\n'
                 ' <build>\n  <item objectid="1" printable="1"/>\n </build>\n</model>\n')
         # Filament n is palette[n - 1], whatever the entries' own slot numbers say,
         # because that is how the paint codes above were assigned.
-        archive.writestr(PALETTE_ENTRY, json.dumps({
+        saved = {
             "written_by": "Meshwright",
             "about": "Filament colours of this model's painted triangles, for Meshwright to read back.",
             "filaments": [{"slot": number, "hex": FC.rgb_to_hex(FC.hex_to_rgb(entry["hex"])),
                            "name": str(entry.get("name", ""))}
                           for number, entry in enumerate(palette, start=1)],
-        }, indent=1))
-    return {"filaments": len(palette), "painted_faces": int((slots != 1).sum())}
+        }
+        if mixed is not None:
+            saved["mixed"] = mixed
+        archive.writestr(PALETTE_ENTRY, json.dumps(saved, indent=1))
+    painted = len(slots) if paint_all else int((slots != 1).sum())
+    return {"filaments": len(palette), "painted_faces": painted}
 
 
 def write_obj(mesh, slots, palette, path: str) -> dict:
