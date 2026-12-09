@@ -157,6 +157,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('.rot').forEach(b => b.disabled = false);
         if (window.meshwrightRing) window.meshwrightRing.refresh();
         if (window.meshwrightScale) window.meshwrightScale.refresh(res);
+        if (window.meshwrightCut) window.meshwrightCut.refresh(res);
         updateTarget();
 
         // A textured model opens showing its texture, not the piece colours.
@@ -1002,6 +1003,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     updateStateUI(res);
                     // Turning swaps which side is which; the Fix scale card shows the sides.
                     if (window.meshwrightScale) window.meshwrightScale.refresh(res);
+                    // ...and which way is up, so the cut sheet is measured again.
+                    if (window.meshwrightCut) window.meshwrightCut.refresh(res);
                     document.querySelectorAll('#issueList li').forEach(x => x.classList.remove('active'));
                 } else if (res) {
                     setStatus(res.error, 'error', 5000);
@@ -1276,6 +1279,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightScale) window.meshwrightScale.refresh(null);
 
         if (window.viewer) window.viewer.reset();
+        if (window.meshwrightCut) window.meshwrightCut.refresh(null);
         if (window.meshwrightTexture) window.meshwrightTexture.resetTextureState();
 
         $('emptyState').classList.toggle('hidden', waitingForTab);

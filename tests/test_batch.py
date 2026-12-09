@@ -196,3 +196,19 @@ def test_the_step_clock_stands_still_while_paused(tmp_path):
     finally:
         runner.resume()
         runner.wait(120)
+
+
+def test_a_model_is_not_failed_because_its_progress_note_is_being_read(tmp_path):
+    """The window reads progress.json while the worker replaces it; on Windows that replace
+    is refused while the file is open. The note is a courtesy: the model must still be fixed."""
+    from engine import _batch_worker
+    source = tmp_path / "ball.stl"
+    _holed_sphere(source)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    progress = out_dir / "progress.json"
+    progress.write_text("{}", encoding="utf-8")
+    with open(progress, encoding="utf-8"):                     # held open, as status() does
+        result = _batch_worker.run({"path": str(source), "out_dir": str(out_dir), "out_name": "ball-fixed.stl",
+                                    "format": "stl", "options": {"slivers": False}, "progress": str(progress)})
+    assert result["success"], result.get("error")

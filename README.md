@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.4.15-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.5.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -46,6 +46,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Export | "Here is your STL" | Seven formats, and it **says when the file is not a solid** — the shell that slices with no infill |
 | AI-generated rings | An oval nobody can wear | **Measured and corrected to a real finger size**, comfort-fit bore, edges softened |
 | Multi-part models | One lump, one set of operations | **Right-click any piece** — move it, thin it, fuse it, **weld a loose detail on**, drop it, on its own |
+| Too tall, or wobbly | Cut it in another program, lose the colours | **Cut with a plane** into closed parts, or **cut a flat bottom** with its contact area shown; texture and colours kept |
 | Scene files | Floor and walls welded to your model | **Lists what is in the file and lets you pick**, grouped by your own Blender collections |
 | Will it print? | You find out after six hours | **Checked against your actual printer** — over 200 machines, resin and filament — before you slice |
 | Getting it ready | A dozen buttons in the right order | **Make printable**: repair, size, walls, print check and cost in one go, each step reported and undoable |
@@ -61,7 +62,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.15.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.5.0.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -548,9 +549,9 @@ the installed program is its own server:
 } }
 ```
 
-71 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+74 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
-retopologize, pieces, size, walls, printer check, colour painting and mixing, textures, rings, undo, and saving in every
+retopologize, pieces, cutting, size, walls, printer check, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and
 making a pack; a `meshwright://report` resource holds the diagnostics.
 

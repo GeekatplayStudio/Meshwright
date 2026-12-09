@@ -1023,9 +1023,9 @@ class ColourServiceMixin:
                   f"patches (dither); '{method[:20]}' is not one of them.")
         from engine.cmyk import dither as DITHER
         segment = float(V.number(segment_mm, "segment_mm", 0.0, 50.0, 0.0)) or DITHER.SEGMENT_MM
-        if segment < 1.0:
-            _fail("Patches shorter than 1 mm are more start and stop marks than colour. Choose 2 mm or more, "
-                  "then export again.")
+        if method == "dither" and segment < 1.0:
+            _fail("Patches shorter than 1 mm are more start and stop marks than colour. Choose a patch length "
+                  "of 2, 4 or 8 mm, then export again.")
         try:
             layer, first = MIXOUT.heights(layer_mm, first_layer_mm,
                                           MIXOUT.MIXED_LAYER_MM if method == "mixed" else MIXOUT.DEFAULT_LAYER_MM)
@@ -1095,7 +1095,7 @@ class ColourServiceMixin:
 
         Heights: `layer_mm` 0 is 0.2 mm for mixed (Bambu's guide) and 0.12 mm otherwise;
         `first_layer_mm` 0 is 0.2 mm. For mixed they only count the cost (the slicer
-        decides its layers); for bands the slicer must use exactly these. `backing` as
+        decides its layers); for bands and dither the slicer must use exactly these. `backing` as
         export_mixed. A `-how-to-print.txt` beside the file has the slicer steps, which
         the result carries too. Changes nothing in the model.
 
@@ -1187,8 +1187,7 @@ class ColourServiceMixin:
                                         first=[x[0] for x in ink_patterns])
                     mixes = []
                     meta["segment_mm"] = segment
-                    notes += MIXOUT.cannot_mix_notes(mesh_mm, face_recipe, patterns, [r["label"] for r in recipes],
-                                                     None, layer, first, flat_too=False)
+                    # No "cannot mix" notes: patches mix flat tops, and every layer holds every filament.
                     steps = MIXOUT.full_steps("dither", layer, first, chosen, filament_list, 0)
                     write = lambda: MIXOUT.write(out_mesh, face_state, filament_list, p, meta)    # noqa: E731
                     intro, ending, more = ("Before you slice, in Bambu Studio, Orca Slicer or Creality Print:",

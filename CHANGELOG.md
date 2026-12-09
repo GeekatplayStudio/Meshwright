@@ -2,6 +2,37 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.5.0] - 2026-12-08
+
+**Cut.** Cut a model in two with a flat plane, or cut a flat bottom so it stands firm.
+
+### Added
+- **The Cut card.** Choose a direction (across, side to side, front to back) and a position, or drag
+  the plane shown in the viewport. Both cut faces are closed, so each part is a solid of its own.
+  Keep both parts (moved a little apart, so they are two pieces in the list) or only one. The
+  card shows the size of the cut face as you move the plane.
+- **Flat bottom.** Cut a little off the bottom of a model that wobbles or stands on a curve. The
+  card shows the area it will stand on, and suggests a brim when that area is small.
+- Everything the cut does not touch keeps its texture, colours and filaments exactly; the new flat
+  faces take the colour of the surface around them. One Undo puts the model back.
+- A model with holes where the cut goes is refused with a plain message (run Repair first), and
+  nothing changes.
+- MCP tools `cut_preview`, `cut_plane` and `cut_flat_bottom` (74 in all).
+
+### Fixed
+From the second engineer's review of 2.4.15:
+- **Dithered patches on walls that run diagonally** (seen from above, at 45 degrees to the sides
+  of the plate) printed as whole-layer stripes instead of patches. They are now broken into patches
+  like every other wall, in the file and in the Layers view.
+- The Layers view could draw a flat top that sits exactly on a layer boundary one layer off from
+  the file.
+- **Batch fix** could, now and then, mark a model as failed while the window was reading its
+  progress. The progress note can no longer fail a model.
+- Messages: a model with too many triangles for 1 mm squares on its tops is no longer told to
+  choose longer patches (only the walls' patches can be longer); the patch-length refusal names
+  the lengths offered and no longer appears for the other methods. The slicer step no longer
+  promises the patches blend at arm's length: a step or two back, sooner the shorter they are.
+
 ## [2.4.15] - 2026-12-08
 
 **Dithered patches**: a third way to print full colour, for any slicer, that mixes flat tops too.

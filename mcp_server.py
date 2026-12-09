@@ -562,6 +562,38 @@ async def weld_pieces(indices: list[int], ctx: Context, target: int = -1, mode: 
                       heavy="weld_pieces")
 
 
+@mcp.tool(**_hints("Preview a cut", **LOOK))
+async def cut_preview(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_mm: float | None = None) -> str:
+    """Where a cut would go, without cutting: the plane faces `normal` (model space, Z up) and lies
+    offset_mm along it from the model's lowest point that way (default halfway). Returns how far the
+    model reaches along the normal (length_mm) and the area of the cut face (area_mm2), the contact
+    area for a flat bottom."""
+    return await _run(ctx, service.cut_preview, normal, offset_mm)
+
+
+@mcp.tool(**_hints("Cut with a plane", **EDIT))
+async def cut_plane(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_mm: float | None = None,
+                    keep: str = "both", gap_mm: float | None = None) -> str:
+    """Cut the model in two with a flat plane and close both cuts, so each part is a solid of its
+    own (e.g. to print a tall model in two halves). The plane faces `normal` (model space, Z up;
+    [0, 0, 1] cuts across, [1, 0, 0] down the middle side to side) and lies offset_mm along it from
+    the model's lowest point that way (default halfway; cut_preview shows the range). keep: "both"
+    (the upper part moved gap_mm, default 5, along the normal so they are separate pieces), "above"
+    or "below". Faces the plane misses keep their texture, colours and filaments exactly; the cut
+    faces take the commonest of the faces around them. Refused, with nothing changed, where the
+    model is open or inside out at the cut (run repair first). Undo takes it back."""
+    return await _run(ctx, service.cut_plane, normal, offset_mm, keep, gap_mm, heavy="cut_plane")
+
+
+@mcp.tool(**_hints("Cut a flat bottom", **EDIT))
+async def cut_flat_bottom(ctx: Context, height_mm: float = 1.0) -> str:
+    """Cut the bottom off flat, height_mm above the model's lowest point, so it stands on a flat face
+    on the print bed; the part below is dropped. Returns the contact area (cut.area_mm2): bigger
+    stands and sticks better. Use cut_preview with normal [0, 0, 1] to compare heights first. Undo
+    takes it back."""
+    return await _run(ctx, service.cut_flat_bottom, height_mm, heavy="cut_flat_bottom")
+
+
 @mcp.tool(**_hints("Simplify some pieces", **EDIT))
 async def simplify_shells(indices: list[int], ctx: Context, keep_fraction: float = 0.5) -> str:
     """Reduce only the listed pieces, leaving the rest at full detail."""

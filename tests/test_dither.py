@@ -118,6 +118,25 @@ def test_walls_are_segments_of_the_length_asked_shifted_layer_by_layer():
         assert len(set(pattern)) > 1, "the segments move from layer to layer"
 
 
+def test_a_wall_facing_any_way_round_gets_both_filaments_in_every_layer():
+    # A wall running diagonally in plan (x up while y goes down) holds ix + iy still along
+    # it; it must still be broken into patches, not printed as whole-layer stripes.
+    tube = trimesh.creation.cylinder(radius=20.0, height=6.0, sections=72)
+    tube.apply_translation((0, 0, 3.0))
+    out, tools, source = D.dither(tube, np.zeros(len(tube.faces), np.int64), [C70Y30], 0.2, 0.2)
+    wall = np.abs(out.face_normals[:, 2]) < 0.1
+    centre = out.triangles_center
+    angle = np.degrees(np.arctan2(centre[:, 1], centre[:, 0])) % 360
+    layer = np.floor(FCH.layer_coordinate(centre[:, 2], 0.2, 0.2) + 1e-9).astype(int)
+    area = out.area_faces
+    for start in range(0, 360, 45):                                     # eight sectors
+        sector = wall & (angle >= start) & (angle < start + 45) & (layer > 0)
+        for k in np.unique(layer[sector]):
+            here = sector & (layer == k)
+            share = area[here & (tools == 3)].sum() / area[here].sum()
+            assert 0.0 < share < 0.75, f"sector {start} deg, layer {k}: {share:.2f} of the 30 % filament"
+
+
 def test_a_model_far_too_wide_for_its_patches_is_refused_in_words():
     box = trimesh.creation.box((100000, 10, 10))
     with pytest.raises(D.DitherError, match="probably in the wrong units"):

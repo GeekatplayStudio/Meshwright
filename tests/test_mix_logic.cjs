@@ -1072,6 +1072,14 @@ test('dithered patches: the same dither numbers as the engine, each filament its
     near(logic.ditherThreshold(3, 5, 7, true), 0.414051815102);
     near(logic.ditherThreshold(12, 0, 40, false), 0.484950359923);
     near(logic.ditherThreshold(0, 9, 2, true), 0.367602643354);
+    near(logic.ditherThreshold(3, 5, 7, false, true), 0.163426959112);
+    // dither.opposed: a wall running x against y is counted along ix - iy.
+    same([[0.7, 0.7], [0.7, -0.7], [1, 0.04], [1, 0.2]].map(([x, y]) => logic.ditherOpposed(x, y)),
+        [true, false, false, true]);
+    assert.equal(logic.DITHER_OPPOSED, 0.05);
+    // Along such a wall (x up, y down by the same) the number moves from cell to cell.
+    const along = [0, 1, 2, 3, 4].map(i => logic.ditherThreshold(i, -i, 0, false, true));
+    assert.equal(new Set(along.map(v => v.toFixed(6))).size, 5);
     same(logic.ditherGrouped([1, 3, 1, 1, 1, 3, 1, 1, 3, 1]), [1, 1, 1, 1, 1, 1, 1, 3, 3, 3]);
     same(logic.ditherGrouped([2, 0, 2]), [2, 2, 0], 'in the order they first come');
     same(logic.SEGMENTS, [2, 4, 8]);
@@ -1136,8 +1144,12 @@ test('the shader picks a dithered cell and fades it as ditherInkAt and ditherWei
     const viewer = fs.readFileSync(path.join(__dirname, '../ui/js/viewer.js'), 'utf8');
     const [a, b] = logic.DITHER_STEPS;
     const lit = v => String(v).replace('.', '\\.');
-    assert.match(viewer, new RegExp(`fract\\(0\\.5 \\+ printedIx \\* ${lit(a)} \\+ printedIy \\* ${lit(b)} \\+ printedK \\* ${lit(logic.TOP_LAYER_STEP)}\\)`));
-    assert.match(viewer, new RegExp(`fract\\(0\\.5 \\+ \\(printedIx \\+ printedIy\\) \\* ${lit(a)} \\+ printedK \\* ${lit(b)}\\)`));
+    assert.match(viewer, new RegExp(`fract\\(0\\.5 \\+ printedIx \\* ${lit(a)} \\+ printedIy \\* ${lit(b)} \\+ printedKd \\* ${lit(logic.TOP_LAYER_STEP)}\\)`));
+    assert.match(viewer, new RegExp(`fract\\(0\\.5 \\+ printedAlong \\* ${lit(a)} \\+ printedKd \\* ${lit(b)}\\)`));
+    assert.match(viewer, /float printedKd = floor\(printedU \+ 1e-4\);/, 'a face on a layer boundary takes the layer above');
+    assert.match(viewer, new RegExp(`-printedNormal\\.x \\* printedNormal\\.z\\s*> ${lit(logic.DITHER_OPPOSED)} \\* `),
+        'engine nx * ny is -(viewer x * z)');
+    assert.match(viewer, /printedOpposed \? printedIx - printedIy : printedIx \+ printedIy/);
     assert.match(viewer, /float printedX = \(vPrintedPos\.x - printedMinX\) \* printedUnit;/, 'engine x from the lowest corner');
     assert.match(viewer, /float printedY = \(printedMaxZ - vPrintedPos\.z\) \* printedUnit;/, 'engine y is viewer -z');
     assert.match(viewer, /abs\(printedNormal\.y\) >= printedTopNz \* max\(length\(printedNormal\), 1e-20\)/);

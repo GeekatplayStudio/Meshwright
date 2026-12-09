@@ -58,20 +58,36 @@ STEPS = (0.6180339887498949, 0.41421356237309515)
 # A top's mask moves by this from one layer to the next, so the steps of a shallow
 # slope do not repeat the step below (the plastic number's 1/g^2, unrelated to both).
 TOP_LAYER_STEP = 0.5698402909980532
+# See `opposed`: the lean (as a share of the normal's level part, nx*ny / (nx²+ny²),
+# at most 0.5 at 45 degrees) from which a wall counts as running x against y. 0.05
+# is about 3 degrees off an axis.
+OPPOSED = 0.05
 
 
 class DitherError(ValueError):
     """The model cannot be dithered as asked; the message says what to change."""
 
 
-def threshold(ix, iy, k, top) -> np.ndarray:
+def opposed(normals) -> np.ndarray:
+    """
+    Whether each wall runs with x and y opposed (x up while y goes down): its normal
+    leans both ways in x and y with one sign. Along such a wall ix + iy stands still,
+    so it is counted along ix - iy. A wall within a few degrees of an axis is not (it
+    runs along x or y and either count moves along it).
+    """
+    n = np.asarray(normals, dtype=np.float64).reshape(-1, 3)
+    return n[:, 0] * n[:, 1] > OPPOSED * (n[:, 0] ** 2 + n[:, 1] ** 2)
+
+
+def threshold(ix, iy, k, top, opposed=False) -> np.ndarray:
     """
     The dither number of cell (ix, iy, layer k), in [0, 1); `top` for a top or shallow
-    slope (dithered across x and y), else a wall (along it, ix + iy, and up it). The
-    viewer works the same numbers.
+    slope (dithered across x and y), else a wall (along it, ix + iy, or ix - iy where
+    `opposed`, and up it). The viewer works the same numbers.
     """
     ix, iy, k = (np.asarray(v, dtype=np.float64) for v in (ix, iy, k))
-    wall = 0.5 + (ix + iy) * STEPS[0] + k * STEPS[1]
+    along = np.where(np.asarray(opposed, dtype=bool), ix - iy, ix + iy)
+    wall = 0.5 + along * STEPS[0] + k * STEPS[1]
     flat = 0.5 + ix * STEPS[0] + iy * STEPS[1] + k * TOP_LAYER_STEP
     return np.mod(np.where(np.asarray(top, dtype=bool), flat, wall), 1.0)
 
@@ -103,7 +119,7 @@ def _back(turned_vertices, axis: int) -> np.ndarray:
     return turned_vertices[:, order]
 
 
-def _cut_along(vertices, faces, cut_mask, axis: int, cell_mm: float, why: str):
+def _cut_along(vertices, faces, cut_mask, axis: int, cell_mm: float, why: str, longer: bool):
     """Cut the faces in `cut_mask` at every multiple of `cell_mm` along `axis`, counted
     from the model's lowest point on it. Returns (vertices, faces, source face)."""
     import trimesh
@@ -114,8 +130,8 @@ def _cut_along(vertices, faces, cut_mask, axis: int, cell_mm: float, why: str):
                                     return_source=True)
     except BANDS.BandsError as error:
         raise DitherError(f"Cutting this model into {why} would make too many triangles for a slicer to open. "
-                          "Choose longer patches or a taller layer height, or reduce the model first (Simplify), "
-                          "then export again.") from error
+                          f"Choose {'longer patches or ' if longer else ''}a taller layer height, or reduce the model "
+                          "first (Simplify), then export again.") from error
     return _back(np.asarray(out.vertices, dtype=np.float64), axis), np.asarray(out.faces, dtype=np.int64), source
 
 
@@ -152,8 +168,9 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
                           f"{min(segment_mm, top_mm):g} mm patches. It is probably in the wrong units. Set its real "
                           "size (Scale), or choose the unit it was made in, then export again.")
 
-    normal_z = np.abs(np.asarray(mesh.face_normals, dtype=np.float64)[:, 2])
-    top_like = normal_z >= TOP_NZ
+    normals = np.asarray(mesh.face_normals, dtype=np.float64)
+    top_like = np.abs(normals[:, 2]) >= TOP_NZ
+    x_against_y = opposed(normals)
     mixed = mixed_recipe[face_recipe]
 
     # Up first, at the slicer's own layers; then across, each class at its own cell.
@@ -163,12 +180,13 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
         raise DitherError(str(error)) from error
     v, f = np.asarray(out.vertices, dtype=np.float64), np.asarray(out.faces, dtype=np.int64)
     for axis in (0, 1):
-        for size, which, why in ((top_mm, top_like, f"{top_mm:g} mm squares on its tops"),
-                                 (segment_mm, ~top_like, f"{segment_mm:g} mm segments on its walls")):
+        # The tops' squares are fixed; only the walls' patches can be made longer.
+        for size, which, why, longer in ((top_mm, top_like, f"{top_mm:g} mm squares on its tops", False),
+                                         (segment_mm, ~top_like, f"{segment_mm:g} mm segments on its walls", True)):
             mask = mixed[source] & which[source]
             if not mask.any() or size >= span[axis]:
                 continue
-            v, f, step = _cut_along(v, f, mask, axis, size, why)
+            v, f, step = _cut_along(v, f, mask, axis, size, why, longer)
             source = source[step]
     if len(f) > BANDS.MAX_FACES_OUT:
         raise DitherError(f"Dithering this model would make {len(f):,} triangles, more than the "
@@ -184,7 +202,7 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
     iy = np.floor(centre[:, 1] / cell + 1e-9)
     k = np.floor(FCH.layer_coordinate(centre[:, 2], float(layer_mm), float(first_layer_mm)) + 1e-9)
     together, _, _ = BANDS._patterns([grouped(p) for p in patterns])
-    t = threshold(ix, iy, k, top_like[source])
+    t = threshold(ix, iy, k, top_like[source], x_against_y[source])
     tools = np.where(mixed[source], pick(together, lengths, recipe, t), table[recipe, 0])
     return trimesh.Trimesh(v, f, process=False), tools.astype(np.int64), source.astype(np.int64)
 

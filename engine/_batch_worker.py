@@ -25,11 +25,21 @@ if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-def _write(path: str, data: dict) -> None:
+def _write(path: str, data: dict, tries: int = 1) -> None:
+    """Write `data` as JSON, whole or not at all. On Windows the replace is refused while
+    another process has the file open (the window reading the progress, a virus
+    scanner), so `tries` > 1 tries again for a moment."""
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh)
-    os.replace(tmp, path)
+    for attempt in range(tries):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(0.05)
 
 
 def summary(analysis: dict | None) -> dict:
@@ -52,8 +62,11 @@ def run(job: dict) -> dict:
     progress_path = job.get("progress")
 
     def step(label):
+        # The step shown is a courtesy: never a reason to fail the model (the window may
+        # be reading the file at that very moment).
         if progress_path:
-            _write(progress_path, {"step": label, "since": time.time()})
+            with contextlib.suppress(OSError):
+                _write(progress_path, {"step": label, "since": time.time()})
 
     def note(message, level="info"):
         log_lines.append(f"[{level}] {message}")
@@ -131,7 +144,7 @@ def run(job: dict) -> dict:
 def main(job_path: str, out_path: str) -> int:
     with open(job_path, encoding="utf-8") as fh:
         job = json.load(fh)
-    _write(out_path, run(job))
+    _write(out_path, run(job), tries=40)          # up to about 2 s
     return 0
 
 

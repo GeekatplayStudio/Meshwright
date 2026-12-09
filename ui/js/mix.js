@@ -94,6 +94,7 @@
     const TOP_NZ = 0.7;
     const DITHER_STEPS = [0.6180339887498949, 0.41421356237309515];
     const TOP_LAYER_STEP = 0.5698402909980532;
+    const DITHER_OPPOSED = 0.05;
     // White and black among the inks: without them light tints and deep darks cannot be
     // mixed. As the engine judges them (engine/cmyk/fullcolour.py WHITE_L, WHITE_CHROMA;
     // plan.py black_ink, BLACK_L): a white is lighter than L* 80 with chroma under 20 (a
@@ -837,6 +838,7 @@
         TOP_NZ,
         DITHER_STEPS: [...DITHER_STEPS],
         TOP_LAYER_STEP,
+        DITHER_OPPOSED,
         EXPORT_DEFAULTS: { ...EXPORT_DEFAULTS },
 
         /* The remembered export settings, made safe to send: a value not offered goes
@@ -1238,12 +1240,20 @@
         /* ---- dithered patches (engine/cmyk/dither.py), the viewer's shader the same */
 
         /* The dither number of cell (ix, iy) in layer k, in [0, 1): a wall's runs along
-           it (ix + iy) and up it; a top's (or shallow slope's) across x and y, moved on
-           each layer. As dither.threshold. */
-        ditherThreshold(ix, iy, k, top) {
+           it (ix + iy, or ix - iy where `opposed`) and up it; a top's (or shallow
+           slope's) across x and y, moved on each layer. As dither.threshold. */
+        ditherThreshold(ix, iy, k, top, opposed = false) {
             const [a, b] = DITHER_STEPS;
-            const v = top ? 0.5 + ix * a + iy * b + k * TOP_LAYER_STEP : 0.5 + (ix + iy) * a + k * b;
+            const along = opposed ? ix - iy : ix + iy;
+            const v = top ? 0.5 + ix * a + iy * b + k * TOP_LAYER_STEP : 0.5 + along * a + k * b;
             return v - Math.floor(v);
+        },
+
+        /* Whether a wall runs x against y (x up while y goes down), from its normal's x
+           and y (Z up): then it is counted along ix - iy. As dither.opposed. */
+        ditherOpposed(nx, ny) {
+            const x = Number(nx) || 0, y = Number(ny) || 0;
+            return x * y > DITHER_OPPOSED * (x * x + y * y);
         },
 
         /* A layer cycle with each filament's layers together, in the order they first
@@ -1262,8 +1272,9 @@
 
         /* The colour of a dithered band at a point: `x`, `y` mm from the model's lowest
            corner (as the 3MF has it, Z up), `z` mm above the bed, `top` whether its face
-           is a top. As dither.dither picks a cell's filament from its centre. */
-        ditherInkAt(band, { x = 0, y = 0, z = 0, top = false, layer_mm, first_layer_mm,
+           is a top, `opposed` whether its wall runs x against y (ditherOpposed). As
+           dither.dither picks a cell's filament from its centre. */
+        ditherInkAt(band, { x = 0, y = 0, z = 0, top = false, opposed = false, layer_mm, first_layer_mm,
             segment_mm = EXPORT_DEFAULTS.segment_mm, top_mm = CELL_TOP_MM } = {}) {
             const b = band && typeof band === 'object' ? band : {};
             const list = Array.isArray(b.pattern) ? b.pattern : [];
@@ -1272,7 +1283,7 @@
             const cell = top ? Number(top_mm) : Number(segment_mm);
             const ix = Math.floor(Number(x) / cell + 1e-9), iy = Math.floor(Number(y) / cell + 1e-9);
             const k = Math.floor(logic.layerCoord(z, layer_mm, first_layer_mm) + 1e-9);
-            const t = logic.ditherThreshold(ix, iy, k, !!top);
+            const t = logic.ditherThreshold(ix, iy, k, !!top, !!opposed);
             return list[Math.min(Math.floor(t * list.length), list.length - 1)];
         },
 

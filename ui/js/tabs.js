@@ -50,7 +50,7 @@
     // shown (Cost and time, the Full colour preview in Colour printing). An answer that
     // comes back after its tab was left is dropped without a word: no toast, and the
     // tab is not marked as changed.
-    const QUIET = new Set(['estimate_cost', 'mix_preview']);
+    const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.
@@ -58,7 +58,7 @@
         auto_fix_mesh: 'Repair', fix_sliver_faces: 'Fixing slivers', retopologize: 'Simplify',
         reduce_mesh_quality: 'Simplify', remove_shells: 'Removing pieces', merge_pieces: 'Merging pieces',
         optimize_pieces: 'Simplifying pieces', isolate_pieces: 'Keeping the chosen pieces',
-        weld_pieces: 'Welding pieces',
+        weld_pieces: 'Welding pieces', cut_plane: 'Cutting', cut_flat_bottom: 'Cutting a flat bottom',
         move_pieces: 'Moving pieces', unwrap_model_uvs: 'UV unwrap', generate_pbr_maps: 'Making texture maps',
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
@@ -618,6 +618,7 @@
         try { if (window.meshwrightColour && window.meshwrightColour.leave) window.meshwrightColour.leave(); } catch { /* go on */ }
         try { if (window.meshwrightContext) { window.meshwrightContext.close(); window.meshwrightContext.cancelMove(); } } catch { /* go on */ }
         try { if (window.meshwrightMarquee) window.meshwrightMarquee.cancel(); } catch { /* go on */ }
+        try { if (window.meshwrightCut) window.meshwrightCut.leave(); } catch { /* go on */ }
         if (!v || !vw || !vw.mesh || !app().hasModel) return;
         const snap = fn => { try { return fn(); } catch { return null; } };
         v.view = {

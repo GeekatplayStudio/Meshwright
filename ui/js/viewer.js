@@ -118,9 +118,16 @@ const PRINTED_FRAGMENT_BODY = `
         if (printedHead.g > 1.5) {
             float printedIx = floor(printedX / printedCell + 1e-4);
             float printedIy = floor(printedY / printedCell + 1e-4);
+            // As the engine: a face on a layer boundary takes the layer above.
+            float printedKd = floor(printedU + 1e-4);
+            // A wall running x against y (engine nx * ny > 0; engine y is viewer -z) is
+            // counted along ix - iy, as dither.opposed: ix + iy stands still along it.
+            bool printedOpposed = -printedNormal.x * printedNormal.z
+                > 0.05 * (printedNormal.x * printedNormal.x + printedNormal.z * printedNormal.z);
+            float printedAlong = printedOpposed ? printedIx - printedIy : printedIx + printedIy;
             float printedT = printedTop
-                ? fract(0.5 + printedIx * 0.6180339887498949 + printedIy * 0.41421356237309515 + printedK * 0.5698402909980532)
-                : fract(0.5 + (printedIx + printedIy) * 0.6180339887498949 + printedK * 0.41421356237309515);
+                ? fract(0.5 + printedIx * 0.6180339887498949 + printedIy * 0.41421356237309515 + printedKd * 0.5698402909980532)
+                : fract(0.5 + printedAlong * 0.6180339887498949 + printedKd * 0.41421356237309515);
             int printedAt = min(int(floor(printedT * printedLen)), int(printedLen + 0.5) - 1);
             printedInk = texelFetch(printedBands, ivec2(1 + printedAt, printedRow), 0).rgb;
         } else if (printedHead.g > 0.5 && printedK > 0.5) {
@@ -212,6 +219,9 @@ class ModelViewer {
         this.controls.dampingFactor = 0.08;
         this.needsRender = true;
         this.controls.addEventListener('change', () => { this.needsRender = true; });
+        // First of the capture-phase listeners: a press that takes the cut plane must
+        // not also reach piece picking, so it is stopped before the others hear it.
+        this.initCutDrag();
         this.initPiecePicking();
         this.initBrush();       // after piece picking: both listen in the capture phase
 
@@ -1239,6 +1249,277 @@ class ModelViewer {
         }
     }
 
+    /* ---------- the cut plane (cut.js) ----------
+       While the Cut card is open, a sheet in the accent colour shows where the cut
+       goes: see-through, a little larger than the model each way, with a thin outline
+       drawn over everything so the cut can be seen through the model too. Dragging the
+       sheet moves it along its normal, and the card hears of it through onDrag.
+
+       `opts`: normal (engine space, Z up), low (the model's lowest point along that
+       normal, engine units), offset (how far from there the plane is), min and max (how
+       far a drag may take it, as offsets), onDrag(offset, phase) with phase 'move',
+       'end' or 'cancel'. Called again with a new offset, it only moves the sheet. */
+    showCutPlane(opts) {
+        const n = opts && Array.isArray(opts.normal) ? opts.normal.map(Number) : null;
+        const length = n ? Math.hypot(n[0], n[1], n[2]) : 0;
+        const low = Number(opts && opts.low), offset = Number(opts && opts.offset);
+        if (!this.mesh || !(length > 0) || !Number.isFinite(low) || !Number.isFinite(offset)) {
+            this.hideCutPlane();
+            return false;
+        }
+        let cut = this.cutPlane;
+        if (!cut) {
+            // The page's own accent, as the page draws it: read as sRGB and kept out of
+            // the tone mapping, so the sheet is the colour of the card's buttons.
+            const colour = ModelViewer.cssColour('--accent', 0xd9a441);
+            const fill = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+                color: colour, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+            fill.renderOrder = 14;
+            const corners = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(-0.5, -0.5, 0), new THREE.Vector3(0.5, -0.5, 0),
+                new THREE.Vector3(0.5, 0.5, 0), new THREE.Vector3(-0.5, 0.5, 0)]);
+            const outline = new THREE.LineLoop(corners, new THREE.LineBasicMaterial({
+                color: colour, transparent: true, opacity: 0.9, depthTest: false, toneMapped: false }));
+            outline.renderOrder = 15;
+            const group = new THREE.Group();
+            group.add(fill, outline);
+            group.visible = false;
+            this.scene.add(group);
+            cut = this.cutPlane = { group, fill, outline, opts: null };
+        }
+        // Worked out in the model's own frame (the one its preview is drawn in), then
+        // carried by the model's turn, should a gizmo turn not yet be sent.
+        const local = new THREE.Vector3(n[0], n[2], -n[1]).divideScalar(length);   // engine (x, y, z) -> viewer (x, z, -y)
+        const geometry = this.mesh.geometry;
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        const box = geometry.boundingBox;
+        const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
+        const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), local);
+        const u = new THREE.Vector3(1, 0, 0).applyQuaternion(turn), v = new THREE.Vector3(0, 1, 0).applyQuaternion(turn);
+        const reach = a => Math.abs(a.x) * size.x + Math.abs(a.y) * size.y + Math.abs(a.z) * size.z;
+        const pad = Math.max(1, Math.max(reach(u), reach(v)) * 0.08);
+        // toViewer() moves every point by modelOffset; along the normal that adds its share.
+        const shift = this.modelOffset ? this.modelOffset.dot(local) : 0;
+        const level = low + offset + shift;
+        const at = centre.clone().addScaledVector(local, level - centre.dot(local));
+        this.mesh.updateWorldMatrix(true, false);
+        const world = this.mesh.matrixWorld;
+        const groupTurn = new THREE.Quaternion();
+        world.decompose(new THREE.Vector3(), groupTurn, new THREE.Vector3());
+        cut.group.position.copy(at.applyMatrix4(world));
+        cut.group.quaternion.copy(groupTurn).multiply(turn);
+        cut.group.scale.set(reach(u) + pad * 2, reach(v) + pad * 2, 1);
+        cut.group.visible = true;
+        cut.axis = local.clone().applyQuaternion(groupTurn);
+        cut.opts = {
+            normal: n, low, offset,
+            min: Number.isFinite(Number(opts.min)) ? Number(opts.min) : 0,
+            max: Number.isFinite(Number(opts.max)) ? Number(opts.max) : offset,
+            onDrag: typeof opts.onDrag === 'function' ? opts.onDrag : null,
+            span: Math.max(reach(local), 1),
+        };
+        this.requestRender();
+        return true;
+    }
+
+    /* Take the sheet away (the card closed, another tab, no model). A drag under way is
+       dropped, and the view turns again as usual. */
+    hideCutPlane() {
+        const cut = this.cutPlane;
+        if (this.cutDrag) {
+            // Ended without a word: whoever hides the sheet already has the last offset.
+            this.cutDrag = null;
+            this.controls.enabled = true;
+            this.renderer.domElement.style.cursor = '';
+        }
+        if (this.cutHover) {
+            this.cutHover = false;
+            this.renderer.domElement.style.cursor = '';
+        }
+        if (!cut) return;
+        cut.opts = null;
+        if (cut.group.visible) {
+            cut.group.visible = false;
+            this.requestRender();
+        }
+    }
+
+    cutPlaneShown() {
+        return !!(this.cutPlane && this.cutPlane.group.visible && this.cutPlane.opts);
+    }
+
+    /* The page's colour `name` (a CSS custom property of the root), as an sRGB colour. */
+    static cssColour(name, fallback) {
+        let hex = fallback;
+        try {
+            const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+            const m = /^#([0-9a-f]{6})$/i.exec(value);
+            if (m) hex = parseInt(m[1], 16);
+        } catch { /* no page to ask: the fallback */ }
+        return new THREE.Color().setHex(hex);
+    }
+
+    /* Where the cut sheet is under a screen position, when it is the nearest thing
+       there: a press on the model in front of the sheet turns the view as usual.
+       `exact` asks the model even before its search tree is built (a press); the
+       hover leaves the model out until then, rather than build it under the cursor. */
+    cutPlaneAt(clientX, clientY, exact) {
+        const cut = this.cutPlane;
+        if (!cut || !cut.group.visible || !cut.opts) return null;
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const pointer = new THREE.Vector2(
+            (clientX - rect.left) / rect.width * 2 - 1,
+            -(clientY - rect.top) / rect.height * 2 + 1);
+        const ray = new THREE.Raycaster();
+        this.camera.updateMatrixWorld();
+        cut.group.updateMatrixWorld(true);
+        ray.setFromCamera(pointer, this.camera);
+        const hit = ray.intersectObject(cut.fill, false)[0];
+        if (!hit) return null;
+        if (this.mesh && (exact || this.mesh.geometry.boundsTree)) {
+            const model = this.hitAt(clientX, clientY);
+            if (model && model.distance < hit.distance) return null;
+        }
+        return hit;
+    }
+
+    /* How a drag moves the sheet: the pointer's travel along the normal as it shows on
+       screen (`drag.axis`: pixels per millimetre along the normal), added to where the
+       drag began and kept within min..max. Pure, so the Node tests can check it. */
+    static cutDragOffset(drag, clientX, clientY) {
+        const [ax, ay] = drag.axis;
+        const k = ax * ax + ay * ay;
+        const moved = k > 0 ? ((clientX - drag.x) * ax + (clientY - drag.y) * ay) / k : 0;
+        return Math.min(drag.max, Math.max(drag.min, drag.start + moved));
+    }
+
+    /* Pixels per millimetre along the sheet's normal, on screen, at the point taken.
+       Looking straight along the normal there is nothing to follow on screen; the drag
+       then goes up and down the screen instead, the whole way in about two-thirds of it. */
+    cutScreenAxis(point) {
+        const cut = this.cutPlane;
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        const w = rect.width || 1, h = rect.height || 1;
+        const step = Math.max(1, cut.opts.span / 10);
+        const toScreen = p => {
+            const q = p.clone().project(this.camera);
+            return [(q.x + 1) / 2 * w, (1 - q.y) / 2 * h];
+        };
+        this.camera.updateMatrixWorld();
+        const a = toScreen(point), b = toScreen(point.clone().addScaledVector(cut.axis, step));
+        const axis = [(b[0] - a[0]) / step, (b[1] - a[1]) / step];
+        const range = Math.max(cut.opts.max - cut.opts.min, 1);
+        if (Math.hypot(axis[0], axis[1]) * range < 40) return [0, -(h * 0.66) / range];
+        return axis;
+    }
+
+    beginCutDrag(e, hit) {
+        const o = this.cutPlane.opts;
+        this.cutDrag = {
+            id: e.pointerId, x: e.clientX, y: e.clientY, start: o.offset, offset: o.offset,
+            min: o.min, max: o.max, axis: this.cutScreenAxis(hit.point), onDrag: o.onDrag,
+        };
+        this.controls.enabled = false;
+        this.renderer.domElement.style.cursor = 'grabbing';
+        this.requestRender();
+    }
+
+    moveCutDrag(clientX, clientY) {
+        const drag = this.cutDrag;
+        const o = this.cutPlane && this.cutPlane.opts;
+        if (!drag || !o) return;
+        const offset = ModelViewer.cutDragOffset(drag, clientX, clientY);
+        if (offset === drag.offset) return;
+        drag.offset = offset;
+        // The sheet follows at once; the card rounds the number and may place it again.
+        this.showCutPlane({ ...o, offset });
+        if (drag.onDrag) drag.onDrag(offset, 'move');
+        this.requestRender();
+    }
+
+    /* `keep` false (a cancelled pointer, the window losing focus) puts the sheet back
+       where the drag began. Safe to call twice: the second finds nothing to end. */
+    endCutDrag(keep) {
+        const drag = this.cutDrag;
+        this.cutDrag = null;
+        this.controls.enabled = true;
+        if (!drag) return;
+        this.renderer.domElement.style.cursor = this.cutHover ? 'grab' : '';
+        const o = this.cutPlane && this.cutPlane.opts;
+        if (!keep && o && drag.offset !== drag.start) this.showCutPlane({ ...o, offset: drag.start });
+        if (drag.onDrag) drag.onDrag(keep ? drag.offset : drag.start, keep ? 'end' : 'cancel');
+        this.requestRender();
+    }
+
+    /* A plain left press on the sheet drags it; everything else is untouched (a press
+       on the model in front of it, on empty space, with a key held, on a gizmo handle,
+       or while the colour brush is on). Listens in the capture phase, before piece
+       picking, OrbitControls and the gizmos, and stops a press it takes from reaching
+       any of them. */
+    initCutDrag() {
+        const canvas = this.renderer.domElement;
+        this.cutPlane = null;
+        this.cutDrag = null;
+        this.cutHover = false;
+        let hoverFrame = 0, hoverAt = null;
+
+        const free = () => !this.brush && !this.capture &&
+            !(this.gizmoOn && this.gizmo && (this.gizmo.axis || this.gizmo.dragging)) &&
+            !(this.mover && this.mover.object && (this.mover.axis || this.mover.dragging));
+
+        canvas.addEventListener('pointerdown', e => {
+            if (this.cutDrag || !this.cutPlaneShown() || !this.cutPlane.opts.onDrag) return;
+            if (e.button !== 0 || e.isPrimary === false) return;
+            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !free()) return;
+            const hit = this.cutPlaneAt(e.clientX, e.clientY, true);
+            if (!hit) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            this.beginCutDrag(e, hit);
+            try { canvas.setPointerCapture(e.pointerId); } catch { /* not fatal */ }
+        }, true);
+
+        canvas.addEventListener('pointermove', e => {
+            const drag = this.cutDrag;
+            if (drag && e.pointerId === drag.id) {
+                e.stopImmediatePropagation();
+                this.moveCutDrag(e.clientX, e.clientY);
+                return;
+            }
+            if (e.buttons || !this.cutPlaneShown() || !this.cutPlane.opts.onDrag) return;
+            hoverAt = [e.clientX, e.clientY];
+            if (hoverFrame || typeof requestAnimationFrame !== 'function') return;
+            hoverFrame = requestAnimationFrame(() => {
+                hoverFrame = 0;
+                if (this.cutDrag || !hoverAt) return;
+                const over = free() && this.cutPlaneShown() && !!this.cutPlaneAt(hoverAt[0], hoverAt[1], false);
+                if (over === this.cutHover) return;
+                this.cutHover = over;
+                canvas.style.cursor = over ? 'grab' : '';
+            });
+        }, true);
+
+        canvas.addEventListener('pointerup', e => {
+            const drag = this.cutDrag;
+            if (!drag || e.pointerId !== drag.id) return;
+            e.stopImmediatePropagation();
+            this.endCutDrag(true);      // first: letting go of the pointer reports a lost capture
+            try { canvas.releasePointerCapture(e.pointerId); } catch { /* already gone */ }
+        }, true);
+
+        const abandon = e => {
+            if (this.cutDrag && (!e || e.pointerId === this.cutDrag.id)) this.endCutDrag(false);
+        };
+        canvas.addEventListener('pointercancel', abandon, true);
+        canvas.addEventListener('lostpointercapture', abandon, true);
+        canvas.addEventListener('pointerleave', () => {
+            hoverAt = null;
+            if (this.cutHover && !this.cutDrag) { this.cutHover = false; if (!this.brush) canvas.style.cursor = ''; }
+        });
+        if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('blur', () => abandon(null));
+    }
+
     /* Preset camera views. */
     setView(name) {
         if (!this.mesh) return;
@@ -1665,6 +1946,7 @@ class ModelViewer {
         this.printed = null;
         this.shapeBox = null;
         if (this.brush || this.brushStroke) this.setBrush(null);   // no model, nothing to paint
+        this.hideCutPlane();                                        // nor anything to cut
         this.setMode('shaded');
     }
 
@@ -1851,7 +2133,8 @@ class ModelViewer {
         const size = new THREE.Vector2();
         this.renderer.getSize(size);
         const hidden = [this.grid, this.edgeLines, this.wire, this.highlightGroup,
-            this.brushRing, this.gizmo && this.gizmo.getHelper ? this.gizmo.getHelper() : this.gizmo]
+            this.brushRing, this.cutPlane && this.cutPlane.group,
+            this.gizmo && this.gizmo.getHelper ? this.gizmo.getHelper() : this.gizmo]
             .filter(o => o && o.visible !== undefined && o.visible);
         this.capture = {
             size, ratio: this.renderer.getPixelRatio(), background: this.scene.background,
@@ -2058,8 +2341,10 @@ class ModelViewer {
         const sw = source.width, sh = source.height;
         if (!sw || !sh) return null;
         const gridWas = this.grid ? this.grid.visible : false;
+        const cutWas = this.cutPlane ? this.cutPlane.group.visible : false;
         try {
             if (this.grid) this.grid.visible = false;
+            if (this.cutPlane) this.cutPlane.group.visible = false;
             this.renderer.render(this.scene, this.camera);
             const out = document.createElement('canvas');
             out.width = width; out.height = height;
@@ -2075,6 +2360,7 @@ class ModelViewer {
             return null;
         } finally {
             if (this.grid) this.grid.visible = gridWas;
+            if (this.cutPlane) this.cutPlane.group.visible = cutWas;
             this.requestRender();
         }
     }
@@ -2120,6 +2406,7 @@ class ModelViewer {
         this.clearHighlight();
         if (this.gizmo) this.gizmo.detach();
         if (this.brushStroke || this.brush) this.clearBrushTrail();
+        this.hideCutPlane();               // placed for this model; the card places it for the next
         // A turn not yet sent to the engine belongs to this visit only, as before tabs.
         const turned = !this.modelGroup.quaternion.equals(new THREE.Quaternion());
         this.modelGroup.quaternion.identity();

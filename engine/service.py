@@ -1547,6 +1547,115 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             dropped = [i for i in range(len(st.shells)) if i not in set(picked)]
             return self.remove_shells(dropped)
 
+    # ------------------------------------------------------------------ cutting
+    def _cut_plane(self, st, normal, offset_mm):
+        """
+        The plane of a cut: its unit normal (model space, Z up) and a point on it,
+        `offset_mm` along the normal from the model's lowest point that way. Returns
+        (normal, origin, offset, length along the normal).
+        """
+        from engine import cut as CUT
+
+        try:
+            n = CUT._unit(normal if normal is not None else (0, 0, 1))
+        except CUT.CutError as why:
+            raise ServiceError(str(why))
+        along = np.asarray(st.mesh.vertices, dtype=np.float64) @ n
+        lo, hi = float(along.min()), float(along.max())
+        length = hi - lo
+        offset = float(V.number(offset_mm, "offset_mm", 0.0, length, length / 2))
+        return n, n * (lo + offset), offset, length
+
+    def cut_preview(self, normal=(0, 0, 1), offset_mm=None) -> dict:
+        """
+        Where a cut would go, without cutting: the plane, how far the model reaches
+        along its normal, and the area of the cut face (the contact area, for a flat
+        bottom). Quick enough to ask while the plane is dragged.
+        """
+        from engine import cut as CUT
+
+        with self.lock:
+            st = self._require()
+            n, origin, offset, length = self._cut_plane(st, normal, offset_mm)
+            area = CUT.section_area(st.mesh.vertices, st.mesh.faces, origin, n)
+            return {"success": True, "normal": [round(float(v), 6) for v in n],
+                    "origin": [float(v) for v in origin], "offset_mm": round(offset, 4),
+                    "length_mm": round(length, 4), "area_mm2": round(area, 3)}
+
+    def cut_plane(self, normal=(0, 0, 1), offset_mm=None, keep: str = "both", gap_mm=None) -> dict:
+        """
+        Cut the model in two with a flat plane and close both cuts, so each part is a
+        solid of its own (engine/cut.py). The plane faces `normal` (model space, Z up;
+        default straight up) and lies `offset_mm` along it from the model's lowest
+        point that way (default halfway). `keep`: "both" parts, the upper one moved
+        `gap_mm` (default 5 mm, at least 1) along the normal so they are separate
+        pieces; or only the part "above" or "below". Every face the plane misses keeps
+        its texture, colour and filament exactly; the cut faces take the commonest of
+        the faces around them. One Undo takes it back.
+        """
+        from engine import cut as CUT
+
+        with self.lock:
+            st = self._require()
+            n, origin, offset, length = self._cut_plane(st, normal, offset_mm)
+            keep = V.choice(keep, "keep", CUT.KEEPS, "both")
+            gap = float(V.number(gap_mm, "gap_mm", 1.0, 200.0, CUT.GAP_MM))
+            if not 0.0 < offset < length:
+                raise ServiceError(f"The cut must pass through the model: choose a place between 0 and "
+                                   f"{length:.4g} mm along it.")
+            return self._cut(st, n, origin, keep, gap, "cut_plane", {"offset_mm": round(offset, 4)})
+
+    def cut_flat_bottom(self, height_mm=None) -> dict:
+        """
+        Cut the bottom off flat, `height_mm` above the model's lowest point (default
+        1 mm), so it stands on a flat face. The part below is dropped. Returns the area
+        the model now stands on (`cut.area_mm2`). One Undo takes it back.
+        """
+        with self.lock:
+            st = self._require()
+            height = 1.0 if height_mm is None else height_mm
+            n, origin, offset, length = self._cut_plane(st, (0, 0, 1), height)
+            if not 0.0 < offset < length:
+                raise ServiceError(f"Choose a height between 0 and {length:.4g} mm: the cut must pass "
+                                   "through the model.")
+            return self._cut(st, n, origin, "above", 0.0, "cut_flat_bottom", {"height_mm": round(offset, 4)})
+
+    def _cut(self, st, n, origin, keep, gap, operation, detail) -> dict:
+        from engine import cut as CUT
+
+        mesh = st.mesh
+        values = {}
+        if st.rgb is not None and len(st.rgb) == len(mesh.faces):
+            values["rgb"] = st.rgb
+        layers = self._layers(st.paint)
+        if layers is not None:
+            values["paint"] = layers
+        with self._job(operation, "Cutting the model", faces=len(mesh.faces)):
+            try:
+                out = CUT.cut(mesh.vertices, mesh.faces, origin, n, keep=keep, gap=gap,
+                              corner_uv=st.uv, face_values=values or None)
+            except CUT.CutError as why:
+                raise ServiceError(f"{why} Nothing was changed.")
+            values = out["face_values"]
+            paint = None
+            if "paint" in values and st.paint is not None:
+                paint = dict(st.paint)
+                present = [key for key in self.PAINT_LAYERS if key in st.paint]
+                for column, key in enumerate(present):
+                    paint[key] = np.ascontiguousarray(values["paint"][:, column])
+            info = out["info"]
+            area = info["cap_area"][1 if keep == "above" else 0]
+            parts = {"both": "two parts", "above": "the part above", "below": "the part below"}[keep]
+            self.log(f"Cut the model across {info['faces_cut']:,} faces, keeping {parts}; the cut face is "
+                     f"{area:,.1f} mm² ({info['loops']} outline{'' if info['loops'] == 1 else 's'})", "ok")
+            cut_mesh = trimesh.Trimesh(out["vertices"], out["faces"], process=False)
+            res = self._commit(cut_mesh, operation,
+                               {"keep": keep, "normal": [round(float(v), 6) for v in n], **detail},
+                               guard=False, uv=out["corner_uv"], rgb=values.get("rgb"), paint=paint)
+        res["cut"] = {"keep": keep, "gap_mm": gap if keep == "both" else 0.0, "area_mm2": round(area, 3),
+                      "faces_cut": info["faces_cut"], "outlines": info["loops"], **detail}
+        return res
+
     def rotate(self, matrix) -> dict:
         """Bake a model-space rotation about the bbox centre. Returns stats + exact bounds (no geometry)."""
         with self.lock:

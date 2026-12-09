@@ -402,6 +402,81 @@
                     </details>
                 </section>
 
+                <!-- Cut: cut.js. A model in two parts, or a flat bottom; shut until wanted -->
+                <section class="card card-fold" id="cardCut">
+                    <details id="cutFold" data-fold="cut">
+                        <summary><h2>Cut <span class="card-sub">in two, or a flat bottom</span></h2></summary>
+                        <div class="fold-body">
+                            <div class="cut-part" id="cutSplitPart" role="group" aria-labelledby="cutSplitTitle">
+                                <h3 id="cutSplitTitle">Cut into parts</h3>
+                                <p class="hint">For a model too tall for your printer, or one that prints better in two halves: cut it, print the parts and glue them together. The see-through sheet in the view shows where the cut goes. Drag it, or use the slider.</p>
+
+                                <div class="cut-field">
+                                    <span id="cutDirLabel">Direction</span>
+                                    <div class="seg full cut-dir" id="cutDir" role="radiogroup" aria-labelledby="cutDirLabel">
+                                        <button type="button" data-dir="across" role="radio" aria-checked="true" class="active" disabled
+                                                title="A level cut: the top comes away from the bottom">Across</button>
+                                        <button type="button" data-dir="side" role="radio" aria-checked="false" tabindex="-1" disabled
+                                                title="An upright cut, moved from side to side: the left comes away from the right">Side to side</button>
+                                        <button type="button" data-dir="front" role="radio" aria-checked="false" tabindex="-1" disabled
+                                                title="An upright cut, moved from front to back: the front comes away from the back">Front to back</button>
+                                    </div>
+                                </div>
+
+                                <div class="cut-field">
+                                    <label for="cutPos" id="cutPosLabel">Height from the bottom (mm)</label>
+                                    <div class="cut-slide">
+                                        <input type="range" id="cutPos" min="0" max="100" step="0.1" value="50" disabled aria-describedby="cutLine">
+                                        <input type="number" id="cutPosNum" min="0" max="100" step="0.1" disabled
+                                               aria-label="Height from the bottom, in millimetres" aria-describedby="cutLine">
+                                        <span class="cut-unit" aria-hidden="true">mm</span>
+                                    </div>
+                                    <p class="cut-line hidden" id="cutLine"></p>
+                                </div>
+
+                                <div class="cut-field" role="radiogroup" aria-labelledby="cutKeepLabel">
+                                    <span id="cutKeepLabel">Keep</span>
+                                    <label class="check"><input type="radio" name="cutKeep" value="both" id="cutKeepBoth" checked disabled><span>Both parts</span></label>
+                                    <label class="check"><input type="radio" name="cutKeep" value="above" id="cutKeepAbove" disabled><span id="cutKeepAboveText">Top part only</span></label>
+                                    <label class="check"><input type="radio" name="cutKeep" value="below" id="cutKeepBelow" disabled><span id="cutKeepBelowText">Bottom part only</span></label>
+                                </div>
+
+                                <div class="cut-gap" id="cutGapRow">
+                                    <label class="cut-inline" for="cutGap"><span>Gap between the parts (mm)</span>
+                                        <input type="number" id="cutGap" min="1" max="200" step="0.5" value="5" disabled
+                                               aria-describedby="cutGapHint"></label>
+                                    <p class="hint" id="cutGapHint">The parts are moved apart by this much, so your slicer sees two separate pieces.</p>
+                                </div>
+
+                                <div class="cut-error print-doubt hidden" id="cutError" role="alert"></div>
+                                <button type="button" id="btnCut" class="btn btn-primary wide" disabled
+                                        title="Cut the model where the sheet is. Undo puts it back.">Cut</button>
+                            </div>
+
+                            <div class="cut-part" id="cutFlatPart" role="group" aria-labelledby="cutFlatTitle">
+                                <h3 id="cutFlatTitle">Flat bottom</h3>
+                                <p class="hint">For a model that wobbles, or has a round base that barely touches the bed: takes a thin slice off the bottom so it stands flat and stays put while it prints.</p>
+                                <div class="cut-field">
+                                    <label for="cutFlat" id="cutFlatLabel">Cut off the bottom (mm)</label>
+                                    <div class="cut-slide">
+                                        <input type="range" id="cutFlat" min="0.1" max="5" step="0.1" value="1" disabled aria-describedby="cutFlatLine cutFlatNote">
+                                        <input type="number" id="cutFlatNum" min="0.1" max="5" step="0.1" value="1" disabled
+                                               aria-label="How much to cut off the bottom, in millimetres" aria-describedby="cutFlatLine cutFlatNote">
+                                        <span class="cut-unit" aria-hidden="true">mm</span>
+                                    </div>
+                                    <p class="cut-line hidden" id="cutFlatLine"></p>
+                                    <p class="cut-note hidden" id="cutFlatNote"></p>
+                                </div>
+                                <div class="cut-error print-doubt hidden" id="cutFlatError" role="alert"></div>
+                                <button type="button" id="btnCutFlat" class="btn btn-primary wide" disabled
+                                        title="Cut the bottom off flat. Undo puts it back.">Cut flat bottom</button>
+                            </div>
+
+                            <div class="cut-result hidden" id="cutResult" aria-live="polite"></div>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- Fix scale: a file made in cm, metres or inches, read as millimetres -->
                 <section class="card card-fold" id="cardScale">
                     <details id="scaleFold" data-fold="scale">
@@ -1510,6 +1585,7 @@
 <script src="js/printer.js"></script>
 <script src="js/parts.js"></script>
 <script src="js/weld.js"></script>
+<script src="js/cut.js"></script>
 <script src="js/context.js"></script>
 <script src="js/marquee.js"></script>
 <script src="js/ring.js"></script>

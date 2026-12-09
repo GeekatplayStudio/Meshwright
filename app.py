@@ -719,6 +719,21 @@ class AppApi:
         return self.svc.weld_pieces(indices, target=target, mode=mode, diameter_mm=diameter_mm,
                                     spots=spots, nozzle_mm=nozzle_mm)
 
+    # ------------------------------------------------------------------ cutting
+    @_guarded
+    def cut_preview(self, normal=(0, 0, 1), offset_mm=None) -> dict:
+        return self.svc.cut_preview(normal, offset_mm)
+
+    @_guarded
+    @_heavy("cut_plane")
+    def cut_plane(self, normal=(0, 0, 1), offset_mm=None, keep: str = "both", gap_mm=None) -> dict:
+        return self.svc.cut_plane(normal, offset_mm, keep=keep, gap_mm=gap_mm)
+
+    @_guarded
+    @_heavy("cut_flat_bottom")
+    def cut_flat_bottom(self, height_mm=None) -> dict:
+        return self.svc.cut_flat_bottom(height_mm)
+
     @_guarded
     @_heavy("optimize_pieces")
     def optimize_pieces(self, indices, keep_fraction: float = 0.5) -> dict:

@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-71 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+74 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -99,6 +99,9 @@ that `undo` takes back) or *saving* (writes a file).
 | `merge_shells` | `indices` | Fuse pieces into one solid |
 | `weld_pieces` | `indices`, `target=-1`, `mode="bridge"`, `diameter_mm=0`, `spots=1`, `nozzle_mm=0` | Attach loose pieces (a detail not connected to the body) to the piece they belong to with a small solid bridge where they come closest, like a spot of hot glue. `target` -1 = the biggest listed; `mode` `"bridge"` (leave it where it is, up to 20 mm) or `"move"` (slide it up first); `diameter_mm` 0 = 1.5 × the printable minimum for the nozzle (1.2 mm at 0.4); `spots` 1–3. Texture, colours and paint come from the faces joined. `weld.notes` warns when a detail is too thin to print even attached |
 | `simplify_shells` | `indices`, `keep_fraction` | Reduce only those pieces |
+| `cut_preview` | `normal=[0,0,1]`, `offset_mm=null` | *Looking.* Where a cut would go: the plane faces `normal` (model space, Z up) at `offset_mm` along it from the model's lowest point that way (null = halfway). Returns `length_mm` (the model's reach along the normal, the offset's range) and `area_mm2` (the cut face; for a flat bottom, the contact area) |
+| `cut_plane` | `normal=[0,0,1]`, `offset_mm=null`, `keep="both"`, `gap_mm=null` | Cut the model in two with a flat plane and close both cuts, so each part is a solid. `keep` `"both"` (the part the normal points to moved `gap_mm`, default 5, at least 1, away: two pieces), `"above"` or `"below"`. Faces the plane misses keep texture, colours and paint exactly; the caps take the commonest of the faces round them. Refused, nothing changed, where the model is open or inside out at the cut. `cut` reports `area_mm2`, `faces_cut`, `outlines` |
+| `cut_flat_bottom` | `height_mm=1` | Cut the bottom off flat `height_mm` above the lowest point and drop the part below, so the model stands on a flat face. `cut.area_mm2` is the contact area |
 | `move_shells` | `indices`, `offset_mm=[x,y,z]` | Shift pieces |
 | `rotate` | `axis`, `degrees` | Rotate about the model centre (Z up) |
 | `set_size` | `longest_mm` | Scale evenly to a size |

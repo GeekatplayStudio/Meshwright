@@ -379,7 +379,7 @@ def full_steps(method: str, layer_mm: float, first_layer_mm: float, backing, fil
     if method == "dither":
         return slicer_steps(layer_mm, first_layer_mm, backing, filament_list) + [
             "Each mixed colour is cut into small patches of its filaments, so the preview in the slicer looks "
-            "speckled up close. That is the mix: from arm's length it reads as one colour."]
+            "speckled up close. That is the mix: a step or two back it reads as one colour, sooner the shorter the patches."]
     if method != "mixed":
         return slicer_steps(layer_mm, first_layer_mm, backing, filament_list)
     colours = [f"T{f['tool']} {f['name']}" for f in filament_list if f["role"] == "colour"]

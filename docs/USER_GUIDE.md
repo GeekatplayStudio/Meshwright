@@ -200,6 +200,35 @@ Turn on **Rotate** in the viewport toolbar (<kbd>R</kbd>) and drag the rings, or
 in the Orientation card. Rotation is instant in the viewport and turns the model itself, so every
 export comes out turned.
 
+## Cut — in two, or a flat bottom
+
+The **Cut** card cuts the model with a flat plane, and closes the cut so each part is a solid of
+its own. While the card is open, the plane shows in the viewport; drag it, or use the slider.
+
+**Cut into parts** is for a model too tall for your printer, or one that prints better in two
+halves:
+
+- **Direction** — *Across* (a level cut, the top comes off), *Side to side* or *Front to back*.
+- **Height from the bottom** (or *Distance from the left*, *from the front*) — where the cut goes,
+  in millimetres.
+  Under it, the size of the cut face, which is where the two parts will be glued.
+- **Keep** — *Both parts*, or only one of them. With both, the upper part is moved a little away
+  (**Gap between the parts**, 5 mm to start), so they are two pieces: they appear in the pieces list,
+  and right-click on one gives **Keep only these** to export it on its own.
+
+Press **Cut**. Everything the plane does not touch keeps its texture, colours and filaments
+exactly; the new flat faces take the colour of the surface around them. Undo puts the model back
+together.
+
+**Flat bottom** is for a model that wobbles on the bed or stands on a point or a curve (a ball, a
+statue's round base). Choose how much to cut off (**Cut off the bottom**, 1 mm to start). The card says how big the flat
+face it will stand on is: the bigger, the better it sticks to the bed. A very small one gets a
+note to add a brim in your slicer, or to cut a little higher. Press **Cut flat bottom**; the part
+below is thrown away. Undo puts it back.
+
+If the model has holes where the cut goes, the cut face cannot be closed, and Meshwright says so
+and changes nothing: run **Repair** first, then cut.
+
 ## Fix scale — a model in the wrong units
 
 A model file does not say which units its numbers are in. Meshwright reads them as millimetres,
@@ -510,8 +539,8 @@ Under the cost line, **Export full colour** saves a 3MF in one of three ways:
   Unlike layer bands, **flat tops are mixed too**. Choose the **Patch length on walls**: *2 mm*
   blends soonest but leaves more start and stop marks on the walls, *8 mm* prints the cleanest
   walls but the patches are easier to see up close; *4 mm* is the middle, and a good start until
-  you have printed a test. In the slicer the model looks speckled up close; from arm's length it
-  reads as the mixed colour. Every filament of a mix is used in each layer, so the cost line counts
+  you have printed a test. In the slicer the model looks speckled up close; a step or two back it
+  reads as the mixed colour, sooner the shorter the patches. Every filament of a mix is used in each layer, so the cost line counts
   the changes as for mixed filaments. Set the slicer to the same layer height and first layer.
 
 1. Choose the method, the **Layer height** and the **First layer** (and, for dithered patches, the

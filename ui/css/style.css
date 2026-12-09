@@ -351,6 +351,37 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .weld-result .weld-line.muted { color: var(--muted); }
 .weld-result .weld-skip { color: var(--muted); margin-top: 4px; }
 .weld-result .weld-note { margin-top: 8px; }
+
+/* Cut (cut.js) */
+.cut-part + .cut-part { margin-top: 14px; padding-top: 4px; border-top: 1px solid var(--line); }
+.cut-part h3 { margin-top: 8px; }
+.cut-part > h3:first-child { margin-top: 0; }
+.cut-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; font-size: 12px; }
+.cut-field > span:first-child, .cut-field > label:first-child { color: var(--muted); }
+.seg.full.cut-dir { margin-bottom: 0; background: var(--bg); backdrop-filter: none; }
+/* "Front to back" wraps onto two lines in a narrow panel rather than being cut off. */
+.seg.cut-dir button { white-space: normal; line-height: 1.25; }
+.seg.cut-dir button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.cut-slide { display: flex; align-items: center; gap: 8px; }
+.cut-slide input[type=number], .cut-inline input[type=number] {
+    width: 72px; flex-shrink: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+    padding: 4px 8px; font: inherit; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; outline: none;
+}
+.cut-slide input[type=number]:focus, .cut-inline input[type=number]:focus { border-color: var(--accent); }
+.cut-slide input:disabled, .cut-inline input:disabled { opacity: .5; }
+.cut-unit { color: var(--muted); }
+.cut-line { margin: 2px 0 0; padding: 6px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--line); color: var(--text); font-size: 12px; line-height: 1.45; }
+.cut-line.warn { border-left-color: var(--warn); }
+.cut-line.pending { opacity: .55; }
+.cut-note { margin: 2px 0 0; color: var(--warn); font-size: 12px; line-height: 1.45; }
+.cut-inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.cut-gap .hint { margin: 0 0 8px; }
+.cut-error { margin: 0 0 8px; }
+.cut-error-act { margin-top: 6px; }
+.cut-result { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.5; }
+.cut-result .cut-result-line { color: var(--text); }
+.cut-result .cut-result-line.muted { color: var(--muted); }
+.cut-result .cut-result-note { margin-top: 8px; }
 .row.three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .row.two { gap: 6px; }
 /* Two columns stay two halves however narrow the panel: a select shrinks to fit

@@ -51,6 +51,9 @@ EXEMPT = {
     "brushHitAt",        # ray query for the brush, as hitAt
     "carryPickTree",     # hands the old search tree to identical new geometry; nothing drawn changes
     "captureSamples",    # pure read: points of the model, for framing a picture
+    "initCutDrag",       # registers input handlers; every cut-plane method they call invalidates
+    "cutPlaneAt",        # ray query for the cut plane, as hitAt
+    "cutScreenAxis",     # projects two points to the screen; changes nothing drawn
 }
 
 
