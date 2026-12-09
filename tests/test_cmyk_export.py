@@ -432,7 +432,7 @@ def test_card_positions_read_like_a_spreadsheet():
 
 
 # ====================================================================== the window's bridge
-def test_the_window_exports_through_the_save_dialog_and_never_writes_when_it_is_cancelled(tmp_path, monkeypatch):
+def test_the_card_is_saved_through_the_save_dialog_and_never_written_when_it_is_cancelled(tmp_path, monkeypatch):
     from test_workspace import _ws
 
     from app import AppApi
@@ -440,19 +440,13 @@ def test_the_window_exports_through_the_save_dialog_and_never_writes_when_it_is_
     asked = []
     try:
         monkeypatch.setattr(api, "_save_dialog", lambda name, types: asked.append(name) or None)
-        refused = api.export_mixed()                           # nothing open, nothing painted
-        assert refused["success"] is False and not asked
         assert api.load_model_file(_box_file(tmp_path))["success"]
         _paint(api.svc, _recipe_hex([[0, 1], [2, 3]]), _recipe_hex([[1, 1]]))
-        assert api.export_mixed() == {"success": False, "canceled": True}
-        assert asked[-1].endswith("-mixed.3mf")
         assert api.mixing_card() == {"success": False, "canceled": True} and asked[-1] == "mixing-card.3mf"
         # What can be refused without the dialog is refused before it opens.
         count = len(asked)
-        assert "holds one filament" in api.export_mixed("", ENDER)["error"]
         assert "layer height" in api.mixing_card("", P3C, 0.9)["error"]
         # A backing no tool holds, and a card too big for the plate: said before a file is picked.
-        assert "No tool holds black" in api.export_mixed("", A1_MINI, 0.12, 0.2, "black")["error"]
         assert "No tool holds black" in api.mixing_card("", A1_MINI, 0.12, 0.2, "black")["error"]
         real = printers.find
         monkeypatch.setattr(printers, "find",
@@ -461,16 +455,12 @@ def test_the_window_exports_through_the_save_dialog_and_never_writes_when_it_is_
         monkeypatch.setattr(printers, "find", real)
         assert len(asked) == count
 
-        chosen = str(tmp_path / "chosen.3mf")
-        monkeypatch.setattr(api, "_save_dialog", lambda name, types: chosen)
-        out = api.export_mixed("", P3C, 0.12, 0.2, "auto", "mm")
-        assert out["success"] and out["path"] == chosen and out["readme"]
+        out = api.svc.export_mixed(str(tmp_path / "chosen.3mf"), P3C, 0.12, 0.2, "auto", "mm")
+        assert out["success"] and out["readme"]
         given = api.mixing_card(str(tmp_path / "card.3mf"), P3C, 0.12, 0.2, "white")
         assert given["success"] and given["legend"] and given["data"]
         preview = api.mix_preview(None, None, P3C, 0.12, "mm", 0.2)
         assert preview["success"] and preview["stats"] == out["stats"]
-        bad = api.export_mixed(str(tmp_path / "x.3mf"), P3C, 9.0)
-        assert bad["success"] is False and "layer height" in bad["error"]
     finally:
         api.ws.close()
 

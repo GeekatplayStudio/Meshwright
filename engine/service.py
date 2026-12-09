@@ -747,7 +747,46 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.log(f"{it['title']}: {it['detail']}", "warn" if it["severity"] != "info" else "info")
         self.log(f"State #{st.id} ({operation}): {analysis['verdict']} (score {analysis['score']}), "
                  f"{analysis['stats']['face_count']:,} faces", "ok" if analysis["score"] >= 80 else "warn")
-        return self._result(st)
+        try:
+            return self._result(st)
+        except Exception:
+            # The answer could not be built (the preview, say): take the step back out, so
+            # the error the person reads is true — the model on screen is still the last one.
+            if self._states and self._states[-1] is st and len(self._states) > 1:
+                self._states.pop()
+                if self.history and self.history[-1] is entry:
+                    self.history.pop()
+                self._use_maps(self._maps_at(self.current))
+            raise
+
+    def _maps_at(self, st):
+        """
+        The texture set of step `st`: its own, or, for a step that recorded none (made
+        before 2.5.3 by a turn or a paint step), the nearest earlier step's.
+        """
+        if st.maps is not None:
+            return st.maps
+        found = False
+        for earlier in reversed(self._states):
+            if earlier is st:
+                found = True
+                continue
+            if found and earlier.maps is not None:
+                return earlier.maps
+        return None
+
+    def _maps_replaced(self, before: dict) -> None:
+        """
+        The texture set was replaced without a new step (Generate PBR, reload the
+        texture folder): every step that used the old set uses the new one, so an Undo
+        across an unrelated edit does not bring the old maps back. Steps on disk keep
+        theirs (peek reads nothing back).
+        """
+        after = dict(self.materials.maps)
+        for st in list(self._states) + list(self._redo):
+            maps = st.peek("maps")
+            if maps is not None and all(maps.get(k) is before.get(k) for k in set(maps) | set(before)):
+                st.maps = dict(after)
 
     def _use_maps(self, maps) -> None:
         """Make `maps` the texture set in use, if it is not already."""
@@ -1019,6 +1058,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.log(f"Opening {p} ({size_mb:.1f} MB)")
             t0 = time.perf_counter()
             mesh, _ = load_model(p, log=self.log, with_stats=False, keep=keep)
+            if not len(mesh.faces):
+                # Refused before anything is replaced: the model on screen stays.
+                raise ServiceError(f"{os.path.basename(p)} contains no triangles, so there is nothing to open. "
+                                   "It may be a point cloud or an empty export: export it again as a mesh "
+                                   "(STL, OBJ, GLB or 3MF).")
             corner_uv = mesh.metadata.pop("corner_uv", None)
             face_rgb = mesh.metadata.pop("face_rgb", None)
             self.file_path = p
@@ -1149,6 +1193,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             keep = V.number(keep_fraction, "keep_fraction", 0.01, 0.99, 0.5)
             with self._job("simplify", f"Decimating to {int(keep * 100)}% of faces"):
                 reduced, info = reduce_mesh(st.mesh, target_factor=keep)
+            if not info.get("final_faces"):
+                # Too few faces to reduce (a handful): nothing was done, so nothing is a new step.
+                raise ServiceError("This model has too few faces to simplify any further.")
             info["deviation"] = deviation(st.mesh, reduced)
             self.log(f"{info['initial_faces']:,} → {info['final_faces']:,} faces ({info['method_used']}); "
                      f"deviation max {info['deviation']['max_mm']} mm", "ok")
@@ -1217,7 +1264,24 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             removed = sum(st.shells.counts[i] for i in drop)
             self.log(f"Removing {len(drop)} shell(s), {removed:,} faces")
             mesh = trimesh.util.concatenate(keep) if len(keep) > 1 else keep[0].copy()
-            return self._commit(mesh, "remove_shells", {"removed": drop, "faces_removed": removed}, guard=False)
+            detail = {"removed": drop, "faces_removed": removed}
+            # The faces kept are whole runs of the old ones, in order, so texture, colours
+            # and paint are a selection of rows, not a projection onto the old surface
+            # (22 s down to 1 s on 330,000 textured faces).
+            total = len(st.mesh.faces)
+            rows = np.concatenate([st.shells.rows(i) for i in kept])
+            odd = any(x is not None and len(x) != total for x in (st.uv, st.rgb))
+            if st.shells._fixed or len(rows) != len(mesh.faces) or odd:
+                return self._commit(mesh, "remove_shells", detail, guard=False)
+            uv = np.ascontiguousarray(st.uv[rows]) if st.uv is not None and len(st.uv) == total else None
+            rgb = np.ascontiguousarray(st.rgb[rows]) if st.rgb is not None and len(st.rgb) == total else None
+            paint = None
+            if st.paint is not None:
+                paint = dict(st.paint)
+                for key in self.PAINT_LAYERS:
+                    if key in paint and paint[key] is not None and len(paint[key]) == total:
+                        paint[key] = np.ascontiguousarray(np.asarray(paint[key])[rows])
+            return self._commit(mesh, "remove_shells", detail, guard=False, uv=uv, rgb=rgb, paint=paint)
 
     # ------------------------------------------------------------------ working on chosen pieces
     #
@@ -1941,6 +2005,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             # A rigid transform leaves the topology alone, so the UV channel is
             # still exactly right — carry it, do not re-project it.
             new = _State(self._next_id, mesh, analysis, "rotate", shells, uv=st.uv, rgb=st.rgb, paint=st.paint)
+            new.maps = dict(self.materials.maps)        # so Undo back to here puts these maps back
             self._next_id += 1
             self._states.append(new)
             self._turn_display(st, new, m)
@@ -1970,7 +2035,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._redo.append(st)
             self.log(f"Undo: back to state #{self.current.id} ({self.current.operation})", "warn")
             self.history.append({"operation": "undo", "to_state": self.current.id, "time": time.strftime("%H:%M:%S")})
-            self._use_maps(self.current.maps)
+            self._use_maps(self._maps_at(self.current))
             return self._result(self.current)
 
     def redo(self) -> dict:
@@ -1983,7 +2048,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._states.append(st)
             self.log(f"Redo: forward to state #{st.id} ({st.operation})", "ok")
             self.history.append({"operation": "redo", "to_state": st.id, "time": time.strftime("%H:%M:%S")})
-            self._use_maps(st.maps)
+            self._use_maps(self._maps_at(st))
             return self._result(st)
 
     def revert(self) -> dict:
@@ -2140,8 +2205,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
     def _export_quads(self, st: _State, p: str, unit: str, align: bool) -> dict:
         """An OBJ of four-sided faces, for a modelling program rather than a slicer."""
         with self._job("export", f"Exporting {os.path.basename(p)} as quads"):
-            res = export_quads(st.mesh, p, scale_unit=unit, align_origin=align, corner_uv=st.uv,
-                               material=self.materials.as_trimesh_material(corner_uv=st.uv))
+            try:
+                res = export_quads(st.mesh, p, scale_unit=unit, align_origin=align, corner_uv=st.uv,
+                                   material=self.materials.as_trimesh_material(corner_uv=st.uv))
+            except OSError as why:
+                raise ServiceError(_cannot_write(p, why)) from why
         q = res["quads"]
         share = f"{q['quad_share']:.0%}"
         self.log(f"Wrote {q['quads']:,} quads and {q['triangles']:,} triangles ({share} quads)",
@@ -2212,8 +2280,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             p = V.output_path(path, ".json")
             doc = self.report()
-            with open(p, "w", encoding="utf-8") as fh:
-                json.dump(doc, fh, indent=2)
+            try:
+                with open(p, "w", encoding="utf-8") as fh:
+                    json.dump(doc, fh, indent=2)
+            except OSError as why:
+                raise ServiceError(_cannot_write(p, why)) from why
             self.log(f"Report saved to {p}", "ok")
             return {"success": True, "path": p}
 

@@ -187,6 +187,7 @@ class ColourServiceMixin:
 
         new = _State(self._next_id, st.mesh, st.analysis, operation, st.shells,
                      uv=st.uv, rgb=st.rgb, paint=paint, gid=st.gid)
+        new.maps = dict(self.materials.maps)            # so Undo back to here puts these maps back
         self._next_id += 1
         self._states.append(new)
         if len(self._states) > UNDO_DEPTH:
@@ -1140,7 +1141,9 @@ class ColourServiceMixin:
                                                          first_mm=first)
                 cycle_stats = TOOLS.stats(present, parts, tools["change"], used, first, patterns=ink_patterns)
                 listed = [{"slot": number, "asked": e["hex"], "label": r["label"], "words": r["words"],
-                           "parts": [list(x) for x in r["parts"]], "hex": r["printed_hex"],
+                           "parts": [list(x) for x in r["parts"]],
+                           # Bands and dither print the cycle snapped to whole layers, not the free mix.
+                           "hex": r["printed_hex"] if method == "mixed" else r.get("cycle_hex", r["printed_hex"]),
                            "cycle_hex": r.get("cycle_hex", r["printed_hex"]), "delta_e": r["delta_e"],
                            "tools": pattern}
                           for number, (e, r, pattern) in enumerate(zip(palette, recipes, patterns), start=1)]
@@ -1280,6 +1283,11 @@ class ColourServiceMixin:
         from engine.cmyk import plan as MIX
         from engine.cmyk import tools as TOOLS
 
+        if st.paint.get("mode") == "full":
+            # A full-colour paint has its own mixes (what the window shows); planning them
+            # again here would write other ones.
+            _fail("This model is in full colour, so it is saved with Full colour's own Save, which "
+                  "keeps the mixes you see. Use export_full_colour (Layer bands or Mixed filaments) instead.")
         layer, first, machine, tools = self._mix_settings(printer_id, layer_mm, first_layer_mm)
         fitted, calibration = CAL.applying(TOOLS._key(machine), [i["hex"] for i in TOOLS.colour_inks(tools)])
         palette = st.paint["palette"]
@@ -1633,16 +1641,22 @@ class ColourServiceMixin:
         return paint
 
     def _hsv(self, st):
-        """Hue, saturation and brightness of every face's own colour, kept while the mesh stays the same."""
+        """
+        Hue, saturation and brightness of every face's own colour, kept while the mesh
+        and the picture stay the same (Generate PBR and reloading the texture folder
+        replace the picture without a new step).
+        """
         kept = getattr(self, "_hsv_cache", None)
-        if kept is not None and kept[0] is st.mesh and kept[1] is st.uv and kept[2] is st.rgb:
+        albedo = self.materials.albedo
+        if (kept is not None and kept[0] is st.mesh and kept[1] is st.uv and kept[2] is st.rgb
+                and len(kept) > 4 and kept[4] is albedo):
             return kept[3]
         face_rgb = self._face_colours(st)
         if face_rgb is None or len(face_rgb) != len(st.mesh.faces):
             _fail("The model's own colours could not be read, so a colour range cannot be used. "
                   "Use the brush without a colour limit instead.")
         hsv = FC.face_hsv(face_rgb)
-        self._hsv_cache = (st.mesh, st.uv, st.rgb, hsv)
+        self._hsv_cache = (st.mesh, st.uv, st.rgb, hsv, albedo)
         return hsv
 
     def _only(self, st, only):

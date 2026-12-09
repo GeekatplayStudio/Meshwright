@@ -170,7 +170,7 @@ def test_a_file_that_cannot_be_opened_leaves_no_tab_behind(tmp_path, two):
         _edit(ws)
         broken = tmp_path / "broken.glb"
         broken.write_bytes(b"glTF but nothing a reader can use")
-        with pytest.raises(Exception, match="Could not load"):
+        with pytest.raises(Exception, match="could not read broken.glb"):
             ws.open(str(broken))
         assert [t["id"] for t in ws.list()] == [first] and ws.active_id == first
         assert ws.active_service().file_path.endswith("a.stl")

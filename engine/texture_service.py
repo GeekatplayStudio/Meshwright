@@ -82,7 +82,9 @@ class TextureServiceMixin:
                     ao_intensity=ao_intensity,
                     tileable=V.boolean(tileable, False),
                 )
+                before = dict(self.materials.maps)
                 self.materials.set_material_maps(maps)
+                self._maps_replaced(before)
 
             if st.uv is None:
                 # Without UVs there is nowhere for the maps to land, so unwrap — but
@@ -110,7 +112,9 @@ class TextureServiceMixin:
     def reload_texture_pack(self, input_dir: str | None = None) -> dict:
         with self.lock:
             self._require()
+            before = dict(self.materials.maps)
             res = self.materials.reload_texture_pack(input_dir)
+            self._maps_replaced(before)
             self.log(f"Reloaded textures ({', '.join(res['reloaded_channels'])}) from {res['directory']}", "ok")
             state = self.get_texture_state()
             state["reloaded"] = res

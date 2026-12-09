@@ -2,6 +2,49 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.5.3] - 2026-12-09
+
+**Review release.** A second engineer went through the whole app for hidden bugs and slow spots.
+Nothing new to learn; things are more correct and quicker.
+
+### Fixed
+- **Texture after Undo.** After turning a model and then reducing it, Undo could keep the reduced
+  model's texture on the turned model. After Generate PBR, an Undo of an earlier edit could bring
+  the old texture back. Each step now keeps the texture it was made with, and a texture you
+  generate stays through Undo and Redo.
+- **A coloured STL with 8 or more filaments** opened again in the wrong colours: the file's
+  header holds seven exact colours and the eighth was cut short. The first seven now come back
+  exactly and the rest within a shade (old files open better too).
+- **Colour limits by hue, saturation or brightness** kept using the previous picture after a new
+  one was loaded with Generate PBR or a texture folder.
+- **The how-to-print notes** of layer bands and dithered exports named the colour of the free mix,
+  not the one the file prints after its layers are rounded (up to a just-visible difference).
+- **Simplify on a model of a few faces** gave a technical error; it now says the model is too
+  small to simplify further.
+- **An empty file** (a point cloud, or an export with no triangles) is refused in plain words, and
+  the model open stays open.
+- **A turn typed or sent with rounded numbers** could grow the model a hair with every turn; a turn
+  is now always an exact rotation.
+- **A damaged FBX** could close Meshwright, and **an STL that stopped part-way** (an interrupted
+  download) could leave it working for ever. Both are now refused at once, in plain words.
+- **A textured model saved as GLB** came back lying on its back when opened elsewhere.
+- **Two textured OBJ files saved to one folder** shared one texture file, so one of them reopened
+  in the other's colours. Each now has its own, named after it.
+- **Text model files not saved as UTF-8** (an OBJ or STL with an accented name in it, from older
+  Windows programs) now open, UVs and all.
+- **A save that fails part-way** (disk full, USB stick pulled) no longer leaves a broken file in
+  place of the earlier one: exports are written whole, then swapped in.
+- **Messages when a file cannot be saved or read** say which file and what to try, instead of a
+  raw system error.
+- `export_mixed_3mf` (MCP) refuses a model in full colour, whose mixes it would have planned again
+  differently; `export_full_colour` keeps the mixes the window shows.
+
+### Changed
+- **Faster:** exports measure the model once, not twice: STL, GLB and PLY about 4 times quicker
+  (1.6 s to 0.35 s on 1.3 million faces), 3MF and OBJ a second or more. Dithered full-colour export about 40% (10 s to 6 s on 1.3 million faces); removing
+  pieces of a textured model from 5 s to 0.3 s; the model check about a fifth; Reduce colours and
+  Make full colour about 0.3 s; the paint preview after an edit about twice as quick.
+
 ## [2.5.2] - 2026-12-09
 
 **Fit your printer.** Cut a model that is too big into the fewest parts that fit, and lay them

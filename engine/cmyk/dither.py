@@ -119,20 +119,45 @@ def _back(turned_vertices, axis: int) -> np.ndarray:
     return turned_vertices[:, order]
 
 
+def _band_some(vertices, faces, face_recipe, patterns, layer_mm: float, first_mm: float):
+    """
+    bands.band (with its source faces) on z-up `vertices`, handed only the faces that
+    can be cut: those whose corners are not all in one layer. A face inside one layer
+    has no plane strictly between any two of its corners, so none of its edges gets a
+    point and it comes out as it went in; leaving it out spares band building the edge
+    table of the whole mesh, five times over (5.3 s to 2.4 s on 1.3M faces, the same
+    triangles). Returns (vertices, faces, source face).
+    """
+    import trimesh
+
+    model = BANDS.layers_of(trimesh.Trimesh(vertices, faces, process=False), layer_mm, first_mm)
+    base, count = model["base_mm"], model["count"]
+    cell = np.floor(FCH.layer_coordinate(vertices[:, 2] - base, float(layer_mm), float(first_mm))).astype(np.int64)
+    corner = cell[faces]
+    can = (corner[:, 0] != corner[:, 1]) | (corner[:, 1] != corner[:, 2])
+    chosen = np.flatnonzero(can)
+    if not len(chosen):
+        return vertices, faces, np.arange(len(faces), dtype=np.int64)
+    out, _, source = BANDS.band(trimesh.Trimesh(vertices, faces[chosen], process=False), face_recipe[chosen],
+                                patterns, layer_mm, first_mm, 1.0, return_source=True, extent=(base, count))
+    rest = np.flatnonzero(~can)
+    # band keeps every input vertex first, in order, so the faces left out still point at theirs.
+    return (np.asarray(out.vertices, dtype=np.float64),
+            np.concatenate([faces[rest], np.asarray(out.faces, dtype=np.int64)]),
+            np.concatenate([rest, chosen[source]]))
+
+
 def _cut_along(vertices, faces, cut_mask, axis: int, cell_mm: float, why: str, longer: bool):
     """Cut the faces in `cut_mask` at every multiple of `cell_mm` along `axis`, counted
     from the model's lowest point on it. Returns (vertices, faces, source face)."""
-    import trimesh
-
-    turned = trimesh.Trimesh(_turned(vertices, axis), faces, process=False)
     try:
-        out, _, source = BANDS.band(turned, cut_mask.astype(np.int64), [[0], [0, 1]], cell_mm, cell_mm,
-                                    return_source=True)
+        v, f, source = _band_some(_turned(vertices, axis), faces, cut_mask.astype(np.int64), [[0], [0, 1]],
+                                  cell_mm, cell_mm)
     except BANDS.BandsError as error:
         raise DitherError(f"Cutting this model into {why} would make too many triangles for a slicer to open. "
                           f"Choose {'longer patches or ' if longer else ''}a taller layer height, or reduce the model "
                           "first (Simplify), then export again.") from error
-    return _back(np.asarray(out.vertices, dtype=np.float64), axis), np.asarray(out.faces, dtype=np.int64), source
+    return _back(v, axis), f, source
 
 
 def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, segment_mm: float = SEGMENT_MM,
@@ -175,10 +200,9 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
 
     # Up first, at the slicer's own layers; then across, each class at its own cell.
     try:
-        out, _, source = BANDS.band(mesh, face_recipe, patterns, layer_mm, first_layer_mm, 1.0, return_source=True)
+        v, f, source = _band_some(vertices, faces, face_recipe, patterns, layer_mm, first_layer_mm)
     except BANDS.BandsError as error:
         raise DitherError(str(error)) from error
-    v, f = np.asarray(out.vertices, dtype=np.float64), np.asarray(out.faces, dtype=np.int64)
     for axis in (0, 1):
         # The tops' squares are fixed; only the walls' patches can be made longer.
         for size, which, why, longer in ((top_mm, top_like, f"{top_mm:g} mm squares on its tops", False),

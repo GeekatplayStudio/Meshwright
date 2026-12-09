@@ -360,7 +360,11 @@ _STL_RECORD = np.dtype([("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("colo
 def _stl_header(palette_rgb) -> bytes:
     text = STL_MARK
     if palette_rgb is not None and 0 < len(palette_rgb) <= FC.MAX_FILAMENTS:
-        text += "pal=" + ",".join(FC.rgb_to_hex(c)[1:] for c in palette_rgb)
+        # Only whole colours: the header holds seven, and a colour cut to "ABC" would
+        # read back as #AABBCC and pull other triangles to it. The rest keep their
+        # five-bit colours, at most 7 of 255 off a channel.
+        room = (80 - len(text) - len("pal=") + 1) // 7
+        text += "pal=" + ",".join(FC.rgb_to_hex(c)[1:] for c in list(palette_rgb)[:room])
     return text.encode("ascii")[:80].ljust(80, b" ")
 
 
@@ -413,16 +417,23 @@ def read_stl_colours(path: str):
 
     text = header.decode("ascii", "ignore")
     if text.startswith(STL_MARK) and "pal=" in text:
-        try:
-            exact = np.array([FC.hex_to_rgb("#" + h) for h in text.split("pal=", 1)[1].split()[0].split(",")],
-                             dtype=np.uint8)
-        except ValueError:
-            exact = None
-        if exact is not None and len(exact):
-            want = (exact.astype(np.int32) >> 3)
-            for row in np.unique(five, axis=0):
-                nearest = int(np.argmin(np.abs(want - row.astype(np.int32)).sum(axis=1)))
-                rgb[(five == row).all(axis=1)] = exact[nearest]
+        exact = []
+        for h in text.split("pal=", 1)[1].split()[0].split(","):
+            if len(h) == 6:                           # a cut-off entry (older files) is not a colour
+                try:
+                    exact.append(FC.hex_to_rgb("#" + h))
+                except ValueError:
+                    pass
+        if exact:
+            # A triangle snaps to a listed colour only when it was saved in that very
+            # colour (same five bits); any other keeps its own. The first listed wins.
+            exact = np.array(exact, dtype=np.uint8)
+            e5 = exact.astype(np.int64) >> 3
+            table = {int(c): e for c, e in zip(((e5[:, 0] << 10) | (e5[:, 1] << 5) | e5[:, 2])[::-1], exact[::-1])}
+            face_code = (five[:, 0].astype(np.int64) << 10) | (five[:, 1].astype(np.int64) << 5) | five[:, 2]
+            for c in np.unique(face_code):
+                if int(c) in table:
+                    rgb[face_code == c] = table[int(c)]
     if (rgb == rgb[0]).all():
         return None                                   # one flat colour is no colour information
     return rgb

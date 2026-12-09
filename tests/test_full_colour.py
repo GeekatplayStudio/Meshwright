@@ -806,3 +806,14 @@ def test_keeping_the_hue_leaves_colours_in_reach_alone():
     table = MIX.GAMUT.distances([CM.hex_to_lab(h) for h in asked], [r["lab"] for r in fine["palette"]])
     best = MIX._choose(table, fine["palette"], MIX.black_ink(fine["inks"]))
     assert [c["recipe"] for c in fine["colours"]] == [int(b) for b in best]
+
+
+def test_the_mixed_export_refuses_a_full_colour_paint_in_words(svc, tmp_path):
+    """export_mixed would plan other mixes than the ones Full colour shows (2.5.3 review)."""
+    from engine.service import ServiceError
+    assert svc.load(_coloured_box(tmp_path, [(10, _fine_hex([(1, 50), (2, 50)])),
+                                             (5, _fine_hex([(0, 70), (2, 30)]))]))["success"]
+    svc.full_colour(0, 0, P3C)
+    with pytest.raises(ServiceError, match="Full colour's own Save"):
+        svc.export_mixed(str(tmp_path / "x.3mf"), P3C, 0.2, 0.2, "auto", "mm")
+    assert not (tmp_path / "x.3mf").exists()

@@ -83,7 +83,7 @@ def layers_of(mesh, layer_mm: float, first_layer_mm: float, mm_per_unit: float =
 
 
 def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm_per_unit: float = 1.0,
-         return_source: bool = False):
+         return_source: bool = False, extent=None):
     """
     Cut `mesh` at the layer boundaries where its colours are mixed.
 
@@ -96,6 +96,9 @@ def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm
 
     Returns (mesh, tool of every face), and with `return_source` also the input face
     every output face came from.
+
+    `extent`, (base_mm, layer count), counts the planes from a whole model when `mesh`
+    holds only some of its faces (dither hands over only those that can be cut).
     """
     layer_mm, first_layer_mm = float(layer_mm), float(first_layer_mm)
     if not (layer_mm > 0 and first_layer_mm > 0):
@@ -113,7 +116,10 @@ def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm
         empty = (trimesh.Trimesh(vertices, faces, process=False), np.zeros(0, dtype=np.int64))
         return empty + ((np.zeros(0, dtype=np.int64),) if return_source else ())
 
-    model = layers_of(mesh, layer_mm, first_layer_mm, mm_per_unit)
+    if extent is None:
+        model = layers_of(mesh, layer_mm, first_layer_mm, mm_per_unit)
+    else:
+        model = {"base_mm": float(extent[0]), "count": int(extent[1])}
     count = model["count"]
     above = vertices[:, 2] * float(mm_per_unit) - model["base_mm"]          # mm above the bed
 

@@ -70,11 +70,24 @@ def test_a_crashing_reader_is_an_error_not_a_closed_window(quad_fbx, crashing_he
     assert "Re-export" in str(caught.value), "the message should say what to do next"
 
 
-def test_after_a_reader_crash_the_other_loaders_still_get_their_turn(quad_fbx, crashing_helper):
-    if not ML.HAS_PYMESHLAB:
-        pytest.skip("MeshLab is the loader that can read FBX after ufbx")
-    loaded, _stats = ML.load_model(quad_fbx)
-    assert len(loaded.faces) == 2
+def test_after_a_reader_crash_no_other_loader_is_handed_the_file(quad_fbx, crashing_helper, monkeypatch):
+    """
+    MeshLab could read some FBX, but it runs in this process: a file the FBX reader
+    died on, handed to it, ended in an access violation that closed the window. A
+    plain message that says what to do is the better answer.
+    """
+    asked = []
+
+    class MeshSet:
+        def load_new_mesh(self, path):
+            asked.append(path)
+
+    monkeypatch.setattr(ML, "ml", type("FakeMeshLab", (), {"MeshSet": MeshSet}), raising=False)
+    monkeypatch.setattr(ML, "HAS_PYMESHLAB", True)
+    with pytest.raises(ML.UnreadableModel) as opened:
+        ML.load_model(quad_fbx)
+    assert asked == [], "the FBX went on to MeshLab after the FBX reader crashed on it"
+    assert "Re-export" in str(opened.value)
 
 
 def test_when_nothing_can_read_it_the_reader_s_crash_is_what_is_reported(

@@ -12,6 +12,8 @@ import numpy as np
 import trimesh
 from PIL import Image
 
+from engine import atomic_file, axes
+
 from . import uv_channel as UV
 from .seam_fixer import DEFAULT_PADDING_PX, dilate_map_set
 from .uv_unwrapper import export_uv_wireframe_image
@@ -248,12 +250,19 @@ class MaterialManager:
         # and seam fringes are far harder to explain than to prevent.
         pbr = self.as_trimesh_material(corner_uv=corner_uv)
         out_mesh = UV.to_textured_mesh(mesh, corner_uv, material=pbr)
+        # A GLB is Y-up by its specification and Meshwright works in Z-up, so the model
+        # is laid back down for the file, as every other GLB export does (engine/axes.py).
+        # out_mesh is a new mesh built for this file; the model held is not turned.
+        axes.to_y_up(out_mesh)
 
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         glb_data = trimesh.exchange.gltf.export_glb(out_mesh)
 
-        with open(output_path, "wb") as f:
-            f.write(glb_data)
+        # Written whole beside the target and swapped in: a failed write leaves the
+        # earlier file as it was.
+        with atomic_file.replacing(output_path) as part:
+            with open(part, "wb") as f:
+                f.write(glb_data)
 
         size_mb = round(os.path.getsize(output_path) / 1e6, 2)
         return {

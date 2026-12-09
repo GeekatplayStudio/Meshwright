@@ -680,6 +680,11 @@ def listing(path: str, show_all: bool = False) -> dict:
 def note_folder(path: str):
     """Remember where the user was, so the next Open starts there."""
     if path and os.path.isdir(path):
-        state = _read_state()
-        state["folder"] = os.path.abspath(path)
-        _write_state(state)
+        # Read, changed and written back under the lock like every other change to the
+        # history: without it, a file opened while a folder listing was being noted
+        # could be written over and lost. (isdir stays outside: a dead network drive
+        # can keep it waiting, and nothing else should wait with it.)
+        with _lock:
+            state = _read_state()
+            state["folder"] = os.path.abspath(path)
+            _write_state(state)

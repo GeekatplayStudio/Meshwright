@@ -398,12 +398,11 @@ class BatchRunner:
             if not result.get("success"):
                 self._fail(item, result.get("error") or "It could not be fixed.")
                 return
-            moved = self._move_out(out_dir, os.path.dirname(item["path"]), result.get("files") or [])
+            trouble = self._move_out(out_dir, os.path.dirname(item["path"]), result.get("files") or [])
             item["output"] = os.path.join(os.path.dirname(item["path"]), name)
             item["output_rel"] = os.path.relpath(item["output"], self.folder)
-            if not moved:
-                self._fail(item, "The fixed model could not be saved beside the original: the folder may be "
-                                 "read-only or full. Copy the models to a folder you can write to and run it again.")
+            if trouble:
+                self._fail(item, trouble)
                 return
             b, a = item["before"], item["after"]
             item["status"] = "fixed"
@@ -423,7 +422,11 @@ class BatchRunner:
         self.log(f"Batch: {item['rel']} — {message}", "warn")
 
     @staticmethod
-    def _move_out(src: str, dst: str, files) -> bool:
+    def _move_out(src: str, dst: str, files) -> str | None:
+        """
+        Move the saved files in beside the original, all or none. None when they are
+        all there; otherwise the sentence that says why not and what to do.
+        """
         moved = []
         try:
             for name in files:
@@ -432,12 +435,19 @@ class BatchRunner:
                     raise FileExistsError(target)
                 shutil.move(os.path.join(src, name), target)
                 moved.append(target)
-            return bool(moved)
-        except OSError:
+            if not moved:
+                raise OSError("nothing was saved")
+            return None
+        except OSError as why:
             for target in moved:                  # all or nothing: no OBJ without its texture
                 with contextlib.suppress(OSError):
                     os.remove(target)
-            return False
+            if isinstance(why, FileExistsError):
+                taken = os.path.basename(str(why.args[0])) if why.args else "a file"
+                return (f"The fixed model was not saved: {taken} is already in this folder and "
+                        "Meshwright will not overwrite it. Move or rename that file, then run the batch again.")
+            return ("The fixed model could not be saved beside the original: the folder may be "
+                    "read-only or full. Copy the models to a folder you can write to and run it again.")
 
     def _write_report(self):
         if not self.items or not self.folder:

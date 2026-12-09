@@ -5,6 +5,7 @@ import trimesh
 
 from engine import axes, filament_colours
 from engine.indexing import duplicate_mask
+from engine.validation import ValidationError
 from engine.texture.companion_detector import (
     decode_fbx_textures,
     extract_embedded_textures,
@@ -91,6 +92,121 @@ _FBX_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_fbx_wor
 
 class FbxReaderCrashed(RuntimeError):
     """The FBX reader died on this file — in its own process, so Meshwright did not."""
+
+
+class UnreadableModel(ValidationError, RuntimeError):
+    """
+    A file Meshwright cannot open, with a message written for the person, saying
+    what to do. A ValidationError so every surface shows its words as they are; a
+    RuntimeError too, which is what load_model has always raised for a bad file.
+    """
+
+
+# What PyMeshLab is still asked to read. It runs in this process, and on a damaged
+# file of a format it only half knows it can take the whole program down: a corrupt
+# FBX ended in an access violation, a truncated STL in a loop that never finished.
+# Every other format has a reader of its own above it (ufbx, Meshwright's 3MF reader,
+# trimesh), so MeshLab is only for the two that have nothing else.
+MESHLAB_FORMATS = {".dae", ".3ds"}
+
+# Text formats whose files are not always UTF-8: an OBJ or ASCII STL written by an
+# older Windows program is often in the Windows code page, and its comments and
+# names ("# Modèle créé par Zoë", "solid Pièce") are then not valid UTF-8.
+TEXT_FORMATS = {".obj", ".stl", ".off", ".ply"}
+
+
+def _decode(data: bytes) -> str:
+    """Text as the file meant it: UTF-8, else the Windows code page, else Latin-1 (never fails)."""
+    for encoding in ("utf-8", "cp1252"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            pass
+    return data.decode("latin-1")
+
+
+def _check_stl(file_path: str) -> bool:
+    """
+    Is this STL text (True) or binary (False)? Raises UnreadableModel for a binary
+    STL that is not all there.
+
+    A binary STL says how many triangles it holds, and each takes exactly 50 bytes
+    after an 84-byte header, so a file cut short by a failed download is plain to
+    see — and worth saying so, because no reader can open it, and handed to one
+    that tries anyway it hung Meshwright for good.
+    """
+    name = os.path.basename(file_path)
+    size = os.path.getsize(file_path)
+    if size == 0:
+        raise UnreadableModel(f"{name} is empty: it holds no model at all. Download or export it again.")
+    with open(file_path, "rb") as handle:
+        head = handle.read(84)
+    if len(head) == 84 and 84 + 50 * int.from_bytes(head[80:84], "little") == size:
+        return False                     # binary, and complete (even if its header says "solid")
+    # Text STL starts with "solid" and never holds a zero byte; a binary one whose
+    # header happens to start with "solid" (some CAD programs do) still has zero
+    # bytes in its triangle count or its first triangle.
+    if head.lstrip()[:5].lower() == b"solid" and b"\x00" not in head:
+        return True
+    raise UnreadableModel(f"This STL is incomplete (the file stops part-way): {name}. "
+                          "Download or export it again.")
+
+
+def _text_source(file_path: str, ext: str):
+    """
+    The file for trimesh to read, decoded here when it is text that is not UTF-8.
+
+    trimesh decodes a text file as UTF-8 and, when that fails, asks charset_normalizer
+    to guess — which is not installed, so a Windows-code-page OBJ failed outright and
+    went on to a reader that drops its texture coordinates. Returns None when the
+    file is UTF-8 (or binary) and trimesh can be given the path as always; otherwise
+    (file object, file type).
+    """
+    import codecs
+    import io
+
+    if ext == ".stl" and not _check_stl(file_path):
+        return None                      # binary: nothing to decode
+    if ext == ".ply":
+        # Only the header of a PLY is text; a binary body must stay as it is. The
+        # header is re-written as UTF-8, which is what trimesh reads it as.
+        with open(file_path, "rb") as handle:
+            start = handle.read(1 << 20)
+        end = start.find(b"end_header")
+        if end < 0:
+            return None
+        try:
+            start[:end].decode("utf-8")
+            return None
+        except UnicodeDecodeError:
+            pass
+        with open(file_path, "rb") as handle:
+            data = handle.read()
+        return io.BytesIO(_decode(data[:end]).encode("utf-8") + data[end:]), "ply"
+
+    # UTF-8 or not, checked a block at a time, so a large file is not held twice over.
+    check = codecs.getincrementaldecoder("utf-8")()
+    try:
+        with open(file_path, "rb") as handle:
+            while block := handle.read(1 << 24):
+                if not block.isascii():
+                    check.decode(block)
+        check.decode(b"", final=True)
+        return None
+    except UnicodeDecodeError:
+        pass
+    with open(file_path, "rb") as handle:
+        return io.StringIO(_decode(handle.read())), ext[1:]
+
+
+class _TextResolver(trimesh.resolvers.FilePathResolver):
+    """Finds an OBJ's material file and textures beside it, decoding a material file as _decode does."""
+
+    def get(self, name):
+        data = super().get(name)
+        if isinstance(data, bytes) and str(name).lower().endswith(".mtl"):
+            return _decode(data)
+        return data
 
 
 def _load_fbx(file_path: str) -> tuple[trimesh.Trimesh | None, dict, str | None]:
@@ -328,6 +444,16 @@ def _read_fbx_scene(scene, file_path: str, pin) -> tuple[trimesh.Trimesh | None,
     return mesh, (fbx_texture_blobs(scene, file_path, pin) if mesh is not None else {}), declared
 
 
+def _fbx_failure(file_path: str, error: Exception) -> str:
+    """What to tell the person when the FBX reader could not read their file."""
+    name, reason = os.path.basename(file_path), str(error).strip()
+    if "Re-export" in reason:            # the helper's own messages already say what to do
+        return f"Could not open '{name}': {reason}"
+    return (f"Could not open '{name}': the FBX reader could not read it ({reason or type(error).__name__}). "
+            "The file may be damaged, or written in a way Meshwright cannot follow. Re-export it from the "
+            "program that made it — as GLB or OBJ if that program offers them — and open that instead.")
+
+
 def load_model(file_path: str, log=None, with_stats: bool = True,
                keep=None) -> tuple[trimesh.Trimesh, dict]:
     """
@@ -346,7 +472,6 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     fbx_maps = {}                       # what the FBX declares on its own materials
     fbx_blobs = {}                      # ...before it has been decoded, see _load_fbx
     declared_up = None                  # which way the file itself says is up, if it says
-    fbx_error = None                    # why ufbx could not read it, for the final message
     # Every log call in here passes a level, so the stand-in has to accept one too —
     # otherwise load_model() without a logger dies on the first message it writes.
     log = log or (lambda *a, **k: None)
@@ -367,8 +492,10 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
             mesh, fbx_blobs, declared_up = _load_fbx(file_path)
         except Exception as e:
             log(f"ufbx parser error: {e}", "warn")
-            mesh, fbx_blobs, declared_up = None, {}, None
-            fbx_error = e
+            # Nothing after this reads FBX safely: trimesh cannot read it at all, and
+            # handing a file the FBX reader choked on to MeshLab, in this process, ended
+            # in an access violation that closed the window. So it stops here, plainly.
+            raise UnreadableModel(_fbx_failure(file_path, e)) from e
 
         # The scene is out of scope now, and only here is it safe to turn what it
         # declared into images (see _load_fbx). Nothing else in the pipeline would
@@ -442,9 +569,21 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
 
     # Strategy 2: Standard Trimesh loader (handles STL, OBJ, GLB, GLTF, PLY, 3MF, DAE, OFF, etc.)
     if mesh is None:
+        # Before any reader is let near it: a binary STL that stops part-way is refused
+        # here with a plain message, and a text file that is not UTF-8 is decoded here
+        # (see _text_source). Errors from this are the person's answer, not a fallback.
+        source = _text_source(file_path, ext) if ext in TEXT_FORMATS else None
         try:
             log("Parsing with trimesh")
-            loaded = trimesh.load(file_path, force='mesh', skip_materials=False, process=False)
+            # An OBJ's material file is found the usual way, but decoded the way the OBJ is.
+            extra = {"resolver": _TextResolver(file_path)} if ext == ".obj" else {}
+            if source is not None:
+                log("The file is not UTF-8 text; reading it in the Windows code page", "info")
+                stream, file_type = source
+                loaded = trimesh.load(stream, file_type=file_type, force='mesh', skip_materials=False,
+                                      process=False, **extra)
+            else:
+                loaded = trimesh.load(file_path, force='mesh', skip_materials=False, process=False, **extra)
             if isinstance(loaded, trimesh.Scene):
                 geometries = list(loaded.geometry.values())
                 if len(geometries) > 0:
@@ -457,8 +596,8 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
             log(f"trimesh loader failed: {e}", "warn")
             mesh = None
 
-    # Strategy 3: Try PyMeshLab
-    if mesh is None and HAS_PYMESHLAB:
+    # Strategy 3: PyMeshLab, for the formats nothing above reads (see MESHLAB_FORMATS)
+    if mesh is None and HAS_PYMESHLAB and ext in MESHLAB_FORMATS:
         try:
             log("Parsing with MeshLab")
             ms = ml.MeshSet()
@@ -472,12 +611,10 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
             mesh = None
 
     if mesh is None:
-        if fbx_error is not None:
-            # MeshLab reads some FBX too, but when it also fails, ufbx's reason is the
-            # one that says what happened — "corrupted or unsupported" would send
-            # someone looking in the wrong place.
-            raise RuntimeError(f"Could not open '{os.path.basename(file_path)}': {fbx_error}")
-        raise RuntimeError(f"Could not load 3D file '{os.path.basename(file_path)}'. Format extension '{ext}' may be corrupted or unsupported.")
+        raise UnreadableModel(
+            f"Meshwright could not read {os.path.basename(file_path)}. The file may be damaged, only partly "
+            f"downloaded, or not really a {ext.lstrip('.').upper()} file. Download or export it again; if the "
+            "program that made it offers GLB, OBJ or STL, try one of those.")
 
     log(f"Geometry: {len(mesh.faces):,} faces, {len(mesh.vertices):,} vertices")
 

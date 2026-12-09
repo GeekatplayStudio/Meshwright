@@ -21,6 +21,8 @@ import os
 import numpy as np
 import trimesh
 
+from engine import atomic_file
+
 # Two triangles are one quad only if folding along their shared edge is slight...
 MAX_FOLD_DEG = 25.0
 # ...and no corner of the result is a spike or nearly straight.
@@ -178,7 +180,9 @@ def write_obj(mesh: trimesh.Trimesh, path: str, corner_uv=None, material=None, f
     wrote_map = False
     if image is not None:
         image.save(os.path.join(folder or ".", f"{stem}.png"))
-        with open(os.path.join(folder or ".", f"{stem}.mtl"), "w", encoding="ascii", newline="\n") as mtl:
+        # UTF-8, not ASCII: the file's own name is written in here, and a model called
+        # "модель" or "Pièce" is as ordinary as one called "model".
+        with open(os.path.join(folder or ".", f"{stem}.mtl"), "w", encoding="utf-8", newline="\n") as mtl:
             mtl.write(f"newmtl {_safe(stem)}\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\nd 1\nillum 1\nmap_Kd {stem}.png\n")
         wrote_map = True
 
@@ -192,7 +196,9 @@ def write_obj(mesh: trimesh.Trimesh, path: str, corner_uv=None, material=None, f
         quad_vt = index[:len(quads) * 4].reshape(-1, 4)
         tri_vt = index[len(quads) * 4:].reshape(-1, 3)
 
-    with open(path, "w", encoding="ascii", newline="\n") as out:
+    # Written beside the target and swapped in whole, so a save that fails half-way
+    # leaves the earlier file as it was (engine/atomic_file.py).
+    with atomic_file.replacing(path) as part, open(part, "w", encoding="utf-8", newline="\n") as out:
         out.write(f"# Meshwright: {len(quads)} quads, {len(tris)} triangles\n")
         if wrote_map:
             out.write(f"mtllib {stem}.mtl\nusemtl {_safe(stem)}\n")

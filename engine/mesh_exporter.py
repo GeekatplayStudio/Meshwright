@@ -5,7 +5,7 @@ import numpy as np
 import trimesh
 from trimesh.grouping import group_rows
 
-from engine import axes
+from engine import atomic_file, axes
 from engine.texture import uv_channel as UV
 
 # Formats that can actually carry texture coordinates. STL, OFF and 3MF cannot, so
@@ -35,17 +35,25 @@ THIN_WALL_MM = 1.2
 WALL_CHECK_MIN_SIZE_MM = 10.0
 
 
-def solidity_report(mesh: trimesh.Trimesh) -> dict:
+def solidity_report(mesh: trimesh.Trimesh, facts: dict | None = None) -> dict:
     """
     Does this mesh describe a printable solid?
 
     Slicers need a closed volume. An open surface is sliced as a single-wall
     shell — one perimeter thick, no infill, no matter what the slicer settings
     say — so the answer belongs on screen at export time, not after a 6-hour print.
+
+    `facts` ({"watertight", "volume", "area"}, see `_prepare`) is what is already
+    known about this mesh; without it everything is measured here.
     """
-    watertight = bool(mesh.is_watertight)
-    volume_mm3 = float(mesh.volume) if watertight else 0.0
-    area_mm2 = float(mesh.area)
+    if facts is not None:
+        watertight = bool(facts["watertight"])
+        volume_mm3 = float(facts["volume"]) if watertight else 0.0
+        area_mm2 = float(facts["area"]) if facts.get("area") is not None else float(mesh.area)
+    else:
+        watertight = bool(mesh.is_watertight)
+        volume_mm3 = float(mesh.volume) if watertight else 0.0
+        area_mm2 = float(mesh.area)
     extents = mesh.extents if mesh.extents is not None else np.zeros(3)
     max_dim = float(np.max(extents)) if len(extents) else 0.0
 
@@ -91,18 +99,73 @@ def solidity_report(mesh: trimesh.Trimesh) -> dict:
 
 def prepare_for_export(mesh: trimesh.Trimesh, scale_unit: str = "mm", align_origin: bool = True) -> trimesh.Trimesh:
     """Copy a mesh, convert its source units to mm, straighten normals, ground it."""
-    export_mesh = mesh.copy()
+    return _prepare(mesh, scale_unit, align_origin)[0]
+
+
+def _known(mesh: trimesh.Trimesh) -> dict | None:
+    """
+    Winding, watertightness, volume and area, when trimesh already holds them for
+    this mesh — the model on screen has them from its analysis — or None.
+
+    Asked of the cache rather than of the mesh, so a mesh that has never been
+    measured is not measured here: that would leave edge tables of the full model
+    in its cache for as long as it is held. trimesh empties a cache whenever the
+    arrays change, so what is found is about the mesh as it is now.
+    """
+    cache = getattr(mesh, "_cache", None)
+    try:
+        if cache is None or not all(key in cache for key in ("is_watertight", "is_winding_consistent")):
+            return None
+        watertight = bool(mesh.is_watertight)
+        if watertight and "mass_properties" not in cache:
+            return None
+        return {"consistent": bool(mesh.is_winding_consistent), "watertight": watertight,
+                "volume": float(mesh.volume) if watertight else 0.0,
+                "area": float(mesh.area) if "area" in cache else None}
+    except Exception:                                    # noqa: BLE001 - measure it instead
+        return None
+
+
+def _prepare(mesh: trimesh.Trimesh, scale_unit: str = "mm", align_origin: bool = True):
+    """
+    prepare_for_export, and what is known about the result: (mesh, facts), where
+    facts is {"watertight", "volume", "area"} of the prepared mesh, or None.
+
+    Measuring winding, watertightness and volume costs about a second on a 1.3M-face
+    model, and every export used to do it twice over on fresh copies — once here to
+    decide whether to fix the winding, once more for the solidity report. None of
+    them is changed by scaling or moving a model (volume goes with the cube of the
+    scale and area with its square), so the answers the model on screen already has
+    are carried across, and only a model whose winding was actually fixed is measured
+    again.
+    """
     scale_factor = {"mm": 1.0, "cm": 10.0, "in": 25.4}[scale_unit]
+    known = _known(mesh)
+    export_mesh = mesh.copy()
     if scale_factor != 1.0:
         export_mesh.apply_scale(scale_factor)
 
+    facts = None
     # An inside-out or inconsistently wound mesh slices as a cavity, so fix the
     # winding on the way out. Geometry is untouched; only face order changes.
     try:
-        if not export_mesh.is_winding_consistent or (export_mesh.is_watertight and export_mesh.volume < 0):
+        if known is not None:
+            consistent, watertight = known["consistent"], known["watertight"]
+            volume = known["volume"] * scale_factor ** 3
+        else:
+            consistent = bool(export_mesh.is_winding_consistent)
+            watertight = bool(export_mesh.is_watertight)
+            # Not worth a volume pass when the winding is about to be fixed anyway.
+            volume = float(export_mesh.volume) if watertight and consistent else 0.0
+        if not consistent or (watertight and volume < 0):
             export_mesh.fix_normals()
+            watertight = bool(export_mesh.is_watertight)
+            volume = float(export_mesh.volume) if watertight else 0.0
+        # Area is left to the report when it is not known: a textured export never asks.
+        area = known["area"] * scale_factor ** 2 if known is not None and known["area"] is not None else None
+        facts = {"watertight": watertight, "volume": volume, "area": area}
     except Exception:
-        pass
+        facts = None
 
     if align_origin and export_mesh.bounds is not None:
         bounds = export_mesh.bounds
@@ -111,7 +174,7 @@ def prepare_for_export(mesh: trimesh.Trimesh, scale_unit: str = "mm", align_orig
             -(bounds[0][1] + bounds[1][1]) / 2.0,
             -bounds[0][2],
         ])
-    return export_mesh
+    return export_mesh, facts
 
 
 def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str = "stl",
@@ -131,9 +194,23 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
 
     textured = export_format in UV_CAPABLE and UV.is_valid(mesh, corner_uv)
     source = UV.to_textured_mesh(mesh, corner_uv, material=material) if textured else mesh
-    export_mesh = prepare_for_export(source, scale_unit, align_origin)
+    export_mesh, facts = _prepare(source, scale_unit, align_origin)
     if export_format == "stl" and output_path.lower().endswith(".stl_ascii"):
         file_type = "stl_ascii"
+
+    extra = {}
+    if textured and export_format == "obj":
+        # trimesh names an OBJ's material file "material.mtl" and its texture after the
+        # material ("material_0.png") whatever the OBJ is called, so a second textured
+        # OBJ saved into the same folder overwrote the first one's texture, and a batch
+        # run refused to move its result in beside the other. Named after the file,
+        # each OBJ keeps its own. (The material is the copy made for this export.)
+        from engine.quads import _safe
+        name = _safe(os.path.splitext(os.path.basename(output_path))[0])
+        material_here = getattr(export_mesh.visual, "material", None)
+        if material_here is not None:
+            material_here.name = name
+        extra["mtl_name"] = f"{name}.mtl"
 
     # glTF and GLB mandate Y-up, and Meshwright works in Z-up, so the model is laid
     # back down on the way out. Without this a GLB written here would open on its
@@ -146,16 +223,24 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
     out_dir = os.path.dirname(output_path)
     if out_dir and not os.path.isdir(out_dir):
         os.makedirs(out_dir, exist_ok=True)
-    if objects is not None and export_format == "3mf":
-        _parts_scene(export_mesh, objects, output_path).export(output_path, file_type=file_type)
-    else:
-        export_mesh.export(output_path, file_type=file_type)
-    if laid_down:
-        # Everything reported below is what the person sees on screen, not how the
-        # file happens to store it, so stand it back up before measuring.
-        axes.to_z_up(export_mesh)
+    try:
+        if export_format == "gltf":
+            # A glTF is several files written by name beside each other; it cannot be
+            # swapped in as one, so it is written in place.
+            export_mesh.export(output_path, file_type=file_type)
+        else:
+            with atomic_file.replacing(output_path) as part:
+                if objects is not None and export_format == "3mf":
+                    _parts_scene(export_mesh, objects, output_path).export(part, file_type=file_type)
+                else:
+                    export_mesh.export(part, file_type=file_type, **extra)
+    finally:
+        if laid_down:
+            # Everything reported below is what the person sees on screen, not how the
+            # file happens to store it, so stand it back up before measuring.
+            axes.to_z_up(export_mesh)
 
-    return _summary(export_mesh, output_path, label, textured, material)
+    return _summary(export_mesh, output_path, label, textured, material, facts)
 
 
 def _parts_scene(mesh: trimesh.Trimesh, objects, output_path: str) -> trimesh.Scene:
@@ -182,7 +267,7 @@ def export_painted(mesh: trimesh.Trimesh, slots, palette, output_path: str, expo
     """
     from engine import colour_export
 
-    export_mesh = prepare_for_export(mesh, scale_unit, align_origin)
+    export_mesh, facts = _prepare(mesh, scale_unit, align_origin)
     if len(export_mesh.faces) != len(slots):
         raise ValueError("The colours no longer match the model's faces. Reduce the colours again, then export.")
     if export_format == "3mf":
@@ -191,7 +276,7 @@ def export_painted(mesh: trimesh.Trimesh, slots, palette, output_path: str, expo
         written = colour_export.write_obj(export_mesh, slots, palette, output_path)
     else:
         raise ValueError(f"{export_format.upper()} cannot hold filament colours. Use 3MF or OBJ.")
-    out = _summary(export_mesh, output_path, EXPORT_FORMATS[export_format][0], False, None)
+    out = _summary(export_mesh, output_path, EXPORT_FORMATS[export_format][0], False, None, facts)
     out["filaments"] = written["filaments"]
     out["palette"] = [{"slot": e["slot"], "hex": e["hex"], "name": e["name"]} for e in palette]
     return out
@@ -208,11 +293,11 @@ def export_coloured_stl(mesh: trimesh.Trimesh, face_rgb, output_path: str, palet
     """
     from engine import colour_export
 
-    export_mesh = prepare_for_export(mesh, scale_unit, align_origin)
+    export_mesh, facts = _prepare(mesh, scale_unit, align_origin)
     if len(export_mesh.faces) != len(face_rgb):
         raise ValueError("The colours no longer match the model's faces. Reduce the colours again, then export.")
     written = colour_export.write_stl(export_mesh, face_rgb, output_path, palette_rgb)
-    out = _summary(export_mesh, output_path, EXPORT_FORMATS["stl"][0], False, None)
+    out = _summary(export_mesh, output_path, EXPORT_FORMATS["stl"][0], False, None, facts)
     out["stl_colours"] = written["colours"]
     return out
 
@@ -231,6 +316,7 @@ def export_quads(mesh: trimesh.Trimesh, output_path: str, scale_unit: str = "mm"
     """
     from engine import quads
 
+    known = _known(mesh)
     export_mesh = mesh.copy()
     factor = {"mm": 1.0, "cm": 10.0, "in": 25.4}[scale_unit]
     if factor != 1.0:
@@ -240,7 +326,10 @@ def export_quads(mesh: trimesh.Trimesh, output_path: str, scale_unit: str = "mm"
         export_mesh.apply_translation([-(lo[0] + hi[0]) / 2.0, -(lo[1] + hi[1]) / 2.0, -lo[2]])
     textured = UV.is_valid(mesh, corner_uv)
     written = quads.write_obj(export_mesh, output_path, corner_uv if textured else None, material)
-    out = _summary(export_mesh, output_path, "OBJ (quads)", textured, material)
+    # The winding is left as it is here, so what the model on screen knows still holds.
+    facts = None if known is None else {"watertight": known["watertight"], "volume": known["volume"] * factor ** 3,
+                                        "area": None if known["area"] is None else known["area"] * factor ** 2}
+    out = _summary(export_mesh, output_path, "OBJ (quads)", textured, material, facts)
     out["quads"] = written
     return out
 
@@ -259,8 +348,9 @@ def _welded(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
     return geometry
 
 
-def _summary(export_mesh, output_path, label, textured, material) -> dict:
-    solidity = solidity_report(_welded(export_mesh) if textured else export_mesh)
+def _summary(export_mesh, output_path, label, textured, material, facts=None) -> dict:
+    # A textured file's facts are about its seam-split copy, so it is welded and measured.
+    solidity = solidity_report(_welded(export_mesh)) if textured else solidity_report(export_mesh, facts)
     file_size_bytes = os.path.getsize(output_path)
     bounds = export_mesh.bounds.tolist() if export_mesh.bounds is not None else [[0, 0, 0], [0, 0, 0]]
     extents = export_mesh.extents.tolist() if export_mesh.extents is not None else [0, 0, 0]

@@ -1780,15 +1780,8 @@
         }
     }
 
-    /* A mixed 3MF (2.4.10) or a full-colour 3MF that was saved while its tab was not on
-       screen (tabs.js kept the answer): its result box, with the slicer steps, now that
-       the tab is back. */
-    function exported(res, tab) {
-        const L = MX();
-        if (!L || !res || !res.success) return;
-        keepExportResult(tab, L.exportResult(res, 'mixed', L.cleanExport(prefs.mix).backing));
-        renderMixExport();
-    }
+    /* A full-colour 3MF that was saved while its tab was not on screen (tabs.js kept
+       the answer): its result box, with the slicer steps, now that the tab is back. */
     function exportedFull(res, tab) {
         const L = MX();
         if (!L || !res || !res.success) return;
@@ -3606,7 +3599,7 @@
     });
 
     window.meshwrightColour = {
-        refresh, clear, dropPaintView, stopBrush, logic, checkWalls, snapshot, restore, leave, exported, exportedFull,
+        refresh, clear, dropPaintView, stopBrush, logic, checkWalls, snapshot, restore, leave, exportedFull,
         // Whether the model on screen is painted with filaments (Open in slicer picks a filament slicer).
         painted: () => !!paint() && hasModel(),
     };

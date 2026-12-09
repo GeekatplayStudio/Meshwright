@@ -65,7 +65,7 @@
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
         export_texture_folder: 'Saving the textures', export_report: 'Saving the report',
-        export_mixed: 'Saving the mixed 3MF', export_full_colour: 'Saving the full-colour 3MF',
+        export_full_colour: 'Saving the full-colour 3MF',
         full_colour: 'Full colour',
         open_in_slicer: 'Opening in the slicer', calibrate_cost: 'Matching your slicer',
         reduce_colours: 'Colour reduction', thicken_walls: 'Thickening the walls', wall_check: 'Wall check',
@@ -195,7 +195,7 @@
            mixed or full-colour 3MF, whose slicer steps are shown nowhere else in the window. */
         keeps(name, res) {
             if (!res || typeof res !== 'object' || !res.success) return false;
-            return !!(res.report || res.ring || res.flow) || name === 'export_mixed' || name === 'export_full_colour';
+            return !!(res.report || res.ring || res.flow) || name === 'export_full_colour';
         },
 
         /* A result without its geometry: what a tab keeps of an answer it did not draw. */
@@ -491,7 +491,7 @@
         }
         if (!res.success || (!what && res.state_id == null)) return;
         const file = res.result && res.result.filename ? res.result.filename
-            : ((name === 'export_mixed' || name === 'export_full_colour') && res.path
+            : (name === 'export_full_colour' && res.path
                 ? String(res.path).split(/[\\/]/).pop() : '');
         const saved = file ? ` Saved ${file}.` : '';
         toast(`tab-done-${tab}`, {
@@ -700,7 +700,6 @@
                 if (k.res.report && k.name === 'check_printability' && window.meshwrightPrinter.restore) window.meshwrightPrinter.restore(k.res.report);
                 if (k.res.ring && k.name === 'measure_ring' && window.meshwrightRing.restore) window.meshwrightRing.restore({ report: k.res.ring });
                 if (k.res.flow && k.name === 'make_printable' && window.meshwrightFlow) window.meshwrightFlow.restore(k.res.flow);
-                if (k.name === 'export_mixed' && window.meshwrightColour && window.meshwrightColour.exported) window.meshwrightColour.exported(k.res, id);
                 if (k.name === 'export_full_colour' && window.meshwrightColour && window.meshwrightColour.exportedFull) {
                     window.meshwrightColour.exportedFull(k.res, id);
                 }

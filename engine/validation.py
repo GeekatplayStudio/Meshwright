@@ -102,4 +102,7 @@ def rotation_matrix(value) -> np.ndarray:
         raise ValidationError("Rotation matrix contains non-finite values.")
     if not np.allclose(r @ r.T, np.eye(3), atol=1e-4) or np.linalg.det(r) < 0:
         raise ValidationError("Rotation matrix must be orthonormal with positive determinant.")
-    return r
+    # The nearest true rotation: a matrix a hair too long would otherwise grow the model a
+    # little with every turn, while the pieces panel keeps the old volumes.
+    u, _, vt = np.linalg.svd(r)
+    return u @ vt

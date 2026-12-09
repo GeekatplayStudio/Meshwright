@@ -147,15 +147,36 @@ def _guarded(fn):
         except (ServiceError, ValidationError) as e:
             log(str(e), "error")
             return {"success": False, "error": str(e)}
+        except OSError as e:
+            # A file the system would not read or write: say which, in words, without the
+            # function name or the raw "[Errno 13]" that means nothing to the person.
+            log(f"{fn.__name__} failed: {e}", "error")
+            traceback.print_exc()
+            return {"success": False, "error": _plain_os_error(e)}
         except Exception as e:
             log(f"{fn.__name__} failed: {e}", "error")
             traceback.print_exc()
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": f"Something went wrong there ({type(e).__name__}: {e}). "
+                    "The Console button at the top shows the details."}
         finally:
             if outer:
                 _call.bound, _call.tab_id = False, None
     wrapper.__name__ = fn.__name__
     return wrapper
+
+
+def _plain_os_error(e: OSError) -> str:
+    """An OSError in plain words: which file, and what to try."""
+    name = os.path.basename(e.filename) if getattr(e, "filename", None) else "a file"
+    if isinstance(e, FileNotFoundError):
+        return f"Meshwright could not find {name}. It may have been moved, renamed or deleted. Choose it again."
+    if isinstance(e, PermissionError):
+        return (f"Windows did not let Meshwright use {name}. It may be open in another program, or the "
+                "folder may not allow it. Close it there or choose another folder, then try again.")
+    if e.errno == 28 or getattr(e, "winerror", None) in (112, 39):
+        return "There is not enough room left on that drive. Free some space or choose another drive, then try again."
+    return (f"Meshwright could not read or write {name} ({e.strerror or e}). Check the file is not open "
+            "elsewhere and the folder can be saved to, then try again.")
 
 
 def _deliver_preview(server: PreviewServer, ws, result):
@@ -519,23 +540,6 @@ class AppApi:
                     scale_unit: str = "mm", first_layer_mm: float = 0.0) -> dict:
         return self.svc.mix_preview(inks=inks, colours=colours, printer_id=printer_id, layer_mm=layer_mm,
                                     scale_unit=scale_unit, first_layer_mm=first_layer_mm)
-
-    @_guarded
-    def export_mixed(self, path: str = "", printer_id: str = "", layer_mm: float = 0.0,
-                     first_layer_mm: float = 0.0, backing: str = "auto", scale_unit: str = "mm") -> dict:
-        """
-        The mixed 3MF. The window sends no path and is asked where with the save dialog
-        the other exports use; an assistant or a test gives one. What the engine can
-        refuse without the dialog (nothing painted, no recipe, no tool for the backing
-        asked) is refused before it opens.
-        """
-        if not path:
-            with self.svc.lock:
-                self.svc._mixed_plan(self.svc._painted(), printer_id, layer_mm, first_layer_mm, backing)
-            path = self._save_dialog(self.svc.default_export_name("-mixed", ".3mf"), _MIXED_3MF)
-            if not path:
-                return {"success": False, "canceled": True}
-        return self.svc.export_mixed(path, printer_id, layer_mm, first_layer_mm, backing, scale_unit)
 
     @_guarded
     @_heavy("full_colour")

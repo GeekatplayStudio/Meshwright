@@ -436,19 +436,27 @@ def _by_family(lab, weights, count, split: bool, different: bool = False):
 def _by_distance(lab, weights, count, merge_below: float = MIN_SPLIT_DISTANCE / 2):
     """Weighted k-means in OKLab: the closest N colours, with no opinion about hue."""
     count = int(min(count, len(lab)))
-    centres = [lab[int(np.argmax(weights))]]
+    first = int(np.argmax(weights))
+    centres = [lab[first]]
+    gap = ((lab - lab[first]) ** 2).sum(1)                       # to the nearest centre so far
     while len(centres) < count:
-        gap = np.min([((lab - c) ** 2).sum(1) for c in centres], axis=0)
-        centres.append(lab[int(np.argmax(gap * weights))])      # farthest heavy colour, no dice
+        pick = int(np.argmax(gap * weights))                     # farthest heavy colour, no dice
+        centres.append(lab[pick])
+        gap = np.minimum(gap, ((lab - lab[pick]) ** 2).sum(1))
     centres = np.array(centres)
     label = np.zeros(len(lab), dtype=np.int64)
     for _ in range(30):
-        label = np.argmin(((lab[:, None, :] - centres[None]) ** 2).sum(2), axis=1)
+        # The same distances, a channel at a time: no (bins, colours, 3) array to build.
+        d = (lab[:, 0:1] - centres[None, :, 0]) ** 2
+        d += (lab[:, 1:2] - centres[None, :, 1]) ** 2
+        d += (lab[:, 2:3] - centres[None, :, 2]) ** 2
+        label = np.argmin(d, axis=1)
+        total = np.bincount(label, weights=weights, minlength=count)
+        sums = np.column_stack([np.bincount(label, weights=lab[:, c] * weights, minlength=count)
+                                for c in range(3)])
         moved = centres.copy()
-        for k in range(count):
-            mine = label == k
-            if mine.any():
-                moved[k] = (lab[mine] * weights[mine, None]).sum(0) / weights[mine].sum()
+        filled = total > 0
+        moved[filled] = sums[filled] / total[filled, None]
         if np.allclose(moved, centres, atol=1e-5):
             break
         centres = moved
@@ -870,16 +878,25 @@ def nearest_faces(source, points, shortlist: int = 8) -> np.ndarray:
     points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     if not len(triangles) or not len(points):
         return np.zeros(len(points), dtype=np.int64)
-    tree = cKDTree(triangles.mean(axis=1))
-    _, candidates = tree.query(points, k=min(int(shortlist), len(triangles)), workers=-1)
+    centre = triangles.mean(axis=1)
+    # No point of a triangle is further from its centre than its furthest corner, so a
+    # candidate whose centre is further than (best so far + that reach) cannot be nearer:
+    # it is skipped without measuring. Exact, and about half the time.
+    reach = np.linalg.norm(triangles - centre[:, None, :], axis=2).max(axis=1)
+    tree = cKDTree(centre)
+    far, candidates = tree.query(points, k=min(int(shortlist), len(triangles)), workers=-1)
     candidates = candidates.reshape(len(points), -1)
+    far = far.reshape(len(points), -1)
     best = np.full(len(points), np.inf)
     face = np.zeros(len(points), dtype=np.int64)
     for column in range(candidates.shape[1]):
-        fid = candidates[:, column]
-        gap = np.linalg.norm(trimesh.triangles.closest_point(triangles[fid], points) - points, axis=1)
-        closer = gap < best
-        best[closer], face[closer] = gap[closer], fid[closer]
+        rows = np.flatnonzero(far[:, column] - reach[candidates[:, column]] < best)
+        if not len(rows):
+            continue
+        fid = candidates[rows, column]
+        gap = np.linalg.norm(trimesh.triangles.closest_point(triangles[fid], points[rows]) - points[rows], axis=1)
+        closer = gap < best[rows]
+        best[rows[closer]], face[rows[closer]] = gap[closer], fid[closer]
     return face
 
 
