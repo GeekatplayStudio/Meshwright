@@ -699,6 +699,19 @@
             return !tab || String(tab) === String(tabNow || '');
         },
 
+        /* Which saved result the box shows on the tab on screen. Every tab keeps the
+           result of its own last mixed 3MF, and the calibration card ('') is of no
+           model: `results` is {tab: result}, each with `at`, a number that grows with
+           every save. The tab's own or the card's, whichever was saved last; another
+           tab's waits for its own tab. */
+        exportShown(results, tabNow) {
+            const all = results && typeof results === 'object' ? results : {};
+            const own = tabNow ? all[String(tabNow)] : null;
+            const card = all[''];
+            if (own && card) return (num(own.at) || 0) >= (num(card.at) || 0) ? own : card;
+            return own || card || null;
+        },
+
         /* A failed save in words: the engine's own sentence when it gave one (it already
            says what to do); otherwise what failed, and the Console for the details. */
         exportError(res, kind) {

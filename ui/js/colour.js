@@ -78,9 +78,12 @@
     let mixError = '';
     let mixView = 'asked';    // what the viewport shows while mixing is on: asked, ideal or reach
     // Export the mix: which save is under way ('mixed', 'card' or ''), the result box
-    // of the last one (mix.js exportResult) and why the last one failed.
+    // of each tab's last one (mix.js exportResult; '' is the calibration card, which is
+    // of no model) and why the last one failed.
     let mixExporting = '';
-    let mixExportShown = null;
+    const mixExportResults = new Map();
+    let mixExportSeq = 0;
+    const MIX_EXPORT_RESULTS = 16;   // tabs whose result is kept; the oldest goes first
     let mixExportError = '';
     let mixExportErrorTab = '';  // the tab whose save failed ('' for the card, which is of no model)
     let mixExportDrawn = null;   // the result the box was last built for: rebuilt only when it changes
@@ -1377,7 +1380,7 @@
         const box = $('colourMixExportResult');
         // A mixed 3MF is of one tab's model, so its result shows on that tab only; the
         // calibration card is of no model and shows on any.
-        const r = mixExportShown && MX().exportBelongs(mixExportShown.tab, tabNow) ? mixExportShown : null;
+        const r = exportShownNow();
         if (mixExportDrawn === r) return;
         mixExportDrawn = r;
         box.classList.toggle('hidden', !r);
@@ -1390,6 +1393,22 @@
                 ? `<span class="colour-label">${text(r.stepsLabel)}</span>`
                     + `<ol class="mix-export-steps">${r.steps.map(s => `<li>${text(s)}</li>`).join('')}</ol>`
                 : '');
+    }
+
+    /* The result the box shows on this tab (mix.js exportShown), or null. */
+    function exportShownNow() {
+        const L = MX();
+        return L ? L.exportShown(Object.fromEntries(mixExportResults), tabNow) : null;
+    }
+
+    /* A save's result, kept for its own tab: another tab's save does not take its place. */
+    function keepExportResult(tab, result) {
+        const key = String(tab || '');
+        const kept = { ...result, tab: key, at: ++mixExportSeq };
+        mixExportResults.delete(key);
+        mixExportResults.set(key, kept);
+        while (mixExportResults.size > MIX_EXPORT_RESULTS) mixExportResults.delete(mixExportResults.keys().next().value);
+        return kept;
     }
 
     function setMixExport(key, value) {
@@ -1449,12 +1468,12 @@
             mixExportErrorTab = tab;
             if (app().setStatus) app().setStatus('Export the mix: that did not work, see Colour printing for why', 'error', 5000);
         } else {
-            mixExportShown = { ...L.exportResult(res, kind, s.backing), tab };
-            if (app().setStatus) app().setStatus(`Saved ${mixExportShown.file || 'the file'}`, 'ok', 4000);
+            const kept = keepExportResult(tab, L.exportResult(res, kind, s.backing));
+            if (app().setStatus) app().setStatus(`Saved ${kept.file || 'the file'}`, 'ok', 4000);
         }
         renderMixExport();
         updateButtons();
-        if (mixExportShown && res && res.success) {
+        if (res && res.success) {
             const box = $('colourMixExportResult');
             if (box && box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
         }
@@ -1465,7 +1484,7 @@
     function exported(res, tab) {
         const L = MX();
         if (!L || !res || !res.success) return;
-        mixExportShown = { ...L.exportResult(res, 'mixed', L.cleanExport(prefs.mix).backing), tab: String(tab || '') };
+        keepExportResult(tab, L.exportResult(res, 'mixed', L.cleanExport(prefs.mix).backing));
         renderMixExport();
     }
 
@@ -2398,7 +2417,9 @@
         stateNow = null;
         forgetChanges();
         forgetMix();
-        mixExportShown = null;
+        // The card's result goes with the workspace, as before. A tab's own stays for
+        // that tab: this also runs when a tab that is still busy comes on screen.
+        mixExportResults.delete('');
         mixExportError = '';
         keepWalls = takeOver = false;
         picked = new Set();
@@ -2745,7 +2766,8 @@
         $('btnMixCard').addEventListener('click', () => exportMix('card'));
         $('colourMixExportResult').addEventListener('click', e => {
             if (!e.target.closest('[data-dismiss]')) return;
-            mixExportShown = null;
+            const shown = exportShownNow();
+            if (shown) mixExportResults.delete(shown.tab);
             renderMixExport();
             // The box under the pointer is gone: focus goes to a control that can take
             // it (a disabled button cannot, and the keyboard would start from the top).

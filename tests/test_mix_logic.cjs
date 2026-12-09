@@ -531,6 +531,23 @@ test('a mixed 3MF\'s result or error shows on its own tab only; the card\'s on a
     assert.ok(logic.exportBelongs(undefined, null));
 });
 
+test('every tab keeps the result of its own mixed 3MF; another tab\'s save does not take its place', () => {
+    const frog = { title: 'Mixed 3MF saved', file: 'frog-mixed.3mf', tab: 't1', at: 1 };
+    const box = { title: 'Mixed 3MF saved', file: 'box-mixed.3mf', tab: 't2', at: 2 };
+    const kept = { t1: frog, t2: box };
+    assert.equal(logic.exportShown(kept, 't1'), frog, 'back on the first tab, its own result is still there');
+    assert.equal(logic.exportShown(kept, 't2'), box);
+    assert.equal(logic.exportShown(kept, 't3'), null, 'a tab that saved nothing shows nothing');
+    assert.equal(logic.exportShown(kept, null), null);
+    const card = { title: 'Calibration card saved', file: 'mixing-card.3mf', tab: '', at: 3 };
+    assert.equal(logic.exportShown({ ...kept, '': card }, 't1'), card, 'the card is of no model: the later save shows');
+    assert.equal(logic.exportShown({ ...kept, '': card }, 't3'), card);
+    assert.equal(logic.exportShown({ t1: { ...frog, at: 4 }, '': card }, 't1').file, 'frog-mixed.3mf', 'a save after the card shows instead');
+    assert.equal(logic.exportShown({ t1: frog }, 't1'), frog);
+    assert.equal(logic.exportShown(null, 't1'), null);
+    assert.equal(logic.exportShown(undefined, undefined), null);
+});
+
 test('what did not go as asked is said in the result box, once', () => {
     const none = 'No tool holds white or black, so there is no backing: the colour fills the part. '
         + 'Load white or black on a tool for brighter or deeper colours.';

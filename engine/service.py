@@ -16,7 +16,7 @@ from engine.mesh_analysis import analyze_mesh
 from engine.mesh_cleanup import fix_slivers
 from engine import filament_colours as FC
 from engine import units as UNITS
-from engine.colour_service import ColourServiceMixin
+from engine.colour_service import ColourServiceMixin, _cannot_write
 from engine.mesh_exporter import (EXPORT_FORMATS, QUAD_FORMAT, export_coloured_stl, export_painted,
                                   export_quads, export_to_format)
 from engine.mesh_reducer import reduce_mesh
@@ -1697,17 +1697,21 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 self.log(f"{fmt.upper()} cannot hold filament colours, so this file is the shape only. "
                          "Choose 3MF (Bambu Studio, Orca Slicer) or OBJ to keep the colours.", "warn")
             with self._job("export", f"Exporting {os.path.basename(p)}"):
-                if stl_rgb is not None:
-                    res = export_coloured_stl(st.mesh, stl_rgb, p, stl_palette, scale_unit=unit,
-                                              align_origin=V.boolean(align_origin, True))
-                elif painted:
-                    res = export_painted(st.mesh, st.paint["slots"], st.paint["palette"], p, fmt,
-                                         scale_unit=unit, align_origin=V.boolean(align_origin, True))
-                else:
-                    res = export_to_format(st.mesh, p, fmt, scale_unit=unit,
-                                           align_origin=V.boolean(align_origin, True),
-                                           corner_uv=st.uv,
-                                           material=self.materials.as_trimesh_material(corner_uv=st.uv))
+                try:
+                    if stl_rgb is not None:
+                        res = export_coloured_stl(st.mesh, stl_rgb, p, stl_palette, scale_unit=unit,
+                                                  align_origin=V.boolean(align_origin, True))
+                    elif painted:
+                        res = export_painted(st.mesh, st.paint["slots"], st.paint["palette"], p, fmt,
+                                             scale_unit=unit, align_origin=V.boolean(align_origin, True))
+                    else:
+                        res = export_to_format(st.mesh, p, fmt, scale_unit=unit,
+                                               align_origin=V.boolean(align_origin, True),
+                                               corner_uv=st.uv,
+                                               material=self.materials.as_trimesh_material(corner_uv=st.uv))
+                except OSError as why:
+                    # Said as the mixed export says it, not as "[Errno 13] Permission denied".
+                    raise ServiceError(_cannot_write(p, why)) from why
             if stl_rgb is not None:
                 self.log("The STL remembers its colours: open it in Meshwright again and they are there. "
                          "Slicers do not read colour from an STL — for a multi-colour print export 3MF.",

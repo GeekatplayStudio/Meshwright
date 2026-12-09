@@ -2,6 +2,24 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.12] - 2026-12-08
+
+Saves that cannot leave a broken file, and plainer words when a save fails. From the second
+engineer's review of 2.4.11.
+
+### Fixed
+- **A save that fails half-way no longer breaks the file that was there.** A 3MF (mixed or
+  ordinary) is written beside the file and moved into place only when it is whole. Before, a full
+  disk or an unplugged drive could leave a broken 3MF in place of your earlier export.
+- **Every export says in plain words why a file could not be saved,** the ordinary Export too, and
+  a full drive is called a full drive, not a Windows error code.
+- **A small model is no longer called "probably in metres or inches".** Any model under 80 mm got
+  that note when its colours were reduced. Now it is said only for a model under 1.5 mm across;
+  a small model is told that specks were judged at a hundredth of its size, and what to do if it
+  should be bigger.
+- **Each tab keeps the result of its own mixed export.** Exporting on another tab, or a calibration
+  card, no longer hides it.
+
 ## [2.4.11] - 2026-12-08
 
 A second engineer's review of 2.4.10's mixed export, every finding checked before it was taken.

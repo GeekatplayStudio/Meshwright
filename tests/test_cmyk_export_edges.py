@@ -190,6 +190,36 @@ def test_a_file_that_cannot_be_written_is_refused_in_words(svc, tmp_path):
         os.chmod(target, 0o666)
 
 
+def test_a_save_that_fails_half_way_leaves_the_earlier_file_and_nothing_broken(tmp_path, monkeypatch):
+    ball = trimesh.creation.icosphere(subdivisions=3, radius=10)
+    slots = (ball.triangles_center[:, 0] > 0).astype(np.int64) + 1
+    palette = [{"hex": "#FFFFFF", "name": "White"}, {"hex": "#0000FF", "name": "Blue"}]
+    path = str(tmp_path / "ball.3mf")
+    CE.write_3mf(ball, slots, palette, path)
+    earlier = (tmp_path / "ball.3mf").read_bytes()
+
+    class Full:
+        def __init__(self, out):
+            self.out, self.writes = out, 0
+
+        def write(self, data):
+            self.writes += 1
+            if self.writes > 2:
+                raise OSError(28, "No space left on device")
+            return self.out.write(data)
+
+    whole = CE._Writer
+    monkeypatch.setattr(CE, "BLOCK", 100)
+    monkeypatch.setattr(CE, "_Writer", lambda out: whole(Full(out)))
+    with pytest.raises(OSError, match="No space left"):
+        CE.write_3mf(ball, slots, palette, path)
+    assert (tmp_path / "ball.3mf").read_bytes() == earlier, "the export that was there is still there, whole"
+    assert os.listdir(tmp_path) == ["ball.3mf"], "and nothing half-written lies beside it"
+    with pytest.raises(OSError):
+        CE.write_3mf(ball, slots, palette, str(tmp_path / "new.3mf"))
+    assert os.listdir(tmp_path) == ["ball.3mf"], "a new name that failed is not left as a broken file"
+
+
 def test_the_card_says_to_measure_the_side_of_a_tile(svc, tmp_path):
     out = svc.mixing_card(str(tmp_path / "card.3mf"))
     assert "side walls" in open(out["legend"], encoding="utf-8").read()

@@ -42,7 +42,11 @@ def _printer_name(machine) -> str | None:
     return P.display_name(machine) if machine else None
 
 
-def _cannot_write(path: str) -> str:
+def _cannot_write(path: str, error: OSError | None = None) -> str:
+    # 28 is "no space left" (errno); 112 and 39 are what Windows calls a full disk.
+    if error is not None and (error.errno == 28 or getattr(error, "winerror", None) in (112, 39)):
+        return (f"Meshwright could not save {os.path.basename(path)}: there is not enough room left on that "
+                "drive. Free some space or choose a folder on another drive, then try again.")
     return (f"Meshwright could not save {os.path.basename(path)} in {os.path.dirname(path)}. The file may be "
             "open in another program, its name may hold a character Windows does not allow, or the folder may "
             "not allow saving. Close it there or choose another name or folder, then try again.")
@@ -193,9 +197,16 @@ class ColourServiceMixin:
         size = float(np.asarray(st.mesh.extents, dtype=np.float64).max())
         if asked_mm <= 0 or size <= 0 or asked_mm <= size / 100.0:
             return asked_mm, None
-        return size / 100.0, (f"This model measures only {size:.3g} mm across, so it is probably in metres or "
-                              f"inches. Specks were judged against its own size instead of {asked_mm:g} mm. "
-                              "Set its real size when you export.")
+        if UNITS.looks_wrong(size):
+            # The line the Diagnostics card and Fix scale draw: only under it is the
+            # unit doubted. A 40 mm box is a small model, not one made in metres.
+            return size / 100.0, (f"This model measures only {size:.3g} mm across, so it is probably in metres or "
+                                  f"inches. Specks were judged against its own size instead of {asked_mm:g} mm. "
+                                  "Set its real size when you export.")
+        return size / 100.0, (f"This model is {size:.3g} mm across, so specks were judged at {size / 100.0:.2g} mm, "
+                              f"a hundredth of its size, instead of {asked_mm:g} mm: that keeps its small "
+                              "colours. If it should be bigger, set its real size (Scale), then reduce the "
+                              "colours again.")
 
     # ------------------------------------------------------------------ reduce
     def reduce_colours(self, count: int = 4, mode: str = "families", filaments=None,
@@ -632,7 +643,7 @@ class ColourServiceMixin:
 
     def _mix_settings(self, printer_id, layer_mm, first_layer_mm) -> tuple:
         """(layer, first layer, machine, tools) for an export or a card, refused in words.
-        The window asks this before it opens the save dialog, so a refusal comes first."""
+        Part of _mixed_plan and _card_plan, which the window asks before the save dialog."""
         from engine.cmyk import export as MIXOUT
 
         try:
@@ -762,8 +773,8 @@ class ColourServiceMixin:
                            for r in recipes]
                         + ["", f"Tools used: {', '.join(f'T{t}' for t in in_use)}. {stats['changes']:,} tool "
                            f"changes over {layers:,} layers."])
-                except OSError:
-                    _fail(_cannot_write(p))
+                except OSError as why:
+                    _fail(_cannot_write(p, why))
 
             mixed_colours = sum(1 for parts_, a in zip(parts, area) if len(parts_) > 1 and a > 0)
             self.log(f"Mixed 3MF saved: {len(out_mesh.faces):,} faces ({len(st.mesh.faces):,} before), "
@@ -837,8 +848,8 @@ class ColourServiceMixin:
                      "small marker cube.", "Measure each tile on a side wall, not on its top: the top is one "
                      "layer and shows one filament of the recipe.",
                      f"The legend to fill in: {os.path.basename(legend)}"])
-            except OSError:
-                _fail(_cannot_write(p))
+            except OSError as why:
+                _fail(_cannot_write(p, why))
         self.log(f"Calibration card saved: {len(tiles)} colours in {rows} rows of {cols}, "
                  f"{card_mm[0]:g} x {card_mm[1]:g} mm, with its legend", "ok")
         for note in notes:

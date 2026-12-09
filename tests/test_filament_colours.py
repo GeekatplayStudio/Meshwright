@@ -884,6 +884,26 @@ def test_a_model_in_metres_does_not_lose_its_colours_to_the_speck_filter(service
     assert any("metres or inches" in note for note in paint["notes"])
 
 
+def test_a_small_model_in_millimetres_is_not_called_metres_or_inches(service, tmp_path):
+    box = trimesh.creation.box(extents=(40, 40, 30)).subdivide().subdivide()
+    colours = np.zeros((len(box.vertices), 4), dtype=np.uint8)
+    colours[:, 3] = 255
+    colours[:, :3] = BLUE
+    colours[box.vertices[:, 0] > 0, :3] = WHITE
+    box.visual.vertex_colors = colours
+    path = str(tmp_path / "box40.ply")
+    box.export(path)
+    logged = []
+    service.log = lambda message, level="info": logged.append(message)
+    service.load(path)
+    notes = service.reduce_colours(4)["colours"]["paint"]["notes"]
+    service.tidy_colours(0.8)
+    said = notes + logged
+    assert not any("metres or inches" in line for line in said)
+    # The limit still follows the model's size, and the note says so and what to do.
+    assert any("40 mm across" in line and "0.4 mm" in line and "Scale" in line for line in said)
+
+
 def test_painting_reuses_the_display_copy_between_strokes(painted):
     service, _ = painted
     service.brush_colours([[0, 0, 20.0]], 5.0, 1)

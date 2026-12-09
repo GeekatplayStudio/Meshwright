@@ -17,6 +17,7 @@ filaments.
 Neither holds supports, infill or anything else a slicer decides. This is the model,
 its colours, and which spool each belongs to.
 """
+import contextlib
 import json
 import os
 import queue
@@ -214,30 +215,40 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
     if folder and not os.path.isdir(folder):
         os.makedirs(folder, exist_ok=True)
 
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=MODEL_LEVEL) as archive:
-        archive.writestr("[Content_Types].xml", CONTENT_TYPES)
-        archive.writestr("_rels/.rels", RELS)
-        with archive.open("3D/3dmodel.model", "w", force_zip64=True) as out:
-            writer = _Writer(out)
-            put = writer.put
-            try:
-                _write_model(put, name, vertices, faces, slots, lines)
-            except BaseException:
-                writer.close(failed=True)
-                raise
-            writer.close()
-        # Filament n is palette[n - 1], whatever the entries' own slot numbers say,
-        # because that is how the paint codes above were assigned.
-        saved = {
-            "written_by": "Meshwright",
-            "about": "Filament colours of this model's painted triangles, for Meshwright to read back.",
-            "filaments": [{"slot": number, "hex": FC.rgb_to_hex(FC.hex_to_rgb(entry["hex"])),
-                           "name": str(entry.get("name", ""))}
-                          for number, entry in enumerate(palette, start=1)],
-        }
-        if mixed is not None:
-            saved["mixed"] = mixed
-        archive.writestr(PALETTE_ENTRY, json.dumps(saved, indent=1))
+    # Written beside the file and moved into place when it is whole. A save that fails
+    # half-way (the disk fills, the drive is unplugged) would otherwise leave a broken
+    # 3MF under the name the person chose, in place of the export that was there before.
+    part = f"{path}.{os.getpid()}.part"
+    try:
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=MODEL_LEVEL) as archive:
+            archive.writestr("[Content_Types].xml", CONTENT_TYPES)
+            archive.writestr("_rels/.rels", RELS)
+            with archive.open("3D/3dmodel.model", "w", force_zip64=True) as out:
+                writer = _Writer(out)
+                put = writer.put
+                try:
+                    _write_model(put, name, vertices, faces, slots, lines)
+                except BaseException:
+                    writer.close(failed=True)
+                    raise
+                writer.close()
+            # Filament n is palette[n - 1], whatever the entries' own slot numbers say,
+            # because that is how the paint codes above were assigned.
+            saved = {
+                "written_by": "Meshwright",
+                "about": "Filament colours of this model's painted triangles, for Meshwright to read back.",
+                "filaments": [{"slot": number, "hex": FC.rgb_to_hex(FC.hex_to_rgb(entry["hex"])),
+                               "name": str(entry.get("name", ""))}
+                              for number, entry in enumerate(palette, start=1)],
+            }
+            if mixed is not None:
+                saved["mixed"] = mixed
+            archive.writestr(PALETTE_ENTRY, json.dumps(saved, indent=1))
+        os.replace(part, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(part)
+        raise
     painted = len(slots) if paint_all else int((slots != 1).sum())
     return {"filaments": len(palette), "painted_faces": painted}
 
