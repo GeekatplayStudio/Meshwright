@@ -2,6 +2,22 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.4.15] - 2026-12-08
+
+**Dithered patches**: a third way to print full colour, for any slicer, that mixes flat tops too.
+
+### Added
+- **Export full colour > Dithered patches, any slicer.** Each mixed colour is cut into small
+  patches of its filaments, one filament a patch, scattered so they never line up in stripes or
+  columns: one layer tall and a few millimetres long on the walls, 1 mm squares on flat tops and
+  gentle slopes. Each filament gets its share of the patches. Layer bands leave a flat top one
+  filament; dithered patches mix it. The model stays closed and keeps its exact volume.
+- **Patch length on walls**: 2, 4 or 8 mm (4 mm to start). Shorter blends sooner but leaves more
+  start and stop marks on the walls; longer prints cleaner walls.
+- The **Layers** view draws the patches exactly where the file puts them, at the patch length
+  chosen, and blends them into the mixed colour from far enough away.
+- The MCP tool `export_full_colour` takes `method="dither"` and `segment_mm`.
+
 ## [2.4.14] - 2026-12-08
 
 Full colour, checked in Bambu Studio and tightened. From the second engineer's review of 2.4.13.

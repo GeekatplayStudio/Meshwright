@@ -55,20 +55,26 @@ function meshLineGeometry(geometry) {
    bottom; 1 in a cycle); the last texel = the first layer's colour (sublayers). The
    slot is the paint's own per-vertex slot array, handed to the GPU as a 1-wide
    attribute without a copy. Heights are object space: the geometry is turned Z-up to
-   Y-up and stands on y = 0 (loadGeometry). */
+   Y-up and stands on y = 0 (loadGeometry).
+   - dither (dithered patches, engine/cmyk/dither.py; head g = 2): each cell, a layer
+     tall and printedCellWall long on a wall, printedCellTop square on a top (a face
+     whose normal is within about 45 degrees of up), takes pattern[floor(t * len)],
+     t the cell's dither number (mix.js ditherInkAt, the same steps). The cells are
+     counted from the model's lowest corner as the 3MF has it: engine x is viewer x
+     from printedMinX, engine y is viewer -z, so from printedMaxZ down. */
 const PRINTED_BANDS = 10;                      // mix.js MAX_BANDS: longest repeat held
 const PRINTED_WIDTH = PRINTED_BANDS + 2;       // the head, the bands, the first layer
 const PRINTED_FIRST_TEXEL = PRINTED_BANDS + 1;
 const PRINTED_ROWS = 256;                      // one row per filament slot (a byte)
-const PRINTED_CACHE_KEY = 'meshwright-printed-2';
+const PRINTED_CACHE_KEY = 'meshwright-printed-3';
 const PRINTED_VERTEX_HEAD = `
 attribute float paintSlot;
 flat varying float vPrintedSlot;
-varying float vPrintedY;
+varying vec3 vPrintedPos;
 `;
 const PRINTED_VERTEX_BODY = `
 vPrintedSlot = paintSlot;
-vPrintedY = position.y;
+vPrintedPos = position;
 `;
 const PRINTED_FRAGMENT_HEAD = `
 uniform sampler2D printedBands;
@@ -80,24 +86,44 @@ uniform float printedSeeCpd;
 uniform float printedGoneCpd;
 uniform float printedAaFrom;
 uniform float printedAaTo;
+uniform float printedCellWall;
+uniform float printedCellTop;
+uniform float printedTopNz;
+uniform float printedMinX;
+uniform float printedMaxZ;
 flat varying float vPrintedSlot;
-varying float vPrintedY;
+varying vec3 vPrintedPos;
 `;
-// The layer coordinate and its screen derivative are worked out before any branch, so
-// fwidth always sees its neighbours in the same 2 x 2 block.
+// The layer coordinate, the face's normal and their screen derivatives are worked out
+// before any branch, so dFdx and fwidth always see their neighbours in the same 2 x 2
+// block. The dither steps are mix.js DITHER_STEPS and TOP_LAYER_STEP.
 const PRINTED_FRAGMENT_BODY = `
 {
     int printedRow = int(vPrintedSlot + 0.5);
     vec4 printedHead = texelFetch(printedBands, ivec2(0, printedRow), 0);
     float printedLen = printedHead.r;
-    float printedZ = max(vPrintedY * printedUnit, 0.0);
+    float printedZ = max(vPrintedPos.y * printedUnit, 0.0);
     float printedU = printedZ < printedFirst ? printedZ / printedFirst
         : 1.0 + (printedZ - printedFirst) / printedLayer;
     float printedDu = fwidth(printedU);
+    float printedX = (vPrintedPos.x - printedMinX) * printedUnit;
+    float printedY = (printedMaxZ - vPrintedPos.z) * printedUnit;
+    float printedDxy = max(fwidth(printedX), fwidth(printedY));
+    vec3 printedNormal = cross(dFdx(vPrintedPos), dFdy(vPrintedPos));
+    bool printedTop = abs(printedNormal.y) >= printedTopNz * max(length(printedNormal), 1e-20);
     if (printedLen > 0.5) {
         float printedK = floor(printedU);
         vec3 printedInk;
-        if (printedHead.g > 0.5 && printedK > 0.5) {
+        float printedCell = printedTop ? printedCellTop : printedCellWall;
+        if (printedHead.g > 1.5) {
+            float printedIx = floor(printedX / printedCell + 1e-4);
+            float printedIy = floor(printedY / printedCell + 1e-4);
+            float printedT = printedTop
+                ? fract(0.5 + printedIx * 0.6180339887498949 + printedIy * 0.41421356237309515 + printedK * 0.5698402909980532)
+                : fract(0.5 + (printedIx + printedIy) * 0.6180339887498949 + printedK * 0.41421356237309515);
+            int printedAt = min(int(floor(printedT * printedLen)), int(printedLen + 0.5) - 1);
+            printedInk = texelFetch(printedBands, ivec2(1 + printedAt, printedRow), 0).rgb;
+        } else if (printedHead.g > 0.5 && printedK > 0.5) {
             float printedF = printedU - printedK;
             int printedLast = int(printedLen + 0.5);
             printedInk = texelFetch(printedBands, ivec2(printedLast, printedRow), 0).rgb;
@@ -113,7 +139,12 @@ const PRINTED_FRAGMENT_BODY = `
             printedInk = texelFetch(printedBands, ivec2(1 + printedBand, printedRow), 0).rgb;
         }
         float printedWeight = 1.0;
-        if (printedLen > 1.5) {
+        if (printedLen > 1.5 && printedHead.g > 1.5) {
+            float printedCpd = printedDistance * 0.017453292519943295 / (2.0 * printedCell);
+            float printedSee = 1.0 - smoothstep(printedSeeCpd, printedGoneCpd, printedCpd);
+            float printedSharp = 1.0 - smoothstep(printedAaFrom, printedAaTo, max(printedDxy / printedCell, printedDu));
+            printedWeight = printedSee * printedSharp;
+        } else if (printedLen > 1.5) {
             float printedCpd = printedDistance * 0.017453292519943295 / (printedHead.a * printedLayer);
             float printedSee = 1.0 - smoothstep(printedSeeCpd, printedGoneCpd, printedCpd);
             float printedSharp = 1.0 - smoothstep(printedAaFrom, printedAaTo, printedDu / printedHead.b);
@@ -969,10 +1000,11 @@ class ModelViewer {
 
     /* ---------- the Printed view ----------
        Draw each mixed colour as it prints over the paint. `opts`: {bands, layer_mm,
-       first_layer_mm, mm_per_unit, distance_mm, see_cpd, gone_cpd, aa_from, aa_to}
-       (mix.js printedOptions). A band is {slot, pattern: [hex, ...]} (a cycle: one
-       colour a layer) or {slot, mode: 'sublayers', pattern: [hex, ...] bottom to top,
-       fractions: [share, ...], first: hex} (each layer split, the first layer `first`).
+       first_layer_mm, segment_mm, top_mm, top_nz, mm_per_unit, distance_mm, see_cpd,
+       gone_cpd, aa_from, aa_to} (mix.js printedOptions). A band is {slot, pattern:
+       [hex, ...]} (a cycle: one colour a layer), {slot, mode: 'sublayers', pattern:
+       [hex, ...] bottom to top, fractions: [share, ...], first: hex} (each layer split,
+       the first layer `first`) or {slot, mode: 'dither', pattern: [hex, ...] grouped}.
        The paint's palette should be the predicted colours (the Printed colours view):
        that is what the stripes fade into. Kept like the paint view across a reload, an
        undo and a tab switch; the piece overlay still wins while it is up, and
@@ -989,9 +1021,12 @@ class ModelViewer {
         }
         this.printed = {
             bands,
-            key: bands.map(b => `${b.slot}:${b.sublayers ? `s${b.first}|${b.fractions.join('/')}|` : ''}${b.pattern.join('/')}`).join(','),
+            key: bands.map(b => `${b.slot}:${b.sublayers ? `s${b.first}|${b.fractions.join('/')}|` : ''}${b.dither ? 'd|' : ''}${b.pattern.join('/')}`).join(','),
             layer_mm: layer,
             first_layer_mm: pos(o.first_layer_mm) || layer,
+            segment_mm: pos(o.segment_mm) || 4,
+            top_mm: pos(o.top_mm) || 1,
+            top_nz: pos(o.top_nz) || 0.7,
             mm_per_unit: unit,
             distance_mm: distance,
             see_cpd: pos(o.see_cpd) || 10,
@@ -1013,15 +1048,19 @@ class ModelViewer {
         const pattern = b && Array.isArray(b.pattern) ? b.pattern.map(String) : [];
         if (!Number.isInteger(slot) || slot < 0 || slot >= PRINTED_ROWS) return null;
         if (!pattern.length || pattern.length > PRINTED_BANDS) return null;
+        if (b.mode === 'dither' && pattern.length > 1) {
+            return { slot, pattern, sublayers: false, dither: true, fractions: null, first: null, thinnest: 1, period: 1 };
+        }
         if (b.mode === 'sublayers' && pattern.length > 1) {
             const raw = Array.isArray(b.fractions) ? b.fractions.map(Number) : [];
             if (raw.length !== pattern.length || raw.some(f => !(f > 0) || !Number.isFinite(f))) return null;
             const total = raw.reduce((sum, f) => sum + f, 0);
             const fractions = raw.map(f => f / total);
-            return { slot, pattern, sublayers: true, fractions, first: String(b.first || pattern[0]),
+            return { slot, pattern, sublayers: true, dither: false, fractions, first: String(b.first || pattern[0]),
                 thinnest: Math.min(...fractions), period: 1 };
         }
-        return { slot, pattern, sublayers: false, fractions: null, first: null, thinnest: 1, period: pattern.length };
+        return { slot, pattern, sublayers: false, dither: false, fractions: null, first: null, thinnest: 1,
+            period: pattern.length };
     }
 
     /* Back to the plain paint (or whatever showed under it). */
@@ -1062,7 +1101,7 @@ class ModelViewer {
             for (const b of p.bands) {
                 const row = b.slot * PRINTED_WIDTH * 4;
                 data[row] = b.pattern.length;
-                data[row + 1] = b.sublayers ? 1 : 0;
+                data[row + 1] = b.dither ? 2 : (b.sublayers ? 1 : 0);
                 data[row + 2] = b.thinnest;
                 data[row + 3] = b.period;
                 let top = 0;
@@ -1085,6 +1124,13 @@ class ModelViewer {
         u.printedGoneCpd.value = p.gone_cpd;
         u.printedAaFrom.value = p.aa_from;
         u.printedAaTo.value = p.aa_to;
+        u.printedCellWall.value = p.segment_mm;
+        u.printedCellTop.value = p.top_mm;
+        u.printedTopNz.value = p.top_nz;
+        // The dither cells are counted from the model's lowest corner, as the 3MF is.
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        u.printedMinX.value = geometry.boundingBox.min.x;
+        u.printedMaxZ.value = geometry.boundingBox.max.z;
         this.requestRender();
         return look.material;
     }
@@ -1103,6 +1149,8 @@ class ModelViewer {
             printedLayer: { value: 0.12 }, printedFirst: { value: 0.2 }, printedUnit: { value: 1 },
             printedDistance: { value: 600 }, printedSeeCpd: { value: 10 }, printedGoneCpd: { value: 30 },
             printedAaFrom: { value: 0.35 }, printedAaTo: { value: 0.7 },
+            printedCellWall: { value: 4 }, printedCellTop: { value: 1 }, printedTopNz: { value: 0.7 },
+            printedMinX: { value: 0 }, printedMaxZ: { value: 0 },
         };
         const material = paint.clone();
         material.name = 'printed';

@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.4.14-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.15-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -49,7 +49,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Scene files | Floor and walls welded to your model | **Lists what is in the file and lets you pick**, grouped by your own Blender collections |
 | Will it print? | You find out after six hours | **Checked against your actual printer** — over 200 machines, resin and filament — before you slice |
 | Getting it ready | A dozen buttons in the right order | **Make printable**: repair, size, walls, print check and cost in one go, each step reported and undoable |
-| Colour from few spools | One filament per colour | **Full colour**: every colour of the model mixed from C, M, Y, white and black, exported as Bambu Studio mixed filaments or layer bands |
+| Colour from few spools | One filament per colour | **Full colour**: every colour of the model mixed from C, M, Y, white and black, exported as Bambu Studio mixed filaments, layer bands or dithered patches (flat tops mixed too) |
 | Cost and time | Slice it to find out | **Grams, money and hours before you slice**, honest about how far off they may be |
 | Opening a file | A row of identical Windows icons | Meshwright's **own browser, with a picture of every model** and its triangle count |
 | Automation | GUI only | **MCP server** + Python API on the identical engine |
@@ -61,7 +61,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.14.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.4.15.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -328,7 +328,7 @@ Specks of colour smaller than the nozzle can print are folded into their surroun
 <br><em>A filament the model never had, added and brushed on by hand.</em>
 </div>
 
-**Full colour from five spools (CMYK + white + black).** A printer cannot blend plastic in the nozzle, but thin layers of different filaments printed on top of each other read as one colour from a little way off, like the dots in a printed picture. Choose **Full colour** at the top of Colour printing and Meshwright takes the model's own colours, texture and all, with no reducing first: it groups them into up to 64 colours and gives each the mix of cyan, magenta, yellow, white and black that prints closest, at any ratio (*Cyan 70 % + Yellow 30 %*). White lightens and black deepens, so tints and shadows come out too. A colour no filament can reach keeps its hue. The views show the model's colours, the colours it will print as, and the **Layers** themselves with a slider for how far away you look. **Export full colour** writes a 3MF with Bambu Studio's own mixed filaments (Bambu Studio 2.5.3 or later splits each layer into sublayers itself; open the file on its own on an empty plate), or as layer bands any slicer reads. With your printer chosen in Print check, a **Tools** block shows what each tool holds and one line says what mixing costs. A **calibration card** of test towers shows how the mixes really print; type in the colours you measure off it and Meshwright fits its mixing model to your printer and filaments. The prediction is Meshwright's own re-implementation of Prusa Research's measured mixing model (prusa-fdm-mixer, MIT).
+**Full colour from five spools (CMYK + white + black).** A printer cannot blend plastic in the nozzle, but thin layers of different filaments printed on top of each other read as one colour from a little way off, like the dots in a printed picture. Choose **Full colour** at the top of Colour printing and Meshwright takes the model's own colours, texture and all, with no reducing first: it groups them into up to 64 colours and gives each the mix of cyan, magenta, yellow, white and black that prints closest, at any ratio (*Cyan 70 % + Yellow 30 %*). White lightens and black deepens, so tints and shadows come out too. A colour no filament can reach keeps its hue. The views show the model's colours, the colours it will print as, and the **Layers** themselves with a slider for how far away you look. **Export full colour** writes a 3MF with Bambu Studio's own mixed filaments (Bambu Studio 2.5.3 or later splits each layer into sublayers itself; open the file on its own on an empty plate), or as layer bands or dithered patches any slicer reads (dithered patches scatter small patches of each filament on walls and flat tops alike). With your printer chosen in Print check, a **Tools** block shows what each tool holds and one line says what mixing costs. A **calibration card** of test towers shows how the mixes really print; type in the colours you measure off it and Meshwright fits its mixing model to your printer and filaments. The prediction is Meshwright's own re-implementation of Prusa Research's measured mixing model (prusa-fdm-mixer, MIT).
 
 ### Before you print
 

@@ -1106,17 +1106,19 @@
         const css = getComputedStyle(document.documentElement);
         const token = name => css.getPropertyValue(name).trim() || undefined;
         return MX().viewPalette(palette(), mixAnswer.mix, view, { warn: token('--bad'), dim: token('--muted'),
-            cycle: MX().printedMode(prefs.mix.method) === 'cycle' });
+            // Layer bands and dithered patches both print the snapped shares of the cycle.
+            cycle: MX().printedMode(prefs.mix.method) !== 'sublayers' });
     }
 
     /* What the viewer's Layers view is handed (mix.js printedOptions), or null when
        another view is on screen. Drawn as the export method chosen prints: sublayers
-       for Bambu Studio's mixed filaments, a cycle of whole layers for layer bands. */
+       for Bambu Studio's mixed filaments, a cycle of whole layers for layer bands,
+       small patches for dithered patches. */
     function printedNow() {
         if (shownView() !== 'printed') return null;
         const s = mixLayers();
         return MX().printedOptions({ mix: mixAnswer.mix, unit: mixUnit(), layer_mm: s.layer_mm,
-            first_layer_mm: s.first_layer_mm, distance_mm: prefs.mix.distance_mm,
+            first_layer_mm: s.first_layer_mm, segment_mm: s.segment_mm, distance_mm: prefs.mix.distance_mm,
             mode: MX().printedMode(prefs.mix.method) });
     }
 
@@ -1386,8 +1388,9 @@
         const box = $('colourMixStats');
         // An answer about the tools just before stays readable, faded, while the next is worked out.
         const withTools = ['tools', 'wait'].includes(mixSource().use);
-        // Counted the way the export method chosen prints: sublayers for Bambu's mixed filaments.
-        const stats = mixAnswer && MX().printedMode(prefs.mix.method) === 'sublayers' && mixAnswer.statsSublayers
+        // Counted the way the export method chosen prints: every filament of a mix in each
+        // layer for Bambu's mixed filaments and for dithered patches.
+        const stats = mixAnswer && MX().printedMode(prefs.mix.method) !== 'cycle' && mixAnswer.statsSublayers
             ? mixAnswer.statsSublayers : mixAnswer && mixAnswer.stats;
         const said = fullOn() && withTools && stats ? MX().statsLine(stats) : null;
         box.classList.toggle('hidden', !said);
@@ -1482,6 +1485,7 @@
             hint.innerHTML = key + text(L.viewHint(mixView, out, {
                 calibrated: !!(cal && cal.kept && cal.applies),
                 distance_mm: prefs.mix.distance_mm, layer_mm: s.layer_mm, first_layer_mm: s.first_layer_mm,
+                segment_mm: s.segment_mm,
                 exportShown: mixView === 'printed' ? !!exportShows().show : true,
                 mode: L.printedMode(prefs.mix.method),
             }));
@@ -1597,6 +1601,7 @@
         fill('selMixLayer', L.layerOptions());
         fill('selMixFirst', L.firstLayerOptions());
         fill('selMixBacking', L.backingOptions());
+        fill('selMixSegment', L.segmentOptions());
     }
 
     function renderMixExport() {
@@ -1620,6 +1625,9 @@
         put('selMixLayer', s.layer_mm);
         put('selMixFirst', s.first_layer_mm);
         put('selMixBacking', s.backing);
+        put('selMixSegment', s.segment_mm);
+        // The patch length is the dithered patches' alone.
+        $('colourMixSegmentWrap').classList.toggle('hidden', method !== 'dither');
         $('colourMixExportSettingsHint').textContent = L.exportSettingsHint(s, method);
         const canExport = !!bridge('export_full_colour');
         // The export alone missing (a desktop part that has the card but not this): said
@@ -1637,7 +1645,8 @@
         card.textContent = mixExporting === 'card' ? 'Making the card…' : 'Make calibration card…';
         full.title = said.ready && canExport
             ? (method === 'bands' ? 'Save a 3MF that prints each mixed colour as thin bands of your filaments'
-                : 'Save a 3MF whose colours open as mixed filaments in Bambu Studio')
+                : (method === 'dither' ? 'Save a 3MF that prints each mixed colour as small patches of your filaments'
+                    : 'Save a 3MF whose colours open as mixed filaments in Bambu Studio'))
             : (noteText || '');
         card.title = said.ready ? 'Save a card of small test tiles, one for each mix, to print first and compare'
             : (said.note || '');
@@ -1691,9 +1700,10 @@
         // A refusal was about the settings as they were ("No tool holds white..."):
         // it goes once one is changed.
         mixExportError = '';
-        // The stats are counted at these heights: asked again, faded until then.
+        // The stats are counted at these heights: asked again, faded until then (the
+        // patch length does not change them).
         renderMix();
-        scheduleMix();
+        if (key !== 'segment_mm') scheduleMix();
         // The Layers view draws its bands at these heights.
         followMixView();
     }
@@ -1742,7 +1752,7 @@
                 ? await fn('', printerId, s.layer_mm, s.first_layer_mm, s.backing)
                 // No printer: the filaments listed above, as the preview mixed them.
                 : await fn('', printerId, method, s.layer_mm, s.first_layer_mm, s.backing, mixUnit(),
-                    printerId ? null : L.toSend(prefs.mix.inks));
+                    printerId ? null : L.toSend(prefs.mix.inks), method === 'dither' ? s.segment_mm : 0);
         } catch (e) {
             res = { success: false, thrown: e && e.message ? e.message : String(e) };
         } finally {
@@ -3524,7 +3534,8 @@
         });
         // Export full colour: the heights and backing are kept; the two saves; Hide on a result.
         fillExportSelects();
-        [['selMixLayer', 'layer_mm'], ['selMixFirst', 'first_layer_mm'], ['selMixBacking', 'backing']].forEach(([id, key]) => {
+        [['selMixLayer', 'layer_mm'], ['selMixFirst', 'first_layer_mm'], ['selMixBacking', 'backing'],
+            ['selMixSegment', 'segment_mm']].forEach(([id, key]) => {
             $(id).addEventListener('change', () => setMixExport(key, $(id).value));
         });
         $('btnFullExport').addEventListener('click', () => exportMix('full'));

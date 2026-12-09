@@ -205,9 +205,10 @@ def layers_words(layers: int, layer_mm: float, first_mm: float = 0.0) -> str:
 
 
 def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int | None, layer_mm: float,
-                     first_mm: float = 0.0) -> list:
+                     first_mm: float = 0.0, flat_too: bool = True) -> list:
     """Sentences about mixed colours the layers cannot mix: on flat faces, or on too few layers.
-    `layers` None skips the second (sublayers mix inside every layer, however few)."""
+    `layers` None skips the second (sublayers mix inside every layer, however few);
+    `flat_too` False the first (dithering mixes a flat top across it)."""
     face_recipe = np.asarray(face_recipe, dtype=np.int64)
     mixed = np.array([len(set(p)) > 1 for p in pattern_list], dtype=bool)
     on_mixed = mixed[face_recipe] if len(face_recipe) else np.zeros(0, dtype=bool)
@@ -217,7 +218,7 @@ def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int | N
     area = np.asarray(mesh_mm.area_faces, dtype=np.float64)
     flat = on_mixed & (np.abs(np.asarray(mesh_mm.face_normals)[:, 2]) > FLAT_NORMAL_Z)
     share = float(area[flat].sum() / max(float(area[on_mixed].sum()), 1e-12))
-    if share >= FLAT_SHARE:
+    if flat_too and share >= FLAT_SHARE:
         notes.append(f"About {share * 100:.0f}% of the mixed colour lies on flat faces (tops and bottoms). A flat "
                      "face is printed in one layer, so it shows one filament of its recipe, not the mix. Turn the "
                      "model so those colours are on its sides, or expect them in a single colour.")
@@ -304,7 +305,7 @@ MIXED_LAYER_MM = 0.2
 # slicer spells it the American way, and a person searching its settings for
 # "colour" would not find it).
 SUBLAYER_SETTING = "Mixed color sublayer"
-FULL_METHODS = ("mixed", "bands")
+FULL_METHODS = ("mixed", "bands", "dither")
 
 
 def _ids(tools) -> str:
@@ -375,6 +376,10 @@ def project_settings(filament_list, definitions: str) -> dict:
 
 def full_steps(method: str, layer_mm: float, first_layer_mm: float, backing, filament_list, mixes: int) -> list:
     """The slicer steps of a full-colour export, as plain sentences, in order."""
+    if method == "dither":
+        return slicer_steps(layer_mm, first_layer_mm, backing, filament_list) + [
+            "Each mixed colour is cut into small patches of its filaments, so the preview in the slicer looks "
+            "speckled up close. That is the mix: from arm's length it reads as one colour."]
     if method != "mixed":
         return slicer_steps(layer_mm, first_layer_mm, backing, filament_list)
     colours = [f"T{f['tool']} {f['name']}" for f in filament_list if f["role"] == "colour"]

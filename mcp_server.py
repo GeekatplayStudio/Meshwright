@@ -752,17 +752,19 @@ async def make_full_colour(ctx: Context, count: int = 0, min_detail_mm: float = 
 @mcp.tool(**_hints("Save a full-colour 3MF", **SAVE))
 async def export_full_colour(path: str, ctx: Context, printer_id: str = "", method: str = "mixed",
                              layer_mm: float = 0.0, first_layer_mm: float = 0.0, backing: str = "auto",
-                             scale_unit: str = "mm") -> str:
+                             scale_unit: str = "mm", segment_mm: float = 0.0) -> str:
     """Save a full-colour model (make_full_colour first) for the slicer. method mixed (default): a 3MF
     Bambu Studio 2.5.3+ opens with its own mixed filaments: filament k = tool k of printer_id (none:
     the filaments it was mixed from), then one mixed filament per mix; it must be opened on its own as
     a project on an empty plate, or Bambu Studio drops the mixes. method bands: every mix cut into layer
-    bands, for any slicer that reads painted 3MF; the slicer must then use exactly layer_mm and
-    first_layer_mm. layer_mm 0 = 0.2 (mixed) or 0.12 (bands), first_layer_mm 0 = 0.2. backing = auto,
-    white, black or none. Writes a -how-to-print.txt beside it; tell the person slicer_steps and notes.
-    Changes nothing in the model."""
+    bands, for any slicer that reads painted 3MF. method dither: every mix cut into small patches of
+    its filaments scattered layer by layer (walls in segment_mm segments, 0 = 4 mm; tops in 1 mm
+    squares), so tops mix too and no stripes; any slicer that reads painted 3MF. For bands and dither
+    the slicer must use exactly layer_mm and first_layer_mm. layer_mm 0 = 0.2 (mixed) or 0.12,
+    first_layer_mm 0 = 0.2. backing = auto, white, black or none. Writes a -how-to-print.txt beside
+    it; tell the person slicer_steps and notes. Changes nothing in the model."""
     return await _run(ctx, service.export_full_colour, path, printer_id, method, layer_mm, first_layer_mm,
-                      backing, scale_unit)
+                      backing, scale_unit, None, segment_mm)
 
 
 @mcp.tool(**_hints("Make a mixing calibration card", **SAVE))

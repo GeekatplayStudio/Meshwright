@@ -1005,7 +1005,8 @@ class ColourServiceMixin:
             _fail(NOT_FULL_YET)
         return st
 
-    def _full_export_plan(self, st, printer_id, method, layer_mm, first_layer_mm, backing, inks=None) -> dict:
+    def _full_export_plan(self, st, printer_id, method, layer_mm, first_layer_mm, backing, inks=None,
+                          segment_mm=0.0) -> dict:
         """
         Everything a full-colour export decides before it writes, each refused in
         words: cheap (no geometry), so the window asks it before the save dialog opens.
@@ -1018,8 +1019,13 @@ class ColourServiceMixin:
             _fail(NOT_FULL_YET)
         method = str(method or "mixed").strip().lower()
         if method not in MIXOUT.FULL_METHODS:
-            _fail(f"The method must be Bambu Studio mixed filaments (mixed) or Layer bands (bands); "
-                  f"'{method[:20]}' is not one of them.")
+            _fail(f"The method must be Bambu Studio mixed filaments (mixed), Layer bands (bands) or Dithered "
+                  f"patches (dither); '{method[:20]}' is not one of them.")
+        from engine.cmyk import dither as DITHER
+        segment = float(V.number(segment_mm, "segment_mm", 0.0, 50.0, 0.0)) or DITHER.SEGMENT_MM
+        if segment < 1.0:
+            _fail("Patches shorter than 1 mm are more start and stop marks than colour. Choose 2 mm or more, "
+                  "then export again.")
         try:
             layer, first = MIXOUT.heights(layer_mm, first_layer_mm,
                                           MIXOUT.MIXED_LAYER_MM if method == "mixed" else MIXOUT.DEFAULT_LAYER_MM)
@@ -1072,19 +1078,22 @@ class ColourServiceMixin:
                 "numbers": numbers, "inks": mix_inks, "recipes": recipes, "palette": palette, "slots": slots,
                 "area": area, "chosen": chosen, "notes": notes, "states": states, "rows": rows,
                 "definitions": definitions, "patterns": patterns, "fitted": fitted, "calibration": calibration,
-                "replanned": replanned}
+                "replanned": replanned, "segment": segment}
 
     def export_full_colour(self, path: str, printer_id: str = "", method: str = "mixed", layer_mm: float = 0.0,
                            first_layer_mm: float = 0.0, backing: str = "auto", scale_unit: str = "mm",
-                           inks=None) -> dict:
+                           inks=None, segment_mm: float = 0.0) -> dict:
         """
         Write a full-colour paint for the slicer. `method` "mixed" (the default): a 3MF
         that Bambu Studio 2.5.3 or later opens with its own mixed filaments (filament k
         = tool k, then one mixed filament per mix, every triangle painted whole), to be
         opened on its own on an empty plate. "bands": the 2.4.10 export, each mix cut
-        into layer bands of its cycle, for any slicer that reads painted 3MF.
+        into layer bands of its cycle, for any slicer that reads painted 3MF. "dither":
+        each mix cut into small patches of its filaments, scattered layer by layer
+        (dither.py): walls in `segment_mm` segments (0 = 4 mm), tops and shallow
+        slopes in 1 mm squares, so tops mix too and no stripes line up.
 
-        Heights: `layer_mm` 0 is 0.2 mm for mixed (Bambu's guide) and 0.12 mm for bands;
+        Heights: `layer_mm` 0 is 0.2 mm for mixed (Bambu's guide) and 0.12 mm otherwise;
         `first_layer_mm` 0 is 0.2 mm. For mixed they only count the cost (the slicer
         decides its layers); for bands the slicer must use exactly these. `backing` as
         export_mixed. A `-how-to-print.txt` beside the file has the slicer steps, which
@@ -1097,6 +1106,7 @@ class ColourServiceMixin:
         from engine import colour_export as CE
         from engine import filament_changes as FCH
         from engine.cmyk import bands as BANDS
+        from engine.cmyk import dither as DITHER
         from engine.cmyk import export as MIXOUT
         from engine.cmyk import tools as TOOLS
         from engine.mesh_exporter import prepare_for_export
@@ -1105,7 +1115,9 @@ class ColourServiceMixin:
         with self.lock:
             st = self._full_painted()
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
-            plan = self._full_export_plan(st, printer_id, method, layer_mm, first_layer_mm, backing, inks)
+            plan = self._full_export_plan(st, printer_id, method, layer_mm, first_layer_mm, backing, inks,
+                                          segment_mm)
+            segment = plan["segment"]
             p = V.output_path(path, ".3mf")
             method, layer, first, machine, tools = (plan["method"], plan["layer"], plan["first"], plan["machine"],
                                                     plan["tools"])
@@ -1116,7 +1128,8 @@ class ColourServiceMixin:
             ink_patterns = [list(r["pattern"]) for r in recipes]
             parts = [r["parts"] for r in recipes]
 
-            title = "the mixed filaments" if method == "mixed" else f"{layer:g} mm layer bands"
+            title = {"mixed": "the mixed filaments", "bands": f"{layer:g} mm layer bands",
+                     "dither": f"dithered patches ({segment:g} mm on walls)"}[method]
             with self._job("export", f"Writing full colour as {title}", faces=len(st.mesh.faces)):
                 mesh_mm = prepare_for_export(st.mesh, unit, True)
                 try:
@@ -1163,6 +1176,23 @@ class ColourServiceMixin:
                               "was opened on its own as a project, or use the Layer bands method."]
                     more = (["Mixed colours (filament number in Bambu Studio, then the mix):", ""]
                             + [f"  {m['state']}  {m['words']}, prints as {m['hex']}" for m in mixes] + [""])
+                elif method == "dither":
+                    try:
+                        out_mesh, face_state, _ = DITHER.dither(mesh_mm, face_recipe, patterns, layer, first, segment)
+                    except DITHER.DitherError as why:
+                        _fail(str(why))
+                    # Every filament of a mix in every layer it reaches, as with sublayers.
+                    stats = TOOLS.stats(present, parts, tools["change"], used, first,
+                                        patterns=[[sorted({int(i) for i, _ in x})] for x in parts],
+                                        first=[x[0] for x in ink_patterns])
+                    mixes = []
+                    meta["segment_mm"] = segment
+                    notes += MIXOUT.cannot_mix_notes(mesh_mm, face_recipe, patterns, [r["label"] for r in recipes],
+                                                     None, layer, first, flat_too=False)
+                    steps = MIXOUT.full_steps("dither", layer, first, chosen, filament_list, 0)
+                    write = lambda: MIXOUT.write(out_mesh, face_state, filament_list, p, meta)    # noqa: E731
+                    intro, ending, more = ("Before you slice, in Bambu Studio, Orca Slicer or Creality Print:",
+                                           None, [])
                 else:
                     try:
                         out_mesh, face_state = BANDS.band(mesh_mm, face_recipe, patterns, layer, first, 1.0)
@@ -1193,7 +1223,8 @@ class ColourServiceMixin:
                     intro=intro, ending=ending), notes)
 
             mixed_colours = sum(1 for x, a in zip(parts, area) if len(x) > 1 and a > 0)
-            self.log(f"Full-colour 3MF saved ({'mixed filaments' if method == 'mixed' else 'layer bands'}): "
+            said = {"mixed": "mixed filaments", "bands": "layer bands", "dither": "dithered patches"}[method]
+            self.log(f"Full-colour 3MF saved ({said}): "
                      f"{len(palette)} colours, {mixed_colours} of them mixed, {len(out_mesh.faces):,} faces", "ok")
             for step_number, step in enumerate(steps, start=1):
                 self.log(f"In the slicer, {step_number}: {step}", "info")
@@ -1205,6 +1236,7 @@ class ColourServiceMixin:
             return {"success": True, "state_id": st.id, "path": p, "readme": readme, "method": method,
                     "filaments": filament_list, "mixes": mixes, "colours": listed, "backing": chosen,
                     "layer_mm": layer, "first_layer_mm": first, "layers": layers,
+                    "segment_mm": segment if method == "dither" else None,
                     "faces_before": int(len(st.mesh.faces)), "faces_after": int(len(out_mesh.faces)),
                     "mixed_colours": mixed_colours, "stats": stats, "stats_cycle": cycle_stats,
                     "slicer_steps": steps, "notes": notes, "printer": _printer_name(machine),

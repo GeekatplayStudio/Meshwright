@@ -508,7 +508,7 @@ test('Printed draws over the paint with a material of its own, the slots handed 
     assert.equal(viewer.mesh.material, look.material);
     assert.notEqual(look.material, viewer.materials.paint, 'the plain paint keeps its own material and program');
     assert.equal(look.material.vertexColors, true, 'the predicted colours still come from the colour buffer');
-    assert.equal(look.material.customProgramCacheKey(), 'meshwright-printed-2');
+    assert.equal(look.material.customProgramCacheKey(), 'meshwright-printed-3');
     assert.equal(viewer.printedActive(), true);
     const attr = viewer.mesh.geometry.getAttribute('paintSlot');
     assert.equal(attr.itemSize, 1);
@@ -626,7 +626,7 @@ test('the bands go into the shipped Three.js shader where it expects them', () =
     Viewer.printedShader(shader, uniforms);
     assert.equal(shader.uniforms.printedLayer, uniforms.printedLayer, 'the same objects, so a new value needs no recompile');
     assert.match(shader.vertexShader, /attribute float paintSlot;/);
-    assert.match(shader.vertexShader, /#include <begin_vertex>\s+vPrintedSlot = paintSlot;\s+vPrintedY = position\.y;/);
+    assert.match(shader.vertexShader, /#include <begin_vertex>\s+vPrintedSlot = paintSlot;\s+vPrintedPos = position;/);
     const f = shader.fragmentShader;
     assert.ok(f.indexOf('texelFetch(printedBands') > f.indexOf('#include <color_fragment>'),
         'drawn over the predicted colour, after the vertex colour is applied');

@@ -132,6 +132,8 @@ hiddenimports = [
     "engine.cmyk.calibrate",
     # Imported lazily by the service: full colour (grouping the model's own colours into mixes).
     "engine.cmyk.fullcolour",
+    # Imported by the service for the dithered-patches export.
+    "engine.cmyk.dither",
     # Imported lazily from app.py the first time the page asks about updates.
     "engine.updater",
     "engine.update_helper",

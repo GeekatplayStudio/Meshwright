@@ -701,6 +701,9 @@
                                             <label class="colour-mode"><input type="radio" name="fullMethod" value="bands">
                                                 <span><strong>Layer bands, any slicer</strong>
                                                 <small>Each mixed colour is cut into thin bands of one filament each.</small></span></label>
+                                            <label class="colour-mode"><input type="radio" name="fullMethod" value="dither">
+                                                <span><strong>Dithered patches, any slicer</strong>
+                                                <small>Each mixed colour is cut into small scattered patches, on walls and flat tops.</small></span></label>
                                         </fieldset>
                                         <p class="hint" id="colourFullMethodHint"></p>
                                         <p class="hint mix-export-note hidden" id="colourMixExportNote"></p>
@@ -711,6 +714,8 @@
                                                 <select id="selMixFirst" aria-describedby="colourMixExportSettingsHint"></select></label>
                                             <label class="colour-inline" for="selMixBacking"><span>Backing inside the walls</span>
                                                 <select id="selMixBacking" aria-describedby="colourMixExportSettingsHint"></select></label>
+                                            <label class="colour-inline hidden" for="selMixSegment" id="colourMixSegmentWrap"><span>Patch length on walls</span>
+                                                <select id="selMixSegment" aria-describedby="colourMixExportSettingsHint"></select></label>
                                         </div>
                                         <p class="hint" id="colourMixExportSettingsHint"></p>
                                         <div class="mix-export-actions">

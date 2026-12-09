@@ -77,14 +77,23 @@
     // a cycle is up to 10 layers, and Bambu's mixed filaments have up to 3 sublayers. A
     // longer one shows its predicted colour instead of wrong stripes.
     const MAX_BANDS = 10;
-    // The two ways the Layers view draws a mix (viewer.js PRINTED_FRAGMENT).
-    const PRINTED_MODES = ['cycle', 'sublayers'];
+    // The three ways the Layers view draws a mix (viewer.js PRINTED_FRAGMENT).
+    const PRINTED_MODES = ['cycle', 'sublayers', 'dither'];
     // The two ways to print the colours, and Full colour's choices: how many colours
     // (0 = Auto, engine/cmyk/fullcolour.py FULL_MAX = 64) and the export method.
     const WAYS = ['filaments', 'full'];
     const FULL_COUNTS = [0, 16, 32, 64];
     const FULL_MAX = 64;
-    const METHODS = ['mixed', 'bands'];
+    const METHODS = ['mixed', 'bands', 'dither'];
+    // Dithered patches (engine/cmyk/dither.py): the wall segment lengths offered
+    // (SEGMENTS, default SEGMENT_MM), a top's square (CELL_TOP_MM), the slope from which
+    // a face counts as a top (TOP_NZ), and the dither number's steps (STEPS,
+    // TOP_LAYER_STEP). The viewer's shader holds the same numbers.
+    const SEGMENTS = [2, 4, 8];
+    const CELL_TOP_MM = 1;
+    const TOP_NZ = 0.7;
+    const DITHER_STEPS = [0.6180339887498949, 0.41421356237309515];
+    const TOP_LAYER_STEP = 0.5698402909980532;
     // White and black among the inks: without them light tints and deep darks cannot be
     // mixed. As the engine judges them (engine/cmyk/fullcolour.py WHITE_L, WHITE_CHROMA;
     // plan.py black_ink, BLACK_L): a white is lighter than L* 80 with chroma under 20 (a
@@ -137,7 +146,12 @@
         { value: 'none', label: 'None',
             title: 'Nothing chosen: the inside prints in the object\'s own filament in your slicer.' },
     ];
-    const EXPORT_DEFAULTS = { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' };
+    const EXPORT_DEFAULTS = { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto', segment_mm: 4 };
+    const SEGMENT_TITLES = {
+        2: 'The finest patches: the mix reads as one colour sooner, but the walls get more start and stop marks.',
+        4: 'The usual length: a balance between how soon the mix blends and how clean the walls print.',
+        8: 'The cleanest walls, with the fewest start and stop marks. Up close the patches are easier to see.',
+    };
     const thousands = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     const baseName = p => String(p || '').split(/[\\/]/).pop();
     const sentence = s => {
@@ -273,15 +287,21 @@
                 return 'For any slicer that paints by colour: each mixed colour is cut into thin bands, one filament a '
                     + 'band. Set the same layer heights in your slicer, or the colours land in the wrong layers.';
             }
+            if (logic.cleanMethod(method) === 'dither') {
+                return 'For any slicer that paints by colour: each mixed colour is cut into small patches of its '
+                    + 'filaments, scattered so they never line up, on the walls and on flat tops too (layer bands '
+                    + 'leave a flat top one filament). Set the same layer heights in your slicer.';
+            }
             return 'For Bambu Studio 2.5.3 or later (also Snapmaker Orca FullSpectrum): each colour becomes one of '
                 + 'its mixed filaments and the slicer mixes it as it prints. Open the file on its own, on an empty '
                 + 'plate, so the mixes come in.';
         },
 
         /* How the Layers view draws a mix for an export method: 'sublayers' (Bambu's
-           mixed filaments) or 'cycle' (layer bands). */
+           mixed filaments), 'cycle' (layer bands) or 'dither' (dithered patches). */
         printedMode(method) {
-            return logic.cleanMethod(method) === 'bands' ? 'cycle' : 'sublayers';
+            const m = logic.cleanMethod(method);
+            return m === 'bands' ? 'cycle' : (m === 'dither' ? 'dither' : 'sublayers');
         },
 
         /* Whether a paint is Full colour's (engine paint.mode "full"). */
@@ -812,10 +832,15 @@
         LAYER_CHOICES: LAYERS.map(l => l.value),
         FIRST_LAYER_CHOICES: [...FIRST_LAYERS],
         BACKINGS: BACKINGS.map(b => b.value),
+        SEGMENTS: [...SEGMENTS],
+        CELL_TOP_MM,
+        TOP_NZ,
+        DITHER_STEPS: [...DITHER_STEPS],
+        TOP_LAYER_STEP,
         EXPORT_DEFAULTS: { ...EXPORT_DEFAULTS },
 
         /* The remembered export settings, made safe to send: a value not offered goes
-           back to its default (0.12 mm, first layer 0.2 mm, Auto). */
+           back to its default (0.12 mm, first layer 0.2 mm, Auto, 4 mm patches). */
         cleanExport(saved) {
             const src = saved && typeof saved === 'object' ? saved : {};
             const pick = (v, list, fallback) => {
@@ -827,7 +852,13 @@
                 layer_mm: pick(src.layer_mm, LAYERS.map(l => l.value), EXPORT_DEFAULTS.layer_mm),
                 first_layer_mm: pick(src.first_layer_mm, FIRST_LAYERS, EXPORT_DEFAULTS.first_layer_mm),
                 backing: BACKINGS.some(b => b.value === src.backing) ? src.backing : EXPORT_DEFAULTS.backing,
+                segment_mm: pick(src.segment_mm, SEGMENTS, EXPORT_DEFAULTS.segment_mm),
             };
+        },
+
+        /* The patch lengths on the walls (dithered patches): [{value, label, title}]. */
+        segmentOptions() {
+            return SEGMENTS.map(v => ({ value: String(v), label: `${v} mm`, title: SEGMENT_TITLES[v] }));
         },
 
         /* The choices for the three selects, in order: [{value, label, title}]. */
@@ -856,8 +887,10 @@
                     + 'your slicer\'s own layer height decides the print. Bambu\'s guide suggests 0.2 mm layers with a '
                     + `0.4 mm nozzle for mixed colours. Backing: ${backing.title}`;
             }
+            const patches = method === 'dither'
+                ? ` Patches: ${s.segment_mm} mm long on the walls, ${CELL_TOP_MM} mm squares on flat tops.` : '';
             return `Set the same heights in your slicer (${s.layer_mm} mm, first layer ${s.first_layer_mm} mm), `
-                + `or the colours land in the wrong layers. Backing: ${backing.title}`;
+                + `or the colours land in the wrong layers.${patches} Backing: ${backing.title}`;
         },
 
         /* Whether the Export full colour block shows, and what it says above its buttons.
@@ -925,10 +958,18 @@
         exportResult(res, kind, asked) {
             const r = res && typeof res === 'object' ? res : {};
             if (kind === 'full') {
-                // Layer bands are the mixed 3MF's own cut; mixed filaments are Bambu's.
-                const bands = r.method === 'bands';
+                // Layer bands and dithered patches are cut here; mixed filaments are Bambu's.
+                const bands = r.method === 'bands' || r.method === 'dither';
                 const out = logic.exportResult(bands ? r : { ...r, faces_before: null, faces_after: null, layer_mm: null,
                     first_layer_mm: null, layers: null }, 'mixed', asked);
+                if (r.method === 'dither') {
+                    out.lines = out.lines.map(l => l.replace(' cut into bands, ', ' cut into patches, '));
+                    const seg = num(r.segment_mm);
+                    if (seg) {
+                        out.lines.push(`Patches ${short(seg)} mm long on the walls and ${CELL_TOP_MM} mm squares on `
+                            + 'flat tops, each one filament.');
+                    }
+                }
                 const mixes = Array.isArray(r.mixes) ? r.mixes.length : 0;
                 if (!bands) {
                     const at = out.lines.findIndex(l => l.startsWith('Filaments: ')) + 1;
@@ -1082,8 +1123,11 @@
         },
 
         /* ---------------------------------------------------------- the Layers view */
-        /* Each mixed colour drawn as it prints (key 'printed'). Two ways, by the export
+        /* Each mixed colour drawn as it prints (key 'printed'). Three ways, by the export
            method (printedMode):
+           - 'dither' (dithered patches, engine/cmyk/dither.py): cells of one filament
+             each, a layer tall and segment_mm long on walls, top_mm squares on tops,
+             the filament picked by the cell's dither number (ditherInkAt).
            - 'cycle' (layer bands, engine/cmyk/bands.py, and Bambu with sublayers off):
              one filament a layer, the band at height z is pattern[k % len], k the layer z
              is in at the layer heights chosen under Export full colour.
@@ -1094,8 +1138,11 @@
            From far enough away the stripes blend into the mix's predicted colour (the
            Printed colours view), which the viewer draws underneath. */
 
-        /* Per filament slot, what the viewer draws, in `mode` ('cycle', the default, or
-           'sublayers'):
+        /* Per filament slot, what the viewer draws, in `mode` ('cycle', the default,
+           'sublayers' or 'dither'):
+           - dither: {slot, mode: 'dither', pattern: [hex, ...]}, the layer cycle with each
+             filament's layers together (ditherGrouped), so each owns a stretch of the
+             dither number as long as its share.
            - cycle: {slot, pattern: [hex, ...]}, one colour a layer. `colours[i].pattern`
              holds ink indices in layer order (engine 2.4.13); an older engine's answer has
              only `parts` ([[ink, layers], ...]), which give the same repeat.
@@ -1143,6 +1190,15 @@
                 if (!c || typeof c !== 'object') return;
                 const slot = Number(c.slot != null ? c.slot : i + 1);
                 if (!Number.isInteger(slot) || slot < 0 || slot > 255) return;
+                if (mode === 'dither') {
+                    const ids = repeat(c);
+                    if (!ids.length || ids.length > MAX_BANDS) return;
+                    const pattern = logic.ditherGrouped(ids).map(inkHex);
+                    if (pattern.some(h => !h)) return;
+                    out.push(pattern.every(h => h === pattern[0]) ? { slot, pattern: [pattern[0]] }
+                        : { slot, mode: 'dither', pattern });
+                    return;
+                }
                 if (sublayers) {
                     const parts = split(c);
                     if (!parts.length || parts.length > MAX_BANDS) return;
@@ -1170,11 +1226,65 @@
         printedShape(band) {
             const b = band && typeof band === 'object' ? band : {};
             const len = Array.isArray(b.pattern) ? b.pattern.length : 0;
+            // Dithered: the cells' sizes are the shader's uniforms, not the band's.
+            if (b.mode === 'dither' && len > 1) return { len, sublayers: false, dither: true, period: 1, thinnest: 1 };
             if (b.mode === 'sublayers' && len > 1) {
                 const f = (Array.isArray(b.fractions) ? b.fractions : []).map(Number).filter(v => v > 0);
                 return { len, sublayers: true, period: 1, thinnest: f.length ? Math.min(...f) : 1 / len };
             }
             return { len, sublayers: false, period: len, thinnest: 1 };
+        },
+
+        /* ---- dithered patches (engine/cmyk/dither.py), the viewer's shader the same */
+
+        /* The dither number of cell (ix, iy) in layer k, in [0, 1): a wall's runs along
+           it (ix + iy) and up it; a top's (or shallow slope's) across x and y, moved on
+           each layer. As dither.threshold. */
+        ditherThreshold(ix, iy, k, top) {
+            const [a, b] = DITHER_STEPS;
+            const v = top ? 0.5 + ix * a + iy * b + k * TOP_LAYER_STEP : 0.5 + (ix + iy) * a + k * b;
+            return v - Math.floor(v);
+        },
+
+        /* A layer cycle with each filament's layers together, in the order they first
+           come: [1, 3, 1, 1, 1, 3, 1, 1, 3, 1] -> seven 1s then three 3s. As dither.grouped. */
+        ditherGrouped(pattern) {
+            const list = Array.isArray(pattern) ? [...pattern] : [];
+            const first = new Map();
+            list.forEach((v, i) => { if (!first.has(v)) first.set(v, i); });
+            return list.map((v, i) => [first.get(v), i, v]).sort((p, q) => p[0] - q[0] || p[1] - q[1]).map(p => p[2]);
+        },
+
+        /* Whether a face counts as a top (or a shallow slope) by its unit normal's up part. */
+        ditherIsTop(normalUp) {
+            return Math.abs(Number(normalUp) || 0) >= TOP_NZ;
+        },
+
+        /* The colour of a dithered band at a point: `x`, `y` mm from the model's lowest
+           corner (as the 3MF has it, Z up), `z` mm above the bed, `top` whether its face
+           is a top. As dither.dither picks a cell's filament from its centre. */
+        ditherInkAt(band, { x = 0, y = 0, z = 0, top = false, layer_mm, first_layer_mm,
+            segment_mm = EXPORT_DEFAULTS.segment_mm, top_mm = CELL_TOP_MM } = {}) {
+            const b = band && typeof band === 'object' ? band : {};
+            const list = Array.isArray(b.pattern) ? b.pattern : [];
+            if (!list.length) return null;
+            if (list.length < 2) return list[0];
+            const cell = top ? Number(top_mm) : Number(segment_mm);
+            const ix = Math.floor(Number(x) / cell + 1e-9), iy = Math.floor(Number(y) / cell + 1e-9);
+            const k = Math.floor(logic.layerCoord(z, layer_mm, first_layer_mm) + 1e-9);
+            const t = logic.ditherThreshold(ix, iy, k, !!top);
+            return list[Math.min(Math.floor(t * list.length), list.length - 1)];
+        },
+
+        /* The share of the patches over the predicted colour (viewer.js): seen while a
+           pair of cells (`cell_mm` each) spans more than about a tenth of a degree, and
+           drawn while a cell is a few pixels across (`cells_per_pixel`, the larger of
+           the cells and the layers that fall on one pixel). */
+        ditherWeight({ len, cell_mm, distance_mm, cells_per_pixel = 0 } = {}) {
+            if (!(Number(len) > 1)) return 1;
+            const cpd = Number(distance_mm) * (Math.PI / 180) / (2 * Number(cell_mm));
+            const see = 1 - smoothstep(SEE_CPD, GONE_CPD, cpd);
+            return see * logic.printedSharp(cells_per_pixel);
         },
 
         /* Millimetres in one unit of the model ('mm', 'cm', 'm', 'in'); 1 for anything else. */
@@ -1304,29 +1414,35 @@
            'sublayers' (Bambu Studio mixed filaments) or 'cycle' (layer bands).
            `exportShown` false (Export full colour is hidden, e.g. a resin printer
            chosen): the heights are said without pointing at a block that is not there. */
-        printedHint({ distance_mm, layer_mm, first_layer_mm, exportShown = true, mode = 'cycle' } = {}) {
+        printedHint({ distance_mm, layer_mm, first_layer_mm, segment_mm, exportShown = true, mode = 'cycle' } = {}) {
             const d = logic.cleanDistance(distance_mm);
             const label = DISTANCES[logic.distanceIndex(d)].label;
-            const s = logic.cleanExport({ layer_mm, first_layer_mm });
+            const s = logic.cleanExport({ layer_mm, first_layer_mm, segment_mm });
             const how = mode === 'sublayers'
                 ? ' Each layer is split into thin sublayers of its filaments, as Bambu Studio prints mixed colours with '
                     + '"Mixed color sublayer" turned on; the first layer is one filament.'
-                : ' Each layer is one filament, in turn, as the layer bands print.';
+                : (mode === 'dither'
+                    ? ` Each mix is small patches of its filaments, as the dithered patches print: ${s.segment_mm} mm `
+                        + `long on the walls, ${CELL_TOP_MM} mm squares on flat tops.`
+                    : ' Each layer is one filament, in turn, as the layer bands print.');
             return `The model shows the layers of each mix as they print, seen from ${logic.distanceShort(d)} away `
                 + `(${label.charAt(0).toLowerCase()}${label.slice(1)}), however far you zoom. Move the slider to see when `
                 + `the stripes blend.${how} Drawn at ${s.layer_mm} mm layers, first layer ${s.first_layer_mm} mm`
                 + (exportShown ? ', as chosen under Export full colour.' : '.');
         },
 
-        /* What viewer.showPrinted is handed for an answer: the bands in `mode` ('cycle'
-           or 'sublayers'), the heights in mm, the model's unit, the distance and the fade
-           constants (the shader's uniforms). */
-        printedOptions({ mix, unit = 'mm', layer_mm, first_layer_mm, distance_mm, mode = 'cycle' } = {}) {
-            const s = logic.cleanExport({ layer_mm, first_layer_mm });
+        /* What viewer.showPrinted is handed for an answer: the bands in `mode` ('cycle',
+           'sublayers' or 'dither'), the heights in mm, the patch sizes, the model's unit,
+           the distance and the fade constants (the shader's uniforms). */
+        printedOptions({ mix, unit = 'mm', layer_mm, first_layer_mm, segment_mm, distance_mm, mode = 'cycle' } = {}) {
+            const s = logic.cleanExport({ layer_mm, first_layer_mm, segment_mm });
             return {
                 bands: logic.printedBands(mix, PRINTED_MODES.includes(mode) ? mode : 'cycle'),
                 layer_mm: s.layer_mm,
                 first_layer_mm: s.first_layer_mm,
+                segment_mm: s.segment_mm,
+                top_mm: CELL_TOP_MM,
+                top_nz: TOP_NZ,
                 mm_per_unit: logic.mmPerUnit(unit),
                 distance_mm: logic.cleanDistance(distance_mm),
                 see_cpd: SEE_CPD, gone_cpd: GONE_CPD, aa_from: AA_FROM, aa_to: AA_TO,

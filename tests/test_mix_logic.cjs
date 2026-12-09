@@ -431,11 +431,11 @@ test('the export settings offered, and the remembered ones made safe', () => {
     same(logic.LAYER_CHOICES, [0.08, 0.12, 0.16, 0.2]);
     same(logic.FIRST_LAYER_CHOICES, [0.1, 0.15, 0.2, 0.25, 0.3]);
     same(logic.BACKINGS, ['auto', 'white', 'black', 'none']);
-    same(logic.cleanExport(null), { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' }, 'the defaults');
+    same(logic.cleanExport(null), { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto', segment_mm: 4 }, 'the defaults');
     same(logic.cleanExport({ layer_mm: '0.08', first_layer_mm: 0.3, backing: 'black', on: true }),
-        { layer_mm: 0.08, first_layer_mm: 0.3, backing: 'black' }, 'only the three settings');
+        { layer_mm: 0.08, first_layer_mm: 0.3, backing: 'black', segment_mm: 4 }, 'only the four settings');
     same(logic.cleanExport({ layer_mm: 0.1, first_layer_mm: 'thick', backing: 'grey' }),
-        { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' }, 'a value not offered goes back to its default');
+        { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto', segment_mm: 4 }, 'a value not offered goes back to its default');
     same(logic.cleanExport({ layer_mm: 0, first_layer_mm: '' }).layer_mm, 0.12);
     same(logic.layerOptions().map(o => [o.value, o.label]),
         [['0.08', '0.08 mm'], ['0.12', '0.12 mm'], ['0.16', '0.16 mm'], ['0.2', '0.2 mm']]);
@@ -710,7 +710,7 @@ test('the shader works the fade out exactly as printedWeight does', () => {
     assert.ok(Math.abs(Math.PI / 180 - 0.017453292519943295) < 1e-15);
     const opts = logic.printedOptions({ mix: PRINTED_MIX, unit: 'cm', layer_mm: 0.16, first_layer_mm: 0.25, distance_mm: 900 });
     same({ ...opts, bands: opts.bands.length }, { bands: 4, layer_mm: 0.16, first_layer_mm: 0.25, mm_per_unit: 10,
-        distance_mm: 1000, see_cpd: 10, gone_cpd: 30, aa_from: 0.35, aa_to: 0.7 });
+        segment_mm: 4, top_mm: 1, top_nz: 0.7, distance_mm: 1000, see_cpd: 10, gone_cpd: 30, aa_from: 0.35, aa_to: 0.7 });
     const odd = logic.printedOptions({ mix: PRINTED_MIX, layer_mm: 0.13, first_layer_mm: 9 });
     assert.equal(odd.layer_mm, 0.12, 'a height not offered goes back to the default, as the export does');
     assert.equal(odd.first_layer_mm, 0.2);
@@ -1065,6 +1065,87 @@ test('the fade of sublayers: one repeat is one layer, and the thinnest sublayer 
     assert.equal(logic.printedWeight({ len: 1, layer_mm: 0.12, distance_mm: 4000, period: 1, thinnest: 1 }), 1);
 });
 
+test('dithered patches: the same dither numbers as the engine, each filament its share of them', () => {
+    // engine/cmyk/dither.py threshold, worked in Python.
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
+    near(logic.ditherThreshold(3, 5, 7, false), 0.343766846611);
+    near(logic.ditherThreshold(3, 5, 7, true), 0.414051815102);
+    near(logic.ditherThreshold(12, 0, 40, false), 0.484950359923);
+    near(logic.ditherThreshold(0, 9, 2, true), 0.367602643354);
+    same(logic.ditherGrouped([1, 3, 1, 1, 1, 3, 1, 1, 3, 1]), [1, 1, 1, 1, 1, 1, 1, 3, 3, 3]);
+    same(logic.ditherGrouped([2, 0, 2]), [2, 2, 0], 'in the order they first come');
+    same(logic.SEGMENTS, [2, 4, 8]);
+    assert.equal(logic.CELL_TOP_MM, 1);
+    assert.equal(logic.ditherIsTop(0.7), true);
+    assert.equal(logic.ditherIsTop(-0.95), true, 'an underside counts too, as the engine takes |normal z|');
+    assert.equal(logic.ditherIsTop(0.69), false);
+    same(logic.cleanExport({ segment_mm: '8' }).segment_mm, 8);
+    same(logic.cleanExport({ segment_mm: 3 }).segment_mm, 4, 'a length not offered goes back to 4 mm');
+    same(logic.segmentOptions().map(o => o.label), ['2 mm', '4 mm', '8 mm']);
+    assert.ok(logic.segmentOptions().every(o => o.title.length > 20));
+
+    assert.equal(logic.cleanMethod('dither'), 'dither');
+    assert.equal(logic.printedMode('dither'), 'dither');
+    assert.match(logic.methodHint('dither'), /^For any slicer that paints by colour: .*flat tops too/);
+    assert.match(logic.exportSettingsHint({ segment_mm: 2 }, 'dither'),
+        /Patches: 2 mm long on the walls, 1 mm squares on flat tops\./);
+    assert.doesNotMatch(logic.exportSettingsHint({ segment_mm: 2 }, 'bands'), /Patches/);
+
+    const bands = logic.printedBands(FULL_MIX, 'dither');
+    same(bands[0], { slot: 1, mode: 'dither', pattern: [...Array(7).fill('#0a9fc0'), ...Array(3).fill('#f6b921')] });
+    same(bands[1], { slot: 2, mode: 'dither', pattern: ['#f6b921', '#f6b921', '#f6b921', '#c9378c', '#c9378c'] },
+        'each filament together, in the order the cycle first has it');
+    same(bands[2], { slot: 3, pattern: ['#c9378c'] }, 'one filament is not dithered');
+    same(logic.printedShape(bands[0]), { len: 10, sublayers: false, dither: true, period: 1, thinnest: 1 });
+
+    // Over a wall of 200 x 200 cells the filaments take their shares, and no row of ten
+    // cells along a layer strays from 7 to 3 by more than a cell either way.
+    let cyan = 0;
+    for (let k = 0; k < 200; k++) {
+        let run = 0;
+        for (let i = 0; i < 200; i++) {
+            const hit = logic.ditherInkAt(bands[0], { x: i * 4 + 2, y: 1, z: 0.2 + k * 0.12 + 0.06, layer_mm: 0.12,
+                first_layer_mm: 0.2, segment_mm: 4 }) === '#0a9fc0';
+            cyan += hit; run += hit;
+            if (i % 10 === 9) { assert.ok(run >= 6 && run <= 8, `layer ${k}: ${run} of 10`); run = 0; }
+        }
+    }
+    assert.ok(Math.abs(cyan / 40000 - 0.7) < 0.005, `${cyan}`);
+    // A top: 1 mm squares across x and y.
+    let top = 0;
+    for (let i = 0; i < 100; i++) {
+        for (let j = 0; j < 100; j++) {
+            top += logic.ditherInkAt(bands[0], { x: i + 0.5, y: j + 0.5, z: 10, top: true, layer_mm: 0.12,
+                first_layer_mm: 0.2 }) === '#0a9fc0';
+        }
+    }
+    assert.ok(Math.abs(top / 10000 - 0.7) < 0.005, `${top}`);
+    assert.equal(logic.ditherInkAt({ pattern: ['#123456'] }, { x: 5 }), '#123456');
+
+    // The fade: 4 mm patches are plain at arm's length; 1 mm squares from across the room blend.
+    assert.equal(logic.ditherWeight({ len: 10, cell_mm: 4, distance_mm: 600 }), 1);
+    assert.equal(logic.ditherWeight({ len: 10, cell_mm: 1, distance_mm: 4000 }), 0);
+    assert.equal(logic.ditherWeight({ len: 10, cell_mm: 4, distance_mm: 600, cells_per_pixel: 1 }), 0, 'under a pixel');
+    assert.equal(logic.ditherWeight({ len: 1, cell_mm: 1, distance_mm: 4000 }), 1);
+    assert.match(logic.printedHint({ mode: 'dither', segment_mm: 8 }), /small patches of its filaments.*8 mm long on the walls, 1 mm squares/);
+    const opts = logic.printedOptions({ mix: FULL_MIX, mode: 'dither', segment_mm: 2 });
+    same([opts.segment_mm, opts.top_mm, opts.top_nz, opts.bands[0].mode], [2, 1, 0.7, 'dither']);
+});
+
+test('the shader picks a dithered cell and fades it as ditherInkAt and ditherWeight do', () => {
+    const viewer = fs.readFileSync(path.join(__dirname, '../ui/js/viewer.js'), 'utf8');
+    const [a, b] = logic.DITHER_STEPS;
+    const lit = v => String(v).replace('.', '\\.');
+    assert.match(viewer, new RegExp(`fract\\(0\\.5 \\+ printedIx \\* ${lit(a)} \\+ printedIy \\* ${lit(b)} \\+ printedK \\* ${lit(logic.TOP_LAYER_STEP)}\\)`));
+    assert.match(viewer, new RegExp(`fract\\(0\\.5 \\+ \\(printedIx \\+ printedIy\\) \\* ${lit(a)} \\+ printedK \\* ${lit(b)}\\)`));
+    assert.match(viewer, /float printedX = \(vPrintedPos\.x - printedMinX\) \* printedUnit;/, 'engine x from the lowest corner');
+    assert.match(viewer, /float printedY = \(printedMaxZ - vPrintedPos\.z\) \* printedUnit;/, 'engine y is viewer -z');
+    assert.match(viewer, /abs\(printedNormal\.y\) >= printedTopNz \* max\(length\(printedNormal\), 1e-20\)/);
+    assert.match(viewer, /printedDistance \* 0\.017453292519943295 \/ \(2\.0 \* printedCell\)/, 'a pair of cells');
+    assert.match(viewer, /smoothstep\(printedAaFrom, printedAaTo, max\(printedDxy \/ printedCell, printedDu\)\)/);
+    assert.match(viewer, /data\[row \+ 1\] = b\.dither \? 2 : \(b\.sublayers \? 1 : 0\);/);
+});
+
 test('the full-colour export result: mixed filaments for Bambu Studio, or layer bands', () => {
     const mixed = logic.exportResult({
         success: true, method: 'mixed', path: 'C:/prints/frog-full.3mf', readme: 'C:/prints/frog-full-how-to-print.txt',
@@ -1092,6 +1173,11 @@ test('the full-colour export result: mixed filaments for Bambu Studio, or layer 
     assert.ok(bands.lines.includes('0.12 mm layers, first layer 0.2 mm, 100 layers in all: 3 mixed colours cut into bands, 1,000 triangles became 5,000.'));
     assert.equal(logic.exportResult({ success: true, method: 'mixed', mixes: [] }, 'full').lines[0],
         'No colour needed mixing: each prints in one filament.');
+    const dither = logic.exportResult({ success: true, method: 'dither', path: 'C:/p/a.3mf', layer_mm: 0.12, first_layer_mm: 0.2,
+        layers: 100, faces_before: 1000, faces_after: 50000, mixed_colours: 3, backing: null, segment_mm: 4 }, 'full', 'none');
+    assert.equal(dither.stepsLabel, 'Before you print, in your slicer:');
+    assert.ok(dither.lines.includes('0.12 mm layers, first layer 0.2 mm, 100 layers in all: 3 mixed colours cut into patches, 1,000 triangles became 50,000.'));
+    assert.ok(dither.lines.includes('Patches 4 mm long on the walls and 1 mm squares on flat tops, each one filament.'));
     assert.equal(logic.exportError({ success: false }, 'full'),
         'The full-colour 3MF could not be saved. Try again. If it keeps happening, the Console has the details.');
 });

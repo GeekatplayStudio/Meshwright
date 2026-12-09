@@ -545,7 +545,7 @@ class AppApi:
     @_guarded
     def export_full_colour(self, path: str = "", printer_id: str = "", method: str = "mixed", layer_mm: float = 0.0,
                            first_layer_mm: float = 0.0, backing: str = "auto", scale_unit: str = "mm",
-                           inks=None) -> dict:
+                           inks=None, segment_mm: float = 0.0) -> dict:
         """
         The full-colour 3MF. The window sends no path and is asked where with the save
         dialog; what the engine can refuse first (no full-colour paint, no tool for the
@@ -555,12 +555,12 @@ class AppApi:
         if not path:
             with self.svc.lock:
                 self.svc._full_export_plan(self.svc._full_painted(), printer_id, method, layer_mm, first_layer_mm,
-                                           backing, inks)
+                                           backing, inks, segment_mm)
             path = self._save_dialog(self.svc.default_export_name("-full-colour", ".3mf"), _MIXED_3MF)
             if not path:
                 return {"success": False, "canceled": True}
         return self.svc.export_full_colour(path, printer_id, method, layer_mm, first_layer_mm, backing, scale_unit,
-                                           inks)
+                                           inks, segment_mm)
 
     @_guarded
     def mixing_card(self, path: str = "", printer_id: str = "", layer_mm: float = 0.0,

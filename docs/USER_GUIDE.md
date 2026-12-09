@@ -464,7 +464,8 @@ themselves, and **Out of reach** marks the colours the loaded filaments cannot m
 
 **Layers** shows each mixed colour as the stripes of filament it is made of, at the layer height
 and first layer chosen under *Export full colour* below: with Bambu Studio's mixed filaments, thin
-sublayers of each filament inside every layer; with layer bands, one filament a layer in turn.
+sublayers of each filament inside every layer; with layer bands, one filament a layer in turn;
+with dithered patches, the small scattered patches the file holds, at the patch length chosen.
 Under it, the **Seen from** slider goes from *Up close* (25 cm) through *Arm's length* (60 cm)
 to *Across the room* (4 m). The further away, the more the stripes blend into the mixed colour, as
 they do for the eye: at 0.12 mm most mixes look like one colour from arm's length, while at 0.2 mm
@@ -485,7 +486,7 @@ would put a colour your tools can reach out of reach.
 
 #### Printing it: Export full colour
 
-Under the cost line, **Export full colour** saves a 3MF in one of two ways:
+Under the cost line, **Export full colour** saves a 3MF in one of three ways:
 
 - **Bambu Studio mixed filaments** (recommended). Filament 1 in the file is tool 1 of your printer,
   filament 2 is tool 2, and so on (with no printer chosen, the filaments listed under Inks, in that
@@ -502,9 +503,19 @@ Under the cost line, **Export full colour** saves a 3MF in one of two ways:
   30 % yellow prints 7 layers of cyan to 3 of yellow in every 10). Bambu Studio, Orca Slicer and
   Creality Print open it painted. Set the slicer to **the same layer height and first layer**: any
   other height prints the colours in the wrong layers.
+- **Dithered patches, any slicer.** Each mixed part of the surface is cut into small patches, one
+  filament each, scattered so they never line up in stripes or columns: on the walls, patches one
+  layer tall and a few millimetres long; on flat tops and gentle slopes, 1 mm squares. Each filament
+  gets its share of the patches (70 % cyan with 30 % yellow is 7 patches of cyan to 3 of yellow).
+  Unlike layer bands, **flat tops are mixed too**. Choose the **Patch length on walls**: *2 mm*
+  blends soonest but leaves more start and stop marks on the walls, *8 mm* prints the cleanest
+  walls but the patches are easier to see up close; *4 mm* is the middle, and a good start until
+  you have printed a test. In the slicer the model looks speckled up close; from arm's length it
+  reads as the mixed colour. Every filament of a mix is used in each layer, so the cost line counts
+  the changes as for mixed filaments. Set the slicer to the same layer height and first layer.
 
-1. Choose the method, the **Layer height** and the **First layer**. The cost line above counts at
-   these heights.
+1. Choose the method, the **Layer height** and the **First layer** (and, for dithered patches, the
+   **Patch length on walls**). The cost line above counts at these heights.
 2. Choose the **Backing inside the walls**: *Auto* puts white behind a light model and black behind
    a dark one, which makes the colours stronger; or pick *White*, *Black* or *None*.
 3. Click **Export full-colour 3MF…** and save it. The card lists the filaments by tool and the
@@ -516,10 +527,11 @@ Switching back to **One filament per colour** keeps the full-colour paint on the
 reduce the colours again. The ordinary **Export colour 3MF** takes at most 32 colours; with more, it
 says to use Export full colour.
 
-Layers mix on the sides of a model, not on its flat tops and bottoms: a flat face is printed in
-one layer, so it shows one filament of its recipe. If much of a mixed colour lies flat, or the
-model is too thin to hold a whole recipe, the card under the button says so; turn the model so
-those colours are on its sides.
+With mixed filaments and layer bands, layers mix on the sides of a model, not on its flat tops and
+bottoms: a flat face is printed in one layer, so it shows one filament of its recipe. If much of a
+mixed colour lies flat, or the model is too thin to hold a whole recipe, the card under the button
+says so; turn the model so those colours are on its sides, or choose dithered patches, which mix
+flat tops as well.
 
 **Make calibration card…** (under *Calibrate to your printer*) saves a small card of towers, one for each of the main mixes your tools can make,
 with a legend page beside it (*…-legend.html*) that says which tower is which, counting from the

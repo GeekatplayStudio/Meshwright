@@ -593,11 +593,37 @@ def test_the_layer_bands_cut_each_mix_in_its_cycle_and_count_what_the_preview_co
     assert out["slicer_steps"][0].startswith("Set the layer height to 0.12 mm and the first layer to 0.2 mm.")
 
 
+def test_dithered_patches_mix_walls_and_tops_in_proportion_and_stay_closed(svc, tmp_path):
+    svc.load(_coloured_box(tmp_path, [(10, "#ff0000"), (5, "#0000ff")]))
+    st = svc.current
+    slots = np.where(st.mesh.triangles_center[:, 2] < 5.0, 1, 2).astype(np.uint8)
+    slots[st.mesh.triangles_center[:, 2] > 9.99] = 1                      # the flat top mixed too
+    _push_hexes(svc, st, [_fine_hex([(0, 70), (2, 30)]), _fine_hex([(1, 100)])], slots)
+    out = svc.export_full_colour(str(tmp_path / "dither.3mf"), P3C, "dither", segment_mm=2)
+    assert out["success"] and out["method"] == "dither" and out["segment_mm"] == 2.0 and out["mixes"] == []
+    assert out["layer_mm"] == 0.12 and out["faces_after"] > out["faces_before"]
+    assert not any("flat faces" in n for n in out["notes"]), "a dithered top mixes"
+    assert "speckled up close" in out["slicer_steps"][-1]
+    # Every filament of a mix in every layer: as many changes as with sublayers.
+    assert out["stats"]["changes"] >= out["stats_cycle"]["changes"]
+    states, _ = _states_in_file(out["path"])
+    again = threemf.read(out["path"])
+    mesh = trimesh.Trimesh(again.vertices, again.faces, process=False)
+    assert mesh.is_watertight and mesh.volume == pytest.approx(st.mesh.volume, rel=1e-6)
+    area, centre = mesh.area_faces, mesh.triangles_center
+    for where in (centre[:, 2] < 5.0, centre[:, 2] > 9.99):              # the wall band, the top
+        mine = where & np.isin(states, [1, 3])
+        cyan = area[mine & (states == 1)].sum() / area[mine].sum()
+        assert cyan == pytest.approx(0.7, abs=0.06)
+    assert (states[(centre[:, 2] > 5.01) & (centre[:, 2] < 9.99)] == 2).all()
+
+
 @pytest.mark.parametrize("call, says", [
     (dict(printer_id=A1_MINI, backing="black"), "No tool holds black"),
     (dict(printer_id=ENDER), "holds one filament at a time"),
-    (dict(method="paint"), "Bambu Studio mixed filaments \\(mixed\\) or Layer bands \\(bands\\)"),
+    (dict(method="paint"), "mixed filaments \\(mixed\\), Layer bands \\(bands\\) or Dithered patches \\(dither\\)"),
     (dict(layer_mm=0.5), "layer height must be between 0.04 and 0.4 mm"),
+    (dict(method="dither", segment_mm=0.5), "shorter than 1 mm"),
 ])
 def test_a_full_export_that_cannot_be_made_is_refused_in_words(svc, tmp_path, call, says):
     from engine.service import ServiceError
