@@ -6,6 +6,7 @@ import os
 import re
 import threading
 import time
+import weakref
 
 import numpy as np
 import trimesh
@@ -2993,6 +2994,109 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                   holds, layer_mm, nozzle_mm, scale_unit, purge_g)
             self._last_cost = (st.id, found)
             return {"success": True, "state_id": st.id, "estimate": found}
+
+    def compare_printers(self, printer_ids=None, material: str = "PLA", infill_percent: float = 15.0,
+                         scale_unit: str = "mm", price_per_kg: float = 0.0, price_per_litre: float = 0.0) -> dict:
+        """
+        The current model on several printers side by side (up to 8; none given = My
+        printers): fits the plate, detail finer than each can make, colours against its
+        slots, material, money and time; and which to use, with the reason. A price given is
+        used for printers with none of their own (one of My printers keeps its own). Changes nothing.
+        """
+        from engine import compare as CMP
+        from engine import printability as PA
+        from engine import printers as P
+
+        with self.lock:
+            st = self._require()
+            if isinstance(printer_ids, str):
+                printer_ids = [printer_ids]
+            ids = [str(i or "").strip().lower()[:120] for i in (printer_ids or []) if str(i or "").strip()]
+            notes = []
+            if not ids:
+                ids = list(P.catalogue().get("mine") or [])
+                if len(ids) > CMP.MAX_PRINTERS:
+                    notes.append(f"You have {len(ids)} printers in My printers; the first {CMP.MAX_PRINTERS} "
+                                 "are compared. Choose the printers to compare others.")
+                    ids = ids[:CMP.MAX_PRINTERS]
+            ids = list(dict.fromkeys(ids))
+            if not ids:
+                raise ServiceError("Choose the printers to compare, or add your own printers to My printers "
+                                   "(Print check, ☆ Add to My printers) and they are compared for you.")
+            if len(ids) > CMP.MAX_PRINTERS:
+                raise ServiceError(f"Compare up to {CMP.MAX_PRINTERS} printers at a time.")
+            unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
+            mm = float(UNITS.UNITS[unit][1])
+            prices = (float(V.number(price_per_kg, "price_per_kg", 0.0, 100000.0, 0.0)),
+                      float(V.number(price_per_litre, "price_per_litre", 0.0, 100000.0, 0.0)))
+            remembered = self._panel_printer
+            with self._job("compare", f"Comparing {len(ids)} printer{'s' if len(ids) != 1 else ''}", faces=len(st.mesh.faces)):
+                # Shared by every printer: the parts' sizes and one measurement of wall thickness.
+                _, lows, highs = self._parts(st)
+                sizes = (highs - lows) * mm
+                # Kept in the model's own units (the unit can change between compares), and
+                # without keeping the model alive once it is gone.
+                kept = getattr(self, "_compare_walls", None)
+                if kept is not None and kept[0]() is st.mesh:
+                    raw = kept[1]
+                else:
+                    found = PA._wall_thickness(st.mesh)
+                    raw = None if found is None else found["thickness"]
+                    self._compare_walls = (weakref.ref(st.mesh), raw)
+                walls = None if raw is None else raw * mm
+                rows = []
+                try:
+                    for printer_id in ids:
+                        rows.append(self._compare_row(st, printer_id, material, infill_percent, unit, sizes,
+                                                      walls, prices))
+                finally:
+                    self._panel_printer = remembered       # comparing is not choosing
+            best = CMP.recommend(rows)
+            if walls is None:
+                notes.append("Detail could not be measured: the model is not a closed solid. Press Repair, "
+                             "then compare again.")
+            self.log(f"Compared {len(rows)} printers: {best['why']}", "ok" if best["best"] else "warn")
+            return {"success": True, "state_id": st.id, "rows": rows, **best, "notes": notes}
+
+    def _compare_row(self, st, printer_id, material, infill_percent, unit, sizes, walls, prices=(0.0, 0.0)) -> dict:
+        from engine import compare as CMP
+        from engine import printers as P
+
+        try:
+            profile = P.profile(printer_id=printer_id)
+        except (P.PrinterGone, V.ValidationError) as why:
+            return {"id": printer_id, "name": printer_id, "error": str(why)}
+        machine = P.find(printer_id) or {}
+        if not machine:
+            return {"id": printer_id, "name": printer_id,
+                    "error": "That printer is not in the list. Choose it again in Print check."}
+        row = {"id": machine["id"], "name": profile["name"], "technology": profile["technology"],
+               "mine": bool(machine.get("mine")), "fit": CMP.fit(sizes, profile.get("build_mm")),
+               "detail": CMP.detail(walls, profile)}
+        resin = profile["technology"] == "resin"
+        if st.paint is not None and not resin:
+            try:
+                plan = self.filament_changes(holds=0, layer_mm=profile["layer_mm"], scale_unit=unit,
+                                             printer_id=machine["id"])["plan"]
+                row["colours"] = {"used": plan["filaments"], "holds": plan["holds"], "by_hand": plan["by_hand"],
+                                  "changes": plan["changes"], "purge_g": (plan.get("purge") or {}).get("grams")}
+            except ServiceError as why:
+                row["colours"] = {"note": str(why)}
+        elif st.paint is not None:
+            row["colours"] = {"used": 1, "holds": 1, "by_hand": 0, "changes": 0,
+                              "note": "A resin printer prints one colour: paint it afterwards."}
+        try:
+            # The printer's own price first (one of My printers), else the one given.
+            per_kg = float(machine.get("price_per_kg") or 0.0) or prices[0]
+            per_litre = float(machine.get("price_per_litre") or 0.0) or prices[1]
+            est, _ = self._cost(st, machine["id"], material, infill_percent, per_kg, per_litre, 0, 0.0, 0.0,
+                                unit, -1.0)
+            row["estimate"] = {k: est.get(k) for k in ("grams", "ml", "cost", "seconds", "duration",
+                                                       "purge_g", "band", "calibrated", "technology")}
+        except ServiceError as why:
+            row["estimate"] = None
+            row["estimate_error"] = str(why)
+        return row
 
     def calibrate_cost(self, slicer_grams: float = 0.0, slicer_minutes: float = 0.0, printer_id: str = "",
                        material: str = "PLA", infill_percent: float = 15.0, price_per_kg: float = 0.0,

@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.8.1-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.9.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -66,7 +66,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.8.1.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.9.0.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -351,7 +351,7 @@ Specks of colour smaller than the nozzle can print are folded into their surroun
 
 #### Print check — will it actually print?
 
-Choose the printer this model is going to, and Meshwright measures whether the detail in it is something that machine can physically make. **Over 230 machines** are built in — resin and filament, from Elegoo, Anycubic, Phrozen, Creality, Bambu Lab, Prusa and two dozen other makers — and if you have a slicer installed, its machines are offered too, marked *on this PC*. Nozzle, pixel pitch and layer height can all be typed over, because a nozzle is a consumable and you know what is fitted. **My printers** keeps the machines you own at the top of the list, one click away, each with its nickname, the nozzle fitted, the spools loaded and your prices; press **☆ Add to My printers**, or **create your own** printer for one that is not in the list.
+Choose the printer this model is going to, and Meshwright measures whether the detail in it is something that machine can physically make. **Over 230 machines** are built in — resin and filament, from Elegoo, Anycubic, Phrozen, Creality, Bambu Lab, Prusa and two dozen other makers — and if you have a slicer installed, its machines are offered too, marked *on this PC*. Nozzle, pixel pitch and layer height can all be typed over, because a nozzle is a consumable and you know what is fitted. **My printers** keeps the machines you own at the top of the list, one click away, each with its nickname, the nozzle fitted, the spools loaded and your prices; press **☆ Add to My printers**, or **create your own** printer for one that is not in the list. Own more than one? **Compare printers** puts the model on all of them side by side (fits, detail, colours, cost and time) and says which to use.
 
 The limit is a different number on the two kinds of machine. A resin printer is bounded by its screen — an Elegoo Mars 4 Ultra is 153.4 mm across 8520 pixels, so one pixel is 18 µm and about two of them is the finest thing it can cure. A filament printer is bounded by its nozzle, which cannot lay a line narrower than itself. **The same model can be perfect on one and hopeless on the other**, and now tells you which.
 
@@ -566,7 +566,7 @@ the installed program is its own server:
 } }
 ```
 
-87 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+88 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
 retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, printer check and your own printers, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and

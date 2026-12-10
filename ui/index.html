@@ -1592,6 +1592,39 @@
                     </details>
                 </section>
 
+                <!-- Compare printers: compare.js. The model on several printers side by side
+                     (compare_printers): fits, detail, colours, material, cost and time, and which
+                     to use. Changes nothing; shut until wanted. -->
+                <section class="card card-fold" id="cardCompare">
+                    <details id="compareFold" data-fold="compare">
+                        <summary><h2>Compare printers <span class="card-sub">which one to print on</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">This model on several printers side by side: whether it fits, how much of
+                            its detail each can make, the colours, the material, the cost and the time. Then which one
+                            to use, and why. Nothing on the model is changed.</p>
+                            <p class="compare-which" id="compareWhich">Compares all of My printers.</p>
+
+                            <details class="colour-sub compare-choose" id="compareChooseFold">
+                                <summary>Choose the printers</summary>
+                                <p class="hint">Tick up to 8. Your own printers are listed first; add any other
+                                printer to see how it would do.</p>
+                                <div class="compare-list hidden" id="compareList" role="group" aria-label="Printers to compare"></div>
+                                <select id="compareAdd" aria-label="Add a printer to compare" title="Add a printer to compare"></select>
+                                <p class="hint compare-choose-note hidden" id="compareChooseNote" role="status"></p>
+                                <button type="button" class="link hidden" id="btnCompareMine">Back to all of My printers</button>
+                            </details>
+
+                            <p class="hint compare-settings" id="compareSettings"><span id="compareSettingsText"></span>
+                                <button type="button" class="link" id="btnCompareCost">Change</button></p>
+                            <button type="button" id="btnCompare" class="btn btn-primary wide" disabled
+                                    title="Works out how this model would print on each printer. Changes nothing.">Compare</button>
+                            <p class="hint compare-state hidden" id="compareState" role="status"></p>
+                            <div class="print-doubt hidden" id="compareError" role="alert"></div>
+                            <div class="compare-result hidden" id="compareResult" aria-live="polite"></div>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- Walls: for every print, coloured or not. The ids keep their colour- names
                      because colour.js runs them. -->
                 <section class="card card-fold" id="cardWalls">
@@ -2162,6 +2195,7 @@
 <script src="js/colour.js"></script>
 <script src="js/slicer.js"></script>
 <script src="js/cost.js"></script>
+<script src="js/compare.js"></script>
 <script src="js/flow.js"></script>
 <script src="js/walker.js"></script>
 <script src="js/pack.js"></script>

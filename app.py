@@ -1144,6 +1144,12 @@ class AppApi:
                                       holds, layer_mm, nozzle_mm, scale_unit, purge_g)
 
     @_guarded
+    def compare_printers(self, printer_ids=None, material: str = "PLA", infill_percent: float = 15.0,
+                         scale_unit: str = "mm", price_per_kg: float = 0.0, price_per_litre: float = 0.0) -> dict:
+        return self.svc.compare_printers(printer_ids, material, infill_percent, scale_unit, price_per_kg,
+                                         price_per_litre)
+
+    @_guarded
     def calibrate_cost(self, slicer_grams: float = 0.0, slicer_minutes: float = 0.0, printer_id: str = "",
                        material: str = "PLA", infill_percent: float = 15.0, price_per_kg: float = 0.0,
                        price_per_litre: float = 0.0, holds: int = 0, layer_mm: float = 0.0,

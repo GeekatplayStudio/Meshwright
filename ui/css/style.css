@@ -1817,6 +1817,60 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 .cost-cal-note.good { color: var(--good); }
 .cost-cal-state { font-size: 12px; color: var(--good); display: flex; gap: 8px; align-items: baseline; }
 
+/* -------------------------------------------------------------- Compare printers
+   The recommendation first, then one block per printer: two columns of figures,
+   each with how far off it may be right under it, as in Cost and time. */
+.compare-which { font-size: 12px; color: var(--text); margin-bottom: 2px; overflow-wrap: anywhere; }
+.compare-list { display: flex; flex-direction: column; gap: 5px; max-height: 240px; overflow-y: auto; }
+.compare-pick { display: flex; align-items: flex-start; gap: 6px; }
+.compare-pick .check { flex: 1; min-width: 0; }
+.compare-pick .check span { overflow-wrap: anywhere; }
+.compare-pick small { color: var(--muted); font-size: 11px; }
+.compare-pick .compare-drop { flex-shrink: 0; font-size: 12px; padding: 0 4px; line-height: 18px; }
+.compare-pick .compare-drop:hover { color: var(--bad); }
+.compare-star { font-style: normal; color: var(--accent); }
+#cardCompare select { width: 100%; font-size: 12px; background-color: var(--bg); }
+#cardCompare select:focus { border-color: var(--accent); }
+.compare-choose-note { color: var(--warn); }
+#btnCompareMine, .compare-settings .link, .compare-notes .link { font-size: 12px; text-decoration: underline; padding: 0; }
+.compare-settings { margin-top: 8px; }
+.compare-state { margin-top: 8px; }
+.compare-result { margin-top: 10px; transition: opacity .15s; }
+.compare-result.outdated .compare-why, .compare-result.outdated .compare-row { opacity: .55; }
+.compare-outdated-note { margin-top: 6px; color: var(--warn); }
+.compare-why { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 6px; background: var(--bg);
+    border: 1px solid var(--line); border-left: 3px solid var(--good); font-size: 12.5px; line-height: 1.45; user-select: text; }
+.compare-why.warn { border-left-color: var(--warn); }
+.compare-row { margin-top: 8px; padding: 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.compare-row.best { border-color: var(--good); box-shadow: inset 0 0 0 1px var(--good); }
+.compare-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.compare-name { font-weight: 600; color: var(--text); min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.compare-badge { flex-shrink: 0; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+    padding: 1px 6px; border-radius: 4px; background: var(--good); color: var(--bg); }
+.compare-cells { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+.compare-cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-left: 7px; border-left: 3px solid var(--line); }
+.compare-cell.good { border-left-color: var(--good); }
+.compare-cell.warn { border-left-color: var(--warn); }
+.compare-cell.bad { border-left-color: var(--bad); }
+.compare-cell-material { border-left-color: var(--accent); }
+.compare-cell-cost { border-left-color: var(--good); }
+.compare-cell-time { border-left-color: var(--info); }
+.compare-val { font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--text); font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere; user-select: text; }
+.compare-cell.bad .compare-val { color: var(--bad); }
+.compare-cell.warn .compare-val { color: var(--warn); }
+.compare-cell.muted .compare-val { color: var(--muted); font-weight: 500; }
+.compare-sub { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.compare-band { font-size: 11px; color: var(--warn); }
+.compare-band.good { color: var(--good); }
+.compare-row-note, .compare-row-error { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.compare-row.failed { border-left: 3px solid var(--warn); }
+.compare-row.failed .compare-head { margin-bottom: 0; }
+.card-fold .compare-row .btn.small.compare-use { margin-top: 10px; width: 100%; }
+.compare-use[aria-pressed="true"] { opacity: 1; color: var(--good); border-color: var(--good); }
+.compare-notes { margin-top: 10px; }
+.compare-to-repair { margin-top: 8px; }
+
 /* -------------------------------------------------------------- Make printable
    The steps to run, then one row per step with its outcome beside its name. */
 .flow-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 4px 0 10px; }

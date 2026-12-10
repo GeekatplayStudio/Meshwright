@@ -507,17 +507,23 @@ class ColourServiceMixin:
                 _fail("A resin printer prints in one material at a time, so there are no filament "
                       "changes to count. Choose a filament printer in Print check.")
             count = asked or P.filament_slots(machine)
-            key = (st.mesh, st.paint["slots"], layer, count, unit)
+            # One answer per layer height, slot count and unit, for this mesh and paint:
+            # comparing several printers asks for several at once.
             kept = getattr(self, "_changes_cache", None)
-            if kept is not None and kept[0] is key[0] and kept[1] is key[1] and kept[2:5] == key[2:]:
-                found = kept[5]
-            else:
+            if not (isinstance(kept, tuple) and len(kept) == 3 and kept[0] is st.mesh
+                    and kept[1] is st.paint["slots"]):
+                kept = self._changes_cache = (st.mesh, st.paint["slots"], {})
+            answers = kept[2]
+            found = answers.get((layer, count, unit))
+            if found is None:
                 try:
                     found = FCH.plan(st.mesh, st.paint["slots"], layer, count,
                                      mm_per_unit=UNITS.UNITS[unit][1])
                 except ValueError as why:
                     _fail(str(why))
-                self._changes_cache = key + (found,)
+                if len(answers) >= 12:
+                    answers.clear()
+                answers[(layer, count, unit)] = found
             out = dict(found, palette=len(st.paint["palette"]))
             if machine:
                 out["printer"] = P.display_name(machine)

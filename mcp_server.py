@@ -512,6 +512,22 @@ async def estimate_cost(ctx: Context, printer_id: str = "", material: str = "PLA
                       price_per_litre, holds, layer_mm, 0.0, scale_unit)
 
 
+@mcp.tool(**_hints("Compare printers", **LOOK))
+async def compare_printers(ctx: Context, printer_ids: list[str] | None = None, material: str = "PLA",
+                           infill_percent: float = 15.0, scale_unit: str = "mm", price_per_kg: float = 0.0,
+                           price_per_litre: float = 0.0) -> str:
+    """The current model on several printers side by side (up to 8 printer ids from list_printers;
+    empty = the user's My printers): `fit` (fits the plate, each part on its own, and the largest
+    scale that would), `detail` (share of the surface finer than the printer can make, and thin
+    enough to break), `colours` for a painted model (filaments used, held, spool swaps by hand,
+    purge), `estimate` (grams or ml, cost at the price kept with one of My printers, else at
+    price_per_kg / price_per_litre given, time). Then
+    `best` (a printer id, or none when nothing fits) and `why`, in words. The detail figure is quick,
+    for choosing; printability gives the full check for one printer. Changes nothing."""
+    return await _run(ctx, service.compare_printers, printer_ids, material, infill_percent, scale_unit,
+                      price_per_kg, price_per_litre)
+
+
 @mcp.tool(**_hints("Measure wall thickness", **LOOK))
 async def check_walls(ctx: Context, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> str:
     """Measure wall thickness and report where it is thinner than min_wall_mm (or what nozzle_mm can print)."""

@@ -41,7 +41,12 @@ The shape of a run:
 - **Synthetic pointer events cannot drive OrbitControls.** It takes a real pointer
   capture. Test the invariant instead — that an event does or does not reach it
 - **`pythonw.exe` in a venv runs the window in a child process**, so a window search by
-  the launcher's pid finds nothing. Search by title
+  the launcher's pid alone finds nothing. Build your own process tree (the launcher plus
+  every process whose parent chain leads to it) and take only windows whose owning PID
+  (GetWindowThreadProcessId) is in that tree. **Never pick windows by title**: browsers
+  show page titles, and a title match once sent WM_CLOSE to the user's Chrome window.
+  To close, send WM_CLOSE only to a window owned by your tree, or end your own tree by
+  PID; never anything else. Record foreign PIDs before launching and report any that vanish
 - A screenshot can catch a stale frame. If the picture disagrees with the DOM, probe the
   DOM again before believing the picture
 

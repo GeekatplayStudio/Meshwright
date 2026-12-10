@@ -2,6 +2,20 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.9.0] - 2026-12-10
+
+**Compare printers.** One model, several printers: which to print it on, and why.
+
+### Added
+- **Compare printers** card, under Cost and time. All of My printers, or up to eight you choose,
+  side by side: whether the model fits each plate (and the size at which it would), how much detail
+  is finer than each can make or thin enough to break, whether a painted model's filaments fit its
+  slots, and the material, money and time.
+- A **recommendation** in words: the printer that fits, keeps the detail, needs the fewest spool
+  swaps by hand, then costs least or prints quickest. **Use this printer** chooses it in Print check.
+- Quick after the first time: three printers in under a second on a model of a million faces.
+- For AI assistants: `compare_printers` (88 tools).
+
 ## [2.8.1] - 2026-12-10
 
 **Load your printer, and what changes throw away.** Colour printing now says where each filament

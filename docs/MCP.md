@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-87 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+88 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -78,6 +78,7 @@ that `undo` takes back) or *saving* (writes a file).
 | `remove_my_printer` | `printer` | Forget one of My printers, by id or nickname |
 | `check_printer` | `printer_id` or `technology` + `nozzle_mm` / `pixel_um`, `layer_mm`, `thorough` | What is too fine for that printer, and whether it fits |
 | `estimate_cost` | `printer_id`, `material="PLA"`, `infill_percent=15`, `price_per_kg`, `price_per_litre`, `holds`, `layer_mm`, `scale_unit` | Rough grams and metres of filament (or ml of resin), the money, and print time, each with its error band. A painted model adds its filament changes. Supports are not counted; needs a closed solid |
+| `compare_printers` | `printer_ids=[]`, `material="PLA"`, `infill_percent=15`, `scale_unit="mm"` | *Looking.* The model on up to 8 printers side by side (empty = My printers): fits the plate (and the scale that would), share of the surface finer than each printer can make, colours against its slots (swaps by hand, purge), grams or ml, cost and time. Then `best` and `why`, in words |
 | `check_walls` | `min_wall_mm`, `nozzle_mm` | Where walls are too thin |
 | `measure_ring` | — | Ring size (ISO/US), roundness, thinnest wall |
 | `colour_info` | — | The model's colours and filament painting |

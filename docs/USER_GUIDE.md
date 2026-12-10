@@ -869,6 +869,26 @@ estimates for that printer come much closer. **Forget** goes back to the default
 
 The model must be a closed solid to be weighed; if it is not, press **Repair** first.
 
+## Compare printers — which one to use
+
+With more than one printer, the **Compare printers** card, under Cost and time, puts the model on
+them side by side: all of **My printers**, or up to eight you choose. Press **Compare**. For each
+printer it says:
+
+- whether the model **fits** its plate (each part on its own, if the model is in parts), and if not,
+  the size at which it would;
+- how much **detail** is finer than that printer can make, and how much is thin enough to break;
+- for a painted model, whether it **holds all the filaments** or how many spools you swap by hand;
+- the **material, money and time**, as Cost and time works them out (with the material and infill
+  chosen there, and the price kept with each of My printers, or else the price typed there).
+
+Above the list, Meshwright says which printer to use and why: one that fits first, then one that
+keeps all the detail, then the fewest swaps by hand, then the cheapest (when every printer has a
+price) or the quickest. **Use this printer** chooses it in Print check.
+
+The detail figure is quick, to choose between printers. For the full check on the printer you
+chose, use **Print check**. Comparing changes nothing on the model.
+
 ## Stand for printing — which way up
 
 Some surfaces face down too flatly to print on thin air: the printer needs supports under them, which
