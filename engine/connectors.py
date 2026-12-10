@@ -215,8 +215,17 @@ def _key_for(own, points, r, centre, d, depth, clearance, wall, depth_room):
     return {"x": float(points[k][0]), "y": float(points[k][1]), "d": dk, "depth": key_depth, "role": "key"}, None
 
 
+def grid_for(grids, k, own, area, total, grid: int = GRID):
+    """`_grid_in` for outline `k`, kept in `grids` (a dict, or None) for whatever plans next on this face."""
+    if grids is None:
+        return _grid_in(own, area, total, grid)
+    if k not in grids:
+        grids[k] = _grid_in(own, area, total, grid)
+    return grids[k]
+
+
 def plan(rings, *, clearance: float, wall: float, depth_room, diameter=None, depth=None, keyed: bool = True,
-         technology: str = "fdm", word: str = "pin", grid: int = GRID):
+         technology: str = "fdm", word: str = "pin", grid: int = GRID, grids=None):
     """
     Where the pins go on a cut face of `rings` (2D, mm; outlines anticlockwise, holes
     clockwise), how wide and how deep. Every outline gets a pin of its own, sized from
@@ -224,16 +233,17 @@ def plan(rings, *, clearance: float, wall: float, depth_room, diameter=None, dep
     `depth_room(point, radius)`: how far the material goes behind the cut face within
     `radius` of `point`. Returns ([{x, y, d, depth, role}], outlines left without a
     pin, notes for the person). Raises ConnectorError when no outline takes a pin.
+    `grids`: a dict the points tried on each outline are kept in, for labels after.
     """
     groups = outline_groups(rings)
     total = sum(area for area, _ in groups)
     pins, skipped, notes, refusal = [], 0, [], None
-    for area, own in groups:
+    for k, (area, own) in enumerate(groups):
         if sum(p["role"] != "key" for p in pins) >= MAX_PINS:
             skipped += 1
             continue
         try:
-            points, r, spacing = _grid_in(own, area, total, grid)
+            points, r, spacing = grid_for(grids, k, own, area, total, grid)
             if not len(points):
                 raise ConnectorError(too_narrow(wall))
             centre, most = _best_near(own, points[int(np.argmax(r))], spacing)
@@ -324,6 +334,56 @@ class Behind:
         inside = good & (s >= 0) & (t >= 0) & (s + t <= 1)
         if inside.any():
             best = min(best, float((h[:, 0] + s * dh1 + t * dh2)[inside].min()))
+        return float(best)
+
+    def within_box(self, centre, half_w: float, half_h: float, angle: float) -> float:
+        """
+        As `within`, over a rectangle: `half_w` along `angle` (in the flat view) and
+        `half_h` across it, centred on `centre`. Exact: the lowest point of each face over
+        the box is a corner of the face inside it, a corner of the box on the face, or
+        where an edge of the face crosses the box's edge.
+        """
+        cx, cy = float(centre[0]), float(centre[1])
+        reach = float(np.hypot(half_w, half_h))
+        near = np.flatnonzero((self.hi[:, 0] >= cx - reach) & (self.lo[:, 0] <= cx + reach)
+                              & (self.hi[:, 1] >= cy - reach) & (self.lo[:, 1] <= cy + reach))
+        if not len(near):
+            return float("inf")
+        f = self.faces[near]
+        c, s_ = np.cos(angle), np.sin(angle)
+        q = self.flat[f] - np.array([cx, cy])
+        p = np.stack([q[..., 0] * c + q[..., 1] * s_, -q[..., 0] * s_ + q[..., 1] * c], axis=-1)   # box frame
+        h = self.height[f]
+        best = np.inf
+        # Each edge's part inside the box (Liang-Barsky): its two ends.
+        a, d = p, np.roll(p, -1, axis=1) - p
+        dh = np.roll(h, -1, axis=1) - h
+        t0, t1 = np.zeros(h.shape), np.ones(h.shape)
+        ok = np.ones(h.shape, dtype=bool)
+        for axis, half in ((0, half_w), (1, half_h)):
+            dd = d[..., axis]
+            flat = np.abs(dd) < 1e-12
+            ok &= ~(flat & (np.abs(a[..., axis]) > half))
+            safe = np.where(flat, 1.0, dd)
+            ta, tb = (-half - a[..., axis]) / safe, (half - a[..., axis]) / safe
+            t0 = np.where(flat, t0, np.maximum(t0, np.minimum(ta, tb)))
+            t1 = np.where(flat, t1, np.minimum(t1, np.maximum(ta, tb)))
+        ok &= t0 <= t1
+        if ok.any():
+            best = min(best, float(np.minimum(h + t0 * dh, h + t1 * dh)[ok].min()))
+        # The box's corners that lie on a face.
+        e1, e2 = p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]
+        det = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+        good = np.abs(det) > 1e-12 * np.maximum((e1 * e1).sum(axis=1), 1e-300)
+        det = np.where(good, det, 1.0)
+        dh1, dh2 = h[:, 1] - h[:, 0], h[:, 2] - h[:, 0]
+        for kx, ky in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            qx, qy = kx * half_w - p[:, 0, 0], ky * half_h - p[:, 0, 1]
+            u_ = (qx * e2[:, 1] - qy * e2[:, 0]) / det
+            v_ = (e1[:, 0] * qy - e1[:, 1] * qx) / det
+            on = good & (u_ >= 0) & (v_ >= 0) & (u_ + v_ <= 1)
+            if on.any():
+                best = min(best, float((h[:, 0] + u_ * dh1 + v_ * dh2)[on].min()))
         return float(best)
 
 

@@ -13,12 +13,14 @@
  * the sheet. The engine says, quickly, how big the cut face would be there
  * (cut_preview), and the card says it in words. With both parts kept, "Join the parts
  * with" adds pins (a peg on one part, a hole in the other) or dowels (holes in both,
- * the dowels printed beside the model) across the cut, so the parts line up.
+ * the dowels printed beside the model) across the cut, so the parts line up, and
+ * "Label both cut faces" cuts the same letters into both faces (engine/labels.py).
  *
  * A third has a model bigger than the printer's plate. Fit your printer asks the engine
  * (fit_plan, a quiet look) whether it fits the printer chosen in Print check, and if not
  * how it would be cut; Cut to fit cuts it into the fewest parts that each fit
- * (cut_to_fit), and Lay out on the plate puts the parts flat on the plate (lay_out).
+ * (cut_to_fit), lettering the cut faces A, B, C... when asked, and Lay out on the plate
+ * puts the parts flat on the plate (lay_out).
  *
  * The rules and the words are in `logic`, apart from the page, so they can be tested
  * (tests/test_cut_logic.cjs): the three directions and what each side is called,
@@ -49,6 +51,11 @@
     const JOIN_MAX = 20;
     const CLEARANCE_MAX = 1;
     const CLEARANCE = { fdm: 0.2, resin: 0.1 };
+    // Part labels (engine/labels.py): the most characters, and the letter sizes that
+    // print clearly (smaller in resin); 0 is Auto, the largest that fits the face.
+    const LABEL_CHARS = 8;
+    const LABEL_MAX = 40;
+    const LABEL_MIN = { fdm: 5, resin: 3 };
 
     /* The three ways to cut. `normal` is in the engine's space (Z up); the positive
        side of it is "above". In the viewer, engine +X is to the right and engine +Y
@@ -89,6 +96,7 @@
     const logic = {
         DIRECTIONS, ORDER, KEEPS, GAP_DEFAULT, GAP_MIN, GAP_MAX, FLAT_DEFAULT, FLAT_MIN, FLAT_MAX,
         SMALL_AREA, STEP, SLIDE_MS, AXES, PLAN_MS, JOINS, JOIN_MIN, JOIN_MAX, CLEARANCE_MAX,
+        LABEL_CHARS, LABEL_MAX,
 
         dir(key) {
             return DIRECTIONS[key] || DIRECTIONS.across;
@@ -240,14 +248,74 @@
             return 'Pins: a peg on one part fits a hole in the other. Dowels: holes in both parts, and separate dowels to push in.';
         },
 
+        /* The label as typed: spaces tidied, empty is Auto (the next free letter), else
+           up to 8 characters. {ok, value, error}. */
+        labelText(value) {
+            const t = String(value == null ? '' : value).split(/\s+/).filter(Boolean).join(' ');
+            if (!t) return { ok: true, value: '', error: '' };
+            if ([...t].length > LABEL_CHARS) {
+                return { ok: false, value: '', error: `A label can be up to ${LABEL_CHARS} characters, so it stays big enough to read. `
+                    + 'Shorten it, or leave the box empty for the next free letter.' };
+            }
+            return { ok: true, value: t, error: '' };
+        },
+
+        /* The smallest letters that print clearly on the printer chosen in Print check. */
+        labelMin(technology) {
+            return technology === 'resin' ? LABEL_MIN.resin : LABEL_MIN.fdm;
+        },
+
+        /* The letter size as typed: empty or 0 is Auto (value 0), else from the printer's
+           smallest (5 mm filament, 3 mm resin) to 40 mm, to a tenth. {ok, value, error}. */
+        labelSize(value, technology) {
+            const blank = value == null || (typeof value === 'string' && value.trim() === '')
+                || (typeof value === 'number' && Number.isNaN(value));
+            if (blank) return { ok: true, value: 0, error: '' };
+            const v = typeof value === 'number' ? value : logic.parse(value);
+            if (!Number.isFinite(v)) {
+                return { ok: false, value: 0, error: 'Type the letter size in millimetres, or leave the box empty for Auto.' };
+            }
+            if (Math.abs(v) < 1e-9) return { ok: true, value: 0, error: '' };
+            const least = logic.labelMin(technology);
+            if (v < least - 1e-9 || v > LABEL_MAX + 1e-9) {
+                const kind = technology === 'resin' ? 'resin' : 'filament';
+                return { ok: false, value: 0, error: `Choose letters from ${least} to ${LABEL_MAX} mm tall, or leave the box empty for Auto. `
+                    + `Smaller letters do not print clearly on a ${kind} printer.` };
+            }
+            return { ok: true, value: round1(v), error: '' };
+        },
+
+        /* The line under "Label both cut faces": what it does, or why it waits. */
+        labelHint({ keep = 'both' } = {}) {
+            if (keep !== 'both') return 'Labels mark the two faces that go together: choose Both parts under Keep to add them.';
+            return 'The same letters are cut into both faces, so you can tell which go together. '
+                + 'They are cut in, not raised, so the faces still meet flat.';
+        },
+
+        /* The line under the label boxes, for the printer chosen in Print check. */
+        labelBoxHint(technology) {
+            const least = logic.labelMin(technology);
+            const kind = technology === 'resin' ? 'resin' : 'filament';
+            return 'Leave Label empty for the next free letter: A, then B, and so on. Leave Letter size empty and Meshwright '
+                + `picks the largest that fits the cut face. Letters smaller than ${least} mm do not print clearly in ${kind}.`;
+        },
+
+        /* What cut_to_fit is sent: the printer chosen in Print check, the engine's own
+           build size, margin and gap, the model's unit, and labels (true) or none (null). */
+        fitArgs({ printer = null, unit = 'mm', labels = false } = {}) {
+            return [logic.printerArg(printer), null, null, null, unit, labels ? true : null];
+        },
+
         /* What is remembered between visits: the direction, the part kept, the gap, the
-           flat-bottom height, and what joins the parts. Never the position: it belongs
-           to one model. */
+           flat-bottom height, what joins the parts, and the labels. Never the position:
+           it belongs to one model. */
         cleanPrefs(saved) {
             const s = saved && typeof saved === 'object' ? saved : {};
             const flat = logic.parse(s.flat);
             const size = logic.joinSize(s.joinSize);
             const clearance = logic.joinClearance(s.joinClearance);
+            // Kept if any printer can make it; the printer chosen is checked at the cut.
+            const letters = logic.labelSize(s.labelSize, 'resin');
             return {
                 dir: DIRECTIONS[s.dir] ? s.dir : 'across',
                 keep: KEEPS.includes(s.keep) ? s.keep : 'both',
@@ -257,6 +325,11 @@
                 joinSize: size.ok && size.value > 0 ? size.value : '',
                 joinClearance: clearance.ok && clearance.value != null ? clearance.value : '',
                 joinKey: s.joinKey !== false,
+                label: s.label === true,
+                // Never brought back: a label typed for one cut would mark the next the same.
+                labelText: '',
+                labelSize: letters.ok && letters.value > 0 ? letters.value : '',
+                fitLabel: s.fitLabel === true,
             };
         },
 
@@ -363,11 +436,14 @@
         },
 
         /* Check the Cut part and put it as cut_plane takes it:
-           {ok, error, args: [normal, offset_mm, keep, gap_mm | null, connectors | null]}.
+           {ok, error, args: [normal, offset_mm, keep, gap_mm | null, connectors | null, labels | null]}.
            `join` is 'none', 'pin' or 'dowel'; `size` and `clearance` are the boxes as
-           typed; `keyed` adds the smaller key pin. Pins join two parts, so with one part
-           kept nothing is asked for and the boxes are not looked at. */
-        validateCut({ dir = 'across', position, length, keep = 'both', gap, join = 'none', size, clearance, keyed = true } = {}) {
+           typed; `keyed` adds the smaller key pin. `label` ticks "Label both cut faces";
+           `labelText` and `labelSize` are its boxes as typed, `technology` the printer's
+           ('fdm' or 'resin'), which sets the smallest letters. Pins and labels are for two
+           parts, so with one part kept nothing is asked for and the boxes are not looked at. */
+        validateCut({ dir = 'across', position, length, keep = 'both', gap, join = 'none', size, clearance, keyed = true,
+            label = false, labelText, labelSize, technology } = {}) {
             const d = logic.dir(dir);
             if (!(Number(length) > 0)) return { ok: false, error: 'Wait a moment: the model is still being measured.' };
             const p = Number(position);
@@ -382,7 +458,60 @@
                 if (!c.ok) return { ok: false, error: c.error };
                 connectors = { kind: join, diameter_mm: s.value, clearance_mm: c.value, count: keyed ? 2 : 1 };
             }
-            return { ok: true, error: '', args: [d.normal.slice(), p, k, k === 'both' ? logic.clampGap(gap) : null, connectors] };
+            let labels = null;
+            if (k === 'both' && label) {
+                const t = logic.labelText(labelText);
+                if (!t.ok) return { ok: false, error: t.error };
+                const h = logic.labelSize(labelSize, technology);
+                if (!h.ok) return { ok: false, error: h.error };
+                labels = { text: t.value, height_mm: h.value };
+            }
+            return { ok: true, error: '', args: [d.normal.slice(), p, k, k === 'both' ? logic.clampGap(gap) : null, connectors, labels] };
+        },
+
+        /* "A", "A and B", "A, B and C". */
+        listWords(words) {
+            const w = (Array.isArray(words) ? words : []).map(String);
+            if (w.length < 2) return w.join('');
+            return `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}`;
+        },
+
+        /* The texts of labels the engine cut, each once, in order. */
+        labelTexts(placed) {
+            const seen = [];
+            for (const p of Array.isArray(placed) ? placed : []) {
+                const t = p && typeof p.text === 'string' ? p.text : '';
+                if (t && !seen.includes(t)) seen.push(t);
+            }
+            return seen;
+        },
+
+        /* The engine's own notes, kept only where they are words. */
+        noteList(notes) {
+            return (Array.isArray(notes) ? notes : []).filter(n => typeof n === 'string' && n);
+        },
+
+        /* What the labels the engine cut say: {lines, notes}. `made` is res.cut.labels:
+           {text, labels: [{text, height_mm, depth_mm, turned}], notes}. */
+        labelLines(made) {
+            const placed = (made && Array.isArray(made.labels) ? made.labels : []).filter(p => p && typeof p.text === 'string' && p.text);
+            const lines = [];
+            if (placed.length) {
+                const heights = placed.map(p => Number(p.height_mm)).filter(v => v > 0);
+                const depths = placed.map(p => Number(p.depth_mm)).filter(v => v > 0);
+                const lo = Math.min(...heights), hi = Math.max(...heights);
+                const parts = [];
+                if (heights.length) parts.push(lo === hi ? `${logic.mm(lo)} mm letters` : `${logic.mm(lo)} to ${logic.mm(hi)} mm letters`);
+                if (depths.length) parts.push(`${logic.mm(Math.max(...depths))} mm deep`);
+                const texts = logic.labelTexts(placed);
+                lines.push(`Labelled both cut faces ${logic.listWords(texts)}${parts.length ? ` (${parts.join(', ')})` : ''}.`);
+                const turned = logic.labelTexts(placed.filter(p => p.turned));
+                if (turned.length) {
+                    lines.push(turned.length === 1 ? `Label ${turned[0]} is turned on its side to fit.`
+                        : `Labels ${logic.listWords(turned)} are turned on their side to fit.`);
+                }
+            }
+            return { lines, notes: logic.noteList(made && made.notes) };
         },
 
         /* What the pins or dowels the engine added say: {lines, notes}. `con` is
@@ -459,24 +588,29 @@
             const keep = KEEPS.includes(cut.keep) ? cut.keep : 'both';
             if (keep === 'both') {
                 const status = `Cut in two: the ${d.upper} part was moved ${logic.mm(cut.gap_mm)} mm ${d.moved}, so the parts are separate pieces.`;
+                const labelled = cut.labels && typeof cut.labels === 'object'
+                    ? logic.labelLines(cut.labels) : { lines: [], notes: [] };
                 const con = cut.connectors;
                 if (con && typeof con === 'object' && (con.kind === 'pin' || con.kind === 'dowel')) {
                     const join = logic.joinLines(con, d.key);
+                    const notes = [...join.notes, ...labelled.notes];
                     return {
-                        status, kind: join.notes.length ? 'warn' : 'ok', notes: join.notes,
+                        status, kind: notes.length ? 'warn' : 'ok', notes,
                         lines: [
                             status,
                             `Both cut faces are closed flat (${area} each).`,
+                            ...labelled.lines,
                             ...join.lines,
                             'Undo puts the model back together.',
                         ],
                     };
                 }
                 return {
-                    status, kind: 'ok', notes: [],
+                    status, kind: labelled.notes.length ? 'warn' : 'ok', notes: labelled.notes,
                     lines: [
                         status,
                         `Both cut faces are closed flat (${area} each).`,
+                        ...labelled.lines,
                         'In your slicer, lay each part on its flat cut face for the cleanest print, then glue the parts together.',
                         'Undo puts the model back together.',
                     ],
@@ -602,8 +736,13 @@
             const printer = fit.printer || 'printer';
             const status = `Cut into ${logic.count(fit.parts, 'part')} so each fits the ${printer}. Lay them out next.`;
             const apart = Number(fit.gap_mm) > 0 ? `The parts are ${logic.mm(fit.gap_mm)} mm apart` : 'The parts are apart';
-            const lines = [status, `${apart}, and every cut face is closed flat.`, 'Undo puts the model back together.'];
-            return { status, kind: 'ok', notes: [], lines };
+            const lines = [status, `${apart}, and every cut face is closed flat.`];
+            const texts = logic.labelTexts(fit.labels);
+            if (texts.length) lines.push(`Labelled the cut faces ${logic.listWords(texts)}.`);
+            lines.push('Undo puts the model back together.');
+            // Labels the engine found no room for, and the like: things to check.
+            const notes = logic.noteList(fit.label_notes);
+            return { status, kind: notes.length ? 'warn' : 'ok', notes, lines };
         },
 
         /* What the result of Lay out says: {status, lines, notes, kind}. */
@@ -701,7 +840,7 @@
     let part = 'cut';          // which part the sheet shows: 'cut' or 'flat'
     let busy = false;
     let checking = false;      // the "Checking the cut model" toast is up
-    let fieldError = false;    // the Cut error box says a pin box holds a number out of range
+    let fieldError = false;    // the Cut error box says a pin or label box holds a number out of range
     const channels = {
         cut: { timer: 0, inflight: false, asked: '', wanted: '', args: null, seq: 0, answer: null },
         flat: { timer: 0, inflight: false, asked: '', wanted: '', args: null, seq: 0, answer: null },
@@ -992,12 +1131,27 @@
         $('cutJoinMore').classList.toggle('hidden', !both || prefs.join === 'none');
         $('cutJoinKeyText').textContent = `Add a smaller key ${prefs.join === 'dowel' ? 'dowel' : 'pin'} so they only fit one way`;
         $('cutJoinClear').placeholder = logic.fine(logic.clearanceUsual(printerNow().technology));
+        renderLabel();
+    }
+
+    /* "Label both cut faces": its line, and the boxes while it is ticked. Like the pin
+       boxes, the boxes are written only when the card starts and when one is changed. */
+    function renderLabel() {
+        if (!$('cutLabel')) return;
+        const both = prefs.keep === 'both';
+        $('cutLabel').checked = !!prefs.label;
+        $('cutLabelHint').textContent = logic.labelHint({ keep: prefs.keep });
+        $('cutLabelMore').classList.toggle('hidden', !both || !prefs.label);
+        $('cutLabelMoreHint').textContent = logic.labelBoxHint(printerNow().technology);
     }
 
     function writeJoinBoxes() {
         $('cutJoinSize').value = prefs.joinSize === '' ? '' : logic.mm(prefs.joinSize);
         $('cutJoinClear').value = prefs.joinClearance === '' ? '' : logic.fine(prefs.joinClearance);
         $('cutJoinKey').checked = !!prefs.joinKey;
+        $('cutLabelText').value = prefs.labelText;
+        $('cutLabelSize').value = prefs.labelSize === '' ? '' : logic.mm(prefs.labelSize);
+        $('cutFitLabel').checked = !!prefs.fitLabel;
     }
 
     /* A pin box as typed; a box holding something that is not a number says so. */
@@ -1054,7 +1208,12 @@
         // Pins join two parts: the choice waits for Both parts.
         document.querySelectorAll('#cutJoin button').forEach(x => { x.disabled = !ok || keep() !== 'both'; });
         for (const id of ['cutJoinSize', 'cutJoinClear', 'cutJoinKey']) $(id).disabled = !ok;
+        // Labels mark two faces: the box waits for Both parts too.
+        $('cutLabel').disabled = !ok || keep() !== 'both';
+        for (const id of ['cutLabelText', 'cutLabelSize']) $(id).disabled = !ok;
         // What was last accepted in the pin boxes: one being put right says why when it is left.
+        // (The label boxes kept are good for some printer; whether the letters suit the
+        // one chosen is said when Cut is pressed, so the button is not shut without a word.)
         const cut = logic.validateCut({
             dir: prefs.dir, position, length: L, keep: keep(), gap: prefs.gap,
             join: prefs.join, size: prefs.joinSize, clearance: prefs.joinClearance, keyed: prefs.joinKey,
@@ -1079,6 +1238,7 @@
         });
         $('btnCutFit').disabled = !can.cut;
         $('btnLayOut').disabled = !can.lay;
+        $('cutFitLabel').disabled = !hasModel() || !bridge('cut_to_fit');
     }
 
     /* Fit your printer: the line that says whether the model fits, and the buttons. */
@@ -1238,6 +1398,8 @@
         }
         // A new shape: the cut starts again from halfway along it.
         if (kind !== 'flat') { position = null; chosen = false; }
+        // A typed label marked this cut; the next one goes back to the next free letter.
+        if (kind === 'cut' && prefs.labelText) { prefs.labelText = ''; $('cutLabelText').value = ''; }
         if (app().showModel && !app().showModel(res)) return;      // its tab is not on screen any more
         if (fitting) {
             remember(kind, res, args[0]);
@@ -1255,10 +1417,13 @@
         const v = logic.validateCut({
             dir: prefs.dir, position, length: lengthOf(dir().key), keep: keep(), gap: $('cutGap').value,
             join: prefs.join, size: boxText('cutJoinSize'), clearance: boxText('cutJoinClear'), keyed: $('cutJoinKey').checked,
+            label: $('cutLabel').checked, labelText: $('cutLabelText').value, labelSize: boxText('cutLabelSize'),
+            technology: printerNow().technology,
         });
         if (!v.ok) { showError('cut', v.error); return; }
-        // Pins are sized in millimetres: say what one unit of the model is.
+        // Pins and letters are sized in millimetres: say what one unit of the model is.
         if (v.args[4]) v.args[4].scale_unit = unitNow();
+        if (v.args[5]) v.args[5].scale_unit = unitNow();
         run('cut', 'cut_plane', v.args);
     }
 
@@ -1269,10 +1434,11 @@
         run('flat', 'cut_flat_bottom', v.args);
     }
 
-    /* Fit your printer: the printer chosen in Print check, the engine's own margins. */
+    /* Fit your printer: the printer chosen in Print check, the engine's own margins, and
+       labels A, B, C... when the box is ticked. */
     function cutToFit() {
         if (busy) return;
-        run('fit', 'cut_to_fit', [logic.printerArg(printerNow()), null, null, null, unitNow()]);
+        run('fit', 'cut_to_fit', logic.fitArgs({ printer: printerNow(), unit: unitNow(), labels: $('cutFitLabel').checked }));
     }
 
     function layOut() {
@@ -1406,6 +1572,24 @@
         renderButtons();
     }
 
+    /* A label box left: as the pin boxes, a good entry is remembered and written back
+       tidily (an empty box is Auto); anything else is said and left to be put right. */
+    function labelBox(id) {
+        const size = id === 'cutLabelSize';
+        const r = size ? logic.labelSize(boxText(id), printerNow().technology) : logic.labelText($(id).value);
+        if (!r.ok) {
+            showError('cut', r.error);
+            fieldError = true;
+            return;
+        }
+        if (size) prefs.labelSize = r.value > 0 ? r.value : '';
+        else prefs.labelText = r.value;
+        savePrefs();
+        $(id).value = size ? (prefs.labelSize === '' ? '' : logic.mm(prefs.labelSize)) : prefs.labelText;
+        clearFieldError();
+        renderButtons();
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         if (!$('cardCut')) return;
         loadPrefs();
@@ -1507,6 +1691,18 @@
             savePrefs();
         });
 
+        // Labels on both cut faces: the box, and its two boxes while it is ticked.
+        $('cutLabel').addEventListener('change', () => {
+            prefs.label = $('cutLabel').checked;
+            savePrefs();
+            if (!prefs.label) clearFieldError();          // the label boxes are put away
+            setPart('cut');
+            renderLabel();
+            renderButtons();
+        });
+        $('cutLabelText').addEventListener('change', () => labelBox('cutLabelText'));
+        $('cutLabelSize').addEventListener('change', () => labelBox('cutLabelSize'));
+
         // Flat bottom.
         $('cutFlat').addEventListener('input', () => {
             const h = logic.clampFlat($('cutFlat').value, lengthOf('across'));
@@ -1544,13 +1740,17 @@
         // Fit your printer.
         $('btnCutFit').addEventListener('click', cutToFit);
         $('btnLayOut').addEventListener('click', layOut);
+        $('cutFitLabel').addEventListener('change', () => {
+            prefs.fitLabel = $('cutFitLabel').checked;
+            savePrefs();
+        });
         $('btnFitPrinter').addEventListener('click', () => {
             if (window.meshwrightPrinter && window.meshwrightPrinter.goTo) window.meshwrightPrinter.goTo();
         });
         // Another printer chosen in Print check: ask again about that one. (The event
         // also comes for a new layer height; the same printer is not asked about twice.)
         document.addEventListener('meshwright:printer', () => {
-            renderJoin();                     // filament or resin: the usual clearance
+            renderJoin();                     // filament or resin: the usual clearance, the smallest letters
             if (isOpen() && hasModel()) askFit();
             else renderFit();
         });

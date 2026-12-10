@@ -730,8 +730,9 @@ class AppApi:
 
     @_guarded
     @_heavy("cut_plane")
-    def cut_plane(self, normal=(0, 0, 1), offset_mm=None, keep: str = "both", gap_mm=None, connectors=None) -> dict:
-        return self.svc.cut_plane(normal, offset_mm, keep=keep, gap_mm=gap_mm, connectors=connectors)
+    def cut_plane(self, normal=(0, 0, 1), offset_mm=None, keep: str = "both", gap_mm=None, connectors=None,
+                  labels=None) -> dict:
+        return self.svc.cut_plane(normal, offset_mm, keep=keep, gap_mm=gap_mm, connectors=connectors, labels=labels)
 
     @_guarded
     @_heavy("cut_flat_bottom")
@@ -745,8 +746,8 @@ class AppApi:
     @_guarded
     @_heavy("cut_to_fit")
     def cut_to_fit(self, printer_id: str = "", build_mm=None, margin_mm=None, gap_mm=None,
-                   scale_unit: str = "mm") -> dict:
-        return self.svc.cut_to_fit(printer_id, build_mm, margin_mm, gap_mm, scale_unit)
+                   scale_unit: str = "mm", labels=None) -> dict:
+        return self.svc.cut_to_fit(printer_id, build_mm, margin_mm, gap_mm, scale_unit, labels)
 
     @_guarded
     @_heavy("lay_out")

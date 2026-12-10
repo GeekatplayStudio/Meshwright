@@ -575,7 +575,8 @@ async def cut_preview(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offse
 async def cut_plane(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_mm: float | None = None,
                     keep: str = "both", gap_mm: float | None = None, connectors: str = "none",
                     diameter_mm: float = 0.0, depth_mm: float = 0.0, clearance_mm: float | None = None,
-                    count: int = 2, scale_unit: str = "mm") -> str:
+                    count: int = 2, scale_unit: str = "mm", label: str = "",
+                    label_height_mm: float = 0.0) -> str:
     """Cut the model in two with a flat plane and close both cuts, so each part is a solid of its
     own (e.g. to print a tall model in two halves). The plane faces `normal` (model space, Z up;
     [0, 0, 1] cuts across, [1, 0, 0] down the middle side to side) and lies offset_mm along it from
@@ -593,11 +594,19 @@ async def cut_plane(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_
     "cm", "in"), so the sizes are true millimetres. Each separate outline of the cut gets a pin
     sized to it. Refused where the wall round a hole would be thinner than three of the print-check
     printer's finest lines (at least 1 mm). The result's cut.connectors says what was made, with
-    each pin's size and depth and any notes (no key pin, outlines left without)."""
+    each pin's size and depth and any notes (no key pin, outlines left without).
+
+    label (keep "both" only): "" for none, "auto" for the next letter (A, then B...), or up to 8
+    characters, engraved the same in both cut faces (never raised, so they still meet flat), clear
+    of the pins; label_height_mm 0 = the largest that fits. cut.labels says what was cut."""
     spec = None if connectors in ("", "none") else {"kind": connectors, "diameter_mm": diameter_mm,
                                                     "depth_mm": depth_mm, "clearance_mm": clearance_mm,
                                                     "count": count, "scale_unit": scale_unit}
-    return await _run(ctx, service.cut_plane, normal, offset_mm, keep, gap_mm, spec, heavy="cut_plane")
+    labels = None
+    if label:
+        labels = {"text": "" if label.strip().lower() == "auto" else label, "height_mm": label_height_mm,
+                  "scale_unit": scale_unit}
+    return await _run(ctx, service.cut_plane, normal, offset_mm, keep, gap_mm, spec, labels, heavy="cut_plane")
 
 
 @mcp.tool(**_hints("Cut a flat bottom", **EDIT))
@@ -622,11 +631,15 @@ async def fit_plan(ctx: Context, printer_id: str = "", build_mm: list[float] | N
 
 @mcp.tool(**_hints("Cut to fit a printer", **EDIT))
 async def cut_to_fit(ctx: Context, printer_id: str = "", build_mm: list[float] | None = None,
-                     margin_mm: float = 5.0, gap_mm: float = 5.0, scale_unit: str = "mm") -> str:
+                     margin_mm: float = 5.0, gap_mm: float = 5.0, scale_unit: str = "mm",
+                     labels: bool = False, label_height_mm: float = 0.0) -> str:
     """Cut the model into the fewest equal parts that each fit the printer (see fit_plan), every cut
     face closed, the parts moved gap_mm apart. Faces no cut touches keep their texture, colours and
-    filaments. Follow with lay_out_parts to put them on the plate. Undo takes it back."""
-    return await _run(ctx, service.cut_to_fit, printer_id, build_mm, margin_mm, gap_mm, scale_unit,
+    filaments. labels: engrave each cut's two faces with the same letter (A, B, C..., A1/A2 where a
+    cut crosses several parts), label_height_mm 0 = the largest that fits; fit.labels lists them.
+    Follow with lay_out_parts to put them on the plate. Undo takes it back."""
+    spec = {"height_mm": label_height_mm} if labels else None
+    return await _run(ctx, service.cut_to_fit, printer_id, build_mm, margin_mm, gap_mm, scale_unit, spec,
                       heavy="cut_to_fit")
 
 

@@ -27,6 +27,8 @@ present on your machine.
 | Rtree | MIT | https://github.com/Toblerity/rtree |
 | libspatialindex (bundled by Rtree) | MIT | https://github.com/libspatialindex/libspatialindex |
 | OpenCV (opencv-python) | Apache-2.0 | https://opencv.org |
+| fontTools | MIT | https://github.com/fonttools/fonttools |
+| Atkinson Hyperlegible (font, bundled in `engine/data/fonts`) | SIL Open Font License 1.1, © 2020 Braille Institute of America, Inc. — the licence ships beside the font | https://github.com/googlefonts/atkinson-hyperlegible |
 
 ### Re-implemented in Meshwright's own code
 

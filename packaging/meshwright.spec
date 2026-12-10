@@ -66,6 +66,8 @@ datas += tree(os.path.join(ROOT, "comfyui_nodes"), "comfyui_nodes", skip=("__pyc
 datas += collect_data_files("trimesh")
 # The printer table, read by engine.printers so the check works with no slicer installed.
 datas += [(os.path.join(ROOT, "engine", "data", "printers.json"), os.path.join("engine", "data"))]
+# The font part labels are cut in (engine.text_mesh), with its licence, which must travel with it.
+datas += tree(os.path.join(ROOT, "engine", "data", "fonts"), os.path.join("engine", "data", "fonts"))
 # The script that runs the next Meshwright-Setup once this program has closed (engine.updater).
 # It is a file on disk, not Python, so the analysis cannot find it.
 datas += [(os.path.join(ROOT, "scripts", "Run-SetupUpdate.ps1"), "scripts")]
@@ -73,7 +75,7 @@ datas += [(os.path.join(ROOT, "scripts", "Run-SetupUpdate.ps1"), "scripts")]
 # importlib.metadata needs the .dist-info folders for the About panel's version table.
 for dist in ("trimesh", "numpy", "scipy", "pymeshlab", "manifold3d", "pymeshfix", "fast_simplification",
              "pyQuadriFlow", "pywebview", "mcp", "ufbx", "xatlas", "pillow", "opencv-python", "rtree",
-             "embreex",
+             "embreex", "fonttools",
              "lxml", "shapely", "scikit-image"):
     if EDITION == "lite" and dist in GPL_ENGINES:
         continue                                                       # not in this build: do not claim it
@@ -152,6 +154,11 @@ hiddenimports += collect_submodules("trimesh", filter=lambda name: not name.star
 # cubes is used (trimesh's voxel remesh, the last-resort repair stage), so only that corner.
 hiddenimports += collect_submodules("skimage", filter=lambda name: name.startswith(
     ("skimage.measure", "skimage._shared")), on_error="ignore")
+
+# fontTools reads each font table through a module it imports by name (ttLib.tables),
+# which static analysis cannot follow. Part labels (engine.text_mesh) need them.
+hiddenimports += collect_submodules("fontTools.ttLib", on_error="ignore")
+hiddenimports += collect_submodules("fontTools.pens", on_error="ignore")
 
 excludes = [
     "tkinter", "matplotlib", "IPython", "jupyter", "notebook",

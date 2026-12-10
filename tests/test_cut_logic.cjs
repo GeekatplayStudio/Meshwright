@@ -121,8 +121,10 @@ test('a flat bottom takes 0.1 to 5 mm, and never the whole model', () => {
     assert.equal(logic.clampFlat(1, 0.1), 0);
 });
 
+const NO_LABEL = { label: false, labelText: '', labelSize: '', fitLabel: false };
+
 test('what is remembered is cleaned on the way in, and never includes the position', () => {
-    const NO_JOIN = { join: 'none', joinSize: '', joinClearance: '', joinKey: true };
+    const NO_JOIN = { join: 'none', joinSize: '', joinClearance: '', joinKey: true, ...NO_LABEL };
     same(logic.cleanPrefs(null), { dir: 'across', keep: 'both', gap: 5, flat: 1, ...NO_JOIN });
     same(logic.cleanPrefs({ dir: 'front', keep: 'below', gap: '12', flat: 2.25, position: 40 }),
         { dir: 'front', keep: 'below', gap: 12, flat: 2.3, ...NO_JOIN });
@@ -131,7 +133,7 @@ test('what is remembered is cleaned on the way in, and never includes the positi
     // What joins the parts is remembered too, and cleaned: a size or clearance out of
     // range is forgotten (Auto, the printer's usual), a clearance of 0 is kept.
     same(logic.cleanPrefs({ join: 'dowel', joinSize: 8.25, joinClearance: 0.15, joinKey: false }),
-        { dir: 'across', keep: 'both', gap: 5, flat: 1, join: 'dowel', joinSize: 8.3, joinClearance: 0.15, joinKey: false });
+        { dir: 'across', keep: 'both', gap: 5, flat: 1, join: 'dowel', joinSize: 8.3, joinClearance: 0.15, joinKey: false, ...NO_LABEL });
     same(logic.cleanPrefs({ join: 'glue', joinSize: 40, joinClearance: 3 }), { dir: 'across', keep: 'both', gap: 5, flat: 1, ...NO_JOIN });
     assert.equal(logic.cleanPrefs({ join: 'pin', joinClearance: 0 }).joinClearance, 0);
 });
@@ -322,11 +324,11 @@ test('the flat-bottom line says what it stands on, and gently when that is small
 
 test('what cut_plane is sent, and what stops it', () => {
     same(logic.validateCut({ dir: 'front', position: 22.5, length: 45, keep: 'both', gap: '8' }),
-        { ok: true, error: '', args: [[0, 1, 0], 22.5, 'both', 8, null] });
+        { ok: true, error: '', args: [[0, 1, 0], 22.5, 'both', 8, null, null] });
     same(logic.validateCut({ dir: 'across', position: 10, length: 45, keep: 'above', gap: 8 }).args,
-        [[0, 0, 1], 10, 'above', null, null], 'no gap when one part is kept');
+        [[0, 0, 1], 10, 'above', null, null, null], 'no gap when one part is kept');
     same(logic.validateCut({ dir: 'side', position: 10, length: 45, keep: 'sideways', gap: 0 }).args,
-        [[1, 0, 0], 10, 'both', 1, null], 'an unknown keep is both; the gap at least 1 mm');
+        [[1, 0, 0], 10, 'both', 1, null, null], 'an unknown keep is both; the gap at least 1 mm');
     assert.match(logic.validateCut({ dir: 'across', position: 0, length: 45 }).error, /right at the bottom/);
     assert.match(logic.validateCut({ dir: 'across', position: 10, length: 0 }).error, /still being measured/);
 });
@@ -371,14 +373,14 @@ const AT = { dir: 'across', position: 10, length: 45, keep: 'both', gap: 5 };
 
 test('pins and dowels are sent as the fifth thing cut_plane takes, or null for none', () => {
     same(logic.validateCut({ ...AT, join: 'none', size: '6', clearance: '0.3' }).args,
-        [[0, 0, 1], 10, 'both', 5, null], 'None: nothing, whatever the boxes hold');
+        [[0, 0, 1], 10, 'both', 5, null, null], 'None: nothing, whatever the boxes hold');
     same(logic.validateCut({ ...AT }).args[4], null, 'nothing chosen is None');
     same(logic.validateCut({ ...AT, join: 'pin', size: '', clearance: '', keyed: true }).args,
-        [[0, 0, 1], 10, 'both', 5, { kind: 'pin', diameter_mm: 0, clearance_mm: null, count: 2 }],
+        [[0, 0, 1], 10, 'both', 5, { kind: 'pin', diameter_mm: 0, clearance_mm: null, count: 2 }, null],
         'empty boxes: Auto size, the printer\'s usual clearance; a key pin by default');
     same(logic.validateCut({ ...AT, join: 'pin', size: '0', clearance: '' }).args[4].diameter_mm, 0, '0 is Auto too');
     same(logic.validateCut({ ...AT, dir: 'side', join: 'dowel', size: '8,5', clearance: '0.15', keyed: false }).args,
-        [[1, 0, 0], 10, 'both', 5, { kind: 'dowel', diameter_mm: 8.5, clearance_mm: 0.15, count: 1 }]);
+        [[1, 0, 0], 10, 'both', 5, { kind: 'dowel', diameter_mm: 8.5, clearance_mm: 0.15, count: 1 }, null]);
     same(logic.validateCut({ ...AT, join: 'dowel', size: 20, clearance: 0, keyed: true }).args[4],
         { kind: 'dowel', diameter_mm: 20, clearance_mm: 0, count: 2 }, 'the ends of the range, and a clearance of 0');
     same(logic.validateCut({ ...AT, join: 'nails', size: '6' }).args[4], null, 'an unknown join is none');
@@ -388,7 +390,7 @@ test('with one part kept there is nothing to join: pins are not sent and their b
     for (const keep of ['above', 'below']) {
         const v = logic.validateCut({ ...AT, keep, join: 'pin', size: '99', clearance: '5' });
         assert.equal(v.ok, true, keep);
-        same(v.args, [[0, 0, 1], 10, keep, null, null], keep);
+        same(v.args, [[0, 0, 1], 10, keep, null, null, null], keep);
     }
 });
 
@@ -477,6 +479,126 @@ test('what pins and dowels were added is said, and how to print and join the par
     const plainCut = logic.summary({ cut: { keep: 'both', gap_mm: 5, area_mm2: 812.5 } }, { dir: 'across' });
     assert.ok(plainCut.lines.some(l => /lay each part on its flat cut face/.test(l)));
     assert.ok(!plainCut.lines.some(l => /^Added/.test(l)));
+});
+
+/* ---------------------------------------------------------------- part labels */
+test('labels are sent as the sixth thing cut_plane takes, or null for none', () => {
+    same(logic.validateCut({ ...AT, label: false, labelText: 'HEAD', labelSize: '12' }).args[5], null, 'unticked: nothing, whatever the boxes hold');
+    same(logic.validateCut({ ...AT }).args[5], null, 'nothing ticked is no labels');
+    same(logic.validateCut({ ...AT, label: true, labelText: '', labelSize: '' }).args,
+        [[0, 0, 1], 10, 'both', 5, null, { text: '', height_mm: 0 }], 'empty boxes: the next free letter, the largest size that fits');
+    same(logic.validateCut({ ...AT, label: true, labelText: '  Left   arm ', labelSize: '12,25' }).args[5],
+        { text: 'Left arm', height_mm: 12.3 }, 'spaces tidied, the size to a tenth');
+    same(logic.validateCut({ ...AT, label: true, labelText: 'A', labelSize: '0' }).args[5], { text: 'A', height_mm: 0 }, '0 is Auto too');
+    // With pins as well: both are sent, the pins fifth and the labels sixth.
+    same(logic.validateCut({ ...AT, join: 'pin', size: '', clearance: '', label: true, labelText: 'B', labelSize: 40 }).args.slice(4),
+        [{ kind: 'pin', diameter_mm: 0, clearance_mm: null, count: 2 }, { text: 'B', height_mm: 40 }]);
+});
+
+test('with one part kept there is nothing to label: no labels are sent and their boxes are not read', () => {
+    for (const keep of ['above', 'below']) {
+        const v = logic.validateCut({ ...AT, keep, label: true, labelText: 'MUCH TOO LONG', labelSize: '99' });
+        assert.equal(v.ok, true, keep);
+        same(v.args[5], null, keep);
+    }
+    assert.equal(logic.labelHint({ keep: 'above' }), 'Labels mark the two faces that go together: choose Both parts under Keep to add them.');
+    assert.equal(logic.labelHint({ keep: 'both' }),
+        'The same letters are cut into both faces, so you can tell which go together. They are cut in, not raised, so the faces still meet flat.');
+});
+
+test('a label too long, or letters too small or too big for the printer, are refused in plain words', () => {
+    const long = logic.validateCut({ ...AT, label: true, labelText: 'ABCDEFGHI' });
+    assert.equal(long.ok, false);
+    assert.equal(long.error, 'A label can be up to 8 characters, so it stays big enough to read. '
+        + 'Shorten it, or leave the box empty for the next free letter.');
+    assert.equal(logic.validateCut({ ...AT, label: true, labelText: 'ABCD EFG' }).ok, true, '8 with the space');
+    for (const labelSize of ['4', '4.9', '40.5', '-3', 100]) {
+        const v = logic.validateCut({ ...AT, label: true, labelSize, technology: 'fdm' });
+        assert.equal(v.ok, false, String(labelSize));
+        assert.equal(v.error, 'Choose letters from 5 to 40 mm tall, or leave the box empty for Auto. '
+            + 'Smaller letters do not print clearly on a filament printer.');
+    }
+    // Resin makes smaller letters: 3 mm is fine there, 2.5 mm is not.
+    same(logic.validateCut({ ...AT, label: true, labelSize: '3', technology: 'resin' }).args[5], { text: '', height_mm: 3 });
+    assert.equal(logic.validateCut({ ...AT, label: true, labelSize: '2.5', technology: 'resin' }).error,
+        'Choose letters from 3 to 40 mm tall, or leave the box empty for Auto. Smaller letters do not print clearly on a resin printer.');
+    assert.equal(logic.validateCut({ ...AT, label: true, labelSize: '3' }).ok, false, 'no printer chosen: filament');
+    assert.equal(logic.validateCut({ ...AT, label: true, labelSize: 'big' }).error,
+        'Type the letter size in millimetres, or leave the box empty for Auto.');
+    // The place of the cut, then the pins, are still checked first.
+    assert.match(logic.validateCut({ ...AT, position: 0, label: true, labelSize: '1' }).error, /right at the bottom/);
+    assert.match(logic.validateCut({ ...AT, join: 'pin', size: '1', label: true, labelSize: '1' }).error, /^Choose a size from 2 to 20 mm/);
+});
+
+test('the label boxes read as typed, and the hint under them names the printer\'s smallest letters', () => {
+    same(logic.labelText(''), { ok: true, value: '', error: '' });
+    same(logic.labelText(null), { ok: true, value: '', error: '' });
+    same(logic.labelText('  C  '), { ok: true, value: 'C', error: '' });
+    same(logic.labelSize('', 'fdm'), { ok: true, value: 0, error: '' });
+    same(logic.labelSize(' 7,25 ', 'fdm'), { ok: true, value: 7.3, error: '' });
+    assert.equal(logic.labelMin('resin'), 3);
+    assert.equal(logic.labelMin('fdm'), 5);
+    assert.equal(logic.labelMin(undefined), 5);
+    assert.match(logic.labelBoxHint('fdm'), /next free letter: A, then B.*smaller than 5 mm do not print clearly in filament\.$/);
+    assert.match(logic.labelBoxHint('resin'), /smaller than 3 mm do not print clearly in resin\.$/);
+});
+
+test('label choices are remembered, and cleaned on the way in', () => {
+    const kept = logic.cleanPrefs({ label: true, labelText: ' B2 ', labelSize: 12.25, fitLabel: true });
+    // The typed text is never brought back: it marked one cut, not the next.
+    same([kept.label, kept.labelText, kept.labelSize, kept.fitLabel], [true, '', 12.3, true]);
+    const resin = logic.cleanPrefs({ labelSize: 3 });
+    assert.equal(resin.labelSize, 3, 'a size some printer makes is kept; the one chosen is checked at the cut');
+    const junk = logic.cleanPrefs({ label: 'yes', labelText: 'FAR TOO LONG', labelSize: 90, fitLabel: 1 });
+    same([junk.label, junk.labelText, junk.labelSize, junk.fitLabel], [false, '', '', false]);
+});
+
+test('what labels were cut is said, with the size and depth, and the engine notes to check', () => {
+    const one = logic.summary({ cut: { keep: 'both', gap_mm: 5, area_mm2: 812.5,
+        labels: { text: 'A', labels: [{ text: 'A', height_mm: 15, depth_mm: 0.6, turned: false }], notes: [] } } }, { dir: 'across' });
+    assert.equal(one.kind, 'ok');
+    same(one.notes, []);
+    assert.equal(one.lines[2], 'Labelled both cut faces A (15 mm letters, 0.6 mm deep).', 'after the closed faces');
+    assert.ok(one.lines.some(l => /lay each part on its flat cut face/.test(l)), 'the usual slicer advice still');
+    assert.equal(one.lines[one.lines.length - 1], 'Undo puts the model back together.');
+
+    const two = logic.summary({ cut: { keep: 'both', gap_mm: 5, labels: { text: 'C', labels: [
+        { text: 'C1', height_mm: 15, depth_mm: 0.6, turned: false },
+        { text: 'C2', height_mm: 15, depth_mm: 0.6, turned: true }], notes: [] } } }, { dir: 'side' });
+    assert.ok(two.lines.includes('Labelled both cut faces C1 and C2 (15 mm letters, 0.6 mm deep).'));
+    assert.ok(two.lines.includes('Label C2 is turned on its side to fit.'));
+    const mixed = logic.summary({ cut: { keep: 'both', gap_mm: 5, labels: { text: 'D', labels: [
+        { text: 'D1', height_mm: 15, depth_mm: 0.4 }, { text: 'D2', height_mm: 8, depth_mm: 0.4, turned: true },
+        { text: 'D3', height_mm: 10, depth_mm: 0.4, turned: true }] } } }, { dir: 'across' });
+    assert.ok(mixed.lines.includes('Labelled both cut faces D1, D2 and D3 (8 to 15 mm letters, 0.4 mm deep).'));
+    assert.ok(mixed.lines.includes('Labels D2 and D3 are turned on their side to fit.'));
+
+    // No room on part of the face: the engine's note, as something to check.
+    const note = 'No room for the label E2 on that part of the cut face (even 5 mm tall): write on it by hand, or cut somewhere wider.';
+    const some = logic.summary({ cut: { keep: 'both', gap_mm: 5, labels: { text: 'E',
+        labels: [{ text: 'E1', height_mm: 6, depth_mm: 0.6 }], notes: [note, '', 3] } } }, { dir: 'across' });
+    assert.equal(some.kind, 'warn');
+    same(some.notes, [note]);
+    // No room anywhere: no "Labelled" line, only the note.
+    const none = logic.summary({ cut: { keep: 'both', gap_mm: 5, labels: { text: 'F', labels: [], notes: [note] } } }, { dir: 'across' });
+    assert.ok(!none.lines.some(l => /^Labelled/.test(l)));
+    same(none.notes, [note]);
+    assert.equal(none.kind, 'warn');
+
+    // With pins: the label line, then the pins, and the notes of both.
+    const pinned = logic.summary({ cut: { keep: 'both', gap_mm: 20, connectors: { ...PINS, outlines_without: 1 },
+        labels: { text: 'A', labels: [{ text: 'A', height_mm: 10, depth_mm: 0.6 }], notes: [note] } } }, { dir: 'across' });
+    const at = s => pinned.lines.findIndex(l => l.startsWith(s));
+    assert.ok(at('Labelled both cut faces A (10 mm letters') > 0 && at('Labelled') < at('Added 2 pins'));
+    assert.equal(pinned.notes.length, 2);
+    assert.equal(pinned.notes[1], note);
+    assert.equal(pinned.kind, 'warn');
+    // No labels: said exactly as before.
+    assert.ok(!logic.summary({ cut: { keep: 'both', gap_mm: 5 } }, { dir: 'across' }).lines.some(l => /Label/.test(l)));
+    assert.equal(logic.listWords(['A']), 'A');
+    assert.equal(logic.listWords(['A', 'B']), 'A and B');
+    assert.equal(logic.listWords(['A', 'B', 'C', 'D']), 'A, B, C and D');
+    assert.equal(logic.listWords([]), '');
 });
 
 /* ---------------------------------------------------------------- fit your printer */
@@ -573,6 +695,7 @@ test('what Cut to fit and Lay out did is said in plain words, with what Undo doe
     assert.equal(cut.status, 'Cut into 4 parts so each fits the Bambu Lab P1S. Lay them out next.');
     same(cut.lines, [cut.status, 'The parts are 5 mm apart, and every cut face is closed flat.', 'Undo puts the model back together.']);
     assert.equal(cut.kind, 'ok');
+    same(cut.notes, []);
 
     const one = logic.layoutSummary({ layout: { printer: 'Bambu Lab P1S', parts: 4, plates: 1, turned: 0 } });
     assert.equal(one.status, 'Laid out: 4 parts on 1 plate of the Bambu Lab P1S.');
@@ -591,6 +714,28 @@ test('what Cut to fit and Lay out did is said in plain words, with what Undo doe
     assert.equal(single.status, 'Laid out: 1 part on 1 plate of the X.');
     assert.ok(single.lines.includes('It was turned a quarter to fit better.'));
     assert.ok(!single.lines.some(l => /Each part its own object/.test(l)), 'one part: no export advice about parts');
+});
+
+test('Cut to fit sends labels as its sixth argument when the box is ticked, and says what was labelled', () => {
+    const P = { id: 'bambu-p1s', name: 'Bambu Lab P1S', technology: 'fdm' };
+    same(logic.fitArgs({ printer: P, unit: 'cm', labels: false }), ['bambu-p1s', null, null, null, 'cm', null], 'unticked: no labels');
+    same(logic.fitArgs({ printer: P, unit: 'mm', labels: true }), ['bambu-p1s', null, null, null, 'mm', true]);
+    same(logic.fitArgs(), ['', null, null, null, 'mm', null]);
+
+    const fit = { printer: 'Bambu Lab P1S', parts: 3, counts: [3, 1, 1], gap_mm: 5 };
+    const labelled = logic.fitSummary({ fit: { ...fit, label_notes: [], labels: [
+        { text: 'A', height_mm: 15, depth_mm: 0.6, turned: false }, { text: 'A', height_mm: 15, depth_mm: 0.6, turned: false },
+        { text: 'B', height_mm: 12, depth_mm: 0.6, turned: true }, { text: 'C', height_mm: 15, depth_mm: 0.6, turned: false }] } });
+    same(labelled.lines, [labelled.status, 'The parts are 5 mm apart, and every cut face is closed flat.',
+        'Labelled the cut faces A, B and C.', 'Undo puts the model back together.']);
+    assert.equal(labelled.kind, 'ok');
+    same(labelled.notes, []);
+    const note = 'No room for the label B on that part of the cut face (even 5 mm tall): write on it by hand, or cut somewhere wider.';
+    const tight = logic.fitSummary({ fit: { ...fit, labels: [{ text: 'A', height_mm: 6, depth_mm: 0.6 }], label_notes: [note, null] } });
+    assert.ok(tight.lines.includes('Labelled the cut faces A.'));
+    same(tight.notes, [note]);
+    assert.equal(tight.kind, 'warn');
+    assert.ok(!logic.fitSummary({ fit }).lines.some(l => /Labelled/.test(l)), 'no labels asked: nothing said of them');
 });
 
 test('Export offers "Each part its own object" for 3MF of a model in pieces, off unless ticked', () => {
@@ -633,6 +778,21 @@ test('every element the card uses is on the page, and Fit your printer sits unde
     assert.match(split, /class="cut-join-more hidden" id="cutJoinMore"/);
     for (const id of ['cutJoinSize', 'cutJoinClear', 'cutJoinKey']) assert.match(split, new RegExp(`id="${id}"[^>]*disabled`), id);
     assert.match(split, /id="cutJoinKey" checked/, 'a key pin unless taken off');
+    // Label both cut faces: under Join, before the Cut button; unticked and shut until a
+    // model is open, its boxes put away until it is ticked.
+    assert.ok(inSplit('id="cutJoinRow"') < inSplit('id="cutLabelRow"') && inSplit('id="cutLabelRow"') < inSplit('id="btnCut"'));
+    assert.match(split, /<input type="checkbox" id="cutLabel" disabled[^>]*><span>Label both cut faces<\/span>/);
+    assert.match(split, /id="cutLabelHint">The same letters are cut into both faces, so you can tell which go together\. They are cut in, not raised, so the faces still meet flat\.</);
+    assert.match(split, /class="cut-label-more hidden" id="cutLabelMore"/);
+    assert.match(split, /<span>Label<\/span>\s*<input type="text" id="cutLabelText" maxlength="8" placeholder="Auto: A, B, C…" disabled/);
+    assert.match(split, /<span>Letter size \(mm\)<\/span>\s*<input type="number" id="cutLabelSize"[^>]*placeholder="Auto" disabled/);
+    // Fit your printer: its own box, unticked, before Cut to fit.
+    const fitPart = card.slice(card.indexOf('id="cutFitPart"'), card.indexOf('id="cutResult"'));
+    assert.match(fitPart, /<input type="checkbox" id="cutFitLabel" disabled><span>Label the cut faces A, B, C… so you know which go together<\/span>/);
+    assert.ok(fitPart.indexOf('id="cutFitLabel"') < fitPart.indexOf('id="btnCutFit"'));
+    for (const id of ['cutLabel', 'cutLabelHint', 'cutLabelMore', 'cutLabelText', 'cutLabelSize', 'cutLabelMoreHint', 'cutFitLabel']) {
+        assert.ok(source.includes(`$('${id}')`), `cut.js drives #${id}`);
+    }
     // Export: the box is hidden and unticked until wanted, and app.js sends it only then.
     assert.match(html, /<label class="check hidden" id="exportPartsRow"[\s\S]*?<input type="checkbox" id="chkExportParts"><span>Each part its own object<\/span>/);
     const app = fs.readFileSync(path.join(__dirname, '../ui/js/app.js'), 'utf8');

@@ -20,6 +20,7 @@ REQUIRED = [
     ("xatlas", "UV unwrapping"),
     ("rtree", "exact UV transfer after repair and reduction"),
     ("psutil", "the resource monitor (processor and memory use)"),
+    ("fontTools", "letters for part labels on cut faces"),
 ]
 
 OPTIONAL = [

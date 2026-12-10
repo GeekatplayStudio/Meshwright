@@ -2,6 +2,31 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.5.6] - 2026-12-09
+
+**Part labels.** The faces of a cut now carry matching letters, so the parts of a model cut in
+pieces are easy to put back together.
+
+### Added
+- **Label both cut faces** on the Cut card (and `cut_plane` for AI assistants): the same letters
+  are engraved in both faces of the cut, 0.6 mm deep in filament (0.4 mm in resin). They are cut
+  in, never raised, so the faces still meet flat, and each face reads the right way round when
+  you look at it.
+- **Auto letters.** Each cut takes the next letter, A, then B, then C; Undo gives a letter back,
+  and a letter stays taken however many steps follow.
+  Or type your own, up to 8 characters. A cut through two legs labels each: C1 and C2.
+- **Placed and sized for you.** The largest letters that fit (up to 15 mm), where the face has
+  room, clear of its edges and of any pins or dowels; turned a quarter if they fit only that way.
+  Never smaller than prints clearly: 5 mm letters in filament, 3 mm in resin.
+- **Cut to fit can label every joint** (A, B, C…; A1, A2… where one cut makes several joints, as
+  on a grid of cuts), each label kept clear of the cuts made after it.
+- **Letters that print.** Set a little wider apart than the font's own spacing, so pairs like AA
+  never leave a wall too thin to print between them; checked against the part behind over the
+  whole label, so a long label fits a narrow face it really fits.
+- **The font.** Atkinson Hyperlegible Bold, made for legibility by the Braille Institute, so 1, l
+  and I stay distinct when small. It ships with Meshwright under the SIL Open Font License, with
+  the fontTools library to read it.
+
 ## [2.5.5] - 2026-12-09
 
 **Pins and dowels.** A model cut in two now goes back together in the right place, one way only.

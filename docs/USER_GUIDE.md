@@ -237,6 +237,16 @@ halves:
   round it (three of your printer's finest lines, at least 1 mm), Meshwright says so and changes
   nothing: move the cut to a thicker place, or cut without pins. *Cut to fit* does not add pins yet.
 
+- **Label both cut faces** (with both parts kept) — the same letters are cut into both faces, so
+  you can tell which faces go together once the parts are printed. Leave **Label** on *Auto* and
+  each cut takes the next letter (A, then B, then C; Undo gives a letter back), or type your own,
+  up to 8 characters. If the cut goes through two legs, each gets its own: C1 and C2. The letters
+  are cut 0.6 mm into the face (0.4 mm on a resin printer), never raised, so the faces still meet
+  flat, and each face reads the right way round when you look at it. **Letter size** is the
+  largest that fits (up to 15 mm), or type one: 5 mm is the smallest that prints clearly in
+  filament, 3 mm in resin. The letters keep clear of pins and dowels and of the face's edges;
+  where there is no room, the result says so.
+
 Press **Cut**. Everything the plane does not touch keeps its texture, colours and filaments
 exactly; the new flat faces, holes and pins take the colour of the surface around them. Undo puts
 the model back together.
@@ -259,7 +269,9 @@ example *cut into 4 parts (2 side to side × 2 front to back)*.
 - **Cut to fit** makes those cuts: the fewest straight cuts that leave every part small enough
   for the plate (5 mm is kept free round the edge for a brim) and the printer's height, with
   equal parts along each direction. Every cut face is closed, as with Cut. The parts are moved a
-  little apart.
+  little apart. Tick **Label the cut faces** and both faces of every joint get the same label
+  (A, B, C…; A1, A2… where one cut makes several joints, as on a grid of cuts), so the parts are
+  easy to match up once printed.
 - **Lay out on the plate** puts the parts flat on the plate, 5 mm apart, turning one a quarter if
   it fits better that way. When one plate is not enough, the next plate is laid beside the first.
   Pieces that touch or sit inside each other (an eye in a head) stay together as one part.

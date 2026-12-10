@@ -35,6 +35,8 @@ CORE = [
     # The resource monitor reads processor and memory through it; it is in
     # requirements.txt, so a build without it is a packaging mistake worth failing on.
     ("psutil", "psutil"),
+    # Letter shapes for part labels; in requirements.txt, with the font in engine/data/fonts.
+    ("fontTools", "fonttools"),
 ]
 # Every one of these is detected at run time; a build may leave some out.
 ENGINES = [
@@ -288,6 +290,13 @@ def run(out_path=None) -> int:
         from scripts.install_comfyui_nodes import detect_comfyui_installations
         detect_comfyui_installations()
 
+    def labels():
+        from engine import text_mesh
+
+        rings, width, height = text_mesh.outlines("A1", 10)
+        assert len(rings) == 3 and abs(height - 10) < 0.1, f"{len(rings)} outlines, {height:.2f} mm tall"
+        return f"A1 at 10 mm: {width:.1f} mm wide"
+
     def mcp():
         import asyncio
 
@@ -323,6 +332,7 @@ def run(out_path=None) -> int:
         ("file browser: read and draw a model without loading it", quick_look, "cv2"),
         ("printer check: measure a known blade against two machines", printability, "embreex"),
         ("seal a two-triangle soup, end to end", voxel_repair, "skimage"),
+        ("part labels: the bundled font (fontTools)", labels, "manifold3d"),
         ("MCP server tools", mcp, "mcp"),
     ]
     core_missing = [m for m, v in result["core"].items() if not v["present"]]

@@ -280,11 +280,12 @@ def _basis(outward):
     return u, np.cross(outward, u)
 
 
-def _cap(vertices, loops, outward, holes=()):
+def _cap(vertices, loops, outward, holes=(), islands=()):
     """
     Flat faces closing `loops` (each run the way its side's faces run it), facing
     `outward`. `holes`: rings of corner ids on the plane left open (a pin's hole or
-    its foot), whatever way round they were given.
+    its foot, a letter of a label), whatever way round they were given; `islands`:
+    rings closed again inside a hole (the middle of an engraved O).
     """
     try:
         import manifold3d
@@ -301,11 +302,11 @@ def _cap(vertices, loops, outward, holes=()):
     rings = [np.asarray(loop[::-1], dtype=np.int64) for loop in loops]
     flat = [np.column_stack([vertices[r] @ u, vertices[r] @ v]) for r in rings]
     area = sum(float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1])) for p in flat) / 2
-    for ids in holes:
+    for ids, clockwise in [(h, True) for h in holes] + [(i, False) for i in islands]:
         ids = np.asarray(ids, dtype=np.int64)
         p = np.column_stack([vertices[ids] @ u, vertices[ids] @ v])
-        if float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1])) > 0:
-            ids, p = ids[::-1], p[::-1]                  # clockwise: a hole in the cap
+        if (float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1])) > 0) == clockwise:
+            ids, p = ids[::-1], p[::-1]                  # a hole clockwise, an island anticlockwise
         rings.append(ids)
         flat.append(p)
     if area <= 0:
@@ -316,7 +317,36 @@ def _cap(vertices, loops, outward, holes=()):
     return ids[tris]
 
 
-def _connectors(V, Fo, side, on_plane, n, origin, spec):
+class _FaceView:
+    """
+    The cut face as pins and labels plan on it, worked out once per cut: the flat
+    view (u, v, mm), each corner's height from the plane, the lower side's outlines,
+    and what lies behind each side (built when first asked).
+    """
+
+    def __init__(self, V, Fo, side, on_plane, n, origin, unit):
+        from engine import connectors as CON
+
+        self.CON = CON
+        self.loops = _loops(Fo[side == -1], on_plane)
+        self.u, self.v = _basis(n)
+        self.h0 = float(np.dot(np.asarray(origin, dtype=np.float64), n))
+        self.unit = unit
+        self.flat = np.column_stack([V @ self.u, V @ self.v]) * unit
+        self.height = (V @ n - self.h0) * unit
+        self.rings = [self.flat[np.asarray(lp[::-1])] for lp in self.loops]
+        self.eps = 1e-6 * float(np.ptp(self.flat, axis=0).max() or 1.0)
+        self._Fo, self._side, self._behind = Fo, side, {}
+        self.grids = {}                                  # points tried per outline, pins then labels
+
+    def behind(self, which):
+        if which not in self._behind:
+            self._behind[which] = self.CON.Behind(self.flat, self.height * which,
+                                                  self._Fo[self._side == which], self.eps)
+        return self._behind[which]
+
+
+def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
     """
     Pins or dowels across this cut (engine/connectors.py): where they go, how big and
     how deep, and the corners and faces that make them. Returns (new corners, the
@@ -334,18 +364,12 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec):
         raise CutError("Choose pins or dowels.")
     unit = float(spec.get("unit") or 1.0)
     c, wall = float(spec.get("clearance", 0.2)), float(spec.get("wall", 1.2))
-    loops = _loops(Fo[side == -1], on_plane)
-    if not loops:
-        raise CutError("The cut has no face to put pins on. Move the plane so it passes through the model.")
-    u, v = _basis(n)
-    h0 = float(np.dot(np.asarray(origin, dtype=np.float64), n))
     # Planned in millimetres, in the cut's flat view: across the plane, and how far from it.
-    flat = np.column_stack([V @ u, V @ v]) * unit
-    height = (V @ n - h0) * unit
-    rings = [flat[np.asarray(lp[::-1])] for lp in loops]
-    eps = 1e-6 * float(np.ptp(flat, axis=0).max() or 1.0)
-    behind = [CON.Behind(flat, height * which, Fo[side == which], eps)
-              for which in ((-1, 1) if kind == "dowel" else (1,))]
+    view = view or _FaceView(V, Fo, side, on_plane, n, origin, unit)
+    if not view.loops:
+        raise CutError("The cut has no face to put pins on. Move the plane so it passes through the model.")
+    u, v, h0, rings = view.u, view.v, view.h0, view.rings
+    behind = [view.behind(which) for which in ((-1, 1) if kind == "dowel" else (1,))]
 
     def depth_room(point, radius):
         return min(b.within(point, radius) for b in behind)
@@ -354,7 +378,7 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec):
         pins, skipped, notes = CON.plan(rings, clearance=c, wall=wall, depth_room=depth_room,
                                         diameter=spec.get("diameter") or None, depth=spec.get("depth") or None,
                                         keyed=int(spec.get("count", 2)) >= 2,
-                                        technology=spec.get("technology", "fdm"), word=kind)
+                                        technology=spec.get("technology", "fdm"), word=kind, grids=view.grids)
     except CON.ConnectorError as why:
         raise CutError(str(why)) from why
 
@@ -436,11 +460,136 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec):
             "dowel_length_mm": round(2 * main["depth"], 3) if kind == "dowel" else None,
             "pins": [{"role": p["role"], "diameter_mm": round(p["d"], 3), "depth_mm": round(p["depth"], 3)}
                      for p in pins],
-            "notes": notes}
+            "notes": notes,
+            # For labels (taken out by cut): the circles to keep clear of, flat view, mm.
+            "_clear": [(p["x"], p["y"], CON.hole_radius(p["d"] / 2 + c)) for p in pins]}
     gap_needed = (max(p["depth"] for p in pins) + 2.0) / unit if kind == "pin" else 0.0
     return (np.vstack(new) if new else np.zeros((0, 3))), holes, \
         {k: (np.vstack(v) if v else np.zeros((0, 3), dtype=np.int64)) for k, v in faces.items()}, dowels, made, \
         gap_needed
+
+
+def _labels(V, Fo, side, on_plane, n, origin, spec, clear=(), view=None):
+    """
+    The same label engraved in both cut faces (engine/labels.py). Returns (new
+    corners, each side's letter rings left open in its cap, each side's islands (the
+    middles of letters) closed again, each side's new faces, what was made).
+
+    `spec`: text (the label; outlines after the first numbered), height (0: worked
+    out), depth (0: by technology), wall (material kept round and under the letters),
+    technology, unit (mm in one model unit), lines ([(normal, origin)] of cuts still to
+    come, kept clear of). `clear`: (x, y, radius) in mm in the flat view, the pins.
+    """
+    import manifold3d
+
+    from engine import connectors as CON
+    from engine import labels as LB
+    from engine import text_mesh as TM
+
+    unit = float(spec.get("unit") or 1.0)
+    wall = float(spec.get("wall", 1.2))
+    view = view or _FaceView(V, Fo, side, on_plane, n, origin, unit)
+    if not view.loops:
+        raise CutError("The cut has no face to label. Move the plane so it passes through the model.")
+    u, v, h0, rings = view.u, view.v, view.h0, view.rings
+    behind = [view.behind(which) for which in (-1, 1)]
+
+    def depth_box(point, half_w, half_h, angle):
+        return min(b.within_box(point, half_w, half_h, angle) for b in behind)
+
+    # Up for the letters: the model's up where the cut stands on edge, its back on a level cut.
+    up = np.array([0.0, 0.0, 1.0]) - n[2] * n
+    if np.linalg.norm(up) < 0.3:
+        up = np.array([0.0, 1.0, 0.0]) - n[1] * n
+    up_angle = float(np.arctan2(up @ v, up @ u))
+    lines = []
+    for other_n, other_o in spec.get("lines") or ():
+        other_n = _unit(other_n)
+        along = np.cross(n, other_n)
+        if np.linalg.norm(along) < 1e-6:
+            continue                                     # parallel: it never crosses this face
+        along /= np.linalg.norm(along)
+        # The point on both planes nearest the origin of this one.
+        A = np.array([n, other_n, along])
+        point = np.linalg.solve(A, np.array([h0, float(np.dot(other_n, other_o)), 0.0]))
+        e = np.array([along @ u, along @ v])
+        lines.append((np.array([point @ u, point @ v]) * unit, e / np.linalg.norm(e)))
+    try:
+        base = TM.clean(spec.get("text") or "A")
+    except TM.TextError as why:
+        raise CutError(str(why)) from why
+
+    def numbered(count):
+        if count == 1:
+            return [base]
+        room = TM.MAX_CHARACTERS - len(str(count))
+        if len(base) > room:
+            raise TM.TextError(f"This cut makes {count} joints, so its label is numbered ({base[:room]}1, "
+                               f"{base[:room]}2...): use up to {room} characters.")
+        return [f"{base}{k + 1}" for k in range(count)]
+
+    try:
+        placed, notes = LB.plan(rings, numbered,
+                                margin=wall, depth_box=depth_box, up_angle=up_angle, pins=clear, lines=lines,
+                                height=spec.get("height") or None, depth=spec.get("depth") or None,
+                                technology=spec.get("technology", "fdm"), grids=view.grids)
+    except TM.TextError as why:
+        raise CutError(str(why)) from why
+
+    new, holes, islands, faces = [], {-1: [], 1: []}, {-1: [], 1: []}, {-1: [], 1: []}
+    next_id = len(V)
+
+    def area2(p):
+        return float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1])) / 2
+
+    for label in placed:
+        centre = np.array([label["x"], label["y"]])
+        turn = up_angle + label["turn"] * np.pi / 2       # the letters' up, in this view
+        d_up = np.array([np.cos(turn), np.sin(turn)])
+        depth = label["depth"] / unit
+        for which in (-1, 1):
+            outward = n if which < 0 else -n
+            into = -outward
+            ou, ov = _basis(outward)
+            floor2d, floor_ids = [], []
+            for ring in label["rings"]:
+                letter_edge = area2(ring) > 0              # an outer edge of a letter (else a hole in it)
+                if which > 0:                             # seen from the other side: the mirror image
+                    rel = ring - centre
+                    ring = centre + 2 * np.outer(rel @ d_up, d_up) - rel
+                    if label["turn"] == 1:                # and turned round, so both read upward
+                        ring = 2 * centre - ring
+                pts = (ring[:, 0:1] * u + ring[:, 1:2] * v) / unit + h0 * n
+                flat2 = np.column_stack([pts @ ou, pts @ ov])
+                if area2(flat2) < 0:
+                    pts, flat2 = pts[::-1], flat2[::-1]    # anticlockwise seen from outside
+                k = len(pts)
+                corners = np.vstack([pts, pts + into * depth])
+                top = np.arange(next_id, next_id + k)
+                bottom = top + k
+                new.append(corners)
+                next_id += 2 * k
+                (holes if letter_edge else islands)[which].append(top)
+                left = np.cross(outward, np.roll(pts, -1, axis=0) - pts)    # toward the inside of the ring
+                want = left if letter_edge else -left      # the engraved side
+                wall_faces = CON.tube(np.arange(k), np.arange(k) + k)      # this ring's own corners
+                faces[which].append(CON.orient(corners, wall_faces, np.vstack([want, want])) + top[0])
+                floor_ids.append(bottom if letter_edge else bottom[::-1])
+                floor2d.append(flat2 if letter_edge else flat2[::-1])
+            tris = np.asarray(manifold3d.triangulate(floor2d), dtype=np.int64).reshape(-1, 3)
+            floor = np.concatenate(floor_ids)[tris]
+            # Anticlockwise in the view from outside is facing out, toward the opening.
+            p2 = np.concatenate(floor2d)[tris]
+            e1, e2 = p2[:, 1] - p2[:, 0], p2[:, 2] - p2[:, 0]
+            inward = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0] < 0
+            floor[inward] = floor[inward][:, ::-1]
+            faces[which].append(floor)
+
+    made = {"text": base, "labels": [{"text": p["text"], "height_mm": p["height"], "depth_mm": round(p["depth"], 3),
+                                      "turned": bool(p["turn"])} for p in placed],
+            "notes": notes}
+    return (np.vstack(new) if new else np.zeros((0, 3))), holes, islands, \
+        {k: (np.vstack(f) if f else np.zeros((0, 3), dtype=np.int64)) for k, f in faces.items()}, made
 
 
 def _commonest(values, weights):
@@ -450,7 +599,7 @@ def _commonest(values, weights):
 
 
 def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0, corner_uv=None,
-        face_values=None, connectors=None) -> dict:
+        face_values=None, connectors=None, labels=None) -> dict:
     """
     Cut the model (`vertices`, `faces`) with the plane through `origin` facing `normal`
     and close both cuts. `keep`: "both" parts (the upper moved `gap` along the normal),
@@ -467,6 +616,9 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
     `connectors` (both parts kept): pins or dowels across the cut, see `_connectors`;
     info then has "connectors", what was made. Their faces follow each part's cap, and
     dowels come last as parts of their own (part 2), standing beside the model.
+
+    `labels` (both parts kept): the same letters engraved in both cut faces, clear of
+    any pins, see `_labels`; info then has "labels".
     """
     if keep not in KEEPS:
         raise CutError("Choose which part to keep: both, the one above the cut, or the one below.")
@@ -491,14 +643,34 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
     on_plane[: len(vertices)] = d == 0
     on_plane[len(vertices):] = True
     holes, extra_faces, dowels, made = {-1: [], 1: []}, None, None, None
+    islands, labelled = {-1: [], 1: []}, None
+    view = None
+    if connectors or labels:
+        unit = float((connectors or labels).get("unit") or 1.0)
+        if labels and connectors and float(labels.get("unit") or 1.0) != unit:
+            raise CutError("Pins and labels must be measured in the same unit.")
+        view = _FaceView(V, Fo, side, on_plane, n, origin, unit)
     if connectors:
         if keep != "both":
             raise CutError("Pins and dowels join two parts: keep both parts to add them.")
         added, holes, extra_faces, dowels, made, gap_needed = _connectors(V, Fo, side, on_plane, n, origin,
-                                                                          connectors)
+                                                                          connectors, view)
         gap = max(float(gap), gap_needed)                # each pin clear of the other part
         made["gap_mm"] = round(float(gap), 3)
         V = np.vstack([V, added])
+    if labels:
+        if keep != "both":
+            raise CutError("Labels mark the two faces that go together: keep both parts to add them.")
+        clear = made.pop("_clear") if made else ()
+        added, label_holes, islands, label_faces, labelled = _labels(V, Fo, side, on_plane, n, origin, labels, clear,
+                                                                     view)
+        V = np.vstack([V, added])
+        for which in (-1, 1):
+            holes[which] = list(holes[which]) + label_holes[which]
+        extra_faces = {which: np.vstack([extra_faces[which], label_faces[which]]) if extra_faces is not None
+                       else label_faces[which] for which in (-1, 1)}
+    elif made:
+        made.pop("_clear", None)
 
     parts_wanted = {"both": (-1, 1), "above": (1,), "below": (-1,)}[keep]
     out_v, out_f, out_src, out_part, out_uv = [], [], [], [], []
@@ -513,7 +685,7 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
         f = Fo[rows]
         loops = _loops(f, on_plane)
         outward = n if which < 0 else -n
-        cap = _cap(V, loops, outward, holes[which])
+        cap = _cap(V, loops, outward, holes[which], islands[which])
         loops_total += len(loops) if which < 0 else 0
         # The faces along the cut decide the cap's colour, filament and texture point.
         along_mask = np.zeros(len(V), dtype=bool)
@@ -592,5 +764,6 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
             "cap_area": cap_area,
             "parts": [int((part == p).sum()) for p in (0, 1)],
             **({"connectors": made} if made else {}),
+            **({"labels": labelled} if labelled else {}),
         },
     }

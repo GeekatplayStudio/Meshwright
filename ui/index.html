@@ -473,6 +473,20 @@
                                     </div>
                                 </div>
 
+                                <div class="cut-label" id="cutLabelRow">
+                                    <label class="check"><input type="checkbox" id="cutLabel" disabled aria-describedby="cutLabelHint"><span>Label both cut faces</span></label>
+                                    <p class="hint" id="cutLabelHint">The same letters are cut into both faces, so you can tell which go together. They are cut in, not raised, so the faces still meet flat.</p>
+                                    <div class="cut-label-more hidden" id="cutLabelMore">
+                                        <label class="cut-inline" for="cutLabelText"><span>Label</span>
+                                            <input type="text" id="cutLabelText" maxlength="8" placeholder="Auto: A, B, C…" disabled
+                                                   autocomplete="off" spellcheck="false" aria-describedby="cutLabelMoreHint"></label>
+                                        <label class="cut-inline" for="cutLabelSize"><span>Letter size (mm)</span>
+                                            <input type="number" id="cutLabelSize" min="0" max="40" step="0.5" placeholder="Auto" disabled
+                                                   aria-describedby="cutLabelMoreHint"></label>
+                                        <p class="hint" id="cutLabelMoreHint">Leave Label empty for the next free letter: A, then B, and so on. Leave Letter size empty and Meshwright picks the largest that fits the cut face. Letters smaller than 5 mm do not print clearly in filament.</p>
+                                    </div>
+                                </div>
+
                                 <div class="cut-error print-doubt hidden" id="cutError" role="alert"></div>
                                 <button type="button" id="btnCut" class="btn btn-primary wide" disabled
                                         title="Cut the model where the sheet is. Undo puts it back.">Cut</button>
@@ -505,6 +519,7 @@
                                     <p class="cut-note hidden" id="cutFitNote"></p>
                                     <button type="button" class="link cut-fit-printer hidden" id="btnFitPrinter">Change printer</button>
                                 </div>
+                                <label class="check cut-fit-label"><input type="checkbox" id="cutFitLabel" disabled><span>Label the cut faces A, B, C… so you know which go together</span></label>
                                 <div class="cut-error print-doubt hidden" id="cutFitError" role="alert"></div>
                                 <button type="button" id="btnCutFit" class="btn btn-primary wide" disabled aria-describedby="cutFitLine cutFitNote"
                                         title="Cut the model into parts that each fit the printer. Undo puts it back together.">Cut to fit</button>

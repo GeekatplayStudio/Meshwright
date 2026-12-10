@@ -365,6 +365,15 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .cut-join .cut-field > .hint { margin: 0; }
 .cut-join-more { margin: -4px 0 10px; }
 .cut-join-more .hint { margin: 4px 0 8px; }
+.cut-label > .hint { margin: 4px 0 10px; }
+.cut-label-more { margin: -4px 0 10px; }
+.cut-label-more .hint { margin: 4px 0 8px; }
+.cut-fit-label { margin-bottom: 10px; }
+.cut-inline input[type=text] {
+    width: 120px; flex-shrink: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+    padding: 4px 8px; font: inherit; font-size: 12px; outline: none;
+}
+.cut-inline input[type=text]:focus { border-color: var(--accent); }
 .cut-slide { display: flex; align-items: center; gap: 8px; }
 .cut-slide input[type=number], .cut-inline input[type=number] {
     width: 72px; flex-shrink: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;

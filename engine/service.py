@@ -341,6 +341,9 @@ class _State:
     """
 
     FIELDS = ("mesh", "uv", "rgb", "paint", "maps")
+    # The labels cut into the model as it stands in this step (A, B...), carried forward
+    # by every later step and given back by Undo, however long the history grows.
+    letters = frozenset()
     # File names in the park folder: g7.vertices.npy, u7.npy, c7.npy, p7.slots.npy...
     PREFIX = {"mesh": "g", "uv": "u", "rgb": "c", "paint": "p", "maps": "m"}
 
@@ -755,6 +758,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             new_uv, new_rgb, new_paint = self._share_per_face(prev_state, new_uv, new_rgb, new_paint)
         st = _State(self._next_id, mesh, analysis, operation, shells, uv=new_uv, rgb=new_rgb, paint=new_paint)
         st.maps = dict(self.materials.maps)
+        st.letters = (prev_state.letters if prev_state is not None else frozenset()) \
+            | frozenset((detail or {}).get("labels") or ())
         self._next_id += 1
         self._states.append(st)
         # Every face kept and only corners moved: the display copy follows the corners.
@@ -1711,7 +1716,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     "length_mm": round(length, 4), "area_mm2": round(area, 3)}
 
     def cut_plane(self, normal=(0, 0, 1), offset_mm=None, keep: str = "both", gap_mm=None,
-                  connectors=None) -> dict:
+                  connectors=None, labels=None) -> dict:
         """
         Cut the model in two with a flat plane and close both cuts, so each part is a
         solid of its own (engine/cut.py). The plane faces `normal` (model space, Z up;
@@ -1727,6 +1732,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         side; default by the printer's kind), "count" (2: a smaller key pin as well)}.
         The wall round each is the printer's (Print check): a pin is refused where there
         is less (engine/connectors.py).
+
+        `labels` (both parts kept): {"text": "" (the next letter: A, then B...) or up to 8
+        characters, "height_mm" (0: the largest that fits), "scale_unit"}, engraved the
+        same in both cut faces, clear of the pins (engine/labels.py).
         """
         from engine import cut as CUT
 
@@ -1741,8 +1750,61 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             spec = self._connector_spec(connectors)
             if spec and keep != "both":
                 raise ServiceError("Pins and dowels join two parts: choose Keep both parts to add them.")
+            label = self._label_spec(labels)
+            if label and keep != "both":
+                raise ServiceError("Labels mark the two faces that go together: choose Keep both parts to add them.")
             return self._cut(st, n, origin, keep, gap, "cut_plane", {"offset_mm": round(offset, 4)},
-                             connectors=spec)
+                             connectors=spec, labels=label)
+
+    def _letters_used(self) -> set:
+        """The labels already cut into the model as it stands (Undo gives a letter back)."""
+        alive = {state.id for state in self._states}
+        used = set(self.current.letters) if self.current is not None else set()
+        # A session brought back from its recovery copy has the history, not the steps' letters.
+        for entry in self.history:
+            if entry.get("state_id") in alive:
+                used.update(entry.get("labels") or ())
+        return used
+
+    def _label_spec(self, labels, count: int = 1):
+        """
+        What labels a cut is asked for, checked: the texts for `count` cuts in turn (the
+        next free letters when none is typed), sizes in mm; None for no labels.
+        """
+        from engine import labels as LB
+        from engine import printers as P
+        from engine import text_mesh as TM
+
+        if not labels:
+            return None
+        if labels is True:
+            labels = {}
+        if not isinstance(labels, dict):
+            raise ServiceError("Labels need a text, or none for the next letter.")
+        profile = P.profile(printer_id=getattr(self, "_panel_printer", "") or "")
+        least = LB.MIN_HEIGHT_MM.get(profile["technology"], 5.0)
+        try:
+            height = float(labels.get("height_mm") or 0.0)
+        except (TypeError, ValueError):
+            raise ServiceError("Type the letter size in millimetres, or leave it on Auto.")
+        if not np.isfinite(height) or height < 0 or height > LB.MAX_HEIGHT_MM or (height and height < least):
+            raise ServiceError(f"Choose letters from {least:g} to {LB.MAX_HEIGHT_MM:g} mm tall for the "
+                               f"{profile['name']}, or leave the size on Auto: smaller ones do not print clearly.")
+        typed = str(labels.get("text") or "").strip()
+        try:
+            if typed:
+                texts = [TM.clean(typed)] if count == 1 else [TM.clean(f"{typed}{k + 1}") for k in range(count)]
+            else:
+                used, texts, k = self._letters_used(), [], 0
+                while len(texts) < count:
+                    if LB.letter(k) not in used:
+                        texts.append(LB.letter(k))
+                    k += 1
+        except TM.TextError as why:
+            raise ServiceError(str(why))
+        return {"texts": texts, "height": height, "technology": profile["technology"],
+                "unit": self._unit_mm(labels.get("scale_unit")),
+                "wall": round(max(1.0, float(profile["min_feature_mm"]) * 3), 3)}
 
     def _connector_spec(self, connectors):
         """What the cut is asked to add across it, checked, in millimetres (`unit`: mm in one unit of
@@ -1787,11 +1849,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                    "through the model.")
             return self._cut(st, n, origin, "above", 0.0, "cut_flat_bottom", {"height_mm": round(offset, 4)})
 
-    def _cuts(self, st, planes, keep, gap, connectors=None):
+    def _cuts(self, st, planes, keep, gap, connectors=None, labels=None):
         """
         The model cut by each of `planes` ((normal, origin), in turn), with its texture
         coordinates, colours and filaments carried through every cut. Returns
         (vertices, faces, corner uv, rgb, paint, the last cut's info, faces cut in all).
+        `labels` (from `_label_spec`, one text per plane): each cut labelled, clear of
+        the cuts still to come; the last info then has "all_labels", every cut's.
         """
         from engine import cut as CUT
 
@@ -1803,16 +1867,24 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         if layers is not None:
             values["paint"] = layers
         vertices, faces, uv = mesh.vertices, mesh.faces, st.uv
-        info, cut_faces = None, 0
-        for n, origin in planes:
+        info, cut_faces, all_labels = None, 0, []
+        for k, (n, origin) in enumerate(planes):
+            label = None
+            if labels:
+                label = {key: labels[key] for key in ("height", "technology", "unit", "wall")}
+                label.update(text=labels["texts"][k], lines=planes[k + 1:])
             try:
                 out = CUT.cut(vertices, faces, origin, n, keep=keep, gap=gap,
-                              corner_uv=uv, face_values=values or None, connectors=connectors)
+                              corner_uv=uv, face_values=values or None, connectors=connectors, labels=label)
             except CUT.CutError as why:
                 raise ServiceError(f"{why} Nothing was changed.")
             vertices, faces, uv, values = out["vertices"], out["faces"], out["corner_uv"], out["face_values"]
             info = out["info"]
             cut_faces += info["faces_cut"]
+            if "labels" in info:
+                all_labels.append(info["labels"])
+        if info is not None:
+            info["all_labels"] = all_labels
         paint = None
         if "paint" in values and st.paint is not None:
             paint = dict(st.paint)
@@ -1821,9 +1893,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 paint[key] = np.ascontiguousarray(values["paint"][:, column])
         return vertices, faces, uv, values.get("rgb"), paint, info, cut_faces
 
-    def _cut(self, st, n, origin, keep, gap, operation, detail, connectors=None) -> dict:
+    def _cut(self, st, n, origin, keep, gap, operation, detail, connectors=None, labels=None) -> dict:
         with self._job(operation, "Cutting the model", faces=len(st.mesh.faces)):
-            vertices, faces, uv, rgb, paint, info, _ = self._cuts(st, [(n, origin)], keep, gap, connectors)
+            vertices, faces, uv, rgb, paint, info, _ = self._cuts(st, [(n, origin)], keep, gap, connectors, labels)
+            labelled = info.get("labels")
+            if labelled:
+                detail = dict(detail, labels=self._log_labels(info["all_labels"]))
             made = info.get("connectors")
             if made:
                 gap = made["gap_mm"]
@@ -1854,7 +1929,27 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                       "faces_cut": info["faces_cut"], "outlines": info["loops"], **detail}
         if made:
             res["cut"]["connectors"] = made
+        if labelled:
+            res["cut"]["labels"] = labelled
         return res
+
+    def _log_labels(self, all_labels) -> list:
+        """Say what labels were cut; the texts, for the history (so the next cut takes the next letter)."""
+        texts = []
+        for made in all_labels:
+            for label in made["labels"]:
+                texts.append(label["text"])
+            for note in made["notes"]:
+                self.log(note, "warn")
+        if texts:
+            from engine import labels as LB
+
+            placed = [label for made in all_labels for label in made["labels"]]
+            sizes = sorted({label["height_mm"] for label in placed})
+            self.log(f"Labelled the cut face{'s' if len(texts) > 1 else ''} {LB._names(texts, 6)} on both sides "
+                     f"({'/'.join(f'{h:g}' for h in sizes)} mm letters, {placed[0]['depth_mm']:g} mm deep)", "ok")
+        # The base letters, so a later cut does not repeat one ("A" for A1 and A2).
+        return sorted({made["text"] for made in all_labels if made["labels"]})
 
     # ------------------------------------------------------------------ fitting the printer
     def _plate(self, printer_id="", build_mm=None) -> dict:
@@ -1975,13 +2070,17 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     "parts_now": parts_now, **plan}
 
     def cut_to_fit(self, printer_id: str = "", build_mm=None, margin_mm=None, gap_mm=None,
-                   scale_unit: str = "mm") -> dict:
+                   scale_unit: str = "mm", labels=None) -> dict:
         """
         Cut the model into the fewest parts that each fit the printer (see `fit_plan`),
         with equal parts along each axis and every cut face closed. The parts are moved
         `gap_mm` (default 5 mm) apart; Lay out puts them on the plate. Every face no cut
         touches keeps its texture, colour and filament. `scale_unit` as for `fit_plan`.
         One Undo takes it back.
+
+        `labels` (True, or as for `cut_plane` with "height_mm"): each cut's two faces
+        engraved with the same letter, A, B, C..., numbered where a cut crosses several
+        parts (A1, A2), and kept clear of the cuts made after it.
         """
         from engine import cut as CUT
         from engine import fit_plate as FP
@@ -2017,16 +2116,27 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     origin = np.zeros(3)
                     origin[axis] = low[axis] + offset / mm
                     planes.append((n, origin))
+            if isinstance(labels, dict):
+                labels = dict(labels, text="", scale_unit=scale_unit)
+            elif labels:
+                labels = {"scale_unit": scale_unit}
+            label_spec = self._label_spec(labels, count=len(planes))
             label = f"Cutting the model into {plan['parts']} parts"
             with self._job("cut_to_fit", label, faces=len(st.mesh.faces)):
-                vertices, faces, uv, rgb, paint, _, cut_faces = self._cuts(st, planes, "both", gap / mm)
+                vertices, faces, uv, rgb, paint, info, cut_faces = self._cuts(st, planes, "both", gap / mm,
+                                                                              labels=label_spec)
+                detail = {"printer": profile["name"], "parts": plan["parts"], "counts": plan["counts"]}
+                if label_spec:
+                    detail["labels"] = self._log_labels(info["all_labels"])
                 self.log(f"Cut the model into {plan['parts']} parts with {plan['cuts']} cut"
                          f"{'' if plan['cuts'] == 1 else 's'} ({cut_faces:,} faces cut) so each fits the "
                          f"{profile['name']}", "ok")
-                res = self._commit(trimesh.Trimesh(vertices, faces, process=False), "cut_to_fit",
-                                   {"printer": profile["name"], "parts": plan["parts"], "counts": plan["counts"]},
+                res = self._commit(trimesh.Trimesh(vertices, faces, process=False), "cut_to_fit", detail,
                                    guard=False, uv=uv, rgb=rgb, paint=paint)
         res["fit"] = {"printer": profile["name"], "gap_mm": gap, "margin_mm": margin, **plan}
+        if label_spec:
+            res["fit"]["labels"] = [label for made in info["all_labels"] for label in made["labels"]]
+            res["fit"]["label_notes"] = [note for made in info["all_labels"] for note in made["notes"]]
         # The parts there are now (pieces that touch are one): a cut through an arch
         # leaves more than the plan's count.
         with self.lock:
@@ -2129,6 +2239,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             # still exactly right — carry it, do not re-project it.
             new = _State(self._next_id, mesh, analysis, "rotate", shells, uv=st.uv, rgb=st.rgb, paint=st.paint)
             new.maps = dict(self.materials.maps)        # so Undo back to here puts these maps back
+            new.letters = st.letters
             self._next_id += 1
             self._states.append(new)
             self._turn_display(st, new, m)

@@ -21,3 +21,4 @@ rtree>=1.3,<2              # AABB queries behind exact UV transfer (bundles libs
 embreex>=4.4,<5            # Intel Embree: exact wall-thickness rays for the printer check
 opencv-python>=4.8         # texture processing and seam dilation
 psutil>=5.9,<8             # the resource monitor: processor and memory of Meshwright's processes
+fonttools>=4.50,<5         # letter shapes for part labels on cut faces (engine/text_mesh.py)
