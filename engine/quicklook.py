@@ -708,6 +708,18 @@ def look(path: str, px: int = PREVIEW_PX) -> dict:
     result["modified"] = time.strftime("%d %b %Y, %H:%M", time.localtime(stat.st_mtime))
 
     ext = result["ext"]
+    if ext == ".zip":
+        from engine.fetch import peek
+        models = peek(path)
+        result["format"] = "ZIP"
+        if not models:
+            result["note"] = "This ZIP has no model Meshwright can open."
+        elif len(models) == 1:
+            result["note"] = f"A ZIP holding {models[0]}. Open it to unpack and open the model."
+        else:
+            shown = ", ".join(models[:6]) + (" …" if len(models) > 6 else "")
+            result["note"] = f"A ZIP holding {len(models)} models ({shown}). Open it to choose one."
+        return result
     if ext in DESCRIBE_ONLY:
         result["format"] = DESCRIBE_ONLY[ext]
         result["note"] = "Its picture appears once it is open."

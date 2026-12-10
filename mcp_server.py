@@ -293,12 +293,14 @@ async def inspect_file(path: str, ctx: Context) -> str:
 
 
 @mcp.tool(**_hints("Open a model", **EDIT))
-async def load_model(path: str, ctx: Context, keep: list[str] | None = None) -> str:
+async def load_model(path: str, ctx: Context, keep: list[str] | None = None, model: str | None = None) -> str:
     """Open a 3D model (OBJ, FBX, GLB/GLTF, STL, PLY, 3MF, DAE, OFF, BLEND) and return full diagnostics:
     issues with severity, stats, pieces ('shells'), and a 0-100 readiness score. `keep` opens only
-    the named objects (names from inspect_file). Replaces the active model and its history; to keep
-    it open as well, use open_model."""
-    return await _run(ctx, service.open, path, keep, "replace")
+    the named objects (names from inspect_file). A ZIP is unpacked first (only model and texture
+    files are taken out; nothing is run); when it holds several models, `model` names the one to
+    open (the error lists them). Replaces the active model and its history; to keep it open as
+    well, use open_model."""
+    return await _run(ctx, service.open, path, keep, "replace", model=model)
 
 
 @mcp.tool(**_hints("Open the demo model", **EDIT))
@@ -338,18 +340,43 @@ async def list_models(ctx: Context) -> str:
 
 
 @mcp.tool(**_hints("Open another model", **EDIT))
-async def open_model(path: str, ctx: Context, keep: list[str] | None = None) -> str:
+async def open_model(path: str, ctx: Context, keep: list[str] | None = None, model: str | None = None) -> str:
     """Open a model alongside the ones already open and make it the active one; the others keep their
-    undo history. Takes the same files and `keep` as load_model and returns the same diagnostics.
+    undo history. Takes the same files (ZIPs too), `keep` and `model` as load_model and returns the
+    same diagnostics.
     A file already open (with the same `keep`) is made active instead of being opened twice
     (focused_existing). A model that has not been changed at all since it was opened is replaced by
     this one rather than kept beside it (`replaced` names it)."""
     def opening():
         before = {t["id"]: t["name"] for t in service.list()}
-        res = service.open(path, keep, "new")
+        res = service.open(path, keep, "new", model=model)
         tid = res.get("tab_id")
         if res.get("success") and tid in before and not res.get("focused_existing"):
             res["replaced"] = before[tid]
+        return res
+    return await _run(ctx, opening)
+
+
+@mcp.tool(**_hints("Open a model from a web link", **EDIT))
+async def open_link(url: str, ctx: Context, model: str | None = None, new_tab: bool = True) -> str:
+    """Download a model (or a ZIP of models) from an http(s) link and open it, returning the same
+    diagnostics as open_model. Only internet addresses are fetched (never this computer or the local
+    network); Dropbox, GitHub and Google Drive share links are turned into their download links; a
+    link to a web page (a Printables or Thingiverse model page) is refused with what to do instead.
+    Size limit 2 GB. `model` picks one model from a ZIP that holds several (the error lists them).
+    `new_tab=false` replaces the active model instead of opening beside it."""
+    from engine import fetch as _fetch
+
+    def opening():
+        got = _fetch.download(url)
+        try:
+            res = service.open(got["path"], None, "new" if new_tab else "replace", model=model)
+        except _fetch.ChooseModel as exc:
+            # Downloaded once: choosing needs no second download.
+            raise _fetch.FetchError(f"{exc} It is downloaded to {got['path']}: call open_model with that "
+                                    "path and `model` set to one of these names.") from exc
+        if isinstance(res, dict) and res.get("success"):
+            res["downloaded"] = {"url": got["url"], "file": got["name"], "bytes": got["size"]}
         return res
     return await _run(ctx, opening)
 

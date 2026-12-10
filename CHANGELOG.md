@@ -2,6 +2,26 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.10.0] - 2026-12-10
+
+**Open a ZIP, or a link.** Models shared as a ZIP or as a link on the web open like any other file.
+
+### Added
+- **ZIPs open directly**: Open model, the Windows dialog, dragging one in, or History. Only the
+  models and what they read (textures, .mtl, .bin) are taken out; nothing in a ZIP is run, and
+  anything else stays in it. A ZIP with several models asks which one, the richest format first.
+  The Open dialog's preview lists the models in a ZIP before it is unpacked.
+- **From a link…** in the Open dialog and the empty view: paste a link to a model or a ZIP. Dropping
+  a link from the web browser, or pressing Ctrl+V with one copied, fills it in. Share links from
+  Dropbox, GitHub and Google Drive are turned into download links; a link to a model's web page
+  (Printables, Thingiverse, MakerWorld) says to copy the Download button's link instead.
+- Safe by design: only internet addresses are fetched (never this computer or the home network,
+  redirects included), at most 2 GB; ZIPs built to fill a disk, password-protected ZIPs and unsafe
+  names inside them are refused, each with what to do instead. Unpacked ZIPs and downloads are kept
+  in %LOCALAPPDATA%\Meshwright and tidied after 30 days.
+- For AI assistants: `open_link`, and a `model` choice in `load_model` and `open_model` for ZIPs
+  (89 tools).
+
 ## [2.9.0] - 2026-12-10
 
 **Compare printers.** One model, several printers: which to print it on, and why.

@@ -19,6 +19,7 @@ import webview
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from engine import fetch
 from engine import preview as PV
 from engine.preview_server import LOOPBACK_ORIGIN, PreviewServer
 from engine.runtime import resource_path
@@ -343,13 +344,14 @@ class AppApi:
     # loadFile() as if it were a path. Failures are caught and logged here instead.
 
     MODEL_FILE_TYPES = (
-        '3D Models (*.blend;*.obj;*.fbx;*.glb;*.gltf;*.stl;*.ply;*.3ds;*.dae;*.3mf;*.off)',
+        '3D Models (*.blend;*.obj;*.fbx;*.glb;*.gltf;*.stl;*.ply;*.3ds;*.dae;*.3mf;*.off;*.zip)',
         'Wavefront OBJ (*.obj)',
         'Autodesk FBX (*.fbx)',
         'Blender project (*.blend)',
         'GLTF and GLB (*.glb;*.gltf)',
         'STL (*.stl)',
         'PLY (*.ply)',
+        'ZIP of models (*.zip)',
         'All files (*.*)',
     )
     IMAGE_FILE_TYPES = (
@@ -468,7 +470,9 @@ class AppApi:
             for step in list(self.svc.history))
         if not on_screen:
             return {"success": True, "kept": None}
-        return {"success": True, "kept": browse.keep_thumbnail(path, picture)}
+        # A model out of a ZIP is in the history as the ZIP (fetch.origin), so its card
+        # takes the picture.
+        return {"success": True, "kept": browse.keep_thumbnail(fetch.origin(path), picture)}
 
     @_guarded
     def browse_look(self, path: str, px: int = 0) -> dict:
@@ -839,8 +843,76 @@ class AppApi:
         result = self.ws.open(file_path, keep=keep, target=target)
         if result.get("success") and not result.get("focused_existing"):
             from engine import browse
-            browse.remember(file_path)      # so the browser can offer it again next time
+            # So the browser can offer it again next time: the ZIP it came out of, if it did.
+            browse.remember(fetch.origin(file_path))
         return result
+
+    @_guarded
+    def unpack_zip(self, file_path: str) -> dict:
+        """
+        A ZIP opened, dropped or chosen: its models taken out (engine/fetch.py), for the
+        window to open the one there is or ask which. {success, folder, models:
+        [{path, name, size}], suggested, skipped}. Nothing in it is run.
+        """
+        found = fetch.unpack(file_path)
+        return {"success": True, **found}
+
+    @_guarded
+    def fetch_link(self, url: str) -> dict:
+        """
+        Download a model, or a ZIP of models, from a web link. A model comes back as
+        {success, path}; a ZIP as unpack_zip's answer, plus `path` when it holds one
+        model. Progress goes out as the "download" operation; fetch_cancel stops it.
+        """
+        stop = self._fetch_stop = threading.Event()
+        label = "Downloading the model"
+        self.svc.progress(state="start", operation="download", label=label, faces=0, eta=10.0,
+                          eta_text="depends on the connection")
+        last = [0.0]
+        started = time.monotonic()
+
+        def progress(received, total):
+            now = time.monotonic()
+            if now - last[0] < 0.2:
+                return
+            last[0] = now
+            body = (f"{received / 1e6:.1f} of {total / 1e6:.1f} MB" if total
+                    else f"{received / 1e6:.1f} MB so far")
+            self.svc.progress(state="progress", operation="download", label=label,
+                              percent=round(100 * received / total, 1) if total else None, body=body)
+        try:
+            got = fetch.download(url, progress=progress, cancelled=stop.is_set)
+            if got["path"].lower().endswith(".zip"):
+                self.svc.progress(state="progress", operation="download", label=label, body="Unpacking…")
+                try:
+                    found = fetch.unpack(got["path"])
+                finally:
+                    # Unpacked (or refused): the downloaded ZIP is not kept twice, nor left over.
+                    with contextlib.suppress(OSError):
+                        os.remove(got["path"])
+                        os.rmdir(os.path.dirname(got["path"]))
+                out = {"success": True, **found, "url": got["url"], "name": got["name"]}
+                if len(found["models"]) == 1:
+                    out["path"] = found["models"][0]["path"]
+            else:
+                out = {"success": True, "path": got["path"], "url": got["url"], "name": got["name"]}
+        except Exception as exc:
+            if stop.is_set():          # the person's own doing: the toast just goes, no red one
+                self.svc.progress(state="cancelled", operation="download", label=label)
+            else:
+                self.svc.progress(state="error", operation="download", label=label,
+                                  error=str(exc) if isinstance(exc, ValidationError) else "Download failed")
+            raise
+        self.svc.progress(state="done", operation="download", label=f"Downloaded {got['name']}",
+                          elapsed=round(time.monotonic() - started, 1))
+        log(f"Downloaded {got['name']} ({got['size'] / 1e6:.1f} MB) from {got['url']}", "ok")
+        return out
+
+    def fetch_cancel(self) -> dict:
+        stop = getattr(self, "_fetch_stop", None)
+        if stop is not None:
+            stop.set()
+        return {"success": True}
 
     @_guarded
     def load_demo_model(self, target: str = "replace") -> dict:

@@ -34,6 +34,9 @@
         'list_my_printers', 'save_my_printer', 'remove_my_printer',
         'recoverable_sessions', 'recover_session', 'discard_session', 'open_folder', 'inspect_model_parts',
         'load_model_file', 'load_demo_model', 'close_model', 'pack_choose_folder',
+        // Taking the models out of a ZIP, and downloading a link: they come before any
+        // model is opened, and a download can outlast several switches of tab.
+        'unpack_zip', 'fetch_link', 'fetch_cancel',
         // Forgets what a slicer said for a printer: about the printer, not any model.
         'reset_cost_calibration',
         // Stops Make printable on whichever model it is running, on screen or not.

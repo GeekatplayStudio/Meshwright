@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-88 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+89 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -64,9 +64,10 @@ that `undo` takes back) or *saving* (writes a file).
 | Tool | Arguments | Does |
 |---|---|---|
 | `inspect_file` | `path` | List the objects, triangles and textures in a file without opening it |
-| `load_model` | `path`, `keep=[names]` | Open OBJ/FBX/GLB/GLTF/STL/PLY/3MF/DAE/OFF/BLEND (optionally only some objects) in place of the active model and return full diagnostics |
+| `load_model` | `path`, `keep=[names]`, `model` | Open OBJ/FBX/GLB/GLTF/STL/PLY/3MF/DAE/OFF/BLEND (optionally only some objects) in place of the active model and return full diagnostics. A ZIP is unpacked first (models and textures only, nothing run); `model` names the one to open when it holds several |
 | `load_demo` | — | Open the built-in test object in place of the active model |
-| `open_model` | `path`, `keep=[names]` | Open a model beside the ones already open and make it active (see [Several models](#several-models)) |
+| `open_model` | `path`, `keep=[names]`, `model` | Open a model (or one from a ZIP) beside the ones already open and make it active (see [Several models](#several-models)) |
+| `open_link` | `url`, `model`, `new_tab=true` | Download a model or a ZIP of models from an http(s) link and open it. Internet addresses only (never this computer or the local network), 2 GB at most; Dropbox, GitHub and Google Drive share links work; a model's web page is refused with what to do |
 | `list_models` | — | The open models: `model_id`, name, file, faces, state, changed or not, put away on disk or not, active or not |
 | `use_model` | `model_id` | Make another open model the active one and return its diagnostics |
 | `close_model` | `model_id=""` | Close one model (the active one if empty) and drop its history |

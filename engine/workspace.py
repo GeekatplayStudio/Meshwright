@@ -36,6 +36,7 @@ import queue
 import threading
 import time
 
+from engine import fetch
 from engine import validation as V
 from engine.demo_model import DEMO_NAME
 from engine.service import MeshService, ServiceError
@@ -761,8 +762,14 @@ class Workspace:
         res["tab_id"] = tab.id
         return res
 
-    def open(self, path: str, keep=None, target: str = "new") -> dict:
-        """Open a model file. See `_target` for where it goes."""
+    def open(self, path: str, keep=None, target: str = "new", model: str | None = None) -> dict:
+        """
+        Open a model file. See `_target` for where it goes. A ZIP is unpacked first
+        (engine/fetch.py) and the model in it opened: `model` names which one when it
+        holds several (else fetch.ChooseModel says what is in it).
+        """
+        path = fetch.resolve(path, model)
+
         def loader(svc):
             return svc.load(path, keep=keep)
         return self._load(target, _same_file(path), keep, "load", loader, _tab_name(path))

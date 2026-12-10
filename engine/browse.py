@@ -645,7 +645,7 @@ def listing(path: str, show_all: bool = False) -> dict:
                     if not entry.is_file(follow_symlinks=False):
                         continue
                     ext = os.path.splitext(entry.name)[1].lower()
-                    known = ext in LOAD_EXTENSIONS
+                    known = ext in LOAD_EXTENSIONS or ext == ".zip"
                     if not known:
                         others += 1
                         if not show_all:

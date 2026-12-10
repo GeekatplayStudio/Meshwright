@@ -218,17 +218,20 @@ document.addEventListener('DOMContentLoaded', () => {
         const svg = $('emptySvg');
         const prompt = $('emptyPrompt');
         const demo = $('btnDemo');
+        const link = $('btnEmptyLink');
         if (spinner && svg && prompt) {
             if (loading) {
                 spinner.classList.remove('hidden');
                 svg.classList.add('hidden');
                 if (label) prompt.textContent = label;
                 if (demo) demo.disabled = true;
+                if (link) link.classList.add('hidden');
             } else {
                 spinner.classList.add('hidden');
                 svg.classList.remove('hidden');
                 prompt.textContent = 'Drop a model here or open one';
                 if (demo) demo.disabled = false;
+                if (link) link.classList.remove('hidden');
             }
         }
     }
@@ -398,6 +401,12 @@ document.addEventListener('DOMContentLoaded', () => {
             hideGlobalProgress(false);
             toast(key, { kind: 'ok', title: (label || '').replace(/…$/, ''), body: `Finished in ${ev.elapsed}s`, ms: 5000 });
             document.body.classList.remove('working');
+        } else if (ev.state === 'cancelled') {
+            // Stopped on purpose: the toast simply goes.
+            dismissToast(key);
+            hideGlobalProgress(true);
+            document.body.classList.remove('working');
+            logLine(`${ev.label || 'Job'}: cancelled`, 'info', ev.tab_id);
         } else if (ev.state === 'error') {
             activeOps.delete(key);
             const el = toasts.get(key);
@@ -886,7 +895,8 @@ document.addEventListener('DOMContentLoaded', () => {
     /* ---------- keyboard shortcuts ---------- */
     const SHORTCUTS = [
         ['Ctrl+O', 'Open a model (in a new tab, or in this one if it is still as opened)'],
-        ['Ctrl+N', 'Open a model in a new tab'], ['Ctrl+W', 'Close this tab'],
+        ['Ctrl+N', 'Open a model in a new tab'], ['Ctrl+V', 'Open a copied web link to a model or a ZIP'],
+        ['Ctrl+W', 'Close this tab'],
         ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous tab'], ['Ctrl+1 – 8, Ctrl+9', 'Go to that tab, or the last one'],
         ['Middle-click a tab', 'Close that tab'], ['Drag a tab', 'Put the tabs in another order'],
         ['Ctrl+S', 'Export model'], ['Ctrl+Shift+S', 'Save the report (JSON)'],
@@ -1202,9 +1212,60 @@ document.addEventListener('DOMContentLoaded', () => {
        another, so two never mix their progress. */
     let openTurn = Promise.resolve();
 
-    async function loadFile(path, target = 'new') {
+    /* The model to open out of a ZIP: the one there is, or the one chosen from several
+       (link.js asks). `found`: an answer already in hand (a ZIP just downloaded), so it
+       is not unpacked twice. Resolves to a path, or null when there is nothing to open
+       (the person backed out, or the ZIP could not be read, and that has been said). */
+    async function modelFromZip(path, found) {
+        const linkMod = window.meshwrightLink;
+        const name = linkMod ? linkMod.logic.baseName(path) : path.split(/[\\/]/).pop();
+        if (!found) {
+            setStatus(`Looking inside ${name}…`);
+            setLoadingUI(true, `Looking inside ${name}…`);
+            try {
+                found = await api().unpack_zip(path);
+            } catch (e) {
+                found = { success: false, error: `${name} could not be read (${e.message}). Try opening it again.` };
+            } finally {
+                setLoadingUI(false);
+            }
+        }
+        if (!found || !found.success) {
+            // The engine words its errors for the person: shown as they are.
+            const error = (found && found.error) || `${name} could not be read. Try opening it again.`;
+            setStatus(error, 'error', 8000);
+            toast('zip', { kind: 'error', title: `Could not open ${name}`, body: error, ms: 12000 });
+            return null;
+        }
+        const models = found.models || [];
+        if (!models.length) {
+            const error = `${name} holds no model Meshwright can open. Unzip it in Windows to see what is in it.`;
+            setStatus(error, 'error', 8000);
+            toast('zip', { kind: 'error', title: `Nothing to open in ${name}`, body: error, ms: 12000 });
+            return null;
+        }
+        if (models.length === 1) {
+            if (found.skipped && linkMod) logLine(`${name}: ${linkMod.logic.skippedLine(found.skipped)}`, 'info');
+            return models[0].path;
+        }
+        if (!linkMod) {
+            setStatus(`${name} holds ${models.length} models. Unzip it in Windows and open the one you want.`, 'error', 8000);
+            return null;
+        }
+        setStatus('');
+        const chosen = await linkMod.chooseFromZip(found, name);
+        if (!chosen) { setStatus('Cancelled', 'ok', 2000); return null; }
+        return chosen;
+    }
+
+    /* `opts.unpacked`: `path` names a ZIP already unpacked (a download), and this is
+       unpack_zip's answer for it. */
+    async function loadFile(path, target = 'new', opts = {}) {
         if (!api()) { setStatus('Desktop bridge not available', 'error', 4000); return; }
-        const name = path.split(/[\\/]/).pop();
+        // A link dropped from a web browser can come with an Internet shortcut too
+        // (through the engine's drop handler); the link dialog is already dealing with it.
+        if (/\.url$/i.test(path) && window.meshwrightLink && window.meshwrightLink.dialogUp()) return;
+        let name = path.split(/[\\/]/).pop();
         const tabsMod = window.meshwrightTabs;
         // Not while a model pack or a batch has the view (a dropped file included).
         if (tabsMod && tabsMod.explainLock()) return;
@@ -1214,6 +1275,14 @@ document.addEventListener('DOMContentLoaded', () => {
         let placeholder = null;
         try {
             await before;
+            // A ZIP is opened as the model inside it, whichever way it arrived.
+            const unpacked = opts && opts.unpacked;
+            if (unpacked || /\.zip$/i.test(path.trim())) {
+                const inside = await modelFromZip(path, unpacked || null);
+                if (!inside) return;
+                path = inside;
+                name = path.split(/[\\/]/).pop();
+            }
             // A file holding more than one object is asked about before anything is
             // welded together; a Blender scene arrives with its studio floor otherwise.
             let keep = null;
@@ -1479,7 +1548,16 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     const zone = $('dropZone'), overlay = $('dropOverlay');
-    ['dragenter', 'dragover'].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); overlay.classList.remove('hidden'); }));
+    // A link dragged from a web browser brings no file, only its address (link.js).
+    const draggingLink = e => {
+        const types = [...((e.dataTransfer && e.dataTransfer.types) || [])];
+        return !types.includes('Files') && (types.includes('text/uri-list') || types.includes('text/plain'));
+    };
+    ['dragenter', 'dragover'].forEach(ev => zone.addEventListener(ev, e => {
+        e.preventDefault();
+        overlay.firstElementChild.textContent = draggingLink(e) ? 'Release to paste this link' : 'Release to open in a new tab';
+        overlay.classList.remove('hidden');
+    }));
     ['dragleave', 'drop'].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); overlay.classList.add('hidden'); }));
     // The actual file path arrives via the Python-side drop handler (see app.py),
     // which calls window.meshwright.load(path).

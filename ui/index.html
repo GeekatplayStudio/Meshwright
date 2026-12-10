@@ -375,7 +375,8 @@
                 </svg>
                 <div class="empty-spinner hidden" id="emptySpinner"></div>
                 <p id="emptyPrompt">Drop a model here or open one</p>
-                <small>BLEND · OBJ · FBX · GLB · GLTF · STL · PLY · 3MF · DAE · OFF</small>
+                <button type="button" id="btnEmptyLink" class="empty-link" title="Download a model, or a ZIP of models, from a web link">or open one from a link…</button>
+                <small>BLEND · OBJ · FBX · GLB · GLTF · STL · PLY · 3MF · DAE · OFF · ZIP</small>
                 <small class="note">Meshwright has no model of its own — it works on your files.</small>
                 <button id="btnDemo" class="demo-link" title="Build a small broken test object in memory">Load demo model</button>
             </div>
@@ -2107,6 +2108,43 @@
     </div>
 </div>
 
+<!-- Which model of a ZIP to open (link.js). Arrow keys move the choice, Enter or a
+     double-click opens it, Esc backs out. -->
+<div class="modal hidden" id="zipPick" role="dialog" aria-modal="true" aria-labelledby="zipPickTitle" aria-describedby="zipPickHint">
+    <div class="modal-card parts-card zip-card">
+        <button type="button" class="about-close" id="btnZipPickClose" title="Close (Esc)" aria-label="Close">&times;</button>
+        <h2 id="zipPickTitle">This ZIP holds several models</h2>
+        <p class="hint" id="zipPickHint">Choose the one to open.</p>
+        <div class="parts-list zip-list" id="zipPickList" role="radiogroup" aria-labelledby="zipPickTitle"></div>
+        <p class="hint zip-skipped hidden" id="zipPickSkipped"></p>
+        <div class="parts-foot">
+            <span class="browser-spacer"></span>
+            <button type="button" id="btnZipPickCancel" class="btn">Cancel</button>
+            <button type="button" id="btnZipPickOpen" class="btn btn-primary">Open</button>
+        </div>
+    </div>
+</div>
+
+<!-- Open from a link (link.js). A link dropped or pasted into the window fills the box
+     and waits here: nothing is downloaded until Open is pressed. -->
+<div class="modal hidden" id="linkOpen" role="dialog" aria-modal="true" aria-labelledby="linkOpenTitle" aria-describedby="linkHint">
+    <div class="modal-card link-card">
+        <button type="button" class="about-close" id="btnLinkClose" title="Close (Esc)" aria-label="Close">&times;</button>
+        <h2 id="linkOpenTitle">Open from a link</h2>
+        <label class="link-label" for="linkUrl">Link</label>
+        <input type="text" id="linkUrl" class="link-url" inputmode="url" placeholder="https://…"
+               spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="linkHint linkError">
+        <p class="hint" id="linkHint">A model file or a ZIP of models. On Printables or Thingiverse, right-click the Download button and copy its link.</p>
+        <div class="link-bar hidden" id="linkBar" aria-hidden="true"><i></i></div>
+        <p class="hint link-progress hidden" id="linkProgress"></p>
+        <p class="batch-error hidden" id="linkError" role="alert"></p>
+        <div class="modal-actions">
+            <button type="button" class="btn" id="btnLinkCancel">Cancel</button>
+            <button type="button" class="btn btn-primary" id="btnLinkOpen">Open</button>
+        </div>
+    </div>
+</div>
+
 <div class="modal hidden" id="browser">
     <div class="modal-card browser-card">
         <div class="browser-head">
@@ -2114,6 +2152,7 @@
             <p class="hint browse-hint-folder">Pick a file to see what is in it before it is opened.</p>
             <p class="hint browse-hint-history">Click a model to open it again. Folders and drives are on the left.</p>
             <div class="browser-head-actions">
+                <button id="btnBrowseLink" class="btn small" title="Download a model, or a ZIP of models, from a web link">From a link…</button>
                 <button id="btnBrowseWindows" class="btn small" title="Use the standard Windows file dialog instead">Windows dialog…</button>
                 <button class="about-close" id="btnBrowserClose" title="Close (Esc)">&times;</button>
             </div>
@@ -2183,6 +2222,7 @@
 <script src="js/printer.js"></script>
 <script src="js/myprinters.js"></script>
 <script src="js/parts.js"></script>
+<script src="js/link.js"></script>
 <script src="js/weld.js"></script>
 <script src="js/cut.js"></script>
 <script src="js/plinth.js"></script>

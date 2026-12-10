@@ -9,7 +9,35 @@ wrong* section explains each message.
 Drag a file onto the window, or press <kbd>Ctrl</kbd>+<kbd>O</kbd>.
 For `.blend` files, install Blender or set `MESHWRIGHT_BLENDER` to its executable. The active scene is imported with modifiers and glTF-compatible materials.
 
-Supported: **BLEND, OBJ, FBX, GLB, GLTF, STL, PLY, 3MF, DAE, OFF, 3DS**.
+Supported: **BLEND, OBJ, FBX, GLB, GLTF, STL, PLY, 3MF, DAE, OFF, 3DS**, and a **ZIP** of any of them.
+
+### A ZIP, or a link
+
+A **ZIP** opens like any other file: from Open model, the Windows dialog, by dragging it in, or from
+History. Meshwright takes out only the models and what they need (textures, `.mtl` and `.bin`
+files); nothing in the ZIP is run and anything else stays in it. When a ZIP holds several models,
+Meshwright asks which one, with the richest format (GLB, then 3MF, FBX, OBJ… STL) chosen first. The
+Open dialog's preview lists the models in a ZIP before you open it.
+
+**From a link…** (in the Open dialog, and under *Drop a model here* in the empty view) opens a model
+or a ZIP from the web. Paste the link and press **Open**; the download shows its progress and can be
+cancelled. Dropping a link from your web browser onto the view, or pressing <kbd>Ctrl</kbd>+<kbd>V</kbd>
+with a link copied, fills it in for you; nothing downloads until you press Open.
+
+- **Printables, Thingiverse, MakerWorld:** a model's page is a web page, not the file. Right-click
+  the page's **Download** button, choose *Copy link*, and paste that. Or download the ZIP in your
+  web browser and open it with Open model.
+- **Dropbox, GitHub, Google Drive:** paste the share link as it is; Meshwright asks for the file
+  itself. Google Drive shows a web page instead for very large files and for files not shared
+  with everyone: download those in the web browser.
+- Only internet addresses are fetched, never this computer or your home network, and at most
+  2 GB. Meshwright connects directly, not through a proxy; on a network that only allows a proxy,
+  download the file in the web browser and open it with Open model. ZIPs that would fill the disk when unpacked, and password-protected ZIPs, are refused with
+  what to do instead (usually: right-click the ZIP in Windows, **Extract All**, and open the model
+  from the folder).
+- Unpacked ZIPs and downloads are kept in `%LOCALAPPDATA%\Meshwright\imports` and `…\downloads`, so
+  opening the same ZIP again is instant. Anything older than 30 days is tidied away; your own ZIP
+  is never touched.
 
 **Open model** (or <kbd>Ctrl</kbd>+<kbd>O</kbd>) opens on your **History** once you have opened
 something, so the model you were working on is one click away. It has two groups:

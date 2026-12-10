@@ -1021,6 +1021,33 @@ body.working { cursor: progress; }
 .parts-foot { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
 .parts-foot .btn.small { height: 28px; padding: 0 12px; }
 
+/* ------------------------------------------------- Open from a ZIP or a link
+   Which model of a ZIP (the parts chooser's look, one choice instead of ticks), and
+   the box a web link is pasted into. */
+.zip-card, .link-card { position: relative; }
+.zip-list { max-height: 46vh; }
+.zip-row:has(input:checked) { background: var(--bg-3); }
+.zip-row:has(input:focus-visible) { outline: 1px solid var(--accent); outline-offset: -1px; }
+.parts-card .hint.zip-skipped { margin: 10px 0 0; }
+.link-card { width: 560px; }
+.link-card h2 { font-size: 15px; font-weight: 600; padding-right: 28px; margin-bottom: 12px; }
+.link-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.link-url { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font: inherit; font-size: 13px; outline: none; }
+.link-url:focus { border-color: var(--accent); }
+.link-url:disabled { opacity: .6; }
+.link-card .hint { margin: 8px 0 0; line-height: 1.5; }
+.link-bar { height: 3px; margin-top: 12px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.link-bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; transition: width .25s linear; }
+.link-card .hint.link-progress { margin-top: 6px; color: var(--text); font-variant-numeric: tabular-nums; }
+.link-card p.batch-error { margin: 12px 0 0; }
+.viewport-empty .empty-link {
+    pointer-events: auto; cursor: pointer; font: inherit; font-size: 12px; margin-top: -4px;
+    color: var(--accent-2); background: none; border: 0; padding: 2px 4px; border-radius: 4px;
+    text-decoration: underline; text-underline-offset: 2px;
+}
+.viewport-empty .empty-link:hover { color: var(--text); }
+.viewport-empty .empty-link:focus-visible { outline: 1px solid var(--accent); }
+
 /* ------------------------------------------------------ Right-click on the model
    Acts on the pieces named in its own heading, so the scope of every entry is
    stated rather than assumed. */
