@@ -48,10 +48,12 @@
 
     // Quick looks that change nothing, which the card asks for again whenever its tab is
     // shown (Cost and time, the Full colour preview in Colour printing, the cut sheet and
-    // Fit your printer in Cut, the overhangs and the ways up in Stand for printing). An answer that
+    // Fit your printer in Cut, the overhangs and the ways up in Stand for printing; the saving
+    // worked out in Hollow is simply asked for again). An answer that
     // comes back after its tab was left is dropped without a word: no toast, and the
     // tab is not marked as changed.
-    const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options']);
+    const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options',
+        'hollow_preview']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.
@@ -75,6 +77,8 @@
         overhang_map: 'Finding overhangs', orient_options: 'Trying ways to stand it',
         orient_for_print: 'Standing it for printing',
         add_plinth: 'Adding the plinth',
+        hollow_model: 'Hollowing the model',
+        add_drain_hole: 'Drilling the drain hole',
     };
 
     const logic = {

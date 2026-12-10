@@ -322,6 +322,46 @@ never put under another: to change one added a few steps back, Undo back to it f
 A model with holes where it touches the plinth is asked to be repaired first (**Repair**); parts at
 different heights (cut apart, or laid out on plates) are refused.
 
+## Hollow — less resin, with drain holes
+
+On a **resin** printer a solid figure uses a lot of resin. The **Hollow** card, under Plinth, makes
+it a shell instead: a skin of resin all round, the inside empty, and **drain holes** so the liquid
+resin inside can run out after printing. (On a filament printer you do not need this: the slicer
+already fills the inside with sparse infill. The card says so when your printer in Print check
+prints with filament.)
+
+1. Choose the **Wall** thickness. 2 mm is the usual for resin; a thinner wall can crack while it is
+   washed. Anything from 1 to 10 mm.
+2. Press **Work out saving**. Nothing changes yet: the card says how much resin the model takes now
+   and hollow (before supports), the share saved, the money at the resin price you gave in Cost and
+   time, the thinnest wall it measured, and how many hollows and drain holes there will be.
+3. Choose the **Drain hole size** (3 mm unless you change it) and **Holes per hollow**: **2: lowest and
+   highest** (the default) puts one at the lowest point, near the build plate, where the resin
+   drains, and one at the highest to let air in. Resin makers ask for at least two.
+4. Tick **Add plugs** if you want a plug for each hole, printed beside the model. They are 0.1 mm
+   smaller than the hole all round; glue them in after washing and curing.
+5. Press **Hollow**. The outside of the model is unchanged except at the holes, and its texture,
+   colours and filaments stay. **Undo** puts it back solid.
+
+To put a hole somewhere else as well, press **Add a drain hole** and click on the model where you
+want it. Each click makes one hole straight in through the wall (each its own Undo step), until you
+press the button again or **Esc**. A click where there is no hollow behind the wall is refused.
+
+The wall is measured after hollowing, not assumed. If the model is nowhere thick enough for a hollow
+at this wall, the card says so; try a thinner wall or print it solid.
+
+**Warnings to read:**
+- **Hollow underneath, open towards the build plate.** On a resin printer that space pulls like a
+  suction cup each time a layer peels, and can tear the print off. Stand the model another way up
+  (Stand for printing), or add a drain hole into that space.
+- **Parts hidden inside the model**, such as an eye modelled inside a head, are taken out when
+  hollowing: in the hollow they would be loose. The log says how many.
+- A model with a **closed space inside it already** is not hollowed again: press Add a drain hole and
+  click on it to let the resin out of that space.
+
+The model must be a closed solid; if it is not, the card asks you to **Repair** it first. **Make
+printable** can do this step too: tick **Hollow for resin** (it only runs for a resin printer).
+
 ## Fix scale — a model in the wrong units
 
 A model file does not say which units its numbers are in. Meshwright reads them as millimetres,

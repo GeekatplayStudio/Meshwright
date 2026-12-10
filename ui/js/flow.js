@@ -2,7 +2,8 @@
  * Make printable, in Before you print: the steps that turn a model from a generator
  * into one the chosen printer can make, run one after another by the engine
  * (engine/flow.py): Repair, Size, Walls, Stand for printing (only when ticked: which
- * way up is a judgement), Print check, Cost and time.
+ * way up is a judgement), Hollow (only when ticked: resin only, and it drills the model),
+ * Print check, Cost and time.
  *
  * The card gathers what the run needs (the printer from Print check, material, infill
  * and price from Cost and time, the unit from Export file), runs it, offers Stop while
@@ -26,6 +27,8 @@
         { id: 'walls', label: 'Walls', tip: 'Thicken walls too thin for this printer' },
         { id: 'orient', label: 'Stand for printing', optIn: true,
           tip: 'Turn the model the way up that needs the fewest supports. Off unless you tick it: which side faces up is your call' },
+        { id: 'hollow', label: 'Hollow for resin', optIn: true,
+          tip: 'Resin only: hollow the model to a 2 mm wall with drain holes, to save resin. Off unless you tick it' },
         { id: 'check', label: 'Print check', tip: 'Measure the detail against this printer' },
         { id: 'cost', label: 'Cost and time', tip: 'Estimate the material, the money and the print time' },
     ];
@@ -46,7 +49,7 @@
     };
 
     // The engine's progress events that belong to a step (engine/service.py _job).
-    const STEP_OF_JOB = { repair: 'repair', walls: 'walls', orient: 'orient', printability: 'check' };
+    const STEP_OF_JOB = { repair: 'repair', walls: 'walls', orient: 'orient', hollow: 'hollow', printability: 'check' };
 
     const C = () => (typeof window !== 'undefined' && window.meshwrightCost && window.meshwrightCost.logic) || null;
     const titleOf = id => (STEPS.find(s => s.id === id) || {}).label || String(id || '');
@@ -203,6 +206,8 @@
                 if (step.id === 'scale' && step.status === 'kept') row.actions.push({ act: 'scale', label: 'Open Fix scale' });
                 if (step.id === 'repair' && step.status === 'kept') row.actions.push({ act: 'repair', label: 'Open Repair' });
                 if (step.id === 'walls' && step.status === 'kept') row.actions.push({ act: 'walls', label: 'Open Wall thickness' });
+                // Hollowed: the Hollow card is where more drain holes are added.
+                if (step.id === 'hollow' && step.status === 'done') row.actions.push({ act: 'hollow', label: 'Open Hollow' });
                 if (step.id === 'check' && step.report) {
                     row.issues = (step.report.issues || []).map(String).filter(Boolean);
                     if (step.status === 'advice') row.actions.push({ act: 'printer', label: 'Show them in Print check' });
@@ -516,6 +521,8 @@
             goTo('cardRepair', 'btnRepair');
         } else if (which === 'walls') {
             goTo('cardWalls', 'btnWallCheck');
+        } else if (which === 'hollow') {
+            goTo('cardHollow', 'btnHollowDrain');
         } else if (which === 'cost') {
             goTo('cardCost');
         } else if (which === 'printer') {

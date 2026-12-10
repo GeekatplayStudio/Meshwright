@@ -409,6 +409,12 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .plinth-swatch.none { background: repeating-linear-gradient(45deg, var(--bg-3) 0 3px, var(--bg) 3px 6px); }
 .card p.hint.plinth-state { margin: 0 0 8px; }
 .plinth-state.warn { color: var(--warn); }
+
+/* Hollow (hollow.js): Plinth's fields, and the note for a filament printer edged in the
+   warning tone. Add a drain hole is lit (.btn.active) while clicks make holes. */
+.card p.hint.hollow-size-hint { margin: 2px 0 10px; }
+.card p.hint.hollow-printer { margin: 0 0 10px; padding: 6px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--warn); }
+.hollow-plugs { margin: 10px 0; }
 .row.three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .row.two { gap: 6px; }
 /* Two columns stay two halves however narrow the panel: a select shrinks to fit

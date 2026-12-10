@@ -25,12 +25,14 @@ import numpy as np
 # steps at most, stopping early once no wall is too thin or a step changes nothing.
 WALL_PASSES = 3
 
-STEPS = ("repair", "scale", "walls", "orient", "check", "cost")
+STEPS = ("repair", "scale", "walls", "orient", "hollow", "check", "cost")
 # Standing the model another way up is a judgement (which side shows, where supports
-# leave marks), so it runs only when asked for.
-DEFAULT_STEPS = tuple(s for s in STEPS if s != "orient")
+# leave marks), and so is hollowing it (resin only: drain holes go through the model),
+# so they run only when asked for. Hollowing comes after the turn, because the drain
+# holes go at the bottom of the way it stands, and before the cost, which it lowers.
+DEFAULT_STEPS = tuple(s for s in STEPS if s not in ("orient", "hollow"))
 TITLES = {
-    "repair": "Repair", "scale": "Size", "walls": "Walls", "orient": "Stand for printing",
+    "repair": "Repair", "scale": "Size", "walls": "Walls", "orient": "Stand for printing", "hollow": "Hollow",
     "check": "Print check", "cost": "Cost and time",
 }
 
@@ -227,6 +229,28 @@ class FlowMixin:
                 "detail": f"Turned to need the fewest supports: {now['support_area_cm2']:g} → "
                           f"{best['support_area_cm2']:g} cm² to support, {best['height_mm']:g} mm tall. "
                           "The Stand for printing card offers other ways."}
+
+    def _flow_hollow(self, profile, scale_unit="mm", price_l=0.0, **_):
+        if profile["technology"] != "resin":
+            return {"status": "skipped",
+                    "detail": "Hollowing is for resin printers. A filament printer fills the inside with sparse "
+                              "infill by itself."}
+        if self._hollowed_already():
+            return {"status": "skipped", "detail": "The model is hollow already."}
+        doubt = self._size_doubt()
+        if doubt:
+            return doubt
+        preview = self.hollow_preview(scale_unit=scale_unit, price_per_litre=price_l)["hollow"]
+        if not preview["cavities"]:
+            return {"status": "skipped", "detail": preview["note"]}
+        res = self.hollow_model(scale_unit=scale_unit, price_per_litre=price_l)
+        done = res["hollow"]
+        detail = (f"Hollowed to a {done['wall_mm']:g} mm wall with {done['holes']} drain hole{'s' if done['holes'] != 1 else ''}: "
+                  f"{done['solid_ml']:g} → {done['hollow_ml']:g} ml of resin. The Hollow card changes the wall "
+                  "and adds holes.")
+        if done.get("cup_warning"):
+            detail += " " + done["cup_warning"]
+        return {"status": "done", "detail": detail}
 
     def _size_doubt(self):
         """What to say instead of measuring a model whose size is plainly wrong, or None."""

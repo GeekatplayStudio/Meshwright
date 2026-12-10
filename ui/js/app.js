@@ -176,6 +176,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightColour) window.meshwrightColour.refresh(res);
         // After Colour printing, so the filaments it offers are this result's.
         if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(res);
+        if (window.meshwrightHollow) window.meshwrightHollow.refresh(res);
         return true;
     }
 
@@ -1013,6 +1014,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightStand) window.meshwrightStand.refresh(res);
         // ...and a turned model is no longer the plinth step it may have been.
         if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(res);
+        // ...and whether it is hollow is looked up again.
+        if (window.meshwrightHollow) window.meshwrightHollow.refresh(res);
         document.querySelectorAll('#issueList li').forEach(x => x.classList.remove('active'));
     }
 
@@ -1316,6 +1319,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightCut) window.meshwrightCut.refresh(null);
         if (window.meshwrightStand) window.meshwrightStand.refresh(null);
         if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(null);
+        if (window.meshwrightHollow) window.meshwrightHollow.refresh(null);
         if (window.meshwrightTexture) window.meshwrightTexture.resetTextureState();
 
         $('emptyState').classList.toggle('hidden', waitingForTab);

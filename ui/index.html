@@ -605,6 +605,49 @@
                     </details>
                 </section>
 
+                <!-- Hollow: hollow.js. The model hollowed for a resin printer, with drain holes
+                     (engine/hollow.py: hollow_preview, hollow_model, add_drain_hole). One Undo
+                     step, and one more for each hole clicked on; shut until wanted. -->
+                <section class="card card-fold" id="cardHollow">
+                    <details id="hollowFold" data-fold="hollow">
+                        <summary><h2>Hollow <span class="card-sub">for resin: less resin, drain holes</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">For resin printers. Hollowing leaves a skin of resin all round the model and makes drain holes, so the liquid resin inside can run out after printing. The print uses less resin and is lighter.</p>
+                            <p class="hint hollow-printer hidden" id="hollowPrinterNote" role="status"></p>
+
+                            <label class="cut-inline" for="hollowWall"><span>Wall (mm)</span>
+                                <input type="number" id="hollowWall" min="1" max="10" step="0.5" value="2" disabled
+                                       aria-describedby="hollowWallHint"></label>
+                            <p class="hint hollow-size-hint" id="hollowWallHint">How thick the skin is. 2 mm is the usual for resin; a thinner wall can crack while it is washed. From 1 to 10 mm.</p>
+                            <label class="cut-inline" for="hollowDrain"><span>Drain hole size (mm)</span>
+                                <input type="number" id="hollowDrain" min="1.5" max="10" step="0.5" value="3" disabled
+                                       aria-describedby="hollowDrainHint"></label>
+                            <p class="hint hollow-size-hint" id="hollowDrainHint">Across each hole. A bigger hole drains and washes out more easily. From 1.5 to 10 mm.</p>
+
+                            <div class="cut-field">
+                                <span id="hollowHolesLabel">Holes per hollow</span>
+                                <div class="seg full cut-seg plinth-two" id="hollowHoles" role="radiogroup" aria-labelledby="hollowHolesLabel">
+                                    <button type="button" data-holes="1" role="radio" aria-checked="false" tabindex="-1" disabled
+                                            title="One hole at the lowest point, near the build plate">1: lowest point</button>
+                                    <button type="button" data-holes="2" role="radio" aria-checked="true" class="active" disabled
+                                            title="One hole at the lowest point and one at the highest, to let air in so the resin runs out and the hollow does not pull like a suction cup">2: lowest and highest</button>
+                                </div>
+                            </div>
+                            <label class="check hollow-plugs"><input type="checkbox" id="hollowPlugs" disabled><span>Add plugs beside the model to glue in after curing</span></label>
+
+                            <p class="hint plinth-state hidden" id="hollowState" role="status"></p>
+                            <div class="cut-error print-doubt hidden" id="hollowError" role="alert"></div>
+                            <button type="button" id="btnHollowPreview" class="btn wide" disabled
+                                    title="Works out how much resin hollowing would save. Changes nothing.">Work out saving</button>
+                            <button type="button" id="btnHollow" class="btn btn-primary wide" disabled
+                                    title="Hollows the model, with its drain holes. Undo puts it back solid.">Hollow</button>
+                            <button type="button" id="btnHollowDrain" class="btn wide" disabled aria-pressed="false"
+                                    title="Then click on the model where you want another drain hole.">Add a drain hole</button>
+                            <div class="cut-result hidden" id="hollowResult" aria-live="polite"></div>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- Fix scale: a file made in cm, metres or inches, read as millimetres -->
                 <section class="card card-fold" id="cardScale">
                     <details id="scaleFold" data-fold="scale">
@@ -1194,7 +1237,8 @@
                             <p class="hint">Repairs the model, checks its size, thickens walls too thin for your
                             printer, checks it will print and says what it costs, one step after another. Each
                             change is kept as its own step, so Undo can take any of them back. Stand for printing
-                            is off until you tick it, because which side faces up is your call.</p>
+                            is off until you tick it, because which side faces up is your call. So is Hollow, which
+                            is for resin printers only and puts drain holes through the model.</p>
                             <p class="colour-printer"><span id="flowPrinterName">No printer chosen yet.</span>
                                 <button type="button" class="link" id="btnFlowPrinter">Change printer</button></p>
 
@@ -1203,6 +1247,7 @@
                                 <label class="check"><input type="checkbox" id="flowStep_scale" checked><span>Size</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_walls" checked><span>Walls</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_orient"><span>Stand for printing</span></label>
+                                <label class="check"><input type="checkbox" id="flowStep_hollow"><span>Hollow for resin</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_check" checked><span>Print check</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_cost" checked><span>Cost and time</span></label>
                             </div>
@@ -1754,6 +1799,7 @@
 <script src="js/weld.js"></script>
 <script src="js/cut.js"></script>
 <script src="js/plinth.js"></script>
+<script src="js/hollow.js"></script>
 <script src="js/stand.js"></script>
 <script src="js/context.js"></script>
 <script src="js/marquee.js"></script>

@@ -323,6 +323,22 @@ def run(out_path=None) -> int:
         assert made.is_watertight and made.is_winding_consistent, "the model and its plinth are not one closed solid"
         return f"a box on a {out['info']['width_mm']:g} mm round plinth, named, one closed solid"
 
+    def hollow_step():
+        import numpy as np
+        import trimesh
+
+        from engine import hollow
+
+        ball = trimesh.creation.icosphere(3, radius=12)
+        out = hollow.plan(ball.vertices, ball.faces, wall_mm=2.0)
+        assert len(out["cavities"]) == 1 and out["wall"]["min_mm"] >= 1.9, "the ball did not hollow to a 2 mm wall"
+        v = np.vstack([ball.vertices, out["inner_vertices"]])
+        f = np.vstack([ball.faces, out["inner_faces"] + len(ball.vertices)])
+        made = hollow.drill(v, f, hollow.drain_points(out), outer_faces=len(ball.faces))
+        m = trimesh.Trimesh(made["vertices"], made["faces"], process=False)
+        assert m.is_watertight and len(made["holes"]) == 2, "the drain holes did not cut cleanly"
+        return f"a ball hollowed to a {out['wall']['min_mm']:g} mm wall, two drain holes, one closed solid"
+
     def mcp():
         import asyncio
 
@@ -361,6 +377,7 @@ def run(out_path=None) -> int:
         ("part labels: the bundled font (fontTools)", labels, "manifold3d"),
         ("stand for printing: overhangs and the best way up", stand, None),
         ("plinth and name plate", plinth_step, "manifold3d"),
+        ("hollow for resin, with drain holes", hollow_step, "manifold3d"),
         ("MCP server tools", mcp, "mcp"),
     ]
     core_missing = [m for m, v in result["core"].items() if not v["present"]]

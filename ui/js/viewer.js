@@ -678,9 +678,36 @@ class ModelViewer {
             if (!start || start.id !== e.pointerId || start.moved || e.button !== 0 ||
                 Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
             if (this.gizmoOn && this.gizmo && (this.gizmo.axis || this.gizmo.dragging)) return;
+            // Placing something with a click (a drain hole, hollow.js): the point, not the piece.
+            if (this.pointPicker) { this.pointPicker(this.modelPointAt(e.clientX, e.clientY)); return; }
             if (!this.onPiecePick || !this.mesh || !this.shellFaceCounts) return;
             this.onPiecePick(this.pieceAt(e.clientX, e.clientY), e.shiftKey);
         }, true);
+    }
+
+    /* While `fn` is set, a plain left click on the view hands it the point clicked on
+       the model (modelPointAt), or null for a click that missed, in place of picking a
+       piece. Drags still turn the view, and the colour brush, when on, still paints.
+       null puts piece picking back. */
+    setPointPicker(fn) {
+        this.pointPicker = typeof fn === 'function' ? fn : null;
+        this.renderer.domElement.style.cursor = this.pointPicker ? 'crosshair' : '';
+        this.requestRender();
+    }
+
+    /* The point of the model under a screen position in the model's own coordinates
+       (the engine's, Z up), with the surface's facing there, towards the viewer, which on
+       the outside of a model is outwards: {point: [x, y, z], normal: [nx, ny, nz]} with a
+       normal of length 1, or null. Both go through toModel(), so they hold whatever the
+       view has done to the model on its way to the screen. */
+    modelPointAt(clientX, clientY) {
+        const hit = this.brushHitAt(clientX, clientY);
+        if (!hit || !hit.model) return null;
+        const ahead = this.toModel(hit.world.clone().add(hit.normal));
+        const n = [ahead[0] - hit.model[0], ahead[1] - hit.model[1], ahead[2] - hit.model[2]];
+        const length = Math.hypot(n[0], n[1], n[2]);
+        if (!(length > 0)) return null;
+        return { point: hit.model, normal: n.map(c => c / length) };
     }
 
     pieceAt(clientX, clientY) {

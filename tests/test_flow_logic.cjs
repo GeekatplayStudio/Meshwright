@@ -47,10 +47,15 @@ const DEMO = {
 
 /* ---------------------------------------------------------------- remembering */
 test('every step starts ticked, and only a step turned off stays off', () => {
-    same(logic.readChoices(null).steps, { repair: true, scale: true, walls: true, orient: false, check: true, cost: true });
+    same(logic.readChoices(null).steps,
+        { repair: true, scale: true, walls: true, orient: false, hollow: false, check: true, cost: true });
     same(logic.readChoices({ steps: { walls: false, nonsense: false } }).steps,
-        { repair: true, scale: true, walls: false, orient: false, check: true, cost: true });
+        { repair: true, scale: true, walls: false, orient: false, hollow: false, check: true, cost: true });
     same(logic.readChoices({ steps: { orient: true } }).steps.orient, true, 'Stand for printing only when turned on');
+    same(logic.readChoices({ steps: { hollow: true } }).steps.hollow, true, 'Hollow only when turned on');
+    same(logic.readChoices({ steps: { hollow: 'yes' } }).steps.hollow, false, 'only a real tick turns it on');
+    same(logic.chosen({ steps: { hollow: true, orient: true } }),
+        ['repair', 'scale', 'walls', 'orient', 'hollow', 'check', 'cost'], 'after the turn, before the check and the cost');
     same(logic.chosen({ steps: { orient: true, check: false } }), ['repair', 'scale', 'walls', 'orient', 'cost']);
     same(logic.readChoices({ steps: 'garbage' }).steps.cost, true, 'a broken memory is ignored');
     same(logic.chosen(logic.readChoices({ steps: { repair: false, cost: false } })), ['scale', 'walls', 'check']);
@@ -239,7 +244,25 @@ test('while it runs: the steps, then the one under way, then stopping', () => {
     assert.equal(logic.running(['repair', 'scale', 'walls', 'check', 'cost'], 'walls'), 'Now: Walls (step 3 of 5).');
     assert.equal(logic.stopping('walls'), 'Stopping after Walls. The steps already done stay done.');
     assert.equal(logic.stopping(null), 'Stopping. The steps already done stay done.');
-    same(logic.STEP_OF_JOB, { repair: 'repair', walls: 'walls', orient: 'orient', printability: 'check' });
+    same(logic.STEP_OF_JOB, { repair: 'repair', walls: 'walls', orient: 'orient', hollow: 'hollow', printability: 'check' });
+});
+
+test('Hollow: off unless ticked, sent only when ticked, and its row opens the card when it hollowed', () => {
+    const hollow = logic.STEPS.find(s => s.id === 'hollow');
+    assert.ok(hollow && hollow.optIn, 'opt-in, like Stand for printing');
+    assert.equal(logic.STEPS.map(s => s.id).join(' '), 'repair scale walls orient hollow check cost', 'the engine\'s order');
+    same(logic.args({ printer: RESIN, steps: undefined })[1], ['repair', 'scale', 'walls', 'check', 'cost'],
+        'nothing ticked: the engine\'s own steps, without the opt-in ones');
+    same(logic.args({ printer: RESIN, steps: ['hollow', 'cost'] })[1], ['hollow', 'cost']);
+    const rows = logic.rows({ steps: [
+        { id: 'hollow', title: 'Hollow', status: 'done', detail: 'Hollowed to a 2 mm wall with 2 drain holes: 195 → 55 ml of resin.' },
+    ] });
+    same([rows[0].title, rows[0].word, rows[0].tone], ['Hollow', 'Done', 'good']);
+    same(rows[0].actions, [{ act: 'hollow', label: 'Open Hollow' }]);
+    const skipped = logic.rows({ steps: [{ id: 'hollow', status: 'skipped',
+        detail: 'Hollowing is for resin printers. A filament printer fills the inside with sparse infill by itself.' }] });
+    same([skipped[0].word, skipped[0].actions], ['Nothing needed', []], 'a filament printer: nothing to open');
+    assert.equal(logic.running(['repair', 'hollow', 'cost'], 'hollow'), 'Now: Hollow for resin (step 2 of 3).');
 });
 
 test('numbers as people read them', () => {

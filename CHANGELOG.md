@@ -2,6 +2,40 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.7.0] - 2026-12-10
+
+**Hollow for resin.** Print a figure as a shell with drain holes, and use a fraction of the resin.
+
+### Added
+- **Hollow** card (for resin printers). It hollows the model to a wall of the thickness you choose
+  (2 mm unless you change it; 1 to 10 mm), and drills **drain holes** so the liquid resin inside can
+  run out.
+  - Before anything changes, it tells you how much resin hollowing saves: in millilitres, as a
+    share, and in money at your price per litre.
+  - Every hollow gets two holes, 3 mm across: one at its lowest point, near the build plate, where
+    the resin drains, and one at its highest, to let air in.
+  - **Add a drain hole** where you click, anywhere on the model with a hollow behind it.
+  - **Plugs**: a plug for each hole, printed beside the model, 0.1 mm smaller all round, to glue in
+    after curing.
+  - The outside of the model is unchanged except at the holes. Its texture, colours and filaments
+    are kept, and one **Undo** takes it all back.
+- The wall is measured after hollowing. If the grid would leave it thinner than you asked
+  anywhere, the hollow is made smaller until it is not.
+- A warning when the model is hollow underneath and open towards the build plate. On a resin
+  printer that hollow pulls like a suction cup each time a layer peels, and can tear the print off.
+- Parts hidden inside the model, such as an eye modelled inside a head, are taken out when
+  hollowing, because in the hollow they would be loose. The log says how many.
+- A model that already has a closed space inside it is not hollowed again; the card points you to
+  **Add a drain hole** instead. Add a drain hole also works on a model hollowed elsewhere, or saved
+  hollow and opened again.
+- **Make printable** has a **Hollow for resin** step you can tick. It runs only for a resin printer.
+- Three new tools for AI assistants: `hollow_preview`, `hollow_model` and `add_drain_hole`, making 84.
+
+### Notes
+- The figures come from the resin makers' own guides. Walls: Lychee 2.5 mm, Chitubox about 2 mm,
+  Elegoo 1 to 3 mm, Prusa at least 1 mm. Holes: Formlabs at least 2.5 mm, others 2 to 3 mm.
+  Prusa and Formlabs both ask for at least two holes per hollow.
+
 ## [2.6.2] - 2026-12-10
 
 **Full colour layers, as they really print.** Zoom in on the **Layers** view and you see the

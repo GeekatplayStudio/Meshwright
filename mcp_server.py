@@ -699,6 +699,40 @@ async def add_plinth(ctx: Context, shape: str = "round", margin_mm: float = 5.0,
                       text_slot, scale_unit, replace, printer_id, heavy="add_plinth")
 
 
+@mcp.tool(**_hints("What hollowing would save", **LOOK))
+async def hollow_preview(ctx: Context, wall_mm: float = 2.0, scale_unit: str = "mm", price_per_litre: float = 0.0,
+                         holes_per_cavity: int = 2) -> str:
+    """For a resin print: what hollowing the model to a wall wall_mm thick (1 to 10, default 2) would save, without
+    changing it. hollow gives solid_ml, hollow_ml, saved_ml, saved_share (and saved_cost with price_per_litre),
+    thinnest_mm (the thinnest wall measured), cavities and the drain holes it would drill, cup_warning when the
+    model is hollow underneath and open towards the build plate (a suction cup on every peel), and note when it
+    is nowhere thick enough to hollow. The model must be a closed solid (repair it first)."""
+    return await _run(ctx, service.hollow_preview, wall_mm, scale_unit, price_per_litre, holes_per_cavity,
+                      heavy="hollow")
+
+
+@mcp.tool(**_hints("Hollow the model for resin", **EDIT))
+async def hollow_model(ctx: Context, wall_mm: float = 2.0, drain_mm: float = 3.0, holes_per_cavity: int = 2,
+                       plugs: bool = False, scale_unit: str = "mm", price_per_litre: float = 0.0) -> str:
+    """Hollow the model for a resin printer: a wall wall_mm thick all round (1 to 10), and every hollow drained by
+    holes_per_cavity (1 or 2) holes drain_mm across (1.5 to 10): at its lowest point, near the build plate, and
+    with 2 at its highest too, to let air in. plugs=True adds a plug per hole beside the model, to glue in after
+    curing. The outside is unchanged except at the holes; texture, colours and filaments are kept. Refused on a
+    model that is hollow already (undo first). One undo takes it back; hollow_preview first to see the saving."""
+    return await _run(ctx, service.hollow_model, wall_mm, drain_mm, holes_per_cavity, plugs, scale_unit,
+                      price_per_litre, heavy="hollow")
+
+
+@mcp.tool(**_hints("Drill another drain hole", **EDIT))
+async def add_drain_hole(ctx: Context, x: float, y: float, z: float, nx: float, ny: float, nz: float,
+                         drain_mm: float = 3.0, plug: bool = False, scale_unit: str = "mm") -> str:
+    """On a model already hollowed (hollow_model): drill a drain hole drain_mm across at the point (x, y, z) on its
+    outside, straight in along the inward normal (-nx, -ny, -nz), through the wall into the hollow. Refused where no
+    hollow lies behind the point. plug=True adds a plug beside the model. One undo takes it back."""
+    return await _run(ctx, service.add_drain_hole, x, y, z, nx, ny, nz, drain_mm, plug, scale_unit,
+                      heavy="add_drain")
+
+
 @mcp.tool(**_hints("Lay the parts on the plate", **EDIT))
 async def lay_out_parts(ctx: Context, printer_id: str = "", build_mm: list[float] | None = None,
                         spacing_mm: float = 5.0, scale_unit: str = "mm") -> str:

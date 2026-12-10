@@ -30,6 +30,9 @@ def estimate_seconds(operation: str, faces: int) -> float:
         # Measured on a 0.7M-face figure: 0.4 s for the map, 2.7 s to try 160 ways up.
         "orient": 4 * f + 0.5,
         "add_plinth": 4.5 * f + 0.5,
+        # Measured on the 1.3 M-face figure at a 2 mm wall: 6.9 s to hollow, 3 s to drill.
+        "hollow": 7.5 * f + 1.0,
+        "add_drain": 2.5 * f + 0.5,
     }.get(operation, 5 * f + 0.5)
 
 

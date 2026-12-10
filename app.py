@@ -775,6 +775,24 @@ class AppApi:
                                    text_slot, scale_unit, replace, printer_id)
 
     @_guarded
+    @_heavy("hollow")
+    def hollow_preview(self, wall_mm=None, scale_unit: str = "mm", price_per_litre: float = 0.0,
+                       holes_per_cavity: int = 2) -> dict:
+        return self.svc.hollow_preview(wall_mm, scale_unit, price_per_litre, holes_per_cavity)
+
+    @_guarded
+    @_heavy("hollow")
+    def hollow_model(self, wall_mm=None, drain_mm=None, holes_per_cavity: int = 2, plugs: bool = False,
+                     scale_unit: str = "mm", price_per_litre: float = 0.0) -> dict:
+        return self.svc.hollow_model(wall_mm, drain_mm, holes_per_cavity, plugs, scale_unit, price_per_litre)
+
+    @_guarded
+    @_heavy("add_drain")
+    def add_drain_hole(self, x: float = 0.0, y: float = 0.0, z: float = 0.0, nx: float = 0.0, ny: float = 0.0,
+                       nz: float = 0.0, drain_mm=None, plug: bool = False, scale_unit: str = "mm") -> dict:
+        return self.svc.add_drain_hole(x, y, z, nx, ny, nz, drain_mm, plug, scale_unit)
+
+    @_guarded
     @_heavy("orient")
     def orient_for_print(self, choice: int = 1, printer_id: str = "", threshold_deg: float = 0.0,
                          scale_unit: str = "mm", layer_mm: float = 0.0, expect_state_id=None) -> dict:
