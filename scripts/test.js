@@ -30,4 +30,4 @@ run(process.execPath, ['--test', 'tests/test_piece_picking.cjs', 'tests/test_pai
     'tests/test_gpu_slots.cjs', 'tests/test_preview_transport.cjs', 'tests/test_restore_notice.cjs',
     'tests/test_filaments_logic.cjs', 'tests/test_cost_logic.cjs',
     'tests/test_flow_logic.cjs', 'tests/test_mix_logic.cjs', 'tests/test_pack_brand_logic.cjs',
-    'tests/test_weld_logic.cjs', 'tests/test_cut_logic.cjs']);
+    'tests/test_weld_logic.cjs', 'tests/test_cut_logic.cjs', 'tests/test_orient_logic.cjs']);

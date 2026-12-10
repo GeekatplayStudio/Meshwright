@@ -297,6 +297,20 @@ def run(out_path=None) -> int:
         assert len(rings) == 3 and abs(height - 10) < 0.1, f"{len(rings)} outlines, {height:.2f} mm tall"
         return f"A1 at 10 mm: {width:.1f} mm wide"
 
+    def stand():
+        import trimesh
+
+        from engine import orient_print, overhang
+
+        stem = trimesh.creation.box((4, 4, 20), trimesh.transformations.translation_matrix([0, 0, 10]))
+        arms = trimesh.creation.box((30, 4, 4), trimesh.transformations.translation_matrix([0, 0, 22]))
+        t = trimesh.util.concatenate([stem, arms])
+        now = overhang.measure(t)["projected_mm2"]
+        assert abs(now - 120) < 1e-6, f"{now:.1f} mm² to support, not 120"
+        best = orient_print.best(t, "fdm")["options"][0]
+        assert best["support_volume_mm3"] < 1e-6, f"best way up still needs {best['support_volume_mm3']:.0f} mm³"
+        return "a T: 120 mm² to support standing, none upside down"
+
     def mcp():
         import asyncio
 
@@ -333,6 +347,7 @@ def run(out_path=None) -> int:
         ("printer check: measure a known blade against two machines", printability, "embreex"),
         ("seal a two-triangle soup, end to end", voxel_repair, "skimage"),
         ("part labels: the bundled font (fontTools)", labels, "manifold3d"),
+        ("stand for printing: overhangs and the best way up", stand, None),
         ("MCP server tools", mcp, "mcp"),
     ]
     core_missing = [m for m, v in result["core"].items() if not v["present"]]

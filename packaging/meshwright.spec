@@ -118,6 +118,11 @@ hiddenimports = [
     "engine.cost",
     # Imported lazily by the service: Weld selected.
     "engine.weld",
+    # Imported lazily by the service: Stand for printing (with scipy's hull and point tree).
+    "engine.overhang",
+    "engine.orient_service",
+    "engine.orient_print",
+    "scipy.spatial",
     # Imported lazily by the service: the colour mixing preview.
     "engine.colour_math",
     "engine.cmyk",

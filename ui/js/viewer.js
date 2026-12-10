@@ -162,6 +162,58 @@ const PRINTED_FRAGMENT_BODY = `
 }
 `;
 
+/* The overhang view (showOverhangs, stand.js): engine/overhang.py's rule, drawn per
+   pixel. A face facing down and flatter than the threshold from level is an overhang;
+   up to OVERHANG_NEAR_DEG steeper than that it is close to the limit; a face lying on
+   the plate (facing straight down, within OVERHANG_PLATE_MM of the lowest point, or a
+   share of the model's size) is held by the plate. The face's own normal comes from
+   the slope of its world position across the screen (cross of dFdx and dFdy points at
+   the camera; gl_FrontFacing turns it to the face's outside, its winding), so a flat
+   face is one colour edge to edge, a decimated view copy needs no per-face array, and
+   a turn shows the moment it happens. World up is +Y: the engine's +Z (loadGeometry). */
+const OVERHANG_NEAR_DEG = 10;                  // this much steeper than the limit: a softer tint
+const OVERHANG_PLATE_MM = 0.2;                 // engine/overhang.py ON_PLATE_MM (no printer)
+const OVERHANG_PLATE_SHARE = 1e-4;             // engine/overhang.py ON_PLATE_SHARE
+const OVERHANG_FLAT_COS = 0.98;                // engine/overhang.py FLAT_COS: facing straight down
+const OVERHANG_CACHE_KEY = 'meshwright-overhang-1';
+const OVERHANG_VERTEX_HEAD = `
+varying vec3 vOverhangWorld;
+`;
+const OVERHANG_VERTEX_BODY = `
+vOverhangWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+`;
+const OVERHANG_FRAGMENT_HEAD = `
+uniform float overhangLimit;
+uniform float overhangNear;
+uniform float overhangFlat;
+uniform float overhangFloor;
+uniform float overhangTol;
+uniform vec3 overhangPlain;
+uniform vec3 overhangSoft;
+uniform vec3 overhangSteep;
+uniform vec3 overhangFlatInk;
+varying vec3 vOverhangWorld;
+`;
+const OVERHANG_FRAGMENT_BODY = `
+{
+    vec3 overhangFace = cross(dFdx(vOverhangWorld), dFdy(vOverhangWorld));
+    float overhangLen = length(overhangFace);
+    float overhangUp = overhangLen > 0.0 ? (gl_FrontFacing ? 1.0 : -1.0) * overhangFace.y / overhangLen : 0.0;
+    bool overhangOnPlate = overhangUp < -overhangFlat && vOverhangWorld.y <= overhangFloor + overhangTol;
+    vec3 overhangInk = overhangPlain;
+    // A face exactly at the limit counts as an overhang in the engine (EDGE); the normal
+    // built here from screen derivatives is a little noisy, so a 45 degree chamfer would
+    // speckle. A small bias puts ties solidly on the engine's side.
+    if (!overhangOnPlate && overhangUp < -overhangLimit + 2e-3) {
+        float overhangT = clamp((-overhangUp - overhangLimit) / max(1.0 - overhangLimit, 1e-4), 0.0, 1.0);
+        overhangInk = mix(overhangSteep, overhangFlatInk, overhangT);
+    } else if (!overhangOnPlate && overhangUp < -overhangNear) {
+        overhangInk = overhangSoft;
+    }
+    diffuseColor.rgb = overhangInk;
+}
+`;
+
 /* r155 made lights physically based: a light of intensity 1 now gives 1/π of
    what it did, so every intensity this file sets (including the Power slider's)
    is scaled back up to look as it was tuned. */
@@ -189,6 +241,11 @@ class ModelViewer {
         // and uniforms are made the first time it is asked for.
         this.printed = null;
         this.printedLook = null;
+        // The overhang view (showOverhangs), or null; its material is made the first
+        // time it is asked for. The islands' dots, while there are some to show.
+        this.overhang = null;
+        this.overhangLook = null;
+        this.overhangIslands = null;
         this.init();
     }
 
@@ -419,8 +476,10 @@ class ModelViewer {
         this.mesh = new THREE.Mesh(geometry, this.materials[this.mode]);
         this.modelGroup.add(this.mesh);
         // A reload (undo, repair, a change of detail) keeps the paint view if it was
-        // on; the piece overlay, if that is up, is put back by its owner.
+        // on; the piece overlay, if that is up, is put back by its owner. The overhang
+        // view, if it is on, goes over either (applyPaint puts it on too).
         if (this.paintActive() && !this.shellMode) this.applyPaint();
+        else if (this.overhang) this.mesh.material = this.overhangMaterial();
 
         // The wireframe overlay is built on demand: a WireframeGeometry for a
         // multi-million-face mesh costs seconds to build and starves the CPU while
@@ -906,9 +965,12 @@ class ModelViewer {
         return c;
     }
 
-    /* Colour each shell; `selected` is a Set of shell indices to mark for removal. */
+    /* Colour each shell; `selected` is a Set of shell indices to mark for removal.
+       Under the overhang view the colours are written all the same, ready for when it
+       is turned off (hideOverhangs shows them again with the selection kept here). */
     showShells(selected) {
         if (!this.mesh || !this.shellFaceCounts) return;
+        this.shellSelected = selected || null;
         const geometry = this.mesh.geometry;
         const index = geometry.getIndex().array;
         const nV = geometry.getAttribute('position').count;
@@ -925,17 +987,18 @@ class ModelViewer {
         });
         geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         geometry.userData.paintKey = null;   // the buffer holds piece colours now, not paint
-        this.mesh.material = this.materials.shells;
+        this.mesh.material = this.overhang ? this.overhangMaterial() : this.materials.shells;
         this.shellMode = true;
         this.requestRender();
     }
 
     hideShells() {
         this.shellMode = false;
+        this.shellSelected = null;
         if (this.mesh) {
             // With the pieces put away, the filament colours come back if they were on.
             if (this.paintActive()) this.applyPaint();
-            else this.mesh.material = this.materials[this.mode];
+            else this.mesh.material = this.overhang ? this.overhangMaterial() : this.materials[this.mode];
         }
         this.requestRender();
     }
@@ -945,7 +1008,12 @@ class ModelViewer {
        and the filament paint. The pieces win while someone is picking them; when
        they are put away the paint returns if it was on; otherwise the shading mode
        (texture included) shows. Paint and pieces both write the 'color' attribute,
-       so whichever is shown writes it afresh. */
+       so whichever is shown writes it afresh.
+
+       The overhang view (showOverhangs) goes over all three while it is on. It never
+       writes the 'color' attribute: it only puts its own material on the mesh. Paint
+       and pieces go on writing their colours underneath as before, so turning it off
+       shows exactly what would have been showing. */
 
     /* Show the filament colours. `palette` is the engine's list of
        {slot, hex}; leave it out to reuse the last one. Returns whether the paint
@@ -966,10 +1034,10 @@ class ModelViewer {
             this.paintKey = palette.map(e => `${e.slot}:${e.hex}`).join(',');
         }
         this.paintMode = true;
-        const shown = this.paintActive() && !this.shellMode;
-        if (shown) this.applyPaint();
+        const ready = this.paintActive() && !this.shellMode;
+        if (ready) this.applyPaint();
         this.requestRender();
-        return shown;
+        return ready && !this.overhang;
     }
 
     hidePaint() {
@@ -977,7 +1045,7 @@ class ModelViewer {
         // The Printed view is a way of drawing the paint: it goes with it, and is asked
         // for again by whoever shows the paint next.
         this.printed = null;
-        if (this.mesh && !this.shellMode) this.mesh.material = this.materials[this.mode];
+        if (this.mesh && !this.shellMode && !this.overhang) this.mesh.material = this.materials[this.mode];
         this.requestRender();
     }
 
@@ -1004,7 +1072,8 @@ class ModelViewer {
             geometry.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
             geometry.userData.paintKey = this.paintKey;
         }
-        this.mesh.material = this.printed ? this.printedMaterialFor(geometry) : this.materials.paint;
+        this.mesh.material = this.overhang ? this.overhangMaterial()
+            : (this.printed ? this.printedMaterialFor(geometry) : this.materials.paint);
         this.requestRender();
     }
 
@@ -1044,10 +1113,10 @@ class ModelViewer {
             aa_from: pos(o.aa_from) || 0.35,
             aa_to: pos(o.aa_to) || 0.7,
         };
-        const shown = this.paintActive() && !this.shellMode;
-        if (shown) this.applyPaint();
+        const ready = this.paintActive() && !this.shellMode;
+        if (ready) this.applyPaint();
         this.requestRender();
-        return shown;
+        return ready && !this.overhang;
     }
 
     /* One band made safe to write, or null when it cannot be drawn: {slot, pattern,
@@ -1183,6 +1252,157 @@ class ModelViewer {
         shader.fragmentShader = PRINTED_FRAGMENT_HEAD
             + shader.fragmentShader.replace(fragmentAt, `${fragmentAt}\n${PRINTED_FRAGMENT_BODY}`);
         return shader;
+    }
+
+    /* ---------- overhangs (stand.js) ----------
+       What would print on thin air, coloured over the model: overhangs red (orange
+       where they are nearly steep enough), surfaces close to the limit a soft tint,
+       the rest plain grey. See OVERHANG_FRAGMENT_BODY for the rule. `opts`:
+       {threshold_deg (the engine's, 5 to 85; 45 when not given), mm_per_unit (what one
+       model unit is), plate_mm (how close to the plate counts as on it: the printer's
+       layer height, as the engine uses; OVERHANG_PLATE_MM when not given)}.
+       It is the viewer's own switch, like the shading mode, not a model's: a reload,
+       an undo, a turn and another tab all show it again on whatever model is on screen.
+       Returns whether it is on screen now. */
+    showOverhangs(opts) {
+        const o = opts && typeof opts === 'object' ? opts : {};
+        const limits = ModelViewer.overhangLimits(o.threshold_deg);
+        const unit = Number(o.mm_per_unit);
+        const plate = Number(o.plate_mm);
+        this.overhang = { ...limits, mm_per_unit: Number.isFinite(unit) && unit > 0 ? unit : 1,
+            plate_mm: Number.isFinite(plate) && plate > 0 ? plate : OVERHANG_PLATE_MM };
+        if (this.mesh) this.mesh.material = this.overhangMaterial();
+        this.requestRender();
+        return !!this.mesh;
+    }
+
+    /* Back to whatever would have shown without it: the pieces, the paint (and its
+       Printed view), or the shading mode. */
+    hideOverhangs() {
+        const was = !!this.overhang;
+        this.overhang = null;
+        this.clearOverhangIslands();
+        if (was && this.mesh) {
+            if (this.shellMode && this.shellFaceCounts) this.showShells(this.shellSelected);
+            else if (this.paintActive() && !this.shellMode) this.applyPaint();
+            else this.mesh.material = this.shellMode ? this.materials.shells : this.materials[this.mode];
+        }
+        this.requestRender();
+    }
+
+    /* The overhang view is wanted and on the model now. */
+    overhangActive() {
+        const look = this.overhangLook, mesh = this.mesh;   // a read: nothing drawn changes
+        return !!(this.overhang && look && mesh && Object.is(mesh.material, look.material));
+    }
+
+    /* The threshold made safe, and the two cosines the shader compares a face's
+       upward part with: below -limit it is an overhang, below -near close to one. */
+    static overhangLimits(thresholdDeg) {
+        let t = Number(thresholdDeg);
+        if (!Number.isFinite(t) || t <= 0) t = 45;
+        t = Math.min(85, Math.max(5, t));
+        const rad = d => d * Math.PI / 180;
+        return { threshold_deg: t, limit: Math.cos(rad(t)), near: Math.cos(rad(Math.min(89.5, t + OVERHANG_NEAR_DEG))) };
+    }
+
+    /* The overhang material, set for the threshold wanted; the mesh is told to give it
+       the plate's height before each frame (the rings can turn the model meanwhile). */
+    overhangMaterial() {
+        const look = this.overhangLook || (this.overhangLook = ModelViewer.makeOverhangLook());
+        const o = this.overhang || { ...ModelViewer.overhangLimits(45), mm_per_unit: 1 };
+        look.uniforms.overhangLimit.value = o.limit;
+        look.uniforms.overhangNear.value = o.near;
+        look.plateUnits = (o.plate_mm || OVERHANG_PLATE_MM) / o.mm_per_unit;
+        if (this.mesh && this.mesh.onBeforeRender !== look.hook) this.mesh.onBeforeRender = look.hook;
+        this.requestRender();
+        return look.material;
+    }
+
+    /* The material (a plain standard one with the rule added to its shader, its own
+       program cache key), its uniforms, and the hook that finds the plate: the lowest
+       corner of the model's box as it stands in the world this frame. */
+    static makeOverhangLook() {
+        const uniforms = {
+            overhangLimit: { value: Math.cos(Math.PI / 4) },
+            overhangNear: { value: Math.cos((45 + OVERHANG_NEAR_DEG) * Math.PI / 180) },
+            overhangFlat: { value: OVERHANG_FLAT_COS },
+            overhangFloor: { value: 0 },
+            overhangTol: { value: OVERHANG_PLATE_MM },
+            // Tuned as linear values, like the rest of this file (linear()); stand.js's key
+            // draws the same three from the page's --bad and --warn.
+            overhangPlain: { value: linear(0xb9bec6) },
+            overhangSoft: { value: linear(0xe3caa2) },
+            overhangSteep: { value: linear(0xe27d4a) },
+            overhangFlatInk: { value: linear(0xe5534b) },
+        };
+        const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.0, side: THREE.DoubleSide });
+        material.name = 'overhangs';
+        material.onBeforeCompile = shader => ModelViewer.overhangShader(shader, uniforms);
+        material.customProgramCacheKey = () => OVERHANG_CACHE_KEY;
+        const look = { material, uniforms, plateUnits: OVERHANG_PLATE_MM, hook: null };
+        const box = new THREE.Box3();
+        // Called by the renderer with the mesh as `this`, for whichever material is on it.
+        look.hook = function (renderer, scene, camera, geometry, drawn) {
+            if (drawn !== material || !geometry) return;
+            if (!geometry.boundingBox) geometry.computeBoundingBox();
+            box.copy(geometry.boundingBox).applyMatrix4(this.matrixWorld);
+            const size = Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z);
+            uniforms.overhangFloor.value = box.min.y;
+            uniforms.overhangTol.value = Math.max(look.plateUnits, OVERHANG_PLATE_SHARE * (Number.isFinite(size) ? size : 0));
+        };
+        return look;
+    }
+
+    /* Add the rule to a MeshStandardMaterial shader. Both anchors or neither: should a
+       Three.js upgrade move one, the model shows plain grey with a warning in the
+       Console, and tests/test_orient_logic.cjs fails. */
+    static overhangShader(shader, uniforms) {
+        const vertexAt = '#include <begin_vertex>', fragmentAt = '#include <color_fragment>';
+        if (!shader.vertexShader.includes(vertexAt) || !shader.fragmentShader.includes(fragmentAt)) {
+            console.warn('Overhangs could not be drawn in this version of the 3D view: the model shows plain grey instead.');
+            return shader;
+        }
+        Object.assign(shader.uniforms, uniforms);
+        shader.vertexShader = OVERHANG_VERTEX_HEAD + shader.vertexShader.replace(vertexAt, `${vertexAt}\n${OVERHANG_VERTEX_BODY}`);
+        shader.fragmentShader = OVERHANG_FRAGMENT_HEAD
+            + shader.fragmentShader.replace(fragmentAt, `${fragmentAt}\n${OVERHANG_FRAGMENT_BODY}`);
+        return shader;
+    }
+
+    /* Mark the islands (engine points, model units, Z up): small dots drawn over
+       everything, as the issue markers are, so the ones underneath show too. They
+       belong to the model's shape as it is: a reload, a turn or another tab takes them
+       away, and the card puts the new ones up. Only while the overhang view is on. */
+    showOverhangIslands(points) {
+        this.clearOverhangIslands();
+        const list = Array.isArray(points) ? points.filter(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite)) : [];
+        if (!this.overhang || !this.mesh || !this.modelGroup || !list.length) return false;
+        const arr = new Float32Array(list.length * 3);
+        list.forEach((p, i) => {
+            const v = this.toViewer(p);
+            arr[i * 3] = v.x; arr[i * 3 + 1] = v.y; arr[i * 3 + 2] = v.z;
+        });
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+        const dots = new THREE.Points(geometry, new THREE.PointsMaterial({
+            color: linear(0xffe066), size: 7, sizeAttenuation: false, depthTest: false, transparent: true, opacity: 0.95 }));
+        dots.renderOrder = 21;
+        dots.name = 'overhang-islands';
+        this.overhangIslands = dots;
+        this.modelGroup.add(dots);
+        this.requestRender();
+        return true;
+    }
+
+    clearOverhangIslands() {
+        const dots = this.overhangIslands;
+        if (!dots) return;
+        if (dots.parent) dots.parent.remove(dots);
+        dots.geometry.dispose();
+        dots.material.dispose();
+        this.overhangIslands = null;
+        this.requestRender();
     }
 
     /* Map a backend (Z-up) point into viewer space. */
@@ -1552,6 +1772,7 @@ class ModelViewer {
             // Since r169 the controls are not themselves in the scene; what draws is their helper.
             this.scene.add(this.gizmo.getHelper());
         }
+        this.gizmo.enabled = !this.turnHolds;
         if (on && this.modelGroup) {
             this.gizmo.attach(this.modelGroup);
             this.gizmo.size = 0.8;
@@ -1834,9 +2055,18 @@ class ModelViewer {
         this.requestRender();
     }
 
+    /* While the engine turns the model itself (Stand for printing's Use this), turns
+       from the buttons and the rings wait: one made meanwhile would be turned in the
+       wrong order. Counted, so overlapping holders each release their own. */
+    holdTurns(on) {
+        this.turnHolds = Math.max(0, (this.turnHolds || 0) + (on ? 1 : -1));
+        if (this.gizmo) this.gizmo.enabled = !this.turnHolds;
+        this.requestRender();                // the rings dim while held
+    }
+
     /* Rotate instantly about the model centre; axis is in model (Z-up) space. */
     rotateModel(axis, degrees) {
-        if (!this.modelGroup) return;
+        if (!this.modelGroup || this.turnHolds) return;
         const map = { x: [1, 0, 0], y: [0, 0, -1], z: [0, 1, 0] };   // model axis -> viewer axis
         const v = new THREE.Vector3(...(map[axis] || map.z));
         const q = new THREE.Quaternion().setFromAxisAngle(v, THREE.MathUtils.degToRad(degrees));
@@ -1845,6 +2075,29 @@ class ModelViewer {
         this.drawn = null;                 // turned here, not as the engine sent it
         this.requestRender();
         if (this.onRotate) this.onRotate(this.modelMatrix());
+    }
+
+    /* Turn the model on screen by a turn the engine has already made (Stand for
+       printing): `matrix` is the engine's, model (Z-up) space, row-major 3x3. The group
+       turns as rotateModel turns it, without asking the engine again; the caller then
+       bakes it in with bakeGroupRotation(bounds), as after a turn from the rings. */
+    turnModel(matrix) {
+        if (!this.modelGroup || !Array.isArray(matrix) || matrix.length !== 3) return false;
+        const r = matrix.map(row => (Array.isArray(row) ? row.map(Number) : []));
+        if (r.some(row => row.length !== 3 || !row.every(Number.isFinite))) return false;
+        const m = new THREE.Matrix4().set(
+            r[0][0], r[0][1], r[0][2], 0,
+            r[1][0], r[1][1], r[1][2], 0,
+            r[2][0], r[2][1], r[2][2], 0,
+            0, 0, 0, 1);
+        // Viewer space is model space turned -90 degrees about X (loadGeometry).
+        const v = new THREE.Matrix4().makeRotationX(-Math.PI / 2).multiply(m).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+        const q = new THREE.Quaternion().setFromRotationMatrix(v);
+        this.modelGroup.quaternion.premultiply(q);
+        this.modelGroup.updateMatrixWorld(true);
+        this.drawn = null;                 // turned here, not as the engine sent it
+        this.requestRender();
+        return true;
     }
 
     /* Current group rotation expressed in model (Z-up) space, row-major 3x3. */
@@ -1867,6 +2120,7 @@ class ModelViewer {
         }
         this.dropPickTree();
         this.clearHighlight();
+        this.clearOverhangIslands();       // where they were before the turn; the card asks again
         this.drawn = null;                 // baked here: no longer a copy the engine sent
         this.modelGroup.quaternion.identity();
         this.modelGroup.updateMatrixWorld(true);
@@ -1921,6 +2175,7 @@ class ModelViewer {
 
     clear() {
         this.clearHighlight();
+        this.clearOverhangIslands();
         if (this.gizmo) this.gizmo.detach();
         for (const o of [this.mesh, this.wire, this.edgeLines]) {
             if (!o) continue;
@@ -2019,8 +2274,8 @@ class ModelViewer {
     setMode(mode) {
         if (!this.materials[mode]) return;
         this.mode = mode;
-        // The mode is remembered either way; it shows once pieces and paint are put away.
-        if (this.mesh && !this.shellMode && !this.paintActive()) this.mesh.material = this.materials[mode];
+        // The mode is remembered either way; it shows once pieces, paint and overhangs are put away.
+        if (this.mesh && !this.shellMode && !this.paintActive() && !this.overhang) this.mesh.material = this.materials[mode];
         this.requestRender();
     }
     buildWire() {
@@ -2138,7 +2393,7 @@ class ModelViewer {
         if (!this.mesh || this.capture) return false;
         const size = new THREE.Vector2();
         this.renderer.getSize(size);
-        const hidden = [this.grid, this.edgeLines, this.wire, this.highlightGroup,
+        const hidden = [this.grid, this.edgeLines, this.wire, this.highlightGroup, this.overhangIslands,
             this.brushRing, this.cutPlane && this.cutPlane.group,
             this.gizmo && this.gizmo.getHelper ? this.gizmo.getHelper() : this.gizmo]
             .filter(o => o && o.visible !== undefined && o.visible);
@@ -2147,10 +2402,22 @@ class ModelViewer {
             quaternion: this.modelGroup.quaternion.clone(), hidden,
             camera: new THREE.PerspectiveCamera(30, 1, 0.1, 20000),
             samples: this.captureSamples(),
+            // The overhang colours are a check, not the model: pictures show it without them.
+            overhangs: this.overhangActive(),
         };
         hidden.forEach(o => { o.visible = false; });
+        if (this.capture.overhangs) this.mesh.material = this.underOverhang();
         this.requestRender();
         return true;
+    }
+
+    /* What the model shows without the overhang view: the pieces, the paint (or its
+       Printed view) or the shading mode. Their colours are already in the buffer. */
+    underOverhang() {
+        this.requestRender();
+        if (this.shellMode) return this.materials.shells;
+        if (this.paintActive()) return this.printed ? this.printedMaterialFor(this.mesh.geometry) : this.materials.paint;
+        return this.materials[this.mode];
     }
 
     /* Up to 30,000 points of the model, in its own coordinates, for framing. */
@@ -2410,6 +2677,7 @@ class ModelViewer {
     detachModel() {
         if (!this.mesh || !this.modelGroup || this.capture) return null;
         this.clearHighlight();
+        this.clearOverhangIslands();       // the card puts them up again when this model is back
         if (this.gizmo) this.gizmo.detach();
         if (this.brushStroke || this.brush) this.clearBrushTrail();
         this.hideCutPlane();               // placed for this model; the card places it for the next
@@ -2495,7 +2763,7 @@ class ModelViewer {
         this.scene.add(this.modelGroup);
         // The viewer's own switches may have changed while this model was away.
         if (this.paintActive()) this.applyPaint();
-        else this.mesh.material = this.materials[this.mode];
+        else this.mesh.material = this.overhang ? this.overhangMaterial() : this.materials[this.mode];
         if (this.wire) this.wire.visible = this.showWire;
         else if (this.showWire) this.buildWire();
         if (this.edgeLines) this.edgeLines.visible = this.showEdges;
@@ -2568,6 +2836,7 @@ class ModelViewer {
             c.meshLook.body.dispose();
         }
         this.scene.background = c.background;
+        if (c.overhangs && this.mesh && this.overhang) this.mesh.material = this.overhangMaterial();
         this.modelGroup.quaternion.copy(c.quaternion);
         this.modelGroup.updateMatrixWorld(true);
         c.hidden.forEach(o => { o.visible = true; });

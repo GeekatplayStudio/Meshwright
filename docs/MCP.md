@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-77 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+80 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -91,7 +91,7 @@ that `undo` takes back) or *saving* (writes a file).
 | Tool | Arguments | Does |
 |---|---|---|
 | `repair` | `strict_watertight=true`, `force=false` | Staged repair pipeline, verified afterwards |
-| `make_printable` | `printer_id`, `steps`, `fix_scale=false`, `longest_mm`, `material`, `infill_percent`, `price_per_kg`, `price_per_litre` | Repair, size, walls, print check and cost in order; each change is its own state; reports each step's status and before/after. The size changes only with `fix_scale` (wrong units) or `longest_mm`. `flow.partway` is true when it was stopped between two passes of a step and kept what that step had done |
+| `make_printable` | `printer_id`, `steps`, `fix_scale=false`, `longest_mm`, `material`, `infill_percent`, `price_per_kg`, `price_per_litre` | Repair, size, walls, print check and cost in order (`steps` picks some, always run in the order repair, scale, walls, orient, check, cost; `orient`, run only when listed, turns the model the way up that needs the fewest supports); each change is its own state; reports each step's status and before/after. The size changes only with `fix_scale` (wrong units) or `longest_mm`. `flow.partway` is true when it was stopped between two passes of a step and kept what that step had done |
 | `fix_slivers` | `min_angle_deg=1.0`, `force=false` | Collapse needles, flip caps |
 | `simplify` | `keep_fraction=0.5`, `force`, `rebake` | Quadric decimation by ratio; `rebake` re-paints the texture onto a fresh layout |
 | `retopologize` | `target_faces`, `method="quadriflow"`, `preserve_sharp`, `adaptive`, `rebake` | Smart retopology to a face count; deviation measured both ways (`lost_pct` is detail that melted away) |
@@ -105,6 +105,9 @@ that `undo` takes back) or *saving* (writes a file).
 | `fit_plan` | `printer_id=""`, `build_mm=null`, `margin_mm=5`, `scale_unit="mm"` | *Looking.* Whether the model fits a printer as it stands (`fits`), and if not the fewest straight cuts along its own axes that make every part fit: `counts` [x, y, z], `parts`, `cuts`, `planes` (axis and offsets from the lowest point), `part_mm`, `room_mm`, `turned` (footprint planned a quarter turned). Empty `printer_id` = the printer last used in the print check; `build_mm` [w, d, h] for one not in the list. `scale_unit` (mm, cm, in): what one unit of the model is, as for `export_model`; every size is in millimetres |
 | `cut_to_fit` | `printer_id=""`, `build_mm=null`, `margin_mm=5`, `gap_mm=5`, `scale_unit="mm"`, `labels=false`, `label_height_mm=0` | Make the cuts `fit_plan` describes, every cut face closed, the parts `gap_mm` apart. Faces no cut touches keep texture, colours and paint. `labels`: each cut's two faces engraved with the same letter (A, B, C…; A1, A2… where a cut crosses several parts), clear of later cuts; `fit.labels` and `fit.label_notes` say what was cut. `unchanged` when it already fits. `fit` reports the plan |
 | `lay_out_parts` | `printer_id=""`, `build_mm=null`, `spacing_mm=5`, `scale_unit="mm"` | Lay the parts flat on the plate, `spacing_mm` apart (at least 1; half that from the edges), each turned a quarter if that fits better; further plates beside the first when needed. Pieces whose boxes touch are one part. Parts are only moved and turned. Refused, nothing changed, when a part is too big (use `cut_to_fit`). `layout` reports `parts`, `plates`, `turned`. Then `export_model` 3MF with `parts=true` saves one file per plate |
+| `overhang_map` | `printer_id=""`, `threshold_deg=0`, `scale_unit="mm"` | *Looking.* What would need supports as the model stands: faces facing down at less than `threshold_deg` from level (0 = the printer's own: 45 filament, 30 resin; filament with no printer; otherwise 5 to 85). `support_area_cm2` (their footprint on the plate), `overhang_area_cm2`, `support_volume_cm3` (rough), `contact_area_cm2`, `height_mm`, `islands` (points that start in mid-air that the overhangs miss) and `island_points` (model units) |
+| `orient_options` | `printer_id=""`, `threshold_deg=0`, `scale_unit="mm"` | *Looking.* Up to three ways to stand the model, from about 160 tried, each with the `overhang_map` numbers, its `reason` (`fewest_supports`: least `support_area_cm2`; `balanced`: shorter than the fewest, for a little more support; then `steadiest` for filament or `gentlest_layers` for resin), `matrix` and `current`. Ways balanced on an edge or point, or taller than the printer, are left out when others stand on a face. Ways that come to the same numbers are offered once, so there may be one or two. `orient.current` is the way it stands now, with `held` false when it barely touches the plate (it could topple); `orient.note` when the model is in several parts (they are stood together) |
+| `orient_for_print` | `choice=1`, `printer_id=""`, `threshold_deg=0`, `scale_unit="mm"` | Turn the model to stand as `orient_options` lists `choice` (1 to 3). Texture, colours and filaments follow; one Undo |
 | `move_shells` | `indices`, `offset_mm=[x,y,z]` | Shift pieces |
 | `rotate` | `axis`, `degrees` | Rotate about the model centre (Z up) |
 | `set_size` | `longest_mm` | Scale evenly to a size |

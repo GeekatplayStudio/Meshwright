@@ -47,9 +47,11 @@ const DEMO = {
 
 /* ---------------------------------------------------------------- remembering */
 test('every step starts ticked, and only a step turned off stays off', () => {
-    same(logic.readChoices(null).steps, { repair: true, scale: true, walls: true, check: true, cost: true });
+    same(logic.readChoices(null).steps, { repair: true, scale: true, walls: true, orient: false, check: true, cost: true });
     same(logic.readChoices({ steps: { walls: false, nonsense: false } }).steps,
-        { repair: true, scale: true, walls: false, check: true, cost: true });
+        { repair: true, scale: true, walls: false, orient: false, check: true, cost: true });
+    same(logic.readChoices({ steps: { orient: true } }).steps.orient, true, 'Stand for printing only when turned on');
+    same(logic.chosen({ steps: { orient: true, check: false } }), ['repair', 'scale', 'walls', 'orient', 'cost']);
     same(logic.readChoices({ steps: 'garbage' }).steps.cost, true, 'a broken memory is ignored');
     same(logic.chosen(logic.readChoices({ steps: { repair: false, cost: false } })), ['scale', 'walls', 'check']);
     same(logic.chosen({ steps: { cost: true, repair: true } }), ['repair', 'scale', 'walls', 'check', 'cost'],
@@ -237,7 +239,7 @@ test('while it runs: the steps, then the one under way, then stopping', () => {
     assert.equal(logic.running(['repair', 'scale', 'walls', 'check', 'cost'], 'walls'), 'Now: Walls (step 3 of 5).');
     assert.equal(logic.stopping('walls'), 'Stopping after Walls. The steps already done stay done.');
     assert.equal(logic.stopping(null), 'Stopping. The steps already done stay done.');
-    same(logic.STEP_OF_JOB, { repair: 'repair', walls: 'walls', printability: 'check' });
+    same(logic.STEP_OF_JOB, { repair: 'repair', walls: 'walls', orient: 'orient', printability: 'check' });
 });
 
 test('numbers as people read them', () => {

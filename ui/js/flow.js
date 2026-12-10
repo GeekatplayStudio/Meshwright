@@ -1,7 +1,8 @@
 /*
  * Make printable, in Before you print: the steps that turn a model from a generator
  * into one the chosen printer can make, run one after another by the engine
- * (engine/flow.py): Repair, Size, Walls, Print check, Cost and time.
+ * (engine/flow.py): Repair, Size, Walls, Stand for printing (only when ticked: which
+ * way up is a judgement), Print check, Cost and time.
  *
  * The card gathers what the run needs (the printer from Print check, material, infill
  * and price from Cost and time, the unit from Export file), runs it, offers Stop while
@@ -23,10 +24,15 @@
         { id: 'repair', label: 'Repair', tip: 'Close holes and mend broken edges, if the model needs it' },
         { id: 'scale', label: 'Size', tip: 'Check the size looks like millimetres' },
         { id: 'walls', label: 'Walls', tip: 'Thicken walls too thin for this printer' },
+        { id: 'orient', label: 'Stand for printing', optIn: true,
+          tip: 'Turn the model the way up that needs the fewest supports. Off unless you tick it: which side faces up is your call' },
         { id: 'check', label: 'Print check', tip: 'Measure the detail against this printer' },
         { id: 'cost', label: 'Cost and time', tip: 'Estimate the material, the money and the print time' },
     ];
     const IDS = STEPS.map(s => s.id);
+    // Steps that start unticked and run only when ticked.
+    const OPT_IN = new Set(STEPS.filter(s => s.optIn).map(s => s.id));
+    const ticked = (steps, id) => (steps[id] === undefined ? !OPT_IN.has(id) : steps[id] !== false);
 
     // How each outcome is said beside the step, and the colour of its mark.
     const STATUS = {
@@ -40,7 +46,7 @@
     };
 
     // The engine's progress events that belong to a step (engine/service.py _job).
-    const STEP_OF_JOB = { repair: 'repair', walls: 'walls', printability: 'check' };
+    const STEP_OF_JOB = { repair: 'repair', walls: 'walls', orient: 'orient', printability: 'check' };
 
     const C = () => (typeof window !== 'undefined' && window.meshwrightCost && window.meshwrightCost.logic) || null;
     const titleOf = id => (STEPS.find(s => s.id === id) || {}).label || String(id || '');
@@ -75,19 +81,20 @@
             return Array.isArray(d) && d.length === 3 ? `${d.map(num).join(' × ')} mm` : '?';
         },
 
-        /* What is remembered, made safe: every step on unless it was turned off. */
+        /* What is remembered, made safe: every step on unless it was turned off, but
+           Stand for printing off unless it was turned on. */
         readChoices(saved) {
             const steps = {};
             const kept = saved && typeof saved === 'object' && saved.steps && typeof saved.steps === 'object'
                 ? saved.steps : {};
-            for (const id of IDS) steps[id] = kept[id] !== false;
+            for (const id of IDS) steps[id] = OPT_IN.has(id) ? kept[id] === true : kept[id] !== false;
             return { steps };
         },
 
         /* The steps ticked, in the order the engine runs them. */
         chosen(choices) {
             const steps = (choices && choices.steps) || {};
-            return IDS.filter(id => steps[id] !== false);
+            return IDS.filter(id => ticked(steps, id));
         },
 
         /* The "Longest side (mm)" box: {mm} (0 when empty) or {error}. */
@@ -133,7 +140,7 @@
             const price = v => (c ? c.price(v) : 0);
             return [
                 (printer && printer.id) || '',
-                Array.isArray(steps) ? steps.filter(s => IDS.includes(s)) : IDS.slice(),
+                Array.isArray(steps) ? steps.filter(s => IDS.includes(s)) : IDS.filter(id => !OPT_IN.has(id)),
                 !!fixScale,
                 Number(longestMm) > 0 ? Number(longestMm) : 0,
                 resin ? 0 : (Number(nozzle) || 0),
@@ -386,7 +393,7 @@
         $('btnFlowPrinter').textContent = printer ? 'Change printer' : 'Choose printer';
         for (const s of STEPS) {
             const box = $(`flowStep_${s.id}`);
-            box.checked = choices.steps[s.id] !== false;
+            box.checked = ticked(choices.steps, s.id);
             box.disabled = running;
         }
         const sizeOn = choices.steps.scale !== false;

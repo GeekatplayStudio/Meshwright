@@ -2,6 +2,47 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.6.0] - 2026-12-09
+
+**Stand for printing.** See what will need supports, and let Meshwright find the way up that
+needs the fewest. A new card in **Before you print**, under Print check.
+
+### Added
+- **Show overhangs** colours every surface that faces down too flatly to print on thin air:
+  flatter than 45° from level on a filament printer, 30° on a resin one (the printer chosen in
+  Print check decides). Beside it: how much area needs supporting (its footprint on the plate,
+  in cm²), the print's height, and **islands**, points that start in mid-air such as the tip of
+  a spike pointing down, which need a support of their own.
+- **Find the best ways up** tries about 160 ways of standing the model (its six sides, its
+  largest flat faces laid on the plate, and an even spread in between) and offers up to three,
+  each with its numbers next to how it stands now (fewer when one way wins on every count, and
+  never two that come to the same numbers):
+  - **Fewest supports**: the least area to support, never more than the best of the
+    square-on turns that something holds on the plate;
+  - **Balanced**: a shorter, quicker print than Fewest supports, for a few more supports;
+  - **Steadiest** (filament: the most area on the plate) or **Gentlest layers** (resin: the
+    smallest flat layers to peel off the film).
+  **Use this** turns the model and frames it again; texture, colours and filaments turn with it,
+  and one Undo takes it back. If the model barely touches the plate as it stands, the card says
+  it could topple. Nothing is turned until you choose. A way balanced on an edge, with nothing on the
+  plate and no supports to hold it, is not offered; nor is one taller than your printer builds.
+  A model in several parts is stood as one, and the card says so.
+- **Make printable** has a new step, **Stand for printing**, off until you tick it (which side
+  faces up is your call): it turns the model the way that needs the fewest supports.
+- For AI assistants: `overhang_map`, `orient_options` and `orient_for_print` (80 tools).
+- The installed program's self-test checks the overhang measure and the search.
+
+### Changed
+- Make printable runs its steps in its own order (repair, size, walls, stand, check, cost)
+  whatever order an AI assistant lists them in.
+
+### Notes
+- A surface resting within one layer of the plate (the layer height of the printer chosen in
+  Print check; 0.2 mm without one) counts as on it, in the numbers and in the colours alike. The overhang area is
+  measured exactly on the model; supports that land on the model rather
+  than the plate are counted as if they reached the plate, so the support volume is a rough
+  upper figure for comparing ways up, not a slicer's estimate.
+
 ## [2.5.7] - 2026-12-09
 
 **One 3MF per plate.** A model laid out over several plates now reaches your slicer plate by

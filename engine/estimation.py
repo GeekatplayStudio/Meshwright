@@ -27,6 +27,8 @@ def estimate_seconds(operation: str, faces: int) -> float:
         "bake_glb": 6 * f + 2.0,
         # Nearly all of it is finding, for each pixel, the nearest spot on the detailed model.
         "rebake": 8 * f + 12.0,
+        # Measured on a 0.7M-face figure: 0.4 s for the map, 2.7 s to try 160 ways up.
+        "orient": 4 * f + 0.5,
     }.get(operation, 5 * f + 0.5)
 
 

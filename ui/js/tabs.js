@@ -48,10 +48,10 @@
 
     // Quick looks that change nothing, which the card asks for again whenever its tab is
     // shown (Cost and time, the Full colour preview in Colour printing, the cut sheet and
-    // Fit your printer in Cut). An answer that
+    // Fit your printer in Cut, the overhangs and the ways up in Stand for printing). An answer that
     // comes back after its tab was left is dropped without a word: no toast, and the
     // tab is not marked as changed.
-    const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan']);
+    const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.
@@ -72,6 +72,8 @@
         check_printability: 'Printer check', measure_ring: 'Ring measurement', fix_ring: 'Ring fix',
         fix_scale: 'Size fix', set_size: 'Resize', revert_to_original: 'Revert', undo: 'Undo', redo: 'Redo',
         make_printable: 'Make printable',
+        overhang_map: 'Finding overhangs', orient_options: 'Trying ways to stand it',
+        orient_for_print: 'Standing it for printing',
     };
 
     const logic = {
@@ -621,6 +623,7 @@
         try { if (window.meshwrightContext) { window.meshwrightContext.close(); window.meshwrightContext.cancelMove(); } } catch { /* go on */ }
         try { if (window.meshwrightMarquee) window.meshwrightMarquee.cancel(); } catch { /* go on */ }
         try { if (window.meshwrightCut) window.meshwrightCut.leave(); } catch { /* go on */ }
+        try { if (window.meshwrightStand) window.meshwrightStand.leave(); } catch { /* go on */ }
         if (!v || !vw || !vw.mesh || !app().hasModel) return;
         const snap = fn => { try { return fn(); } catch { return null; } };
         v.view = {

@@ -238,6 +238,9 @@ _DOING = {
     "tidy_colours": "Tidy colours", "unwrap": "UV unwrap", "pbr_gen": "Make texture maps",
     "bake_glb": "Save textured GLB", "fix_ring": "Ring fix", "pack": "Model pack",
     "recover": "Recovery", "make_printable": "Make printable",
+    "cut_plane": "Cut", "cut_flat_bottom": "Cut flat bottom", "cut_to_fit": "Cut to fit",
+    "lay_out": "Lay out", "weld_pieces": "Weld pieces",
+    "overhang": "Show overhangs", "orient": "Stand for printing",
 }
 
 

@@ -25,9 +25,13 @@ import numpy as np
 # steps at most, stopping early once no wall is too thin or a step changes nothing.
 WALL_PASSES = 3
 
-STEPS = ("repair", "scale", "walls", "check", "cost")
+STEPS = ("repair", "scale", "walls", "orient", "check", "cost")
+# Standing the model another way up is a judgement (which side shows, where supports
+# leave marks), so it runs only when asked for.
+DEFAULT_STEPS = tuple(s for s in STEPS if s != "orient")
 TITLES = {
-    "repair": "Repair", "scale": "Size", "walls": "Walls", "check": "Print check", "cost": "Cost and time",
+    "repair": "Repair", "scale": "Size", "walls": "Walls", "orient": "Stand for printing",
+    "check": "Print check", "cost": "Cost and time",
 }
 
 
@@ -73,13 +77,14 @@ class FlowMixin:
         """
         Run the steps that make the model printable on one printer, in order, and
         report each one's before and after. `steps` picks which of repair, scale,
-        walls, check, cost to run (all by default).
+        walls, orient, check, cost to run (all but orient by default), always in that
+        order.
         """
         from engine import printers as P
         from engine import validation as V
         from engine.service import ServiceError
 
-        wanted = [s for s in (steps or STEPS) if s in STEPS]
+        wanted = [s for s in STEPS if s in (steps or DEFAULT_STEPS)]
         if not wanted:
             raise ServiceError("Choose at least one step to run.")
         with self.lock:
@@ -197,6 +202,31 @@ class FlowMixin:
         return {"status": "done",
                 "detail": f"Thin surface {start:.1%} → {end:.1%} in {passes} step{'s' if passes > 1 else ''} "
                           f"(walls of at least {check['min_wall_mm']:g} mm)."}
+
+    def _flow_orient(self, profile, scale_unit="mm", **_):
+        parts = len(self._parts(self.current)[0])
+        if parts > 1:
+            return {"status": "advice",
+                    "detail": f"Not turned: the model is in {parts} parts, and standing them together would leave "
+                              "the shorter ones in the air. To stand one part its own way, keep only that part "
+                              "(Pieces), then use Stand for printing."}
+        # The flow's own printer, so the angle and the layer are the ones the rest of it uses.
+        args = {"printer_id": profile.get("id", ""), "scale_unit": scale_unit, "technology": profile["technology"]}
+        offered = self.orient_options(**args)["orient"]
+        now, best = offered["current"], offered["options"][0]
+        if best.get("current"):
+            return {"status": "skipped",
+                    "detail": f"It already stands the way that needs the fewest supports "
+                              f"({now['support_area_cm2']:g} cm² to support)."}
+        if best["support_area_mm2"] >= now["support_area_mm2"] * (1 - 1e-6):
+            return {"status": "skipped",
+                    "detail": f"No other way up needs fewer supports than now ({now['support_area_cm2']:g} cm² to "
+                              "support). The Stand for printing card offers other ways."}
+        self.orient_for_print(1, **args)
+        return {"status": "done",
+                "detail": f"Turned to need the fewest supports: {now['support_area_cm2']:g} → "
+                          f"{best['support_area_cm2']:g} cm² to support, {best['height_mm']:g} mm tall. "
+                          "The Stand for printing card offers other ways."}
 
     def _size_doubt(self):
         """What to say instead of measuring a model whose size is plainly wrong, or None."""

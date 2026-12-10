@@ -34,6 +34,7 @@ from engine.texture_service import TextureServiceMixin
 from engine.pack_service import PackServiceMixin
 from engine.batch import BatchServiceMixin
 from engine.flow import FlowMixin
+from engine.orient_service import OrientMixin
 
 MAX_SHELLS = 200
 REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it well enough without a bake
@@ -438,7 +439,7 @@ class _State:
             yield from self._store.pending(tree)
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, ParkMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, ParkMixin):
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
@@ -1113,6 +1114,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         self._centre_cache = None
         self._snapshot_cache = None
         self._topo_cache = None
+        self._orient_cache = None
 
     def resident_bytes(self) -> int:
         """

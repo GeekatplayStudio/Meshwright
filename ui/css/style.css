@@ -1737,3 +1737,37 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 #cardFlow p.flow-took { margin: 6px 0 0; font-size: 11.5px; }
 #cardFlow p.flow-old { margin: 6px 0 0; color: var(--warn); }
 #cardFlow .colour-printer span { white-space: normal; }
+
+/* Stand for printing (stand.js). The key's colours are the overhang view's in viewer.js:
+   red where it needs supports, a soft amber close to the limit, yellow island dots. */
+.stand-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 8px; color: var(--muted); font-size: 11px; }
+.stand-key span { display: inline-flex; align-items: center; gap: 6px; }
+.stand-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.stand-swatch.over { background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 50%, var(--warn)), var(--bad)); }
+.stand-swatch.near { background: color-mix(in srgb, var(--warn) 45%, var(--text)); }
+.stand-swatch.island { width: 8px; height: 8px; border-radius: 50%; margin: 0 2px; background: color-mix(in srgb, var(--accent-2) 60%, var(--text)); }
+.stand-now { margin: 0 0 4px; padding: 8px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--line); font-size: 12px; line-height: 1.5; }
+.stand-now .stand-numbers { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stand-now .stand-rule { margin: 2px 0 0; }
+.stand-now .stand-islands { margin-top: 8px; }
+.stand-now .print-doubt { margin-top: 0; }
+.card p.hint.stand-state { margin: 8px 0 0; }
+.stand-state.warn { color: var(--warn); }
+.stand-options { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.stand-option { padding: 8px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); transition: opacity .15s; }
+.stand-option.current { border-color: var(--bg-3); }
+.stand-option.stale { opacity: .5; }
+.stand-option-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.stand-option-title { font-weight: 600; color: var(--text); }
+.stand-option-now { color: var(--muted); font-size: 11px; }
+.card .stand-option p.hint { margin: 1px 0 6px; }
+.stand-compare { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.stand-compare th, .stand-compare td { padding: 2px 0; font-weight: normal; }
+.stand-compare th { text-align: left; color: var(--muted); }
+.stand-compare tr:first-child th { font-size: 11px; text-align: right; }
+.stand-compare tr:first-child th:first-child { text-align: left; }
+.stand-compare td { text-align: right; font-family: var(--mono); color: var(--text); padding-left: 10px; }
+.stand-compare td.now { color: var(--muted); }
+.stand-compare td.better { color: var(--good); }
+.stand-compare td.worse { color: var(--warn); }
+.stand-option .btn.wide { margin-top: 6px; }

@@ -755,6 +755,25 @@ class AppApi:
         return self.svc.lay_out(printer_id, build_mm, spacing_mm, scale_unit)
 
     @_guarded
+    @_heavy("overhang")
+    def overhang_map(self, printer_id: str = "", threshold_deg: float = 0.0, scale_unit: str = "mm",
+                     layer_mm: float = 0.0) -> dict:
+        return self.svc.overhang_map(printer_id, threshold_deg, scale_unit, layer_mm)
+
+    @_guarded
+    @_heavy("orient")
+    def orient_options(self, printer_id: str = "", threshold_deg: float = 0.0, scale_unit: str = "mm",
+                       layer_mm: float = 0.0) -> dict:
+        return self.svc.orient_options(printer_id, threshold_deg, scale_unit, None, layer_mm)
+
+    @_guarded
+    @_heavy("orient")
+    def orient_for_print(self, choice: int = 1, printer_id: str = "", threshold_deg: float = 0.0,
+                         scale_unit: str = "mm", layer_mm: float = 0.0, expect_state_id=None) -> dict:
+        return self.svc.orient_for_print(choice, printer_id, threshold_deg, scale_unit, None, layer_mm,
+                                         expect_state_id)
+
+    @_guarded
     @_heavy("optimize_pieces")
     def optimize_pieces(self, indices, keep_fraction: float = 0.5) -> dict:
         return self.svc.optimize_pieces(indices, keep_fraction)

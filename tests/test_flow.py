@@ -23,7 +23,7 @@ def test_a_broken_model_is_repaired_checked_and_costed(svc):
     assert not svc.current.analysis["stats"]["is_watertight"]
     out = svc.make_printable("bambu lab|a1 mini", price_per_kg=20)
     flow = out["flow"]
-    assert [e["id"] for e in flow["steps"]] == list(FLOW.STEPS)
+    assert [e["id"] for e in flow["steps"]] == list(FLOW.DEFAULT_STEPS)
     assert _statuses(flow) == {"repair": "done", "scale": "skipped", "walls": "skipped",
                                "check": "done", "cost": "done"}
     assert flow["after"]["watertight"] and flow["after"]["score"] > flow["before"]["score"]
@@ -152,3 +152,19 @@ def test_stop_reaches_the_run_in_a_tab_no_longer_on_screen(tmp_path, monkeypatch
         assert running._flow_cancel and not ws.active_service()._flow_cancel
     finally:
         ws.close()
+
+
+def test_standing_it_for_fewest_supports_runs_only_when_asked(svc):
+    import trimesh as _t
+
+    stem = _t.creation.box((4, 4, 20), _t.transformations.translation_matrix([0, 0, 10]))
+    arms = _t.creation.box((30, 4, 4), _t.transformations.translation_matrix([0, 0, 22]))
+    svc._commit(_t.util.concatenate([stem, arms]), "init", guard=False)
+    flow = svc.make_printable("bambu lab|a1 mini", steps=["check"])["flow"]
+    assert "orient" not in _statuses(flow)
+    flow = svc.make_printable("bambu lab|a1 mini", steps=["orient", "check"])["flow"]
+    assert [e["id"] for e in flow["steps"]] == ["orient", "check"]
+    assert _statuses(flow)["orient"] == "done" and "fewest supports" in flow["steps"][0]["detail"]
+    assert svc.overhang_map()["overhang"]["support_area_cm2"] == 0
+    flow = svc.make_printable("bambu lab|a1 mini", steps=["orient"])["flow"]
+    assert _statuses(flow)["orient"] == "skipped"

@@ -110,7 +110,7 @@ The cards on the right run in the order the work is done, under a heading for ea
 | **Inspect** | the readiness score · **Diagnostics** · **Measurements** · **Separate pieces** (shown only when the model is in pieces) |
 | **Fix & shape** | **Repair** · **Orientation** · **Fix scale** · **Simplify** (fewer polygons) |
 | **Surface & colour** | **Texture & PBR** · **Colour printing** |
-| **Before you print** | **Print check** · **Wall thickness** · **Jewellery** (rings for wax casting) |
+| **Before you print** | **Print check** · **Stand for printing** · **Wall thickness** · **Jewellery** (rings for wax casting) |
 | **Export** | **Export file** |
 | **View** | **Lighting** |
 
@@ -741,16 +741,46 @@ estimates for that printer come much closer. **Forget** goes back to the default
 
 The model must be a closed solid to be weighed; if it is not, press **Repair** first.
 
+## Stand for printing — which way up
+
+Some surfaces face down too flatly to print on thin air: the printer needs supports under them, which
+cost material and time and leave marks. The **Stand for printing** card, under Print check, shows
+them and finds the way up that needs the fewest. Choose your printer in **Print check** first: a
+filament printer can print a slope up to 45° from level without supports, a resin printer 30°.
+
+- Tick **Show overhangs** to colour the model, with a key under it: **Needs supports**, **Close to the
+  limit**, and **Island**, a marker on a point that starts in mid-air (the tip of a spike pointing down) and needs
+  a support of its own. Beside it are the area to support (its footprint on the plate, in cm²), the
+  print's height and the number of islands. The colours follow every turn and edit while it is on;
+  they cover the model's own colours and pieces, so untick it to see those again.
+- Press **Find the best ways up**. Meshwright tries about 160 ways of standing the model and offers
+  up to three, each with its numbers beside how it stands now:
+  - **Fewest supports**: the least area to support;
+  - **Balanced**: supports and print height together (a shorter print is a quicker one);
+  - **Steadiest** (filament: the most area on the plate) or **Gentlest layers** (resin: the smallest
+    flat layers to peel off the film).
+- Press **Use this** on the one you want. The model turns, with its texture and colours, and one
+  **Undo** takes it back. Nothing turns until you choose.
+
+A way that would balance on an edge is never offered, nor is one taller than your printer can build. A
+model in several parts is stood as one piece; the card says so. Cut it first, in **Cut**, if you want to
+stand each part its own way.
+
+The support figures are for comparing ways up, not a slicer's estimate: a support that would land on
+the model itself is counted as if it reached the plate.
+
 ## Make printable — every step in one go
 
-The **Make printable** card, right after Print check, runs the usual steps for the printer chosen in
+The **Make printable** card, under Stand for printing, runs the usual steps for the printer chosen in
 Print check, one after another:
 
 1. **Repair**: closes holes and turns wrong-way faces round, unless the model is already a closed solid.
 2. **Size**: checks that the size looks right.
 3. **Walls**: thickens walls too thin for the nozzle (or too fragile for a resin printer).
-4. **Print check**: checks that the detail will print on that printer.
-5. **Cost and time**: the filament or resin, the money and the time, using the material and price from
+4. **Stand for printing**: turns the model the way that needs the fewest supports. It is off until
+   you tick it, because which side faces up is your call (a face you want smooth, say).
+5. **Print check**: checks that the detail will print on that printer.
+6. **Cost and time**: the filament or resin, the money and the time, using the material and price from
    the Cost and time card.
 
 Untick any step you do not want. Press **Make printable**, and the card shows, for each step, what it

@@ -159,6 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightRing) window.meshwrightRing.refresh();
         if (window.meshwrightScale) window.meshwrightScale.refresh(res);
         if (window.meshwrightCut) window.meshwrightCut.refresh(res);
+        if (window.meshwrightStand) window.meshwrightStand.refresh(res);
         updateTarget();
 
         // A textured model opens showing its texture, not the piece colours.
@@ -991,22 +992,50 @@ document.addEventListener('DOMContentLoaded', () => {
        The viewport rotates instantly; the backend bakes the same rotation into
        the mesh afterwards, so no geometry is shipped back and forth. */
     let rotateSync = Promise.resolve();
+
+    /* A turn the engine has made (`res` from apply_rotation, or orient_for_print), with
+       the viewport group already turned by `matrix`: bake it in and bring the panels up
+       to date. */
+    function afterTurn(res, matrix) {
+        if (!res.unchanged) {
+            window.viewer.bakeGroupRotation(res.bounds);
+            rotateLocations(matrix, res.centre);
+        }
+        if (res.stats && current) { current.stats = res.stats; renderStats(res.stats); }
+        updateStateUI(res);
+        // Turning swaps which side is which; the Fix scale card shows the sides.
+        if (window.meshwrightScale) window.meshwrightScale.refresh(res);
+        // ...and which way is up, so the cut sheet is measured again...
+        if (window.meshwrightCut) window.meshwrightCut.refresh(res);
+        // ...and what would need supports.
+        if (window.meshwrightStand) window.meshwrightStand.refresh(res);
+        document.querySelectorAll('#issueList li').forEach(x => x.classList.remove('active'));
+    }
+
+    /* Stand for printing (stand.js): the engine turned the model by `matrix`; the view
+       turns the same way, about the same centre, as the rotate buttons turn it. */
+    function standTurned(res, matrix) {
+        if (!res || !res.success) return false;
+        if (!res.unchanged && !window.viewer.turnModel(matrix)) {
+            // The turn is made but cannot be shown as a turn: draw the model afresh.
+            updateStateUI(res);
+            applyDetail(detailSlider ? +detailSlider.value : 100);
+            if (window.meshwrightStand) window.meshwrightStand.refresh(res);
+            return true;
+        }
+        afterTurn(res, matrix);
+        // A tall model laid down (or the other way) can leave the view: frame it again,
+        // from where the camera already looks.
+        if (!res.unchanged) window.viewer.fit(true);
+        return true;
+    }
+
     window.viewer.onRotate = (matrix) => {
         rotateSync = rotateSync.then(async () => {
             try {
                 const res = await api().apply_rotation(matrix);
                 if (res && res.success) {
-                    if (!res.unchanged) {
-                        window.viewer.bakeGroupRotation(res.bounds);
-                        rotateLocations(matrix, res.centre);
-                    }
-                    if (res.stats && current) { current.stats = res.stats; renderStats(res.stats); }
-                    updateStateUI(res);
-                    // Turning swaps which side is which; the Fix scale card shows the sides.
-                    if (window.meshwrightScale) window.meshwrightScale.refresh(res);
-                    // ...and which way is up, so the cut sheet is measured again.
-                    if (window.meshwrightCut) window.meshwrightCut.refresh(res);
-                    document.querySelectorAll('#issueList li').forEach(x => x.classList.remove('active'));
+                    afterTurn(res, matrix);
                 } else if (res) {
                     setStatus(res.error, 'error', 5000);
                 }
@@ -1281,6 +1310,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (window.viewer) window.viewer.reset();
         if (window.meshwrightCut) window.meshwrightCut.refresh(null);
+        if (window.meshwrightStand) window.meshwrightStand.refresh(null);
         if (window.meshwrightTexture) window.meshwrightTexture.resetTextureState();
 
         $('emptyState').classList.toggle('hidden', waitingForTab);
@@ -1504,6 +1534,11 @@ document.addEventListener('DOMContentLoaded', () => {
         handleRejected,
         // Take the piece colours off the model so another view (filament paint) can show.
         dropPieceHighlight: () => dropShellHighlight(),
+        // Stand for printing: the engine turned the model (orient_for_print's answer and
+        // the option's matrix); the view turns with it, as after the rotate buttons.
+        turned: (res, matrix) => standTurned(res, matrix),
+        // Settles once every turn from the rings or buttons has reached the engine.
+        turnsSettled: () => rotateSync,
         get hasModel() { return hasModel; },
         // Redraw the viewport from what the engine actually holds. Used after a
         // cancelled piece drag, where the buffer on screen was nudged about and no

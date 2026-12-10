@@ -451,7 +451,9 @@ async def make_printable(ctx: Context, printer_id: str = "", steps: list[str] | 
                          infill_percent: float = 15.0, price_per_kg: float = 0.0, price_per_litre: float = 0.0,
                          scale_unit: str = "mm") -> str:
     """Run the steps that make the model printable on one printer, in order: repair, size, walls,
-    print check, cost (or the ones in `steps`). Each change is its own state (undo takes back one
+    print check, cost (or the ones in `steps`, always run in the order repair, scale, walls, orient,
+    check, cost). "orient" (not run unless listed) turns the model the way up that needs the fewest
+    supports (see orient_options). Each change is its own state (undo takes back one
     step); the result lists every step's status (done, skipped, kept, advice, failed), what it did,
     and the model before and after. The size is only changed when fix_scale is true (wrong units)
     or longest_mm is given. printer_id from list_printers."""
@@ -641,6 +643,42 @@ async def cut_to_fit(ctx: Context, printer_id: str = "", build_mm: list[float] |
     spec = {"height_mm": label_height_mm} if labels else None
     return await _run(ctx, service.cut_to_fit, printer_id, build_mm, margin_mm, gap_mm, scale_unit, spec,
                       heavy="cut_to_fit")
+
+
+@mcp.tool(**_hints("Overhang map", **LOOK))
+async def overhang_map(ctx: Context, printer_id: str = "", threshold_deg: float = 0.0, scale_unit: str = "mm") -> str:
+    """What would need supports with the model standing as it is: faces facing down at less than
+    threshold_deg from level (0 = the printer's own: 45 filament, 30 resin; filament with no printer;
+    otherwise 5 to 85).
+    Reports support_area_cm2 (their footprint on the plate), overhang_area_cm2, support_volume_cm3 (rough:
+    footprint times height, over-counting supports that land on the model), contact_area_cm2, height_mm,
+    islands (points that start in mid-air, which the overhangs miss) with island_points in model units.
+    printer_id from list_printers (empty: the one last used in the print check). Changes nothing."""
+    return await _run(ctx, service.overhang_map, printer_id, threshold_deg, scale_unit)
+
+
+@mcp.tool(**_hints("Ways to stand the model", **LOOK))
+async def orient_options(ctx: Context, printer_id: str = "", threshold_deg: float = 0.0,
+                         scale_unit: str = "mm") -> str:
+    """Up to three ways to stand the model for printing, found by trying about 160 (its six box faces,
+    its largest flat hull faces laid down, and an even spread between), each with the overhang_map
+    numbers and why it is offered: fewest_supports (least support_area_cm2), balanced (shorter than the
+    fewest, for a little more support), then steadiest (filament: most area on the plate) or gentlest_layers (resin: least flat area
+    to peel). Ways on an edge or point, or taller than the printer, are left out while others stand on a
+    face, and ways with the same numbers are offered once. orient.current measures the way it stands
+    now (held false: it barely touches the plate and could topple); orient.note warns when the model is in several
+    parts. threshold_deg 0 = the printer's own, else 5 to 85. Changes nothing; orient_for_print picks one."""
+    return await _run(ctx, service.orient_options, printer_id, threshold_deg, scale_unit, heavy="orient")
+
+
+@mcp.tool(**_hints("Stand the model for printing", **EDIT))
+async def orient_for_print(ctx: Context, choice: int = 1, printer_id: str = "", threshold_deg: float = 0.0,
+                           scale_unit: str = "mm") -> str:
+    """Turn the model to stand the way orient_options lists as choice 1, 2 or 3 (same printer_id,
+    threshold_deg and scale_unit give the same list). A turn about its centre: texture, colours and
+    filaments follow it. Undo takes it back."""
+    return await _run(ctx, service.orient_for_print, choice, printer_id, threshold_deg, scale_unit,
+                      heavy="orient")
 
 
 @mcp.tool(**_hints("Lay the parts on the plate", **EDIT))

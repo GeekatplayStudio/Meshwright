@@ -1076,6 +1076,40 @@
                     </details>
                 </section>
 
+                <!-- Stand for printing: stand.js. What would need supports, coloured on the model
+                     (viewer.showOverhangs), and the three best ways to stand it (engine/overhang.py,
+                     engine/orient_print.py). Looking changes nothing; Use this is one Undo step.
+                     Shut until wanted. -->
+                <section class="card card-fold" id="cardStand">
+                    <details id="standFold" data-fold="stand">
+                        <summary><h2>Stand for printing <span class="card-sub">which way up</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">A surface that faces down and leans out too far prints on thin air, so
+                            your slicer holds it up with supports. Supports cost time and plastic and leave marks
+                            where they touch. Turning the model often needs fewer of them.</p>
+                            <p class="colour-printer"><span id="standPrinterName">No printer chosen yet.</span>
+                                <button type="button" class="link" id="btnStandPrinter">Change printer</button></p>
+
+                            <label class="check"><input type="checkbox" id="standShow" disabled aria-describedby="standShowHint"><span>Show overhangs</span></label>
+                            <p class="hint" id="standShowHint">Colours what would need supports on the model. While it is on,
+                            it covers the model's colours and pieces. Turn it off to see them again.</p>
+                            <div class="stand-key hidden" id="standKey" aria-label="Colour key">
+                                <span><i class="stand-swatch over"></i>Needs supports</span>
+                                <span><i class="stand-swatch near"></i>Close to the limit</span>
+                                <span><i class="stand-swatch island"></i>Island</span>
+                            </div>
+                            <div class="stand-now hidden" id="standNow" role="status" aria-live="polite"></div>
+
+                            <button type="button" id="btnStandFind" class="btn btn-primary wide" disabled
+                                    title="Tries many ways to stand the model and offers the three best. Changes nothing until you choose one.">Find the best ways up</button>
+                            <p class="hint stand-state hidden" id="standState" role="status"></p>
+                            <div class="print-doubt hidden" id="standError" role="alert"></div>
+                            <div class="cut-result hidden" id="standResult" aria-live="polite"></div>
+                            <div class="stand-options hidden" id="standOptions"></div>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- Make printable: the steps that make a model printable on the printer chosen
                      above, one after another (engine/flow.py, flow.js). Each change is its own
                      undo step. -->
@@ -1085,7 +1119,8 @@
                         <div class="fold-body">
                             <p class="hint">Repairs the model, checks its size, thickens walls too thin for your
                             printer, checks it will print and says what it costs, one step after another. Each
-                            change is kept as its own step, so Undo can take any of them back.</p>
+                            change is kept as its own step, so Undo can take any of them back. Stand for printing
+                            is off until you tick it, because which side faces up is your call.</p>
                             <p class="colour-printer"><span id="flowPrinterName">No printer chosen yet.</span>
                                 <button type="button" class="link" id="btnFlowPrinter">Change printer</button></p>
 
@@ -1093,6 +1128,7 @@
                                 <label class="check"><input type="checkbox" id="flowStep_repair" checked><span>Repair</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_scale" checked><span>Size</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_walls" checked><span>Walls</span></label>
+                                <label class="check"><input type="checkbox" id="flowStep_orient"><span>Stand for printing</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_check" checked><span>Print check</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_cost" checked><span>Cost and time</span></label>
                             </div>
@@ -1643,6 +1679,7 @@
 <script src="js/parts.js"></script>
 <script src="js/weld.js"></script>
 <script src="js/cut.js"></script>
+<script src="js/stand.js"></script>
 <script src="js/context.js"></script>
 <script src="js/marquee.js"></script>
 <script src="js/ring.js"></script>
