@@ -532,6 +532,79 @@
                     </details>
                 </section>
 
+                <!-- Plinth: plinth.js. The model stood on a base, with a name on it if wanted
+                     (engine/plinth.py, add_plinth). One Undo step; shut until wanted. -->
+                <section class="card card-fold" id="cardPlinth">
+                    <details id="plinthFold" data-fold="plinth">
+                        <summary><h2>Plinth <span class="card-sub">a base with a name</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Stands the model on a base, with a name on the front if you like. The model and the plinth become one solid, so they print together in one go.</p>
+
+                            <div class="cut-field">
+                                <span id="plinthShapeLabel">Shape</span>
+                                <div class="seg full cut-seg" id="plinthShape" role="radiogroup" aria-labelledby="plinthShapeLabel">
+                                    <button type="button" data-shape="round" role="radio" aria-checked="true" class="active" disabled
+                                            title="A disc under the model">Round</button>
+                                    <button type="button" data-shape="rectangle" role="radio" aria-checked="false" tabindex="-1" disabled
+                                            title="A rectangle under the model">Rectangle</button>
+                                    <button type="button" data-shape="outline" role="radio" aria-checked="false" tabindex="-1" disabled
+                                            title="The model's own shape seen from above, with the gaps between its feet filled in">Follow outline</button>
+                                </div>
+                            </div>
+
+                            <label class="cut-inline" for="plinthMargin"><span>Margin round the model (mm)</span>
+                                <input type="number" id="plinthMargin" min="1" max="50" step="1" value="5" disabled
+                                       aria-describedby="plinthSizeHint"></label>
+                            <label class="cut-inline" for="plinthHeight"><span>Height (mm)</span>
+                                <input type="number" id="plinthHeight" min="1" max="50" step="0.5" value="5" disabled
+                                       aria-describedby="plinthSizeHint"></label>
+                            <p class="hint plinth-size-hint" id="plinthSizeHint">The margin is how far the plinth reaches beyond the model all round. Both from 1 to 50 mm.</p>
+                            <label class="cut-inline" for="plinthSink"><span>Sink into plinth (mm)</span>
+                                <input type="number" id="plinthSink" min="0.2" max="20" step="0.1" value="0.5" disabled
+                                       aria-describedby="plinthSinkHint"></label>
+                            <p class="hint plinth-size-hint" id="plinthSinkHint">How far the model sits down into the plinth; its bottom is cut flat there. If one foot is a little higher than the other, sink deeper so both reach. From 0.2 to 20 mm.</p>
+
+                            <div class="plinth-name">
+                                <label class="cut-inline" for="plinthText"><span>Name on the plinth</span>
+                                    <input type="text" id="plinthText" maxlength="24" placeholder="Leave empty for none" disabled
+                                           autocomplete="off" spellcheck="false" aria-describedby="plinthTextHint"></label>
+                                <div class="cut-label-more hidden" id="plinthTextMore">
+                                    <label class="cut-inline" for="plinthTextSize"><span>Letter size (mm)</span>
+                                        <input type="number" id="plinthTextSize" min="3" max="40" step="0.5" value="6" disabled
+                                               aria-describedby="plinthTextHint"></label>
+                                    <div class="cut-field">
+                                        <span id="plinthStyleLabel">Letters</span>
+                                        <div class="seg full cut-seg plinth-two" id="plinthStyle" role="radiogroup" aria-labelledby="plinthStyleLabel">
+                                            <button type="button" data-style="raised" role="radio" aria-checked="true" class="active" disabled
+                                                    title="The letters stand up from the top of the plinth">Raised</button>
+                                            <button type="button" data-style="engraved" role="radio" aria-checked="false" tabindex="-1" disabled
+                                                    title="The letters are cut into the top of the plinth">Engraved</button>
+                                        </div>
+                                    </div>
+                                    <p class="hint" id="plinthTextHint">Set on the top of the plinth, in front of the model. Letters smaller than 5 mm do not print clearly in filament.</p>
+                                </div>
+                            </div>
+
+                            <div class="plinth-filaments hidden" id="plinthFilaments" role="group" aria-labelledby="plinthFilamentsTitle">
+                                <h3 id="plinthFilamentsTitle">Filaments</h3>
+                                <label class="colour-inline" for="plinthSlot"><span>Plinth</span>
+                                    <span class="plinth-pick"><i class="plinth-swatch none" id="plinthSlotSwatch" aria-hidden="true"></i>
+                                        <select id="plinthSlot" disabled><option value="0">The model's colour</option></select></span></label>
+                                <label class="colour-inline hidden" id="plinthTextSlotRow" for="plinthTextSlot"><span>Name</span>
+                                    <span class="plinth-pick"><i class="plinth-swatch none" id="plinthTextSlotSwatch" aria-hidden="true"></i>
+                                        <select id="plinthTextSlot" disabled><option value="0">Same as the plinth</option></select></span></label>
+                                <p class="hint">From the filaments chosen in Colour printing. The model's colour is the one at its foot.</p>
+                            </div>
+
+                            <p class="hint plinth-state hidden" id="plinthState" role="status"></p>
+                            <div class="cut-error print-doubt hidden" id="plinthError" role="alert"></div>
+                            <button type="button" id="btnPlinth" class="btn btn-primary wide" disabled
+                                    title="Stands the model on the plinth. Undo takes it off.">Add plinth</button>
+                            <div class="cut-result hidden" id="plinthResult" aria-live="polite"></div>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- Fix scale: a file made in cm, metres or inches, read as millimetres -->
                 <section class="card card-fold" id="cardScale">
                     <details id="scaleFold" data-fold="scale">
@@ -1679,6 +1752,7 @@
 <script src="js/parts.js"></script>
 <script src="js/weld.js"></script>
 <script src="js/cut.js"></script>
+<script src="js/plinth.js"></script>
 <script src="js/stand.js"></script>
 <script src="js/context.js"></script>
 <script src="js/marquee.js"></script>

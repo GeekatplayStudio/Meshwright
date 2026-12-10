@@ -3602,5 +3602,8 @@
         refresh, clear, dropPaintView, stopBrush, logic, checkWalls, snapshot, restore, leave, exportedFull,
         // Whether the model on screen is painted with filaments (Open in slicer picks a filament slicer).
         painted: () => !!paint() && hasModel(),
+        // The model's filaments as they stand now ([] when it has none): the Plinth card
+        // offers them for the plinth and its name.
+        palette: () => (hasModel() ? palette().map(e => ({ ...e })) : []),
     };
 })();

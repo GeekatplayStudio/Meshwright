@@ -66,13 +66,13 @@ def available() -> bool:
         return False
 
 
-def clean(text) -> str:
-    """The label as it will be cut: trimmed, at most MAX_CHARACTERS, every letter in the font."""
+def clean(text, limit: int = MAX_CHARACTERS) -> str:
+    """The label as it will be cut: trimmed, at most `limit` characters, every letter in the font."""
     text = " ".join(str(text or "").split())
     if not text:
         raise TextError("Type the label to cut, or leave it on Auto.")
-    if len(text) > MAX_CHARACTERS:
-        raise TextError(f"A label can be up to {MAX_CHARACTERS} characters, so it stays big enough to read: "
+    if len(text) > limit:
+        raise TextError(f"A label can be up to {limit} characters, so it stays big enough to read: "
                         "shorten it.")
     _, _, cmap, _, _ = _font()
     missing = sorted({ch for ch in text if ch != " " and ord(ch) not in cmap})
@@ -167,12 +167,12 @@ def _shape(text: str, height_mm: float, tolerance: float):
     return rings, float(hi[0] - lo[0]), float(hi[1] - lo[1])
 
 
-def outlines(text: str, height_mm: float, tolerance: float = TOLERANCE_MM):
+def outlines(text: str, height_mm: float, tolerance: float = TOLERANCE_MM, limit: int = MAX_CHARACTERS):
     """
     `text` as flat outlines `height_mm` tall (the height of its capitals), centred on
     (0, 0), reading left to right with up along +y. Returns (list of rings, width,
     height) in mm: outer edges anticlockwise, holes clockwise, none crossing.
     """
-    text = clean(text)
+    text = clean(text, limit)
     rings, width, height = _shape(text, round(float(height_mm), 6), float(tolerance))
     return [r.copy() for r in rings], width, height

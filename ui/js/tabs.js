@@ -74,6 +74,7 @@
         make_printable: 'Make printable',
         overhang_map: 'Finding overhangs', orient_options: 'Trying ways to stand it',
         orient_for_print: 'Standing it for printing',
+        add_plinth: 'Adding the plinth',
     };
 
     const logic = {

@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-80 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+81 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -108,6 +108,7 @@ that `undo` takes back) or *saving* (writes a file).
 | `overhang_map` | `printer_id=""`, `threshold_deg=0`, `scale_unit="mm"` | *Looking.* What would need supports as the model stands: faces facing down at less than `threshold_deg` from level (0 = the printer's own: 45 filament, 30 resin; filament with no printer; otherwise 5 to 85). `support_area_cm2` (their footprint on the plate), `overhang_area_cm2`, `support_volume_cm3` (rough), `contact_area_cm2`, `height_mm`, `islands` (points that start in mid-air that the overhangs miss) and `island_points` (model units) |
 | `orient_options` | `printer_id=""`, `threshold_deg=0`, `scale_unit="mm"` | *Looking.* Up to three ways to stand the model, from about 160 tried, each with the `overhang_map` numbers, its `reason` (`fewest_supports`: least `support_area_cm2`; `balanced`: shorter than the fewest, for a little more support; then `steadiest` for filament or `gentlest_layers` for resin), `matrix` and `current`. Ways balanced on an edge or point, or taller than the printer, are left out when others stand on a face. Ways that come to the same numbers are offered once, so there may be one or two. `orient.current` is the way it stands now, with `held` false when it barely touches the plate (it could topple); `orient.note` when the model is in several parts (they are stood together) |
 | `orient_for_print` | `choice=1`, `printer_id=""`, `threshold_deg=0`, `scale_unit="mm"` | Turn the model to stand as `orient_options` lists `choice` (1 to 3). Texture, colours and filaments follow; one Undo |
+| `add_plinth` | `shape="round"`, `margin_mm=5`, `height_mm=5`, `sink_mm=0.5`, `text=""`, `text_mm=6`, `style="raised"`, `plinth_slot=0`, `text_slot=0`, `scale_unit="mm"`, `replace=false`, `printer_id=""` | Stand the model on a plinth, one closed solid with it (`round`, `rectangle` or `outline`). The model sinks `sink_mm` in, cut flat where it touched (it must be closed there); `plinth.warning` when it barely touches or a part hangs just above. `text` (up to 24 characters) goes on top in front, `raised` or `engraved`; with filaments, `plinth_slot` and `text_slot` give them their own (0: the foot's colour, and the plinth's). `replace` builds it in place of a plinth added just before; one further back is refused. Parts side by side share one; parts at other heights are refused. One Undo |
 | `move_shells` | `indices`, `offset_mm=[x,y,z]` | Shift pieces |
 | `rotate` | `axis`, `degrees` | Rotate about the model centre (Z up) |
 | `set_size` | `longest_mm` | Scale evenly to a size |

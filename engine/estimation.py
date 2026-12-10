@@ -29,6 +29,7 @@ def estimate_seconds(operation: str, faces: int) -> float:
         "rebake": 8 * f + 12.0,
         # Measured on a 0.7M-face figure: 0.4 s for the map, 2.7 s to try 160 ways up.
         "orient": 4 * f + 0.5,
+        "add_plinth": 4.5 * f + 0.5,
     }.get(operation, 5 * f + 0.5)
 
 

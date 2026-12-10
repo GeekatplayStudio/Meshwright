@@ -240,7 +240,7 @@ _DOING = {
     "recover": "Recovery", "make_printable": "Make printable",
     "cut_plane": "Cut", "cut_flat_bottom": "Cut flat bottom", "cut_to_fit": "Cut to fit",
     "lay_out": "Lay out", "weld_pieces": "Weld pieces",
-    "overhang": "Show overhangs", "orient": "Stand for printing",
+    "overhang": "Show overhangs", "orient": "Stand for printing", "add_plinth": "Plinth",
 }
 
 

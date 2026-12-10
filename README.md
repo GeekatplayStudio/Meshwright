@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.6.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.6.1-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -49,6 +49,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Too tall, or wobbly | Cut it in another program, lose the colours | **Cut with a plane** into closed parts, with pins or dowels so they fit back one way and matching letters on both faces, or **cut a flat bottom** with its contact area shown; texture and colours kept |
 | Too big for the printer | Work out the cuts by hand, arrange the parts yourself | **Cut to fit** your printer in the fewest parts, **lay them out on the plate**, save each part as its own object in the 3MF |
 | Scene files | Floor and walls welded to your model | **Lists what is in the file and lets you pick**, grouped by your own Blender collections |
+| A base and a name | Model one in another program and glue it on | **Plinth**: round, rectangle or the model's outline, with its **name raised or engraved** on it, one solid with the model |
 | Which way up? | Turn it, slice, count the supports, repeat | **Show overhangs** colours what needs supports; **Find the best ways up** tries about 160 and offers the best with their numbers, one Undo away |
 | Will it print? | You find out after six hours | **Checked against your actual printer** — over 200 machines, resin and filament — before you slice |
 | Getting it ready | A dozen buttons in the right order | **Make printable**: repair, size, walls, which way up (if you tick it), print check and cost in one go, each step reported and undoable |
@@ -64,7 +65,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.6.0.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.6.1.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -290,6 +291,8 @@ Multi-part models rarely want the same treatment everywhere. Right-click any pie
 Right-clicking a piece that is not selected selects it first. Shift-right-click adds to the selection, the same as shift-click — and **Alt+drag rubber-bands a box** over the viewport to catch everything inside it at once, which is what makes a model that split into three hundred pieces workable at all. Everything stays in step with the Separate pieces panel, and every action is a numbered state you can undo.
 
 **Cut** splits a model with a flat plane you drag in the viewport, and closes every cut face so each part is a solid a slicer can fill, with **pins or dowels** across the cut if you like (a smaller key pin so the parts go together one way only, and a clearance that is exactly what you set) and **matching letters engraved in both faces**; or it cuts a **flat bottom** and tells you the area the model will stand on. For a model bigger than your printer, **Cut to fit** works out the fewest straight cuts that make every part fit the printer chosen in Print check, makes them (labelling each cut's faces A, B, C… if you like), and **Lay out on the plate** puts the parts flat on the plate (or plates), spaced and turned to fit. Export 3MF with **Each part its own object** and the slicer receives them as separate objects; when the layout needed several plates, you get **one 3MF per plate**, each opening laid out as it was, on the printer and filaments you already have set up. Every face no cut touches keeps its texture, colours and filaments.
+
+**Plinth** stands the model on a base, round, rectangular or following its outline, and puts its **name** on it, raised or engraved, in a filament of its own if you like. The model sinks half a millimetre into the plinth, cut flat where it touched, so the two are one solid that prints in one go; its texture and colours stay as they were. **Update plinth** tries another size in place of the last one.
 
 **Stand for printing** shows what will need supports and finds the way up that needs the fewest. Tick **Show overhangs** and every surface that faces down too flatly to print on thin air is coloured on the model (flatter than 45° from level on a filament printer, 30° on resin), with the area to support, the print's height, and **islands**, points that start in mid-air such as the tip of a spike pointing down. **Find the best ways up** tries about 160 ways of standing it and offers up to three, **Fewest supports**, **Balanced** (a shorter, quicker print) and **Steadiest** (or **Gentlest layers** on resin), each beside how it stands now. A way that would balance on an edge, or not fit your printer's height, is never offered, and the card warns when the model barely touches the plate as it stands. **Use this** turns it; texture and colours turn with it, and one Undo takes it back.
 
@@ -560,9 +563,9 @@ the installed program is its own server:
 } }
 ```
 
-80 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+81 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
-retopologize, pieces, cutting, size, walls, overhangs and which way up to print, printer check, colour painting and mixing, textures, rings, undo, and saving in every
+retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, printer check, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and
 making a pack; a `meshwright://report` resource holds the diagnostics.
 

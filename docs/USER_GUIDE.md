@@ -295,6 +295,33 @@ Parts are told apart by the boxes round them, so the two halves of a slanted cut
 overlap, count as one part. **Print check** judges a model in parts part by part: it fits when
 each part fits the plate.
 
+## Plinth — a base with a name
+
+The **Plinth** card, under Cut, stands the model on a base. Choose a shape (**Round**, **Rectangle**,
+or **Follow outline**, the model's own outline seen from above), how far the plinth reaches beyond the
+model (**Margin**) and how tall it is (**Height**), then press **Add plinth**.
+
+The model sinks into the plinth (**Sink into plinth**, half a millimetre unless you choose deeper)
+and is cut flat where it touched, so model and plinth are one solid: it prints in one go and stands
+steady. Parts standing side by side, two feet or two figures, share one plinth. If the model barely
+touches the plinth, or a foot hangs just above it without touching, the card says so: sink it a
+little deeper and it reaches. Every face of the model above keeps its
+texture, colour and filament. The top edge of the plinth has a small chamfer.
+
+Type a **Name** (up to 24 characters) and it goes on the top of the plinth, in front of the model,
+**Raised** or **Engraved**; the plinth grows to fit it. Letters smaller than your printer can make
+clearly (5 mm on a filament printer, 3 mm on resin) are refused. With filaments chosen in Colour
+printing, the plinth and the name can each have a filament of their own: raised letters in a second
+colour need only one filament change. Raised letters in the plinth's own colour are hard to see in
+the Shaded view; switch the view to **Clay**, or give them a filament of their own, to check them.
+
+Not happy with it? Change the settings and press **Update plinth**: the new plinth takes the last
+one's place (if the new one cannot be made, the old one stays). **Undo** takes it off. A plinth is
+never put under another: to change one added a few steps back, Undo back to it first.
+
+A model with holes where it touches the plinth is asked to be repaired first (**Repair**); parts at
+different heights (cut apart, or laid out on plates) are refused.
+
 ## Fix scale — a model in the wrong units
 
 A model file does not say which units its numbers are in. Meshwright reads them as millimetres,

@@ -681,6 +681,24 @@ async def orient_for_print(ctx: Context, choice: int = 1, printer_id: str = "", 
                       heavy="orient")
 
 
+@mcp.tool(**_hints("Stand the model on a plinth", **EDIT))
+async def add_plinth(ctx: Context, shape: str = "round", margin_mm: float = 5.0, height_mm: float = 5.0,
+                     sink_mm: float = 0.5, text: str = "", text_mm: float = 6.0, style: str = "raised", plinth_slot: int = 0,
+                     text_slot: int = 0, scale_unit: str = "mm", replace: bool = False, printer_id: str = "") -> str:
+    """Stand the model on a plinth, one solid with it: shape "round", "rectangle" or "outline" (its own
+    outline from above), margin_mm beyond it all round, height_mm tall. The model sinks sink_mm in (0.2 to 20),
+    cut flat where it touched (it must be closed there: repair it first if not); plinth.warning says when it
+    barely touches or part of it hangs just above. text (up to 24 characters) goes on
+    the top in front of the model, text_mm tall, "raised" or "engraved". With filaments (reduce_colours or
+    full colour), plinth_slot and text_slot (1-based; 0 = the model's foot colour, and the plinth's) give
+    them filaments of their own. replace=True builds it in place of a plinth added just before; a plinth
+    further back is refused (no stacking). Parts side by side share one plinth; parts at other heights are
+    refused. printer_id (default: the one chosen in Print check) sets the smallest letters. One undo takes
+    it back."""
+    return await _run(ctx, service.add_plinth, shape, margin_mm, height_mm, sink_mm, text, text_mm, style, plinth_slot,
+                      text_slot, scale_unit, replace, printer_id, heavy="add_plinth")
+
+
 @mcp.tool(**_hints("Lay the parts on the plate", **EDIT))
 async def lay_out_parts(ctx: Context, printer_id: str = "", build_mm: list[float] | None = None,
                         spacing_mm: float = 5.0, scale_unit: str = "mm") -> str:

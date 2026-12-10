@@ -767,6 +767,14 @@ class AppApi:
         return self.svc.orient_options(printer_id, threshold_deg, scale_unit, None, layer_mm)
 
     @_guarded
+    @_heavy("add_plinth")
+    def add_plinth(self, shape: str = "round", margin_mm=None, height_mm=None, sink_mm=None, text: str = "",
+                   text_mm=None, style: str = "raised", plinth_slot: int = 0, text_slot: int = 0,
+                   scale_unit: str = "mm", replace: bool = False, printer_id: str = "") -> dict:
+        return self.svc.add_plinth(shape, margin_mm, height_mm, sink_mm, text, text_mm, style, plinth_slot,
+                                   text_slot, scale_unit, replace, printer_id)
+
+    @_guarded
     @_heavy("orient")
     def orient_for_print(self, choice: int = 1, printer_id: str = "", threshold_deg: float = 0.0,
                          scale_unit: str = "mm", layer_mm: float = 0.0, expect_state_id=None) -> dict:

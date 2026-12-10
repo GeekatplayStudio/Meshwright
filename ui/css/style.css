@@ -395,6 +395,20 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .cut-result .cut-result-line { color: var(--text); }
 .cut-result .cut-result-line.muted { color: var(--muted); }
 .cut-result .cut-result-note { margin-top: 8px; }
+
+/* Plinth (plinth.js): Cut's fields, two-way letter choice, and a swatch beside each
+   filament choice (the filament's own colour, like Colour printing's swatches). */
+.seg.full.plinth-two { grid-template-columns: 1fr 1fr; }
+.card p.hint.plinth-size-hint { margin: 2px 0 10px; }
+.plinth-name .cut-inline input[type=text] { width: auto; flex: 1 1 auto; min-width: 0; max-width: 170px; }
+.plinth-filaments { margin-bottom: 10px; }
+.plinth-filaments .hint { margin: 4px 0 0; }
+.plinth-pick { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 70%; }
+.plinth-pick select { min-width: 0; flex: 1 1 auto; font-size: 12px; padding-top: 4px; padding-bottom: 4px; }
+.plinth-swatch { display: inline-block; flex-shrink: 0; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); }
+.plinth-swatch.none { background: repeating-linear-gradient(45deg, var(--bg-3) 0 3px, var(--bg) 3px 6px); }
+.card p.hint.plinth-state { margin: 0 0 8px; }
+.plinth-state.warn { color: var(--warn); }
 .row.three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .row.two { gap: 6px; }
 /* Two columns stay two halves however narrow the panel: a select shrinks to fit

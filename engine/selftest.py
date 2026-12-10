@@ -311,6 +311,18 @@ def run(out_path=None) -> int:
         assert best["support_volume_mm3"] < 1e-6, f"best way up still needs {best['support_volume_mm3']:.0f} mm³"
         return "a T: 120 mm² to support standing, none upside down"
 
+    def plinth_step():
+        import trimesh
+
+        from engine import plinth
+
+        box = trimesh.creation.box((20, 10, 30), trimesh.transformations.translation_matrix([0, 0, 15]))
+        out = plinth.build(box.vertices, box.faces, text="Hi")
+        made = trimesh.Trimesh(out["vertices"], out["faces"], process=False)
+        made.merge_vertices()
+        assert made.is_watertight and made.is_winding_consistent, "the model and its plinth are not one closed solid"
+        return f"a box on a {out['info']['width_mm']:g} mm round plinth, named, one closed solid"
+
     def mcp():
         import asyncio
 
@@ -348,6 +360,7 @@ def run(out_path=None) -> int:
         ("seal a two-triangle soup, end to end", voxel_repair, "skimage"),
         ("part labels: the bundled font (fontTools)", labels, "manifold3d"),
         ("stand for printing: overhangs and the best way up", stand, None),
+        ("plinth and name plate", plinth_step, "manifold3d"),
         ("MCP server tools", mcp, "mcp"),
     ]
     core_missing = [m for m, v in result["core"].items() if not v["present"]]

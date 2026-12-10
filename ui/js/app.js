@@ -174,6 +174,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // The colour panel follows every model result: load, undo, redo, repair.
         if (window.meshwrightColour) window.meshwrightColour.refresh(res);
+        // After Colour printing, so the filaments it offers are this result's.
+        if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(res);
         return true;
     }
 
@@ -1009,6 +1011,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightCut) window.meshwrightCut.refresh(res);
         // ...and what would need supports.
         if (window.meshwrightStand) window.meshwrightStand.refresh(res);
+        // ...and a turned model is no longer the plinth step it may have been.
+        if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(res);
         document.querySelectorAll('#issueList li').forEach(x => x.classList.remove('active'));
     }
 
@@ -1311,6 +1315,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.viewer) window.viewer.reset();
         if (window.meshwrightCut) window.meshwrightCut.refresh(null);
         if (window.meshwrightStand) window.meshwrightStand.refresh(null);
+        if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(null);
         if (window.meshwrightTexture) window.meshwrightTexture.resetTextureState();
 
         $('emptyState').classList.toggle('hidden', waitingForTab);

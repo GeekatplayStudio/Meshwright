@@ -2,6 +2,35 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.6.1] - 2026-12-09
+
+**Plinth and name plate.** Stand the model on a base, with its name on it.
+
+### Added
+- A **Plinth** card in **Fix & shape**, under Cut: a **round**, **rectangle** or **follow
+  outline** base, the margin round the model and the height yours to set. The model sinks into it
+  (half a millimetre unless you choose deeper), cut flat where it touched, so the two are one solid
+  that prints in one go and stands steady. The top edge has a small chamfer. Parts standing side
+  by side (two feet, two figures) share one plinth.
+- It says when the model barely stands on the plinth: it touches on only a few square
+  millimetres, or a foot hangs just above without touching. **Sink into plinth** a little deeper
+  and it reaches.
+- A **name** on the plinth, up to 24 characters, on the top in front of the model, raised or
+  engraved, in the same clear font as the part labels. The plinth widens to fit it.
+- With filaments chosen in Colour printing, the plinth and the name can each have a **filament of
+  their own**; otherwise the plinth takes the colour of the model's foot.
+- **Update plinth** tries another shape or size in place of the last one (the old one stays if the
+  new one cannot be made); one Undo takes it off. A second plinth under the first is refused.
+- For AI assistants: `add_plinth` (81 tools). The installed program's self-test builds one.
+
+### Notes
+- The model must be closed where it touches the plinth: a model with holes there is asked to be
+  repaired first. Parts at different heights (cut apart, or laid out on plates) are refused.
+- Every face of the model above the plinth keeps its texture, colour and filament exactly; the
+  plinth shows one colour of the texture, the one at the model's foot.
+- Raised letters in the plinth's own colour are faint in the Shaded view: the Clay view, or a
+  filament of their own, shows them clearly.
+
 ## [2.6.0] - 2026-12-09
 
 **Stand for printing.** See what will need supports, and let Meshwright find the way up that

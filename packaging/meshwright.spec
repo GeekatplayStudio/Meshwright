@@ -121,6 +121,9 @@ hiddenimports = [
     # Imported lazily by the service: Stand for printing (with scipy's hull and point tree).
     "engine.overhang",
     "engine.orient_service",
+    # Imported lazily by the service: the plinth and name plate.
+    "engine.plinth",
+    "engine.plinth_service",
     "engine.orient_print",
     "scipy.spatial",
     # Imported lazily by the service: the colour mixing preview.
