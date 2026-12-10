@@ -573,7 +573,9 @@ async def cut_preview(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offse
 
 @mcp.tool(**_hints("Cut with a plane", **EDIT))
 async def cut_plane(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_mm: float | None = None,
-                    keep: str = "both", gap_mm: float | None = None) -> str:
+                    keep: str = "both", gap_mm: float | None = None, connectors: str = "none",
+                    diameter_mm: float = 0.0, depth_mm: float = 0.0, clearance_mm: float | None = None,
+                    count: int = 2, scale_unit: str = "mm") -> str:
     """Cut the model in two with a flat plane and close both cuts, so each part is a solid of its
     own (e.g. to print a tall model in two halves). The plane faces `normal` (model space, Z up;
     [0, 0, 1] cuts across, [1, 0, 0] down the middle side to side) and lies offset_mm along it from
@@ -581,8 +583,21 @@ async def cut_plane(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_
     (the upper part moved gap_mm, default 5, along the normal so they are separate pieces), "above"
     or "below". Faces the plane misses keep their texture, colours and filaments exactly; the cut
     faces take the commonest of the faces around them. Refused, with nothing changed, where the
-    model is open or inside out at the cut (run repair first). Undo takes it back."""
-    return await _run(ctx, service.cut_plane, normal, offset_mm, keep, gap_mm, heavy="cut_plane")
+    model is open or inside out at the cut (run repair first). Undo takes it back.
+
+    connectors (keep "both" only): "pin" (a peg on the lower part, a hole in the upper; the gap grows
+    to clear the peg) or "dowel" (holes in both, the dowels as separate parts beside the model), so
+    the parts go back together one way only. diameter_mm and depth_mm 0 = worked out from the cut
+    face; clearance_mm per side (default 0.2 for filament, 0.1 for resin); count 2 adds a smaller
+    key pin where there is room and depth for it; scale_unit: what one unit of the model is ("mm",
+    "cm", "in"), so the sizes are true millimetres. Each separate outline of the cut gets a pin
+    sized to it. Refused where the wall round a hole would be thinner than three of the print-check
+    printer's finest lines (at least 1 mm). The result's cut.connectors says what was made, with
+    each pin's size and depth and any notes (no key pin, outlines left without)."""
+    spec = None if connectors in ("", "none") else {"kind": connectors, "diameter_mm": diameter_mm,
+                                                    "depth_mm": depth_mm, "clearance_mm": clearance_mm,
+                                                    "count": count, "scale_unit": scale_unit}
+    return await _run(ctx, service.cut_plane, normal, offset_mm, keep, gap_mm, spec, heavy="cut_plane")
 
 
 @mcp.tool(**_hints("Cut a flat bottom", **EDIT))

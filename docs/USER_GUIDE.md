@@ -216,9 +216,30 @@ halves:
   (**Gap between the parts**, 5 mm to start), so they are two pieces: they appear in the pieces list,
   and right-click on one gives **Keep only these** to export it on its own.
 
+- **Join the parts with** (with both parts kept) — *None*, *Pins* or *Dowels*, so the parts go
+  back together in the right place, and one way only:
+  - *Pins*: a round peg stands on the lower part and the upper part has a hole for it. The gap
+    between the parts grows by itself so the peg is clear of the other part.
+  - *Dowels*: both parts get a hole, and the dowels are printed as separate small pieces beside
+    the model, standing up so they come out round. Better for a part that must sit flat on the
+    bed with its cut face down.
+
+  Meshwright puts the pin where the cut face has the most room, and a second, smaller **key pin**
+  as far from it as it can where the part behind is deep enough, so the parts cannot be put
+  together turned round (untick the key pin for one pin only; if there is no room for one, the
+  result says so, so mark the parts before you take them apart). If the cut goes through two
+  legs, each leg gets a pin of its own, sized to that leg.
+  **Size across** is worked out from the cut face (leave it empty), or type one, 2 to 20 mm.
+  **Clearance** is the gap on each side between a pin and its hole: 0.2 mm on a filament printer
+  and 0.1 mm on a resin printer to start, which is the same as the gap in the file, exactly. If
+  your pins come out too tight, raise it by 0.05 mm and cut again.
+  Where the cut face is too narrow, or the part behind it too thin, for a hole with a sturdy wall
+  round it (three of your printer's finest lines, at least 1 mm), Meshwright says so and changes
+  nothing: move the cut to a thicker place, or cut without pins. *Cut to fit* does not add pins yet.
+
 Press **Cut**. Everything the plane does not touch keeps its texture, colours and filaments
-exactly; the new flat faces take the colour of the surface around them. Undo puts the model back
-together.
+exactly; the new flat faces, holes and pins take the colour of the surface around them. Undo puts
+the model back together.
 
 **Flat bottom** is for a model that wobbles on the bed or stands on a point or a curve (a ball, a
 statue's round base). Choose how much to cut off (**Cut off the bottom**, 1 mm to start). The card says how big the flat

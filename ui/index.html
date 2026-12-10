@@ -448,6 +448,31 @@
                                     <p class="hint" id="cutGapHint">The parts are moved apart by this much, so your slicer sees two separate pieces.</p>
                                 </div>
 
+                                <div class="cut-join" id="cutJoinRow">
+                                    <div class="cut-field">
+                                        <span id="cutJoinLabel">Join the parts with</span>
+                                        <div class="seg full cut-seg" id="cutJoin" role="radiogroup" aria-labelledby="cutJoinLabel" aria-describedby="cutJoinHint">
+                                            <button type="button" data-join="none" role="radio" aria-checked="true" class="active" disabled
+                                                    title="Plain flat cut faces: glue the parts together">None</button>
+                                            <button type="button" data-join="pin" role="radio" aria-checked="false" tabindex="-1" disabled
+                                                    title="A peg on one part fits a hole in the other, so the parts line up">Pins</button>
+                                            <button type="button" data-join="dowel" role="radio" aria-checked="false" tabindex="-1" disabled
+                                                    title="Holes in both parts, and separate dowels printed beside the model to push into them">Dowels</button>
+                                        </div>
+                                        <p class="hint" id="cutJoinHint">Pins: a peg on one part fits a hole in the other. Dowels: holes in both parts, and separate dowels to push in.</p>
+                                    </div>
+                                    <div class="cut-join-more hidden" id="cutJoinMore">
+                                        <label class="cut-inline" for="cutJoinSize"><span>Size across (mm)</span>
+                                            <input type="number" id="cutJoinSize" min="0" max="20" step="0.5" placeholder="Auto" disabled
+                                                   aria-describedby="cutJoinMoreHint"></label>
+                                        <label class="cut-inline" for="cutJoinClear"><span>Clearance (mm)</span>
+                                            <input type="number" id="cutJoinClear" min="0" max="1" step="0.05" placeholder="0.2" disabled
+                                                   aria-describedby="cutJoinMoreHint"></label>
+                                        <p class="hint" id="cutJoinMoreHint">Leave Size empty and Meshwright picks one to suit the cut face (2 to 20 mm). Clearance is the room left round each one so it slides in: leave it empty for the usual for the printer chosen in Print check: 0.2 mm for filament, 0.1 mm for resin. Make it bigger if the parts came out too tight.</p>
+                                        <label class="check"><input type="checkbox" id="cutJoinKey" checked disabled><span id="cutJoinKeyText">Add a smaller key pin so they only fit one way</span></label>
+                                    </div>
+                                </div>
+
                                 <div class="cut-error print-doubt hidden" id="cutError" role="alert"></div>
                                 <button type="button" id="btnCut" class="btn btn-primary wide" disabled
                                         title="Cut the model where the sheet is. Undo puts it back.">Cut</button>

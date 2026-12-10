@@ -2,6 +2,40 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.5.5] - 2026-12-09
+
+**Pins and dowels.** A model cut in two now goes back together in the right place, one way only.
+
+### Added
+- **Join the parts with pins or dowels** on the Cut card (and `cut_plane` for AI assistants).
+  *Pins*: a peg on the lower part and a hole for it in the upper part; the gap between the parts
+  grows by itself so the peg stands clear. *Dowels*: a hole in each part, and the dowels printed
+  as separate pieces beside the model, standing up so they come out round.
+- **Keyed.** A second, smaller pin as far from the first as the cut face allows, where the part
+  behind is deep enough for it, so the parts cannot be put together turned round. If there is no
+  room for one, the result says so. A cut through two legs gives each leg a pin of its own, sized
+  to that leg.
+- **Placed and sized for you.** Each pin goes where the cut face has the most room; its size and
+  depth are worked out from the face and the part behind it, or typed in. The depth is checked
+  against every face over the hole and its wall, so a hole never breaks into a thin feature behind
+  the cut (a groove, the gap under an arm). Models made in centimetres or inches get pins sized
+  in real millimetres.
+- **The fit you set, exactly.** The clearance (0.2 mm on a filament printer, 0.1 mm on resin, to
+  start) is the gap on every side between pin and hole in the saved file: both are drawn with flat
+  sides on their circles, so a 48-sided hole is not a little tighter than a round one.
+- **Refused in words** where the cut face is too narrow or the part behind it too thin for a hole
+  with a sturdy wall (three of your printer's finest lines, at least 1 mm), with nothing changed.
+- Everything the cut does not touch keeps its texture, colours and filaments exactly; holes and
+  pins take the colour of the cut face. Undo takes it all back.
+
+### Fixed
+- **Cut, Undo, cut again** could cut in the wrong place: the height stayed at the halfway point
+  of the cut model, not of the one Undo brought back. A height you have not moved yourself now
+  follows the model back to halfway; one you chose stays where you put it.
+
+### Not yet
+- *Cut to fit* does not add pins to its cuts yet.
+
 ## [2.5.4] - 2026-12-09
 
 **Quicker moves.** Edits that move a model or its pieces without changing its shape now take

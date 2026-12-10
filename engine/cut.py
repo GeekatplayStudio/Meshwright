@@ -272,8 +272,20 @@ def _loops(faces, on_plane):
     return loops
 
 
-def _cap(vertices, loops, outward):
-    """Flat faces closing `loops` (each run the way its side's faces run it), facing `outward`."""
+def _basis(outward):
+    """Two directions across the plane, so that (u, v, outward) is right-handed."""
+    helper = np.array([1.0, 0.0, 0.0]) if abs(outward[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    u = np.cross(helper, outward)
+    u /= np.linalg.norm(u)
+    return u, np.cross(outward, u)
+
+
+def _cap(vertices, loops, outward, holes=()):
+    """
+    Flat faces closing `loops` (each run the way its side's faces run it), facing
+    `outward`. `holes`: rings of corner ids on the plane left open (a pin's hole or
+    its foot), whatever way round they were given.
+    """
     try:
         import manifold3d
     except ImportError as why:
@@ -285,19 +297,150 @@ def _cap(vertices, loops, outward):
         return np.zeros((0, 3), dtype=np.int64)
     # A 2D view with `outward` toward the viewer: the side's edges, reversed, then go
     # round an outline anticlockwise and round a hole clockwise, as triangulate wants.
-    helper = np.array([1.0, 0.0, 0.0]) if abs(outward[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
-    u = np.cross(helper, outward)
-    u /= np.linalg.norm(u)
-    v = np.cross(outward, u)
+    u, v = _basis(outward)
     rings = [np.asarray(loop[::-1], dtype=np.int64) for loop in loops]
     flat = [np.column_stack([vertices[r] @ u, vertices[r] @ v]) for r in rings]
     area = sum(float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1])) for p in flat) / 2
+    for ids in holes:
+        ids = np.asarray(ids, dtype=np.int64)
+        p = np.column_stack([vertices[ids] @ u, vertices[ids] @ v])
+        if float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1])) > 0:
+            ids, p = ids[::-1], p[::-1]                  # clockwise: a hole in the cap
+        rings.append(ids)
+        flat.append(p)
     if area <= 0:
         raise CutError("The model's surface faces inwards where the cut goes, so the cut face cannot be "
                        "closed the right way round. Run Repair first, then cut again.")
     tris = np.asarray(manifold3d.triangulate(flat), dtype=np.int64).reshape(-1, 3)
     ids = np.concatenate(rings)
     return ids[tris]
+
+
+def _connectors(V, Fo, side, on_plane, n, origin, spec):
+    """
+    Pins or dowels across this cut (engine/connectors.py): where they go, how big and
+    how deep, and the corners and faces that make them. Returns (new corners, the
+    rings each side's cap leaves open, each side's new faces, the dowels as
+    (corners, faces) or None, what was made, the gap the pins need in model units).
+
+    `spec`: kind ("pin" or "dowel"), diameter (0: worked out), depth (0: worked out),
+    clearance, wall, count (1, or 2 for a key pin), technology, all in mm; unit: mm in
+    one unit of the model.
+    """
+    from engine import connectors as CON
+
+    kind = spec.get("kind")
+    if kind not in CON.KINDS:
+        raise CutError("Choose pins or dowels.")
+    unit = float(spec.get("unit") or 1.0)
+    c, wall = float(spec.get("clearance", 0.2)), float(spec.get("wall", 1.2))
+    loops = _loops(Fo[side == -1], on_plane)
+    if not loops:
+        raise CutError("The cut has no face to put pins on. Move the plane so it passes through the model.")
+    u, v = _basis(n)
+    h0 = float(np.dot(np.asarray(origin, dtype=np.float64), n))
+    # Planned in millimetres, in the cut's flat view: across the plane, and how far from it.
+    flat = np.column_stack([V @ u, V @ v]) * unit
+    height = (V @ n - h0) * unit
+    rings = [flat[np.asarray(lp[::-1])] for lp in loops]
+    eps = 1e-6 * float(np.ptp(flat, axis=0).max() or 1.0)
+    behind = [CON.Behind(flat, height * which, Fo[side == which], eps)
+              for which in ((-1, 1) if kind == "dowel" else (1,))]
+
+    def depth_room(point, radius):
+        return min(b.within(point, radius) for b in behind)
+
+    try:
+        pins, skipped, notes = CON.plan(rings, clearance=c, wall=wall, depth_room=depth_room,
+                                        diameter=spec.get("diameter") or None, depth=spec.get("depth") or None,
+                                        keyed=int(spec.get("count", 2)) >= 2,
+                                        technology=spec.get("technology", "fdm"), word=kind)
+    except CON.ConnectorError as why:
+        raise CutError(str(why)) from why
+
+    new, holes, faces = [], {-1: [], 1: []}, {-1: [], 1: []}
+    base = [len(V)]
+
+    def add(points):
+        ids = np.arange(base[0], base[0] + len(points))
+        new.append(points)
+        base[0] += len(points)
+        return ids
+
+    def solid_end(centre, r, into, length, on_plane_ids, toward_axis, which, end_normal):
+        """A wall from the ring on the plane to one `length` along `into`, and its end."""
+        far = add(CON.ring(centre + into * length, u, v, r))
+        middle = add((centre + into * length)[None])[0]
+        wall_faces = CON.tube(on_plane_ids, far)
+        end = CON.fan(far, middle)
+        # Only new corners are used here: orient them on their own, then number them back.
+        local = np.vstack(new)
+        first = len(V)
+        mid = local[wall_faces - first].mean(axis=1) - centre
+        radial = mid - np.outer(mid @ n, n)
+        faces[which].append(CON.orient(local, wall_faces - first, -radial if toward_axis else radial) + first)
+        faces[which].append(CON.orient(local, end - first, np.broadcast_to(end_normal, (len(end), 3))) + first)
+
+    cu = c / unit
+    for p in pins:
+        centre = (p["x"] * u + p["y"] * v) / unit + h0 * n
+        r, depth = p["d"] / 2 / unit, p["depth"] / unit
+        hole_r = CON.hole_radius(r + cu)
+        if kind == "dowel":
+            plane_ring = add(CON.ring(centre, u, v, hole_r))
+            for which in (-1, 1):
+                into = -n if which < 0 else n
+                holes[which].append(plane_ring)
+                solid_end(centre, hole_r, into, depth + cu, plane_ring, True, which, -into)
+        else:
+            peg_r = CON.hole_radius(r)               # flat sides on the pin's circle, like the hole's
+            foot = add(CON.ring(centre, u, v, peg_r))
+            holes[-1].append(foot)
+            solid_end(centre, peg_r, n, depth, foot, False, -1, n)
+            mouth = add(CON.ring(centre, u, v, hole_r))
+            holes[1].append(mouth)
+            solid_end(centre, hole_r, n, depth + cu, mouth, True, 1, -n)
+
+    dowels = None
+    if kind == "dowel":
+        z = np.array([0.0, 0.0, 1.0])
+        x, y = np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
+        dv, df, along = [], [], 0.0
+        for p in pins:
+            peg_r = CON.hole_radius(p["d"] / 2) / unit
+            length = 2 * p["depth"] / unit             # c of room left at each end
+            at = np.array([0.0, along + peg_r, 0.0])
+            along += 2 * peg_r + CON.DOWEL_SPACING_MM / unit
+            bottom, top = CON.ring(at, x, y, peg_r), CON.ring(at + z * length, x, y, peg_r)
+            start = sum(len(q) for q in dv)
+            dv.append(np.vstack([bottom, top, at[None], (at + z * length)[None]]))
+            b_ids = np.arange(start, start + CON.SEGMENTS)
+            t_ids = b_ids + CON.SEGMENTS
+            cb, ct = start + 2 * CON.SEGMENTS, start + 2 * CON.SEGMENTS + 1
+            allp = np.vstack(dv)
+            side_faces = CON.tube(b_ids, t_ids)
+            mid = allp[side_faces].mean(axis=1) - at
+            mid[:, 2] = 0
+            df += [CON.orient(allp, side_faces, mid),
+                   CON.orient(allp, CON.fan(b_ids, cb), np.broadcast_to(-z, (CON.SEGMENTS, 3))),
+                   CON.orient(allp, CON.fan(t_ids, ct), np.broadcast_to(z, (CON.SEGMENTS, 3)))]
+        dowels = (np.vstack(dv), np.vstack(df))
+
+    main = pins[0]
+    key = next((p for p in pins if p["role"] == "key"), None)
+    made = {"kind": kind, "count": len(pins), "keyed": key is not None,
+            "diameter_mm": round(main["d"], 3), "key_diameter_mm": round(key["d"], 3) if key else None,
+            "depth_mm": round(main["depth"], 3), "clearance_mm": round(c, 3), "wall_mm": round(wall, 3),
+            "outlines_without": int(skipped),
+            "pin_length_mm": round(main["depth"], 3) if kind == "pin" else None,
+            "dowel_length_mm": round(2 * main["depth"], 3) if kind == "dowel" else None,
+            "pins": [{"role": p["role"], "diameter_mm": round(p["d"], 3), "depth_mm": round(p["depth"], 3)}
+                     for p in pins],
+            "notes": notes}
+    gap_needed = (max(p["depth"] for p in pins) + 2.0) / unit if kind == "pin" else 0.0
+    return (np.vstack(new) if new else np.zeros((0, 3))), holes, \
+        {k: (np.vstack(v) if v else np.zeros((0, 3), dtype=np.int64)) for k, v in faces.items()}, dowels, made, \
+        gap_needed
 
 
 def _commonest(values, weights):
@@ -307,7 +450,7 @@ def _commonest(values, weights):
 
 
 def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0, corner_uv=None,
-        face_values=None) -> dict:
+        face_values=None, connectors=None) -> dict:
     """
     Cut the model (`vertices`, `faces`) with the plane through `origin` facing `normal`
     and close both cuts. `keep`: "both" parts (the upper moved `gap` along the normal),
@@ -320,6 +463,10 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
     "faces_cut", "loops", "cap_area" ([below, above] in square model units) and "parts"
     (faces in each part kept). The lower part comes first, each part its cut faces
     then its cap.
+
+    `connectors` (both parts kept): pins or dowels across the cut, see `_connectors`;
+    info then has "connectors", what was made. Their faces follow each part's cap, and
+    dowels come last as parts of their own (part 2), standing beside the model.
     """
     if keep not in KEEPS:
         raise CutError("Choose which part to keep: both, the one above the cut, or the one below.")
@@ -343,12 +490,22 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
     on_plane = np.zeros(len(V), dtype=bool)
     on_plane[: len(vertices)] = d == 0
     on_plane[len(vertices):] = True
+    holes, extra_faces, dowels, made = {-1: [], 1: []}, None, None, None
+    if connectors:
+        if keep != "both":
+            raise CutError("Pins and dowels join two parts: keep both parts to add them.")
+        added, holes, extra_faces, dowels, made, gap_needed = _connectors(V, Fo, side, on_plane, n, origin,
+                                                                          connectors)
+        gap = max(float(gap), gap_needed)                # each pin clear of the other part
+        made["gap_mm"] = round(float(gap), 3)
+        V = np.vstack([V, added])
 
     parts_wanted = {"both": (-1, 1), "above": (1,), "below": (-1,)}[keep]
     out_v, out_f, out_src, out_part, out_uv = [], [], [], [], []
     out_vals = {k: [] for k, v in (face_values or {}).items() if v is not None}
     cap_area = [0.0, 0.0]
     loops_total, offset = 0, 0
+    fills = {}                                       # the lower cap's colour, for the dowels
     for which in (-1, 1):
         rows = np.flatnonzero(side == which)
         if not len(rows):
@@ -356,7 +513,7 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
         f = Fo[rows]
         loops = _loops(f, on_plane)
         outward = n if which < 0 else -n
-        cap = _cap(V, loops, outward)
+        cap = _cap(V, loops, outward, holes[which])
         loops_total += len(loops) if which < 0 else 0
         # The faces along the cut decide the cap's colour, filament and texture point.
         along_mask = np.zeros(len(V), dtype=bool)
@@ -370,6 +527,8 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
         if len(cap):
             ca = np.linalg.norm(np.cross(V[cap[:, 1]] - V[cap[:, 0]], V[cap[:, 2]] - V[cap[:, 0]]), axis=1) / 2
             cap_area[0 if which < 0 else 1] = float(ca.sum())
+        if extra_faces is not None and len(extra_faces[which]):
+            cap = np.vstack([cap, extra_faces[which]])  # the pins' walls and ends, coloured as the cap
         if which not in parts_wanted:
             continue
         # This part's own corners, renumbered from 0.
@@ -390,12 +549,34 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
             biggest = along[np.argmax(weights)]
             point = uv[biggest].mean(axis=0)
             out_uv += [uv[rows], np.broadcast_to(point, (len(cap), 3, 2)).astype(uv.dtype)]
+            fills.setdefault("uv", point)
         for name in out_vals:
             values = np.asarray(face_values[name])
             per = values[source[rows]]
             fill = _commonest(values[source[along]], weights).astype(values.dtype)
             out_vals[name] += [per, np.broadcast_to(fill.reshape(values.shape[1:]), (len(cap),) + values.shape[1:])]
+            fills.setdefault(name, fill)
         offset += len(used)
+
+    if dowels is not None:
+        # Beside the model, to the right of everything, standing on its lowest level.
+        dv, df = dowels
+        everything = np.concatenate(out_v)
+        lo, hi = everything.min(axis=0), everything.max(axis=0)
+        first = dv.min(axis=0)
+        away = 2 * GAP_MM / float(connectors.get("unit") or 1.0)    # 10 mm, whatever the model's unit
+        dv = dv + np.array([hi[0] + away - first[0], lo[1] - first[1], lo[2] - first[2]])
+        out_v.append(dv)
+        out_f.append(df + offset)
+        out_src.append(np.full(len(df), -1, dtype=np.int64))
+        out_part.append(np.full(len(df), 2, dtype=np.int8))
+        if uv is not None:
+            out_uv.append(np.broadcast_to(fills["uv"], (len(df), 3, 2)).astype(uv.dtype))
+        for name in out_vals:
+            values = np.asarray(face_values[name])
+            out_vals[name].append(np.broadcast_to(np.asarray(fills[name]).reshape(values.shape[1:]),
+                                                  (len(df),) + values.shape[1:]))
+        offset += len(dv)
 
     part = np.concatenate(out_part)
     return {
@@ -410,5 +591,6 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
             "loops": loops_total,
             "cap_area": cap_area,
             "parts": [int((part == p).sum()) for p in (0, 1)],
+            **({"connectors": made} if made else {}),
         },
     }

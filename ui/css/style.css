@@ -358,10 +358,13 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .cut-part > h3:first-child { margin-top: 0; }
 .cut-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; font-size: 12px; }
 .cut-field > span:first-child, .cut-field > label:first-child { color: var(--muted); }
-.seg.full.cut-dir { margin-bottom: 0; background: var(--bg); backdrop-filter: none; }
+.seg.full.cut-dir, .seg.full.cut-seg { margin-bottom: 0; background: var(--bg); backdrop-filter: none; }
 /* "Front to back" wraps onto two lines in a narrow panel rather than being cut off. */
-.seg.cut-dir button { white-space: normal; line-height: 1.25; }
-.seg.cut-dir button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.seg.cut-dir button, .seg.cut-seg button { white-space: normal; line-height: 1.25; }
+.seg.cut-dir button:focus-visible, .seg.cut-seg button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.cut-join .cut-field > .hint { margin: 0; }
+.cut-join-more { margin: -4px 0 10px; }
+.cut-join-more .hint { margin: 4px 0 8px; }
 .cut-slide { display: flex; align-items: center; gap: 8px; }
 .cut-slide input[type=number], .cut-inline input[type=number] {
     width: 72px; flex-shrink: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;

@@ -11,7 +11,9 @@
  * While the card is open a see-through sheet in the 3D view shows where the cut goes
  * (viewer.showCutPlane); dragging the sheet moves the slider, and the slider moves
  * the sheet. The engine says, quickly, how big the cut face would be there
- * (cut_preview), and the card says it in words.
+ * (cut_preview), and the card says it in words. With both parts kept, "Join the parts
+ * with" adds pins (a peg on one part, a hole in the other) or dowels (holes in both,
+ * the dowels printed beside the model) across the cut, so the parts line up.
  *
  * A third has a model bigger than the printer's plate. Fit your printer asks the engine
  * (fit_plan, a quiet look) whether it fits the printer chosen in Print check, and if not
@@ -40,6 +42,13 @@
     const STEP = 0.1;             // the slider's step, and how positions are rounded
     const SLIDE_MS = 60;          // while sliding: a breath before asking again
     const KEEPS = ['both', 'above', 'below'];
+    // Pins and dowels across a cut (engine/connectors.py): what joins the parts, the
+    // size across a pin may be (0 is Auto), the most clearance, and the printer's usual.
+    const JOINS = ['none', 'pin', 'dowel'];
+    const JOIN_MIN = 2;
+    const JOIN_MAX = 20;
+    const CLEARANCE_MAX = 1;
+    const CLEARANCE = { fdm: 0.2, resin: 0.1 };
 
     /* The three ways to cut. `normal` is in the engine's space (Z up); the positive
        side of it is "above". In the viewer, engine +X is to the right and engine +Y
@@ -79,7 +88,7 @@
 
     const logic = {
         DIRECTIONS, ORDER, KEEPS, GAP_DEFAULT, GAP_MIN, GAP_MAX, FLAT_DEFAULT, FLAT_MIN, FLAT_MAX,
-        SMALL_AREA, STEP, SLIDE_MS, AXES, PLAN_MS,
+        SMALL_AREA, STEP, SLIDE_MS, AXES, PLAN_MS, JOINS, JOIN_MIN, JOIN_MAX, CLEARANCE_MAX,
 
         dir(key) {
             return DIRECTIONS[key] || DIRECTIONS.across;
@@ -98,6 +107,13 @@
             const a = Math.abs(v);
             const text = a > 0 && a < 0.1 ? v.toFixed(2) : v.toFixed(1);
             return text.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+        },
+
+        /* A small length to a hundredth, for clearances: "0.15", "0.2", "0". */
+        fine(value) {
+            const v = Number(value);
+            if (!Number.isFinite(v)) return '?';
+            return String(Math.round(v * 100) / 100);
         },
 
         /* "1,234 mm²", "56.3 mm²", "0.35 mm²". */
@@ -174,16 +190,73 @@
             return Math.min(top, Math.max(FLAT_MIN, round1(v)));
         },
 
-        /* What is remembered between visits: the direction, the part kept, the gap and
-           the flat-bottom height. Never the position: it belongs to one model. */
+        /* The size across a pin or dowel, as typed: empty or 0 is Auto (value 0), else
+           2 to 20 mm, to a tenth. {ok, value, error}. */
+        joinSize(value) {
+            const blank = value == null || (typeof value === 'string' && value.trim() === '')
+                || (typeof value === 'number' && Number.isNaN(value));
+            if (blank) return { ok: true, value: 0, error: '' };
+            const v = typeof value === 'number' ? value : logic.parse(value);
+            if (!Number.isFinite(v)) {
+                return { ok: false, value: 0, error: 'Type the size across in millimetres, or leave the box empty for Auto.' };
+            }
+            if (Math.abs(v) < 1e-9) return { ok: true, value: 0, error: '' };
+            if (v < JOIN_MIN || v > JOIN_MAX) {
+                return { ok: false, value: 0, error: `Choose a size from ${JOIN_MIN} to ${JOIN_MAX} mm across, or leave the box empty for Auto.` };
+            }
+            return { ok: true, value: round1(v), error: '' };
+        },
+
+        /* The clearance round a pin or dowel, as typed: empty is the printer's usual
+           (value null), else 0 to 1 mm, to a hundredth. {ok, value, error}. */
+        joinClearance(value) {
+            const blank = value == null || (typeof value === 'string' && value.trim() === '')
+                || (typeof value === 'number' && Number.isNaN(value));
+            if (blank) return { ok: true, value: null, error: '' };
+            const v = typeof value === 'number' ? value : logic.parse(value);
+            const usual = `your printer's usual (${CLEARANCE.fdm} mm for filament, ${CLEARANCE.resin} mm for resin)`;
+            if (!Number.isFinite(v)) {
+                return { ok: false, value: null, error: `Type the clearance in millimetres, or leave the box empty for ${usual}.` };
+            }
+            if (v < -1e-9 || v > CLEARANCE_MAX + 1e-9) {
+                return { ok: false, value: null, error: `Choose a clearance from 0 to ${CLEARANCE_MAX} mm, or leave the box empty for ${usual}.` };
+            }
+            return { ok: true, value: Math.max(0, Math.round(v * 100) / 100), error: '' };
+        },
+
+        /* What an empty Clearance box means for the printer chosen in Print check. */
+        clearanceUsual(technology) {
+            return technology === 'resin' ? CLEARANCE.resin : CLEARANCE.fdm;
+        },
+
+        /* The line under "Join the parts with": what the choice does, or why it cannot. */
+        joinHint({ join = 'none', keep = 'both', dir = 'across' } = {}) {
+            const d = logic.dir(dir);
+            if (keep !== 'both') return 'Pins and dowels join two parts: choose Both parts under Keep to add them.';
+            if (join === 'pin') {
+                return `A pin on the ${d.lower} part fits a hole in the ${d.upper} part. The gap between the parts grows by itself to clear the pins.`;
+            }
+            if (join === 'dowel') return 'Holes in both parts, and separate dowels printed beside the model to push into them.';
+            return 'Pins: a peg on one part fits a hole in the other. Dowels: holes in both parts, and separate dowels to push in.';
+        },
+
+        /* What is remembered between visits: the direction, the part kept, the gap, the
+           flat-bottom height, and what joins the parts. Never the position: it belongs
+           to one model. */
         cleanPrefs(saved) {
             const s = saved && typeof saved === 'object' ? saved : {};
             const flat = logic.parse(s.flat);
+            const size = logic.joinSize(s.joinSize);
+            const clearance = logic.joinClearance(s.joinClearance);
             return {
                 dir: DIRECTIONS[s.dir] ? s.dir : 'across',
                 keep: KEEPS.includes(s.keep) ? s.keep : 'both',
                 gap: logic.clampGap(s.gap),
                 flat: Number.isFinite(flat) ? Math.min(FLAT_MAX, Math.max(FLAT_MIN, round1(flat))) : FLAT_DEFAULT,
+                join: JOINS.includes(s.join) ? s.join : 'none',
+                joinSize: size.ok && size.value > 0 ? size.value : '',
+                joinClearance: clearance.ok && clearance.value != null ? clearance.value : '',
+                joinKey: s.joinKey !== false,
             };
         },
 
@@ -290,15 +363,61 @@
         },
 
         /* Check the Cut part and put it as cut_plane takes it:
-           {ok, error, args: [normal, offset_mm, keep, gap_mm | null]}. */
-        validateCut({ dir = 'across', position, length, keep = 'both', gap } = {}) {
+           {ok, error, args: [normal, offset_mm, keep, gap_mm | null, connectors | null]}.
+           `join` is 'none', 'pin' or 'dowel'; `size` and `clearance` are the boxes as
+           typed; `keyed` adds the smaller key pin. Pins join two parts, so with one part
+           kept nothing is asked for and the boxes are not looked at. */
+        validateCut({ dir = 'across', position, length, keep = 'both', gap, join = 'none', size, clearance, keyed = true } = {}) {
             const d = logic.dir(dir);
             if (!(Number(length) > 0)) return { ok: false, error: 'Wait a moment: the model is still being measured.' };
             const p = Number(position);
             const problem = logic.positionProblem(p, length, d.key);
             if (problem) return { ok: false, error: problem };
             const k = KEEPS.includes(keep) ? keep : 'both';
-            return { ok: true, error: '', args: [d.normal.slice(), p, k, k === 'both' ? logic.clampGap(gap) : null] };
+            let connectors = null;
+            if (k === 'both' && join !== 'none' && JOINS.includes(join)) {
+                const s = logic.joinSize(size);
+                if (!s.ok) return { ok: false, error: s.error };
+                const c = logic.joinClearance(clearance);
+                if (!c.ok) return { ok: false, error: c.error };
+                connectors = { kind: join, diameter_mm: s.value, clearance_mm: c.value, count: keyed ? 2 : 1 };
+            }
+            return { ok: true, error: '', args: [d.normal.slice(), p, k, k === 'both' ? logic.clampGap(gap) : null, connectors] };
+        },
+
+        /* What the pins or dowels the engine added say: {lines, notes}. `con` is
+           res.cut.connectors. */
+        joinLines(con, dirKey) {
+            const d = logic.dir(dirKey);
+            const dowel = con.kind === 'dowel';
+            const word = dowel ? 'dowel' : 'pin';
+            const n = Math.max(0, Math.round(Number(con.count) || 0));
+            const across = con.keyed && Number(con.key_diameter_mm) > 0
+                ? `${logic.mm(con.diameter_mm)} and ${logic.mm(con.key_diameter_mm)} mm across`
+                : `${logic.mm(con.diameter_mm)} mm across`;
+            const lines = [];
+            if (dowel) {
+                const long = Number(con.dowel_length_mm) > 0 ? con.dowel_length_mm : 2 * Number(con.depth_mm);
+                lines.push(`Added ${logic.count(n, word)} (${across}, ${logic.mm(long)} mm long) beside the model: print them standing up.`);
+                lines.push(`The holes in both parts are ${logic.mm(con.depth_mm)} mm deep, with ${logic.fine(con.clearance_mm)} mm clearance.`);
+            } else {
+                lines.push(`Added ${logic.count(n, word)}, ${across}, ${logic.mm(con.depth_mm)} mm deep, ${logic.fine(con.clearance_mm)} mm clearance.`);
+            }
+            if (con.keyed) lines.push(`The smaller key ${word} means the parts only go together one way.`);
+            lines.push(dowel
+                ? 'In your slicer, lay each part on its flat cut face for the cleanest print. Push the dowels into the holes to join the parts, with a little glue if you like.'
+                : `In your slicer, stand the ${d.lower} part with its pins pointing up, and lay the ${d.upper} part on its cut face. Push the parts together, with a little glue if you like.`);
+            const without = Math.max(0, Math.round(Number(con.outlines_without) || 0));
+            const notes = [];
+            if (without > 0) {
+                notes.push(`${without === 1 ? '1 part of the cut face was' : `${without} parts of the cut face were`} too small for a ${word}, `
+                    + `so ${without === 1 ? 'it has' : 'they have'} none: glue ${without === 1 ? 'it' : 'them'} where the parts meet.`);
+            }
+            // The engine's own notes: no room for a key pin, very thin pins.
+            for (const note of Array.isArray(con.notes) ? con.notes : []) {
+                if (typeof note === 'string' && note) notes.push(note);
+            }
+            return { lines, notes };
         },
 
         /* Check the Flat bottom part: {ok, error, args: [height_mm]}. */
@@ -340,6 +459,19 @@
             const keep = KEEPS.includes(cut.keep) ? cut.keep : 'both';
             if (keep === 'both') {
                 const status = `Cut in two: the ${d.upper} part was moved ${logic.mm(cut.gap_mm)} mm ${d.moved}, so the parts are separate pieces.`;
+                const con = cut.connectors;
+                if (con && typeof con === 'object' && (con.kind === 'pin' || con.kind === 'dowel')) {
+                    const join = logic.joinLines(con, d.key);
+                    return {
+                        status, kind: join.notes.length ? 'warn' : 'ok', notes: join.notes,
+                        lines: [
+                            status,
+                            `Both cut faces are closed flat (${area} each).`,
+                            ...join.lines,
+                            'Undo puts the model back together.',
+                        ],
+                    };
+                }
                 return {
                     status, kind: 'ok', notes: [],
                     lines: [
@@ -565,9 +697,11 @@
     let tab = '';              // the tab it is in: another tab starts the card over
     let measures = {};         // direction key -> {low, length}, from the engine's answers
     let position = null;       // the cut, in mm from the bottom / left / front (null: halfway)
+    let chosen = false;        // the person put the cut there (else it follows halfway)
     let part = 'cut';          // which part the sheet shows: 'cut' or 'flat'
     let busy = false;
     let checking = false;      // the "Checking the cut model" toast is up
+    let fieldError = false;    // the Cut error box says a pin box holds a number out of range
     const channels = {
         cut: { timer: 0, inflight: false, asked: '', wanted: '', args: null, seq: 0, answer: null },
         flat: { timer: 0, inflight: false, asked: '', wanted: '', args: null, seq: 0, answer: null },
@@ -780,6 +914,7 @@
             if (phase !== 'move') savePrefs();
         } else {
             position = logic.clampPosition(offset, lengthOf(dir().key));
+            chosen = true;
         }
         renderInputs();
         renderButtons();
@@ -838,6 +973,37 @@
         const k = document.querySelector(`input[name="cutKeep"][value="${prefs.keep}"]`);
         if (k) k.checked = true;
         $('cutGapRow').classList.toggle('hidden', prefs.keep !== 'both');
+        renderJoin();
+    }
+
+    /* "Join the parts with": the choice, its line, and the boxes when there is a join.
+       The boxes themselves are written only when the card starts and when one is
+       changed, so a number being put right is never written over. */
+    function renderJoin() {
+        if (!$('cutJoin')) return;
+        const both = prefs.keep === 'both';
+        document.querySelectorAll('#cutJoin button[data-join]').forEach(b => {
+            const on = b.dataset.join === prefs.join;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+        });
+        $('cutJoinHint').textContent = logic.joinHint({ join: prefs.join, keep: prefs.keep, dir: prefs.dir });
+        $('cutJoinMore').classList.toggle('hidden', !both || prefs.join === 'none');
+        $('cutJoinKeyText').textContent = `Add a smaller key ${prefs.join === 'dowel' ? 'dowel' : 'pin'} so they only fit one way`;
+        $('cutJoinClear').placeholder = logic.fine(logic.clearanceUsual(printerNow().technology));
+    }
+
+    function writeJoinBoxes() {
+        $('cutJoinSize').value = prefs.joinSize === '' ? '' : logic.mm(prefs.joinSize);
+        $('cutJoinClear').value = prefs.joinClearance === '' ? '' : logic.fine(prefs.joinClearance);
+        $('cutJoinKey').checked = !!prefs.joinKey;
+    }
+
+    /* A pin box as typed; a box holding something that is not a number says so. */
+    function boxText(id) {
+        const box = $(id);
+        return box.validity && box.validity.badInput ? '?' : box.value;
     }
 
     function renderLines() {
@@ -885,7 +1051,14 @@
         for (const id of ['cutFlat', 'cutFlatNum']) $(id).disabled = !ok || logic.flatMax(FL) < FLAT_MIN || !(FL > 0);
         document.querySelectorAll('#cutDir button, input[name="cutKeep"]').forEach(x => { x.disabled = !ok; });
         $('cutGap').disabled = !ok;
-        const cut = logic.validateCut({ dir: prefs.dir, position, length: L, keep: keep(), gap: prefs.gap });
+        // Pins join two parts: the choice waits for Both parts.
+        document.querySelectorAll('#cutJoin button').forEach(x => { x.disabled = !ok || keep() !== 'both'; });
+        for (const id of ['cutJoinSize', 'cutJoinClear', 'cutJoinKey']) $(id).disabled = !ok;
+        // What was last accepted in the pin boxes: one being put right says why when it is left.
+        const cut = logic.validateCut({
+            dir: prefs.dir, position, length: L, keep: keep(), gap: prefs.gap,
+            join: prefs.join, size: prefs.joinSize, clearance: prefs.joinClearance, keyed: prefs.joinKey,
+        });
         const flat = logic.validateFlat({ height: flatHeight(), length: FL });
         $('btnCut').disabled = busy || !ok || !cut.ok || !bridge('cut_plane');
         $('btnCutFlat').disabled = busy || !ok || !flat.ok || !bridge('cut_flat_bottom');
@@ -952,6 +1125,7 @@
     let saidFor = '';          // the model state the result and error boxes are about
 
     function clearErrors() {
+        fieldError = false;
         for (const id of ['cutError', 'cutFlatError', 'cutFitError']) {
             if (!$(id)) continue;
             $(id).innerHTML = '';
@@ -1063,7 +1237,7 @@
             return;
         }
         // A new shape: the cut starts again from halfway along it.
-        if (kind !== 'flat') position = null;
+        if (kind !== 'flat') { position = null; chosen = false; }
         if (app().showModel && !app().showModel(res)) return;      // its tab is not on screen any more
         if (fitting) {
             remember(kind, res, args[0]);
@@ -1078,8 +1252,13 @@
 
     function cut() {
         if (busy) return;
-        const v = logic.validateCut({ dir: prefs.dir, position, length: lengthOf(dir().key), keep: keep(), gap: $('cutGap').value });
+        const v = logic.validateCut({
+            dir: prefs.dir, position, length: lengthOf(dir().key), keep: keep(), gap: $('cutGap').value,
+            join: prefs.join, size: boxText('cutJoinSize'), clearance: boxText('cutJoinClear'), keyed: $('cutJoinKey').checked,
+        });
         if (!v.ok) { showError('cut', v.error); return; }
+        // Pins are sized in millimetres: say what one unit of the model is.
+        if (v.args[4]) v.args[4].scale_unit = unitNow();
         run('cut', 'cut_plane', v.args);
     }
 
@@ -1110,6 +1289,7 @@
             tab = '';
             measures = {};
             position = null;
+            chosen = false;
             resetChannel('cut');
             resetChannel('flat');
             resetFit();
@@ -1124,6 +1304,7 @@
             // Another model: nothing measured or said about the last one applies.
             measures = {};
             position = null;
+            chosen = false;
             resetChannel('cut');
             resetChannel('flat');
             resetFit();
@@ -1136,7 +1317,11 @@
         if (res && /^(load|recover)/.test(String(res.operation || ''))) {
             for (const key of [...made.keys()]) if (key.startsWith(`${nowTab}#`)) made.delete(key);
         }
+        const before = model;
         model = modelKey();
+        // Undo, Redo or another edit changed the shape: a cut left at halfway follows it
+        // (the halfway of the cut model is not the halfway of the one Undo brings back).
+        if (before && before !== model && !chosen) position = null;
         // A result or a refusal is about the state it came from: after Undo, Redo or any
         // other change it no longer holds ("run Repair first" after Repair, say).
         if (saidFor && saidFor !== model) {
@@ -1172,6 +1357,7 @@
             savePrefs();
             const m = measures[key];
             position = m ? logic.halfway(m.length) : null;
+            chosen = false;
             channels.cut.answer = null;
         }
         setPart('cut');
@@ -1181,9 +1367,49 @@
         if (focus) { const b = document.querySelector(`#cutDir button[data-dir="${key}"]`); if (b) b.focus(); }
     }
 
+    /* A pin box put right: an error it raised goes. */
+    function clearFieldError() {
+        if (!fieldError) return;
+        fieldError = false;
+        $('cutError').innerHTML = '';
+        $('cutError').classList.add('hidden');
+    }
+
+    function chooseJoin(key, focus) {
+        if (!JOINS.includes(key)) return;
+        if (key !== prefs.join) {
+            prefs.join = key;
+            savePrefs();
+            clearFieldError();
+        }
+        setPart('cut');
+        renderJoin();
+        renderButtons();
+        if (focus) { const b = document.querySelector(`#cutJoin button[data-join="${key}"]`); if (b) b.focus(); }
+    }
+
+    /* A pin box left: a good number is remembered and written back tidily (0 is Auto,
+       an empty box); anything else is said in the error box and left to be put right. */
+    function joinBox(id, check, key) {
+        const r = check(boxText(id));
+        if (!r.ok) {
+            showError('cut', r.error);
+            fieldError = true;
+            return;
+        }
+        // An empty size is Auto (0); an empty clearance the printer's usual (null). A
+        // clearance of 0 is a choice, kept as 0.
+        prefs[key] = r.value == null || (key === 'joinSize' && r.value === 0) ? '' : r.value;
+        savePrefs();
+        $(id).value = prefs[key] === '' ? '' : (key === 'joinSize' ? logic.mm(prefs[key]) : logic.fine(prefs[key]));
+        clearFieldError();
+        renderButtons();
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         if (!$('cardCut')) return;
         loadPrefs();
+        writeJoinBoxes();
 
         $('cutFold').addEventListener('toggle', () => {
             if (isOpen()) {
@@ -1221,6 +1447,7 @@
         // Where the cut goes: the slider and the box follow each other and the sheet.
         $('cutPos').addEventListener('input', () => {
             position = logic.clampPosition($('cutPos').value, lengthOf(dir().key));
+            chosen = true;
             renderInputs();
             renderButtons();
             placePlane();
@@ -1231,6 +1458,7 @@
             const v = logic.parse($('cutPosNum').value);
             if (!Number.isFinite(v)) return;
             position = logic.clampPosition(v, lengthOf(dir().key));
+            chosen = true;
             $('cutPos').value = String(position);
             renderButtons();
             placePlane();
@@ -1238,7 +1466,7 @@
         });
         $('cutPosNum').addEventListener('change', () => {
             const v = logic.parse($('cutPosNum').value);
-            if (Number.isFinite(v)) position = logic.clampPosition(v, lengthOf(dir().key));
+            if (Number.isFinite(v)) { position = logic.clampPosition(v, lengthOf(dir().key)); chosen = true; }
             $('cutPosNum').value = position == null ? '' : logic.mm(position);
             renderInputs();
             renderButtons();
@@ -1250,6 +1478,7 @@
         document.querySelectorAll('input[name="cutKeep"]').forEach(r => r.addEventListener('change', () => {
             prefs.keep = keep();
             savePrefs();
+            if (prefs.keep !== 'both') clearFieldError();     // the pin boxes are put away
             renderInputs();
             renderButtons();
         }));
@@ -1257,6 +1486,25 @@
             prefs.gap = logic.clampGap($('cutGap').value);
             savePrefs();
             $('cutGap').value = logic.mm(prefs.gap);
+        });
+
+        // What joins the parts: a radio group of buttons, like the direction.
+        $('cutJoin').addEventListener('click', e => {
+            const b = e.target.closest('button[data-join]');
+            if (b && !b.disabled) chooseJoin(b.dataset.join, false);
+        });
+        $('cutJoin').addEventListener('keydown', e => {
+            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+            const at = JOINS.indexOf(prefs.join);
+            if (step) { e.preventDefault(); chooseJoin(JOINS[(at + step + JOINS.length) % JOINS.length], true); }
+            else if (e.key === 'Home') { e.preventDefault(); chooseJoin(JOINS[0], true); }
+            else if (e.key === 'End') { e.preventDefault(); chooseJoin(JOINS[JOINS.length - 1], true); }
+        });
+        $('cutJoinSize').addEventListener('change', () => joinBox('cutJoinSize', logic.joinSize, 'joinSize'));
+        $('cutJoinClear').addEventListener('change', () => joinBox('cutJoinClear', logic.joinClearance, 'joinClearance'));
+        $('cutJoinKey').addEventListener('change', () => {
+            prefs.joinKey = $('cutJoinKey').checked;
+            savePrefs();
         });
 
         // Flat bottom.
@@ -1302,6 +1550,7 @@
         // Another printer chosen in Print check: ask again about that one. (The event
         // also comes for a new layer height; the same printer is not asked about twice.)
         document.addEventListener('meshwright:printer', () => {
+            renderJoin();                     // filament or resin: the usual clearance
             if (isOpen() && hasModel()) askFit();
             else renderFit();
         });

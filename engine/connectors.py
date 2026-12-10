@@ -1,0 +1,394 @@
+"""
+Pins and dowels across a cut, so the parts go back together in one way only
+(roadmap 2.5.5).
+
+A cut leaves two flat faces that meet. Here they get round holes and pins:
+
+* **Pins**: a round peg stands on the lower part's cut face and the upper part has a
+  hole for it.
+* **Dowels**: both cut faces have a hole, and the dowels are separate small parts
+  printed beside the model (standing up, so they come out round).
+
+**Keyed.** Two pins of different sizes on the main cut face, so the parts cannot be
+put together turned round. Every other separate outline of the cut (each leg of a
+figure cut through both legs) gets a pin of its own, sized from its own room, so no
+part is left loose.
+
+**Where.** A pin goes at the point of the cut face furthest from its edges, worked out
+on a grid over each outline and refined around the best point; the key pin as far
+from the first as the face allows where the part behind is deep enough for it too. The faces are measured in the cut's own flat view (the
+plane's two directions), so nothing here depends on which way the cut faces.
+
+**The wall.** A hole or a pin is refused, with the reason, where the material around
+it would be thinner than the printer can make (`wall`): sideways, the edge of the cut
+face; behind it, the lowest point of the part's surface anywhere over the hole and
+its wall (`Behind`, exact against every face there, so a thin feature cannot slip
+between samples). Each pin has its own depth.
+
+**The fit.** The clearance is the gap on each side between a pin and its hole. A round
+hole and a pin are both drawn as polygons whose flat sides lie on their circles (the
+corners just outside), turned the same way, so side faces side and the gap is the
+clearance asked for all round, exactly (a dowel turned in its hole loses at most
+a fiftieth of a millimetre of it at the widest, 20 mm).
+
+Built here as rings of corners on the cut plane plus a wall and an end for each; the
+cut code puts each ring into its cap as a hole, so the cap meets the hole's wall
+exactly and every part stays closed. No boolean touches the model: every face the cut
+does not make is kept as it was.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+KINDS = ("pin", "dowel")
+# Clearance per side between a pin and its hole, by technology: a common starting point
+# for a slip fit, not a published figure. The person can change it, and the card says to
+# try a test print first.
+CLEARANCE_MM = {"fdm": 0.2, "resin": 0.1}
+SEGMENTS = 48                   # corners round a pin or a hole
+MIN_DIAMETER_MM = 2.0
+MAX_DIAMETER_MM = 20.0
+KEY_SHARE = 0.75                # the key pin's diameter, as a share of the main one's
+MIN_DEPTH_MM = 2.0
+DOWEL_SPACING_MM = 5.0
+GRID = 2500                     # points tried over a cut face
+MAX_PINS = 24                   # outlines given a pin, largest first
+KEY_TRIES = 24                  # places tried for the key pin, far to near
+
+
+class ConnectorError(ValueError):
+    """A refusal written for the person: what is wrong and what to do."""
+
+
+# ------------------------------------------------------------------ the flat view
+def _segment_distance(points, a, b):
+    """Distance from each point to the nearest of the segments a[i]-b[i] (all 2D)."""
+    best = np.full(len(points), np.inf)
+    if not len(a):
+        return best
+    ab = b - a
+    length2 = np.maximum((ab * ab).sum(axis=1), 1e-300)
+    step = max(1, int(4_000_000 // max(len(a), 1)))
+    for start in range(0, len(points), step):
+        p = points[start:start + step]
+        ap = p[:, None, :] - a[None, :, :]
+        t = np.clip((ap * ab[None]).sum(axis=2) / length2[None], 0.0, 1.0)
+        nearest = a[None] + t[..., None] * ab[None]
+        d = np.sqrt(((p[:, None, :] - nearest) ** 2).sum(axis=2))
+        best[start:start + step] = d.min(axis=1)
+    return best
+
+
+def _inside(points, a, b):
+    """Even-odd: inside the region the segments bound (outlines and holes alike)."""
+    inside = np.zeros(len(points), dtype=bool)
+    if not len(a):
+        return inside
+    step = max(1, int(4_000_000 // max(len(a), 1)))
+    for start in range(0, len(points), step):
+        p = points[start:start + step]
+        y = p[:, 1:2]
+        ya, yb = a[None, :, 1], b[None, :, 1]
+        crosses = (ya > y) != (yb > y)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            x_at = a[None, :, 0] + (y - ya) * (b[None, :, 0] - a[None, :, 0]) / (yb - ya)
+        hit = crosses & (p[:, 0:1] < x_at)
+        inside[start:start + step] = (hit.sum(axis=1) % 2) == 1
+    return inside
+
+
+def _area(ring) -> float:
+    x, y = ring[:, 0], ring[:, 1]
+    return float((x * np.roll(y, -1) - np.roll(x, -1) * y).sum()) / 2.0
+
+
+def _edges(rings):
+    a = np.concatenate([r for r in rings])
+    b = np.concatenate([np.roll(r, -1, axis=0) for r in rings])
+    return a, b
+
+
+def room(rings, points):
+    """How far each point is from the nearest edge of the cut face, or -1 outside it."""
+    a, b = _edges(rings)
+    d = _segment_distance(points, a, b)
+    return np.where(_inside(points, a, b), d, -1.0)
+
+
+def _best_near(rings, point, spacing, rounds: int = 3):
+    """Refine a point towards the most room, on ever finer grids around it."""
+    best = np.asarray(point, dtype=np.float64)
+    best_room = float(room(rings, best[None])[0])
+    for _ in range(rounds):
+        spacing /= 5.0
+        offsets = np.stack(np.meshgrid(np.arange(-5, 6), np.arange(-5, 6)), axis=-1).reshape(-1, 2) * spacing
+        tried = best[None] + offsets
+        r = room(rings, tried)
+        i = int(np.argmax(r))
+        if r[i] > best_room:
+            best, best_room = tried[i], float(r[i])
+    return best, best_room
+
+
+def outline_groups(rings):
+    """
+    The cut face's separate outlines, largest first: (area, [its outline ring, then
+    the holes in it]). A hole belongs to the smallest outline round it, so an island
+    inside a hole is an outline of its own.
+    """
+    outlines = [i for i, r in enumerate(rings) if _area(r) > 0]
+    area = {i: _area(rings[i]) for i in outlines}
+    edges = {i: _edges([rings[i]]) for i in outlines}
+    own = {i: [rings[i]] for i in outlines}
+    for j, r in enumerate(rings):
+        if j in area:
+            continue
+        holder = [i for i in outlines if _inside(r[:1], *edges[i])[0]]
+        if holder:
+            own[min(holder, key=lambda i: area[i])].append(r)
+    return [(area[i], own[i]) for i in sorted(outlines, key=lambda i: -area[i])]
+
+
+def _grid_in(own, area, total, grid):
+    """Points over one outline (its share of `grid`, and its middle), with their room."""
+    lo, hi = own[0].min(axis=0), own[0].max(axis=0)
+    span = np.maximum(hi - lo, 1e-9)
+    count = int(np.clip(grid * area / max(total, 1e-300), 300, grid))
+    spacing = float(np.sqrt(span[0] * span[1] / count)) or float(span.max() / 20)
+    xs = np.arange(lo[0] + spacing / 2, hi[0], spacing)
+    ys = np.arange(lo[1] + spacing / 2, hi[1], spacing)
+    points = np.vstack([np.stack(np.meshgrid(xs, ys), axis=-1).reshape(-1, 2), own[0].mean(axis=0)[None]])
+    r = room(own, points)
+    keep = r > 0
+    return points[keep], r[keep], spacing
+
+
+def depth_for(d: float, fits: float, wall: float, typed=None, word: str = "pin") -> float:
+    """
+    How deep a pin of `d` goes: as typed, or half as deep again as it is wide (4 to 20
+    mm), never past `fits` (what the material behind allows) and never under half its
+    width (2 mm at least). Raises ConnectorError, in words, where it cannot.
+    """
+    least = max(MIN_DEPTH_MM, 0.5 * d)
+    room_for = max(np.floor(fits * 2) / 2, 0.0)
+    if typed:
+        typed = float(typed)
+        if typed < least - 1e-9:
+            raise ConnectorError(f"Holes for a {d:g} mm {word} need to be at least {least:g} mm deep to hold: "
+                                 "choose a deeper one, or leave the depth on Auto.")
+        if typed > fits + 1e-9:
+            raise ConnectorError(f"There is only room for {room_for:g} mm deep holes behind this cut face with "
+                                 f"{wall:g} mm of wall: choose a shallower depth, or leave it on Auto.")
+        return typed
+    depth = float(min(np.clip(1.5 * d, 4.0, 20.0), room_for))
+    if depth < least:
+        raise ConnectorError(f"The part behind this cut face is too thin for holes {least:g} mm deep with "
+                             f"{wall:g} mm of wall. Move the cut to a thicker place, or cut without pins.")
+    return depth
+
+
+def _key_for(own, points, r, centre, d, depth, clearance, wall, depth_room):
+    """The key pin: smaller, as far from the main one as there is room and depth. (pin, note)."""
+    dk = round(d * KEY_SHARE * 2) / 2
+    if dk < MIN_DIAMETER_MM:
+        return None, ("The pin is already the smallest size, so there is no smaller key pin: the parts could go "
+                      "together turned round, so mark them before you take them apart.")
+    need = hole_radius(d / 2 + clearance) + wall
+    need_k = hole_radius(dk / 2 + clearance) + wall
+    distance = np.linalg.norm(points - centre, axis=1)
+    ok = np.flatnonzero((r >= need_k) & (distance >= need + need_k - wall))
+    least = max(MIN_DEPTH_MM, 0.5 * dk)
+    best = None
+    if len(ok):
+        order = ok[np.argsort(-distance[ok], kind="stable")]
+        for k in order[::max(1, len(order) // KEY_TRIES)][:KEY_TRIES]:   # far to near
+            room_for = np.floor((depth_room(points[k], need_k) - clearance - wall) * 2) / 2
+            if room_for >= depth - 1e-9:
+                best = (k, depth)
+                break
+            if room_for >= least and (best is None or room_for > best[1]):
+                best = (k, float(room_for))
+    if best is None:
+        return None, ("There is no room for a second, smaller key pin on this cut face, so the parts could go "
+                      "together turned round: mark them before you take them apart.")
+    k, key_depth = best
+    return {"x": float(points[k][0]), "y": float(points[k][1]), "d": dk, "depth": key_depth, "role": "key"}, None
+
+
+def plan(rings, *, clearance: float, wall: float, depth_room, diameter=None, depth=None, keyed: bool = True,
+         technology: str = "fdm", word: str = "pin", grid: int = GRID):
+    """
+    Where the pins go on a cut face of `rings` (2D, mm; outlines anticlockwise, holes
+    clockwise), how wide and how deep. Every outline gets a pin of its own, sized from
+    its own room (or as typed); the first gets a smaller key pin as well when `keyed`.
+    `depth_room(point, radius)`: how far the material goes behind the cut face within
+    `radius` of `point`. Returns ([{x, y, d, depth, role}], outlines left without a
+    pin, notes for the person). Raises ConnectorError when no outline takes a pin.
+    """
+    groups = outline_groups(rings)
+    total = sum(area for area, _ in groups)
+    pins, skipped, notes, refusal = [], 0, [], None
+    for area, own in groups:
+        if sum(p["role"] != "key" for p in pins) >= MAX_PINS:
+            skipped += 1
+            continue
+        try:
+            points, r, spacing = _grid_in(own, area, total, grid)
+            if not len(points):
+                raise ConnectorError(too_narrow(wall))
+            centre, most = _best_near(own, points[int(np.argmax(r))], spacing)
+            d = sizes(most, clearance, wall, diameter)
+            need = hole_radius(d / 2 + clearance) + wall
+            pin_depth = depth_for(d, depth_room(centre, need) - clearance - wall, wall, depth, word)
+        except ConnectorError as why:
+            refusal = refusal or why
+            skipped += 1
+            continue
+        main = not pins
+        pins.append({"x": float(centre[0]), "y": float(centre[1]), "d": d, "depth": pin_depth,
+                     "role": "main" if main else "extra"})
+        if main and keyed:
+            key, note = _key_for(own, points, r, centre, d, pin_depth, clearance, wall, depth_room)
+            if key:
+                pins.append(key)
+            else:
+                notes.append(note)
+    if not pins:
+        raise refusal or ConnectorError(too_narrow(wall))
+    if skipped > 0 and len(groups) - skipped >= MAX_PINS:
+        notes.append(f"Only the {MAX_PINS} largest parts of the cut face were given pins.")
+    if technology == "fdm" and min(p["d"] for p in pins) < 3.0:
+        notes.append("A pin under 3 mm across, printed in filament, can snap along its layers: handle it gently, "
+                     "or use dowels, which print standing up.")
+    return pins, skipped, notes
+
+
+class Behind:
+    """
+    The material behind one side of a cut face: how far it goes from the cut plane
+    within a circle, measured exactly against every face over that circle (the lowest
+    point of each face there), so nothing slips between samples.
+    `flat`: each corner in the cut's flat view; `height`: how far each corner is from
+    the plane into this side (mm); `faces`: this side's faces.
+    """
+
+    def __init__(self, flat, height, faces, eps: float = 1e-9):
+        faces = np.asarray(faces, dtype=np.int64)
+        faces = faces[height[faces].max(axis=1) > eps]        # faces lying in the plane hold nothing
+        self.flat, self.height, self.faces = flat, height, faces
+        x, y = flat[:, 0][faces], flat[:, 1][faces]
+        self.lo = np.column_stack([x.min(axis=1), y.min(axis=1)])
+        self.hi = np.column_stack([x.max(axis=1), y.max(axis=1)])
+
+    def within(self, centre, radius: float) -> float:
+        cx, cy = float(centre[0]), float(centre[1])
+        near = np.flatnonzero((self.hi[:, 0] >= cx - radius) & (self.lo[:, 0] <= cx + radius)
+                              & (self.hi[:, 1] >= cy - radius) & (self.lo[:, 1] <= cy + radius))
+        if not len(near):
+            return float("inf")
+        f = self.faces[near]
+        p = self.flat[f] - np.array([cx, cy])                  # (k, 3, 2), the circle's centre at 0
+        h = self.height[f]
+        best = np.inf
+        # Along each edge, the part inside the circle: its two ends.
+        a, b = p, np.roll(p, -1, axis=1)
+        ha, dh = h, np.roll(h, -1, axis=1) - h
+        e = b - a
+        A = (e * e).sum(axis=2)
+        B = 2.0 * (a * e).sum(axis=2)
+        C = (a * a).sum(axis=2) - radius * radius
+        point = A <= 1e-300
+        disc = B * B - 4.0 * A * C
+        root = np.sqrt(np.maximum(disc, 0.0))
+        A2 = np.where(point, 1.0, 2.0 * A)
+        t0 = np.where(point, 0.0, (-B - root) / A2)
+        t1 = np.where(point, 0.0, (-B + root) / A2)
+        lo, hi = np.maximum(t0, 0.0), np.minimum(t1, 1.0)
+        ok = np.where(point, C <= 0, disc >= 0) & (lo <= hi)
+        if ok.any():
+            best = min(best, float(np.minimum(ha + lo * dh, ha + hi * dh)[ok].min()))
+        # Inside a face: the point of the circle where the face is lowest, if it is on the face.
+        e1, e2 = p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]
+        det = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+        good = np.abs(det) > 1e-12 * np.maximum(A.max(axis=1), 1e-300)
+        det = np.where(good, det, 1.0)
+        dh1, dh2 = h[:, 1] - h[:, 0], h[:, 2] - h[:, 0]
+        gx = (dh1 * e2[:, 1] - dh2 * e1[:, 1]) / det
+        gy = (dh2 * e1[:, 0] - dh1 * e2[:, 0]) / det
+        g = np.hypot(gx, gy)
+        g_safe = np.where(g > 0, g, 1.0)
+        qx = np.where(g > 0, -radius * gx / g_safe, 0.0) - p[:, 0, 0]
+        qy = np.where(g > 0, -radius * gy / g_safe, 0.0) - p[:, 0, 1]
+        s = (qx * e2[:, 1] - qy * e2[:, 0]) / det
+        t = (e1[:, 0] * qy - e1[:, 1] * qx) / det
+        inside = good & (s >= 0) & (t >= 0) & (s + t <= 1)
+        if inside.any():
+            best = min(best, float((h[:, 0] + s * dh1 + t * dh2)[inside].min()))
+        return float(best)
+
+
+# ------------------------------------------------------------------ the shapes
+def ring(centre, u, v, radius: float, segments: int = SEGMENTS):
+    """Corners round `centre` in the plane of u and v, anticlockwise seen from u x v."""
+    angle = np.arange(segments) * (2 * np.pi / segments)
+    return (np.asarray(centre, dtype=np.float64)[None]
+            + radius * (np.cos(angle)[:, None] * u[None] + np.sin(angle)[:, None] * v[None]))
+
+
+def hole_radius(radius: float, segments: int = SEGMENTS) -> float:
+    """Corner radius of a polygon whose flat sides lie on a circle of `radius`."""
+    return radius / np.cos(np.pi / segments)
+
+
+def tube(a, b):
+    """Faces joining ring a to ring b, corner for corner (ids)."""
+    a, b = np.asarray(a), np.asarray(b)
+    a1, b1 = np.roll(a, -1), np.roll(b, -1)
+    return np.concatenate([np.column_stack([a, a1, b1]), np.column_stack([a, b1, b])])
+
+
+def fan(ring_ids, centre_id):
+    ring_ids = np.asarray(ring_ids)
+    return np.column_stack([np.full(len(ring_ids), centre_id), ring_ids, np.roll(ring_ids, -1)])
+
+
+def orient(vertices, faces, want):
+    """Turn each face whose normal points against `want` (one direction per face)."""
+    faces = np.array(faces, dtype=np.int64)
+    if not len(faces):
+        return faces
+    t = vertices[faces]
+    normal = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    flip = (normal * want).sum(axis=1) < 0
+    faces[flip] = faces[flip][:, ::-1]
+    return faces
+
+
+def sizes(most_room: float, clearance: float, wall: float, diameter=None):
+    """
+    A pin's diameter: as asked, or about half the room at the best point, rounded to
+    half a millimetre and kept between 3 and 10 mm (down to 2 where no more fits),
+    never more than fits with its clearance and wall round it, measured to the hole's
+    corners. Raises ConnectorError when not even the smallest fits.
+    """
+    fits = 2.0 * ((most_room - wall) * np.cos(np.pi / SEGMENTS) - clearance)
+    if diameter:
+        d = float(diameter)
+        if not MIN_DIAMETER_MM <= d <= MAX_DIAMETER_MM:
+            raise ConnectorError(f"Choose a pin between {MIN_DIAMETER_MM:g} and {MAX_DIAMETER_MM:g} mm across.")
+        if d > fits + 1e-9:
+            if fits >= MIN_DIAMETER_MM:
+                raise ConnectorError(f"A {d:g} mm pin does not fit this cut face with {wall:g} mm of wall round "
+                                     f"it. The largest that fits is {np.floor(fits * 2) / 2:g} mm: choose that, "
+                                     "or leave the size on Auto.")
+            raise ConnectorError(too_narrow(wall))
+        return d
+    if fits < MIN_DIAMETER_MM:
+        raise ConnectorError(too_narrow(wall))
+    d = float(np.clip(np.round(most_room * 0.5 * 2) / 2, 3.0, 10.0))
+    return float(min(d, np.floor(fits * 2) / 2))
+
+
+def too_narrow(wall: float) -> str:
+    return (f"The cut face is too narrow for a pin of {MIN_DIAMETER_MM:g} mm with {wall:g} mm of wall round it. "
+            "Move the cut to a thicker place, or cut without pins.")

@@ -1710,7 +1710,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     "origin": [float(v) for v in origin], "offset_mm": round(offset, 4),
                     "length_mm": round(length, 4), "area_mm2": round(area, 3)}
 
-    def cut_plane(self, normal=(0, 0, 1), offset_mm=None, keep: str = "both", gap_mm=None) -> dict:
+    def cut_plane(self, normal=(0, 0, 1), offset_mm=None, keep: str = "both", gap_mm=None,
+                  connectors=None) -> dict:
         """
         Cut the model in two with a flat plane and close both cuts, so each part is a
         solid of its own (engine/cut.py). The plane faces `normal` (model space, Z up;
@@ -1720,6 +1721,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         pieces; or only the part "above" or "below". Every face the plane misses keeps
         its texture, colour and filament exactly; the cut faces take the commonest of
         the faces around them. One Undo takes it back.
+
+        `connectors` (both parts kept): {"kind": "pin" or "dowel", "diameter_mm" (0:
+        worked out from the cut face), "depth_mm" (0: worked out), "clearance_mm" (per
+        side; default by the printer's kind), "count" (2: a smaller key pin as well)}.
+        The wall round each is the printer's (Print check): a pin is refused where there
+        is less (engine/connectors.py).
         """
         from engine import cut as CUT
 
@@ -1731,7 +1738,39 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if not 0.0 < offset < length:
                 raise ServiceError(f"The cut must pass through the model: choose a place between 0 and "
                                    f"{length:.4g} mm along it.")
-            return self._cut(st, n, origin, keep, gap, "cut_plane", {"offset_mm": round(offset, 4)})
+            spec = self._connector_spec(connectors)
+            if spec and keep != "both":
+                raise ServiceError("Pins and dowels join two parts: choose Keep both parts to add them.")
+            return self._cut(st, n, origin, keep, gap, "cut_plane", {"offset_mm": round(offset, 4)},
+                             connectors=spec)
+
+    def _connector_spec(self, connectors):
+        """What the cut is asked to add across it, checked, in millimetres (`unit`: mm in one unit of
+        the model, from scale_unit); None for nothing."""
+        from engine import connectors as CON
+        from engine import printers as P
+
+        if not connectors:
+            return None
+        if not isinstance(connectors, dict):
+            raise ServiceError("Pins need a kind: pin or dowel.")
+        kind = str(connectors.get("kind") or "none").lower()
+        if kind in ("none", "off", ""):
+            return None
+        kind = V.choice(kind, "kind", CON.KINDS, "pin")
+        profile = P.profile(printer_id=getattr(self, "_panel_printer", "") or "")
+        unit = self._unit_mm(connectors.get("scale_unit"))
+        clearance = V.number(connectors.get("clearance_mm"), "clearance_mm", 0.0, 1.0,
+                             CON.CLEARANCE_MM.get(profile["technology"], 0.2))
+        return {"kind": kind,
+                "diameter": V.number(connectors.get("diameter_mm"), "diameter_mm", 0.0, CON.MAX_DIAMETER_MM, 0.0),
+                "depth": V.number(connectors.get("depth_mm"), "depth_mm", 0.0, 100.0, 0.0),
+                "clearance": float(clearance),
+                # Three of the printer's finest lines round a hole, and never under 1 mm.
+                "wall": round(max(1.0, float(profile["min_feature_mm"]) * 3), 3),
+                "count": int(V.number(connectors.get("count"), "count", 1, 2, 2)),
+                "technology": profile["technology"], "unit": unit,
+                "printer": profile["name"]}
 
     def cut_flat_bottom(self, height_mm=None) -> dict:
         """
@@ -1748,7 +1787,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                    "through the model.")
             return self._cut(st, n, origin, "above", 0.0, "cut_flat_bottom", {"height_mm": round(offset, 4)})
 
-    def _cuts(self, st, planes, keep, gap):
+    def _cuts(self, st, planes, keep, gap, connectors=None):
         """
         The model cut by each of `planes` ((normal, origin), in turn), with its texture
         coordinates, colours and filaments carried through every cut. Returns
@@ -1768,7 +1807,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         for n, origin in planes:
             try:
                 out = CUT.cut(vertices, faces, origin, n, keep=keep, gap=gap,
-                              corner_uv=uv, face_values=values or None)
+                              corner_uv=uv, face_values=values or None, connectors=connectors)
             except CUT.CutError as why:
                 raise ServiceError(f"{why} Nothing was changed.")
             vertices, faces, uv, values = out["vertices"], out["faces"], out["corner_uv"], out["face_values"]
@@ -1782,9 +1821,27 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 paint[key] = np.ascontiguousarray(values["paint"][:, column])
         return vertices, faces, uv, values.get("rgb"), paint, info, cut_faces
 
-    def _cut(self, st, n, origin, keep, gap, operation, detail) -> dict:
+    def _cut(self, st, n, origin, keep, gap, operation, detail, connectors=None) -> dict:
         with self._job(operation, "Cutting the model", faces=len(st.mesh.faces)):
-            vertices, faces, uv, rgb, paint, info, _ = self._cuts(st, [(n, origin)], keep, gap)
+            vertices, faces, uv, rgb, paint, info, _ = self._cuts(st, [(n, origin)], keep, gap, connectors)
+            made = info.get("connectors")
+            if made:
+                gap = made["gap_mm"]
+                made = dict(made, printer=connectors["printer"])
+                what = made["kind"]
+                sizes = f"{made['diameter_mm']:g} mm" + (f" and {made['key_diameter_mm']:g} mm"
+                                                         if made["key_diameter_mm"] else "")
+                self.log(f"Added {made['count']} {what}{'' if made['count'] == 1 else 's'} ({sizes} across, "
+                         f"{made['depth_mm']:g} mm deep, {made['clearance_mm']:g} mm clearance)", "ok")
+                if made["outlines_without"]:
+                    many = made["outlines_without"] != 1
+                    self.log(f"{made['outlines_without']} part{'s' if many else ''} of the cut face had no room for a "
+                             f"{what} and {'have' if many else 'has'} none: glue {'them' if many else 'it'} there.",
+                             "warn")
+                for note in made["notes"]:
+                    self.log(note, "warn")
+                detail = dict(detail, connectors={k: made[k] for k in ("kind", "count", "diameter_mm", "depth_mm",
+                                                                         "clearance_mm")})
             area = info["cap_area"][1 if keep == "above" else 0]
             parts = {"both": "both parts", "above": "the part above", "below": "the part below"}[keep]
             self.log(f"Cut the model across {info['faces_cut']:,} faces, keeping {parts}; the cut face is "
@@ -1795,6 +1852,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                guard=False, uv=uv, rgb=rgb, paint=paint)
         res["cut"] = {"keep": keep, "gap_mm": gap if keep == "both" else 0.0, "area_mm2": round(area, 3),
                       "faces_cut": info["faces_cut"], "outlines": info["loops"], **detail}
+        if made:
+            res["cut"]["connectors"] = made
         return res
 
     # ------------------------------------------------------------------ fitting the printer

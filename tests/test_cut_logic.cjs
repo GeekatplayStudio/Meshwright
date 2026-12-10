@@ -122,11 +122,18 @@ test('a flat bottom takes 0.1 to 5 mm, and never the whole model', () => {
 });
 
 test('what is remembered is cleaned on the way in, and never includes the position', () => {
-    same(logic.cleanPrefs(null), { dir: 'across', keep: 'both', gap: 5, flat: 1 });
+    const NO_JOIN = { join: 'none', joinSize: '', joinClearance: '', joinKey: true };
+    same(logic.cleanPrefs(null), { dir: 'across', keep: 'both', gap: 5, flat: 1, ...NO_JOIN });
     same(logic.cleanPrefs({ dir: 'front', keep: 'below', gap: '12', flat: 2.25, position: 40 }),
-        { dir: 'front', keep: 'below', gap: 12, flat: 2.3 });
+        { dir: 'front', keep: 'below', gap: 12, flat: 2.3, ...NO_JOIN });
     same(logic.cleanPrefs({ dir: 'up', keep: 'all', gap: -4, flat: 50 }),
-        { dir: 'across', keep: 'both', gap: 1, flat: 5 });
+        { dir: 'across', keep: 'both', gap: 1, flat: 5, ...NO_JOIN });
+    // What joins the parts is remembered too, and cleaned: a size or clearance out of
+    // range is forgotten (Auto, the printer's usual), a clearance of 0 is kept.
+    same(logic.cleanPrefs({ join: 'dowel', joinSize: 8.25, joinClearance: 0.15, joinKey: false }),
+        { dir: 'across', keep: 'both', gap: 5, flat: 1, join: 'dowel', joinSize: 8.3, joinClearance: 0.15, joinKey: false });
+    same(logic.cleanPrefs({ join: 'glue', joinSize: 40, joinClearance: 3 }), { dir: 'across', keep: 'both', gap: 5, flat: 1, ...NO_JOIN });
+    assert.equal(logic.cleanPrefs({ join: 'pin', joinClearance: 0 }).joinClearance, 0);
 });
 
 /* ---------------------------------------------------------------- the sheet */
@@ -315,11 +322,11 @@ test('the flat-bottom line says what it stands on, and gently when that is small
 
 test('what cut_plane is sent, and what stops it', () => {
     same(logic.validateCut({ dir: 'front', position: 22.5, length: 45, keep: 'both', gap: '8' }),
-        { ok: true, error: '', args: [[0, 1, 0], 22.5, 'both', 8] });
+        { ok: true, error: '', args: [[0, 1, 0], 22.5, 'both', 8, null] });
     same(logic.validateCut({ dir: 'across', position: 10, length: 45, keep: 'above', gap: 8 }).args,
-        [[0, 0, 1], 10, 'above', null], 'no gap when one part is kept');
+        [[0, 0, 1], 10, 'above', null, null], 'no gap when one part is kept');
     same(logic.validateCut({ dir: 'side', position: 10, length: 45, keep: 'sideways', gap: 0 }).args,
-        [[1, 0, 0], 10, 'both', 1], 'an unknown keep is both; the gap at least 1 mm');
+        [[1, 0, 0], 10, 'both', 1, null], 'an unknown keep is both; the gap at least 1 mm');
     assert.match(logic.validateCut({ dir: 'across', position: 0, length: 45 }).error, /right at the bottom/);
     assert.match(logic.validateCut({ dir: 'across', position: 10, length: 0 }).error, /still being measured/);
 });
@@ -357,6 +364,119 @@ test('what was done is said in plain words, with what Undo does', () => {
     const tiny = logic.summary({ cut: { keep: 'above', height_mm: 0.5, area_mm2: 30 } }, { kind: 'flat' });
     assert.equal(tiny.kind, 'warn');
     assert.match(tiny.notes[0], /add a brim in your slicer, or undo and cut a little higher/);
+});
+
+/* ---------------------------------------------------------------- pins and dowels */
+const AT = { dir: 'across', position: 10, length: 45, keep: 'both', gap: 5 };
+
+test('pins and dowels are sent as the fifth thing cut_plane takes, or null for none', () => {
+    same(logic.validateCut({ ...AT, join: 'none', size: '6', clearance: '0.3' }).args,
+        [[0, 0, 1], 10, 'both', 5, null], 'None: nothing, whatever the boxes hold');
+    same(logic.validateCut({ ...AT }).args[4], null, 'nothing chosen is None');
+    same(logic.validateCut({ ...AT, join: 'pin', size: '', clearance: '', keyed: true }).args,
+        [[0, 0, 1], 10, 'both', 5, { kind: 'pin', diameter_mm: 0, clearance_mm: null, count: 2 }],
+        'empty boxes: Auto size, the printer\'s usual clearance; a key pin by default');
+    same(logic.validateCut({ ...AT, join: 'pin', size: '0', clearance: '' }).args[4].diameter_mm, 0, '0 is Auto too');
+    same(logic.validateCut({ ...AT, dir: 'side', join: 'dowel', size: '8,5', clearance: '0.15', keyed: false }).args,
+        [[1, 0, 0], 10, 'both', 5, { kind: 'dowel', diameter_mm: 8.5, clearance_mm: 0.15, count: 1 }]);
+    same(logic.validateCut({ ...AT, join: 'dowel', size: 20, clearance: 0, keyed: true }).args[4],
+        { kind: 'dowel', diameter_mm: 20, clearance_mm: 0, count: 2 }, 'the ends of the range, and a clearance of 0');
+    same(logic.validateCut({ ...AT, join: 'nails', size: '6' }).args[4], null, 'an unknown join is none');
+});
+
+test('with one part kept there is nothing to join: pins are not sent and their boxes not read', () => {
+    for (const keep of ['above', 'below']) {
+        const v = logic.validateCut({ ...AT, keep, join: 'pin', size: '99', clearance: '5' });
+        assert.equal(v.ok, true, keep);
+        same(v.args, [[0, 0, 1], 10, keep, null, null], keep);
+    }
+});
+
+test('a size or clearance out of range is refused, saying the range and how to get Auto back', () => {
+    for (const size of ['1', '1.9', '20.5', '-3', 25]) {
+        const v = logic.validateCut({ ...AT, join: 'pin', size, clearance: '' });
+        assert.equal(v.ok, false, String(size));
+        assert.equal(v.error, 'Choose a size from 2 to 20 mm across, or leave the box empty for Auto.');
+    }
+    assert.equal(logic.validateCut({ ...AT, join: 'pin', size: 'big' }).error,
+        'Type the size across in millimetres, or leave the box empty for Auto.');
+    for (const clearance of ['1.5', '-0.1', 2]) {
+        const v = logic.validateCut({ ...AT, join: 'dowel', size: '', clearance });
+        assert.equal(v.ok, false, String(clearance));
+        assert.equal(v.error, 'Choose a clearance from 0 to 1 mm, or leave the box empty for your printer\'s usual '
+            + '(0.2 mm for filament, 0.1 mm for resin).');
+    }
+    assert.match(logic.validateCut({ ...AT, join: 'pin', clearance: '?' }).error, /^Type the clearance in millimetres/);
+    // The place of the cut is still checked first.
+    assert.match(logic.validateCut({ ...AT, position: 0, join: 'pin', size: '1' }).error, /right at the bottom/);
+});
+
+test('the boxes read as typed: Auto and the usual when empty, tidied when not', () => {
+    same(logic.joinSize(''), { ok: true, value: 0, error: '' });
+    same(logic.joinSize(null), { ok: true, value: 0, error: '' });
+    same(logic.joinSize(' 7,25 '), { ok: true, value: 7.3, error: '' });
+    same(logic.joinClearance(''), { ok: true, value: null, error: '' });
+    same(logic.joinClearance('0.125'), { ok: true, value: 0.13, error: '' });
+    assert.equal(logic.clearanceUsual('resin'), 0.1);
+    assert.equal(logic.clearanceUsual('fdm'), 0.2);
+    assert.equal(logic.clearanceUsual(undefined), 0.2, 'no printer chosen: filament');
+    assert.equal(logic.fine(0.15), '0.15');
+    assert.equal(logic.fine(0.2), '0.2');
+    assert.equal(logic.fine(0), '0');
+});
+
+test('the line under the choice says what each does, and why it waits for Both parts', () => {
+    assert.match(logic.joinHint({ join: 'none' }), /^Pins: a peg on one part fits a hole in the other\. Dowels: holes in both parts/);
+    assert.equal(logic.joinHint({ join: 'pin', dir: 'across' }),
+        'A pin on the bottom part fits a hole in the top part. The gap between the parts grows by itself to clear the pins.');
+    assert.match(logic.joinHint({ join: 'pin', dir: 'side' }), /on the left-hand part fits a hole in the right-hand part/);
+    assert.match(logic.joinHint({ join: 'dowel' }), /separate dowels printed beside the model/);
+    assert.equal(logic.joinHint({ join: 'pin', keep: 'above' }),
+        'Pins and dowels join two parts: choose Both parts under Keep to add them.');
+});
+
+const PINS = { kind: 'pin', count: 2, keyed: true, diameter_mm: 10, key_diameter_mm: 7.5, depth_mm: 15,
+    clearance_mm: 0.2, wall_mm: 1.2, outlines_without: 0, pin_length_mm: 15, dowel_length_mm: null, gap_mm: 20, printer: 'Bambu Lab P1S' };
+
+test('what pins and dowels were added is said, and how to print and join the parts', () => {
+    const pins = logic.summary({ cut: { keep: 'both', gap_mm: 20, area_mm2: 812.5, connectors: PINS } }, { kind: 'cut', dir: 'across' });
+    assert.equal(pins.status, 'Cut in two: the top part was moved 20 mm up, so the parts are separate pieces.', 'the gap actually used');
+    assert.equal(pins.kind, 'ok');
+    same(pins.notes, []);
+    assert.ok(pins.lines.includes('Added 2 pins, 10 and 7.5 mm across, 15 mm deep, 0.2 mm clearance.'));
+    assert.ok(pins.lines.includes('The smaller key pin means the parts only go together one way.'));
+    assert.ok(pins.lines.some(l => /stand the bottom part with its pins pointing up, and lay the top part on its cut face/.test(l)));
+    assert.ok(!pins.lines.some(l => /lay each part on its flat cut face/.test(l)), 'a part with pins cannot lie on them');
+    assert.equal(pins.lines[pins.lines.length - 1], 'Undo puts the model back together.');
+
+    const one = logic.summary({ cut: { keep: 'both', gap_mm: 12, connectors: { ...PINS, count: 1, keyed: false, key_diameter_mm: null, diameter_mm: 6, depth_mm: 9, clearance_mm: 0.15 } } }, { dir: 'side' });
+    assert.ok(one.lines.includes('Added 1 pin, 6 mm across, 9 mm deep, 0.15 mm clearance.'));
+    assert.ok(!one.lines.some(l => /key pin/.test(l)), 'no key pin, nothing said of one');
+    assert.ok(one.lines.some(l => /stand the left-hand part with its pins pointing up/.test(l)));
+
+    const dowels = logic.summary({ cut: { keep: 'both', gap_mm: 5, area_mm2: 400,
+        connectors: { ...PINS, kind: 'dowel', pin_length_mm: null, dowel_length_mm: 30 } } }, { dir: 'across' });
+    assert.ok(dowels.lines.includes('Added 2 dowels (10 and 7.5 mm across, 30 mm long) beside the model: print them standing up.'));
+    assert.ok(dowels.lines.includes('The holes in both parts are 15 mm deep, with 0.2 mm clearance.'));
+    assert.ok(dowels.lines.includes('The smaller key dowel means the parts only go together one way.'));
+    assert.ok(dowels.lines.some(l => /lay each part on its flat cut face.*Push the dowels into the holes/.test(l)));
+
+    // Parts of the cut face too small for a pin: said as something to check.
+    const some = logic.summary({ cut: { keep: 'both', gap_mm: 20, connectors: { ...PINS, outlines_without: 2 } } }, { dir: 'across' });
+    assert.equal(some.kind, 'warn');
+    same(some.notes, ['2 parts of the cut face were too small for a pin, so they have none: glue them where the parts meet.']);
+    const single = logic.summary({ cut: { keep: 'both', gap_mm: 5, connectors: { ...PINS, kind: 'dowel', outlines_without: 1 } } }, { dir: 'across' });
+    same(single.notes, ['1 part of the cut face was too small for a dowel, so it has none: glue it where the parts meet.']);
+    // The engine's own notes (no key pin, thin pins) come through as things to check.
+    const keyless = logic.summary({ cut: { keep: 'both', gap_mm: 17, connectors: { ...PINS, count: 1, keyed: false, key_diameter_mm: null,
+        notes: ['There is no room for a second, smaller key pin on this cut face.', '', 7] } } }, { dir: 'across' });
+    assert.equal(keyless.kind, 'warn');
+    same(keyless.notes, ['There is no room for a second, smaller key pin on this cut face.']);
+    assert.ok(!keyless.lines.some(l => /key pin means/.test(l)));
+    // No connectors: said exactly as before.
+    const plainCut = logic.summary({ cut: { keep: 'both', gap_mm: 5, area_mm2: 812.5 } }, { dir: 'across' });
+    assert.ok(plainCut.lines.some(l => /lay each part on its flat cut face/.test(l)));
+    assert.ok(!plainCut.lines.some(l => /^Added/.test(l)));
 });
 
 /* ---------------------------------------------------------------- fit your printer */
@@ -500,6 +620,19 @@ test('every element the card uses is on the page, and Fit your printer sits unde
     assert.match(card, />Fit your printer</);
     assert.match(card, /id="btnCutFit"[^>]*disabled[^>]*>Cut to fit</);
     assert.match(card, /id="btnLayOut"[^>]*disabled[^>]*>Lay out on the plate</);
+    // Join the parts with: in Cut into parts, after the gap and before the Cut button;
+    // None chosen, everything shut until a model is open, the details put away.
+    const split = card.slice(card.indexOf('id="cutSplitPart"'), card.indexOf('id="cutFlatPart"'));
+    const inSplit = s => { const i = split.indexOf(s); assert.ok(i >= 0, s); return i; };
+    assert.ok(inSplit('id="cutGapRow"') < inSplit('id="cutJoin"') && inSplit('id="cutJoin"') < inSplit('id="btnCut"'));
+    assert.match(split, /<span id="cutJoinLabel">Join the parts with<\/span>/);
+    for (const [join, text] of [['none', 'None'], ['pin', 'Pins'], ['dowel', 'Dowels']]) {
+        assert.match(split, new RegExp(`data-join="${join}"[^>]*disabled[^>]*>${text}<`), join);
+    }
+    assert.match(split, /data-join="none" role="radio" aria-checked="true" class="active"/);
+    assert.match(split, /class="cut-join-more hidden" id="cutJoinMore"/);
+    for (const id of ['cutJoinSize', 'cutJoinClear', 'cutJoinKey']) assert.match(split, new RegExp(`id="${id}"[^>]*disabled`), id);
+    assert.match(split, /id="cutJoinKey" checked/, 'a key pin unless taken off');
     // Export: the box is hidden and unticked until wanted, and app.js sends it only then.
     assert.match(html, /<label class="check hidden" id="exportPartsRow"[\s\S]*?<input type="checkbox" id="chkExportParts"><span>Each part its own object<\/span>/);
     const app = fs.readFileSync(path.join(__dirname, '../ui/js/app.js'), 'utf8');

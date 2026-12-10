@@ -730,8 +730,8 @@ class AppApi:
 
     @_guarded
     @_heavy("cut_plane")
-    def cut_plane(self, normal=(0, 0, 1), offset_mm=None, keep: str = "both", gap_mm=None) -> dict:
-        return self.svc.cut_plane(normal, offset_mm, keep=keep, gap_mm=gap_mm)
+    def cut_plane(self, normal=(0, 0, 1), offset_mm=None, keep: str = "both", gap_mm=None, connectors=None) -> dict:
+        return self.svc.cut_plane(normal, offset_mm, keep=keep, gap_mm=gap_mm, connectors=connectors)
 
     @_guarded
     @_heavy("cut_flat_bottom")
