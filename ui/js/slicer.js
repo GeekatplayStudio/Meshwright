@@ -167,6 +167,7 @@
                 if (app().setStatus) app().setStatus('Saved a copy for the slicer', 'ok', 4000);
             }
             if (res.result && app().exportWarnings) app().exportWarnings(res.result);
+            if (app().platesNote) app().platesNote(res.plates_note || '');   // clears an earlier note too
         } catch (e) {
             showError(`${slicer.name} could not be opened: ${e && e.message ? e.message : e}. `
                 + 'Use Export file and open the file yourself.');

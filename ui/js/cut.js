@@ -759,11 +759,13 @@
                     : `${turned === 1 ? '1 part was' : `${turned} parts were`} turned a quarter to fit better.`);
             }
             if (plates === 2) {
-                lines.push('The second plate is beside the first. In your slicer, Arrange spreads the parts over its plates.');
+                lines.push('The second plate is beside the first.');
             } else if (plates > 2) {
-                lines.push(`The other ${plates - 1} plates are beside the first. In your slicer, Arrange spreads the parts over its plates.`);
+                lines.push(`The other ${plates - 1} plates are beside the first.`);
             }
-            if (parts > 1) {
+            if (parts > 1 && plates > 1) {
+                lines.push(`To print, export as 3MF with Each part its own object ticked: you get ${plates} files, one per plate, to open and print one at a time.`);
+            } else if (parts > 1) {
                 lines.push('To print, export as 3MF with Each part its own object ticked, so your slicer can move each part on its own.');
             }
             lines.push('Undo puts the parts back where they were.');

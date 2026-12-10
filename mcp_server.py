@@ -649,7 +649,8 @@ async def lay_out_parts(ctx: Context, printer_id: str = "", build_mm: list[float
     """Lay the model's parts flat on the printer's plate, spacing_mm apart, each turned a quarter if
     that fits better, on further plates beside the first when one is not enough (layout.plates says
     how many). Pieces whose boxes touch stay together as one part. Parts are only moved and turned.
-    Refused, with nothing changed, if a part is too big for the plate (use cut_to_fit). Undo takes it back."""
+    Refused, with nothing changed, if a part is too big for the plate (use cut_to_fit). Undo takes it back.
+    Then export_model with format 3mf and parts=true: one file per plate when there are several."""
     return await _run(ctx, service.lay_out, printer_id, build_mm, spacing_mm, scale_unit, heavy="lay_out")
 
 
@@ -970,7 +971,10 @@ async def export_model(path: str, ctx: Context, format: str = "", scale_unit: st
     """Save the model. format: stl, 3mf (keeps filament colours, for the slicer), obj (with texture),
     obj_quads (four-sided faces, for sculpting and game tools), glb or gltf (with texture, for the web
     and game engines), ply, off. Empty format takes it from the file extension. parts (3MF only):
-    each part its own object, so the slicer's Arrange can spread them over its plates."""
+    each part its own object. Parts that lay_out_parts spread over several plates (and that are still
+    there) are saved one 3MF per plate beside path, "<name> - plate 1 of N.3mf" and so on; result.plates
+    lists them. A slicer keeps plates only in its own project files, which would replace the printer set
+    up in it, so each plate is a plain 3MF that opens on the printer and filaments already chosen."""
     fmt = (format or os.path.splitext(path)[1].lstrip(".") or "stl").lower()
     return await _run(ctx, service.export_model, path, fmt, scale_unit, align_origin, parts)
 

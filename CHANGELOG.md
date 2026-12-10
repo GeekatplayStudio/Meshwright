@@ -2,6 +2,31 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.5.7] - 2026-12-09
+
+**One 3MF per plate.** A model laid out over several plates now reaches your slicer plate by
+plate.
+
+### Added
+- **One file per plate.** When **Lay out on the plate** needed more than one plate, exporting 3MF
+  with **Each part its own object** ticked saves one file per plate beside the name you chose:
+  *Robot - plate 1 of 3.3mf*, *Robot - plate 2 of 3.3mf* and so on. Each opens in any slicer laid
+  out as it was in Meshwright, each part an object of its own, with its filament colours. Open
+  one, slice it, print it, then the next.
+- Each file opens on the printer and filaments you already have set up in your slicer. A single
+  file holding several plates would have to be a Bambu Studio or Orca project, and opening one
+  replaces your printer and filament settings with the ones inside it, so Meshwright does not
+  make one.
+- Parts moved off their plates since, or saved with a different **Model made in** setting, are
+  saved together in one file, and Meshwright says why. Undo and Redo bring the plates back with
+  the layout, and so does putting a tab away and coming back to it.
+- For AI assistants: `export_model` with `parts` does the same and lists the files in
+  `result.plates`.
+
+### Changed
+- After Lay out on the plate, the card says how many files the export will make instead of
+  suggesting the slicer's Arrange.
+
 ## [2.5.6] - 2026-12-09
 
 **Part labels.** The faces of a cut now carry matching letters, so the parts of a model cut in

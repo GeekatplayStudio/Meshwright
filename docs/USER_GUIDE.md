@@ -279,7 +279,16 @@ example *cut into 4 parts (2 side to side × 2 front to back)*.
 
 Both are one Undo step each. To keep the parts apart in your slicer, export **3MF** with **Each
 part its own object** ticked (it shows when the model has more than one piece): each part arrives
-as an object of its own, and the slicer's **Arrange** spreads them over its plates.
+as an object of its own.
+
+When Lay out on the plate needed more than one plate, that export saves **one 3MF per plate**,
+beside the name you chose: *Robot - plate 1 of 3.3mf*, *Robot - plate 2 of 3.3mf* and so on.
+Open each in your slicer and print it on its own; each arrives laid out as it was here, on the
+printer and filaments you already have set up in the slicer. (A single file with several plates
+would have to be a slicer project, and opening one replaces your printer and filament settings
+with the ones inside it, so Meshwright does not make one.) If parts have been moved off their
+plates since, or you save with a different **Model made in** setting, they are saved together in
+one file instead, and Meshwright says why. **Open in slicer** always sends one file.
 
 The cuts follow the model as it stands now: turn it first if it would fit better lying down.
 Parts are told apart by the boxes round them, so the two halves of a slanted cut, whose boxes

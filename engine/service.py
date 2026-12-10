@@ -3,6 +3,7 @@ MeshService — engine behind desktop UI, MCP server, ComfyUI nodes, and Python 
 """
 import json
 import os
+import re
 import threading
 import time
 
@@ -37,6 +38,21 @@ from engine.flow import FlowMixin
 MAX_SHELLS = 200
 REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it well enough without a bake
 UNDO_DEPTH = 30
+# How much wider (in mm) than its plate one plate's parts may spread and still be saved
+# as that plate's 3MF: corners land within a rounding of the layout's edges. The layout
+# itself keeps half its spacing (at least 0.5 mm) clear at every edge.
+PLATE_SLACK_MM = 0.01
+# Said when "Each part its own object" is saved after the parts have left the plates
+# Lay out on plates put them on.
+PLATES_MOVED_NOTE = ("The parts have been moved off the plates Lay out on the plate put them on, so they were "
+                     "saved together in one file. For one file per plate, use Lay out on the plate again, then save.")
+PLATES_UNIT_NOTE = ("The parts were laid out with Model made in set to {laid}, and this file was saved with "
+                    "{now}, so they were saved together in one file. For one file per plate, set it back to "
+                    "{laid} and save again.")
+OPEN_PLATES_NOTE = ("The parts are laid out over several plates, and the slicer got them all in one file. For one "
+                    "file per plate, use Export file: 3MF with Each part its own object ticked.")
+UNIT_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4}
+UNIT_WORDS = {"mm": "millimetres", "cm": "centimetres", "in": "inches"}
 SEVERITY_RANK = {"critical": 2, "warning": 1, "info": 0}
 
 # What the state on screen keeps of trimesh's derived data once its result has been
@@ -344,6 +360,10 @@ class _State:
     # The labels cut into the model as it stands in this step (A, B...), carried forward
     # by every later step and given back by Undo, however long the history grows.
     letters = frozenset()
+    # Where Lay out on plates put the parts (the plate's width and depth, the gap between
+    # plates, the model unit in mm), carried forward like the letters, so a 3MF of the
+    # parts can be saved one file per plate. None when the parts were never laid out.
+    plates = None
     # File names in the park folder: g7.vertices.npy, u7.npy, c7.npy, p7.slots.npy...
     PREFIX = {"mesh": "g", "uv": "u", "rgb": "c", "paint": "p", "maps": "m"}
 
@@ -760,6 +780,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         st.maps = dict(self.materials.maps)
         st.letters = (prev_state.letters if prev_state is not None else frozenset()) \
             | frozenset((detail or {}).get("labels") or ())
+        # A file opened or put back as it was is not where Lay out put anything.
+        st.plates = (detail or {}).get("plate_layout") if operation == "lay_out" else \
+            None if operation in ("load", "revert") or prev_state is None else prev_state.plates
         self._next_id += 1
         self._states.append(st)
         # Every face kept and only corners moved: the display copy follows the corners.
@@ -1952,6 +1975,69 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         return sorted({made["text"] for made in all_labels if made["labels"]})
 
     # ------------------------------------------------------------------ fitting the printer
+    def _plate_layout(self, st):
+        """Where Lay out on plates last put the parts of `st` (see _State.plates), or None."""
+        if st.plates is not None:
+            return st.plates
+        # A session brought back from its recovery copy has the history, not the steps' layout.
+        alive = {state.id for state in self._states}
+        found = None
+        for entry in self.history:
+            if entry.get("state_id") in alive and entry.get("state_id", 0) <= st.id:
+                if entry.get("operation") == "lay_out":
+                    found = entry.get("plate_layout")
+                elif entry.get("operation") in ("load", "revert"):
+                    found = None
+        return found
+
+    def _plates_of(self, st, lows, highs, unit_mm=None):
+        """
+        The plate each part is on, as Lay out on plates left them: a list of plate
+        numbers (0, 1...) one per part, or None when the parts were never laid out or
+        no longer sit wholly on the plates (moved, turned, scaled, or put back).
+        `lows` and `highs` are the parts' boxes from `_parts`, in model units. With
+        `unit_mm` (what one model unit is in the export), a layout made with another
+        unit is not used either: its plates would be the wrong size in the file.
+        Plates left empty (their parts removed) are skipped in the numbering.
+        """
+        where = self._plate_layout(st)
+        if not where or len(lows) < 2:
+            return None
+        try:
+            width, depth = (float(v) for v in where["bed_mm"])
+            gap, mm = float(where["gap_mm"]), float(where["unit_mm"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if width <= 0 or depth <= 0 or mm <= 0:
+            return None
+        if unit_mm is not None and abs(float(unit_mm) - mm) > 1e-9 * mm:
+            return None
+        lo, hi = np.asarray(lows)[:, :2] * mm, np.asarray(highs)[:, :2] * mm
+        centre = (lo + hi) / 2
+        pitch = width + gap
+        # Plate p spans x from p * pitch - width / 2 to p * pitch + width / 2, and y
+        # from -depth / 2 to depth / 2: the first plate centred on the origin. Each part
+        # belongs to the plate its centre is on; a centre in a gap, or off the plates,
+        # means the parts are no longer where the layout put them.
+        plate = np.floor((centre[:, 0] + width / 2) / pitch).astype(np.int64)
+        offset = centre[:, 0] + width / 2 - plate * pitch
+        if (plate < 0).any() or (offset > width).any() or (np.abs(centre[:, 1]) > depth / 2).any():
+            return None
+        # A slicer centres what it is given on its plate, so what matters is that each
+        # plate's parts, taken together, still fit it.
+        for p in np.unique(plate):
+            mine = plate == p
+            span = hi[mine].max(axis=0) - lo[mine].min(axis=0)
+            if span[0] > width + PLATE_SLACK_MM or span[1] > depth + PLATE_SLACK_MM:
+                return None
+        return np.unique(plate, return_inverse=True)[1].reshape(-1).tolist()
+
+    def _plates_used(self, st, unit_mm=None) -> int:
+        """How many plates the parts of `st` are on, as Lay out on plates left them (0: not laid out)."""
+        _, lows, highs = self._parts(st)
+        plates = self._plates_of(st, lows, highs, unit_mm)
+        return 0 if plates is None else max(plates) + 1
+
     def _plate(self, printer_id="", build_mm=None) -> dict:
         """
         The printer to fit: `printer_id` (empty: the one chosen in Print check) and its
@@ -2200,7 +2286,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                      f"{plates} plate{'' if plates == 1 else 's'} of the {profile['name']}"
                      + (f", {turned} turned a quarter" if turned else ""), "ok")
             # Same faces in the same order: texture, colours and filaments stay as they are.
-            res = self._commit(mesh, "lay_out", {"printer": profile["name"], "parts": len(rows), "plates": plates},
+            where = {"bed_mm": [float(bed[0]), float(bed[1])], "gap_mm": FP.PLATE_GAP_MM, "unit_mm": float(mm)}
+            res = self._commit(mesh, "lay_out", {"printer": profile["name"], "parts": len(rows), "plates": plates,
+                                                 "plate_layout": where},
                                guard=False, uv=st.uv)
         res["layout"] = {"printer": profile["name"], "parts": len(rows), "plates": plates, "turned": turned,
                          "spacing_mm": spacing, "build_mm": bed}
@@ -2240,6 +2328,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             new = _State(self._next_id, mesh, analysis, "rotate", shells, uv=st.uv, rgb=st.rgb, paint=st.paint)
             new.maps = dict(self.materials.maps)        # so Undo back to here puts these maps back
             new.letters = st.letters
+            new.plates = st.plates
             self._next_id += 1
             self._states.append(new)
             self._turn_display(st, new, m)
@@ -2339,19 +2428,24 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         """
         Save the model as `export_format`. `parts` (3MF only): each part (pieces whose
         boxes touch are one part) its own object, where it lies, so the slicer can place
-        them one by one; the slicer's Arrange spreads them over its plates.
+        them one by one. When Lay out on plates put the parts on more than one plate
+        and they are still there, that is one 3MF per plate, named "<name> - plate 1 of
+        3.3mf" and so on beside `path`: a slicer keeps plates only in its own project
+        files, and a project would replace the printer and filaments set up in it.
         """
         with self.lock:
             st = self._require()
             fmt = V.choice(export_format, "export_format", tuple(EXPORT_FORMATS) + (QUAD_FORMAT,), "stl")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
-            objects = None
+            objects = plates = None
             if V.boolean(parts, False):
                 if fmt != "3mf":
                     raise ServiceError("Each part its own object works for 3MF only. Choose 3MF, then save again.")
-                objects, _, _ = self._parts(st)
+                objects, lows, highs = self._parts(st)
                 if len(objects) < 2:
                     objects = None                       # one part: an ordinary 3MF
+                else:
+                    plates = self._plates_of(st, lows, highs, UNIT_MM[unit])
             if fmt == QUAD_FORMAT:
                 return self._export_quads(st, V.output_path(path, ".obj"), unit, V.boolean(align_origin, True))
             p = V.output_path(path, f".{fmt}")
@@ -2363,6 +2457,16 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                    f"{FC.MAX_FILAMENTS} filaments a 3MF can hold. Use Export full colour under Full "
                                    "colour to print them by mixing, or reduce the colours to "
                                    f"{FC.MAX_FILAMENTS} or fewer.")
+            if plates is not None and max(plates) > 0:
+                return self._export_plates(st, p, unit, V.boolean(align_origin, True), objects, plates, painted)
+            moved_off = None
+            if objects is not None and plates is None:
+                where = self._plate_layout(st)
+                if where is not None:
+                    moved_off = PLATES_MOVED_NOTE
+                    laid = {v: k for k, v in UNIT_MM.items()}.get(where.get("unit_mm"))
+                    if laid and laid != unit and self._plates_of(st, lows, highs) is not None:
+                        moved_off = PLATES_UNIT_NOTE.format(laid=UNIT_WORDS[laid], now=UNIT_WORDS[unit])
             # STL has no colour of its own, but there is room in it to remember one per
             # triangle. Slicers do not read that; Meshwright does, when the file comes back.
             stl_rgb = stl_palette = None
@@ -2409,11 +2513,93 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 res["parts"] = len(objects)
                 self.log(f"Each of the {len(objects)} parts is an object of its own: in the slicer, "
                          "Arrange places them on the plate.", "ok")
+            if moved_off:
+                res["plates_note"] = moved_off
+                self.log(moved_off, "warn")
             for w in res.get("warnings", []):
                 self.log(w, "warn")
             self.history.append({"operation": f"export_{fmt}", "path": p, "time": time.strftime("%H:%M:%S")})
             self._remember_save(p, fmt)
             return {"success": True, "result": res}
+
+    def _export_plates(self, st: _State, p: str, unit: str, align: bool, objects, plates, painted: bool) -> dict:
+        """
+        A 3MF of the parts laid out on plates, one file per plate beside `p`: "<name> -
+        plate 1 of 3.3mf" and so on, each with that plate's parts as objects of their
+        own, as they lie on it. Any slicer opens each one as an ordinary model, centred
+        on its plate, with the printer and filaments it has set up left alone.
+        """
+        count = max(plates) + 1
+        stem, extension = os.path.splitext(p)
+        # A plate file chosen as the name ("Robot - plate 1 of 2.3mf") names the set again.
+        stem = re.sub(r" - plate \d+ of \d+$", "", stem, flags=re.IGNORECASE) or stem
+        faces = np.asarray(st.mesh.faces, dtype=np.int64)
+        vertices = np.asarray(st.mesh.vertices, dtype=np.float64)
+        # A 3MF here carries filaments, not a texture, so no UVs or material go with it.
+        written = []
+        with self._job("export", f"Exporting {count} plates as {os.path.basename(stem)}"):
+            for k in range(count):
+                mine = [np.asarray(objects[i], dtype=np.int64) for i in range(len(objects)) if plates[i] == k]
+                rows = np.concatenate(mine)
+                used, inverse = np.unique(faces[rows], return_inverse=True)
+                mesh = trimesh.Trimesh(vertices[used], inverse.reshape(-1, 3), process=False)
+                # The plate's faces are its parts one after another, so part j is a run of them.
+                ends = np.cumsum([len(r) for r in mine])
+                local = [np.arange(end - len(r), end) for r, end in zip(mine, ends)] if len(mine) > 1 else None
+                target = f"{stem} - plate {k + 1} of {count}{extension}"
+                try:
+                    if painted:
+                        res = export_painted(mesh, st.paint["slots"][rows], st.paint["palette"], target, "3mf",
+                                             scale_unit=unit, align_origin=align, objects=local)
+                    else:
+                        res = export_to_format(mesh, target, "3mf", scale_unit=unit, align_origin=align,
+                                               objects=local)
+                except OSError as why:
+                    done = ("" if not k else f" Plate 1 of {count} was saved." if k == 1
+                            else f" Plates 1 to {k} of {count} were saved.")
+                    raise ServiceError(_cannot_write(target, why) + done) from why
+                res["plate"], res["parts"] = k + 1, len(mine)
+                written.append(res)
+                self.log(f"Plate {k + 1} of {count}: saved {res['filename']}, {len(mine)} "
+                         f"part{'' if len(mine) == 1 else 's'}, {res['file_size_mb']} MB", "ok")
+                self.history.append({"operation": "export_3mf", "path": target, "plate": k + 1,
+                                     "time": time.strftime("%H:%M:%S")})
+                self._remember_save(target, "3mf")
+        if painted:
+            self.log(f"Wrote {written[0]['filaments']} filament colours into each plate's 3MF: "
+                     + ", ".join(f"{e['slot']} {e['name']}" for e in written[0]["palette"]), "ok")
+        self.log(f"Saved {count} files, one per plate: open each in your slicer and print it on its own. "
+                 "Each opens on the printer and filaments you have set up there.", "ok")
+        warnings = []
+        for res in written:
+            for w in res.get("warnings", []):
+                if w not in warnings:
+                    warnings.append(w)
+                    self.log(f"Plate {res['plate']}: {w}", "warn")
+        out = dict(written[0])
+        out.update({
+            "parts": len(objects),
+            "plates": [{key: res[key] for key in ("plate", "parts", "filename", "output_path", "file_size_mb",
+                                                  "face_count", "is_solid")} for res in written],
+            "file_size_mb": round(sum(res["file_size_mb"] for res in written), 2),
+            "file_size_bytes": sum(res["file_size_bytes"] for res in written),
+            "vertex_count": sum(res["vertex_count"] for res in written),
+            "face_count": sum(res["face_count"] for res in written),
+            "is_watertight": all(res["is_watertight"] for res in written),
+            "is_solid": all(res["is_solid"] for res in written),
+            "volume_cm3": round(sum(res.get("volume_cm3") or 0 for res in written), 3),
+            "warnings": warnings,
+        })
+        for key in ("plate", "dimensions_mm", "bounds_min", "bounds_max", "avg_wall_mm"):
+            out.pop(key, None)                           # one plate's, not the whole model's
+        out["output_paths"] = [res["output_path"] for res in written]
+        if os.path.isfile(p) and p not in out["output_paths"]:
+            # The Save dialog asked about the name chosen; the plates went beside it.
+            out["plates_note"] = (f"{os.path.basename(p)} itself was not written: an older file of that name "
+                                  "is still in the folder. The plates are in the files named "
+                                  f"{os.path.basename(stem)} - plate 1 of {count} and so on.")
+            self.log(out["plates_note"], "warn")
+        return {"success": True, "result": out}
 
     def _remember_save(self, path: str, fmt: str):
         """
@@ -2846,14 +3032,22 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 started = S.launch(slicer, path)
             except S.SlicerError as why:
                 raise ServiceError(str(why))
+            note = None
+            if self._plate_layout(self.current) is not None and \
+                    self._plates_used(self.current, UNIT_MM.get(scale_unit)) > 1:
+                note = OPEN_PLATES_NOTE
+                self.log(note, "info")
             if started.get("started"):
                 self.log(f"Opened in {slicer['name']}: {os.path.basename(path)}", "ok")
             else:
                 self.log(f"Would open {os.path.basename(path)} in {slicer['name']} (trial run, nothing started)", "info")
             self.history.append({"operation": "open_in_slicer", "slicer": slicer["name"], "path": path,
                                  "time": time.strftime("%H:%M:%S")})
-            return {"success": True, "slicer": {k: slicer[k] for k in ("id", "name", "kind", "format")},
-                    "path": path, "started": bool(started.get("started")), "result": saved.get("result")}
+            out = {"success": True, "slicer": {k: slicer[k] for k in ("id", "name", "kind", "format")},
+                   "path": path, "started": bool(started.get("started")), "result": saved.get("result")}
+            if note:
+                out["plates_note"] = note
+            return out
 
     def printability(self, printer_id: str = "", technology: str = "", pixel_um: float = 0.0,
                      nozzle_mm: float = 0.0, layer_mm: float = 0.0, thorough: bool = False) -> dict:

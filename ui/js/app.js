@@ -1499,6 +1499,7 @@ document.addEventListener('DOMContentLoaded', () => {
         updateState: updateStateUI,
         // The "check this before printing" toast for a saved copy (Open in slicer).
         exportWarnings: result => { if (result) showExportWarnings(result); },
+        platesNote: note => { dismissToast('export-plates'); showPlatesNote(note); },
         // The "change rejected" dialog, offering to apply anyway through `retry`.
         handleRejected,
         // Take the piece colours off the model so another view (filament paint) can show.
@@ -1774,6 +1775,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    /* Why a layout over several plates was not saved one file per plate, or what
+       became of the name chosen: said beside the "Saved" status, not over it. */
+    function showPlatesNote(note) {
+        if (!note) return;
+        toast('export-plates', { kind: 'warn', title: 'About the plates', body: String(note), sticky: true });
+    }
+
     /* ---------- export ---------- */
     /* "Each part its own object": for 3MF, when the model is in more than one piece
        (the rule is cut.js's, next to Lay out on the plate, which leads here). */
@@ -1797,6 +1805,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('btnExport').addEventListener('click', async () => {
         const format = $('selExportFormat').value;
+        dismissToast('export-plates');                     // a note about an earlier save
         setStatus(`Exporting ${format.toUpperCase()}…`);
         $('btnExport').disabled = true;
         try {
@@ -1805,10 +1814,18 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await api().export_model_file(...args);
             if (res.canceled) { status.classList.add('hidden'); return; }
             if (!res.success) { setStatus(res.error, 'error', 6000); return; }
+            const plates = Array.isArray(res.result.plates) ? res.result.plates : [];
             const parts = Number(res.result.parts) > 1 ? ` · ${res.result.parts} parts, each its own object` : '';
-            setStatus(`Saved ${res.result.filename} (${res.result.file_size_mb} MB)${parts}`, 'ok', 4000);
+            if (plates.length > 1) {
+                setStatus(`Saved ${plates.length} files, one per plate (${res.result.file_size_mb} MB): `
+                    + `${plates[0].filename} and the rest beside it${parts}`, 'ok', 8000);
+            } else {
+                setStatus(`Saved ${res.result.filename} (${res.result.file_size_mb} MB)${parts}`, 'ok', 4000);
+            }
+            showPlatesNote(res.result.plates_note);
             showExportWarnings(res.result);
-            if (window.meshwrightBrowser) window.meshwrightBrowser.pictureOfSaved(res.result.output_path);
+            // A picture of the whole layout would be wrong for one plate's file.
+            if (window.meshwrightBrowser && plates.length < 2) window.meshwrightBrowser.pictureOfSaved(res.result.output_path);
         } catch (e) {
             setStatus(`Export failed: ${e.message}`, 'error', 6000);
         } finally {

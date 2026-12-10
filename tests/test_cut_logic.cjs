@@ -705,11 +705,13 @@ test('what Cut to fit and Lay out did is said in plain words, with what Undo doe
 
     const two = logic.layoutSummary({ layout: { printer: 'Bambu Lab P1S', parts: 7, plates: 2, turned: 2 } });
     assert.equal(two.status, 'Laid out: 7 parts on 2 plates of the Bambu Lab P1S.');
-    assert.ok(two.lines.includes('The second plate is beside the first. In your slicer, Arrange spreads the parts over its plates.'));
+    assert.ok(two.lines.includes('The second plate is beside the first.'));
     assert.ok(two.lines.includes('2 parts were turned a quarter to fit better.'));
     const three = logic.layoutSummary({ layout: { printer: 'X', parts: 9, plates: 3, turned: 1 } });
-    assert.ok(three.lines.includes('The other 2 plates are beside the first. In your slicer, Arrange spreads the parts over its plates.'));
+    assert.ok(three.lines.includes('The other 2 plates are beside the first.'));
     assert.ok(three.lines.includes('1 part was turned a quarter to fit better.'));
+    assert.ok(three.lines.includes('To print, export as 3MF with Each part its own object ticked: you get 3 files, one per plate, to open and print one at a time.'));
+    assert.ok(!three.lines.some(l => /Arrange/.test(l)), 'plates are kept as files, not left to Arrange');
     const single = logic.layoutSummary({ layout: { printer: 'X', parts: 1, plates: 1, turned: 1 } });
     assert.equal(single.status, 'Laid out: 1 part on 1 plate of the X.');
     assert.ok(single.lines.includes('It was turned a quarter to fit better.'));

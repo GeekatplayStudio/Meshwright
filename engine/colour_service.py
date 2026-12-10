@@ -189,6 +189,7 @@ class ColourServiceMixin:
                      uv=st.uv, rgb=st.rgb, paint=paint, gid=st.gid)
         new.maps = dict(self.materials.maps)            # so Undo back to here puts these maps back
         new.letters = st.letters
+        new.plates = st.plates
         self._next_id += 1
         self._states.append(new)
         if len(self._states) > UNDO_DEPTH:

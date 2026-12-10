@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.5.6-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.5.7-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -63,7 +63,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.5.6.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.5.7.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -288,7 +288,7 @@ Multi-part models rarely want the same treatment everywhere. Right-click any pie
 
 Right-clicking a piece that is not selected selects it first. Shift-right-click adds to the selection, the same as shift-click — and **Alt+drag rubber-bands a box** over the viewport to catch everything inside it at once, which is what makes a model that split into three hundred pieces workable at all. Everything stays in step with the Separate pieces panel, and every action is a numbered state you can undo.
 
-**Cut** splits a model with a flat plane you drag in the viewport, and closes every cut face so each part is a solid a slicer can fill, with **pins or dowels** across the cut if you like (a smaller key pin so the parts go together one way only, and a clearance that is exactly what you set) and **matching letters engraved in both faces**; or it cuts a **flat bottom** and tells you the area the model will stand on. For a model bigger than your printer, **Cut to fit** works out the fewest straight cuts that make every part fit the printer chosen in Print check, makes them (labelling each cut's faces A, B, C… if you like), and **Lay out on the plate** puts the parts flat on the plate (or plates), spaced and turned to fit. Export 3MF with **Each part its own object** and the slicer receives them as separate objects, ready for its Arrange. Every face no cut touches keeps its texture, colours and filaments.
+**Cut** splits a model with a flat plane you drag in the viewport, and closes every cut face so each part is a solid a slicer can fill, with **pins or dowels** across the cut if you like (a smaller key pin so the parts go together one way only, and a clearance that is exactly what you set) and **matching letters engraved in both faces**; or it cuts a **flat bottom** and tells you the area the model will stand on. For a model bigger than your printer, **Cut to fit** works out the fewest straight cuts that make every part fit the printer chosen in Print check, makes them (labelling each cut's faces A, B, C… if you like), and **Lay out on the plate** puts the parts flat on the plate (or plates), spaced and turned to fit. Export 3MF with **Each part its own object** and the slicer receives them as separate objects; when the layout needed several plates, you get **one 3MF per plate**, each opening laid out as it was, on the printer and filaments you already have set up. Every face no cut touches keeps its texture, colours and filaments.
 
 ### Surface and colour
 
