@@ -508,7 +508,7 @@ test('Printed draws over the paint with a material of its own, the slots handed 
     assert.equal(viewer.mesh.material, look.material);
     assert.notEqual(look.material, viewer.materials.paint, 'the plain paint keeps its own material and program');
     assert.equal(look.material.vertexColors, true, 'the predicted colours still come from the colour buffer');
-    assert.equal(look.material.customProgramCacheKey(), 'meshwright-printed-3');
+    assert.equal(look.material.customProgramCacheKey(), 'meshwright-printed-4');
     assert.equal(viewer.printedActive(), true);
     const attr = viewer.mesh.geometry.getAttribute('paintSlot');
     assert.equal(attr.itemSize, 1);
@@ -530,6 +530,7 @@ test('Printed draws over the paint with a material of its own, the slots handed 
         [0.12, 0.2, 1, 600]);
     assert.deepEqual([u.printedSeeCpd.value, u.printedGoneCpd.value, u.printedAaFrom.value, u.printedAaTo.value],
         [10, 30, 0.35, 0.7]);
+    assert.equal(u.printedGroove.value, 0.18, 'the layer line, when the options leave it out');
     assert.equal(u.printedBands.value, look.texture);
 });
 
@@ -545,6 +546,12 @@ test('a new distance changes one number; new bands write the texture again', () 
     assert.equal(look.uniforms.printedLayer.value, 0.2);
     assert.equal(look.uniforms.printedUnit.value, 25.4);
     assert.equal(look.texture.version, version, 'the same bands are not sent to the graphics card again');
+    // No distance is "as you zoom": Printed stays on, the eye no limit.
+    assert.equal(viewer.showPrinted({ ...PRINTED, distance_mm: 0, groove: 0 }), true);
+    assert.equal(look.uniforms.printedDistance.value, 0);
+    assert.equal(look.uniforms.printedGroove.value, 0, 'the layer line can be turned off');
+    viewer.showPrinted({ ...PRINTED, distance_mm: undefined });
+    assert.equal(look.uniforms.printedDistance.value, 0);
     viewer.showPrinted({ ...PRINTED, bands: [{ slot: 2, pattern: ['#00ff00', '#ff0000', '#ff0000', '#ff0000'] }] });
     assert.ok(look.texture.version > version);
     assert.equal(texel(viewer, 1, 0)[0], 0, 'the old bands are gone');
@@ -628,14 +635,19 @@ test('the bands go into the shipped Three.js shader where it expects them', () =
     assert.match(shader.vertexShader, /attribute float paintSlot;/);
     assert.match(shader.vertexShader, /#include <begin_vertex>\s+vPrintedSlot = paintSlot;\s+vPrintedPos = position;/);
     const f = shader.fragmentShader;
-    assert.ok(f.indexOf('texelFetch(printedBands') > f.indexOf('#include <color_fragment>'),
+    const body = f.indexOf('vec4 printedHead = texelFetch(printedBands');
+    assert.ok(body > f.indexOf('#include <color_fragment>'),
         'drawn over the predicted colour, after the vertex colour is applied');
-    assert.ok(f.indexOf('texelFetch(printedBands') < f.indexOf('#include <lights_fragment_begin>'), 'and before the lighting');
+    assert.ok(body < f.indexOf('#include <lights_fragment_begin>'), 'and before the lighting');
+    assert.ok(f.indexOf('vec3 printedLayerSum(') < f.indexOf('void main'), 'the sums are functions of their own, before main');
     assert.match(f, /1\.0 - smoothstep\(printedSeeCpd, printedGoneCpd, printedCpd\)/);
-    assert.match(f, /1\.0 - smoothstep\(printedAaFrom, printedAaTo, printedDu \/ printedHead\.b\)/);
-    assert.ok(f.indexOf('fwidth(printedU)') < f.indexOf('if (printedLen > 0.5)'),
-        'the derivative is taken before any branch, so its 2 x 2 neighbours always run it too');
-    assert.match(f, /for \(int printedI = 1; printedI <= 10; printedI\+\+\)/, 'the loop bound is the longest repeat held');
+    assert.match(f, /1\.0 - smoothstep\(printedAaFrom, printedAaTo, printedDu \/ printedPeriod\)/);
+    for (const d of ['fwidth(printedU)', 'dFdx(vPrintedPos)', 'gl_FrontFacing']) {
+        assert.ok(f.indexOf(d) > body && f.indexOf(d) < f.indexOf('if (printedLen > 0.5 && printedHead.g > 1.5)'),
+            `${d} is worked out before any branch, so its 2 x 2 neighbours always run it too`);
+    }
+    assert.match(f, /for \(int i = 1; i <= 10; i\+\+\)/, 'the loop bound is the longest repeat held');
+    assert.match(f, /for \(int i = 0; i < 10; i\+\+\)/);
     assert.match(f, /texelFetch\(printedBands, ivec2\(11, printedRow\), 0\)\.rgb/, "the first layer's colour is the last texel");
     // A shader without the anchors is left alone rather than broken.
     const odd = { vertexShader: 'void main() {}', fragmentShader: 'void main() {}', uniforms: {} };
@@ -652,31 +664,68 @@ const mixSource = fs.readFileSync(path.join(__dirname, '../ui/js/mix.js'), 'utf8
 const mixContext = vm.createContext({ window: {}, console });
 vm.runInContext(mixSource, mixContext);
 const mixLogic = mixContext.window.meshwrightMix.logic;
-function shaderInk(viewer, slot, zMm, layer, first) {
+// The GLSL helpers, line for line (viewer.js PRINTED_FRAGMENT_HEAD).
+function layerSum(tex, len, o, sc, f) {
+    const sum = [0, 0, 0];
+    let lo = 0;
+    for (let i = 1; i <= 10; i++) {
+        if (i > len) break;
+        const part = tex(i);
+        const hi = i === len ? 1 : o + sc * part[3];
+        const w = Math.min(Math.max(f - lo, 0), Math.max(hi - lo, 0));
+        for (let c = 0; c < 3; c++) sum[c] += part[c] * w;
+        lo = hi;
+    }
+    return sum;
+}
+const addScaled = (a, k, b) => a.map((v, i) => v + k * b[i]);
+function subSum(tex, len, o, sc, whole, x) {
+    const k = Math.floor(x);
+    return addScaled(layerSum(tex, len, o, sc, x - k), k, whole);
+}
+function fromBed(tex, len, o, sc, whole, first, x) {
+    const base = first.map(v => v * Math.min(x, 1));
+    return x > 1 ? addScaled(base, 1, subSum(tex, len, o, sc, whole, x - 1)) : base;
+}
+function cycleSum(tex, len, x) {
+    const reps = Math.floor(x / len), r = x - reps * len;
+    let all = [0, 0, 0], part = [0, 0, 0];
+    for (let i = 0; i < 10; i++) {
+        if (i >= len) break;
+        const c = tex(1 + i).slice(0, 3);
+        all = addScaled(all, 1, c);
+        part = addScaled(part, Math.min(Math.max(r - i, 0), 1), c);
+    }
+    return addScaled(part, reps, all);
+}
+// The colour the shader averages over a pixel `w` layers tall at height zMm on a face
+// whose normal points `up` (PRINTED_FRAGMENT_BODY, the layers and sublayers branch,
+// before the fade). w is not held to the shader's thousandth here: doubles tell finer.
+function shaderInk(viewer, slot, zMm, layer, first, up = 0, w = 1e-5) {
     const { data, width } = viewer.printedLook.texture.image;
     const tex = x => Array.from(data.slice((slot * width + x) * 4, (slot * width + x) * 4 + 4));
     const h = tex(0);
     if (!(h[0] > 0.5)) return null;
+    const n = Math.trunc(h[0] + 0.5);
     const u = zMm < first ? zMm / first : 1 + (zMm - first) / layer;
-    const k = Math.floor(u);
-    if (h[1] > 0.5 && k > 0.5) {
-        const f = u - k;
-        const last = Math.trunc(h[0] + 0.5);
-        let ink = tex(last);
-        for (let i = 1; i <= 10; i++) {
-            if (i > last) break;
-            const part = tex(i);
-            if (f < part[3]) { ink = part; break; }
+    const tread = Math.min(Math.max(up * up, 0), 1);
+    const mid = u - 0.5 * w * up;
+    const diff = (p, q) => p.map((v, i) => (v - q[i]) / w);
+    if (h[1] > 0.5) {
+        const o = up < 0 ? tread : 0, sc = 1 - tread;
+        const whole = layerSum(tex, n, o, sc, 1);
+        if (mid - 0.5 * w >= 1) {
+            const r = mid - Math.floor(mid);
+            return diff(subSum(tex, n, o, sc, whole, r + 0.5 * w), subSum(tex, n, o, sc, whole, r - 0.5 * w));
         }
-        return ink.slice(0, 3);
+        const firstInk = tex(11).slice(0, 3);
+        return diff(fromBed(tex, n, o, sc, whole, firstInk, mid + 0.5 * w), fromBed(tex, n, o, sc, whole, firstInk, mid - 0.5 * w));
     }
-    if (h[1] > 0.5) return tex(11).slice(0, 3);
-    const x = k + 0.5;
-    const band = Math.trunc(x - h[0] * Math.floor(x / h[0]));   // GLSL mod, then int()
-    return tex(1 + band).slice(0, 3);
+    const r = mid - Math.floor(mid / h[0]) * h[0];
+    return diff(cycleSum(tex, n, r + 0.5 * w), cycleSum(tex, n, r - 0.5 * w));
 }
 const linearOf = hex => { const c = new THREE.Color(); c.setStyle(hex); return [c.r, c.g, c.b]; };
-const near = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+const near = (a, b, tol = 1e-5) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < tol);
 
 test('a sublayer band: its shares as the tops of each sublayer, its first layer last, its shape in texel 0', () => {
     const viewer = makeViewer();
@@ -713,11 +762,96 @@ test('the shader picks the colour mix.js printedInkAt says, in both ways, at eve
         const opts = mixLogic.printedOptions({ mix, layer_mm: 0.12, first_layer_mm: 0.2, distance_mm: 600, mode });
         viewer.showPrinted(opts);
         for (const band of opts.bands) {
-            for (let z = 0.005; z < 2.5; z += 0.0137) {
-                const want = mixLogic.printedInkAt(band, z, 0.12, 0.2);
-                const got = shaderInk(viewer, band.slot, z, 0.12, 0.2);
-                assert.ok(near(got, linearOf(want)), `${mode}, slot ${band.slot}, ${z.toFixed(4)} mm: shader ${got}, mix.js ${want}`);
+            for (const up of [0, 0.5, Math.SQRT1_2, -0.6, 1, -1]) {
+                for (let z = 0.005; z < 2.5; z += 0.0137) {
+                    const want = mixLogic.printedInkAt(band, z, 0.12, 0.2, up);
+                    const got = shaderInk(viewer, band.slot, z, 0.12, 0.2, up);
+                    assert.ok(near(got, linearOf(want)),
+                        `${mode}, slot ${band.slot}, up ${up}, ${z.toFixed(4)} mm: shader ${got}, mix.js ${want}`);
+                }
             }
         }
     }
+});
+
+test('a pixel covering many layers averages them: a whole repeat is the plain mean, in linear light', () => {
+    const viewer = makeViewer();
+    viewer.loadGeometry(preview(new Uint8Array([1, 1, 1, 2, 2, 2])), null);
+    viewer.showPaint(PALETTE);
+    const sub = { slot: 1, mode: 'sublayers', pattern: ['#ff0000', '#0000ff'], fractions: [0.75, 0.25], first: '#00ff00' };
+    viewer.showPrinted({ ...PRINTED, bands: [sub, { slot: 2, pattern: ['#ff0000', '#0000ff', '#0000ff', '#0000ff'] }] });
+    // Sublayers: a pixel exactly one layer tall, anywhere above the first layer, is 75% red and 25% blue.
+    for (const z of [0.5, 0.537, 1.9]) assert.ok(near(shaderInk(viewer, 1, z, 0.12, 0.2, 0, 1), [0.75, 0, 0.25]), `${z}`);
+    // Two layers: the same.
+    assert.ok(near(shaderInk(viewer, 1, 1.234, 0.12, 0.2, 0, 2), [0.75, 0, 0.25]));
+    // A flat top: all the top sublayer, however much is averaged.
+    assert.ok(near(shaderInk(viewer, 1, 1.234, 0.12, 0.2, 1, 2), [0, 0, 1]));
+    // Half a layer of the first layer and half of the next: green and that layer's bottom (red).
+    const mid = shaderInk(viewer, 1, 0.2, 0.12, 0.2, 0, 1);
+    assert.ok(near(mid, [0.5, 0.5, 0]), `${mid}`);
+    // A cycle of four: one repeat is a quarter red, three quarters blue, wherever it starts.
+    for (const z of [0.3, 0.41, 2.05]) assert.ok(near(shaderInk(viewer, 2, z, 0.12, 0.2, 0, 4), [0.25, 0, 0.75]), `${z}`);
+    // Near the bed the pixel reaches below it: the cycle runs on, and nothing breaks.
+    const low = shaderInk(viewer, 2, 0.01, 0.12, 0.2, 0, 1);
+    assert.ok(low.every(v => v >= 0 && v <= 1) && Math.abs(low[0] + low[2] - 1) < 1e-9, `${low}`);
+    // A flat top exactly on a layer boundary is the layer under it, an underside the layer over it.
+    // The cycle is red, blue, blue, blue: layer 3 (0.44 to 0.56 mm) is blue, layer 4 red again.
+    for (const w of [1e-3, 0.01, 0.9]) {
+        assert.ok(near(shaderInk(viewer, 2, 0.56, 0.12, 0.2, 1, w), [0, 0, 1]), `top, ${w}`);
+        assert.ok(near(shaderInk(viewer, 2, 0.56, 0.12, 0.2, -1, w), [1, 0, 0]), `underside, ${w}`);
+    }
+    assert.ok(near(shaderInk(viewer, 2, 0.2, 0.12, 0.2, 1, 0.01), [1, 0, 0]), 'the top of the first layer');
+    assert.ok(near(shaderInk(viewer, 2, 0.2, 0.12, 0.2, -1, 0.01), [0, 0, 1]), 'an underside there is layer 1');
+    assert.ok(near(shaderInk(viewer, 1, 0.2, 0.12, 0.2, 1, 0.01), [0, 1, 0]), 'the first layer is one filament, to its top');
+    assert.equal(mixLogic.printedInkAt({ pattern: ['#ff0000', '#0000ff'] }, 0.32, 0.12, 0.2, 1), '#0000ff');
+    assert.equal(mixLogic.printedInkAt({ pattern: ['#ff0000', '#0000ff'] }, 0.32, 0.12, 0.2, -1), '#ff0000');
+    // Every average is a share of the colours: they add up to one.
+    for (let z = 0.003; z < 2; z += 0.0371) {
+        for (const w of [0.01, 0.3, 1.7]) {
+            const c = shaderInk(viewer, 1, z, 0.12, 0.2, 0.3, w);
+            assert.ok(Math.abs(c[0] + c[1] + c[2] - 1) < 1e-6, `${z} ${w}: ${c}`);
+        }
+    }
+});
+
+test('the slope share: how much of the mixed area is flatter than 40 degrees from upright', () => {
+    const viewer = makeViewer();
+    // Engine Z up: a flat triangle (slot 1) and an upright one of the same area (slot 2).
+    const slots = new Uint8Array([1, 1, 1, 2, 2, 2]);
+    viewer.loadGeometry({
+        vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 0, 0, 6, 0, 0, 5, 0, 1]).buffer,
+        faces: new Uint32Array([0, 1, 2, 3, 4, 5]).buffer,
+        boundary_edges: new Uint32Array([]).buffer, uvs: null, paint_slots: slots,
+    }, null);
+    const mixed = pattern => pattern.length > 1;
+    const bands = (one, two) => [{ slot: 1, pattern: one }, { slot: 2, pattern: two }];
+    assert.equal(viewer.printedSlopes(bands(['#ff0000', '#0000ff'], ['#ff0000', '#0000ff'])), 0.5);
+    assert.equal(viewer.printedSlopes(bands(['#ff0000', '#0000ff'], ['#808080'])), 1, 'the mixed one is flat');
+    assert.equal(viewer.printedSlopes(bands(['#808080'], ['#ff0000', '#0000ff'])), 0, 'the mixed one stands upright');
+    assert.equal(viewer.printedSlopes(bands(['#808080'], ['#808080'])), null, 'no mix: nothing to say');
+    assert.equal(viewer.printedSlopes([{ slot: 1, mode: 'dither', pattern: ['#ff0000', '#0000ff'] }]), null,
+        'patches have squares of their own for tops');
+    assert.equal(viewer.printedSlopes(bands(['#ff0000', '#0000ff'], ['#808080']), 1.01), 0, 'the limit is the caller\'s');
+    assert.ok(mixed(['a', 'b']));
+});
+
+test('the slope share leaves out the face on the bed, and is worked out again after a turn', () => {
+    const viewer = makeViewer();
+    // An upright triangle (slot 1), and a downward one lying on the bed (slot 1), then one
+    // facing down 3 mm up (slot 1).
+    const slots = new Uint8Array([1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    viewer.loadGeometry({
+        vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1, 5, 0, 0, 5, 1, 0, 6, 0, 0, 5, 3, 3, 5, 4, 3, 6, 3, 3]).buffer,
+        faces: new Uint32Array([0, 1, 2, 3, 4, 5, 6, 7, 8]).buffer,
+        boundary_edges: new Uint32Array([]).buffer, uvs: null, paint_slots: slots,
+    }, null);
+    const bands = [{ slot: 1, pattern: ['#ff0000', '#0000ff'] }];
+    assert.equal(viewer.printedSlopes(bands, Math.sin(40 * Math.PI / 180), 0.2), 0.5,
+        'the bed face is left out; the upright and the raised underside count');
+    // Turned in place (the same geometry): the share is measured again.
+    const g = viewer.mesh.geometry;
+    g.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+    g.computeBoundingBox();
+    const turned = viewer.printedSlopes(bands, Math.sin(40 * Math.PI / 180), 0.2);
+    assert.notEqual(turned, 0.5, `after a turn: ${turned}`);
 });

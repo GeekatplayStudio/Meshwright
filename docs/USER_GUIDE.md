@@ -588,12 +588,29 @@ themselves, and **Out of reach** marks the colours the loaded filaments cannot m
 and first layer chosen under *Export full colour* below: with Bambu Studio's mixed filaments, thin
 sublayers of each filament inside every layer; with layer bands, one filament a layer in turn;
 with dithered patches, the small scattered patches the file holds, at the patch length chosen.
-Under it, the **Seen from** slider goes from *Up close* (25 cm) through *Arm's length* (60 cm)
-to *Across the room* (4 m). The further away, the more the stripes blend into the mixed colour, as
-they do for the eye: at 0.12 mm most mixes look like one colour from arm's length, while at 0.2 mm
-you may still see the stripes. The slider is the distance you look at the print from, so zooming the
-view in or out does not change how blended the stripes are. It is a guide for normal eyesight; a
-light filament can soften the stripes a little more than shown.
+It is drawn the way the slicer prints it. Each spot on the model takes the filament printed at its
+height. With Bambu Studio's mixed filaments, each layer's sublayers go in tool order, the
+higher-numbered tool on top, and the first layer is a single filament.
+
+Slopes and tops come out as they do on the real print. A slope is a staircase of layers:
+- **With Bambu Studio's mixed filaments,** each step shows the sublayer printed last. A flat top is
+  that one filament, and an underside the one printed first.
+- **With layer bands,** each step is its own layer's filament, so slopes show wide rings of each.
+
+That is why mixes look best on walls that stand within about 40° of upright. When much of the
+mixed colour sits on flatter faces, the hint under the view says how much. Stand the model more
+upright, or give those faces a filament of their own.
+
+Under it, the **Seen from** slider starts at **As you zoom**:
+- **As you zoom.** Zoom in and you see every layer and sublayer, with a faint line between layers
+  as the real beads have. Zoom out and they blend smoothly into the mixed colour.
+- **A distance**, from *Up close* (25 cm) through *Arm's length* (60 cm) to *Across the room*
+  (4 m). This shows what your eye would make of the stripes from that far, however far you zoom.
+  A repeat of about 0.2 mm (0.1 mm of each of two filaments) looks like one colour from arm's
+  length. A repeat of 0.4 mm still shows stripes there.
+
+It is a guide for normal eyesight. A light-coloured, slightly see-through filament can soften the
+stripes a little more than shown.
 
 With your printer's tools in use, one line under the summary says what mixing would cost: *Up to
 2 changes a layer · about 25 min extra · 0 g purged* on a tool changer. A mixed colour changes

@@ -63,16 +63,27 @@
     // Offered in turn when an ink is added, each one not already loaded.
     const ADD_STARTERS = ['#d22b2b', '#1e5bc6', '#2e9d4b', '#f07c1a', '#8a8f98', '#6a3d9a', '#ffffff', '#000000', '#7a4a2a'];
     const VIEWS = ['asked', 'ideal', 'printed', 'reach'];
-    // The Printed view (viewer.js showPrinted). How many stripe cycles fit in one degree
-    // of sight decides whether the layers can be told apart: under SEE_CPD they are
-    // plain, past GONE_CPD they have blended into one colour. 30 cycles a degree is
-    // 20/20 acuity (one arcminute a stripe); low-contrast filament stripes go before it.
-    const SEE_CPD = 10;
-    const GONE_CPD = 30;
-    // On screen: a layer under about 1.4 pixels tall (0.7 layers a pixel) cannot be
-    // drawn without moire, so the stripes fade out between these two.
+    // The Printed view (viewer.js showPrinted). Seen from a chosen distance, how many
+    // repeats of a mix fit in one degree of sight decides whether its stripes can be
+    // told apart: under SEE_CPD they show, past GONE_CPD they have blended into one
+    // colour. A 0.2 mm repeat blends at arm's length (about 52 cycles a degree) and a
+    // 0.4 mm one does not (26); the eye's limit for strong contrast is near 50-60.
+    const SEE_CPD = 25;
+    const GONE_CPD = 50;
+    // On screen the stripes are averaged over each pixel, so they never shimmer; once a
+    // whole repeat is under about 1.4 pixels (0.7 repeats a pixel) it fades into the
+    // mix's predicted colour, between these two.
     const AA_FROM = 0.35;
     const AA_TO = 0.7;
+    // A faint line between layers, as each bead of a real print shows up close: how
+    // much darker the line is at its middle (viewer.js PRINTED_GROOVE).
+    const PRINTED_GROOVE = 0.18;
+    // Bambu's guide keeps mixes within 40 degrees of upright; flatter than that, each
+    // layer's top shows as a ring of one filament. A face counts as flat past this
+    // share of its normal pointing up or down (sin 40 degrees).
+    const MIX_SLOPE_UP = Math.sin(40 * Math.PI / 180);
+    // Under this share of the mixed area on such faces, nothing is said.
+    const MIX_SLOPE_SAY = 0.05;
     // The longest repeat the shader holds: the engine snaps shares to tenths at most, so
     // a cycle is up to 10 layers, and Bambu's mixed filaments have up to 3 sublayers. A
     // longer one shows its predicted colour instead of wrong stripes.
@@ -102,8 +113,10 @@
     const WHITE_L = 80;
     const WHITE_CHROMA = 20;
     const BLACK_L = 35;
-    // Viewing distances on the slider, log spaced from 25 cm to 4 m.
+    // The slider: first "As you zoom" (0: the stripes show as long as the screen can
+    // draw them), then viewing distances log spaced from 25 cm to 4 m.
     const DISTANCES = [
+        { mm: 0, label: 'As you zoom' },
         { mm: 250, label: 'Up close' },
         { mm: 400, label: 'In your hand' },
         { mm: 600, label: 'Arm\'s length' },
@@ -112,7 +125,7 @@
         { mm: 2500, label: 'On a shelf' },
         { mm: 4000, label: 'Across the room' },
     ];
-    const DEFAULT_DISTANCE_MM = 600;
+    const DEFAULT_DISTANCE_MM = 0;
     // Millimetres in one unit of the model, as engine/units.py UNITS has them.
     const UNIT_MM = { mm: 1, cm: 10, m: 1000, in: 25.4 };
     // Calibrating: engine/cmyk/calibrate.py MIN_MIXED, the fewest measured mixed tiles a
@@ -246,7 +259,7 @@
 
     const logic = {
         MIN_INKS, MAX_INKS, MATCH_DE, LIMIT_DE, VIEWS,
-        SEE_CPD, GONE_CPD, AA_FROM, AA_TO, MAX_BANDS, MIN_MIXED, DEFAULT_DISTANCE_MM,
+        SEE_CPD, GONE_CPD, AA_FROM, AA_TO, MAX_BANDS, MIN_MIXED, DEFAULT_DISTANCE_MM, PRINTED_GROOVE, MIX_SLOPE_UP,
         PRINTED_MODES: [...PRINTED_MODES], WAYS: [...WAYS], FULL_COUNTS: [...FULL_COUNTS], FULL_MAX,
         METHODS: [...METHODS],
         DEFAULT_INKS: DEFAULT_INKS.map(i => ({ ...i })),
@@ -1342,109 +1355,191 @@
             return list.length - 1;
         },
 
-        /* The colour at a height, as the shader picks it (viewer.js PRINTED_FRAGMENT):
-           a cycle's pattern[k % len]; sublayers: `first` on the first layer, then the
-           sublayer the height is in. */
-        printedInkAt(band, zMm, layerMm, firstMm) {
+        /* How much of each layer's span a slope shows as the step on top of it (up > 0)
+           or under it (up < 0), from the up part of the face's unit normal. A slope
+           printed in layers is a stair: viewed square on, the sides of the layers take
+           cos^2 and the steps sin^2 of its tilt from upright, which is up^2. A wall: 0;
+           a flat top or underside: 1. As viewer.js printedTread. */
+        printedTread(up) {
+            const u = Number(up) || 0;
+            return Math.min(1, u * u);
+        },
+
+        /* The colour at a height, as the shader picks it (viewer.js PRINTED_FRAGMENT,
+           with a pixel too small to average over): a cycle's pattern[k % len] (a step of
+           a cycle is its layer's own filament); sublayers: `first` on the first layer,
+           then the sublayer the height is in. On a slope (`up`, the up part of the
+           face's unit normal) the step on top of each layer shows the last sublayer,
+           the one printed on top, and the underside of a down-facing one the first;
+           the sides of the sublayers share what is left of the layer, in order. A face
+           facing up exactly on a layer boundary is the layer under it (its top), one
+           facing down the layer over it. */
+        printedInkAt(band, zMm, layerMm, firstMm, up = 0) {
             const b = band && typeof band === 'object' ? band : {};
             const list = Array.isArray(b.pattern) ? b.pattern : [];
             if (!list.length) return null;
-            if (b.mode !== 'sublayers' || list.length < 2) return logic.bandAt(list, zMm, layerMm, firstMm);
-            const k = logic.layerAt(zMm, layerMm, firstMm);
+            let u = logic.layerCoord(zMm, layerMm, firstMm);
+            if (Number(up) > 0 && u > 0 && u === Math.floor(u)) u -= 1e-9;
+            const k = Math.floor(u);
+            if (b.mode !== 'sublayers' || list.length < 2) return list[k % list.length];
             if (k === 0) return b.first || list[0];
-            const u = logic.layerCoord(zMm, layerMm, firstMm);
-            return list[logic.sublayerAt(b.fractions, u - Math.floor(u))];
+            const f = u - k;
+            const t = logic.printedTread(up);
+            const o = Number(up) < 0 ? t : 0, s = 1 - t;
+            let top = 0;
+            const fr = Array.isArray(b.fractions) ? b.fractions.map(Number) : [];
+            for (let i = 0; i < list.length - 1; i++) {
+                top += fr[i] || 0;
+                if (f < o + s * top) return list[i];
+            }
+            return list[list.length - 1];
         },
 
-        /* How many stripe cycles (one repeat of the recipe, `len` layers) fit in one
-           degree of sight from `distanceMm` away. */
-        cyclesPerDegree(len, layerMm, distanceMm) {
+        /* How many repeats of a mix (`len` layers of `layerMm`) fit in one degree of
+           sight from `distanceMm` away; on a slope (`up`) the repeat runs longer along
+           the surface, by 1 / cos of its tilt. 0 for no distance (as you zoom). */
+        cyclesPerDegree(len, layerMm, distanceMm, up = 0) {
             const period = Number(len) * Number(layerMm);
             if (!(period > 0)) return Infinity;
-            return Number(distanceMm) * (Math.PI / 180) / period;
+            const cos = Math.sqrt(Math.max(1 - logic.printedTread(up), 0.0025));
+            return Math.max(0, Number(distanceMm) || 0) * (Math.PI / 180) * cos / period;
         },
 
-        /* How plainly the stripes show from that far, 1 (plain) to 0 (blended). */
-        printedSee(len, layerMm, distanceMm) {
-            return 1 - smoothstep(SEE_CPD, GONE_CPD, logic.cyclesPerDegree(len, layerMm, distanceMm));
+        /* How plainly the stripes show from that far, 1 (plain) to 0 (blended). With no
+           distance (as you zoom) the eye is not the limit: 1. */
+        printedSee(len, layerMm, distanceMm, up = 0) {
+            return 1 - smoothstep(SEE_CPD, GONE_CPD, logic.cyclesPerDegree(len, layerMm, distanceMm, up));
         },
 
-        /* How much of the stripes the screen can draw, from how many stripes fall on one
-           pixel: 1 while a stripe is a few pixels tall, 0 once it is under a pixel or so. */
-        printedSharp(layersPerPixel) {
-            return 1 - smoothstep(AA_FROM, AA_TO, Math.abs(Number(layersPerPixel) || 0));
+        /* How much of the stripes the screen draws, from how many repeats fall on one
+           pixel: 1 while a repeat is a few pixels tall (each pixel averages what it
+           covers), 0 once it is under a pixel or so (the predicted colour). */
+        printedSharp(repeatsPerPixel) {
+            return 1 - smoothstep(AA_FROM, AA_TO, Math.abs(Number(repeatsPerPixel) || 0));
         },
 
-        /* The share of the band colour over the predicted one, as the shader works it out
-           (viewer.js PRINTED_FRAGMENT): a mix of one colour is always that colour. `period`
-           (layers in one repeat, default `len`) and `thinnest` (the thinnest stripe in
-           layers, default 1) are printedShape's; layers_per_pixel is fwidth of the layer
-           coordinate. */
-        printedWeight({ len, layer_mm, distance_mm, layers_per_pixel = 0, period, thinnest } = {}) {
+        /* The share of the stripes over the predicted colour, as the shader works it out
+           (viewer.js PRINTED_FRAGMENT): a mix of one colour is always that colour.
+           `period` (layers in one repeat, default `len`) is printedShape's;
+           layers_per_pixel is fwidth of the layer coordinate; distance_mm 0 is as you
+           zoom; `up` the face's slope (printedTread). */
+        printedWeight({ len, layer_mm, distance_mm = 0, layers_per_pixel = 0, period, up = 0 } = {}) {
             if (!(Number(len) > 1)) return 1;
             const p = Number(period) > 0 ? Number(period) : Number(len);
-            const t = Number(thinnest) > 0 ? Number(thinnest) : 1;
-            return logic.printedSee(p, layer_mm, distance_mm) * logic.printedSharp(Number(layers_per_pixel) / t);
+            return logic.printedSee(p, layer_mm, distance_mm, up) * logic.printedSharp(Number(layers_per_pixel) / p);
         },
 
-        /* The slider's stops: [{mm, label}], nearest first. */
+        /* The colour a mix fades into far off, as the shader blends it: the sides of the
+           layers read as the predicted colour, the steps of a slope stay the filament
+           on top (or underneath), so a flat top is that filament however far away.
+           Hex in, hex out (blended in linear light). */
+        printedFar(band, predictedHex, up = 0) {
+            const b = band && typeof band === 'object' ? band : {};
+            const list = Array.isArray(b.pattern) ? b.pattern : [];
+            if (b.mode !== 'sublayers' || list.length < 2 || !HEX.test(String(predictedHex || ''))) return lower(predictedHex);
+            const cap = Number(up) < 0 ? list[0] : list[list.length - 1];
+            const t = logic.printedTread(up);
+            const lin = h => [1, 3, 5].map(i => {
+                const c = parseInt(String(h).slice(i, i + 2), 16) / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            const a = lin(predictedHex), c = lin(cap);
+            return toHex(a.map((v, i) => {
+                const x = v + (c[i] - v) * t;
+                return (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055) * 255;
+            }));
+        },
+
+        /* What share of the mixed area lies on faces flatter than Bambu's 40 degrees from
+           upright, in words for the hint ('' when it is little, or the patches way,
+           which has its own squares for tops). `share` 0..1 (viewer.printedSlopes). */
+        slopeHint(share, mode = 'cycle') {
+            const v = Number(share);
+            if (!(v >= MIX_SLOPE_SAY) || mode === 'dither') return '';
+            const p = Math.max(5, Math.round(v * 20) * 5);
+            const what = mode === 'sublayers'
+                ? 'the filament printed last in each layer (or first, underneath)'
+                : 'rings of one filament, layer by layer';
+            return `About ${Math.min(p, 100)}% of the mixed colour is on tops, undersides or slopes more than 40° from `
+                + `upright. There the print shows ${what}, not the mix, as the model does here. Stand the model so `
+                + 'those faces are more upright, or give them a filament of their own.';
+        },
+
+        /* The slider's stops: [{mm, label}], "As you zoom" (0) first, then nearest first. */
         distanceSteps() {
             return DISTANCES.map(d => ({ ...d }));
         },
 
-        /* A remembered distance made safe: the nearest stop (in log terms), else arm's length. */
+        /* A remembered distance made safe: 0 (as you zoom), else the nearest stop (in log
+           terms); anything else as you zoom. */
         cleanDistance(mm) {
             const v = Number(mm);
             if (!(v > 0) || !Number.isFinite(v)) return DEFAULT_DISTANCE_MM;
             return DISTANCES[logic.distanceIndex(v)].mm;
         },
 
-        /* Which stop a distance is nearest. */
+        /* Which stop a distance is: 0 for as you zoom, else the nearest. */
         distanceIndex(mm) {
-            const v = Number(mm) > 0 ? Math.log(Number(mm)) : Math.log(DEFAULT_DISTANCE_MM);
-            let best = 0;
+            const n = Number(mm);
+            if (!(n > 0) || !Number.isFinite(n)) return 0;
+            const v = Math.log(n);
+            let best = 1;
             DISTANCES.forEach((d, i) => {
-                if (Math.abs(Math.log(d.mm) - v) < Math.abs(Math.log(DISTANCES[best].mm) - v)) best = i;
+                if (d.mm > 0 && Math.abs(Math.log(d.mm) - v) < Math.abs(Math.log(DISTANCES[best].mm) - v)) best = i;
             });
             return best;
         },
 
-        /* A distance as it is said: 600 → "60 cm", 1600 → "1.6 m", 4000 → "4 m". */
+        /* A distance as it is said: 600 → "60 cm", 1600 → "1.6 m", 4000 → "4 m"; '' as you zoom. */
         distanceShort(mm) {
             const v = logic.cleanDistance(mm);
+            if (!v) return '';
             return v < 1000 ? `${Math.round(v / 10)} cm` : `${short(v / 1000)} m`;
         },
 
-        /* The slider's words: "Arm's length, 60 cm". */
+        /* The slider's words: "Arm's length, 60 cm", or "As you zoom". */
         distanceText(mm) {
             const v = logic.cleanDistance(mm);
-            return `${DISTANCES[logic.distanceIndex(v)].label}, ${logic.distanceShort(v)}`;
+            const label = DISTANCES[logic.distanceIndex(v)].label;
+            return v ? `${label}, ${logic.distanceShort(v)}` : label;
         },
 
         /* The hint under the switch while Layers is chosen. `mode` is printedMode's:
-           'sublayers' (Bambu Studio mixed filaments) or 'cycle' (layer bands).
+           'sublayers' (Bambu Studio mixed filaments), 'cycle' (layer bands) or 'dither'.
            `exportShown` false (Export full colour is hidden, e.g. a resin printer
-           chosen): the heights are said without pointing at a block that is not there. */
-        printedHint({ distance_mm, layer_mm, first_layer_mm, segment_mm, exportShown = true, mode = 'cycle' } = {}) {
+           chosen): the heights are said without pointing at a block that is not there.
+           `slope_share` (viewer.printedSlopes) adds slopeHint's warning. */
+        printedHint({ distance_mm, layer_mm, first_layer_mm, segment_mm, exportShown = true, mode = 'cycle',
+            slope_share } = {}) {
             const d = logic.cleanDistance(distance_mm);
-            const label = DISTANCES[logic.distanceIndex(d)].label;
             const s = logic.cleanExport({ layer_mm, first_layer_mm, segment_mm });
             const how = mode === 'sublayers'
                 ? ' Each layer is split into thin sublayers of its filaments, as Bambu Studio prints mixed colours with '
-                    + '"Mixed color sublayer" turned on; the first layer is one filament.'
+                    + '"Mixed color sublayer" turned on, the higher tool on top; the first layer is one filament.'
                 : (mode === 'dither'
                     ? ` Each mix is small patches of its filaments, as the dithered patches print: ${s.segment_mm} mm `
                         + `long on the walls, ${CELL_TOP_MM} mm squares on flat tops.`
                     : ' Each layer is one filament, in turn, as the layer bands print.');
-            return `The model shows the layers of each mix as they print, seen from ${logic.distanceShort(d)} away `
-                + `(${label.charAt(0).toLowerCase()}${label.slice(1)}), however far you zoom. Move the slider to see when `
-                + `the stripes blend.${how} Drawn at ${s.layer_mm} mm layers, first layer ${s.first_layer_mm} mm`
-                + (exportShown ? ', as chosen under Export full colour.' : '.');
+            let seen;
+            if (!d) {
+                seen = 'The model shows each mix as it really prints. Zoom in to see its layers; zoom out and they '
+                    + 'blend into the mixed colour. Choose a distance on the slider to see what your eye would make of '
+                    + 'them from there.';
+            } else {
+                const label = DISTANCES[logic.distanceIndex(d)].label;
+                seen = `The model shows the layers of each mix as they print, seen from ${logic.distanceShort(d)} away `
+                    + `(${label.charAt(0).toLowerCase()}${label.slice(1)}), however far you zoom. Move the slider to see `
+                    + 'when the stripes blend.';
+            }
+            const slope = logic.slopeHint(slope_share, mode);
+            return `${seen}${how} Drawn at ${s.layer_mm} mm layers, first layer ${s.first_layer_mm} mm`
+                + (exportShown ? ', as chosen under Export full colour.' : '.') + (slope ? ` ${slope}` : '');
         },
 
         /* What viewer.showPrinted is handed for an answer: the bands in `mode` ('cycle',
            'sublayers' or 'dither'), the heights in mm, the patch sizes, the model's unit,
-           the distance and the fade constants (the shader's uniforms). */
+           the distance (0: as you zoom), the fade constants and the layer line (the
+           shader's uniforms). */
         printedOptions({ mix, unit = 'mm', layer_mm, first_layer_mm, segment_mm, distance_mm, mode = 'cycle' } = {}) {
             const s = logic.cleanExport({ layer_mm, first_layer_mm, segment_mm });
             return {
@@ -1457,9 +1552,9 @@
                 mm_per_unit: logic.mmPerUnit(unit),
                 distance_mm: logic.cleanDistance(distance_mm),
                 see_cpd: SEE_CPD, gone_cpd: GONE_CPD, aa_from: AA_FROM, aa_to: AA_TO,
+                groove: PRINTED_GROOVE,
             };
         },
-
         /* ---------------------------------------------------------- calibrating */
         /* The card's tiles are measured (typed, picked or pasted), the engine fits the
            mixing model to them, and "Use this calibration" keeps it for this printer and

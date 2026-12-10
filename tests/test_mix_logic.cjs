@@ -675,17 +675,21 @@ test('the band at a height follows the export: first layer, then every layer aft
 });
 
 test('the stripes fade by how many cycles fit in a degree of sight, and below a pixel', () => {
-    assert.equal(logic.SEE_CPD, 10);
-    assert.equal(logic.GONE_CPD, 30);
-    // C1 : Y1 at 0.12 mm from arm's length: 43.6 cycles a degree, blended.
-    assert.ok(Math.abs(logic.cyclesPerDegree(2, 0.12, 600) - 43.63) < 0.01);
-    assert.equal(logic.printedSee(2, 0.12, 600), 0);
-    // C1 : Y3 up close: 9.1 cycles a degree, plain.
+    // A 0.2 mm repeat blends at arm's length (about 52 cycles a degree), a 0.4 mm one does not (26).
+    assert.equal(logic.SEE_CPD, 25);
+    assert.equal(logic.GONE_CPD, 50);
+    assert.ok(Math.abs(logic.cyclesPerDegree(2, 0.1, 600) - 52.36) < 0.01);
+    assert.equal(logic.printedSee(2, 0.1, 600), 0, '0.1 + 0.1 mm blends at 60 cm');
+    assert.ok(logic.printedSee(2, 0.2, 600) > 0.99, '0.2 + 0.2 mm still shows at 60 cm');
+    // C1 : Y3 up close: plain.
     assert.equal(logic.printedSee(4, 0.12, 250), 1);
-    const half = logic.printedSee(2, 0.12, 250);
-    assert.ok(half > 0.6 && half < 0.67, `C1 : Y1 up close is partly seen, ${half}`);
+    // As you zoom (no distance): the eye is never the limit.
+    assert.equal(logic.printedSee(2, 0.12, 0), 1);
+    assert.equal(logic.printedSee(2, 0.12, undefined), 1);
+    // On a slope the repeat runs longer along the surface: seen sooner. 60 degrees from upright (up 0.866): half the cycles.
+    assert.ok(Math.abs(logic.cyclesPerDegree(2, 0.1, 600, Math.sin(Math.PI / 3)) - 52.36 / 2) < 0.01);
     // Further away, never more visible.
-    const at = logic.distanceSteps().map(d => logic.printedSee(4, 0.2, d.mm));
+    const at = logic.distanceSteps().slice(1).map(d => logic.printedSee(4, 0.2, d.mm));
     at.forEach((v, i) => { if (i) assert.ok(v <= at[i - 1]); });
     assert.equal(logic.printedSharp(0.2), 1);
     assert.equal(logic.printedSharp(1), 0);
@@ -693,36 +697,85 @@ test('the stripes fade by how many cycles fit in a degree of sight, and below a 
     assert.equal(logic.printedWeight({ len: 1, layer_mm: 0.12, distance_mm: 4000, layers_per_pixel: 5 }), 1,
         'a colour of one filament is that filament at any distance');
     assert.equal(logic.printedWeight({ len: 4, layer_mm: 0.12, distance_mm: 250, layers_per_pixel: 0.1 }), 1);
-    assert.equal(logic.printedWeight({ len: 4, layer_mm: 0.12, distance_mm: 250, layers_per_pixel: 1 }), 0);
+    // The pixel limit is a whole repeat: a cycle of four layers at one layer a pixel is four pixels a repeat, drawn.
+    assert.equal(logic.printedWeight({ len: 4, layer_mm: 0.12, layers_per_pixel: 1 }), 1);
+    assert.equal(logic.printedWeight({ len: 4, layer_mm: 0.12, layers_per_pixel: 4 }), 0, 'a repeat a pixel: the predicted colour');
+});
+
+test('a slope is a stair: the steps take up^2 of each layer and show the sublayer on top, or underneath', () => {
+    assert.equal(logic.printedTread(0), 0, 'a wall is all sides');
+    assert.equal(logic.printedTread(1), 1, 'a flat top is all step');
+    assert.equal(logic.printedTread(-1), 1);
+    assert.ok(Math.abs(logic.printedTread(Math.sin(40 * Math.PI / 180)) - 0.413) < 0.001, '41% steps at 40 degrees from upright');
+    const b = { slot: 1, mode: 'sublayers', pattern: ['#00ffff', '#ff00ff', '#ffff00'], fractions: [0.5, 0.3, 0.2], first: '#ff00ff' };
+    // Layer 1 spans 0.2 to 0.32 mm. A wall: 0.5, 0.3, 0.2 of it, bottom up.
+    const at = (f, up) => logic.printedInkAt(b, 0.2 + 0.12 * f, 0.12, 0.2, up);
+    same([0.1, 0.55, 0.85].map(f => at(f, 0)), ['#00ffff', '#ff00ff', '#ffff00']);
+    // Facing half up (up 0.707): the step on top takes the top half, in the last sublayer;
+    // the sides squeeze into the bottom half: cyan to 0.25, magenta to 0.4, yellow above.
+    const up = Math.SQRT1_2;
+    same([0.2, 0.3, 0.45, 0.6, 0.95].map(f => at(f, up)), ['#00ffff', '#ff00ff', '#ffff00', '#ffff00', '#ffff00']);
+    // Facing half down: the underside takes the bottom half, in the first sublayer.
+    same([0.2, 0.45, 0.55, 0.8, 0.95].map(f => at(f, -up)), ['#00ffff', '#00ffff', '#00ffff', '#ff00ff', '#ffff00']);
+    // A flat top is the top sublayer, a flat underside the bottom one; the first layer is still one filament.
+    same([0.1, 0.5, 0.9].map(f => at(f, 1)), ['#ffff00', '#ffff00', '#ffff00']);
+    same([0.1, 0.5, 0.9].map(f => at(f, -1)), ['#00ffff', '#00ffff', '#00ffff']);
+    assert.equal(logic.printedInkAt(b, 0.1, 0.12, 0.2, 1), '#ff00ff');
+    // A cycle's step is its own layer's filament: slopes change nothing.
+    const c = { slot: 2, pattern: ['#000000', '#ffffff'] };
+    same([0.25, 0.35].map(z => logic.printedInkAt(c, z, 0.12, 0.2, 0.9)), ['#ffffff', '#000000']);
+    // Far off: the sides read as the predicted colour, the steps stay their filament.
+    assert.equal(logic.printedFar(b, '#808080', 0), '#808080');
+    assert.equal(logic.printedFar(b, '#808080', 1), '#ffff00');
+    assert.equal(logic.printedFar(b, '#808080', -1), '#00ffff');
+    assert.equal(logic.printedFar(c, '#808080', 1), '#808080', 'a cycle\'s top is its layer: no one filament stands for it far off');
+});
+
+test('the slope warning: said once a twentieth of the mix is flatter than 40 degrees from upright', () => {
+    assert.ok(Math.abs(logic.MIX_SLOPE_UP - Math.sin(40 * Math.PI / 180)) < 1e-12);
+    assert.equal(logic.slopeHint(0.02, 'sublayers'), '');
+    assert.equal(logic.slopeHint(null, 'sublayers'), '');
+    assert.equal(logic.slopeHint(0.6, 'dither'), '', 'patches have their own squares for tops');
+    assert.match(logic.slopeHint(0.23, 'sublayers'), /^About 25% of the mixed colour is on tops, undersides or slopes more than 40° from upright\. There the print shows the filament printed last in each layer/);
+    assert.match(logic.slopeHint(0.06, 'cycle'), /^About 5% .*rings of one filament, layer by layer/);
+    assert.match(logic.printedHint({ mode: 'sublayers', slope_share: 0.4 }), /first layer 0\.2 mm, as chosen under Export full colour\. About 40% of the mixed colour/);
+    assert.doesNotMatch(logic.printedHint({ mode: 'sublayers', slope_share: 0.01 }), /About/);
 });
 
 test('the shader works the fade out exactly as printedWeight does', () => {
     const viewer = fs.readFileSync(path.join(__dirname, '../ui/js/viewer.js'), 'utf8');
     assert.match(viewer, new RegExp(`const PRINTED_BANDS = ${logic.MAX_BANDS};`));
-    assert.match(viewer, /printedDistance \* 0\.017453292519943295 \/ \(printedHead\.a \* printedLayer\)/,
-        'mm × (π/180) ÷ one repeat (texel 0 alpha: the repeat in layers, printedShape period)');
+    assert.match(viewer, new RegExp(`const PRINTED_GROOVE = ${String(logic.PRINTED_GROOVE).replace('.', '\\.')};`));
+    assert.match(viewer, /float printedCpd = printedDistance \* 0\.017453292519943295 \* printedCos \/ \(printedPeriod \* printedLayer\);/,
+        'mm × (π/180) × cos ÷ one repeat (texel 0 alpha: the repeat in layers, printedShape period)');
+    assert.match(viewer, /float printedCos = sqrt\(max\(1\.0 - printedTread, 0\.0025\)\);/, 'as cyclesPerDegree');
     assert.match(viewer, /1\.0 - smoothstep\(printedSeeCpd, printedGoneCpd, printedCpd\)/);
     assert.match(viewer, /float printedDu = fwidth\(printedU\);/);
-    assert.match(viewer, /1\.0 - smoothstep\(printedAaFrom, printedAaTo, printedDu \/ printedHead\.b\)/,
-        'stripes a pixel: layers a pixel over the thinnest stripe (texel 0 blue, printedShape thinnest)');
-    assert.match(viewer, /if \(printedLen > 1\.5\)/, 'one filament on its own is never faded');
+    assert.match(viewer, /1\.0 - smoothstep\(printedAaFrom, printedAaTo, printedDu \/ printedPeriod\)/,
+        'repeats a pixel: layers a pixel over the repeat');
+    assert.match(viewer, /float printedWeight = printedLen > 1\.5 \? printedSee \* printedSharp : 1\.0;/, 'one filament on its own is never faded');
+    assert.match(viewer, /float printedTread = clamp\(printedUp \* printedUp, 0\.0, 1\.0\);/, 'as printedTread');
+    assert.match(viewer, /float printedO = printedUp < 0\.0 \? printedTread : 0\.0;\s*float printedS = 1\.0 - printedTread;/, 'as printedInkAt');
+    assert.match(viewer, /printedFar = mix\(printedFar, diffuse \* printedCap, printedTread\);/, 'as printedFar');
     assert.match(viewer, /printedZ < printedFirst \? printedZ \/ printedFirst\s*: 1\.0 \+ \(printedZ - printedFirst\) \/ printedLayer/);
     assert.ok(Math.abs(Math.PI / 180 - 0.017453292519943295) < 1e-15);
     const opts = logic.printedOptions({ mix: PRINTED_MIX, unit: 'cm', layer_mm: 0.16, first_layer_mm: 0.25, distance_mm: 900 });
     same({ ...opts, bands: opts.bands.length }, { bands: 4, layer_mm: 0.16, first_layer_mm: 0.25, mm_per_unit: 10,
-        segment_mm: 4, top_mm: 1, top_nz: 0.7, distance_mm: 1000, see_cpd: 10, gone_cpd: 30, aa_from: 0.35, aa_to: 0.7 });
+        segment_mm: 4, top_mm: 1, top_nz: 0.7, distance_mm: 1000, see_cpd: 25, gone_cpd: 50, aa_from: 0.35, aa_to: 0.7,
+        groove: 0.18 });
     const odd = logic.printedOptions({ mix: PRINTED_MIX, layer_mm: 0.13, first_layer_mm: 9 });
     assert.equal(odd.layer_mm, 0.12, 'a height not offered goes back to the default, as the export does');
     assert.equal(odd.first_layer_mm, 0.2);
     assert.equal(odd.mm_per_unit, 1);
-    assert.equal(odd.distance_mm, 600);
+    assert.equal(odd.distance_mm, 0, 'as you zoom unless a distance is chosen');
 });
 
-test('the distance slider: seven log steps from up close to across the room, said in words', () => {
+test('the distance slider: as you zoom, then seven log steps from up close to across the room, said in words', () => {
     const steps = logic.distanceSteps();
-    same(steps.map(s => s.mm), [250, 400, 600, 1000, 1600, 2500, 4000]);
-    steps.forEach((s, i) => { if (i) { const r = s.mm / steps[i - 1].mm; assert.ok(r >= 1.5 && r <= 1.7, `step ${i} is ×${r}`); } });
-    assert.equal(logic.DEFAULT_DISTANCE_MM, 600);
+    same(steps.map(s => s.mm), [0, 250, 400, 600, 1000, 1600, 2500, 4000]);
+    steps.forEach((s, i) => { if (i > 1) { const r = s.mm / steps[i - 1].mm; assert.ok(r >= 1.5 && r <= 1.7, `step ${i} is ×${r}`); } });
+    assert.equal(logic.DEFAULT_DISTANCE_MM, 0);
+    assert.equal(logic.distanceText(0), 'As you zoom');
     assert.equal(logic.distanceText(600), 'Arm\'s length, 60 cm');
     assert.equal(logic.distanceText(250), 'Up close, 25 cm');
     assert.equal(logic.distanceText(1600), 'A few steps away, 1.6 m');
@@ -730,26 +783,30 @@ test('the distance slider: seven log steps from up close to across the room, sai
     assert.equal(logic.distanceText(1000), 'Across a table, 1 m');
     assert.equal(logic.cleanDistance(700), 600, 'a remembered value snaps to the nearest step');
     assert.equal(logic.cleanDistance(9000), 4000);
-    assert.equal(logic.cleanDistance(-3), 600);
-    assert.equal(logic.cleanDistance('nope'), 600);
-    assert.equal(logic.cleanDistance(undefined), 600);
-    assert.equal(logic.distanceIndex(600), 2);
-    assert.equal(logic.distanceIndex(4000), 6);
+    assert.equal(logic.cleanDistance(10), 250, 'any distance at all is a distance');
+    assert.equal(logic.cleanDistance(-3), 0);
+    assert.equal(logic.cleanDistance('nope'), 0);
+    assert.equal(logic.cleanDistance(undefined), 0);
+    assert.equal(logic.distanceIndex(0), 0);
+    assert.equal(logic.distanceIndex(600), 3);
+    assert.equal(logic.distanceIndex(4000), 7);
+    assert.equal(logic.distanceShort(0), '');
 });
 
-test('the hint under the switch says the distance and the layer heights the bands are drawn at', () => {
+test('the hint under the switch says how the layers are seen and the heights the bands are drawn at', () => {
     assert.equal(logic.viewHint('printed', 0, { distance_mm: 600, layer_mm: 0.12, first_layer_mm: 0.2 }),
         'The model shows the layers of each mix as they print, seen from 60 cm away (arm\'s length), however far you zoom. '
         + 'Move the slider to see when the stripes blend. Each layer is one filament, in turn, as the layer bands print. '
         + 'Drawn at 0.12 mm layers, first layer 0.2 mm, as chosen under Export full colour.');
     assert.match(logic.viewHint('printed', 0, { distance_mm: 4000, layer_mm: 0.2, first_layer_mm: 0.3 }),
         /seen from 4 m away \(across the room\).*Drawn at 0\.2 mm layers, first layer 0\.3 mm/);
-    assert.match(logic.viewHint('printed', 0), /seen from 60 cm away \(arm's length\)/, 'the defaults with nothing given');
+    assert.match(logic.viewHint('printed', 0), /^The model shows each mix as it really prints\. Zoom in to see its layers; zoom out and they blend into the mixed colour\./,
+        'the defaults with nothing given: as you zoom');
     const hidden = logic.viewHint('printed', 0, { distance_mm: 600, layer_mm: 0.12, first_layer_mm: 0.2, exportShown: false });
     assert.match(hidden, /Drawn at 0\.12 mm layers, first layer 0\.2 mm\.$/);
     assert.doesNotMatch(hidden, /Export full colour/, 'no pointer to a block that is hidden');
     assert.match(logic.viewHint('printed', 0, { mode: 'sublayers' }),
-        /Each layer is split into thin sublayers of its filaments, as Bambu Studio prints mixed colours with "Mixed color sublayer" turned on; the first layer is one filament\./);
+        /Each layer is split into thin sublayers of its filaments, as Bambu Studio prints mixed colours with "Mixed color sublayer" turned on, the higher tool on top; the first layer is one filament\./);
     assert.match(logic.viewHint('ideal', 0, { calibrated: true }), /predicted from your own calibration card/);
     assert.match(logic.viewHint('ideal', 0, { calibrated: false }), /predicted from measured prints/);
 });
@@ -1052,17 +1109,15 @@ test('cycle: the recipe\'s pattern a layer at a time, up to ten layers', () => {
     assert.equal(logic.printedOptions({ mix: FULL_MIX, mode: 'nonsense' }).bands[0].mode, undefined, 'anything else draws a cycle');
 });
 
-test('the fade of sublayers: one repeat is one layer, and the thinnest sublayer decides the pixel limit', () => {
+test('the fade of sublayers: one repeat is one layer', () => {
     // C70 Y30 at 0.12 mm from 60 cm: 87 cycles a degree, long blended.
-    assert.equal(logic.printedWeight({ len: 2, layer_mm: 0.12, distance_mm: 600, period: 1, thinnest: 0.3 }), 0);
-    // Up close at 0.2 mm: 21.8 cycles a degree, partly seen.
-    const close = logic.printedWeight({ len: 2, layer_mm: 0.2, distance_mm: 250, period: 1, thinnest: 0.3 });
-    assert.ok(close > 0 && close < 1, `${close}`);
-    // A layer four pixels tall (0.25 layers a pixel) has a 0.3 sublayer of 1.2 pixels: too thin to draw.
-    assert.equal(logic.printedWeight({ len: 2, layer_mm: 0.12, distance_mm: 10, layers_per_pixel: 0.25, period: 1, thinnest: 0.3 }), 0);
-    assert.equal(logic.printedWeight({ len: 2, layer_mm: 0.12, distance_mm: 10, layers_per_pixel: 0.25 }), 1,
-        'the same layer as a cycle is four pixels a stripe');
-    assert.equal(logic.printedWeight({ len: 1, layer_mm: 0.12, distance_mm: 4000, period: 1, thinnest: 1 }), 1);
+    assert.equal(logic.printedWeight({ len: 2, layer_mm: 0.12, distance_mm: 600, period: 1 }), 0);
+    // Up close at 0.2 mm: 21.8 cycles a degree, seen.
+    assert.equal(logic.printedWeight({ len: 2, layer_mm: 0.2, distance_mm: 250, period: 1 }), 1);
+    // A layer four pixels tall is drawn (each pixel averages its sublayers); a layer a pixel is the predicted colour.
+    assert.equal(logic.printedWeight({ len: 2, layer_mm: 0.12, layers_per_pixel: 0.25, period: 1 }), 1);
+    assert.equal(logic.printedWeight({ len: 2, layer_mm: 0.12, layers_per_pixel: 1, period: 1 }), 0);
+    assert.equal(logic.printedWeight({ len: 1, layer_mm: 0.12, distance_mm: 4000, period: 1 }), 1);
 });
 
 test('dithered patches: the same dither numbers as the engine, each filament its share of them', () => {
@@ -1132,7 +1187,10 @@ test('dithered patches: the same dither numbers as the engine, each filament its
 
     // The fade: 4 mm patches are plain at arm's length; 1 mm squares from across the room blend.
     assert.equal(logic.ditherWeight({ len: 10, cell_mm: 4, distance_mm: 600 }), 1);
-    assert.equal(logic.ditherWeight({ len: 10, cell_mm: 1, distance_mm: 4000 }), 0);
+    // 1 mm squares from 4 m: 35 cycles a degree, between the eye's 25 and 50: partly seen.
+    const far = logic.ditherWeight({ len: 10, cell_mm: 1, distance_mm: 4000 });
+    assert.ok(far > 0.5 && far < 0.7, `${far}`);
+    assert.equal(logic.ditherWeight({ len: 10, cell_mm: 1, distance_mm: 0 }), 1, 'as you zoom: drawn while the screen can');
     assert.equal(logic.ditherWeight({ len: 10, cell_mm: 4, distance_mm: 600, cells_per_pixel: 1 }), 0, 'under a pixel');
     assert.equal(logic.ditherWeight({ len: 1, cell_mm: 1, distance_mm: 4000 }), 1);
     assert.match(logic.printedHint({ mode: 'dither', segment_mm: 8 }), /small patches of its filaments.*8 mm long on the walls, 1 mm squares/);
@@ -1152,7 +1210,8 @@ test('the shader picks a dithered cell and fades it as ditherInkAt and ditherWei
     assert.match(viewer, /printedOpposed \? printedIx - printedIy : printedIx \+ printedIy/);
     assert.match(viewer, /float printedX = \(vPrintedPos\.x - printedMinX\) \* printedUnit;/, 'engine x from the lowest corner');
     assert.match(viewer, /float printedY = \(printedMaxZ - vPrintedPos\.z\) \* printedUnit;/, 'engine y is viewer -z');
-    assert.match(viewer, /abs\(printedNormal\.y\) >= printedTopNz \* max\(length\(printedNormal\), 1e-20\)/);
+    assert.match(viewer, /abs\(printedNormal\.y\) >= printedTopNz \* printedNormalLen/);
+    assert.match(viewer, /float printedNormalLen = max\(length\(printedNormal\), 1e-20\);/);
     assert.match(viewer, /printedDistance \* 0\.017453292519943295 \/ \(2\.0 \* printedCell\)/, 'a pair of cells');
     assert.match(viewer, /smoothstep\(printedAaFrom, printedAaTo, max\(printedDxy \/ printedCell, printedDu\)\)/);
     assert.match(viewer, /data\[row \+ 1\] = b\.dither \? 2 : \(b\.sublayers \? 1 : 0\);/);

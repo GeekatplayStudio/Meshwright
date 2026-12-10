@@ -346,11 +346,13 @@
         // showing is not kept. The old "Use CMYK" switch (mix.on) is no longer read.
         const mixSaved = prefs.mix && typeof prefs.mix === 'object' ? prefs.mix : {};
         // Export full colour: the method, the layer heights and the backing, kept with the
-        // rest, and the distance the Layers view is seen from.
+        // rest, and the distance the Layers view is seen from (0: as you zoom). Kept under
+        // a new name in 2.6.2: the old distance_mm was 60 cm unless moved, and the view
+        // now starts at "As you zoom", so everyone sees the real layers first.
         prefs.mix = { inks: MX() ? MX().cleanInks(mixSaved.inks) : [],
             ...(MX() ? MX().cleanExport(mixSaved) : {}),
             method: MX() ? MX().cleanMethod(mixSaved.method) : 'mixed',
-            distance_mm: MX() ? MX().cleanDistance(mixSaved.distance_mm) : 600 };
+            seen_mm: MX() ? MX().cleanDistance(mixSaved.seen_mm) : 0 };
     }
     function savePrefs() {
         try { localStorage.setItem(REMEMBER, JSON.stringify(prefs)); } catch { /* a preference, not a requirement */ }
@@ -1118,7 +1120,7 @@
         if (shownView() !== 'printed') return null;
         const s = mixLayers();
         return MX().printedOptions({ mix: mixAnswer.mix, unit: mixUnit(), layer_mm: s.layer_mm,
-            first_layer_mm: s.first_layer_mm, segment_mm: s.segment_mm, distance_mm: prefs.mix.distance_mm,
+            first_layer_mm: s.first_layer_mm, segment_mm: s.segment_mm, distance_mm: prefs.mix.seen_mm,
             mode: MX().printedMode(prefs.mix.method) });
     }
 
@@ -1482,9 +1484,19 @@
             const key = mixView === 'reach' && out ? '<span class="mix-view-key" aria-hidden="true"></span> ' : '';
             const cal = calNow();
             const s = mixLayers();
+            // How much of the mixed colour is on faces too flat to mix (the Layers view only).
+            let slopeShare = null;
+            if (mixView === 'printed' && viewer() && viewer().printedSlopes) {
+                const printed = printedNow();
+                if (printed) {
+                    slopeShare = viewer().printedSlopes(printed.bands, L.MIX_SLOPE_UP,
+                        printed.first_layer_mm / printed.mm_per_unit);
+                }
+            }
             hint.innerHTML = key + text(L.viewHint(mixView, out, {
+                slope_share: slopeShare,
                 calibrated: !!(cal && cal.kept && cal.applies),
-                distance_mm: prefs.mix.distance_mm, layer_mm: s.layer_mm, first_layer_mm: s.first_layer_mm,
+                distance_mm: prefs.mix.seen_mm, layer_mm: s.layer_mm, first_layer_mm: s.first_layer_mm,
                 segment_mm: s.segment_mm,
                 exportShown: mixView === 'printed' ? !!exportShows().show : true,
                 mode: L.printedMode(prefs.mix.method),
@@ -1501,12 +1513,14 @@
         const range = $('colourMixDistanceRange');
         const steps = L.distanceSteps();
         range.max = String(steps.length - 1);
-        const at = L.distanceIndex(prefs.mix.distance_mm);
+        const at = L.distanceIndex(prefs.mix.seen_mm);
         if (Number(range.value) !== at) range.value = String(at);
-        const said = L.distanceText(prefs.mix.distance_mm);
+        const said = L.distanceText(prefs.mix.seen_mm);
         $('colourMixDistanceValue').textContent = said;
         range.setAttribute('aria-valuetext', said);
-        range.title = `${said}. How far away the model is seen from: the stripes of each mix blend into one colour further off.`;
+        range.title = prefs.mix.seen_mm
+            ? `${said}. How far away the model is seen from: the stripes of each mix blend into one colour further off.`
+            : `${said}: zoom in to see the layers of each mix. Move right to see them as your eye would from a distance.`;
     }
 
     /* The slider moved: the shader's distance changes (no engine call), the words follow. */
@@ -1515,7 +1529,7 @@
         const steps = L ? L.distanceSteps() : [];
         const step = steps[Math.max(0, Math.min(steps.length - 1, Math.round(Number(index) || 0)))];
         if (!step) return;
-        prefs.mix.distance_mm = step.mm;
+        prefs.mix.seen_mm = step.mm;
         if (save) savePrefs();
         renderMixView();
         followMixView();

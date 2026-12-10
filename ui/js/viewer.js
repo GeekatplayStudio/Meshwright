@@ -42,9 +42,11 @@ function meshLineGeometry(geometry) {
 
 /* The Printed (Layers) view: the paint material, with each mixed colour drawn as it
    prints. The vertex colour is the mix's predicted colour (the Printed colours view);
-   over it, the filament at the fragment's height, faded by how far away it is seen
-   (mix.js printedWeight, mirrored here line for line) and by how many stripes share
-   one pixel, so a far or tiny model never shows moire. Two ways (mix.js printedInkAt):
+   over it, the filaments at the fragment's height, averaged over the pixel, fading
+   into the predicted colour once a whole repeat is under a pixel or two (mix.js
+   printedWeight, mirrored here line for line), so zooming in shows the real layers and
+   a far or tiny model never shows moire. A viewing distance, when one is chosen, fades
+   them as the eye would from there; 0 leaves it to the zoom. Ways (mix.js printedInkAt):
    - cycle (layer bands, engine/cmyk/bands.py): layer k prints pattern[k % len];
    - sublayers (Bambu Studio mixed filaments): the first layer prints `first`; from the
      second up each layer is split into the recipe's shares, bottom to top.
@@ -66,7 +68,8 @@ const PRINTED_BANDS = 10;                      // mix.js MAX_BANDS: longest repe
 const PRINTED_WIDTH = PRINTED_BANDS + 2;       // the head, the bands, the first layer
 const PRINTED_FIRST_TEXEL = PRINTED_BANDS + 1;
 const PRINTED_ROWS = 256;                      // one row per filament slot (a byte)
-const PRINTED_CACHE_KEY = 'meshwright-printed-3';
+const PRINTED_CACHE_KEY = 'meshwright-printed-4';
+const PRINTED_GROOVE = 0.18;                    // mix.js PRINTED_GROOVE: how dark a layer line is
 const PRINTED_VERTEX_HEAD = `
 attribute float paintSlot;
 flat varying float vPrintedSlot;
@@ -91,12 +94,65 @@ uniform float printedCellTop;
 uniform float printedTopNz;
 uniform float printedMinX;
 uniform float printedMaxZ;
+uniform float printedGroove;
 flat varying float vPrintedSlot;
 varying vec3 vPrintedPos;
+// One layer of a sublayer mix summed from its bottom up to f (0..1 of the layer): each
+// sublayer's colour times how much of it lies below f. The sides of the sublayers start
+// at o and take s of the layer (mix.js printedTread: a slope's step shows the last
+// sublayer on top, or the first underneath); the first band starts at 0, the last
+// ends at 1.
+vec3 printedLayerSum(int row, int len, float o, float s, float f) {
+    vec3 sum = vec3(0.0);
+    float lo = 0.0;
+    for (int i = 1; i <= ${PRINTED_BANDS}; i++) {
+        if (i > len) break;
+        vec4 part = texelFetch(printedBands, ivec2(i, row), 0);
+        float hi = i == len ? 1.0 : o + s * part.a;
+        sum += part.rgb * clamp(f - lo, 0.0, max(hi - lo, 0.0));
+        lo = hi;
+    }
+    return sum;
+}
+// The same over x layers from a layer's bottom (x below 0 runs on downwards); whole
+// is one whole layer's sum, worked out once.
+vec3 printedSubSum(int row, int len, float o, float s, vec3 whole, float x) {
+    float k = floor(x);
+    return k * whole + printedLayerSum(row, len, o, s, x - k);
+}
+// From the bed up to layer coordinate x: the first layer in one filament, then sublayers.
+vec3 printedFromBed(int row, int len, float o, float s, vec3 whole, vec3 first, float x) {
+    return first * min(x, 1.0) + (x > 1.0 ? printedSubSum(row, len, o, s, whole, x - 1.0) : vec3(0.0));
+}
+// A cycle of whole layers summed from the start of a repeat up to x layers (x below 0
+// runs on downwards).
+vec3 printedCycleSum(int row, int len, float x) {
+    float n = float(len);
+    float reps = floor(x / n);
+    float r = x - reps * n;
+    vec3 whole = vec3(0.0), part = vec3(0.0);
+    for (int i = 0; i < ${PRINTED_BANDS}; i++) {
+        if (i >= len) break;
+        vec3 c = texelFetch(printedBands, ivec2(1 + i, row), 0).rgb;
+        whole += c;
+        part += c * clamp(r - float(i), 0.0, 1.0);
+    }
+    return reps * whole + part;
+}
 `;
 // The layer coordinate, the face's normal and their screen derivatives are worked out
 // before any branch, so dFdx and fwidth always see their neighbours in the same 2 x 2
 // block. The dither steps are mix.js DITHER_STEPS and TOP_LAYER_STEP.
+//
+// Layer bands and sublayers are drawn as the print is: each pixel takes the filaments
+// over the heights it covers, averaged (the box of fwidth around it), so zooming in
+// shows every layer and sublayer sharp, and zooming out blends them with no shimmer.
+// Once a whole repeat is under a pixel or two, it fades into the mix's predicted colour
+// (the Printed colours view). A slope is a stair of layers (mix.js printedTread): from
+// straight on, the tops of the steps (an up-facing slope) or their undersides (a
+// down-facing one) take up^2 of each layer's span and show the sublayer printed last
+// or first; a flat top is all step. A faint line marks each layer, as a real print's
+// beads do, where it is big enough to draw.
 const PRINTED_FRAGMENT_BODY = `
 {
     int printedRow = int(vPrintedSlot + 0.5);
@@ -110,54 +166,94 @@ const PRINTED_FRAGMENT_BODY = `
     float printedY = (printedMaxZ - vPrintedPos.z) * printedUnit;
     float printedDxy = max(fwidth(printedX), fwidth(printedY));
     vec3 printedNormal = cross(dFdx(vPrintedPos), dFdy(vPrintedPos));
-    bool printedTop = abs(printedNormal.y) >= printedTopNz * max(length(printedNormal), 1e-20);
-    if (printedLen > 0.5) {
-        float printedK = floor(printedU);
-        vec3 printedInk;
+    float printedNormalLen = max(length(printedNormal), 1e-20);
+    bool printedTop = abs(printedNormal.y) >= printedTopNz * printedNormalLen;
+    float printedUp = (gl_FrontFacing ? 1.0 : -1.0) * printedNormal.y / printedNormalLen;
+    float printedTread = clamp(printedUp * printedUp, 0.0, 1.0);
+    if (printedLen > 0.5 && printedHead.g > 1.5) {
         float printedCell = printedTop ? printedCellTop : printedCellWall;
-        if (printedHead.g > 1.5) {
-            float printedIx = floor(printedX / printedCell + 1e-4);
-            float printedIy = floor(printedY / printedCell + 1e-4);
-            // As the engine: a face on a layer boundary takes the layer above.
-            float printedKd = floor(printedU + 1e-4);
-            // A wall running x against y (engine nx * ny > 0; engine y is viewer -z) is
-            // counted along ix - iy, as dither.opposed: ix + iy stands still along it.
-            bool printedOpposed = -printedNormal.x * printedNormal.z
-                > 0.05 * (printedNormal.x * printedNormal.x + printedNormal.z * printedNormal.z);
-            float printedAlong = printedOpposed ? printedIx - printedIy : printedIx + printedIy;
-            float printedT = printedTop
-                ? fract(0.5 + printedIx * 0.6180339887498949 + printedIy * 0.41421356237309515 + printedKd * 0.5698402909980532)
-                : fract(0.5 + printedAlong * 0.6180339887498949 + printedKd * 0.41421356237309515);
-            int printedAt = min(int(floor(printedT * printedLen)), int(printedLen + 0.5) - 1);
-            printedInk = texelFetch(printedBands, ivec2(1 + printedAt, printedRow), 0).rgb;
-        } else if (printedHead.g > 0.5 && printedK > 0.5) {
-            float printedF = printedU - printedK;
-            int printedLast = int(printedLen + 0.5);
-            printedInk = texelFetch(printedBands, ivec2(printedLast, printedRow), 0).rgb;
-            for (int printedI = 1; printedI <= ${PRINTED_BANDS}; printedI++) {
-                if (printedI > printedLast) break;
-                vec4 printedPart = texelFetch(printedBands, ivec2(printedI, printedRow), 0);
-                if (printedF < printedPart.a) { printedInk = printedPart.rgb; break; }
-            }
-        } else if (printedHead.g > 0.5) {
-            printedInk = texelFetch(printedBands, ivec2(${PRINTED_FIRST_TEXEL}, printedRow), 0).rgb;
-        } else {
-            int printedBand = int(mod(printedK + 0.5, printedLen));
-            printedInk = texelFetch(printedBands, ivec2(1 + printedBand, printedRow), 0).rgb;
-        }
+        float printedIx = floor(printedX / printedCell + 1e-4);
+        float printedIy = floor(printedY / printedCell + 1e-4);
+        // As the engine: a face on a layer boundary takes the layer above.
+        float printedKd = floor(printedU + 1e-4);
+        // A wall running x against y (engine nx * ny > 0; engine y is viewer -z) is
+        // counted along ix - iy, as dither.opposed: ix + iy stands still along it.
+        bool printedOpposed = -printedNormal.x * printedNormal.z
+            > 0.05 * (printedNormal.x * printedNormal.x + printedNormal.z * printedNormal.z);
+        float printedAlong = printedOpposed ? printedIx - printedIy : printedIx + printedIy;
+        float printedT = printedTop
+            ? fract(0.5 + printedIx * 0.6180339887498949 + printedIy * 0.41421356237309515 + printedKd * 0.5698402909980532)
+            : fract(0.5 + printedAlong * 0.6180339887498949 + printedKd * 0.41421356237309515);
+        int printedAt = min(int(floor(printedT * printedLen)), int(printedLen + 0.5) - 1);
+        vec3 printedInk = texelFetch(printedBands, ivec2(1 + printedAt, printedRow), 0).rgb;
         float printedWeight = 1.0;
-        if (printedLen > 1.5 && printedHead.g > 1.5) {
+        if (printedLen > 1.5) {
             float printedCpd = printedDistance * 0.017453292519943295 / (2.0 * printedCell);
             float printedSee = 1.0 - smoothstep(printedSeeCpd, printedGoneCpd, printedCpd);
             float printedSharp = 1.0 - smoothstep(printedAaFrom, printedAaTo, max(printedDxy / printedCell, printedDu));
             printedWeight = printedSee * printedSharp;
-        } else if (printedLen > 1.5) {
-            float printedCpd = printedDistance * 0.017453292519943295 / (printedHead.a * printedLayer);
-            float printedSee = 1.0 - smoothstep(printedSeeCpd, printedGoneCpd, printedCpd);
-            float printedSharp = 1.0 - smoothstep(printedAaFrom, printedAaTo, printedDu / printedHead.b);
-            printedWeight = printedSee * printedSharp;
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * printedInk, printedWeight);
+    } else if (printedLen > 0.5) {
+        int printedN = int(printedLen + 0.5);
+        bool printedSub = printedHead.g > 0.5;
+        float printedPeriod = max(printedHead.a, 1e-4);
+        // Far off, the sides blend into the predicted colour; with sublayers the steps
+        // stay the filament on top (or underneath), so a flat top is that filament.
+        vec3 printedFar = diffuseColor.rgb;
+        if (printedSub) {
+            vec3 printedCap = texelFetch(printedBands, ivec2(printedUp < 0.0 ? 1 : printedN, printedRow), 0).rgb;
+            printedFar = mix(printedFar, diffuse * printedCap, printedTread);
+        }
+        // Seen from a chosen distance (0: as you zoom, never): the repeat along the
+        // surface is longer on a slope, by 1 / cos of its tilt from upright.
+        float printedCos = sqrt(max(1.0 - printedTread, 0.0025));
+        float printedCpd = printedDistance * 0.017453292519943295 * printedCos / (printedPeriod * printedLayer);
+        float printedSee = 1.0 - smoothstep(printedSeeCpd, printedGoneCpd, printedCpd);
+        float printedSharp = 1.0 - smoothstep(printedAaFrom, printedAaTo, printedDu / printedPeriod);
+        float printedWeight = printedLen > 1.5 ? printedSee * printedSharp : 1.0;
+        if (printedWeight <= 0.0) {
+            diffuseColor.rgb = printedFar;
+        } else {
+            // The pixel's footprint in layers, held to two repeats (wider, it is all
+            // fade) and to a thousandth of a layer. It is centred a little into the
+            // solid behind the face, so a flat top on a layer boundary is the layer
+            // under it and an underside the layer over it, as they print. The window
+            // is placed from the layer (or repeat) it starts in, so a tall model keeps
+            // its precision.
+            float printedW = clamp(printedDu, 1e-3, 2.0 * printedPeriod);
+            float printedMid = printedU - 0.5 * printedW * printedUp;
+            vec3 printedInk;
+            if (printedSub) {
+                float printedO = printedUp < 0.0 ? printedTread : 0.0;
+                float printedS = 1.0 - printedTread;
+                vec3 printedWhole = printedLayerSum(printedRow, printedN, printedO, printedS, 1.0);
+                if (printedMid - 0.5 * printedW >= 1.0) {
+                    float printedR = printedMid - floor(printedMid);
+                    printedInk = (printedSubSum(printedRow, printedN, printedO, printedS, printedWhole, printedR + 0.5 * printedW)
+                        - printedSubSum(printedRow, printedN, printedO, printedS, printedWhole, printedR - 0.5 * printedW))
+                        / printedW;
+                } else {
+                    vec3 printedFirstInk = texelFetch(printedBands, ivec2(${PRINTED_FIRST_TEXEL}, printedRow), 0).rgb;
+                    printedInk = (printedFromBed(printedRow, printedN, printedO, printedS, printedWhole, printedFirstInk,
+                            printedMid + 0.5 * printedW)
+                        - printedFromBed(printedRow, printedN, printedO, printedS, printedWhole, printedFirstInk,
+                            printedMid - 0.5 * printedW)) / printedW;
+                }
+            } else {
+                float printedR = printedMid - floor(printedMid / printedLen) * printedLen;
+                printedInk = (printedCycleSum(printedRow, printedN, printedR + 0.5 * printedW)
+                    - printedCycleSum(printedRow, printedN, printedR - 0.5 * printedW)) / printedW;
+            }
+            // A faint line between layers, where it is big enough to draw and to see.
+            float printedLineCpd = printedDistance * 0.017453292519943295 * printedCos / printedLayer;
+            float printedEdge = abs(printedU - floor(printedU + 0.5));
+            float printedLine = printedGroove * (1.0 - printedTread)
+                * (1.0 - smoothstep(0.0, 0.15, printedEdge))
+                * (1.0 - smoothstep(0.08, 0.25, printedDu))
+                * (1.0 - smoothstep(printedSeeCpd, printedGoneCpd, printedLineCpd));
+            diffuseColor.rgb = mix(printedFar, diffuse * printedInk * (1.0 - printedLine), printedWeight);
+        }
     }
 }
 `;
@@ -1079,8 +1175,8 @@ class ModelViewer {
 
     /* ---------- the Printed view ----------
        Draw each mixed colour as it prints over the paint. `opts`: {bands, layer_mm,
-       first_layer_mm, segment_mm, top_mm, top_nz, mm_per_unit, distance_mm, see_cpd,
-       gone_cpd, aa_from, aa_to} (mix.js printedOptions). A band is {slot, pattern:
+       first_layer_mm, segment_mm, top_mm, top_nz, mm_per_unit, distance_mm (0: as you
+       zoom), see_cpd, gone_cpd, aa_from, aa_to, groove} (mix.js printedOptions). A band is {slot, pattern:
        [hex, ...]} (a cycle: one colour a layer), {slot, mode: 'sublayers', pattern:
        [hex, ...] bottom to top, fractions: [share, ...], first: hex} (each layer split,
        the first layer `first`) or {slot, mode: 'dither', pattern: [hex, ...] grouped}.
@@ -1091,8 +1187,10 @@ class ModelViewer {
     showPrinted(opts) {
         const o = opts && typeof opts === 'object' ? opts : {};
         const pos = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
-        const layer = pos(o.layer_mm), unit = pos(o.mm_per_unit), distance = pos(o.distance_mm);
-        if (!layer || !unit || !distance) { this.hidePrinted(); return false; }
+        const layer = pos(o.layer_mm), unit = pos(o.mm_per_unit);
+        // 0 (or nothing): the stripes follow the zoom alone, the default.
+        const distance = pos(o.distance_mm) || 0;
+        if (!layer || !unit) { this.hidePrinted(); return false; }
         const bands = [];
         for (const b of Array.isArray(o.bands) ? o.bands : []) {
             const band = ModelViewer.printedBand(b);
@@ -1100,7 +1198,7 @@ class ModelViewer {
         }
         this.printed = {
             bands,
-            key: bands.map(b => `${b.slot}:${b.sublayers ? `s${b.first}|${b.fractions.join('/')}|` : ''}${b.dither ? 'd|' : ''}${b.pattern.join('/')}`).join(','),
+            key: ModelViewer.printedKey(bands),
             layer_mm: layer,
             first_layer_mm: pos(o.first_layer_mm) || layer,
             segment_mm: pos(o.segment_mm) || 4,
@@ -1108,8 +1206,9 @@ class ModelViewer {
             top_nz: pos(o.top_nz) || 0.7,
             mm_per_unit: unit,
             distance_mm: distance,
-            see_cpd: pos(o.see_cpd) || 10,
-            gone_cpd: pos(o.gone_cpd) || 30,
+            see_cpd: pos(o.see_cpd) || 25,
+            gone_cpd: pos(o.gone_cpd) || 50,
+            groove: Number.isFinite(Number(o.groove)) && Number(o.groove) >= 0 ? Math.min(Number(o.groove), 1) : PRINTED_GROOVE,
             aa_from: pos(o.aa_from) || 0.35,
             aa_to: pos(o.aa_to) || 0.7,
         };
@@ -1117,6 +1216,11 @@ class ModelViewer {
         if (ready) this.applyPaint();
         this.requestRender();
         return ready && !this.overhang;
+    }
+
+    /* The bands as one string: the texture is written again only when it changes. */
+    static printedKey(bands) {
+        return bands.map(b => `${b.slot}:${b.sublayers ? `s${b.first}|${b.fractions.join('/')}|` : ''}${b.dither ? 'd|' : ''}${b.pattern.join('/')}`).join(',');
     }
 
     /* One band made safe to write, or null when it cannot be drawn: {slot, pattern,
@@ -1157,6 +1261,67 @@ class ModelViewer {
     printedActive() {
         const look = this.printedLook, mesh = this.mesh;   // a read: nothing drawn changes
         return !!(this.printed && look && mesh && this.paintActive() && !this.shellMode && Object.is(mesh.material, look.material));
+    }
+
+    /* What share of the mixed colour (by area) is on faces more than 40 degrees from
+       upright (|normal up| > `limit`, mix.js MIX_SLOPE_UP): there a layered mix prints
+       as rings of one filament, not the mix. `bands` as showPrinted takes them (mix.js
+       printedOptions); mixed = a slot whose band has two or more colours in layers or
+       sublayers (patches have their own squares for tops). `bed`: faces facing down
+       within this height (model units) of the lowest point lie on the bed and are left
+       out. null with no paint or no mix. Worked out once per geometry, paint and set of
+       mixed slots. */
+    printedSlopes(bandsIn, limit = Math.sin(40 * Math.PI / 180), bed = 0) {
+        const slots = this.paintSlots, mesh = this.mesh;
+        if (!slots || !mesh) return null;
+        const bands = [];
+        for (const b of Array.isArray(bandsIn) ? bandsIn : []) {
+            const band = ModelViewer.printedBand(b);
+            if (band) bands.push(band);
+        }
+        const mixed = new Uint8Array(PRINTED_ROWS);
+        let any = false;
+        for (const b of bands) {
+            if (b.pattern.length > 1 && !b.dither) { mixed[b.slot] = 1; any = true; }
+        }
+        // Only which slots are mixed matters (not their colours); a turn bakes into the
+        // same geometry, which moves the positions' version.
+        const geometry = mesh.geometry;
+        const version = geometry.attributes.position.version;
+        const key = Array.from(mixed.keys()).filter(i => mixed[i]).join(',');
+        const cache = this.printedSlopeCache;
+        if (cache && cache.geometry === geometry && cache.version === version && cache.slots === slots
+            && cache.key === key && cache.limit === limit && cache.bed === bed) {
+            return cache.share;
+        }
+        let share = null;
+        if (any) {
+            const pos = geometry.attributes.position.array;
+            const index = geometry.index ? geometry.index.array : null;
+            const count = index ? index.length : pos.length / 3;
+            // A face lying on the bed is the first layer, one filament, and never seen.
+            if (!geometry.boundingBox) geometry.computeBoundingBox();
+            const floor = geometry.boundingBox.min.y + Math.max(0, Number(bed) || 0);
+            let all = 0, flat = 0;
+            for (let i = 0; i + 2 < count; i += 3) {
+                const a = index ? index[i] : i, b = index ? index[i + 1] : i + 1, c = index ? index[i + 2] : i + 2;
+                // The slot the shader draws a face in: its last vertex's (flat varyings
+                // take the provoking vertex, the last in WebGL 2).
+                if (!mixed[slots[c]]) continue;
+                const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+                const ux = pos[b * 3] - ax, uy = pos[b * 3 + 1] - ay, uz = pos[b * 3 + 2] - az;
+                const vx = pos[c * 3] - ax, vy = pos[c * 3 + 1] - ay, vz = pos[c * 3 + 2] - az;
+                const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+                const area = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                if (!(area > 0)) continue;
+                if (ny < 0 && ay <= floor && pos[b * 3 + 1] <= floor && pos[c * 3 + 1] <= floor) continue;
+                all += area;
+                if (Math.abs(ny) > limit * area) flat += area;
+            }
+            share = all > 0 ? flat / all : null;
+        }
+        this.printedSlopeCache = { geometry, version, slots, key, limit, bed, share };
+        return share;
     }
 
     /* The Printed material, made ready for `geometry`: the slot attribute (the paint's
@@ -1206,6 +1371,7 @@ class ModelViewer {
         u.printedCellWall.value = p.segment_mm;
         u.printedCellTop.value = p.top_mm;
         u.printedTopNz.value = p.top_nz;
+        u.printedGroove.value = p.groove;
         // The dither cells are counted from the model's lowest corner, as the 3MF is.
         if (!geometry.boundingBox) geometry.computeBoundingBox();
         u.printedMinX.value = geometry.boundingBox.min.x;
@@ -1226,10 +1392,10 @@ class ModelViewer {
         const uniforms = {
             printedBands: { value: texture },
             printedLayer: { value: 0.12 }, printedFirst: { value: 0.2 }, printedUnit: { value: 1 },
-            printedDistance: { value: 600 }, printedSeeCpd: { value: 10 }, printedGoneCpd: { value: 30 },
+            printedDistance: { value: 0 }, printedSeeCpd: { value: 25 }, printedGoneCpd: { value: 50 },
             printedAaFrom: { value: 0.35 }, printedAaTo: { value: 0.7 },
             printedCellWall: { value: 4 }, printedCellTop: { value: 1 }, printedTopNz: { value: 0.7 },
-            printedMinX: { value: 0 }, printedMaxZ: { value: 0 },
+            printedMinX: { value: 0 }, printedMaxZ: { value: 0 }, printedGroove: { value: PRINTED_GROOVE },
         };
         const material = paint.clone();
         material.name = 'printed';
@@ -2201,6 +2367,7 @@ class ModelViewer {
         this.shellFaceCounts = null;
         this.modelOffset = null;
         this.paintSlots = null;
+        this.printedSlopeCache = null;
         this.paintColours = null;
         this.paintKey = '';
         this.paintMode = false;
@@ -2713,6 +2880,7 @@ class ModelViewer {
         this.mesh = this.wire = this.edgeLines = this.modelGroup = null;
         this.shapeBox = this.modelOffset = this.shellFaceCounts = null;
         this.paintSlots = this.paintColours = null;
+        this.printedSlopeCache = null;
         this.paintKey = '';
         this.printed = null;
         this.shellMode = false;

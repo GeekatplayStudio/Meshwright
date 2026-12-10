@@ -870,20 +870,21 @@
                                         <button type="button" role="radio" data-view="ideal"
                                                 title="What each colour would really print as, mixed from these filaments">Printed colours</button>
                                         <button type="button" role="radio" data-view="printed"
-                                                title="The layers of each mix as they print, blending as you move away">Layers</button>
+                                                title="The layers of each mix as they print: zoom in to see them, out and they blend">Layers</button>
                                         <button type="button" role="radio" data-view="reach"
                                                 title="Mark the colours these filaments can't mix">Out of reach</button>
                                     </div>
-                                    <!-- The Printed view's viewing distance (mix.js distanceSteps): the stripes
-                                         fade into the mixed colour as it grows. -->
+                                    <!-- The Printed view's viewing distance (mix.js distanceSteps): "As you zoom"
+                                         first (the stripes show while the screen can draw them), then
+                                         distances at which the stripes fade as the eye would see them. -->
                                     <div class="mix-distance hidden" id="colourMixDistance">
                                         <div class="mix-distance-head">
                                             <label for="colourMixDistanceRange">Seen from</label>
-                                            <span id="colourMixDistanceValue" aria-hidden="true">Arm's length, 60 cm</span>
+                                            <span id="colourMixDistanceValue" aria-hidden="true">As you zoom</span>
                                         </div>
-                                        <input type="range" id="colourMixDistanceRange" min="0" max="6" step="1" value="2"
+                                        <input type="range" id="colourMixDistanceRange" min="0" max="7" step="1" value="0"
                                                aria-describedby="colourMixViewHint">
-                                        <div class="mix-distance-ends" aria-hidden="true"><span>Up close</span><span>Across the room</span></div>
+                                        <div class="mix-distance-ends" aria-hidden="true"><span>As you zoom</span><span>Across the room</span></div>
                                     </div>
                                     <p class="hint" id="colourMixViewHint"></p>
                                     <div class="mix-summary" id="colourMixSummary" role="status" aria-live="polite"></div>

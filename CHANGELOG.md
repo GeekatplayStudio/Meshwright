@@ -2,6 +2,37 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.6.2] - 2026-12-10
+
+**Full colour layers, as they really print.** Zoom in on the **Layers** view and you see the
+layers.
+
+### Changed
+- **Layers** (Colour printing > Full colour) now follows the zoom.
+  - Zoom in and every layer and sublayer of each mix shows, sharp, with a faint line between layers
+    as the real beads have. Zoom out and they blend smoothly into the mixed colour, without the
+    shimmer of stripes too fine for the screen.
+  - Before, the view was always seen from 60 cm away, so zooming in showed flat patches of colour
+    instead of the layers.
+- The **Seen from** slider now starts at **As you zoom**. Its distances (25 cm to 4 m) are still
+  there to show what your eye would make of the stripes from that far. They now follow published
+  figures: a repeat of about 0.2 mm looks like one colour from arm's length, and 0.4 mm still shows
+  stripes.
+- **Slopes and tops** now look as they print with Bambu Studio's mixed filaments.
+  - A slope is a staircase of layers, so on a slope each layer shows a step of the sublayer printed
+    last in it: the higher-numbered tool, as Bambu Studio stacks them.
+  - A flat top is that one filament, and an underside the one printed first.
+  - With layer bands, each step is its own layer's filament, so slopes show wide rings of each.
+
+### Added
+- When much of a mixed colour sits on tops, undersides or slopes more than 40° from upright, the
+  hint under the view says how much. There the print shows one filament, not the mix; stand the
+  model more upright or give those faces a filament of their own. (Bambu's own guide keeps mixes
+  within 40° of upright.)
+
+### Notes
+- If you had moved the Seen from slider before, it starts again at As you zoom.
+
 ## [2.6.1] - 2026-12-09
 
 **Plinth and name plate.** Stand the model on a base, with its name on it.
