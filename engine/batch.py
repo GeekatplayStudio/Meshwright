@@ -25,6 +25,7 @@ import threading
 import time
 
 from engine import validation as V
+from engine import watch
 from engine.runtime import subprocess_flags, worker_argv
 
 _WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_batch_worker.py")
@@ -433,6 +434,7 @@ class BatchRunner:
                 target = os.path.join(dst, name)
                 if os.path.exists(target):
                     raise FileExistsError(target)
+                watch.note_written(target)        # a watched folder does not open it as new
                 shutil.move(os.path.join(src, name), target)
                 moved.append(target)
             if not moved:

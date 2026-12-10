@@ -2,6 +2,37 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.11.0] - 2026-12-10
+
+**Straight from ComfyUI, or from a folder.** A model made in ComfyUI, or saved into a folder you
+choose, opens in Meshwright by itself, with no saving and opening by hand.
+
+### Added
+- **Send to Meshwright 📤**, a new ComfyUI node. Connect a mesh, or the file path from a save node,
+  and the model opens in the Meshwright window in a tab of its own. If Meshwright is not open, the
+  node starts it with the model. Install the ComfyUI nodes again from Meshwright to get it. It
+  needs nothing but Python, so it works even where the other Meshwright nodes cannot load.
+- **Watch a folder.** Choose a folder (ComfyUI's output folder, or where Blender exports) and every
+  new model saved there while Meshwright is open opens by itself. Models already there are left
+  alone, a model still being saved waits until it is finished, and a whole folder copied in opens
+  only the newest three and says how many more arrived. What Meshwright saves there itself (an
+  export, a batch fix, a model pack) is not opened again. Subfolders are optional. The folder is
+  watched again the next time Meshwright starts, and **Watching: …** at the top shows it.
+- **A model saved over opens as the new version.** When the same file arrives again (Blender's
+  Export, ComfyUI saving under the same name), it opens beside the tab of the old version rather
+  than switching to it; that tab keeps whatever you did in it.
+- **Open with Meshwright.** `Meshwright.exe model.glb` opens the model in the window already open,
+  rather than a second window, or starts Meshwright with it. Several files opened at once share
+  one new window.
+- For AI assistants: `show_in_window` opens a file in the person's Meshwright window, so they can
+  see what was made (90 tools).
+
+### Security
+- The window takes models from this computer only (127.0.0.1), with a password that is new each
+  time Meshwright starts and that only your Windows account can read. Web pages cannot send to it.
+  It opens model files and ZIPs on this computer's own drives, nothing else; nothing is run, and
+  at most 20 models a minute are taken. It can be turned off in **Watch a folder**.
+
 ## [2.10.0] - 2026-12-10
 
 **Open a ZIP, or a link.** Models shared as a ZIP or as a link on the web open like any other file.

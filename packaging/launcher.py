@@ -7,6 +7,9 @@ anything heavy is imported: the window machinery takes a second or more to load 
 helper has no use for it.
 
     Meshwright.exe                      the program
+    Meshwright.exe model.glb            open a model: in the window already open, if
+                                        there is one (Windows' "Open with", and the
+                                        ComfyUI node when no window is open)
     Meshwright.exe --mcp                MCP server on stdin/stdout, for AI assistants
     Meshwright.exe --selftest           check that everything packaged actually works
     Meshwright.exe --selftest-out F     ...and write the report to F
@@ -81,8 +84,86 @@ def main(argv):
         mcp_server.main()
         return 0
 
+    models = [item for item in argv if not item.startswith("--")]
+    if models and _sent_to_open_window(models[0]):
+        return 0
     import app
-    return app.main()
+    return app.main(models[:1])
+
+
+_STARTING = {"mutex": None}
+START_WAIT = 20.0               # seconds to wait for a window another "Open with" is starting
+
+
+def _sent_to_open_window(path, wait: float = START_WAIT) -> bool:
+    """
+    Hand the model to the Meshwright window already open. True: done, or explained (the
+    open window refused it, said in a message). False: no window is open, so this
+    process starts one with the model, which explains anything wrong with it.
+    """
+    import time
+    from engine import inbox
+    from engine.validation import ValidationError
+
+    def attempt():
+        try:
+            inbox.send(path, source="open-with", timeout=3.0)
+            return True
+        except inbox.InboxError as exc:
+            if exc.not_open:
+                return None
+            _tell(str(exc))
+            return True
+        except ValidationError as exc:
+            try:
+                inbox.ping(timeout=2.0)
+            except (inbox.InboxError, OSError):
+                return False                 # no window: the new one says what is wrong
+            _tell(str(exc))                  # a window is open: not a second one just to say so
+            return True
+        except OSError:
+            return False
+
+    done = attempt()
+    if done is not None:
+        return done
+    # Several files opened at once with no window open: one process starts the window,
+    # the others wait for it and hand their models over, rather than a window each.
+    if _another_is_starting():
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            time.sleep(0.5)
+            done = attempt()
+            if done is not None:
+                return done
+    return False
+
+
+def _another_is_starting() -> bool:
+    """Whether another Meshwright started with a model holds the start-up mutex. This
+    process takes it otherwise, and keeps it while it runs."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    handle = kernel.CreateMutexW(None, False, "Local\\Meshwright-opening-a-model")
+    already = ctypes.get_last_error() == 183              # ERROR_ALREADY_EXISTS
+    if handle and not already:
+        _STARTING["mutex"] = handle
+    elif handle:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+    return already
+
+
+def _tell(text: str) -> None:
+    """A message for the person: this process has no window of its own."""
+    if os.name == "nt":
+        with contextlib.suppress(Exception):
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, text, "Meshwright", 0x40)
+            return
+    print(text, flush=True)
 
 
 if __name__ == "__main__":

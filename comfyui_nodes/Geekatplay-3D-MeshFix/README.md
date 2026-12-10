@@ -6,6 +6,17 @@ Custom nodes for **ComfyUI** integrating **Geekatplay Meshwright's** advanced 3D
 
 ## Features
 
+- **Send to Meshwright 📤**:
+  - Opens the model in the Meshwright window, in a tab of its own. Connect a `mesh` (from these nodes
+    or ComfyUI's own 3D nodes; it is saved as a GLB under `output/meshwright/`) or a `file_path` (the
+    output of a save node, such as Hunyuan3D's `glb_path`; a path relative to ComfyUI's output folder
+    works).
+  - When Meshwright is not open, it starts it with the model (`start_meshwright`, on by default). For
+    that it reads where Meshwright is from `meshwright_config.json`, which Meshwright writes when it
+    installs the nodes.
+  - Needs nothing but Python (and trimesh, to save a mesh input), so it loads even when the other
+    nodes cannot. It talks to Meshwright on this computer only (127.0.0.1), with the password
+    Meshwright writes to `%LOCALAPPDATA%\Meshwright\inbox.json`.
 - **Meshwright Fix Mesh 🔧**:
   - Full staged repair pipeline: Degenerate triangle cleanup, face winding unification, normal inversion fix, small hole closing, MeshFix (Attene), MeshLab non-manifold repair, Manifold3D solid reconstruction, and voxel remesh fallback.
   - Generates detailed human-readable reports detailing every issue diagnosed before and every repair applied.

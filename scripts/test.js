@@ -32,4 +32,5 @@ run(process.execPath, ['--test', 'tests/test_piece_picking.cjs', 'tests/test_pai
     'tests/test_flow_logic.cjs', 'tests/test_mix_logic.cjs', 'tests/test_pack_brand_logic.cjs',
     'tests/test_weld_logic.cjs', 'tests/test_cut_logic.cjs', 'tests/test_orient_logic.cjs',
     'tests/test_plinth_logic.cjs', 'tests/test_hollow_logic.cjs', 'tests/test_splash.cjs',
-    'tests/test_my_printers_logic.cjs', 'tests/test_compare_logic.cjs', 'tests/test_link_logic.cjs']);
+    'tests/test_my_printers_logic.cjs', 'tests/test_compare_logic.cjs', 'tests/test_link_logic.cjs',
+    'tests/test_incoming_logic.cjs']);

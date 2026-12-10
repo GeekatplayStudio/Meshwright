@@ -271,6 +271,8 @@
                 <button id="btnRedo" title="Redo (Ctrl+Y)" disabled>Redo</button>
             </div>
             <button id="btnNew" class="btn" title="Open a model in a new tab (Ctrl+N). Close a tab with its &times; or Ctrl+W">New</button>
+            <!-- Shown only while a folder is watched (incoming.js); a click opens the watch dialog. -->
+            <button type="button" id="btnWatching" class="watch-chip hidden"><span class="watch-dot" aria-hidden="true"></span><span id="watchingLabel">Watching</span></button>
             <button id="btnComfyUI" class="btn" title="Install custom nodes into ComfyUI">ComfyUI Nodes</button>
             <button id="btnHelp" class="btn" title="Keyboard shortcuts (?)">?</button>
             <button id="btnConsole" class="btn" title="Show activity log (Ctrl+`)">Console</button>
@@ -2145,6 +2147,42 @@
     </div>
 </div>
 
+<!-- Watch a folder, and Send to Meshwright from ComfyUI (incoming.js). Enter in the
+     folder box starts watching; Esc closes. -->
+<div class="modal hidden" id="watchFolder" role="dialog" aria-modal="true" aria-labelledby="watchFolderTitle" aria-describedby="watchHint">
+    <div class="modal-card link-card watch-card">
+        <button type="button" class="about-close" id="btnWatchClose" title="Close (Esc)" aria-label="Close">&times;</button>
+        <h2 id="watchFolderTitle">Watch a folder</h2>
+        <p class="hint watch-lead" id="watchHint">Every new model saved in this folder while Meshwright is open opens in a tab of its own — point it at ComfyUI's output folder, or where Blender exports.</p>
+        <label class="link-label" for="watchPath">Folder</label>
+        <div class="watch-row">
+            <input type="text" id="watchPath" class="link-url" placeholder="e.g. D:\ComfyUI\output"
+                   spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="watchState watchError">
+            <button type="button" class="btn" id="btnWatchChoose" title="Pick the folder in Windows' folder dialog">Choose…</button>
+        </div>
+        <label class="check watch-sub"><input type="checkbox" id="watchSub"><span>Include subfolders (3 levels)</span></label>
+        <p class="hint watch-state" id="watchState" aria-live="polite"></p>
+        <p class="batch-error hidden" id="watchError" role="alert"></p>
+        <div class="modal-actions">
+            <button type="button" class="btn hidden" id="btnWatchStop">Stop watching</button>
+            <span class="browser-spacer"></span>
+            <button type="button" class="btn" id="btnWatchCancel">Close</button>
+            <button type="button" class="btn btn-primary" id="btnWatchStart">Watch</button>
+        </div>
+
+        <section class="watch-send" aria-labelledby="receiveTitle">
+            <h3 id="receiveTitle">Send to Meshwright from ComfyUI</h3>
+            <div class="watch-receive">
+                <label class="check"><input type="checkbox" id="receiveOn"><span>Let ComfyUI and AI assistants send models to this window</span></label>
+                <span class="watch-receive-state" id="receiveState" aria-live="polite"></span>
+            </div>
+            <p class="hint" id="receiveNote"></p>
+            <p class="hint">Add the Send to Meshwright 📤 node to your workflow. Installed the ComfyUI nodes before 2.11? Install them again to get it.</p>
+            <button type="button" class="btn small" id="btnReceiveInstall">Install the ComfyUI nodes…</button>
+        </section>
+    </div>
+</div>
+
 <div class="modal hidden" id="browser">
     <div class="modal-card browser-card">
         <div class="browser-head">
@@ -2153,6 +2191,7 @@
             <p class="hint browse-hint-history">Click a model to open it again. Folders and drives are on the left.</p>
             <div class="browser-head-actions">
                 <button id="btnBrowseLink" class="btn small" title="Download a model, or a ZIP of models, from a web link">From a link…</button>
+                <button id="btnBrowseWatch" class="btn small" title="Open every new model saved in a folder by itself, such as ComfyUI's output folder">Watch a folder…</button>
                 <button id="btnBrowseWindows" class="btn small" title="Use the standard Windows file dialog instead">Windows dialog…</button>
                 <button class="about-close" id="btnBrowserClose" title="Close (Esc)">&times;</button>
             </div>
@@ -2223,6 +2262,7 @@
 <script src="js/myprinters.js"></script>
 <script src="js/parts.js"></script>
 <script src="js/link.js"></script>
+<script src="js/incoming.js"></script>
 <script src="js/weld.js"></script>
 <script src="js/cut.js"></script>
 <script src="js/plinth.js"></script>

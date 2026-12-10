@@ -472,6 +472,8 @@ class PackWriter:
                   "videos": {k: v["files"] for k, v in self.videos.items()}, "web": self.web,
                   "seconds": round(time.time() - self.started, 1)}
         if make_zip:
+            from engine import watch
+            watch.note_written(self.root + ".zip")   # a watched folder does not open it as new
             archive = shutil.make_archive(self.root, "zip", root_dir=os.path.dirname(self.root),
                                           base_dir=os.path.basename(self.root))
             result["zip"] = archive

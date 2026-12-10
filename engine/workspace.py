@@ -276,6 +276,17 @@ def _same_file(path) -> str | None:
         return None
 
 
+def _file_stamp(path) -> tuple | None:
+    """(size, time) of a model file as it is now; None when it cannot be read."""
+    if not path or path == DEMO_NAME:
+        return None
+    try:
+        info = os.stat(path)
+    except (OSError, TypeError, ValueError):
+        return None
+    return (info.st_size, info.st_mtime_ns)
+
+
 def _tab_name(path) -> str:
     if not path:
         return "untitled"
@@ -329,6 +340,7 @@ class Tab:
         self.svc = svc
         self.name = _tab_name(svc.file_path)
         self.keep = None                    # the objects chosen from the file, if not all
+        self.file_stamp = None              # the file's (size, time) when it was opened here
         self.last_used = time.monotonic()
         self.resident_bytes = 0
         self.thumb = None                   # a small picture from the window (P4)
@@ -487,7 +499,8 @@ class Workspace:
                 if store is None or not tab.has_model() or store.run is not run:
                     continue
                 entries.append({"id": tab.id, "folder": os.path.basename(store.dir), "name": tab.name,
-                                "file_path": tab.svc.file_path, "keep": tab.keep})
+                                "file_path": tab.svc.file_path, "keep": tab.keep,
+                                "stamp": list(tab.file_stamp) if tab.file_stamp else None})
             active = self.active if any(e["id"] == self.active for e in entries) else None
         if state == "restore":
             entries += [{"id": None, "folder": t, "name": None, "file_path": None, "keep": None}
@@ -679,7 +692,9 @@ class Workspace:
                     tab.pins -= 1
 
     # ------------------------------------------------------------ opening
-    def _find_open(self, key, keep) -> Tab | None:
+    def _find_open(self, key, keep, unchanged: bool = False) -> Tab | None:
+        """The tab that has this file (and these objects of it) open. `unchanged`: only
+        if the file is still as it was when that tab opened it."""
         if key is None:
             return None
         wanted = None if keep is None else sorted(str(k) for k in keep)
@@ -687,6 +702,8 @@ class Workspace:
             tab = self.tabs[tid]
             have = None if tab.keep is None else sorted(tab.keep)
             if _same_file(tab.svc.file_path) == key and have == wanted:
+                if unchanged and (tab.file_stamp is None or tab.file_stamp != _file_stamp(tab.svc.file_path)):
+                    continue
                 return tab
         return None
 
@@ -698,6 +715,11 @@ class Workspace:
         "new_tab" (New, Ctrl+N, the strip's "+"): the person asked for a tab of
         their own, so an untouched one is not reused; a file already open is still
         switched to rather than opened twice.
+        "incoming" (a watched folder, Send to Meshwright): a tab of its own, as the
+        person did not choose it here. A tab whose file has been saved over since it
+        opened it is not switched to: the new version opens beside it, and the old tab
+        keeps whatever was done in it. Only a tab still exactly as it opened that same
+        file is reused, for its newer version.
         Returns ("focus", tab) | ("into", tab) | ("blank", None) | ("fresh", None).
         """
         with self._lock:
@@ -705,23 +727,32 @@ class Workspace:
             active = self.tabs.get(self.active) if self.active else None
             if target == "replace":
                 return ("into", active) if active is not None else ("blank", None)
-            found = self._find_open(key, keep)
+            found = self._find_open(key, keep, unchanged=(target == "incoming"))
             if found is not None:
                 return ("focus", found)
             if active is None:
                 return ("blank", None)
+            if target == "incoming":
+                same = _same_file(active.svc.file_path) == key and active.keep is None and keep is None
+                return ("into", active) if same and active.pristine() and not active.busy else ("fresh", None)
             if target == "new" and active.pristine() and not active.busy:
                 return ("into", active)
             return ("fresh", None)
 
     def _load(self, target: str, key, keep, operation: str, loader, name_hint: str) -> dict:
-        target = V.choice(target, "target", ("new", "new_tab", "replace"), "new")
+        target = V.choice(target, "target", ("new", "new_tab", "replace", "incoming"), "new")
         how, tab = self._target(target, key, keep)
         if how == "focus":
             res = self.switch(tab.id)
             res["focused_existing"] = True
             return res
         previous = self.active
+        # A newer version of a file already open goes right after the tab of the old one.
+        beside = None
+        if how == "fresh" and target == "incoming":
+            with self._lock:
+                beside = next((tid for tid in reversed(self.order)
+                               if _same_file(self.tabs[tid].svc.file_path) == key), None)
         if how == "fresh":
             # Not listed until it has loaded: a file that cannot be opened leaves no
             # empty tab behind, and the tab on screen stays on screen meanwhile.
@@ -732,6 +763,8 @@ class Workspace:
         elif how == "blank":
             tab = self._adopt_blank()
             tab.name = name_hint
+        # Before reading it: a file saved over during a long load must not seem unchanged.
+        stamp = _file_stamp(key) if key and key != DEMO_NAME else None
         with self.heavy_op(operation, tab.id):
             try:
                 res = loader(tab.svc)
@@ -745,11 +778,13 @@ class Workspace:
         with self._lock:
             if how == "fresh":
                 self.tabs[tab.id] = tab
-                at = self.order.index(previous) + 1 if previous in self.order else len(self.order)
+                after = beside if beside in self.order else previous
+                at = self.order.index(after) + 1 if after in self.order else len(self.order)
                 self.order.insert(at, tab.id)
             self.active = tab.id
             tab.name = _tab_name(tab.svc.file_path)
             tab.keep = None if keep is None else [str(k) for k in keep]
+            tab.file_stamp = stamp if _same_file(tab.svc.file_path) == key else _file_stamp(tab.svc.file_path)
             tab.last_used = time.monotonic()
             tab.thumb = None
         tab.resident_bytes = tab.svc.resident_bytes()
@@ -1136,6 +1171,11 @@ class Workspace:
         tab.name = _tab_name(svc.file_path) if svc.file_path else (name or tab.name)
         keep = entry.get("keep")
         tab.keep = [str(k) for k in keep] if isinstance(keep, list) else None
+        # The file as it was when first opened, so a model sent again unchanged finds this tab
+        # (and one saved over while Meshwright was closed does not).
+        stamp = entry.get("stamp")
+        if isinstance(stamp, list) and len(stamp) == 2 and all(isinstance(v, int) for v in stamp):
+            tab.file_stamp = (stamp[0], stamp[1])
         tab.last_used = time.monotonic() - 1.0
         self._bind(svc, tab)
         with self._lock:

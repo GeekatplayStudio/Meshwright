@@ -71,6 +71,16 @@ def progress(**event):
     _eval_queue.put(f"window.meshwright && window.meshwright.progress({json.dumps(event)})")
 
 
+def incoming(paths, source: str):
+    """
+    Models to open that the person did not pick in the window: a watched folder found
+    them, or ComfyUI / an AI assistant / "Open with" sent them. The page queues them
+    and opens each in turn as if it had been dropped in (ui/js/incoming.js).
+    """
+    _eval_queue.put("window.meshwright && window.meshwright.incoming && "
+                    f"window.meshwright.incoming({json.dumps({'paths': list(paths), 'source': source})})")
+
+
 def tab_event(event: dict):
     """
     A tab opened, closed, was parked, came back or became active. The tab strip
@@ -298,6 +308,12 @@ class AppApi:
         # Every open model is a tab of the workspace; `service`, if given, is the one
         # it starts from (and stays the model on screen while only one is used).
         self.ws = workspace or Workspace(log=log, progress=progress, service=service, push=tab_event)
+        # Made here, not on first use: the page's first watch_status and the start-up
+        # resume arrive on different threads at once, and must not make two watches.
+        from engine.watch import FolderWatch
+        self._watch = FolderWatch(on_found=self._watch_found, on_note=self._watch_note)
+        self._inbox = None
+        self._inbox_lock = threading.Lock()
 
     def __dir__(self):
         """
@@ -914,6 +930,125 @@ class AppApi:
             stop.set()
         return {"success": True}
 
+    # ------------------------------------------------- a watched folder, Send to Meshwright
+    def _watcher(self):
+        return self._watch
+
+    def _watch_found(self, paths):
+        log(f"New in the watched folder: {', '.join(os.path.basename(p) for p in paths)}")
+        incoming(paths, "watch")
+        _bring_forward()
+
+    def _watch_note(self, text: str, kind: str):
+        log(text, "warn" if kind == "error" else "info")
+        _eval_queue.put("window.meshwright && window.meshwright.incomingNote && "
+                        f"window.meshwright.incomingNote({json.dumps({'text': text, 'kind': kind, 'watch': self._watcher().status()})})")
+        if kind == "error":
+            self._remember_watch(on=False)
+
+    @staticmethod
+    def _remember_watch(**changes):
+        from engine import settings
+        kept = settings.get("watch_folder") or {}
+        kept = dict(kept) if isinstance(kept, dict) else {}
+        kept.update(changes)
+        settings.put("watch_folder", kept)
+
+    def watch_status(self) -> dict:
+        """The watched folder (if any) and whether Send to Meshwright is listening."""
+        from engine import settings
+        kept = settings.get("watch_folder") or {}
+        status = self._watcher().status()
+        inbox = getattr(self, "_inbox", None)
+        return {"success": True, **status,
+                "remembered": kept.get("folder", "") if isinstance(kept, dict) else "",
+                "receiving": bool(inbox is not None and inbox.running),
+                "receive_on": settings.get("send_to_window", True) is not False}
+
+    @_guarded
+    def watch_start(self, folder: str, subfolders: bool = False) -> dict:
+        """Open every model that appears in `folder` from now on, in a tab of its own."""
+        status = self._watcher().start(folder, bool(subfolders))
+        self._remember_watch(folder=status["folder"], subfolders=status["subfolders"], on=True)
+        log(f"Watching {status['folder']}{' and its subfolders' if status['subfolders'] else ''} for new models")
+        return {"success": True, **status}
+
+    @_guarded
+    def watch_stop(self) -> dict:
+        was = self._watcher().folder
+        status = self._watcher().stop()
+        self._remember_watch(on=False)
+        if was:
+            log(f"Stopped watching {was}")
+        return {"success": True, **status}
+
+    def _resume_watch(self):
+        """At start: watch again what was being watched when the window last closed."""
+        from engine import settings
+        from engine.validation import ValidationError as _VE
+        kept = settings.get("watch_folder") or {}
+        if not isinstance(kept, dict) or not kept.get("on") or not kept.get("folder"):
+            return
+        try:
+            self._watcher().start(kept["folder"], bool(kept.get("subfolders")))
+            self._watch_note(f"Watching {kept['folder']} for new models, as last time.", "info")
+        except _VE as exc:
+            self._watch_note(f"The watched folder could not be watched again: {exc}", "error")
+
+    def _inbox_open(self, path: str, source: str):
+        log(f"Sent to Meshwright{_SOURCE_WORDS.get(source, '')}: {os.path.basename(path)}")
+        incoming([path], source)
+        _bring_forward()
+
+    def _start_inbox(self):
+        from engine import inbox, settings
+        from engine.inbox import InboxServer
+        with self._inbox_lock:
+            if self._inbox is not None:
+                return
+            if settings.get("send_to_window", True) is False:
+                inbox.mark_off()                 # so a sender can say it is turned off, not closed
+                return
+            server = InboxServer(self._inbox_open, version=__version__)
+            try:
+                server.start()
+                self._inbox = server
+                return
+            except OSError as exc:
+                failure = exc
+        text = ("Send to Meshwright (from ComfyUI and AI assistants) is not available this time: Windows "
+                f"did not allow Meshwright to listen ({failure.strerror or failure}). Restart Meshwright to try "
+                "again; a security program may be blocking it.")
+        log(text, "warn")
+        _eval_queue.put("window.meshwright && window.meshwright.incomingNote && "
+                        f"window.meshwright.incomingNote({json.dumps({'text': text, 'kind': 'info', 'title': 'Send to Meshwright is off'})})")
+
+    def _stop_inbox(self, closing: bool = False):
+        from engine import inbox
+        with self._inbox_lock:
+            server, self._inbox = self._inbox, None
+        if server is not None:
+            server.stop()
+        if closing:
+            inbox.unmark_off()
+        else:
+            inbox.mark_off()
+
+    @_guarded
+    def receive_set(self, on: bool) -> dict:
+        """Let ComfyUI's Send to Meshwright node and AI assistants send models here, or not."""
+        from engine import settings
+        settings.put("send_to_window", bool(on))
+        if on:
+            self._start_inbox()
+        else:
+            self._stop_inbox()
+        return self.watch_status()
+
+    def _stop_watching_all(self):
+        self._watch.stop()
+        self._stop_inbox(closing=True)
+
     @_guarded
     def load_demo_model(self, target: str = "replace") -> dict:
         """Built-in test object, so a fresh install can be tried without a file."""
@@ -1487,6 +1622,61 @@ class AppApi:
                 server.stop()
 
 
+_SOURCE_WORDS = {"comfyui": " from ComfyUI", "assistant": " by an AI assistant", "open-with": ""}
+
+
+def _own_window():
+    """This process's main window (by process, not by title: two Meshwright windows share one)."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.windll.user32
+    found = []
+    pid = os.getpid()
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        owner = wintypes.DWORD()
+        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and u32.IsWindowVisible(hwnd) and not u32.GetWindow(hwnd, 4):    # GW_OWNER
+            length = u32.GetWindowTextLengthW(hwnd)
+            text = ctypes.create_unicode_buffer(length + 1)
+            u32.GetWindowTextW(hwnd, text, length + 1)
+            if text.value.startswith("Meshwright"):
+                found.append(hwnd)
+                return False
+        return True
+
+    u32.EnumWindows(each, 0)
+    return found[0] if found else None
+
+
+def _bring_forward():
+    """
+    Show the window a model was sent to: restored if it was minimised, and in front if
+    Windows allows it (it usually lets only the program in front change that, so
+    otherwise its taskbar button flashes). Never fatal.
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+        hwnd = _own_window()
+        if not hwnd:
+            return
+        u32 = ctypes.windll.user32
+        if u32.IsIconic(hwnd):
+            u32.ShowWindow(hwnd, 9)                                  # SW_RESTORE
+        if not u32.SetForegroundWindow(hwnd):
+            class FLASHWINFO(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.UINT), ("hwnd", wintypes.HWND), ("dwFlags", wintypes.DWORD),
+                            ("uCount", wintypes.UINT), ("dwTimeout", wintypes.DWORD)]
+            info = FLASHWINFO(ctypes.sizeof(FLASHWINFO), hwnd, 0x3 | 0xC, 3, 0)   # ALL | TIMERNOFG
+            u32.FlashWindowEx(ctypes.byref(info))
+    except Exception:                       # noqa: BLE001 - showing the window is a courtesy
+        pass
+
+
 def _set_window_icon(title: str, ico_path: str):
     """Windows: replace the default python icon on the title bar / taskbar."""
     if sys.platform != "win32" or not os.path.exists(ico_path):
@@ -1656,7 +1846,9 @@ def _page_port(ports=PAGE_PORTS) -> int | None:
     return None
 
 
-def main():
+def main(open_paths=()):
+    """`open_paths`: models named on the command line (Meshwright.exe model.glb), opened
+    once the window is ready."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -1707,10 +1899,19 @@ def main():
         if restored and (restored.get("restored") or restored.get("skipped")):
             window.evaluate_js("window.meshwright.tabsRestored && "
                                f"window.meshwright.tabsRestored({json.dumps(restored)})")
+        # Send to Meshwright and a watched folder: only once the page can take what they find.
+        for start in (api._start_inbox, api._resume_watch):
+            try:
+                start()
+            except Exception:               # noqa: BLE001 - neither is needed to use the window
+                traceback.print_exc()
+        if open_paths:
+            incoming(list(open_paths), "open-with")
 
     def on_closing():
         from engine import resources
         resources.stop_for(api)                 # the resource monitor's thread, if it ran
+        api._stop_watching_all()                # the watched folder and Send to Meshwright
         api._stop_preview()                     # the binary preview transport, if it ran
         # Every open tab is kept, whole, for the next start (docs/design/MODEL_TABS.md §5f).
         api.ws.close(keep_recovery=True, reason="update" if api._closing_for_update else "quit")
@@ -1739,4 +1940,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main([a for a in sys.argv[1:2] if not a.startswith("--")]))

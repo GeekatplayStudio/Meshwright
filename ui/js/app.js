@@ -757,6 +757,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 ` : ''}
             </div>
             <p class="hint">Creates <code>Geekatplay-3D-MeshFix</code> in <code>custom_nodes</code> and copies sample workflow <code>mesh_fix_workflow.json</code>.</p>
+            <div class="comfy-watch">
+                <p class="hint">Want every model ComfyUI makes to open here by itself? Watch its output folder while Meshwright is open.</p>
+                <button type="button" id="btnComfyWatch" class="btn small">Watch ComfyUI's output folder…</button>
+            </div>
         `;
 
         openModal('Install ComfyUI 3D Nodes', bodyHtml, [
@@ -808,6 +812,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 $('comfyPathInput').value = b.dataset.p;
             });
         });
+        // From here to the watch dialog (incoming.js), with ComfyUI's output folder
+        // filled in when the path above looks like ComfyUI's own.
+        const watchBtn = $('btnComfyWatch');
+        const incomingMod = window.meshwrightIncoming;
+        if (watchBtn && !incomingMod) watchBtn.closest('.comfy-watch').remove();
+        else if (watchBtn) {
+            watchBtn.addEventListener('click', () => {
+                const typed = (($('comfyPathInput') || {}).value || '').trim();
+                closeModal();
+                incomingMod.openWatch(incomingMod.logic.comfyOutput(typed));
+            });
+        }
     }
 
     $('btnComfyUI').addEventListener('click', showComfyUIInstaller);
@@ -1211,6 +1227,9 @@ document.addEventListener('DOMContentLoaded', () => {
        open starts, and goes again if the file cannot be opened. Opens happen one after
        another, so two never mix their progress. */
     let openTurn = Promise.resolve();
+    // Opens started and not yet finished (waiting their turn included): models sent to
+    // the window (incoming.js) wait while this is above nought.
+    let opensUnderWay = 0;
 
     /* The model to open out of a ZIP: the one there is, or the one chosen from several
        (link.js asks). `found`: an answer already in hand (a ZIP just downloaded), so it
@@ -1273,6 +1292,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let finished = () => {};
         openTurn = new Promise(resolve => { finished = resolve; });
         let placeholder = null;
+        opensUnderWay += 1;
         try {
             await before;
             // A ZIP is opened as the model inside it, whichever way it arrived.
@@ -1355,6 +1375,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (tabsMod && placeholder) tabsMod.endOpen(placeholder);
             isModelLoading = false;
             setLoadingUI(false);
+            opensUnderWay -= 1;
             finished();
         }
     }
@@ -1635,6 +1656,10 @@ document.addEventListener('DOMContentLoaded', () => {
         // Settles once every turn from the rings or buttons has reached the engine.
         turnsSettled: () => rotateSync,
         get hasModel() { return hasModel; },
+        // A model is being opened, or is waiting its turn to be (incoming.js waits for it).
+        get opening() { return opensUnderWay > 0 || isModelLoading; },
+        // The ComfyUI nodes installer (the watch dialog offers it for Send to Meshwright).
+        showComfyUIInstaller: () => showComfyUIInstaller(),
         // Redraw the viewport from what the engine actually holds. Used after a
         // cancelled piece drag, where the buffer on screen was nudged about and no
         // longer matches the model.

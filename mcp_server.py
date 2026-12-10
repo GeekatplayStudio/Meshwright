@@ -381,6 +381,20 @@ async def open_link(url: str, ctx: Context, model: str | None = None, new_tab: b
     return await _run(ctx, opening)
 
 
+@mcp.tool(**_hints("Show a model in the Meshwright window"))
+async def show_in_window(path: str, ctx: Context) -> str:
+    """Open a model file in the Meshwright window the person has open, in a tab of its own, so they
+    can see it there (for example a file you just saved with export_model). The window must be open;
+    the error says so when it is not. Models and ZIPs on this computer's own drives only. This does
+    not change the models open here."""
+    from engine import inbox as _inbox
+
+    def showing():
+        answer = _inbox.send(path, source="assistant")
+        return {"success": True, "sent": answer.get("path", path), "message": answer.get("message", "")}
+    return await _run(ctx, showing, about_model=False)
+
+
 @mcp.tool(**_hints("Switch to another open model", idempotent=True))
 async def use_model(model_id: str, ctx: Context) -> str:
     """Make an open model (a model_id from list_models) the active one, and return its diagnostics.

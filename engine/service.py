@@ -2617,6 +2617,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         `remember_saves` off, and a model pack switches it off while it writes the
         copies inside its folder.
         """
+        try:
+            from engine import watch
+            watch.note_written(path)             # a watched folder does not open it as new
+        except Exception:                        # noqa: BLE001 - never in the way of a save
+            pass
         if not self.remember_saves:
             return
         try:

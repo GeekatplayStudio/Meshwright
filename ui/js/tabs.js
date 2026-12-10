@@ -37,6 +37,8 @@
         // Taking the models out of a ZIP, and downloading a link: they come before any
         // model is opened, and a download can outlast several switches of tab.
         'unpack_zip', 'fetch_link', 'fetch_cancel',
+        // A watched folder and Send to Meshwright: about the window, not any one model.
+        'watch_status', 'watch_start', 'watch_stop', 'receive_set',
         // Forgets what a slicer said for a printer: about the printer, not any model.
         'reset_cost_calibration',
         // Stops Make printable on whichever model it is running, on screen or not.
@@ -1433,6 +1435,8 @@
         },
         refresh: () => scheduleList(0),
         locked: () => !!lockReason(),
+        // Why tabs are paused, in words, or '': for waiting quietly (incoming.js) rather than saying so.
+        lockReason,
         explainLock,
         guard: guardApi,
         // What the graphics card keeps for tabs not on screen (for checks and the console).

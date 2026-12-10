@@ -493,7 +493,7 @@ def tabs_to_restore(info: dict) -> list:
         seen.add(folder)
         out.append({"id": entry.get("id"), "folder": os.path.join(run_dir, folder),
                     "name": entry.get("name"), "file_path": entry.get("file_path"),
-                    "keep": entry.get("keep"), "listed": True})
+                    "keep": entry.get("keep"), "stamp": entry.get("stamp"), "listed": True})
     for folder in info.get("tabs") or tab_folders(run_dir):
         if folder in seen or folder in closed or folder in damaged:
             continue

@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.10.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.11.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -57,6 +57,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Colour from few spools | One filament per colour | **Full colour**: every colour of the model mixed from C, M, Y, white and black, exported as Bambu Studio mixed filaments, layer bands or dithered patches (flat tops mixed too) |
 | Cost and time | Slice it to find out | **Grams, money and hours before you slice**, honest about how far off they may be |
 | Opening a file | A row of identical Windows icons | Meshwright's **own browser, with a picture of every model** and its triangle count |
+| From ComfyUI | Save, find the file, open it | **Send to Meshwright 📤** node opens the model here, or **watch a folder** and every new model opens by itself |
 | Automation | GUI only | **MCP server** + Python API on the identical engine |
 
 ---
@@ -66,7 +67,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.10.0.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.11.0.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -566,7 +567,7 @@ the installed program is its own server:
 } }
 ```
 
-89 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+90 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once, from a ZIP or a web link), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
 retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, printer check and your own printers, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and
@@ -589,7 +590,7 @@ Every input is validated, every call is guarded and undoable. See **[docs/MCP.md
 
 ## Supported formats
 
-**In** — BLEND · OBJ · FBX · GLB · GLTF · STL · PLY · 3MF · DAE · OFF · 3DS, a ZIP of any of them, or a web link to one
+**In** — BLEND · OBJ · FBX · GLB · GLTF · STL · PLY · 3MF · DAE · OFF · 3DS, a ZIP of any of them, or a web link to one — or sent from ComfyUI, or saved into a watched folder
 **Out** — STL (binary) · OBJ · PLY · OFF · GLB · glTF · 3MF · JSON report · PBR texture pack
 
 Textures come in embedded in the file or as companion images beside it, and go back out in OBJ,

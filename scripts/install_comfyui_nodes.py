@@ -13,6 +13,23 @@ NODE_SOURCE_DIR = os.path.join(REPO_ROOT, "comfyui_nodes", "Geekatplay-3D-MeshFi
 FOLDER_NAME = "Geekatplay-3D-MeshFix"
 
 
+def meshwright_launch_command(frozen=None, executable=None, root=REPO_ROOT) -> list[str] | None:
+    """The command that starts this Meshwright (a model path is added after it): the
+    installed Meshwright.exe, or, run from source, the project's Python with the launcher."""
+    frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
+    executable = executable or sys.executable
+    if frozen:
+        return [executable] if os.path.isfile(executable) else None
+    launcher = os.path.join(root, "packaging", "launcher.py")
+    if not os.path.isfile(launcher):
+        return None
+    for python in (os.path.join(root, ".venv", "Scripts", "pythonw.exe"),
+                   os.path.join(os.path.dirname(executable), "pythonw.exe"), executable):
+        if os.path.isfile(python):
+            return [python, launcher]
+    return None
+
+
 def detect_comfyui_installations() -> list[str]:
     """Finds common ComfyUI install directories on Windows."""
     candidates = []
@@ -120,6 +137,10 @@ def install_nodes(target_path: str) -> dict:
         "meshwright_root": REPO_ROOT.replace("\\", "/"),
         "meshwright_venv": venv_dir.replace("\\", "/") if os.path.isdir(venv_dir) else ""
     }
+    # How the Send to Meshwright node starts Meshwright when no window is open.
+    launch = meshwright_launch_command()
+    if launch:
+        cfg["meshwright_launch"] = launch
     cfg_file = os.path.join(dest_folder, "meshwright_config.json")
     with open(cfg_file, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)

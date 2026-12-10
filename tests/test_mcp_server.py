@@ -45,10 +45,34 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
     for tool in tools.tools:
         assert tool.description and tool.annotations is not None, tool.name
     # docs/MCP.md and the README give this count; change them with it.
-    assert len(tools.tools) == 89
+    assert len(tools.tools) == 90
     looks = {t.name for t in tools.tools if t.annotations.read_only_hint}
     assert {"analyze", "snapshot", "check_printer", "check_walls", "colour_info", "states"} <= looks
     assert not looks & {"repair", "export_model", "thicken_walls", "close_model"}
+
+
+def test_an_assistant_can_show_a_saved_model_in_the_persons_window(tmp_path):
+    """show_in_window hands a file to the open Meshwright window (engine/inbox.py)."""
+    from engine.inbox import InboxServer
+    model = tmp_path / "for you.stl"
+    import trimesh
+    trimesh.creation.box().export(str(model))
+
+    async def work(client):
+        closed = await _json(client, "show_in_window", {"path": str(model)})
+        assert closed["success"] is False and "not open" in closed["error"]
+        opened = []
+        server = InboxServer(lambda p, s: opened.append((p, s)))
+        server.start()
+        try:
+            shown = await _json(client, "show_in_window", {"path": str(model)})
+        finally:
+            server.stop()
+        assert shown["success"] and shown["sent"] == str(model) and "for you.stl" in shown["message"]
+        assert opened == [(str(model), "assistant")]
+        wrong = await _json(client, "show_in_window", {"path": str(tmp_path / "notes.txt")})
+        assert wrong["success"] is False and "not a model" in wrong["error"]
+    _session(work)
 
 
 def test_an_assistant_can_open_look_fix_and_save(tmp_path):

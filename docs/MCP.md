@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-89 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+90 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -68,6 +68,7 @@ that `undo` takes back) or *saving* (writes a file).
 | `load_demo` | — | Open the built-in test object in place of the active model |
 | `open_model` | `path`, `keep=[names]`, `model` | Open a model (or one from a ZIP) beside the ones already open and make it active (see [Several models](#several-models)) |
 | `open_link` | `url`, `model`, `new_tab=true` | Download a model or a ZIP of models from an http(s) link and open it. Internet addresses only (never this computer or the local network), 2 GB at most; Dropbox, GitHub and Google Drive share links work; a model's web page is refused with what to do |
+| `show_in_window` | `path` | Open a model file (or a ZIP) in the Meshwright window the person has open, in a tab of its own, so they can see it there; for example a file just saved with `export_model`. Fails, saying so, when no window is open. Files on this computer's own drives only |
 | `list_models` | — | The open models: `model_id`, name, file, faces, state, changed or not, put away on disk or not, active or not |
 | `use_model` | `model_id` | Make another open model the active one and return its diagnostics |
 | `close_model` | `model_id=""` | Close one model (the active one if empty) and drop its history |

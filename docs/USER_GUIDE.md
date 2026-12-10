@@ -65,6 +65,47 @@ Loading shows every step in the **Activity console** (top-right button, or <kbd>
 which parser is used, the triangle count, vertex merging, analysis and timings. A two-million-triangle
 model takes roughly 20 seconds.
 
+### Straight from ComfyUI, or from a folder
+
+**Send to Meshwright 📤** is a ComfyUI node: put it at the end of a workflow and the model it makes
+opens in Meshwright, in a tab of its own, every time the workflow runs.
+
+1. In Meshwright, click **ComfyUI Nodes** at the top and install the nodes (again, if you installed
+   them before 2.11, to get this one). Restart ComfyUI.
+2. In ComfyUI, add **Send to Meshwright 📤** (in *Meshwright 3D*). Connect either a **mesh**, or the
+   **file path** a save node gives out (for example Hunyuan3D's `glb_path`).
+3. Run the workflow. If Meshwright is not open, the node starts it with the model (turn
+   *start_meshwright* off to only send to a window already open).
+
+**Watch a folder** (in the Open dialog, or **Watch ComfyUI's output folder…** in the ComfyUI Nodes
+window) works with anything that saves files: ComfyUI, Blender's Export, a download folder. Choose the
+folder and press **Watch**; every new model saved there while Meshwright is open opens by itself.
+
+- Models already in the folder are left alone, and a model still being saved waits until it is
+  finished. Only models and ZIPs open.
+- If a whole folder of models is copied in at once, the newest three open and Meshwright says how
+  many more arrived; open those with Open model.
+- **Include subfolders** looks three folders deep. Meshwright's own folder cannot be watched.
+- A model saved again under the same name opens as the new version, beside the tab of the old one,
+  which keeps whatever you did in it.
+- **Watching: …** at the top shows the folder; click it to change or stop. The folder is watched
+  again the next time Meshwright starts. If it goes away (a drive taken out), watching stops and says so.
+- Nothing opens over a dialog or while a model pack or batch fix is running; the models wait and
+  open one after another when it finishes. A ZIP or a scene with several models still asks which
+  one to open, as it does when you open it yourself.
+- What Meshwright saves into the watched folder itself (an export, a batch fix's copies, a model
+  pack) is not opened again.
+- Two Meshwright windows open at once both watch the folder, so a new model opens in both.
+
+How the node reaches Meshwright: the window listens on this computer only, with a password that is
+new each time Meshwright starts and that only your Windows account can read
+(`%LOCALAPPDATA%\Meshwright\inbox.json`). Web pages cannot use it, and it opens model files on this
+computer's own drives, nothing else. To turn it off, untick **Let ComfyUI and AI assistants send models
+to this window** in Watch a folder.
+
+Windows' **Open with → Meshwright** (or `Meshwright.exe model.glb`) also opens the model in the window
+already open instead of starting a second one.
+
 ## Tabs — several models at once
 
 Every model you open gets a **tab** along the top of the 3D view, with its name on it. Click a tab
@@ -1069,6 +1110,10 @@ Then ask in plain words: *"Use Meshwright to fix D:\models\dragon.fbx for printi
 so a Meshwright window you have open is not touched, and your original file is never changed. It can
 see the model through pictures it asks Meshwright for. The Model pack's pictures and turntable videos
 still come from this window. Everything it can do is listed in [MCP.md](MCP.md).
+
+To show you what it made, the assistant can open a file it saved in **your** Meshwright window, in a
+tab of its own (`show_in_window`). That needs the window open and *Let ComfyUI and AI assistants send
+models to this window* ticked (it is, unless you turned it off).
 
 ## The viewport
 

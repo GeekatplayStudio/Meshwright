@@ -39,15 +39,27 @@ if meshwright_venv and os.path.isdir(meshwright_venv):
     if os.path.isdir(_site_packages) and _site_packages not in sys.path:
         sys.path.append(_site_packages)
 
-from .nodes import NODE_CLASS_MAPPINGS as MESH_NODE_CLASS_MAPPINGS
-from .nodes import NODE_DISPLAY_NAME_MAPPINGS as MESH_NODE_DISPLAY_NAME_MAPPINGS
-from .texture_nodes import (
-    TEXTURE_NODE_CLASS_MAPPINGS,
-    TEXTURE_NODE_DISPLAY_NAME_MAPPINGS,
-)
+# Send to Meshwright needs nothing but Python itself, so it is loaded first and on its
+# own: if the mesh nodes cannot load (a library missing in this ComfyUI), it still works.
+from .send_node import SEND_NODE_CLASS_MAPPINGS, SEND_NODE_DISPLAY_NAME_MAPPINGS
 
-NODE_CLASS_MAPPINGS = {**MESH_NODE_CLASS_MAPPINGS, **TEXTURE_NODE_CLASS_MAPPINGS}
-NODE_DISPLAY_NAME_MAPPINGS = {**MESH_NODE_DISPLAY_NAME_MAPPINGS, **TEXTURE_NODE_DISPLAY_NAME_MAPPINGS}
+NODE_CLASS_MAPPINGS = dict(SEND_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS = dict(SEND_NODE_DISPLAY_NAME_MAPPINGS)
+
+try:
+    from .nodes import NODE_CLASS_MAPPINGS as MESH_NODE_CLASS_MAPPINGS
+    from .nodes import NODE_DISPLAY_NAME_MAPPINGS as MESH_NODE_DISPLAY_NAME_MAPPINGS
+    NODE_CLASS_MAPPINGS.update(MESH_NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(MESH_NODE_DISPLAY_NAME_MAPPINGS)
+except Exception as e:
+    print(f"[Meshwright] The mesh nodes could not be loaded ({e}); Send to Meshwright still works.")
+
+try:
+    from .texture_nodes import TEXTURE_NODE_CLASS_MAPPINGS, TEXTURE_NODE_DISPLAY_NAME_MAPPINGS
+    NODE_CLASS_MAPPINGS.update(TEXTURE_NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(TEXTURE_NODE_DISPLAY_NAME_MAPPINGS)
+except Exception as e:
+    print(f"[Meshwright] The texture nodes could not be loaded ({e}).")
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]
 

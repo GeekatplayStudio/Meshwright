@@ -116,6 +116,9 @@ hiddenimports = [
     "engine.slicers",
     "engine.filament_changes",
     "engine.cost",
+    # Imported lazily by app.py and the launcher: a watched folder, Send to Meshwright.
+    "engine.watch",
+    "engine.inbox",
     # Imported lazily by the service: Weld selected.
     "engine.weld",
     # Imported lazily by the service: Stand for printing (with scipy's hull and point tree).
