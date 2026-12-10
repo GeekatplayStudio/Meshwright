@@ -6,10 +6,253 @@
     <title>Meshwright — Geekatplay Studio</title>
     <link rel="icon" type="image/png" href="assets/icon.png">
     <link rel="stylesheet" href="css/style.css">
-    <!-- Three.js and its controls as one classic script; see scripts/vendor-three.js for why. -->
-    <script src="vendor/three.bundle.min.js"></script>
+    <!-- The start-up splash, styled here so it paints with the first frame: nothing in it
+         waits for a script, a web font or the engine. The colours are the tokens on :root
+         in style.css, which the page waits for anyway. Three.js is loaded at the end of
+         the body (before viewer.js), so its 800 KB no longer hold back the first paint. -->
+    <style>
+        .nosplash #splash { display: none; }
+        #splash {
+            position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+            padding: 24px; cursor: pointer; outline: none;
+            background: color-mix(in srgb, var(--bg) 74%, transparent);
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+            font-family: var(--font); color: var(--text); opacity: 1; transition: opacity .15s ease;
+        }
+        #splash.splash-out { opacity: 0; }
+        .splash-card {
+            position: relative; width: 460px; max-width: 100%; overflow: hidden;
+            background: var(--bg-2); border: 1px solid var(--line); border-radius: 14px;
+            padding: 28px 30px 18px; text-align: center; line-height: 1.5;
+            box-shadow: 0 24px 64px color-mix(in srgb, black 55%, transparent);
+        }
+        .splash-card::before {
+            content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+            background: linear-gradient(90deg, var(--accent), var(--accent-2));
+        }
+        .splash-mark { display: block; width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 15px; }
+        .splash-name { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: .2px; }
+        .splash-version {
+            display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 8px; border-radius: 10px;
+            background: var(--bg-3); border: 1px solid var(--line); color: var(--muted);
+            font-family: var(--mono); font-size: 11px; font-weight: 400; letter-spacing: 0;
+        }
+        .splash-version:empty { display: none; }
+        .splash-by { margin: 2px 0 0; color: var(--accent-2); font-size: 12.5px; }
+        .splash-lead { margin: 18px 0 4px; font-size: 16px; font-weight: 600; }
+        .splash-what { margin: 0 auto; max-width: 380px; color: var(--muted); font-size: 13px; }
+        .splash-ask {
+            margin: 20px -30px 0; padding: 16px 30px 2px; border-top: 1px solid var(--line);
+        }
+        .splash-label { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+        .splash-coffee + .splash-label { margin-top: 16px; }
+        .splash-coffee {
+            display: inline-block; padding: 9px 20px; border-radius: 8px; font-weight: 600; font-size: 13.5px;
+            background: var(--accent); color: var(--bg); text-decoration: none;
+        }
+        .splash-coffee:hover { background: var(--accent-2); }
+        .yt-links { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+        .yt-link {
+            display: inline-flex; align-items: center; gap: 9px; padding: 7px 14px 7px 10px; min-width: 176px;
+            border-radius: 8px; background: var(--bg-3); border: 1px solid var(--line);
+            color: var(--text); text-decoration: none; text-align: left; line-height: 1.25;
+        }
+        .yt-link:hover { border-color: var(--muted); }
+        .yt-link svg { flex: none; width: 22px; height: 16px; color: var(--bad); }
+        .yt-link strong { display: block; font-size: 13px; font-weight: 600; }
+        .yt-link small { display: block; color: var(--muted); font-size: 11px; }
+        #splash a:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+        .splash-hint { margin: 18px 0 0; color: var(--muted); font-size: 11.5px; }
+        .splash-hint kbd {
+            font-family: var(--mono); font-size: 10.5px; padding: 0 5px; border-radius: 4px;
+            background: var(--bg-3); border: 1px solid var(--line);
+        }
+        @media (prefers-reduced-motion: reduce) { #splash { transition: none; } }
+    </style>
+    <!-- No splash for a page that asks for none (?nosplash or #nosplash): set before
+         the body is drawn, so it never flashes up. -->
+    <script>if (/[?&#]nosplash\b/.test(location.search + location.hash)) document.documentElement.classList.add('nosplash');</script>
 </head>
 <body>
+<!-- Start-up splash: what Meshwright is, and how to support it. A click or tap anywhere
+     but its links closes it, and so do Esc and Enter; its links open in the web browser
+     and leave it up. Its script follows straight after, so it is live as soon as drawn. -->
+<div id="splash" role="dialog" aria-modal="true" aria-label="Welcome to Meshwright" aria-describedby="splashWhat" tabindex="-1">
+    <div class="splash-card">
+        <img class="splash-mark" src="assets/icon.png" width="64" height="64" alt="">
+        <h1 class="splash-name">Meshwright <span class="splash-version" id="splashVersion"></span></h1>
+        <p class="splash-by">Made by Geekatplay Studio</p>
+        <p class="splash-lead">Get your 3D models ready to print</p>
+        <p class="splash-what" id="splashWhat">Meshwright checks your 3D models (OBJ, FBX, GLB, STL and more), repairs
+            what would spoil the print, and prepares them for filament or resin printers, colour included.</p>
+        <div class="splash-ask">
+            <p class="splash-label">If Meshwright helps you, you can support it:</p>
+            <a class="splash-coffee" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee"
+               title="Opens in your web browser">&#9749; Buy me a coffee</a>
+            <p class="splash-label">Please subscribe on YouTube for tutorials and new features:</p>
+            <div class="yt-links">
+                <a class="yt-link" href="https://www.youtube.com/@geekatplay" data-url="https://www.youtube.com/@geekatplay"
+                   title="Opens in your web browser" aria-label="Subscribe to @geekatplay on YouTube, in English">
+                    <svg viewBox="0 0 22 16" aria-hidden="true"><rect width="22" height="16" rx="4.5" fill="currentColor"/><path d="M9 4.6v6.8l5.8-3.4z" fill="var(--text)"/></svg>
+                    <span><strong>@geekatplay</strong><small>in English</small></span></a>
+                <a class="yt-link" href="https://www.youtube.com/@geekatplay-ru" data-url="https://www.youtube.com/@geekatplay-ru"
+                   title="Opens in your web browser" aria-label="Subscribe to @geekatplay-ru on YouTube, in Russian">
+                    <svg viewBox="0 0 22 16" aria-hidden="true"><rect width="22" height="16" rx="4.5" fill="currentColor"/><path d="M9 4.6v6.8l5.8-3.4z" fill="var(--text)"/></svg>
+                    <span><strong>@geekatplay-ru</strong><small>in Russian</small></span></a>
+            </div>
+        </div>
+        <p class="splash-hint">Click anywhere to start &middot; or press <kbd>Enter</kbd></p>
+    </div>
+</div>
+<script id="splashScript">
+/*
+ * The splash's own few lines, inline so they need no file. Closing fades it out in
+ * 150 ms (at once when the system asks for less motion) and then takes it out of the
+ * page, so it costs nothing afterwards. Automation never sees it: ?nosplash or
+ * #nosplash in the address keeps it away, and so does a driver installing its error
+ * collector (window.__errs = [], the step every app-driver run takes before it clicks
+ * anything), which closes it at once. window.meshwrightSplash.close() does the same.
+ */
+(function () {
+    var root = document.getElementById('splash');
+    var focusBefore = null;
+    var gone = false;
+
+    /* The link a click landed on, or null: a click on a link opens it and leaves the
+       splash up; a click anywhere else closes it. `node` walks up to `stop`. */
+    function linkOf(node, stop) {
+        for (; node && node !== stop; node = node.parentNode) {
+            if (node.tagName === 'A' && node.getAttribute && node.getAttribute('data-url')) return node;
+        }
+        return null;
+    }
+    function dismisses(target, stop) { return !linkOf(target, stop); }
+
+    /* What a key does while the splash is up: 'close' (Esc, Enter not on a link),
+       'link' (Enter on a link: it opens), 'trap' (Tab stays inside), 'pass' (Shift and
+       the like) or 'close-pass' (anything else closes it and still does its own job,
+       so Ctrl+O opens a model straight away). */
+    function keyAction(e, onLink) {
+        var k = e.key;
+        if (k === 'Escape') return 'close';
+        if (k === 'Enter') return onLink ? 'link' : 'close';
+        if (k === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) return 'trap';
+        if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock', 'AltGraph', 'Fn'].indexOf(k) >= 0) return 'pass';
+        return 'close-pass';
+    }
+
+    function api() { return (window.pywebview && window.pywebview.api) || null; }
+
+    /* In the web browser, never in this window. The bridge opens the addresses it
+       knows; anything it turns down goes through window.open, which the desktop
+       window also hands to the web browser. */
+    function openExternal(url) {
+        var browser = function () { window.open(url, '_blank', 'noopener'); };
+        var a = api();
+        if (!a || !a.open_url) return browser();
+        try {
+            Promise.resolve(a.open_url(url)).then(function (r) { if (!r || !r.success) browser(); }, browser);
+        } catch (err) { browser(); }
+    }
+
+    function stop(e) { e.stopPropagation(); }
+
+    function onClick(e) {
+        e.stopPropagation();
+        var link = linkOf(e.target, root);
+        if (link) { e.preventDefault(); openExternal(link.getAttribute('data-url')); return; }
+        close();
+    }
+
+    function links() { return root ? Array.prototype.slice.call(root.querySelectorAll('a[data-url]')) : []; }
+
+    function onKey(e) {
+        var link = linkOf(document.activeElement, root);
+        var act = keyAction(e, !!link);
+        if (act === 'pass') return;
+        if (act === 'close-pass') { close(); return; }
+        e.stopImmediatePropagation();
+        if (act === 'close') { e.preventDefault(); close(); return; }
+        if (act === 'trap') {
+            var list = links();
+            if (!list.length) { e.preventDefault(); return; }
+            var at = list.indexOf(document.activeElement);
+            var next = at < 0 ? (e.shiftKey ? list.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + list.length) % list.length;
+            e.preventDefault();
+            list[next].focus();
+        }
+        // 'link': Enter's own click on the link opens it, through onClick
+    }
+
+    /* A model dragged onto the window: step aside at once so it lands on the 3D view. */
+    function onDrag(e) { e.preventDefault(); close(true); }
+
+    function trapGet() { return undefined; }
+
+    function close(now) {
+        if (gone) return;
+        gone = true;
+        window.removeEventListener('keydown', onKey, true);
+        // Give window.__errs back as it was, unless a driver has just set it.
+        var held = Object.getOwnPropertyDescriptor(window, '__errs');
+        if (held && held.get === trapGet) delete window.__errs;
+        if (!root || !root.parentNode) return;
+        var el = root;
+        var quick = now === true || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        var remove = function () { if (el.parentNode) el.parentNode.removeChild(el); };
+        if (quick) remove();
+        else { el.classList.add('splash-out'); setTimeout(remove, 150); }
+        // Focus back to the app: where it was, else the button that opens a model.
+        var back = focusBefore && focusBefore !== document.body && document.contains(focusBefore) ? focusBefore
+            : document.getElementById('btnOpen');
+        if (back && back.focus) back.focus({ preventScroll: true });
+        else if (document.activeElement && document.activeElement.blur && root.contains(document.activeElement)) document.activeElement.blur();
+    }
+
+    function showVersion() {
+        var a = api();
+        if (gone || !a || !a.about_info) return;
+        Promise.resolve(a.about_info()).then(function (info) {
+            var slot = document.getElementById('splashVersion');
+            if (slot && info && info.success && info.version) slot.textContent = 'v' + info.version;
+        }, function () { /* the splash reads well without it */ });
+    }
+
+    window.meshwrightSplash = {
+        close: function () { close(true); },
+        get open() { return !gone; },
+        dismisses: dismisses,
+        keyAction: keyAction,
+    };
+
+    var asked = /[?&#]nosplash\b/.test((location.search || '') + (location.hash || ''));
+    if (!root || asked || '__errs' in window) { close(true); return; }
+
+    root.addEventListener('click', onClick);
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick', 'wheel', 'touchstart']
+        .forEach(function (type) { root.addEventListener(type, stop, { passive: true }); });
+    root.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); });
+    ['dragenter', 'dragover', 'drop'].forEach(function (type) { root.addEventListener(type, onDrag); });
+    window.addEventListener('keydown', onKey, true);
+
+    // An app-driver run installs window.__errs before it clicks anything: close then.
+    try {
+        Object.defineProperty(window, '__errs', {
+            configurable: true, enumerable: false,
+            get: trapGet,
+            set: function (v) {
+                Object.defineProperty(window, '__errs', { value: v, writable: true, configurable: true, enumerable: true });
+                close(true);
+            },
+        });
+    } catch (err) { /* a page that cannot have it simply keeps the splash */ }
+
+    focusBefore = document.activeElement;
+    root.focus({ preventScroll: true });
+    if (api()) showVersion();
+    else window.addEventListener('pywebviewready', showVersion, { once: true });
+})();
+</script>
 <div class="app">
 
     <header class="topbar">
@@ -1171,14 +1414,24 @@
                             detail in it is something that machine can physically make &mdash; nozzle size on a
                             filament printer, screen pixel on a resin one. Anything too fine is listed and can be
                             clicked to light it up on the model. It reports only; it changes nothing.</p>
+                            <!-- My printers (myprinters.js): one click chooses one; shown once there are any -->
+                            <div class="myp-chips hidden" id="myPrinterChips" role="group" aria-labelledby="myPrinterChipsLabel">
+                                <div class="myp-chips-head">
+                                    <span class="myp-chips-label" id="myPrinterChipsLabel">My printers</span>
+                                    <button type="button" class="link" id="btnMyPrintersManage">Edit the list…</button>
+                                </div>
+                                <div class="myp-chip-list" id="myPrinterChipList"></div>
+                            </div>
                             <div class="row">
-                                <span>Maker</span>
+                                <label class="row-label" for="printerMaker">Maker</label>
                                 <select id="printerMaker"></select>
                             </div>
                             <div class="row">
-                                <span>Model</span>
+                                <label class="row-label" for="printerModel">Model</label>
                                 <select id="printerModel"></select>
                             </div>
+                            <!-- ☆ Add to My printers, or ★ when it is one already (myprinters.js) -->
+                            <div class="myp-star" id="myPrinterStar"></div>
                             <p class="hint" id="printerSpec">–</p>
                             <div class="row two" id="printerTune">
                                 <label><span id="printerUnitLabel">Nozzle (mm)</span>
@@ -1298,7 +1551,8 @@
                                     <input type="number" id="costPrice" min="0" step="0.5" placeholder="optional">
                                 </span>
                             </div>
-                            <p class="hint" id="costPriceHint">What a 1 kg spool of this filament costs. Leave it empty to skip the money.</p>
+                            <p class="hint"><span id="costPriceHint">What a 1 kg spool of this filament costs. Leave it empty to skip the money.</span>
+                                <button type="button" class="link hidden" id="btnCostMyPrice">Change it in My printers</button></p>
                             <div class="hidden" id="costPurgeField">
                                 <label class="colour-inline" for="costPurge"><span>Purged at each filament change (g)</span>
                                     <input type="number" id="costPurge" min="0" max="50" step="0.05"></label>
@@ -1582,6 +1836,22 @@
         </div>
         <a class="donate" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee">&#9749; Buy me a coffee &mdash; support Meshwright development</a>
 
+        <!-- The two YouTube channels; .yt-link is styled with the splash, in <head> -->
+        <section class="about-youtube">
+            <h3>Subscribe on YouTube</h3>
+            <p>Tutorials and new features, step by step. Please subscribe: it helps Meshwright keep growing.</p>
+            <div class="yt-links">
+                <a class="yt-link" href="https://www.youtube.com/@geekatplay" data-url="https://www.youtube.com/@geekatplay"
+                   title="Opens in your web browser" aria-label="Subscribe to @geekatplay on YouTube, in English">
+                    <svg viewBox="0 0 22 16" aria-hidden="true"><rect width="22" height="16" rx="4.5" fill="currentColor"/><path d="M9 4.6v6.8l5.8-3.4z" fill="var(--text)"/></svg>
+                    <span><strong>@geekatplay</strong><small>in English</small></span></a>
+                <a class="yt-link" href="https://www.youtube.com/@geekatplay-ru" data-url="https://www.youtube.com/@geekatplay-ru"
+                   title="Opens in your web browser" aria-label="Subscribe to @geekatplay-ru on YouTube, in Russian">
+                    <svg viewBox="0 0 22 16" aria-hidden="true"><rect width="22" height="16" rx="4.5" fill="currentColor"/><path d="M9 4.6v6.8l5.8-3.4z" fill="var(--text)"/></svg>
+                    <span><strong>@geekatplay-ru</strong><small>in Russian</small></span></a>
+            </div>
+        </section>
+
         <!-- Updates (updater.js): the version, a check on demand, and the daily check's switch -->
         <section class="about-updates" id="aboutUpdates">
             <h3>Updates</h3>
@@ -1628,6 +1898,83 @@
 
         <a class="donate" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee">&#9749; Buy me a coffee &mdash; geekatplay.gumroad.com/coffee</a>
         <p class="small center">&copy; Geekatplay Studio &middot; Vladimir Chopine &middot; <a href="https://www.geekatplay.com" data-url="https://www.geekatplay.com">geekatplay.com</a></p>
+    </div>
+</div>
+
+<!-- My printers (myprinters.js): the printers this person owns, first in Print check's list.
+     Kept in this PC's settings (engine/my_printers.py), not in the model, so there is no
+     undo: Remove asks first, through #modal, which comes after this so it shows on top. -->
+<div class="modal hidden" id="myPrinters" role="dialog" aria-modal="true" aria-labelledby="mypTitle">
+    <div class="modal-card myp-card">
+        <button type="button" class="about-close" id="btnMypClose" title="Close (Esc)" aria-label="Close My printers">&times;</button>
+        <h2 id="mypTitle">My printers</h2>
+
+        <div id="mypListView">
+            <p class="hint">The printers you own, at the top of the printer list in Print check, each with the
+            nozzle fitted, the spools loaded and what they cost you. Kept on this PC, for every model.</p>
+            <ul class="myp-items" id="mypItems" aria-label="My printers"></ul>
+            <p class="myp-empty hidden" id="mypEmpty">None yet. In Print check, choose the printer you own and press
+                <strong>&#9734; Add to My printers</strong>. If it is not in the list, create it here.</p>
+            <div class="modal-actions">
+                <button type="button" class="btn" id="btnMypCreate">Create your own printer…</button>
+                <button type="button" class="btn btn-primary" id="btnMypDone">Done</button>
+            </div>
+        </div>
+
+        <form class="myp-form hidden" id="mypForm" novalidate autocomplete="off">
+            <p class="hint" id="mypBased"></p>
+            <label class="myp-field" for="mypName"><span>Name</span>
+                <input type="text" id="mypName" maxlength="40" spellcheck="false" aria-describedby="mypNameHint"></label>
+            <p class="hint" id="mypNameHint">What you call it, so you can tell your printers apart.</p>
+
+            <fieldset class="myp-set" id="mypKind">
+                <legend>Kind of printer</legend>
+                <div class="myp-kind">
+                    <label class="check"><input type="radio" name="mypTech" value="fdm" id="mypTechFdm"><span>Filament (FDM)</span></label>
+                    <label class="check"><input type="radio" name="mypTech" value="resin" id="mypTechResin"><span>Resin</span></label>
+                </div>
+            </fieldset>
+
+            <fieldset class="myp-set" id="mypBuild">
+                <legend>Build size (mm)</legend>
+                <div class="myp-grid three">
+                    <label for="mypWidth"><span>Width</span><input type="text" id="mypWidth" inputmode="decimal" placeholder="220"></label>
+                    <label for="mypDepth"><span>Depth</span><input type="text" id="mypDepth" inputmode="decimal" placeholder="220"></label>
+                    <label for="mypHeight"><span>Height</span><input type="text" id="mypHeight" inputmode="decimal" placeholder="250"></label>
+                </div>
+                <p class="hint">The biggest print it can make, from its specifications.</p>
+            </fieldset>
+
+            <div class="myp-grid">
+                <label id="mypNozzleField" for="mypNozzle"><span>Nozzle fitted (mm)</span>
+                    <input type="text" id="mypNozzle" inputmode="decimal" placeholder="0.4"></label>
+                <label id="mypPixelField" for="mypPixel"><span>Pixel size (µm)</span>
+                    <input type="text" id="mypPixel" inputmode="decimal" placeholder="22"></label>
+                <label for="mypLayer"><span>Layer height (mm)</span>
+                    <input type="text" id="mypLayer" inputmode="decimal"></label>
+            </div>
+            <p class="hint" id="mypUnitHint"></p>
+
+            <fieldset class="myp-set" id="mypSpoolsField">
+                <legend>Spools loaded</legend>
+                <p class="hint">The filaments in the printer now. Price is what a 1 kg spool of it costs; leave it empty
+                to use the printer's price below.</p>
+                <ul class="myp-spools" id="mypSpools" aria-label="Spools loaded"></ul>
+                <p class="hint" id="mypSpoolsNone">No spools listed.</p>
+                <button type="button" class="btn small" id="btnMypSpoolAdd">+ Add a spool</button>
+                <datalist id="mypMaterials"></datalist>
+            </fieldset>
+
+            <label class="myp-field" for="mypPrice"><span id="mypPriceLabel">Price of a 1 kg spool</span>
+                <input type="text" id="mypPrice" inputmode="decimal" placeholder="optional" aria-describedby="mypPriceHint"></label>
+            <p class="hint" id="mypPriceHint">Used by Cost and time when its price box is empty.</p>
+
+            <p class="myp-error hidden" id="mypError" role="alert"></p>
+            <div class="modal-actions">
+                <button type="button" class="btn" id="btnMypBack">Back</button>
+                <button type="submit" class="btn btn-primary" id="btnMypSave">Save</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -1784,6 +2131,9 @@
     </div>
 </div>
 
+<!-- Three.js and its controls as one classic script; see scripts/vendor-three.js for why.
+     Here rather than in <head> so the page (and the splash) is drawn before it is read. -->
+<script src="vendor/three.bundle.min.js"></script>
 <script src="js/viewer.js"></script>
 <script src="js/browser.js"></script>
 <script src="js/preview_transport.js"></script>
@@ -1795,6 +2145,7 @@
 <script src="js/filaments.js"></script>
 <script src="js/mix.js"></script>
 <script src="js/printer.js"></script>
+<script src="js/myprinters.js"></script>
 <script src="js/parts.js"></script>
 <script src="js/weld.js"></script>
 <script src="js/cut.js"></script>

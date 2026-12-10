@@ -2898,6 +2898,33 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         from engine import printers as P
         return {"success": True, **P.catalogue()}
 
+    # ---------------------------------------------------------------- my printers
+    def list_my_printers(self) -> dict:
+        """The printers this person owns: nickname, the catalogue machine, nozzle, spools, prices."""
+        from engine import my_printers as MY
+        return {"success": True, "printers": MY.listing()}
+
+    def save_my_printer(self, printer: dict, merge: bool = False) -> dict:
+        """Add one of my printers, or change it (same id). Every field checked; refused in
+        words. `merge`: fields not given keep what was kept."""
+        from engine import my_printers as MY
+        try:
+            out = MY.save(printer, merge=bool(merge))
+        except MY.MyPrinterError as why:
+            raise ServiceError(str(why))
+        self.log(f"My printers: kept {out['printer']['nickname']}", "ok")
+        return {"success": True, **out}
+
+    def remove_my_printer(self, printer_ref: str) -> dict:
+        """Forget one of my printers, by id or nickname."""
+        from engine import my_printers as MY
+        try:
+            out = MY.remove(printer_ref)
+        except MY.MyPrinterError as why:
+            raise ServiceError(str(why))
+        self.log("My printers: removed one", "ok")
+        return {"success": True, **out}
+
     # ---------------------------------------------------------------- cost and time
     @staticmethod
     def _calibration_key(profile: dict) -> str:
@@ -2933,8 +2960,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 layer_mm=profile["layer_mm"], mm_per_unit=UNITS.UNITS[unit][1],
                 material=str(material or "PLA")[:12],
                 infill_percent=V.number(infill_percent, "infill_percent", 0.0, 100.0, C.DEFAULT_INFILL),
-                price_per_kg=V.number(price_per_kg, "price_per_kg", 0.0, 100000.0, 0.0),
-                price_per_litre=V.number(price_per_litre, "price_per_litre", 0.0, 100000.0, 0.0),
+                # An empty price box: the price kept with one of My printers, if any.
+                price_per_kg=V.number(price_per_kg, "price_per_kg", 0.0, 100000.0, 0.0)
+                or float((machine or {}).get("price_per_kg") or 0.0),
+                price_per_litre=V.number(price_per_litre, "price_per_litre", 0.0, 100000.0, 0.0)
+                or float((machine or {}).get("price_per_litre") or 0.0),
                 speed=C.speed_class(machine), changes=changes, change=change,
                 purge_g=None if purge < 0 else purge, calibration=calibration)
         except C.NotEstimable as why:

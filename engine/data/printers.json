@@ -1,4 +1,5 @@
 {
+ "version": 2,
  "machines": [
   {
    "maker": "Anycubic",
@@ -26,7 +27,70 @@
    "colour_system": "ACE Pro",
    "filaments": 4,
    "filaments_max": 8,
-   "filaments_source": "https://store.anycubic.com/collections/3d-printers/products/kobra-3-combo"
+   "filaments_source": "https://store.anycubic.com/collections/3d-printers/products/kobra-3-combo",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 8,
+    "units_max": 2
+   },
+   "slicer": "Anycubic Slicer Next",
+   "source": "https://wiki.anycubic.com/en/fdm-3d-printer/kobra-3-combo/quick-start-guide",
+   "sources": {
+    "build_note": "https://uk.anycubic.com/products/kobra-3-v2-combo",
+    "slicer": "https://anycubic.com/slicerNextDownload"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "build_note": "Kobra 3 V2 Combo is 255x255x260. An old Anycubic compare table shows 220x220x250 for the original Kobra 3.",
+   "notes": "Quick-start guide (via search index): 250x250x260, 0.4 mm standard (0.6/0.8 optional). 8 colours needs two ACE Pro plus the eight-colour feeding module. TPU is not supported through the ACE Pro.",
+   "colour_system_detail": "ACE Pro",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca"
+  },
+  {
+   "maker": "Anycubic",
+   "model": "Kobra 3 Max",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    420,
+    420,
+    500
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "ACE Pro",
+   "filaments": 4,
+   "filaments_max": 8,
+   "filaments_source": "https://store.anycubic.com/products/kobra-3-max-combo",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 8,
+    "units_max": 2
+   },
+   "slicer": "Anycubic Slicer Next",
+   "source": "https://store.anycubic.com/products/kobra-3-max-combo",
+   "sources": {
+    "nozzles": "https://wiki.anycubic.com/en/fdm-3d-printer/kobra-3-max/quick-start-guide"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "It exists. Store (via search index): '420*420*500mm Print Volume' (88 L). 8 colours needs two ACE Pro and the eight-colour feed module (FAQ); the V2 combo also ships only one ACE 2 Pro. Quick-start guide: 0.4 mm standard, 0.6/0.8 optional (V2 adds 0.25).",
+   "colour_system_detail": "ACE Pro (V2 Combo: ACE 2 Pro)",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
   },
   {
    "maker": "Anycubic",
@@ -42,7 +106,69 @@
    "colour_system": "ACE Pro",
    "filaments": 4,
    "filaments_max": 16,
-   "filaments_source": "https://store.anycubic.com/collections/3d-printers/products/kobra-s1-ace-2-pro-combo-3d-printer"
+   "filaments_source": "https://store.anycubic.com/collections/3d-printers/products/kobra-s1-ace-2-pro-combo-3d-printer",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 16
+   },
+   "slicer": "Anycubic Slicer Next",
+   "source": "https://wiki.anycubic.com/en/fdm-3d-printer/kobra-s1-combo/quick-start-guide",
+   "sources": {
+    "max_filaments": "https://ca.anycubic.com/products/kobra-s1-ace-2-pro-combo",
+    "layer_mm_default": "https://raw.githubusercontent.com/ANYCUBIC-3D/AnycubicSlicerNext/main/resources/profiles/Anycubic/machine/Anycubic%20Kobra%20S1%200.4%20nozzle.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Wiki (via search index): 250x250x250, 0.4 mm standard. Optional nozzles are listed as 0.25/0.6/0.8 (guide) or 0.2/0.6/0.8 (UK store). Layer range is 0.08-0.28 (FAQ) or 0.05-0.28 (store). Anycubic CA: first-gen ACE Pro combo 'supports up to 8-color printing' (2 ACE Pro). Slicer Next profile: 250x250x250, default '0.20mm Standard'. units_max left null: 8 colours implies two ACE Pro, but the S1 text I saw does not state the unit count. | Store title (via search index): 'Kobra S1 ACE 2 Pro Combo: 16-Color CoreXY 3D Printer'. units_max left null: the S1 text I saw states 16 colours but not the unit count (4 ACE 2 Pro is stated only on the S1 Max page). Store page fetch failed (429).",
+   "colour_system_detail": "ACE Pro",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca"
+  },
+  {
+   "maker": "Anycubic",
+   "model": "Kobra S1 Max",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    350,
+    350,
+    350
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "ACE 2 Pro",
+   "filaments": 4,
+   "filaments_max": 16,
+   "filaments_source": "https://store.anycubic.com/products/kobra-s1-max-combo",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "Anycubic Slicer Next",
+   "source": "https://store.anycubic.com/products/kobra-s1-max-combo",
+   "sources": {
+    "nozzles": "https://store.anycubic.com/products/kobra-s1-max",
+    "units_max": "https://wiki.anycubic.com/en/fdm-3d-printer/kobra-s1-max/faq"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "It exists. Store (via search index): '350x350x350mm3 Print Volume'; one ACE 2 Pro in the box. Four ACE 2 Pro plus two 4-in-1 hubs and one 2-in-1 hub give 16 colours. It does not work with the first-gen ACE Pro. Standard nozzle 0.4 mm (0.25/0.6/0.8 optional); a spare 0.6 is included.",
+   "colour_system_detail": "ACE 2 Pro",
+   "nozzles": [
+    {
+     "id": "main (hardened steel)",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
   },
   {
    "maker": "Artillery",
@@ -69,7 +195,34 @@
    "layer_mm": 0.2,
    "colour_system": "AMS lite",
    "filaments": 4,
-   "filaments_max": 4
+   "filaments_max": 16,
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://bambulab.com/en/a1/tech-specs",
+   "sources": {
+    "build_mm": "https://blog.bambulab.com/best-3d-printer-for-beginners/",
+    "nozzles": "https://us.store.bambulab.com/products/a1",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%200.4%20nozzle.json",
+    "units_max": "https://wiki.bambulab.com/en/a1/manual/ams-connection-guide",
+    "max_filaments": "https://www.matterhackers.com/about/the-ultimate-bambu-lab-ams-guide"
+   },
+   "checked": "2026-12-10",
+   "status": "secondary",
+   "notes": "Store (via search index): 0.4 mm stainless stock nozzle, '1-Clip' quick-swap hotend. Bambu's A1 FAQ (via search index) says only one AMS lite, so 4 colours with AMS lite. The AMS Hub route allows 4 full AMS units (wiki). 16 total is from MatterHackers (secondary). Bambu's pages give two different printer footprints (385 vs 465 mm wide). That does not affect build volume.",
+   "colour_system_detail": "AMS lite (combo); AMS / AMS 2 Pro / AMS HT via AMS Hub",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "bambu"
   },
   {
    "maker": "Bambu Lab",
@@ -84,7 +237,122 @@
    "layer_mm": 0.2,
    "colour_system": "AMS lite",
    "filaments": 4,
-   "filaments_max": 4
+   "filaments_max": 16,
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://bambulab.com/en/a1-mini/tech-specs",
+   "sources": {
+    "build_mm": "https://blog.bambulab.com/best-3d-printer-for-beginners/",
+    "nozzles": "https://bambulab.com/en/a1-mini/tech-specs",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%20mini%200.4%20nozzle.json",
+    "units_max": "https://wiki.bambulab.com/en/a1/manual/ams-connection-guide",
+    "max_filaments": "https://www.matterhackers.com/about/the-ultimate-bambu-lab-ams-guide"
+   },
+   "checked": "2026-12-10",
+   "status": "secondary",
+   "notes": "Tech-specs page via search index: 180x180x180, 0.4 mm stainless included (0.2/0.6/0.8 optional), hotend 'pops in and out with just 1 clip'. Slicer profile: printable 180x180x180, default '0.20mm Standard @BBL A1M'. Only one AMS lite; Bambu wiki (via search index) says A1 series takes up to four AMS/AMS 2 Pro/AMS HT through the AMS Hub, not mixed with AMS lite. The figure 16 is stated by MatterHackers (secondary); Bambu text seen gives units, not a colour total.",
+   "colour_system_detail": "AMS lite (combo); AMS / AMS 2 Pro / AMS HT via AMS Hub",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "bambu"
+  },
+  {
+   "maker": "Bambu Lab",
+   "model": "A2L",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    330,
+    320,
+    325
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "AMS lite",
+   "filaments": 4,
+   "filaments_max": 19,
+   "filaments_source": "https://blog.bambulab.com/bambu-lab-a2l-creative-playground-extra-large/",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 19,
+    "units_max": 5
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://blog.bambulab.com/bambu-lab-a2l-creative-playground-extra-large/",
+   "sources": {
+    "nozzles": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20A2L%200.4%20nozzle.json",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20A2L%200.4%20nozzle.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Blog: '330 x 320 x 325 mm build volume'; 'up to 4 AMS units and 1 AMS lite, enabling up to 19 colors'; combo has AMS lite. Slicer profile: printable 330x320, height 325, nozzle 0.4. Nozzle swap style is not stated in the sources read.",
+   "colour_system_detail": "AMS lite (combo); up to 4 AMS + 1 AMS lite",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "bambu"
+  },
+  {
+   "maker": "Bambu Lab",
+   "model": "H2C",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    305,
+    320,
+    325
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "Vortek + AMS 2 Pro",
+   "filaments": 4,
+   "filaments_max": 24,
+   "filaments_source": "https://blog.bambulab.com/bambu-lab-h2c-where-multi-material-vortek-system-meets-engineering-precision/",
+   "slots": {
+    "type": "hybrid",
+    "kit": 4,
+    "max_filaments": 24,
+    "units_max": 12,
+    "tools": 7
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://blog.bambulab.com/bambu-lab-h2c-where-multi-material-vortek-system-meets-engineering-precision/",
+   "sources": {
+    "nozzles": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20H2C%200.4%20nozzle.json",
+    "kit": "https://wiki.bambulab.com/en/h2c/manual/h2c-faq",
+    "units_max": "https://bambulab.com/en/h2c/faq",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20H2C%200.4%20nozzle.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "build_note": "Bambu blog: 'Single nozzle printing: 305 x 320 x 325 mm'; 'Dual nozzle printing: 300 x 320 x 325 mm'; 'Total volume for two nozzles: 330 x 320 x 325 mm'. Tech-specs page (via search index): '325mm*320mm*320mm (Left)'. Slicer profile: left nozzle x 0-325, right (Vortek) x 25-330, so 305 is the right-nozzle width. Height 325 vs 320 differs between Bambu pages.",
+   "notes": "Blog: Vortek 'supports six interchangeable hotends'; with AMS 'expands to 24 filaments simultaneously'. Profile: extruder_max_nozzle_count ['1','6'] (left 1, right rack 6), so tools=7 hotend positions. FAQ (via search index): AMS Combo has 8 hotends and 1 AMS 2 Pro; max 4 AMS 2 Pro + 8 AMS HT = 12 units, 24 slots; '25 colors in the most extreme case'. Firmware does not yet allow mixing nozzle diameters in one print.",
+   "colour_system_detail": "Vortek + AMS 2 Pro",
+   "nozzles": [
+    {
+     "id": "left (fixed hotend)",
+     "mm": 0.4,
+     "swappable": false
+    },
+    {
+     "id": "right (Vortek induction hotend, 6-hotend rack)",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "bambu"
   },
   {
    "maker": "Bambu Lab",
@@ -92,13 +360,126 @@
    "technology": "fdm",
    "nozzle_mm": 0.4,
    "build_mm": [
-    350,
+    325,
     320,
     325
    ],
    "layer_mm": 0.2,
    "colour_system": "AMS",
-   "filaments": 4
+   "filaments": 4,
+   "slots": {
+    "type": "hybrid",
+    "kit": 4,
+    "max_filaments": 24,
+    "units_max": 12,
+    "tools": 2
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://bambulab.com/en/h2d/tech-specs",
+   "sources": {
+    "build_mm": "https://blog.bambulab.com/bambu-lab-launches-h2d-to-rethink-personal-manufacturing/",
+    "nozzles": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20H2D%200.4%20nozzle.json",
+    "max_filaments": "https://us.store.bambulab.com/en/products/ams-2-pro",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/process/0.20mm%20Standard%20@BBL%20H2D.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "build_note": "Single nozzle 325 wide; dual-nozzle printing 300x320; total for two nozzles 350x320 (only with identical filament in both nozzles). Height is 325 in the launch blog, store and buying guide, but 320 on the product, compare and H2-series pages.",
+   "notes": "Blog: '350x320x325 mm3 build volume' (total). Tech-specs (via search index): single 325, dual 300, total 350 wide. Profile extruder areas: left x 0-325, right x 25-350, both 320 deep. AMS 2 Pro store page (via search index): 'serially connect up to 4 AMS 2 Pro & 8 AMS HT units, total of 24 filaments'. The Bambu wiki gives 25 colours (24 + external spool). The combo (MSRP $2,199) adds one AMS 2 Pro.",
+   "colour_system_detail": "AMS 2 Pro (combo); up to 4 AMS 2 Pro + 8 AMS HT",
+   "nozzles": [
+    {
+     "id": "left",
+     "mm": 0.4
+    },
+    {
+     "id": "right",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "bambu",
+   "filaments_max": 24
+  },
+  {
+   "maker": "Bambu Lab",
+   "model": "H2S",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    340,
+    320,
+    340
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "AMS 2 Pro",
+   "filaments": 4,
+   "filaments_max": 24,
+   "filaments_source": "https://wiki.bambulab.com/en/h2/manual/h2s-faq",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 24,
+    "units_max": 12
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://blog.bambulab.com/h2s-the-ultimate-single-nozzle-3d-printer-now-bigger-than-ever/",
+   "sources": {
+    "nozzles": "https://bambulab.com/en-us/h2s/tech-specs",
+    "max_filaments": "https://wiki.bambulab.com/en/h2/manual/h2s-faq",
+    "units_max": "https://wiki.bambulab.com/en/h2/manual/h2s-faq",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20H2S%200.4%20nozzle.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Blog: '340x320x340 mm3'; AMS Combo 'Includes AMS 2 Pro'. Profile: 340x320, height 340, nozzle 0.4. FAQ (via search index): 4 AMS 2 Pro + 8 AMS HT, 12 units, 24 slots, 'up to 24-color'. No AMS lite.",
+   "colour_system_detail": "AMS 2 Pro (combo); up to 4 AMS/AMS 2 Pro + 8 AMS HT",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "bambu"
+  },
+  {
+   "maker": "Bambu Lab",
+   "model": "H3C",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    330,
+    320,
+    325
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "Swaptek + AMS",
+   "filaments": 9,
+   "filaments_max": 24,
+   "filaments_source": "https://blog.bambulab.com/tool-changer-game-changer-bambu-lab-presents-h3c-the-defining-new-generation-of-3d-printers/",
+   "slots": {
+    "type": "hybrid",
+    "max_filaments": 24,
+    "tools": 9,
+    "kit": 9
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://blog.bambulab.com/tool-changer-game-changer-bambu-lab-presents-h3c-the-defining-new-generation-of-3d-printers/",
+   "sources": {
+    "nozzles": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20H3C%200.4%20nozzle.json",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20H3C%200.4%20nozzle.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Extra entry, not on the list: the P3C's big sibling (blog 2026-11-03). Blog: 330x320x325, 'nine print tools, each with its own filament path'. Linking an older AMS through print tool 1 extends to '24 materials in a single print'. The blog does not say how many PrintTools are in the box, so kit is null. Blog says 'AMS 3H' in text and 'AMS H3' in bundle names. Profile: extruder_max_nozzle_count 9.",
+   "colour_system_detail": "Swaptek tool changer + AMS 3H",
+   "nozzles": [
+    {
+     "id": "PrintTool (hardened steel)",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "bambu"
   },
   {
    "maker": "Bambu Lab",
@@ -128,7 +509,73 @@
    "layer_mm": 0.2,
    "colour_system": "AMS",
    "filaments": 4,
-   "filaments_max": 16
+   "filaments_max": 16,
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://us.store.bambulab.com/products/p1s",
+   "sources": {
+    "nozzles": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20P1S%200.4%20nozzle.json",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20P1S%200.4%20nozzle.json",
+    "swappable": "https://wiki.bambulab.com/en/p1/maintenance/complete-hot-end-assembly"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Store (via search index): '256 x 256 x 256 mm3'; 'up to 16-color if you stack up 4 AMS units'. Profile default '0.20mm Standard @BBL X1C' (P1S reuses the X1C process). swappable=false means it is not a tool-free quick swap: the wiki changes the hotend as a whole unit with an H2.0 Allen key.",
+   "colour_system_detail": "AMS (AMS 2 Pro / AMS HT compatible)",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4,
+     "swappable": false
+    }
+   ],
+   "dialect": "bambu"
+  },
+  {
+   "maker": "Bambu Lab",
+   "model": "P2S",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    256,
+    256,
+    256
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "AMS 2 Pro",
+   "filaments": 4,
+   "filaments_max": 20,
+   "filaments_source": "https://bambulab.com/en-us/p2s/faq",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 20,
+    "units_max": 8
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://blog.bambulab.com/the-icon-redefined-meet-the-p2s-a-completely-reengineered-version-of-the-ultra-productive-p1-series/",
+   "sources": {
+    "max_filaments": "https://bambulab.com/en-us/p2s/faq",
+    "units_max": "https://bambulab.com/en-us/p2s/faq",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20P2S%200.4%20nozzle.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Blog: 'Build volume: 256 x 256 x 256 mm', 0.4 mm default (0.2/0.6/0.8 supported), 'quick-swap nozzle design with a simple one-clip mechanism', combo includes AMS 2 Pro. FAQ (via search index): 4 AMS 2 Pro + 4 AMS HT = 8 units, 20 slots. A first-generation AMS needs an extra buffer adapter.",
+   "colour_system_detail": "AMS 2 Pro (combo); up to 4 AMS 2 Pro + 4 AMS HT",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "bambu"
   },
   {
    "maker": "Bambu Lab",
@@ -143,7 +590,7 @@
    "layer_mm": 0.2,
    "colour_system": "7 toolheads",
    "filaments": 7,
-   "filaments_max": 7,
+   "filaments_max": 22,
    "tools": {
     "count": 7,
     "change": {
@@ -152,15 +599,66 @@
      "purge_g": 0
     },
     "slots": [
-     {"role": "colour", "filament": "cyan", "nozzle_mm": 0.4},
-     {"role": "colour", "filament": "magenta", "nozzle_mm": 0.4},
-     {"role": "colour", "filament": "yellow", "nozzle_mm": 0.4},
-     {"role": "colour", "filament": "white", "nozzle_mm": 0.4},
-     {"role": "colour", "filament": "black", "nozzle_mm": 0.4},
-     {"role": "support", "nozzle_mm": 0.4},
-     {"role": "spare", "filament": "tpu"}
+     {
+      "role": "colour",
+      "filament": "cyan",
+      "nozzle_mm": 0.4
+     },
+     {
+      "role": "colour",
+      "filament": "magenta",
+      "nozzle_mm": 0.4
+     },
+     {
+      "role": "colour",
+      "filament": "yellow",
+      "nozzle_mm": 0.4
+     },
+     {
+      "role": "colour",
+      "filament": "white",
+      "nozzle_mm": 0.4
+     },
+     {
+      "role": "colour",
+      "filament": "black",
+      "nozzle_mm": 0.4
+     },
+     {
+      "role": "support",
+      "nozzle_mm": 0.4
+     },
+     {
+      "role": "spare",
+      "filament": "tpu"
+     }
     ]
-   }
+   },
+   "slots": {
+    "type": "hybrid",
+    "kit": 5,
+    "max_filaments": 22,
+    "units_max": 4,
+    "tools": 7
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://blog.bambulab.com/bambu-lab-p3c-brings-home-its-h3c-technology-at-half-the-price/",
+   "sources": {
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20P3C%200.4%20nozzle.json",
+    "tools": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20P3C%200.4%20nozzle.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "It exists: Bambu blog dated 2026-11-24. The P3C has '7-slot Swaptek Tool changing system with 5 standard PrintTools pre-installed and 2 open slots' (7 tools, not 7 heads fitted). Build 256x256x260. Combo = P3C + AMS 3P + 5x 0.4 mm PrintTools. The integrated AMS 3P feeds the 7 slots. A buffer on PrintTool No. 1 takes up to 4 external AMS for 'up to 22 colors'. Profile: printable_height 260, extruder_max_nozzle_count 7, default '0.20mm Standard @BBL P3C'. Prices: $1,149 / GBP 999 / EUR 1,149.",
+   "colour_system_detail": "Swaptek tool changer + AMS 3P",
+   "nozzles": [
+    {
+     "id": "PrintTool x5 (7 slots)",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "bambu"
   },
   {
    "maker": "Bambu Lab",
@@ -175,7 +673,81 @@
    "layer_mm": 0.2,
    "colour_system": "AMS",
    "filaments": 4,
-   "filaments_max": 16
+   "filaments_max": 16,
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://public-cdn.bambulab.com/store/bambulab-X1-carbon-tech-specs.pdf",
+   "sources": {
+    "max_filaments": "https://au.store.bambulab.com/products/x1-carbon-combo",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20X1%20Carbon%200.4%20nozzle.json",
+    "swappable": "https://wiki.bambulab.com/en/x1/maintenance/replace-hotend",
+    "build_note": "https://wiki.bambulab.com/en/knowledge-sharing/print-volume-limitations"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "build_note": "Bambu wiki (via search index): the full 256 mm cube is reachable only when the AMS is not used.",
+   "notes": "Spec sheet (via search index): 256x256x256 mm3, 0.4 mm hardened steel (0.2/0.6/0.8 optional). Combo store page: 'Up to 16 multi-color printing'. Changing the hotend needs an H2.0 Allen key (wiki), so it is not a tool-free swap. The PDF did not open directly (402).",
+   "colour_system_detail": "AMS (AMS 2 Pro / AMS HT compatible)",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4,
+     "swappable": false
+    }
+   ],
+   "dialect": "bambu"
+  },
+  {
+   "maker": "Bambu Lab",
+   "model": "X2D",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    256,
+    256,
+    260
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "AMS 2 Pro",
+   "filaments": 4,
+   "filaments_max": 24,
+   "filaments_source": "https://bambulab.com/en-us/x2d/faq",
+   "slots": {
+    "type": "hybrid",
+    "kit": 4,
+    "max_filaments": 24,
+    "units_max": 12,
+    "tools": 2
+   },
+   "slicer": "Bambu Studio",
+   "source": "https://blog.bambulab.com/xcellence-made-simple-bambu-lab-presents-the-x2d/",
+   "sources": {
+    "nozzles": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20X2D%200.4%20nozzle.json",
+    "max_filaments": "https://bambulab.com/en-us/x2d/faq",
+    "units_max": "https://bambulab.com/en-us/x2d/faq",
+    "layer_mm_default": "https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20X2D%200.4%20nozzle.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "build_note": "Main nozzle alone 256x256x260; auxiliary nozzle alone 235.5x256x256; both nozzles (intersection) 235.5x256x256; union 256x256x260.",
+   "notes": "Blog lists the four volumes above and 'Dual-nozzle extrusion system with mechanical switching'. Profile: printable 256x256, height 261, two 0.4 nozzles, aux extruder x from 20.5. FAQ (via search index): 4 AMS 2 Pro + 8 AMS HT = 12 units, 24 slots; 'up to 25-color printing' with dual hotends (24 slots + external spool). No AMS lite and no AMS Hub. A 4-in-1 PTFE adapter is needed for 3 or more AMS units. Core Electronics lists the combo as X2D + AMS 2 Pro.",
+   "colour_system_detail": "AMS 2 Pro (combo); up to 4 AMS 2 Pro + 8 AMS HT",
+   "nozzles": [
+    {
+     "id": "main (direct drive)",
+     "mm": 0.4
+    },
+    {
+     "id": "auxiliary (Bowden)",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "bambu"
   },
   {
    "maker": "Creality",
@@ -235,7 +807,27 @@
     220,
     250
    ],
-   "layer_mm": 0.2
+   "layer_mm": 0.2,
+   "slots": {
+    "type": "single",
+    "kit": 1,
+    "max_filaments": 1
+   },
+   "slicer": "Creality Print",
+   "source": "https://www.creality.com/support/creality-k1-3d-printer",
+   "sources": {
+    "nozzles": "https://store.creality.com/blogs/all/creality-k1-vs-k1-max"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Owner's machine; confirms the DB values (220x220x250, 0.4). Support page: '220*220*250 mm'. Creality blog (maker's store): 0.4 mm, layer 0.1-0.35 mm. Nozzle is copper (alloy), not hardened. The support page also lists 'Auto Filament Relay (With CFS): Supported with CFS', so a CFS may be possible. I did not research that further; it stays single here. The slicer is assumed to be Creality's own; the K1 pages read do not name one.",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca"
   },
   {
    "maker": "Creality",
@@ -251,6 +843,46 @@
   },
   {
    "maker": "Creality",
+   "model": "K2",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    260,
+    260,
+    260
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "CFS",
+   "filaments": 4,
+   "filaments_max": 16,
+   "filaments_source": "https://store.creality.com/au/products/creality-k2-combo-3d-printer",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "Creality Print",
+   "source": "https://store.creality.com/products/k2-combo-3d-printer",
+   "sources": {
+    "nozzles": "https://store.creality.com/pages/compare",
+    "max_filaments": "https://store.creality.com/au/products/creality-k2-combo-3d-printer"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Store (via search index): 260 mm cube, one CFS for 4 colours, 'up to four CFS units ... up to 16 colors'. Compare page: 0.4 mm, layer 0.05-0.3.",
+   "colour_system_detail": "CFS",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
+  },
+  {
+   "maker": "Creality",
    "model": "K2 Plus",
    "technology": "fdm",
    "nozzle_mm": 0.4,
@@ -263,7 +895,70 @@
    "colour_system": "CFS",
    "filaments": 4,
    "filaments_max": 16,
-   "filaments_source": "https://www.creality.com/products/k2-combo"
+   "filaments_source": "https://www.creality.com/products/k2-combo",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "Creality Print",
+   "source": "https://www.creality.com/support/creality-k2-plus-cfs-combo",
+   "sources": {
+    "nozzles": "https://store.creality.com/pages/compare",
+    "max_filaments": "https://www.creality.com/products/creality-k2-plus-cfs-combo"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Support page: '350*350*350 mm'; 'supports CrealityPrint 5 LAN control'. Compare page: 0.4 mm, layer 0.05-0.3 mm. Product page (via search index): one CFS in the combo; 16 colours needs three more CFS; tri-metal quick-swap nozzle.",
+   "colour_system_detail": "CFS",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "orca"
+  },
+  {
+   "maker": "Creality",
+   "model": "K2 Pro",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    300,
+    300,
+    300
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "CFS",
+   "filaments": 4,
+   "filaments_max": 16,
+   "filaments_source": "https://store.creality.com/products/k2-pro-combo-3d-printer",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "Creality Print",
+   "source": "https://store.creality.com/products/k2-pro-combo-3d-printer",
+   "sources": {
+    "nozzles": "https://store.creality.com/pages/compare"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Store (via search index): 300x300x300, 0.4 mm, one CFS, 'up to 16 colors' with 4 CFS. The V2 combo ships one CFS 2; mixing CFS and CFS 2 depends on firmware. Compare page: layer 0.05-0.3.",
+   "colour_system_detail": "CFS / CFS 2",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
   },
   {
    "maker": "Elegoo",
@@ -279,7 +974,71 @@
    "colour_system": "CANVAS",
    "filaments": 4,
    "filaments_max": 4,
-   "filaments_source": "https://all3dp.com/4/put-to-the-test-elegoos-55-canvas-kit-turns-the-centauri-carbon-into-a-four-color-printer/"
+   "filaments_source": "https://all3dp.com/4/put-to-the-test-elegoos-55-canvas-kit-turns-the-centauri-carbon-into-a-four-color-printer/",
+   "slots": {
+    "type": "mmu",
+    "kit": 4,
+    "max_filaments": 4
+   },
+   "slicer": "ElegooSlicer",
+   "source": "https://www.elegoo.com/products/centauri-carbon",
+   "sources": {
+    "slots": "https://us.elegoo.com/products/canvas-for-centauri-carbon",
+    "nozzles": "https://raw.githubusercontent.com/ELEGOO-3D/ElegooSlicer/main/resources/profiles/Elegoo/machine/ECC/Elegoo%20Centauri%20Carbon%200.4%20nozzle.json",
+    "layer_mm_default": "https://raw.githubusercontent.com/ELEGOO-3D/ElegooSlicer/main/resources/profiles/Elegoo/machine/ECC/Elegoo%20Centauri%20Carbon%200.4%20nozzle.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Product page (via search index): 256 mm cube, '320 C Hotend + Brass-Hardened Steel Nozzle'. CANVAS for Centauri Carbon (via search index): up to 4 colours, fits the original CC only. It does not fit the CC2; the two kits are not interchangeable. Fitting needs the bottom plate opened, a firmware update and the top glass removed. 0.4 nozzle and 0.20 default come from the ElegooSlicer ECC profile.",
+   "colour_system_detail": "CANVAS (CC1 version)",
+   "nozzles": [
+    {
+     "id": "main (brass-hardened steel)",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca"
+  },
+  {
+   "maker": "Elegoo",
+   "model": "Centauri Carbon 2",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    256,
+    256,
+    256
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "CANVAS",
+   "filaments": 4,
+   "filaments_max": 4,
+   "filaments_source": "https://www.elegoo.com/pages/elegoo-centauri-carbon-2-combo",
+   "slots": {
+    "type": "mmu",
+    "kit": 4,
+    "max_filaments": 4
+   },
+   "slicer": "ElegooSlicer",
+   "source": "https://www.elegoo.com/pages/elegoo-centauri-carbon-2-combo",
+   "sources": {
+    "nozzles": "https://raw.githubusercontent.com/ELEGOO-3D/ElegooSlicer/main/resources/profiles/Elegoo/machine/ECC2/Elegoo%20Centauri%20Carbon%202%200.4%20nozzle.json",
+    "layer_mm_default": "https://raw.githubusercontent.com/ELEGOO-3D/ElegooSlicer/main/resources/profiles/Elegoo/machine/ECC2/Elegoo%20Centauri%20Carbon%202%200.4%20nozzle.json"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "build_note": "Elegoo FAQ: purge towers count against the build area in multi-colour jobs.",
+   "notes": "Page: '256 x 256 x 256 mm', '350 C Hardened Steel Nozzle', 'magnetic printhead cover makes nozzle replacement quick and easy', '4-Color Printing', slicer 'ElegooSlicer'. The page gives no nozzle diameter; 0.4 comes from Elegoo's own slicer profile (256x256x256, default '0.20mm Standard @Elegoo CC2'). CANVAS is a 4-spool unit feeding one nozzle. Elegoo does not say whether units can be chained; units_max null.",
+   "colour_system_detail": "CANVAS",
+   "nozzles": [
+    {
+     "id": "main (hardened steel)",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
   },
   {
    "maker": "Elegoo",
@@ -307,6 +1066,44 @@
   },
   {
    "maker": "Flashforge",
+   "model": "AD5X",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    220,
+    220,
+    220
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "IFS",
+   "filaments": 4,
+   "filaments_max": 4,
+   "filaments_source": "https://www.flashforge.com/products/flashforge-ad5x-3d-printer",
+   "slots": {
+    "type": "mmu",
+    "kit": 4,
+    "max_filaments": 4
+   },
+   "slicer": "Flash Studio Desktop (formerly Orca-Flashforge)",
+   "source": "https://www.flashforge.com/products/flashforge-ad5x-3d-printer",
+   "sources": {
+    "slicer": "https://www.flashforge.com/pages/flash-studio-desktop"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Product page (via search index; direct fetch 429): 220x220x220, 0.4 mm standard (0.25/0.6/0.8 optional), layer range 0.1-0.4, integrated 4-filament IFS feeding one nozzle. A Flashforge text says 0.20 mm is the 'standard layer height' for 0.4 nozzles, but it reads as general advice, not an AD5X spec, so the default is left null. Flashforge says Flash Studio Desktop is 'formerly known as Orca-Flashforge'.",
+   "colour_system_detail": "IFS (Intelligent Filament System)",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
+  },
+  {
+   "maker": "Flashforge",
    "model": "Adventurer 5M Pro",
    "technology": "fdm",
    "nozzle_mm": 0.4,
@@ -331,7 +1128,141 @@
    "colour_system": "MMU3",
    "filaments": 5,
    "filaments_max": 5,
-   "filaments_source": "https://www.prusa3d.com/en/product/original-prusa-mmu3"
+   "filaments_source": "https://www.prusa3d.com/en/product/original-prusa-mmu3",
+   "slots": {
+    "type": "mmu",
+    "kit": 5,
+    "max_filaments": 5,
+    "units_max": 1
+   },
+   "slicer": "PrusaSlicer",
+   "source": "https://www.prusa3d.com/product/prusa-core-one-kit/",
+   "sources": {
+    "slots": "https://www.prusa3d.com/product/original-prusa-mmu3-enclosed-for-core-one-full-kit/"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Page: '250 x 220 x 270 mm'; 0.4 mm high-flow CHT; 'Quick-Swap nozzle system: Yes'; 'MMU3 (5 filaments) and INDX (up to 8 filaments)'; layer '0.05-0.30 mm'. The MMU3 Enclosed page says it is 'designed specifically for the Original Prusa CORE One and Prusa CORE One+' and names no build-volume loss.",
+   "colour_system_detail": "MMU3 (Enclosed or Lite for CORE One)",
+   "nozzles": [
+    {
+     "id": "Nextruder",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "prusa"
+  },
+  {
+   "maker": "Prusa",
+   "model": "CORE One L+",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    300,
+    300,
+    330
+   ],
+   "layer_mm": 0.2,
+   "slots": {
+    "type": "single",
+    "kit": 1,
+    "max_filaments": 1
+   },
+   "slicer": "PrusaSlicer",
+   "source": "https://www.prusa3d.com/en/product/prusa-core-one-l-3/",
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Page: '300 x 300 x 330 mm (29.7 Liters)'; 0.4 mm brass high-flow CHT; 'tool-free quick-swap nozzle system'; layer 0.05-0.30. No official MMU3: the page says 'The INDX is more suited for a printer of this caliber' and offers a DIY kit to re-mount a CORE One+ MMU3. max_filaments=8 applies only with the INDX upgrade.",
+   "colour_system_detail": "none fitted (INDX upgrade; DIY MMU3 re-mount)",
+   "nozzles": [
+    {
+     "id": "Nextruder",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "prusa",
+   "speed": "fast"
+  },
+  {
+   "maker": "Prusa",
+   "model": "CORE One L+ INDX",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    298,
+    275,
+    330
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "INDX",
+   "filaments": 8,
+   "filaments_max": 8,
+   "filaments_source": "https://www.prusa3d.com/product/prusa-core-one-l-indx-8-tool/",
+   "slots": {
+    "type": "toolchanger",
+    "kit": 8,
+    "max_filaments": 8,
+    "tools": 8
+   },
+   "slicer": "PrusaSlicer",
+   "source": "https://www.prusa3d.com/product/prusa-core-one-l-indx-8-tool/",
+   "checked": "2026-12-10",
+   "status": "verified",
+   "build_note": "'slightly reduced compared to standard CORE One L+ due to the presence of the dock' (base 300x300x330).",
+   "notes": "Page: '298x275x330 mm print volume' (27 L); 0.4 mm high-flow; nozzles 0.25/0.4/0.5/0.6/0.8; 'Up to 8'; layer 0.05-0.30. Ships assembled only; new orders ship after 2027-01-18. The 4-Tool SKU has kit=4.",
+   "colour_system_detail": "INDX",
+   "nozzles": [
+    {
+     "id": "INDX tool x8 (or x4)",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "prusa",
+   "speed": "fast"
+  },
+  {
+   "maker": "Prusa",
+   "model": "CORE One+ INDX",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    248,
+    205,
+    270
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "INDX",
+   "filaments": 8,
+   "filaments_max": 8,
+   "filaments_source": "https://www.prusa3d.com/product/prusa-core-one-gen-2-indx-8-tool/",
+   "slots": {
+    "type": "toolchanger",
+    "kit": 8,
+    "max_filaments": 8,
+    "tools": 8
+   },
+   "slicer": "PrusaSlicer",
+   "source": "https://www.prusa3d.com/product/prusa-core-one-gen-2-indx-8-tool/",
+   "sources": {
+    "build_note": "https://www.prusa3d.com/p/bondtech-indx/"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "build_note": "The printer without INDX is 250x220x270. INDX takes 2 mm off X and 15 mm off Y.",
+   "notes": "Page: 'Build volume with INDX 248 x 205 x 270 mm' (13.7 L); '0.4 mm High flow'; nozzles 0.25-1.0; 'up to 8 materials'; 4-tool version 'Upgrade from 4 to 8 possible'; layer 0.05-0.30. kit=8 is for the 8-Tool SKU; the 4-Tool SKU has kit=4.",
+   "colour_system_detail": "INDX",
+   "nozzles": [
+    {
+     "id": "INDX tool x8 (or x4)",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "prusa",
+   "speed": "fast"
   },
   {
    "maker": "Prusa",
@@ -375,7 +1306,26 @@
    "colour_system": "MMU3",
    "filaments": 5,
    "filaments_max": 5,
-   "filaments_source": "https://www.prusa3d.com/en/product/original-prusa-mmu3"
+   "filaments_source": "https://www.prusa3d.com/en/product/original-prusa-mmu3",
+   "slots": {
+    "type": "mmu",
+    "kit": 5,
+    "max_filaments": 5,
+    "units_max": 1
+   },
+   "slicer": "PrusaSlicer",
+   "source": "https://www.prusa3d.com/product/original-prusa-mk4s-3d-printer-5/",
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Page: '250 x 210 x 220 mm'; 'High-flow Prusa Nozzle brass CHT - 0.4 mm'; MMU3 option prints 'up to 5 colors (materials)'; layer height '0.05-0.30 mm' (no default stated). The page does not say whether the nozzle is a quick swap.",
+   "colour_system_detail": "MMU3",
+   "nozzles": [
+    {
+     "id": "Nextruder",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "prusa"
   },
   {
    "maker": "Prusa",
@@ -398,13 +1348,168 @@
      "kind": "toolchanger"
     },
     "slots": [
-     {"role": "colour", "filament": "cyan", "nozzle_mm": 0.4},
-     {"role": "colour", "filament": "magenta", "nozzle_mm": 0.4},
-     {"role": "colour", "filament": "yellow", "nozzle_mm": 0.4},
-     {"role": "colour", "filament": "white", "nozzle_mm": 0.4},
-     {"role": "colour", "filament": "black", "nozzle_mm": 0.4}
+     {
+      "role": "colour",
+      "filament": "cyan",
+      "nozzle_mm": 0.4
+     },
+     {
+      "role": "colour",
+      "filament": "magenta",
+      "nozzle_mm": 0.4
+     },
+     {
+      "role": "colour",
+      "filament": "yellow",
+      "nozzle_mm": 0.4
+     },
+     {
+      "role": "colour",
+      "filament": "white",
+      "nozzle_mm": 0.4
+     },
+     {
+      "role": "colour",
+      "filament": "black",
+      "nozzle_mm": 0.4
+     }
     ]
-   }
+   },
+   "slots": {
+    "type": "toolchanger",
+    "kit": 5,
+    "max_filaments": 5,
+    "tools": 5
+   },
+   "slicer": "PrusaSlicer",
+   "source": "https://www.prusa3d.com/product/original-prusa-xl-5-toolhead-3d-printer/",
+   "sources": {
+    "nozzles": "https://www.prusa3d.com/downloads/manual/prusa3d_manual_xl_1_06_en.pdf"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "build_note": "Same volume for every toolhead count.",
+   "notes": "The page now titles it 'Prusa XL+ Five-Head': '360 x 360 x 360 mm (46.7 l)', 'Up to 5 independent toolheads', 'Nozzles can be swapped easily in minutes'. The XL manual (via search index) says it 'comes with a 0.4mm nozzle preinstalled'. kit/tools=5 is the Five-Head; Single=1 and Dual=2. Layer range is given as both 0.10-0.30 and 0.05-0.30 on the product page.",
+   "colour_system_detail": "XL toolchanger",
+   "nozzles": [
+    {
+     "id": "toolhead x1-5",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "prusa"
+  },
+  {
+   "maker": "QIDI",
+   "model": "Max4",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    390,
+    390,
+    340
+   ],
+   "layer_mm": 0.2,
+   "slots": {
+    "type": "ams_chain",
+    "kit": 1,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "QIDI Studio",
+   "source": "https://qidi3d.com/pages/qidi-max4-techspecs",
+   "sources": {
+    "max_filaments": "https://us.qidi3d.com/products/qidi-box"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Single-material as sold. The spec sheet lists QIDI Box compatibility: 4 per Box, up to 4 Boxes for 16 (QIDI Box page). Tech specs (via search index): 390x390x340, 0.4 mm bimetal (0.2/0.6/0.8 optional). Max4 nozzles do not fit Plus4/Q2. Sold single-material; a QIDI Box (4 filaments, up to 4 boxes) adds colour.",
+   "colour_system_detail": "QIDI Box (optional)",
+   "nozzles": [
+    {
+     "id": "main (bimetal)",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
+  },
+  {
+   "maker": "QIDI",
+   "model": "Plus4",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    305,
+    305,
+    280
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "QIDI Box",
+   "filaments": 4,
+   "filaments_max": 16,
+   "filaments_source": "https://qidi3d.com/pages/qidi-plus-4-techspecs",
+   "slots": {
+    "type": "ams_chain",
+    "kit": 4,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "QIDI Studio",
+   "source": "https://qidi3d.com/pages/qidi-plus-4-techspecs",
+   "sources": {
+    "slots": "https://us.qidi3d.com/products/qidi-box",
+    "slicer": "https://qidi3d.com/blogs/guides/how-to-setup-multi-color-3d-printing"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "build_note": "One QIDI US page lists 305x305x305. The tech-spec page and reviews give 280.",
+   "notes": "Tech specs (via search index): 305x305x280, 'Nozzle Diameter 0.4mm (0.2/0.6/0.8mm Optional)'. The QIDI Box holds 4 spools and up to 4 chain for 16; chaining needs the PLUS4 Expansion Kit (4-pin, not Q2-compatible). A QIDI blog says more than 3 Boxes on the Plus4 needs its USB 3.0 port. QIDI says the Plus4 is discontinued (successor Plus5). Direct fetch 429.",
+   "colour_system_detail": "QIDI Box",
+   "nozzles": [
+    {
+     "id": "main (bimetal)",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
+  },
+  {
+   "maker": "QIDI",
+   "model": "Plus5",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    320,
+    320,
+    300
+   ],
+   "layer_mm": 0.2,
+   "slots": {
+    "type": "ams_chain",
+    "kit": 1,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "QIDI Studio",
+   "source": "https://us.qidi3d.com/pages/qidi-plus5-techspecs",
+   "sources": {
+    "max_filaments": "https://us.qidi3d.com/products/plus5"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Single-material as sold. QIDI Box adds 4, and up to 4 Boxes give 16. Multiple Boxes need the PLUS5/MAX4 Box Hub and signal cable (FAQ). Tech specs (via search index): 320*320*300, 0.4 mm bimetal (0.2/0.6/0.8 optional). Sold single-material; a QIDI Box (4 filaments, up to 4 boxes) adds colour.",
+   "colour_system_detail": "QIDI Box (optional)",
+   "nozzles": [
+    {
+     "id": "main (bimetal)",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
   },
   {
    "maker": "QIDI",
@@ -420,6 +1525,41 @@
   },
   {
    "maker": "QIDI",
+   "model": "Q2",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    270,
+    270,
+    256
+   ],
+   "layer_mm": 0.2,
+   "slots": {
+    "type": "ams_chain",
+    "kit": 1,
+    "max_filaments": 16,
+    "units_max": 4
+   },
+   "slicer": "QIDI Studio",
+   "source": "https://qidi3d.com/pages/qidi-q2-techspecs",
+   "sources": {
+    "max_filaments": "https://us.qidi3d.com/products/qidi-q2"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Single-material as sold. Adding a QIDI Box gives 4, and up to 4 Boxes give 16 (product page via search index). Tech specs: 270x270x256, 0.4 mm bimetal (0.2/0.6/0.8 optional). Sold single-material; a QIDI Box (4 filaments, up to 4 boxes) adds colour.",
+   "colour_system_detail": "QIDI Box (optional)",
+   "nozzles": [
+    {
+     "id": "main (bimetal)",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
+  },
+  {
+   "maker": "QIDI",
    "model": "X-Plus 3",
    "technology": "fdm",
    "nozzle_mm": 0.4,
@@ -429,6 +1569,47 @@
     270
    ],
    "layer_mm": 0.2
+  },
+  {
+   "maker": "Snapmaker",
+   "model": "U1",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    270,
+    270,
+    270
+   ],
+   "layer_mm": 0.2,
+   "colour_system": "SnapSwap",
+   "filaments": 4,
+   "filaments_max": 4,
+   "filaments_source": "https://www.snapmaker.com/snapmaker-u1",
+   "slots": {
+    "type": "toolchanger",
+    "kit": 4,
+    "max_filaments": 4,
+    "tools": 4
+   },
+   "slicer": "Snapmaker Orca",
+   "source": "https://www.snapmaker.com/snapmaker-u1",
+   "sources": {
+    "nozzles": "https://wiki.snapmaker.com/en/snapmaker_u1/hot_end_guide",
+    "layer_mm_default": "https://wiki.snapmaker.com/en/FAQ/u1"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Page: 'a full 270 x 270 x 270 mm build volume', 'Four independent, preheated toolheads', 'up to four spools', slicer 'Snapmaker Orca'. Wiki (via search index): ships with 4x 0.4 mm hotends plus a spare; mixing diameters in one print is not supported; layer 0.08-0.24, recommended default 0.2.",
+   "colour_system_detail": "SnapSwap",
+   "nozzles": [
+    {
+     "id": "SnapSwap toolhead x4",
+     "mm": 0.4,
+     "swappable": true
+    }
+   ],
+   "dialect": "orca",
+   "speed": "fast"
   },
   {
    "maker": "Sovol",
@@ -468,6 +1649,34 @@
   },
   {
    "maker": "Voron",
+   "model": "0.2",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    120,
+    120,
+    120
+   ],
+   "layer_mm": 0.2,
+   "slots": {
+    "type": "single",
+    "kit": 1,
+    "max_filaments": 1
+   },
+   "source": "https://github.com/VoronDesign/Voron-0/blob/Voron0.2r1/README.md",
+   "checked": "2026-12-10",
+   "status": "community",
+   "notes": "README: '120x120x120 build volume'. Community kit design; the builder chooses hotend, nozzle and slicer, so those are null. Nozzle: the builder's choice; 0.4 mm assumed (change it in My printers).",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca"
+  },
+  {
+   "maker": "Voron",
    "model": "2.4 (350)",
    "technology": "fdm",
    "nozzle_mm": 0.4,
@@ -477,6 +1686,90 @@
     350
    ],
    "layer_mm": 0.2
+  },
+  {
+   "maker": "Voron",
+   "model": "Trident 250",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    250,
+    250,
+    250
+   ],
+   "layer_mm": 0.2,
+   "slots": {
+    "type": "single",
+    "kit": 1,
+    "max_filaments": 1
+   },
+   "source": "https://github.com/VoronDesign/Voron-Trident/blob/main/README.md",
+   "checked": "2026-12-10",
+   "status": "community",
+   "notes": "README: 'The recommended sizes for this printer are 250x250x250, 300x300x250 and 350x350x250.' The vorondesign.com configurator showed X230/Y230/Z240 for an unnamed config. That looks like a usable-travel figure and conflicts with the nominal size, so the README figure is kept. Nozzle: the builder's choice; 0.4 mm assumed (change it in My printers).",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca"
+  },
+  {
+   "maker": "Voron",
+   "model": "Trident 300",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    300,
+    300,
+    250
+   ],
+   "layer_mm": 0.2,
+   "slots": {
+    "type": "single",
+    "kit": 1,
+    "max_filaments": 1
+   },
+   "source": "https://github.com/VoronDesign/Voron-Trident/blob/main/README.md",
+   "checked": "2026-12-10",
+   "status": "community",
+   "notes": "README nominal size; Z is 250 for every Trident size. Nozzle: the builder's choice; 0.4 mm assumed (change it in My printers).",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca"
+  },
+  {
+   "maker": "Voron",
+   "model": "Trident 350",
+   "technology": "fdm",
+   "nozzle_mm": 0.4,
+   "build_mm": [
+    350,
+    350,
+    250
+   ],
+   "layer_mm": 0.2,
+   "slots": {
+    "type": "single",
+    "kit": 1,
+    "max_filaments": 1
+   },
+   "source": "https://github.com/VoronDesign/Voron-Trident/blob/main/README.md",
+   "checked": "2026-12-10",
+   "status": "community",
+   "notes": "README nominal size; Z is 250 for every Trident size. Nozzle: the builder's choice; 0.4 mm assumed (change it in My printers).",
+   "nozzles": [
+    {
+     "id": "main",
+     "mm": 0.4
+    }
+   ],
+   "dialect": "orca"
   },
   {
    "maker": "Anycubic",
@@ -1484,7 +2777,14 @@
     77.8,
     165.0
    ],
-   "layer_mm": 0.05
+   "layer_mm": 0.05,
+   "source": "https://us.elegoo.com/products/mars-5-ultra-9k-7inch-monochrome-lcd-resin-3d-printer",
+   "sources": {
+    "build_mm": "https://us.elegoo.com/pages/compare-products"
+   },
+   "checked": "2026-12-10",
+   "status": "verified",
+   "notes": "Owner's machine. The product page (via search index; direct fetch 429) says 'XY resolution of 18x18um (8520x4320)', 7-inch 9K mono LCD, build '153.36 x 77.76 x 165 mm3'. The compare page agrees. DB values 153.4x77.8x165 / 8520x4320 / 18 um are correct (DB rounds X/Y; exact 153.36 x 77.76). 8520 px x 18 um = 153.36 mm and 4320 x 18 um = 77.76 mm, which agrees. Slicer not researched."
   },
   {
    "maker": "Elegoo",

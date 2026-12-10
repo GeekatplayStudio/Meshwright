@@ -91,6 +91,14 @@ def speed_class(machine: dict | None) -> str:
 
 def change_kind(machine: dict | None) -> str:
     """'toolchanger' for printers with a nozzle per filament, else 'single_nozzle'."""
+    slots = (machine or {}).get("slots") or {}
+    kind = slots.get("type") if isinstance(slots, dict) else None
+    if kind == "toolchanger":
+        return "toolchanger"
+    if kind == "hybrid":
+        # Several nozzles beside filament units: a tool change while the filaments fit the
+        # nozzles (H2C's seven, P3C's heads); two nozzles (H2D, X2D) mostly swap filament.
+        return "toolchanger" if int(slots.get("tools") or 0) >= 4 else "single_nozzle"
     system = str((machine or {}).get("colour_system") or "").lower()
     return "toolchanger" if "toolhead" in system or "nozzle" in system else "single_nozzle"
 

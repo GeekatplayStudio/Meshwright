@@ -2,6 +2,45 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.8.0] - 2026-12-10
+
+**My printers, and many more printers.** Keep the printers you own at the top of every
+printer list, make your own, and choose from 24 more machines.
+
+### Added
+- **My printers.** Add any printer to your own list with **★ Add to My printers** next to the
+  printer you chose. Your printers come first in every printer list, so choosing one is one click.
+  - Give each a name you know it by, the nozzle fitted now, the spools loaded (colour, material,
+    price) and your price per kilogram or litre. Cost and time uses that price when its own price
+    box is empty.
+  - Two of the same printer are told apart: "Creality K1" and "Creality K1 (2)".
+- **Create your own printer**, for a machine not in the list: its name, filament or resin, build
+  size, and nozzle or pixel size. Every check uses it like any other printer.
+- **24 more printers**, each with a link to where its numbers come from:
+  - **Bambu Lab:** A2L, P2S, X2D, H2S, H2C and H3C.
+  - **Prusa:** CORE One+ INDX, CORE One L+ and CORE One L+ INDX.
+  - **Creality:** K2 and K2 Pro.
+  - **Anycubic:** Kobra S1 Max and Kobra 3 Max.
+  - **Elegoo:** Centauri Carbon 2.
+  - **QIDI:** Plus4, Q2, Plus5 and Max4.
+  - **Others:** Snapmaker U1, Flashforge AD5X, and Voron 0.2 and Trident.
+- Printers now record how they hold filaments (AMS-style units, MMU, tool changer, or both) and
+  how many as sold and at most, with the source and the date it was checked.
+- A **start-up window** that says what Meshwright is, with links to support it on Gumroad and to
+  the Geekatplay YouTube channels. Click anywhere (or press Esc or Enter) to start.
+- **About** asks you to subscribe on YouTube: @geekatplay (English) and @geekatplay-ru (Russian).
+- Three new tools for AI assistants: `list_my_printers`, `save_my_printer` and `remove_my_printer`,
+  making 87. Your printers also come first in `list_printers`.
+
+### Changed
+- **Bambu Lab H2D:** the build width is now 325 mm, what one nozzle reaches (Bambu's figure).
+  The 350 mm before was the travel of both nozzles together, so a model could be said to fit
+  that no single nozzle could print.
+- **Bambu Lab A1 and A1 mini:** up to 16 filaments with the AMS Hub (was 4).
+- Filament changes on tool changers (Snapmaker U1, Prusa INDX, Bambu H2C) are now costed as tool
+  changes: seconds each, not a minute of purging.
+- The window opens faster: the 3D engine now loads after the page is drawn.
+
 ## [2.7.0] - 2026-12-10
 
 **Hollow for resin.** Print a figure as a shell with drain holes, and use a fraction of the resin.

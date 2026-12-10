@@ -707,9 +707,17 @@ document.addEventListener('DOMContentLoaded', () => {
     $('btnAbout').addEventListener('click', showAbout);
     $('btnAboutClose').addEventListener('click', closeAbout);
     $('about').addEventListener('click', e => { if (e.target === $('about')) closeAbout(); });
+    // In the web browser, never in this window: the bridge opens the addresses it knows,
+    // and anything it turns down goes through window.open, which the desktop window also
+    // hands to the web browser (pywebview's OPEN_EXTERNAL_LINKS_IN_BROWSER).
+    function openExternal(url) {
+        const browser = () => window.open(url, '_blank', 'noopener');
+        if (!api() || !api().open_url) { browser(); return; }
+        Promise.resolve(api().open_url(url)).then(r => { if (!r || !r.success) browser(); }, browser);
+    }
     document.querySelectorAll('#about a[data-url]').forEach(link => link.addEventListener('click', e => {
         e.preventDefault();
-        if (api()) api().open_url(link.dataset.url); else window.open(link.dataset.url, '_blank');
+        openExternal(link.dataset.url);
     }));
 
     /* ---------- ComfyUI installer modal ---------- */

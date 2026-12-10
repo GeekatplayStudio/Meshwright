@@ -19,8 +19,11 @@
     // How many filaments each printer really holds, as its owner set it: {printer id: n}.
     const REMEMBER_HOLDS = 'meshwright.printer.holds';
     const FL = () => (window.meshwrightFilaments && window.meshwrightFilaments.logic) || null;
+    // My printers (myprinters.js): how the list is grouped, mine first.
+    const ML = () => (window.meshwrightMyPrinters && window.meshwrightMyPrinters.logic) || null;
 
     let machines = [];
+    let mineOrder = [];             // list_printers' `mine`: the ids of My printers, in their order
     let chosen = null;
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -28,30 +31,40 @@
     const num = n => Number(n).toLocaleString();
 
     /* ---------- choosing a machine ---------- */
+    /* The Maker box: My printers first (when there are any), then every maker A to Z. */
     function fillMakers() {
-        const makers = [...new Set(machines.map(m => m.maker))].sort((a, b) => a.localeCompare(b));
-        $('printerMaker').innerHTML = makers.map(m => `<option value="${text(m)}">${text(m)}</option>`).join('');
+        const options = ML() ? ML().makerOptions(machines)
+            : [...new Set(machines.map(m => m.maker))].sort((a, b) => a.localeCompare(b)).map(m => ({ value: m, label: m }));
+        $('printerMaker').innerHTML = options.map(o => `<option value="${text(o.value)}">${text(o.label)}</option>`).join('');
     }
 
     function fillModels(maker) {
-        const mine = machines.filter(m => m.maker === maker);
-        // A machine your own slicer knows about is almost certainly the one you print
-        // on, so it is worth saying which those are rather than marking them cryptically.
-        $('printerModel').innerHTML = mine.map(m =>
-            `<option value="${text(m.id)}">${text(m.model)}${m.installed ? ' — on this PC' : ''}</option>`).join('');
+        // Mine by nickname, with the machine each one is. A machine your own slicer
+        // knows about is almost certainly the one you print on, so it is worth saying
+        // which those are rather than marking them cryptically.
+        const options = ML() ? ML().modelOptions(machines, maker, mineOrder)
+            : machines.filter(m => m.maker === maker).map(m => ({ value: m.id, label: `${m.model}${m.installed ? ' — on this PC' : ''}` }));
+        $('printerModel').innerHTML = options.map(o => `<option value="${text(o.value)}">${text(o.label)}</option>`).join('');
     }
 
     function describe(machine) {
         if (!machine) return '–';
+        const plate = Array.isArray(machine.build_mm) && machine.build_mm.some(Number)
+            ? ` · plate ${machine.build_mm.join(' × ')} mm` : '';
+        // One of mine says which machine it is first (or that they made it themselves).
+        const own = machine.mine ? `${machine.based_on_name || 'Your own design'} · ` : '';
         if (machine.technology === 'resin') {
-            const pitch = machine.pixel_um;
-            return `${machine.resolution[0]} × ${machine.resolution[1]} screen · ${pitch} µm per pixel`
-                + ` · finest detail about ${(pitch * 2 / 1000).toFixed(3)} mm`
-                + ` · plate ${machine.build_mm.join(' × ')} mm`;
+            const pitch = Number(machine.pixel_um);
+            // A resin printer of their own design has a pixel size but no screen size.
+            const screen = Array.isArray(machine.resolution) && machine.resolution.length === 2
+                ? `${machine.resolution[0]} × ${machine.resolution[1]} screen · ` : '';
+            return `${own}${screen}${pitch} µm per pixel`
+                + ` · finest detail about ${(pitch * 2 / 1000).toFixed(3)} mm` + plate;
         }
+        const nozzle = Number(machine.nozzle_mm) || 0.4;
         const system = FL() ? FL().describeSystem(machine) : '';
-        return `${machine.nozzle_mm} mm nozzle · finest detail about ${machine.nozzle_mm.toFixed(2)} mm`
-            + ` · plate ${machine.build_mm.join(' × ')} mm` + (system ? ` · ${system}` : '');
+        return `${own}${nozzle} mm nozzle · finest detail about ${nozzle.toFixed(2)} mm`
+            + plate + (system ? ` · ${system}` : '');
     }
 
     /* ---------- how many filaments it holds ----------
@@ -101,6 +114,8 @@
         return {
             id: chosen.id, name, maker: chosen.maker, model: chosen.model,
             technology: chosen.technology,
+            // One of My printers: `name` is its nickname, `based_on_name` the machine it is.
+            mine: !!chosen.mine, based_on: chosen.based_on || '', based_on_name: chosen.based_on_name || '',
             colour_system: chosen.technology === 'resin' ? null : (chosen.colour_system || null),
             filaments: baseHolds(chosen),
             filaments_max: Number(chosen.filaments_max) || null,
@@ -158,11 +173,14 @@
         box.title = option ? option.textContent : '';
     }
 
-    function select(id) {
+    function select(id, opts = {}) {
         const before = chosen;
         chosen = machines.find(m => m.id === id) || null;
-        // An answer about another printer is not an answer about this one.
-        if (before && chosen !== before) clear();
+        // An answer about another printer is not an answer about this one. The same
+        // printer with the same sizes, after the list is read again, is the same one; so
+        // is a printer just added to My printers from the one chosen (keepReport).
+        const same = ML() ? ML().sameTuning(before, chosen) : before === chosen;
+        if (before && chosen !== before && !same && !opts.keepReport) clear();
         nameInTitle($('printerMaker'));
         nameInTitle($('printerModel'));
         $('printerSpec').textContent = describe(chosen);
@@ -312,31 +330,49 @@
         }
     }
 
+    /* Choose a printer by id, both boxes following: one click on a My printers chip. */
+    function choose(id, opts = {}) {
+        const machine = machines.find(m => m.id === id);
+        if (!machine) return false;
+        $('printerMaker').value = machine.maker;
+        fillModels(machine.maker);
+        $('printerModel').value = id;
+        select(id, opts);
+        return true;
+    }
+
     /* ---------- wiring ---------- */
-    async function load() {
-        if (!api()) return;
+    /* Read the list (again, after My printers changed). `opts.choose` picks a printer;
+       otherwise the one chosen stays chosen, and if it was one of mine that has gone,
+       the catalogue printer it was takes its place. Resolves true once shown. */
+    async function load(opts = {}) {
+        if (!api()) return false;
         let listed;
         try {
             listed = await api().list_printers();
         } catch (e) {
-            return;
+            return false;
         }
-        if (!listed || !listed.success) return;
+        if (!listed || !listed.success) return false;
+        const before = chosen;
         machines = listed.machines || [];
-        if (!machines.length) return;
+        mineOrder = Array.isArray(listed.mine) ? listed.mine : [];
+        try {
+            document.dispatchEvent(new CustomEvent('meshwright:printer-list', { detail: { machines, mine: mineOrder } }));
+        } catch (e) { console.warn('Telling My printers about the list:', e); }
+        if (!machines.length) return false;
         fillMakers();
 
         let wanted = null;
         try { wanted = localStorage.getItem(REMEMBER); } catch (e) { /* no memory, no matter */ }
-        // Failing a remembered choice, start on a machine this PC's slicer knows
-        // about: that is the one they are most likely to be printing on.
-        const start = machines.find(m => m.id === wanted)
-            || machines.find(m => m.installed)
-            || machines[0];
-        $('printerMaker').value = start.maker;
-        fillModels(start.maker);
-        $('printerModel').value = start.id;
-        select(start.id);
+        // Failing a remembered choice, start on one of mine, then on a machine this PC's
+        // slicer knows about: that is the one they are most likely to be printing on.
+        const id = ML()
+            ? ML().startId(machines, { choose: opts.choose, current: before && before.id,
+                fallback: before && before.based_on, remembered: wanted })
+            : (machines.find(m => m.id === wanted) || machines.find(m => m.installed) || machines[0]).id;
+        choose(id, { keepReport: !!opts.keepReport });
+        return true;
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -374,7 +410,12 @@
     });
 
     window.meshwrightPrinter = {
-        clear, reload: load,
+        clear,
+        // Read the list again ({choose: id} picks one, {keepReport} keeps the answer shown).
+        reload: load,
+        // Choose a printer by id ('my|…' for one of mine); false when it is not listed.
+        choose: id => choose(id),
+        machines: () => machines.slice(),
         // The chosen machine and its tuning ({id, name, technology, colour_system,
         // filaments, filaments_max, layer_mm, holds}), or null before the list arrives.
         // 'meshwright:printer' on document says when any of it changes.

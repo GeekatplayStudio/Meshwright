@@ -45,7 +45,7 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
     for tool in tools.tools:
         assert tool.description and tool.annotations is not None, tool.name
     # docs/MCP.md and the README give this count; change them with it.
-    assert len(tools.tools) == 84
+    assert len(tools.tools) == 87
     looks = {t.name for t in tools.tools if t.annotations.read_only_hint}
     assert {"analyze", "snapshot", "check_printer", "check_walls", "colour_info", "states"} <= looks
     assert not looks & {"repair", "export_model", "thicken_walls", "close_model"}

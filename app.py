@@ -509,6 +509,18 @@ class AppApi:
         return self.svc.printers()
 
     @_guarded
+    def list_my_printers(self) -> dict:
+        return self.svc.list_my_printers()
+
+    @_guarded
+    def save_my_printer(self, printer: dict) -> dict:
+        return self.svc.save_my_printer(printer)
+
+    @_guarded
+    def remove_my_printer(self, printer_ref: str) -> dict:
+        return self.svc.remove_my_printer(printer_ref)
+
+    @_guarded
     @_heavy("printability")
     def check_printability(self, printer_id: str = "", technology: str = "", pixel_um: float = 0.0,
                            nozzle_mm: float = 0.0, layer_mm: float = 0.0,
@@ -977,7 +989,8 @@ class AppApi:
         return {"success": True}
 
     # ------------------------------------------------------------------ about
-    ALLOWED_URLS = ("https://geekatplay.gumroad.com/coffee", "https://www.geekatplay.com")
+    ALLOWED_URLS = ("https://geekatplay.gumroad.com/coffee", "https://www.geekatplay.com",
+                    "https://www.youtube.com/@geekatplay", "https://www.youtube.com/@geekatplay-ru")
 
     @_guarded
     def about_info(self) -> dict:

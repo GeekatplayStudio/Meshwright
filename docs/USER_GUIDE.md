@@ -798,6 +798,34 @@ is sliced as a single-wall shell — one perimeter thick, no infill — whatever
 Inside-out models are turned the right way out on the way to the file, so a mesh a slicer used to
 read as a cavity comes out as a solid.
 
+## My printers — your own machines first
+
+Every card that needs a printer uses the one chosen in **Print check** (Maker, then Model). Keep
+the printers you own in **My printers** and they come first in that list, with a row of buttons
+above it, so choosing one is one click.
+
+- **Add one:** choose the printer in Print check and press **☆ Add to My printers** under Model.
+  It moves to the top of the list as **★ My printers**.
+- **Give it your details:** press **Edit…**. Give it a name you know it by ("Bench K1"), the nozzle
+  fitted now, a layer height if you like, the **spools loaded** (colour, material, and what a 1 kg
+  spool costs) and your **price per kilogram** (or per litre for resin). Cost and time uses that
+  price whenever its own price box is empty. The spools are remembered with the printer;
+  Colour printing does not use them yet.
+- **Two of the same printer:** press **☆ Add another**; the second is named "Creality K1 (2)" until
+  you rename it.
+- **Not in the list?** Press **Not in the list? Create your own**. Give its name, filament or
+  resin, the build size (width, depth and height in mm) and the nozzle (or, for resin, the pixel
+  size in µm). Every check uses it like any other printer.
+- **Edit the list…** shows them all, to choose, edit or remove. If you remove the printer in use,
+  Print check goes back to the printer it was based on.
+
+My printers are kept on this PC, not in the model, so Undo does not touch them. AI assistants can
+read and change the same list (see [MCP.md](MCP.md)).
+
+There are now about 57 filament printers in the list. Each multi-colour machine says how it holds
+filaments (AMS-style units, an MMU, a tool changer, or both), how many as sold and at most, and
+where those numbers come from.
+
 ## Cost and time
 
 The **Cost and time** card, under Print check, answers "how much filament, how much money, how long?"

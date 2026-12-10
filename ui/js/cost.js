@@ -285,6 +285,10 @@
     /* ---------- what the estimate is about ---------- */
     const printerNow = () => (window.meshwrightPrinter && window.meshwrightPrinter.current
         ? window.meshwrightPrinter.current() : null);
+    // The price kept for this printer in My printers ({value, nickname, id} or null): the
+    // engine uses it when the price box here is left empty, so the box says so.
+    const keptPrice = printer => (window.meshwrightMyPrinters && window.meshwrightMyPrinters.priceFor
+        ? window.meshwrightMyPrinters.priceFor(printer) : null);
     const painted = () => !!(window.meshwrightColour && window.meshwrightColour.painted && window.meshwrightColour.painted());
     const hasModel = () => !!app().hasModel;
 
@@ -336,9 +340,16 @@
         const priceBox = $('costPrice');
         const wanted = resin ? prefs.perLitre : prefs.perKg;
         if (document.activeElement !== priceBox) priceBox.value = wanted == null ? '' : wanted;
-        $('costPriceHint').textContent = resin
-            ? 'What a litre of your resin costs. Leave it empty to skip the money.'
-            : 'What a 1 kg spool of this filament costs. Leave it empty to skip the money.';
+        const kept = keptPrice(printer);
+        priceBox.placeholder = kept ? logic.money(kept.value, prefs.symbol) || String(kept.value) : 'optional';
+        $('costPriceHint').textContent = kept
+            ? `Empty uses ${logic.money(kept.value, prefs.symbol)} ${resin ? 'a litre' : 'a kg'}, the price kept for ${kept.nickname} in My printers.`
+            : (resin ? 'What a litre of your resin costs. Leave it empty to skip the money.'
+                : 'What a 1 kg spool of this filament costs. Leave it empty to skip the money.');
+        if ($('btnCostMyPrice')) {
+            $('btnCostMyPrice').classList.toggle('hidden', !kept);
+            $('btnCostMyPrice').dataset.id = kept ? kept.id : '';
+        }
         if (document.activeElement !== $('costCurrency')) $('costCurrency').value = prefs.symbol;
         $('costMaterial').value = prefs.material;
         if (document.activeElement !== $('costInfill')) $('costInfill').value = prefs.infill;
@@ -465,7 +476,9 @@
         }
         const model = modelKey();
         const a = args(printer);
-        const key = JSON.stringify([model, a, painted()]);
+        // The price kept in My printers is part of the question: the engine uses it when the box is empty.
+        const kept = keptPrice(printer);
+        const key = JSON.stringify([model, a, painted(), kept ? kept.value : null]);
         if (key === askedKey) return;
         askedKey = key;
         state('');
@@ -647,6 +660,14 @@
             if (e.key === 'Enter') { e.preventDefault(); calibrate(); }
         }));
 
+        // My printers read again (a price changed there): the hint, and a new estimate.
+        document.addEventListener('meshwright:my-printers', () => schedule(true));
+        if ($('btnCostMyPrice')) {
+            $('btnCostMyPrice').addEventListener('click', () => {
+                const id = $('btnCostMyPrice').dataset.id;
+                if (id && window.meshwrightMyPrinters) window.meshwrightMyPrinters.edit(id);
+            });
+        }
         // The printer, what it holds or its layer (printer.js); the nozzle box is not announced.
         document.addEventListener('meshwright:printer', () => { calNote(''); schedule(true); });
         if ($('printerUnit')) $('printerUnit').addEventListener('change', () => schedule(true));

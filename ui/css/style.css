@@ -480,6 +480,9 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .about-card a { color: var(--accent-2); text-decoration: none; }
 .donate { display: block; text-align: center; background: var(--accent); color: #1a1408 !important; font-weight: 600; border-radius: 8px; padding: 10px 14px; margin: 8px 0 4px; }
 .donate:hover { background: var(--accent-2); }
+/* The YouTube channels: .yt-link itself is styled in index.html's <head>, with the splash */
+.about-youtube .yt-links { justify-content: flex-start; margin-top: 8px; }
+.about-card a.yt-link { color: var(--text); }
 .libs { width: 100%; border-collapse: collapse; font-size: 12px; }
 .libs td { padding: 3px 0; border-top: 1px solid var(--line); }
 .libs td:nth-child(2) { font-family: var(--mono); text-align: right; color: var(--muted); white-space: nowrap; }
@@ -908,7 +911,81 @@ body.working { cursor: progress; }
 /* ------------------------------------------------------------- Printer check
    The verdict, what it found, and — set apart — anything it could not confirm. */
 #cardPrinter select { width: 100%; }
+#cardPrinter .row > label.row-label { display: block; flex: none; width: 48px; color: var(--muted); font-size: 13px; }
 #printerSpec { margin: 8px 0; line-height: 1.5; }
+
+/* ------------------------------------------------------------- My printers (myprinters.js)
+   In Print check: a chip for each of mine (one click chooses it) and, under Model, the star.
+   Then the dialog: the list, and the form to edit one or create one of your own. */
+.myp-chips { margin: 0 0 10px; }
+.myp-chips-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.myp-chips-label { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
+.myp-chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.myp-chip {
+    display: inline-flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 100%;
+    padding: 4px 10px 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-3);
+    color: var(--text); font: inherit; font-size: 12px; line-height: 1.3; text-align: left; cursor: pointer;
+}
+.myp-chip > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.myp-chip small { color: var(--muted); font-size: 10.5px; }
+.myp-chip-name::before { content: "\2605  "; color: var(--accent); }
+.myp-chip:hover { border-color: var(--muted); }
+.myp-chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.myp-chip:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+.myp-star { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 2px 0 4px 58px; font-size: 12px; }
+.myp-star .btn.small { height: 26px; padding: 0 10px; font-size: 12px; }
+.myp-on { color: var(--accent-2); }
+.myp-on .link, .myp-star .link { font-size: 12px; padding: 0; }
+.myp-on .link { color: var(--accent-2); text-decoration: underline; }
+.myp-star .link:focus-visible, .myp-card .link:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+.myp-card { position: relative; width: 560px; }
+.myp-card h2 { font-size: 15px; font-weight: 600; padding-right: 28px; margin-bottom: 8px; }
+.myp-card .btn.small { height: 28px; padding: 0 11px; font-size: 12px; }
+.myp-card .btn:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+.myp-items { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; }
+.myp-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.myp-item.chosen { border-color: var(--accent); }
+.myp-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.myp-item-text strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.myp-item-text strong::before { content: "\2605  "; color: var(--accent); }
+.myp-item-text small { color: var(--muted); font-size: 11.5px; }
+.myp-dots { display: flex; gap: 3px; margin-top: 2px; }
+.myp-dots i { display: block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--line); }
+.myp-item-acts { display: flex; gap: 6px; flex: none; align-items: center; }
+.myp-using { color: var(--accent-2); font-size: 12px; padding: 0 4px; }
+.myp-remove:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
+.modal-card p.myp-empty { padding: 10px 12px; border-radius: 6px; background: var(--bg); color: var(--text); font-size: 12px; line-height: 1.5; }
+
+.myp-form .myp-field { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.myp-form input[type=text] {
+    background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+    padding: 5px 8px; font: inherit; font-size: 12.5px; outline: none; min-width: 0; width: 100%; user-select: text;
+}
+.myp-form input[type=text]:focus { border-color: var(--accent); }
+.myp-form input[aria-invalid="true"] { border-color: var(--bad); }
+.myp-form input::placeholder { color: var(--muted); opacity: .7; }
+.myp-form .hint { margin: 4px 0 0; }
+.myp-set { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px 9px; margin: 10px 0 0; }
+.myp-set legend { padding: 0 4px; color: var(--muted); font-size: 12px; }
+.myp-kind { display: flex; gap: 18px; }
+.myp-kind .check { align-items: center; }
+.myp-kind .check input { margin-top: 0; }
+.myp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.myp-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 2px; }
+.myp-grid label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; min-width: 0; }
+.myp-spools { list-style: none; display: flex; flex-direction: column; gap: 5px; margin: 8px 0; }
+.myp-spools:empty { display: none; }
+.myp-spool { display: grid; grid-template-columns: 30px 84px minmax(0, 1fr) 72px 26px; gap: 6px; align-items: center; }
+.myp-form .myp-swatch { width: 30px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
+.myp-swatch::-webkit-color-swatch-wrapper { padding: 2px; }
+.myp-swatch::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.myp-swatch:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+.myp-x { height: 26px; width: 26px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
+.myp-x:hover { color: var(--bad); border-color: var(--line); }
+.myp-x:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+.myp-form #btnMypSpoolAdd { margin-top: 6px; }
+.modal-card p.myp-error { margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--bad); color: var(--text); font-size: 12px; line-height: 1.5; }
 #printerTune { margin-bottom: 8px; }
 #printerTune input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12px; outline: none; width: 100%; }
 #printerTune input:focus { border-color: var(--accent); }

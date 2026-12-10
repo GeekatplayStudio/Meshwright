@@ -414,6 +414,9 @@ async def list_printers(ctx: Context, search: str = "") -> str:
     """The printers check_printer can measure against. With no search: the makers. With a search
     (maker or model, e.g. 'bambu a1' or 'saturn'): one line per matching machine, starting with its id."""
     def line(m):
+        if m.get("mine"):
+            based = f", a {m['based_on_name']}" if m.get("based_on_name") else ""
+            return f"{m['id']} = {m['model']} (one of My printers{based})"
         tech = (f"FDM, {m['nozzle_mm']} mm nozzle" if m.get("technology") == "fdm"
                 else f"resin, {m.get('pixel_um')} um pixels")
         build = "x".join(f"{v:g}" for v in m.get("build_mm") or [])
@@ -427,13 +430,47 @@ async def list_printers(ctx: Context, search: str = "") -> str:
         cat = service.printers()
         machines = cat.get("machines", [])
         if not search.strip():
-            return {"success": True, "count": len(machines), "makers": sorted({m["maker"] for m in machines}),
+            return {"success": True, "count": len(machines), "makers": cat.get("makers", []),
+                    "mine": [line(m) for m in machines if m.get("mine")],
                     "hint": "Call list_printers with a search, e.g. 'bambu' or 'elegoo saturn', to get ids."}
         words = search.lower().split()
         found = [m for m in machines if all(w in f"{m['maker']} {m['model']}".lower() for w in words)]
         return {"success": True, "count": len(found), "printers": [line(m) for m in found[:60]],
                 **({"more": f"{len(found) - 60} more; search more narrowly"} if len(found) > 60 else {})}
     return await _run(ctx, pick, about_model=False)
+
+
+@mcp.tool(**_hints("My printers", **LOOK))
+async def list_my_printers(ctx: Context) -> str:
+    """The printers this person owns (My printers): each with its id, nickname, the catalogue machine
+    (printer_id for check_printer, estimate_cost and make_printable), technology, fitted nozzle_mm, layer_mm,
+    loaded spools (hex, material, price), price_per_kg or price_per_litre (estimate_cost uses them when no price
+    is given). Use these, not the whole catalogue, when they ask about "my printer"."""
+    return await _run(ctx, service.list_my_printers, about_model=False)
+
+
+@mcp.tool(**_hints("Keep one of my printers", idempotent=True))
+async def save_my_printer(ctx: Context, printer_id: str = "", nickname: str = "", nozzle_mm: float = 0.0,
+                          layer_mm: float = 0.0, spools: list[dict] | None = None, price_per_kg: float = 0.0,
+                          price_per_litre: float = 0.0, id: str = "",
+                          technology: str = "", build_mm: list[float] | None = None, pixel_um: float = 0.0) -> str:
+    """Add a printer to My printers, or change one (give its id from list_my_printers). printer_id from
+    list_printers; nickname (up to 40 characters); nozzle_mm fitted now (FDM); spools: the loaded filaments,
+    [{hex: "#RRGGBB", material: "PLA", price: 20}] (up to 32; price: of a 1 kg spool of it). For a machine not in the catalogue leave
+    printer_id empty and give technology, build_mm [w, d, h] and nozzle_mm or pixel_um. Changing one (id given):
+    only the fields given change, the rest stay. Saved in this PC's settings, not in the model; nothing to undo."""
+    entry = {"id": id, "printer_id": printer_id, "nickname": nickname, "nozzle_mm": nozzle_mm or None,
+             "layer_mm": layer_mm or None, "spools": spools or [], "price_per_kg": price_per_kg or None,
+             "price_per_litre": price_per_litre or None,
+             "technology": technology, "build_mm": build_mm, "pixel_um": pixel_um or None}
+    return await _run(ctx, service.save_my_printer, entry, True, about_model=False)
+
+
+@mcp.tool(**_hints("Forget one of my printers", destructive=True, idempotent=True))
+async def remove_my_printer(ctx: Context, printer: str) -> str:
+    """Remove a printer from My printers, by its id or nickname (list_my_printers). Only the entry in this PC's
+    settings goes; nothing else changes."""
+    return await _run(ctx, service.remove_my_printer, printer, about_model=False)
 
 
 @mcp.tool(**_hints("Check against a printer", **LOOK))

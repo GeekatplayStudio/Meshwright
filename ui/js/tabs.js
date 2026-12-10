@@ -30,6 +30,8 @@
     const GLOBAL = new Set([
         'about_info', 'open_url', 'detect_comfyui', 'install_comfyui_nodes', 'pick_blender_dialog',
         'set_blender_path', 'blender_status', 'list_printers', 'list_slicers', 'resource_usage', 'workspace_memory',
+        // My printers: kept in settings for every model, never one model's.
+        'list_my_printers', 'save_my_printer', 'remove_my_printer',
         'recoverable_sessions', 'recover_session', 'discard_session', 'open_folder', 'inspect_model_parts',
         'load_model_file', 'load_demo_model', 'close_model', 'pack_choose_folder',
         // Forgets what a slicer said for a printer: about the printer, not any model.

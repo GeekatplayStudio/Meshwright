@@ -9,14 +9,14 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.7.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.8.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
 [![Tests](https://img.shields.io/badge/tests-automated%20suite-4cc38a.svg)](tests/)
 [![MCP](https://img.shields.io/badge/MCP-ready-b06bd0.svg)](docs/MCP.md)
 
-[**☕ Support development**](https://geekatplay.gumroad.com/coffee) · [**Install**](docs/INSTALL.md) · [Quick start](#quick-start) · [Features](#what-it-does) · [Docs](docs/) · [MCP server](docs/MCP.md) · [Troubleshooting](#troubleshooting)
+[**☕ Support development**](https://geekatplay.gumroad.com/coffee) · [**▶ YouTube: @geekatplay**](https://www.youtube.com/@geekatplay) · [**@geekatplay-ru**](https://www.youtube.com/@geekatplay-ru) · [**Install**](docs/INSTALL.md) · [Quick start](#quick-start) · [Features](#what-it-does) · [Docs](docs/) · [MCP server](docs/MCP.md) · [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -52,7 +52,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | A base and a name | Model one in another program and glue it on | **Plinth**: round, rectangle or the model's outline, with its **name raised or engraved** on it, one solid with the model |
 | Resin used | A solid figure, full of resin | **Hollow** to a measured wall, with drain holes and plugs, and the millilitres saved shown first |
 | Which way up? | Turn it, slice, count the supports, repeat | **Show overhangs** colours what needs supports; **Find the best ways up** tries about 160 and offers the best with their numbers, one Undo away |
-| Will it print? | You find out after six hours | **Checked against your actual printer** — over 200 machines, resin and filament — before you slice |
+| Will it print? | You find out after six hours | **Checked against your actual printer** — over 230 machines, resin and filament, plus your own — before you slice |
 | Getting it ready | A dozen buttons in the right order | **Make printable**: repair, size, walls, which way up (if you tick it), print check and cost in one go, each step reported and undoable |
 | Colour from few spools | One filament per colour | **Full colour**: every colour of the model mixed from C, M, Y, white and black, exported as Bambu Studio mixed filaments, layer bands or dithered patches (flat tops mixed too) |
 | Cost and time | Slice it to find out | **Grams, money and hours before you slice**, honest about how far off they may be |
@@ -66,7 +66,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.7.0.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.8.0.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -351,7 +351,7 @@ Specks of colour smaller than the nozzle can print are folded into their surroun
 
 #### Print check — will it actually print?
 
-Choose the printer this model is going to, and Meshwright measures whether the detail in it is something that machine can physically make. **Over 200 machines** are built in — resin and filament, from Elegoo, Anycubic, Phrozen, Creality, Bambu Lab, Prusa and two dozen other makers — and if you have a slicer installed, its machines are offered too, marked *on this PC*. Nozzle, pixel pitch and layer height can all be typed over, because a nozzle is a consumable and you know what is fitted.
+Choose the printer this model is going to, and Meshwright measures whether the detail in it is something that machine can physically make. **Over 230 machines** are built in — resin and filament, from Elegoo, Anycubic, Phrozen, Creality, Bambu Lab, Prusa and two dozen other makers — and if you have a slicer installed, its machines are offered too, marked *on this PC*. Nozzle, pixel pitch and layer height can all be typed over, because a nozzle is a consumable and you know what is fitted. **My printers** keeps the machines you own at the top of the list, one click away, each with its nickname, the nozzle fitted, the spools loaded and your prices; press **☆ Add to My printers**, or **create your own** printer for one that is not in the list.
 
 The limit is a different number on the two kinds of machine. A resin printer is bounded by its screen — an Elegoo Mars 4 Ultra is 153.4 mm across 8520 pixels, so one pixel is 18 µm and about two of them is the finest thing it can cure. A filament printer is bounded by its nozzle, which cannot lay a line narrower than itself. **The same model can be perfect on one and hopeless on the other**, and now tells you which.
 
@@ -566,9 +566,9 @@ the installed program is its own server:
 } }
 ```
 
-84 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+87 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
-retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, printer check, colour painting and mixing, textures, rings, undo, and saving in every
+retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, printer check and your own printers, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and
 making a pack; a `meshwright://report` resource holds the diagnostics.
 

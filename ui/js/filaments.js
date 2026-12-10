@@ -66,6 +66,8 @@
             if (!machine) return '';
             const maker = String(machine.maker || '').trim();
             const model = String(machine.model || '').trim();
+            // One of My printers is called by its nickname (its maker is "My printers").
+            if (machine.mine) return model;
             if (maker && model.toLowerCase().startsWith(maker.toLowerCase())) return model;
             return `${maker} ${model}`.trim();
         },

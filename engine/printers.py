@@ -43,11 +43,51 @@ CHITUBOX_MACHINES = r"C:\Program Files\CHITUBOX\machinecfg\*\*.cfgx"
 PLACEHOLDERS = {"default", "custom", "custom printer", "other", "new printer"}
 
 
+SCHEMA_VERSION = 2
+# How a machine feeds more than one filament (profile v2 `slots.type`).
+SLOT_TYPES = ("single", "ams_chain", "mmu", "toolchanger", "hybrid", "multi")
+# The 3MF a machine's own slicer reads: Bambu Studio's, PrusaSlicer's, the Orca family's
+# (OrcaSlicer and the makers' forks of it), or plain 3MF geometry for resin.
+DIALECTS = ("bambu", "prusa", "orca", "core")
+STATUSES = ("verified", "secondary", "community", "db-unsourced", "installed", "own")
+
+
+def upgrade(machine: dict) -> dict:
+    """
+    A machine entry in profile v2, from whatever it was written in. Additive only: every
+    v1 field stays as it was (the checks read them), and the v2 fields an entry does not
+    carry are filled from the v1 ones, so an old entry (or one read from a slicer on this
+    PC) answers every question exactly as before.
+    """
+    m = dict(machine)
+    tech = str(m.get("technology") or "fdm").lower()
+    if tech == "fdm" and not m.get("nozzles"):
+        m["nozzles"] = [{"id": "main", "mm": float(m.get("nozzle_mm") or 0.4), "swappable": True}]
+    if not isinstance(m.get("slots"), dict):
+        if tech != "fdm":
+            m["slots"] = {"type": "single", "kit": 1, "max_filaments": 1}
+        elif m.get("tools"):
+            n = int(m["tools"]) if not isinstance(m["tools"], dict) else int(m["tools"].get("count") or 1)
+            m["slots"] = {"type": "toolchanger", "tools": n, "kit": n, "max_filaments": n}
+        elif int(m.get("filaments") or 1) > 1:
+            kit = int(m["filaments"])
+            m["slots"] = {"type": "multi", "kit": kit, "max_filaments": int(m.get("filaments_max") or kit)}
+        else:
+            m["slots"] = {"type": "single", "kit": 1, "max_filaments": 1}
+    if not m.get("dialect"):
+        maker = str(m.get("maker") or "").lower()
+        m["dialect"] = "core" if tech != "fdm" else "bambu" if maker.startswith("bambu") else \
+            "prusa" if maker.startswith("prusa") else "orca"
+    if not m.get("status"):
+        m["status"] = "installed" if m.get("installed") else "db-unsourced"
+    return m
+
+
 @functools.lru_cache(maxsize=1)
 def _embedded() -> list[dict]:
     try:
         with open(resource_path("engine", "data", "printers.json"), "r", encoding="utf-8") as f:
-            return json.load(f)["machines"]
+            return [upgrade(m) for m in json.load(f)["machines"]]
     except (OSError, ValueError, KeyError):
         return []
 
@@ -132,25 +172,109 @@ def display_name(machine: dict) -> str:
     """
     maker = str(machine.get("maker", "")).strip()
     model = str(machine.get("model", "")).strip()
-    if maker and model.lower().startswith(maker.lower()):
-        return model
+    if machine.get("mine") or (maker and model.lower().startswith(maker.lower())):
+        return model                    # one of My printers is called by its nickname
     return f"{maker} {model}".strip()
 
 
-def catalogue() -> dict:
-    """Every machine on offer, and which of them this PC's slicer knows about."""
+MINE_PREFIX = "my|"
+MINE_MAKER = "My printers"
+
+
+def _base() -> dict:
+    """The built-in machines and a slicer's on this PC, by id (no one's own printers)."""
     machines = {machine_id(m): dict(m, id=machine_id(m)) for m in _embedded()}
+    # A slicer spells makers its own way ("CREALITY", "AnyCubic"): the list's spelling, so
+    # the Maker box does not show the same maker twice. (Ids are lower case either way.)
+    spelled = {m["maker"].lower(): m["maker"] for m in machines.values()}
     for m in _installed():
-        entry = dict(m, id=machine_id(m))
+        m = dict(m, maker=spelled.get(str(m.get("maker", "")).strip().lower(), m.get("maker", "")))
+        entry = dict(upgrade(m), id=machine_id(m))
         machines.setdefault(entry["id"], entry)["installed"] = True
-    listed = sorted(machines.values(), key=lambda m: (m["technology"], m["maker"].lower(), m["model"].lower()))
+    return machines
+
+
+def find_base(printer_id: str, base: dict | None = None) -> dict | None:
+    """A built-in (or installed) machine by id; never one of My printers. `base`: _base()
+    already built, when asking about several."""
+    return (base if base is not None else _base()).get((printer_id or "").lower())
+
+
+from engine.validation import ValidationError  # noqa: E402 - a leaf module
+
+
+class PrinterGone(ValidationError):
+    """A my|… printer id that is no longer in My printers (shown to the person as it is)."""
+
+
+GONE = "That printer is no longer in My printers. Choose it again in Print check."
+
+
+def own_machine(entry: dict, base: dict | None) -> dict:
+    """One of My printers as a machine every check can use: the catalogue machine it is
+    (if any) with this one's own nozzle, layer and sizes over it, named by its nickname."""
+    m = dict(base or {})
+    m.pop("installed", None)
+    tech = entry.get("technology") or m.get("technology") or "fdm"
+    if base and "speed" not in m:
+        from engine import cost
+        m["speed"] = cost.speed_class(base)      # it prints as fast as the machine it is
+    m.update({"technology": tech, "maker": MINE_MAKER, "model": entry["nickname"],
+              "id": MINE_PREFIX + entry["id"], "mine": True, "based_on": entry.get("printer_id") or "",
+              "based_on_name": display_name(base) if base else "", "status": "own"})
+    for key in ("build_mm", "pixel_um", "layer_mm"):
+        if entry.get(key) is not None:
+            m[key] = entry[key]
+    if tech == "fdm":
+        nozzle = entry.get("nozzle_mm") or m.get("nozzle_mm") or 0.4
+        m["nozzle_mm"] = nozzle
+        m["nozzles"] = [dict((m.get("nozzles") or [{"id": "main"}])[0], mm=nozzle)] + list(m.get("nozzles") or [])[1:]
+    for key in ("price_per_kg", "price_per_litre"):
+        if entry.get(key):
+            m[key] = entry[key]
+    m.setdefault("layer_mm", 0.05 if tech == "resin" else 0.2)
+    m.setdefault("build_mm", [0, 0, 0])
+    if tech == "resin" and "pixel_um" not in m:
+        m["pixel_um"] = 35.0
+    return upgrade(m)
+
+
+def _mine(base: dict) -> list[dict]:
+    try:
+        from engine import my_printers
+        kept = my_printers.stored(base)
+    except Exception:                   # noqa: BLE001 - a bad settings file costs the list, not the catalogue
+        return []
+    return [own_machine(e, base.get(e.get("printer_id") or "")) for e in kept]
+
+
+def catalogue() -> dict:
+    """Every machine on offer: My printers first (in the order kept), then the rest by kind,
+    maker and model; and which of them this PC's slicer knows about."""
+    machines = _base()
+    mine = _mine(machines)
+    listed = mine + sorted(machines.values(),
+                           key=lambda m: (m["technology"], m["maker"].lower(), m["model"].lower()))
     return {"machines": listed,
-            "makers": sorted({m["maker"] for m in listed}, key=str.lower),
-            "installed": sorted(m["id"] for m in listed if m.get("installed"))}
+            "makers": sorted({m["maker"] for m in listed if not m.get("mine")}, key=str.lower),
+            "installed": sorted(m["id"] for m in listed if m.get("installed")),
+            "mine": [m["id"] for m in mine]}
 
 
 def find(printer_id: str) -> dict | None:
-    return next((m for m in catalogue()["machines"] if m["id"] == (printer_id or "").lower()), None)
+    wanted = (printer_id or "").lower()
+    if wanted.startswith(MINE_PREFIX):
+        machines = _base()
+        return next((m for m in _mine(machines) if m["id"] == wanted), None)
+    return find_base(wanted)
+
+
+def find_or_refuse(printer_id: str) -> dict | None:
+    """find(), but a my|… id that has gone is refused in words (not a generic printer)."""
+    machine = find(printer_id) if printer_id else None
+    if machine is None and str(printer_id or "").lower().startswith(MINE_PREFIX):
+        raise PrinterGone(GONE)
+    return machine
 
 
 def filament_slots(machine: dict | None) -> int:
@@ -178,7 +302,7 @@ def profile(printer_id: str = "", technology: str = "", pixel_um: float = 0.0,
     Everything can be given directly, so a machine that is not in the table is not
     a dead end: the panel's own boxes are what this reads.
     """
-    machine = find(printer_id) or {}
+    machine = find_or_refuse(printer_id) or {}
     technology = (technology or machine.get("technology") or "fdm").lower()
     layer = float(layer_mm or machine.get("layer_mm") or (0.05 if technology == "resin" else 0.2))
     build = list(build_mm or machine.get("build_mm") or [0, 0, 0])

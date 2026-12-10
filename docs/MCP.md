@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-84 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+87 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -73,6 +73,9 @@ that `undo` takes back) or *saving* (writes a file).
 | `analyze` | — | Re-run diagnostics: issues with severity and locations, stats, readiness score |
 | `snapshot` | `view="iso"`, `size=768`, `save_to=""` | **A picture of the model** in the colours it would print in. Views: front, back, left, right, top, bottom, iso, iso-back |
 | `list_printers` | `search=""` | Printers Meshwright knows; search by maker or model to get ids. Multi-colour machines show their colour system and how many filaments it holds |
+| `list_my_printers` | — | *Looking.* The person's own printers (My printers): `machine_id` (use it as `printer_id` in every other tool; My printers come first in `list_printers` too), nickname, the catalogue machine it is, fitted `nozzle_mm`, `layer_mm`, loaded `spools` (hex, material, price) and prices (`estimate_cost` uses them when no price is given) |
+| `save_my_printer` | `printer_id=""`, `nickname=""`, `nozzle_mm=0`, `layer_mm=0`, `spools=[]`, `price_per_kg=0`, `price_per_litre=0`, `id=""`, `technology=""`, `build_mm=null`, `pixel_um=0` | Add a printer to My printers, or change one (`id` from `list_my_printers`). `spools` [{hex, material, price}], price being a 1 kg spool's. Changing one: only the fields given change. For a machine not in the catalogue, leave `printer_id` empty and give `technology`, `build_mm` and `nozzle_mm` or `pixel_um`. Two of the same printer are numbered ("Creality K1 (2)"). Kept in this PC's settings; nothing to undo |
+| `remove_my_printer` | `printer` | Forget one of My printers, by id or nickname |
 | `check_printer` | `printer_id` or `technology` + `nozzle_mm` / `pixel_um`, `layer_mm`, `thorough` | What is too fine for that printer, and whether it fits |
 | `estimate_cost` | `printer_id`, `material="PLA"`, `infill_percent=15`, `price_per_kg`, `price_per_litre`, `holds`, `layer_mm`, `scale_unit` | Rough grams and metres of filament (or ml of resin), the money, and print time, each with its error band. A painted model adds its filament changes. Supports are not counted; needs a closed solid |
 | `check_walls` | `min_wall_mm`, `nozzle_mm` | Where walls are too thin |
