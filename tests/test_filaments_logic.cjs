@@ -247,6 +247,181 @@ test('one filament on the model, unused filaments and the engine\'s notes', () =
         'The filament changes about once while it prints, all automatic.');
 });
 
+/* ---------------------------------------------------------------- load your printer */
+// As engine/slots.py load_plan answers for one of My printers (an X1 Carbon with an AMS)
+// whose spools are white PLA, green PETG, near-black and red, painting filaments 1-4.
+const LOAD_MINE = {
+    kind: 'ams_chain', unit: 'AMS', holds: 4, spools_known: true, units_needed: 1, later: [],
+    counts: { ready: 2, close: 1, load: 0, replace: 1 },
+    rows: [
+        { slot: 1, label: 'AMS 1, slot 1', filament: 2, hex: '#ffffff', name: 'white', action: 'ready',
+            spool: { hex: '#FFFFFF', material: 'PLA' }, distance: 0 },
+        { slot: 2, label: 'AMS 1, slot 2', filament: 4, hex: '#1e5bc6', name: 'blue', action: 'replace',
+            spool: { hex: '#2E9E44', material: 'PETG' }, distance: null },
+        { slot: 3, label: 'AMS 1, slot 3', filament: 1, hex: '#1a1a1a', name: 'black', action: 'close',
+            spool: { hex: '#2a2a35' }, distance: 0.08 },
+        { slot: 4, label: 'AMS 1, slot 4', filament: 3, hex: '#d22b2b', name: 'red', action: 'ready',
+            spool: { hex: '#c8302a' }, distance: 0.019 },
+    ],
+};
+const LOAD_UNKNOWN = {
+    kind: 'ams_chain', unit: 'AMS', holds: 4, spools_known: false, units_needed: 1, later: [],
+    counts: { ready: 0, close: 0, load: 4, replace: 0 },
+    rows: [1, 2, 3, 4].map(n => ({ slot: n, label: `AMS 1, slot ${n}`, filament: n, hex: '#808080',
+        name: 'grey', action: 'load', spool: null, distance: null })),
+};
+
+test('colours are named as the engine names them', () => {
+    // Checked against engine/filament_colours.py name_of for 3,000 random colours.
+    assert.equal(logic.colourWord('#000000'), 'black');
+    assert.equal(logic.colourWord('#FFFFFF'), 'white');
+    assert.equal(logic.colourWord('#2E9E44'), 'green');
+    assert.equal(logic.colourWord('#1e5bc6'), 'blue');
+    assert.equal(logic.colourWord('#203040'), 'black', 'a dark slate is black');
+    assert.equal(logic.colourWord('#555555'), 'dark grey');
+    assert.equal(logic.colourWord('#5c4033'), 'dark brown');
+    assert.equal(logic.colourWord('#ffc0cb'), 'light pink');
+    assert.equal(logic.colourWord('#808080'), 'grey');
+    assert.equal(logic.colourWord('2e9d4b'), 'green', 'no # is still a colour');
+    assert.equal(logic.colourWord('red'), '', 'not a colour: no name');
+    assert.equal(logic.colourWord(null), '');
+});
+
+test('grams read as people read them', () => {
+    assert.equal(logic.grams(83.4), '83 g');
+    assert.equal(logic.grams(4.24), '4.2 g');
+    assert.equal(logic.grams(0.66), '0.7 g');
+    assert.equal(logic.grams(0.05), '0.05 g');
+    assert.equal(logic.grams(0.004), 'under 0.01 g');
+    assert.equal(logic.grams(0), '0 g');
+    assert.equal(logic.grams('x'), '0 g');
+    assert.equal(logic.grams(1234), '1,234 g');
+});
+
+test('with the spools known, each slot says what to do there', () => {
+    const said = logic.describeLoad(LOAD_MINE, { mine: true, nickname: 'Shed X1', spoolsListed: 4, canOpen: true });
+    assert.equal(said.title, 'Load your printer');
+    same(said.rows.map(r => [r.filament, r.label]), [[2, 'AMS 1, slot 1'], [4, 'AMS 1, slot 2'],
+        [1, 'AMS 1, slot 3'], [3, 'AMS 1, slot 4']], 'in slot order, numbered as the slicer numbers them');
+    same(said.rows.map(r => r.chip.text), ['Already loaded', 'Swap out the green PETG spool',
+        'Near shade loaded — check it', 'Already loaded']);
+    same(said.rows.map(r => r.chip.tone), ['good', '', 'warn', 'good']);
+    assert.equal(said.rows[1].chip.spoolHex, '#2e9e44', 'the spool there, for its swatch');
+    assert.equal(said.rows[1].hex, '#1e5bc6', 'the filament wanted');
+    assert.match(said.rows[2].chip.title, /^The black spool in this slot is close to this colour\. Check it/);
+    assert.equal(said.summary, '2 already loaded, 1 near shade to check, 1 to swap.');
+    assert.equal(said.hint, '', 'nothing more to ask for');
+    assert.equal(said.action, null);
+    assert.equal(said.later, '');
+    assert.equal(said.compact, false);
+
+    const all = logic.describeLoad({ ...LOAD_MINE, counts: { ready: 4, close: 0, load: 0, replace: 0 },
+        rows: LOAD_MINE.rows.map(r => ({ ...r, action: 'ready' })) }, { mine: true, spoolsListed: 4 });
+    assert.equal(all.summary, 'Everything is already loaded.');
+
+    const bare = logic.describeLoad({ ...LOAD_MINE, rows: [{ ...LOAD_MINE.rows[1], spool: { hex: 'nonsense' } }] },
+        { mine: true, spoolsListed: 1 });
+    assert.equal(bare.rows[0].chip.text, 'Swap out the spool there', 'a spool of no colour is not named');
+    const empty = logic.describeLoad({ ...LOAD_MINE, rows: [{ ...LOAD_MINE.rows[1], action: 'load', spool: null }] },
+        { mine: true, spoolsListed: 1 });
+    assert.equal(empty.rows[0].chip.text, 'Load this colour');
+});
+
+test('with the spools not known, one hint instead of a chip on every row', () => {
+    const said = logic.describeLoad(LOAD_UNKNOWN, { canOpen: true });
+    assert.ok(said.rows.every(r => r.chip === null), 'no guessing what is loaded');
+    assert.match(said.hint, /^Choose one of My printers with its spools listed, in slot order/);
+    same(said.action, { act: 'open', label: 'Open My printers' });
+    assert.equal(said.summary, '');
+    assert.equal(logic.describeLoad(LOAD_UNKNOWN, {}).action, null, 'no My printers to open: no button');
+
+    // One of mine with no spools listed: every slot is to load, and it says how to list them.
+    const none = logic.describeLoad({ ...LOAD_UNKNOWN, spools_known: true }, { mine: true, nickname: 'Shed X1',
+        spoolsListed: 0, canOpen: true });
+    assert.ok(none.rows.every(r => r.chip.text === 'Load this colour'));
+    assert.match(none.hint, /^List the spools loaded in Shed X1, in slot order/);
+    same(none.action, { act: 'edit', label: 'Add its spools' });
+});
+
+test('filaments left off the printer, more units, many slots and nothing to list', () => {
+    assert.equal(logic.describeLoad({ ...LOAD_UNKNOWN, later: [5] }).later,
+        'Filament 5 is not loaded at the start: you swap it in by hand when the printer pauses and asks for it.');
+    assert.equal(logic.describeLoad({ ...LOAD_UNKNOWN, later: [5, 6, 7] }).later,
+        'Filaments 5, 6 and 7 are not loaded at the start: you swap them in by hand when the printer pauses and asks for them.');
+    assert.equal(logic.describeLoad({ ...LOAD_UNKNOWN, units_needed: 2 }).summary, 'Uses 2 AMS units.');
+    const many = { ...LOAD_UNKNOWN, rows: Array.from({ length: 12 }, (_, i) => ({ ...LOAD_UNKNOWN.rows[0], slot: i + 1, filament: i + 1 })) };
+    assert.equal(logic.describeLoad(many).compact, true, 'past eight slots the list goes tight');
+    assert.equal(logic.describeLoad({ ...LOAD_UNKNOWN, rows: [] }), null);
+    assert.equal(logic.describeLoad(null), null);
+    assert.equal(logic.describeLoad({ kind: 'single', holds: 1, spools_known: false,
+        rows: [{ slot: 1, label: 'The spool holder', filament: 2, hex: '#000000', action: 'load' }] }), null,
+    'one spool holder: the report already says which to load');
+    assert.ok(logic.describeLoad({ kind: 'single', holds: 1, spools_known: true,
+        rows: [{ slot: 1, label: 'The spool holder', filament: 2, hex: '#000000', action: 'ready', spool: { hex: '#000000' } }] }),
+    'but one of mine can say it is already loaded');
+});
+
+/* ---------------------------------------------------------------- purge */
+const PALETTE = [{ slot: 1, hex: '#1a1a1a', name: 'black' }, { slot: 2, hex: '#ffffff', name: 'white' },
+    { slot: 3, hex: '#d22b2b', name: 'red' }, { slot: 4, hex: '#1e5bc6', name: 'blue' }];
+const PURGE = { kind: 'flush', changes: 23, mm3: 8601.1, grams: 10.7, each_g: 0.464, tower_layers: 40, tower_mm: 8,
+    pairs: [{ from: 1, to: 2, count: 10, mm3: 530.9, grams: 6.58 }, { from: 2, to: 1, count: 10, mm3: 214.6, grams: 2.66 }],
+    notes: ['Each change is priced by its two colours: a pale colour after a dark one flushes the most.', 'Second.'] };
+
+test('the purge: how much in all, the costliest pair in words, and the first note', () => {
+    const said = logic.describePurge(PURGE, PALETTE);
+    assert.equal(said.line, 'Changes throw away about 11 g (23 changes).');
+    assert.equal(said.most.text, 'Most from black → white: 10 × 0.7 g');
+    same(said.most.from, { filament: 1, hex: '#1a1a1a', name: 'black' });
+    assert.equal(said.most.to.hex, '#ffffff');
+    assert.equal(said.note, PURGE.notes[0]);
+
+    const one = logic.describePurge({ ...PURGE, changes: 1, grams: 0.6,
+        pairs: [{ from: 1, to: 2, count: 1, grams: 0.6 }] }, PALETTE);
+    assert.equal(one.line, 'Changes throw away about 0.6 g (1 change).');
+    assert.equal(one.most.text, 'All from black → white: 1 × 0.6 g', 'the only pair is all of it');
+
+    const unnamed = logic.describePurge({ ...PURGE, pairs: [{ from: 7, to: 2, count: 3, grams: 1.5 }] }, PALETTE);
+    assert.equal(unnamed.most.from.name, 'filament 7', 'a filament the palette lacks is still said');
+});
+
+test('tool changes barely purge, and no changes says nothing', () => {
+    const said = logic.describePurge({ kind: 'toolchanger', changes: 40, grams: 0.7, pairs: PURGE.pairs, notes: [] }, PALETTE);
+    assert.equal(said.line, 'Tool changes barely purge: about 0.7 g in all (40 changes).');
+    assert.equal(said.most, null);
+    assert.equal(said.note, '');
+    assert.equal(logic.describePurge({ ...PURGE, changes: 0 }, PALETTE), null);
+    assert.equal(logic.describePurge(null), null);
+});
+
+/* ---------------------------------------------------------------- spools as filaments I own */
+const MINE = { id: 'my|abc', name: 'Shed X1', mine: true, technology: 'fdm' };
+const SPOOLS = [{ hex: '#FFFFFF', material: 'PLA' }, { hex: '#2E9E44' }, { hex: '#ffffff' }, { hex: 'bad' }, { hex: '#1A1A1A' }];
+
+test('the spools of one of mine become the filaments owned, each colour once', () => {
+    same(logic.ownedFromSpools(SPOOLS), ['#ffffff', '#2e9e44', '#1a1a1a']);
+    same(logic.ownedFromSpools(SPOOLS, 2), ['#ffffff', '#2e9e44'], 'no more than there is room for');
+    same(logic.ownedFromSpools(null), []);
+});
+
+test('the Use the spools button shows only for one of mine with spools, and says when it is done', () => {
+    const b = logic.spoolsButton(MINE, SPOOLS, ['#ff0000'], true);
+    assert.equal(b.show, true);
+    assert.equal(b.label, 'Use my loaded spools');
+    assert.match(b.title, /loaded in Shed X1/);
+    assert.equal(b.disabled, false);
+    assert.match(b.title, /^Replaces the list below with the 3 colours loaded in Shed X1/);
+    const done = logic.spoolsButton(MINE, SPOOLS, ['#1A1A1A', '#ffffff', '#2e9e44'], true);
+    assert.equal(done.disabled, true, 'already that list');
+    assert.match(done.title, /already is the spools/);
+    assert.equal(logic.spoolsButton(MINE, SPOOLS, ['#1a1a1a', '#ffffff', '#2e9e44'], false).disabled, false,
+        'the list without "only these" ticked is not done yet');
+    assert.equal(logic.spoolsButton({ ...MINE, mine: false }, SPOOLS, [], false).show, false, 'not one of mine');
+    assert.equal(logic.spoolsButton(MINE, [], [], false).show, false, 'no spools listed');
+    assert.equal(logic.spoolsButton({ ...MINE, technology: 'resin' }, SPOOLS, [], false).show, false);
+    assert.equal(logic.spoolsButton(null, SPOOLS, [], false).show, false);
+});
+
 /* ---------------------------------------------------------------- open in slicer */
 const SLICERS = [
     { id: 'bambu', name: 'Bambu Studio', kind: 'fdm', format: '3mf' },

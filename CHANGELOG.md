@@ -2,6 +2,34 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.8.1] - 2026-12-10
+
+**Load your printer, and what changes throw away.** Colour printing now says where each filament
+goes in your printer, uses the spools you have loaded, and prices every filament change by its
+colours.
+
+### Added
+- **Load your printer.** Under the filament changes, each filament with the slot it goes in, as the
+  printer names it: "AMS 1, slot 2", "CFS 1, slot 3", "MMU3 slot 3", "Tool 4". On one of My
+  printers with its spools listed (in slot order), each filament goes where a spool of its colour
+  already is, and each slot says what to do: already loaded, near shade loaded, load this colour,
+  or swap out the spool there.
+- **Use my loaded spools** under "Filaments I own": reduce the colours to what is loaded now.
+- **Purge by colour pair.** Each filament change is priced by its two colours (a pale colour after
+  a dark one flushes the most), from published slicer settings: about 0.2 to 1.1 g of PLA per change
+  on one nozzle plus the prime, a set 80 mm³ on an MMU3, and next to nothing on a tool changer. The
+  costliest pairs are named. Cost and time adds the same purge, weighed in the chosen material.
+- For AI assistants: `filament_changes` returns the load plan (`load`) and the purge (`purge`).
+
+### Changed
+- Cost and time's purge was a flat 0.3 g per change on one nozzle; it is now priced per pair of
+  colours, about 0.5 g on average with the prime, as Bambu's own example works out. So painted
+  models cost a little more than before; that is closer to what the slicer says. A purge typed
+  into its box still wins.
+- Two-nozzle printers (H2D, X2D) printing two filaments switch nozzles rather than flush.
+- One of My printers with more spools listed than the machine holds as sold (a second AMS, say)
+  now holds that many.
+
 ## [2.8.0] - 2026-12-10
 
 **My printers, and many more printers.** Keep the printers you own at the top of every

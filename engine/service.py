@@ -2954,6 +2954,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                          printer_id=printer_id)["plan"]
             changes = plan["changes"]
         purge = float(V.number(purge_g, "purge_g", -1.0, 50.0, -1.0))
+        flushed = (plan.get("purge") or {}) if changes else {}
+        if purge < 0 and flushed.get("changes"):
+            # Each change priced by its own pair of colours, weighed in this material.
+            density = C.MATERIALS.get(str(material or "PLA")[:12].upper()) or C.MATERIALS["PLA"]
+            purge = float(flushed["mm3"]) / 1000.0 * density / max(1, changes)
         try:
             found = C.estimate(
                 st.mesh, technology=profile["technology"], nozzle_mm=profile["unit_mm"],

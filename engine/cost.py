@@ -205,7 +205,7 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
             "shell_cm3": round(shell / 1000.0, 2), "infill_cm3": round(infill / 1000.0, 2),
             "infill_percent": float(infill_percent),
             "grams": round(grams, 1), "metres": round(metres, 2),
-            "changes": changes, "purge_g_each": purge_each, "purge_g": round(purge, 1),
+            "changes": changes, "purge_g_each": round(purge_each, 2), "purge_g": round(purge, 1),
             "total_g": round(total_g, 1),
             "cost": round(total_g / 1000.0 * float(price_per_kg), 2) if price_per_kg else None,
             "price_per_kg": float(price_per_kg) or None,

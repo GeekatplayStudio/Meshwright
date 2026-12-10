@@ -205,6 +205,11 @@ def plan(mesh, slots, layer_mm: float, holds: int, mm_per_unit: float = 1.0) -> 
     several = int((present.sum(axis=0) > 1).sum())
 
     heights = [round((layers[i] + 0.5) * used_layer, 2) for i in at[:LISTED_SWAPS]]
+    pairs: dict = {}
+    for a, b in zip(sequence, sequence[1:]):
+        pairs[(int(a), int(b))] = pairs.get((int(a), int(b)), 0) + 1
+    transitions = [[a, b, n] for (a, b), n in sorted(pairs.items())]
+    tower_layers = int(layers[-1]) + 1 if len(sequence) > 1 else 0
     notes = []
     if used_layer > layer_mm * 1.0001:
         notes.append(f"This model is {height:,.0f} mm tall, which is probably the wrong units, so it was "
@@ -228,6 +233,10 @@ def plan(mesh, slots, layer_mm: float, holds: int, mm_per_unit: float = 1.0) -> 
         "swap_heights_mm": heights,
         "first_load": first_load,
         "layers_with_several": several,
+        # Each change as (from, to, how often): what it purges depends on the pair.
+        "transitions": transitions,
+        # A prime tower is built on every layer up to the last change.
+        "tower_layers": tower_layers,
         # Every layer one colour: the changes fall at set heights, which a single-
         # filament printer can do with a pause ("Add pause" / M600 in the slicer).
         "by_height_only": several == 0,

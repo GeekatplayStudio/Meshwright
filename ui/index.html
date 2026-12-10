@@ -1073,6 +1073,9 @@
                                 <label class="check"><input type="checkbox" id="chkColourOwned"><span>Choose only from these colours</span></label>
                                 <p class="hint">Add the spools you have. Meshwright then matches the model to them
                                 instead of picking shades you would have to buy.</p>
+                                <!-- Shown while the printer in Print check is one of My printers with spools
+                                     listed (colour.js renderOwnedSpools). -->
+                                <button type="button" id="btnColourOwnedSpools" class="btn small colour-owned-spools hidden"></button>
                                 <ul class="colour-owned-list" id="colourOwnedList"></ul>
                                 <button type="button" id="btnColourAddOwned" class="btn small">Add a colour</button>
                             </details>

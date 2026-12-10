@@ -522,7 +522,24 @@ class ColourServiceMixin:
             if machine:
                 out["printer"] = P.display_name(machine)
                 out["colour_system"] = machine.get("colour_system")
+            out.update(self._slots_and_purge(st, found, count, machine))
+            out.pop("transitions", None)        # priced in `purge`; up to 992 pairs is noise in a reply
             return {"success": True, "state_id": st.id, "plan": out}
+
+    @staticmethod
+    def _slots_and_purge(st, found: dict, holds: int, machine) -> dict:
+        """The load plan (which filament in which slot) and the purge each change takes."""
+        from engine import slots as SLOTS
+
+        palette = st.paint["palette"]
+        start = found["used"] if found["fits"] else found["first_load"]
+        spools = machine.get("spools") if machine and machine.get("mine") else None
+        load = SLOTS.load_plan(palette, start, holds, machine, spools)
+        later = [n for n in found["used"] if n not in load["slicer"]]
+        load["later"] = later
+        return {"load": load, **SLOTS.purge(palette, found.get("transitions") or [], machine,
+                                            found.get("tower_layers", 0), found.get("layer_mm", 0.2),
+                                            by_hand=int(found.get("by_hand") or 0))}
 
     # ------------------------------------------------------------------ mixing (CMYK)
     # The printer last named to this service (Print check, the cost estimate, the

@@ -919,7 +919,12 @@ async def filament_changes(ctx: Context, holds: int = 0, layer_mm: float = 0.2, 
     """For a model reduced to filaments: how many filament changes the print makes, and how many are
     spools swapped by hand because the printer holds fewer filaments than the model uses (with the
     heights of the first swaps). holds = filaments the printer holds at once (one AMS: 4, two: 8);
-    0 takes it from printer_id (list_printers shows each colour system). Changes nothing."""
+    0 takes it from printer_id (list_printers shows each colour system). Also: `load`, which filament
+    goes in which slot as the printer names it ("AMS 1, slot 2", "MMU3 slot 3", "Tool 4"); on one of
+    My printers (printer_id my|...) each filament is put where a spool of its colour is already loaded
+    (its spools are in slot order), rows saying ready / close / load / replace. And `purge`: mm³ and
+    grams the changes throw away, each change priced by its pair of colours (pale after dark costs
+    most), with the costliest pairs. estimate_cost uses the same purge. Changes nothing."""
     return await _run(ctx, service.filament_changes, holds, layer_mm, scale_unit, printer_id)
 
 

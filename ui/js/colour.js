@@ -367,6 +367,15 @@
     /* The printer chosen in Print check, or null before the list has arrived. */
     const printerNow = () => (window.meshwrightPrinter && window.meshwrightPrinter.current
         ? window.meshwrightPrinter.current() : null);
+    /* The catalogue machine of the printer chosen (one of My printers carries `spools`, what
+       is loaded now in slot order), or null. */
+    function machineNow() {
+        const p = printerNow();
+        const P = window.meshwrightPrinter;
+        if (!p || !P || typeof P.machines !== 'function') return null;
+        return P.machines().find(m => m.id === p.id) || null;
+    }
+    const spoolsOf = machine => (machine && Array.isArray(machine.spools) ? machine.spools : []);
     /* How many filaments it holds, for the count: 0 when that does not apply (none yet, resin). */
     function printerHolds() {
         const p = printerNow();
@@ -485,7 +494,10 @@
         }
         const unit = $('selUnit') ? $('selUnit').value : 'mm';
         const model = `${tabNow || ''}#${stateNow}`;
-        const key = [model, printer.id, printer.holds, printer.layer_mm, unit].join('|');
+        // The spools of one of My printers decide which slot each filament goes in: edited
+        // in My printers, the plan is asked for again.
+        const spools = printer.mine ? spoolsOf(machineNow()).map(s => `${(s && s.hex) || ''}/${(s && s.material) || ''}`).join(',') : '';
+        const key = [model, printer.id, printer.holds, printer.layer_mm, unit, spools].join('|');
         if (key === changesKey) return;
         changesKey = key;
         // Another model or another painting: the old answer is about something else.
@@ -530,8 +542,62 @@
         const html = [`<div class="changes-head ${said.tone}">${text(said.headline)}</div>`];
         for (const line of said.lines) html.push(`<p>${text(line)}</p>`);
         if (said.notes.length) html.push(`<ul class="colour-notes">${said.notes.map(n => `<li>${text(n)}</li>`).join('')}</ul>`);
+        html.push(loadHtml(plan.load), purgeHtml(plan.purge));
         if (said.about) html.push(`<p class="hint changes-about">${text(said.about)}</p>`);
         changesBox(html.join(''));
+    }
+
+    const swatchHtml = (hex, cls = '') => `<i class="load-sw${cls ? ` ${cls}` : ''}" style="background:${cleanHex(hex)}"></i>`;
+
+    /* "Load your printer": one row per slot used, filament number to slot, and what to
+       do there when the spools loaded are known (filaments.js describeLoad has the words). */
+    function loadHtml(load) {
+        if (!load || !FL() || !FL().describeLoad) return '';
+        const printer = printerNow();
+        const machine = machineNow();
+        const MP = window.meshwrightMyPrinters;
+        const said = FL().describeLoad(load, {
+            mine: !!(printer && printer.mine), nickname: printer ? printer.name : '',
+            spoolsListed: spoolsOf(machine).length,
+            canOpen: !!(MP && typeof MP.open === 'function' && typeof MP.edit === 'function'),
+        });
+        if (!said) return '';
+        const rows = said.rows.map(r => {
+            const chip = r.chip
+                ? `<span class="load-chip${r.chip.tone ? ` ${r.chip.tone}` : ''}" title="${text(r.chip.title)}">`
+                    + `${r.chip.spoolHex && r.chip.action !== 'ready' ? swatchHtml(r.chip.spoolHex, 'small') : ''}`
+                    + `${text(r.chip.text)}</span>`
+                : '';
+            return `<li title="${text(r.name ? `Filament ${r.filament}: ${r.name}` : `Filament ${r.filament}`)}">`
+                + swatchHtml(r.hex)
+                + `<span class="load-what">Filament <span class="mono">${text(r.filament)}</span>`
+                + ` <span class="load-arrow" aria-label="goes in">&rarr;</span> ${text(r.label)}</span>`
+                + chip + '</li>';
+        }).join('');
+        const action = said.action
+            ? ` <button type="button" class="link colour-changes-myp" data-act="${text(said.action.act)}">${text(said.action.label)}</button>`
+            : '';
+        return '<div class="load-plan">'
+            + `<div class="load-head"><span class="load-title">${text(said.title)}</span>`
+            + (said.summary ? ` <span class="load-summary">${text(said.summary)}</span>` : '') + '</div>'
+            + `<ul class="load-rows${said.compact ? ' compact' : ''}">${rows}</ul>`
+            + (said.hint ? `<p class="hint">${text(said.hint)}${action}</p>` : '')
+            + (said.later ? `<p>${text(said.later)}</p>` : '')
+            + '</div>';
+    }
+
+    /* What the changes throw away, with the costliest pair of colours. */
+    function purgeHtml(purge) {
+        if (!purge || !FL() || !FL().describePurge) return '';
+        const said = FL().describePurge(purge, palette());
+        if (!said) return '';
+        const side = s => `${swatchHtml(s.hex, 'small')}${text(s.name)}`;
+        const most = said.most
+            ? `<p class="load-purge-most" title="Filament ${text(said.most.from.filament)} to filament ${text(said.most.to.filament)}">`
+                + `${text(said.most.lead)} from ${side(said.most.from)} &rarr; ${side(said.most.to)}: ${text(said.most.amount)}</p>`
+            : '';
+        return `<div class="load-purge"><p>${text(said.line)}</p>${most}`
+            + (said.note ? `<p class="hint">${text(said.note)}</p>` : '') + '</div>';
     }
 
     function renderOwned() {
@@ -545,7 +611,7 @@
             swatch.setAttribute('aria-label', `Filament you own, number ${i + 1}`);
             swatch.title = 'Click to change this colour';
             // Edits in place: the list is not rebuilt while a colour is being picked.
-            swatch.addEventListener('input', () => { prefs.owned[i] = swatch.value; savePrefs(); });
+            swatch.addEventListener('input', () => { prefs.owned[i] = swatch.value; savePrefs(); renderOwnedSpools(); });
             const remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'link';
@@ -567,6 +633,34 @@
         $('btnColourAddOwned').disabled = prefs.owned.length >= MAX_OWNED;
         $('btnColourAddOwned').title = prefs.owned.length >= MAX_OWNED
             ? `That is the most there is room for (${MAX_OWNED}).` : '';
+        renderOwnedSpools();
+    }
+
+    /* "Use the spools loaded in …": shown while the printer chosen is one of My printers
+       with spools listed. Updated in place, never rebuilt. */
+    function renderOwnedSpools() {
+        const b = $('btnColourOwnedSpools');
+        if (!b) return;
+        const said = FL() && FL().spoolsButton
+            ? FL().spoolsButton(printerNow(), spoolsOf(machineNow()), prefs.owned, prefs.ownedOnly, MAX_OWNED)
+            : { show: false };
+        b.classList.toggle('hidden', !said.show);
+        if (!said.show) return;
+        b.textContent = said.label;
+        b.disabled = !!said.disabled;
+        b.title = said.title;
+    }
+
+    function useSpoolsAsOwned() {
+        if (!FL()) return;
+        const list = FL().ownedFromSpools(spoolsOf(machineNow()), MAX_OWNED);
+        if (!list.length) return;
+        prefs.owned = list;
+        prefs.ownedOnly = true;
+        savePrefs();
+        renderOwned();
+        // The button has just gone grey: keep the keyboard in the fold.
+        $('chkColourOwned').focus();
     }
 
     function ownedToSend() {
@@ -3283,6 +3377,7 @@
             countPrinter = now;
             renderCount();
             if (paint()) renderOrder();
+            renderOwnedSpools();
             scheduleChanges();
             // Full colour mixes with this printer's tools, counted at its layer height.
             if (toolsState && toolsState.printerId !== now) forgetTools();
@@ -3295,6 +3390,14 @@
         $('colourChanges').addEventListener('click', e => {
             if (e.target.closest('.colour-changes-printer') && window.meshwrightPrinter && window.meshwrightPrinter.goTo) {
                 window.meshwrightPrinter.goTo();
+            }
+            // Load your printer: open My printers to list the spools loaded.
+            const myp = e.target.closest('.colour-changes-myp');
+            const MP = window.meshwrightMyPrinters;
+            if (myp && MP) {
+                const now = printerNow();
+                if (myp.dataset.act === 'edit' && now && now.mine) MP.edit(now.id);
+                else MP.open();
             }
         });
 
@@ -3328,6 +3431,7 @@
             const swatches = $('colourOwnedList').querySelectorAll('input[type=color]');
             if (swatches.length) swatches[swatches.length - 1].focus();
         });
+        if ($('btnColourOwnedSpools')) $('btnColourOwnedSpools').addEventListener('click', useSpoolsAsOwned);
         renderOwned();
 
         $('colourDetail').value = prefs.detail;

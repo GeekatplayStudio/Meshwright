@@ -532,6 +532,22 @@ to load at the start. When each layer is a single colour, those swaps fall at se
 filament change at each in the slicer's layer slider. It is an estimate: a slicer can order the
 colours differently or add a prime tower.
 
+**Load your printer.** Under that, Meshwright says where each filament goes, named as your printer
+names it: "AMS 1, slot 2", "MMU3 slot 3", "Tool 4". Set the same in the slicer's filament list.
+When the printer in Print check is one of **My printers** with its spools listed (the first spool
+is in slot 1, the second in slot 2, and so on), each filament goes where a spool of its colour is
+already loaded, so you reload as little as possible. Each slot says what to do: already loaded, a
+near shade is loaded (check it is the one you want), load this colour, or swap out the spool that
+is there. Press **Use my loaded spools** under "Filaments I own" to reduce the colours to the
+spools you have loaded.
+
+**Purge.** On a printer with one nozzle, every change pushes the old colour out before the new one
+prints clean. How much depends on the two colours: a pale colour after a dark one takes far more
+than the other way round. Meshwright prices each change by its own pair of colours, from about
+0.2 g to just over 1 g of PLA each, and says which pairs cost most. Cost and time adds the same
+amount. An MMU3 purges a set amount each change, and a tool changer barely purges at all. Merging
+two near colours saves the most; in the slicer, flushing into infill or supports saves more.
+
 Click a colour to change it to the spool you will really load. **Merge** prints one filament's
 areas in another. Notes under the list say what was done for you: which colour was merged into
 which when there were too few filaments, and how many specks were tidied away. Undo works on
@@ -809,8 +825,8 @@ above it, so choosing one is one click.
 - **Give it your details:** press **Edit…**. Give it a name you know it by ("Bench K1"), the nozzle
   fitted now, a layer height if you like, the **spools loaded** (colour, material, and what a 1 kg
   spool costs) and your **price per kilogram** (or per litre for resin). Cost and time uses that
-  price whenever its own price box is empty. The spools are remembered with the printer;
-  Colour printing does not use them yet.
+  price whenever its own price box is empty. List the spools in slot order: Colour printing
+  puts each filament where its colour is already loaded (see **Load your printer**).
 - **Two of the same printer:** press **☆ Add another**; the second is named "Creality K1 (2)" until
   you rename it.
 - **Not in the list?** Press **Not in the list? Create your own**. Give its name, filament or

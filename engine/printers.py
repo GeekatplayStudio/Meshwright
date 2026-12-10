@@ -229,6 +229,13 @@ def own_machine(entry: dict, base: dict | None) -> dict:
         nozzle = entry.get("nozzle_mm") or m.get("nozzle_mm") or 0.4
         m["nozzle_mm"] = nozzle
         m["nozzles"] = [dict((m.get("nozzles") or [{"id": "main"}])[0], mm=nozzle)] + list(m.get("nozzles") or [])[1:]
+        # What is loaded now, in slot order: the load plan puts filaments where these are.
+        m["spools"] = [dict(s) for s in entry.get("spools") or []]
+        # More spools listed than the machine holds as sold: the owner added units.
+        if len(m["spools"]) > int(m.get("filaments") or 1):
+            m["filaments"] = len(m["spools"])
+        if base:
+            m["based_on_maker"] = base.get("maker") or ""
     for key in ("price_per_kg", "price_per_litre"):
         if entry.get(key):
             m[key] = entry[key]

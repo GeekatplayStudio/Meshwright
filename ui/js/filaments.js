@@ -27,14 +27,81 @@
     // card lists them compactly, so 32 rows do not bury the filament changes report.
     const COMPACT_PAST = 16;
 
+    // Past this many slots the "Load your printer" list goes tight and scrolls, as the
+    // filament list does past COMPACT_PAST.
+    const LOAD_ROWS_SHOWN = 8;
+
     const UNIT_WORDS = { mm: 'millimetres', cm: 'centimetres', in: 'inches' };
 
     const num = n => Math.round(Number(n) || 0).toLocaleString('en-GB');
     const times = n => (Number(n) === 1 ? 'once' : Number(n) === 2 ? 'twice' : `${num(n)} times`);
     const plural = (n, one, many) => `${num(n)} ${Number(n) === 1 ? one : (many || `${one}s`)}`;
+    /* "5", "5 and 6", "5, 6 and 7". */
+    const andList = items => (items.length <= 1 ? items.join('')
+        : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+    const HEX = /^#?([0-9a-f]{6})$/i;
+    /* '#rrggbb', or '' for anything that is not a colour. */
+    const hexOf = h => { const m = HEX.exec(String(h == null ? '' : h).trim()); return m ? `#${m[1].toLowerCase()}` : ''; };
+
+    /* ---------- colour names (engine/filament_colours.py name_of, in the window) ---------- */
+    const PRIMARY = {
+        black: '#1A1A1A', white: '#FFFFFF', grey: '#8E9089',
+        red: '#D9281C', orange: '#F5841F', yellow: '#F7D11E', green: '#2E9E44',
+        cyan: '#18A5B8', blue: '#1F5FD0', purple: '#7B3FB5', pink: '#EE6FA8',
+        brown: '#7A4A2B',
+    };
+    function oklab(hex) {
+        const h = hexOf(hex).slice(1);
+        const c = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+            .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        const l = Math.cbrt(0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2]);
+        const m = Math.cbrt(0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2]);
+        const s = Math.cbrt(0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]);
+        return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+    }
+    function family([light, a, b]) {
+        const chroma = Math.hypot(a, b);
+        const hue = ((Math.atan2(b, a) * 180 / Math.PI) % 360 + 360) % 360;
+        let out;
+        if (hue >= 15 && hue < 50) out = 'red';
+        else if (hue >= 50 && hue < 80) out = 'orange';
+        else if (hue >= 80 && hue < 118) out = 'yellow';
+        else if (hue >= 118 && hue < 170) out = 'green';
+        else if (hue >= 170 && hue < 225) out = 'cyan';
+        else if (hue >= 225 && hue < 285) out = 'blue';
+        else if (hue >= 285 && hue < 335) out = 'purple';
+        else out = 'pink';
+        if ((hue < 50 || hue >= 300) && light > 0.72 && chroma < 0.16) out = 'pink';
+        const vivid = chroma / Math.max(light, 1e-6);
+        const warm = hue >= 25 && hue < 100;
+        if (warm && (hue < 45 ? vivid < 0.28 : (light < 0.62 || chroma < 0.09))) out = 'brown';
+        const neutral = chroma < 0.035 || (light < 0.22 && chroma < 0.08) || (light > 0.93 && chroma < 0.06)
+            || (light < 0.68 && chroma < 0.075 && vivid < 0.125);
+        if (neutral) out = light < 0.36 ? 'black' : (light <= 0.80 ? 'grey' : 'white');
+        return { name: out, light, chroma, hue };
+    }
 
     const logic = {
-        MAX_FILAMENTS, MIN_FILAMENTS, MAX_HOLDS, MANY_SWAPS, COMPACT_PAST,
+        MAX_FILAMENTS, MIN_FILAMENTS, MAX_HOLDS, MANY_SWAPS, COMPACT_PAST, LOAD_ROWS_SHOWN,
+
+        /* A plain name for a colour, as the engine names filaments: 'dark blue',
+           'light grey', 'red'. '' when `hex` is not a colour. */
+        colourWord(hex) {
+            if (!hexOf(hex)) return '';
+            const { name, light, chroma, hue } = family(oklab(hex));
+            if ((name === 'black' || name === 'grey') && hue >= 20 && hue < 100
+                && chroma >= 0.035 && chroma / Math.max(light, 1e-6) >= 0.07) {
+                return light < 0.45 ? 'dark brown' : 'brown';
+            }
+            if (name === 'black' || name === 'white') return name;
+            if (name === 'grey') return light < 0.5 ? 'dark grey' : (light > 0.7 ? 'light grey' : 'grey');
+            const middle = oklab(PRIMARY[name])[0];
+            if (light < middle - 0.13) return `dark ${name}`;
+            if (light > middle + 0.13) return `light ${name}`;
+            return name;
+        },
 
         /* A whole number of filaments a printer holds, 1..64, or `fallback`. */
         clampHolds(value, fallback = 1) {
@@ -281,6 +348,180 @@
 
             const notes = (Array.isArray(p.notes) ? p.notes : []).map(String).filter(Boolean);
             return { kind, tone, headline, lines, about, notes };
+        },
+
+        /* ---------- Load your printer: which filament goes in which slot ---------- */
+
+        /* Grams as people read them: "83 g", "4.2 g", "0.7 g", "0.05 g". */
+        grams(value) {
+            const g = Math.max(0, Number(value) || 0);
+            if (g >= 10) return `${num(g)} g`;
+            if (g >= 0.1 || g === 0) return `${Math.round(g * 10) / 10} g`;
+            return g >= 0.01 ? `${Math.round(g * 100) / 100} g` : 'under 0.01 g';
+        },
+
+        /* The engine's plan.load in words, for the list under the filament changes report.
+           `ctx`: {mine (the printer is one of My printers), nickname, spoolsListed (how many
+           spools it lists), canOpen (My printers can be opened from here)}.
+           Returns null when there is nothing worth listing, else
+             {title, summary, rows: [{slot, label, filament, hex, name, chip}], compact,
+              hint, action: null | {act: 'open'|'edit', label}, later}
+           where chip is null (what is loaded is not known) or {action, tone, text, title,
+           spoolHex}. Every string is plain text: the page escapes it. */
+        describeLoad(load, ctx = {}) {
+            const l = load || {};
+            const rows = (Array.isArray(l.rows) ? l.rows : []).filter(r => r && Number(r.filament) >= 1);
+            if (!rows.length) return null;
+            const known = !!l.spools_known;
+            // One spool holder and nothing known about it: the report above already says
+            // which filament to load, and there is no slot to choose.
+            if (l.kind === 'single' && Number(l.holds) <= 1 && !known) return null;
+            const nickname = String(ctx.nickname || '').trim() || 'your printer';
+            const listed = Math.max(0, Math.round(Number(ctx.spoolsListed) || 0));
+
+            const chipFor = r => {
+                const spool = r.spool && hexOf(r.spool.hex) ? r.spool : null;
+                const spoolHex = spool ? hexOf(spool.hex) : '';
+                const word = spool ? logic.colourWord(spoolHex) : '';
+                const material = spool && spool.material ? String(spool.material).trim() : '';
+                const what = [word, material].filter(Boolean).join(' ');
+                switch (r.action) {
+                case 'ready':
+                    return { action: 'ready', tone: 'good', text: 'Already loaded', spoolHex,
+                        title: 'A spool of this colour is in this slot already.' };
+                case 'close':
+                    return { action: 'close', tone: 'warn', text: 'Near shade loaded — check it', spoolHex,
+                        title: `The ${what ? `${what} ` : ''}spool in this slot is close to this colour. `
+                            + 'Check it is the one you want, or load this colour instead.' };
+                case 'replace':
+                    return { action: 'replace', tone: '', text: what ? `Swap out the ${what} spool` : 'Swap out the spool there',
+                        spoolHex, title: 'Take the spool in this slot out and load this colour in its place.' };
+                default:
+                    return { action: 'load', tone: '', text: 'Load this colour', spoolHex: '',
+                        title: 'This slot is empty: put a spool of this colour in it.' };
+                }
+            };
+            const out = {
+                title: 'Load your printer',
+                summary: '',
+                rows: rows.map(r => ({
+                    slot: Math.round(Number(r.slot) || 0), label: String(r.label || ''),
+                    filament: Math.round(Number(r.filament)), hex: hexOf(r.hex) || '#808080',
+                    name: String(r.name || ''), chip: known ? chipFor(r) : null,
+                })),
+                compact: rows.length > LOAD_ROWS_SHOWN,
+                hint: '', action: null, later: '',
+            };
+
+            const bits = [];
+            const units = Math.round(Number(l.units_needed) || 0);
+            if (l.kind === 'ams_chain' && units > 1 && l.unit) bits.push(`Uses ${units} ${l.unit} units.`);
+            if (known && listed > 0) {
+                const c = l.counts || {};
+                const n = k => Math.max(0, Math.round(Number(c[k]) || 0));
+                if (n('ready') === rows.length) bits.push('Everything is already loaded.');
+                else {
+                    const parts = [];
+                    if (n('ready')) parts.push(`${num(n('ready'))} already loaded`);
+                    if (n('close')) parts.push(`${plural(n('close'), 'near shade')} to check`);
+                    if (n('load')) parts.push(`${num(n('load'))} to load`);
+                    if (n('replace')) parts.push(`${num(n('replace'))} to swap`);
+                    if (parts.length) bits.push(`${parts.join(', ')}.`);
+                }
+            }
+            out.summary = bits.join(' ');
+
+            const order = l.kind === 'toolchanger' ? 'tool order' : 'slot order';
+            if (!known) {
+                out.hint = `Choose one of My printers with its spools listed, in ${order}, and Meshwright `
+                    + 'puts each colour where a spool of it is already loaded.';
+                if (ctx.canOpen) out.action = { act: 'open', label: 'Open My printers' };
+            } else if (ctx.mine && listed === 0) {
+                out.hint = `List the spools loaded in ${nickname}, in ${order}, and Meshwright puts each colour `
+                    + 'where a spool of it is already loaded.';
+                if (ctx.canOpen) out.action = { act: 'edit', label: 'Add its spools' };
+            }
+
+            const later = (Array.isArray(l.later) ? l.later : []).map(n => Math.round(Number(n)))
+                .filter(n => Number.isFinite(n) && n >= 1);
+            if (later.length) {
+                out.later = later.length === 1
+                    ? `Filament ${later[0]} is not loaded at the start: you swap it in by hand when the printer pauses and asks for it.`
+                    : `Filaments ${andList(later.map(String))} are not loaded at the start: you swap them in by hand `
+                      + 'when the printer pauses and asks for them.';
+            }
+            return out;
+        },
+
+        /* The engine's plan.purge in words. `palette`: [{slot, hex, name}] (the paint's
+           filaments), to name the colours of the costliest pair.
+           Returns null with no changes, else {line, most, note} where most is null or
+           {from: {filament, hex, name}, to: {...}, lead: 'Most'|'All', amount: '10 × 0.7 g',
+           text} (text is the whole sentence without swatches). */
+        describePurge(purge, palette = []) {
+            const p = purge || {};
+            const changes = Math.max(0, Math.round(Number(p.changes) || 0));
+            if (!changes) return null;
+            const grams = Math.max(0, Number(p.grams) || 0);
+            const count = plural(changes, 'change');
+            if (p.kind === 'toolchanger') {
+                return { line: `Tool changes barely purge: about ${logic.grams(grams)} in all (${count}).`,
+                    most: null, note: '' };
+            }
+            const byNumber = new Map((Array.isArray(palette) ? palette : [])
+                .filter(e => e && e.slot != null).map(e => [Math.round(Number(e.slot)), e]));
+            const side = n => {
+                const e = byNumber.get(Math.round(Number(n))) || {};
+                const hex = hexOf(e.hex);
+                return { filament: Math.round(Number(n)), hex: hex || '#808080',
+                    name: String(e.name || (hex ? logic.colourWord(hex) : '') || `filament ${n}`) };
+            };
+            const pairs = Array.isArray(p.pairs) ? p.pairs : [];
+            const top = pairs[0];
+            let most = null;
+            // An MMU3 purges the same on every change: no pair costs more than another.
+            if (top && Number(top.count) > 0 && p.kind !== 'mmu3') {
+                const n = Math.round(Number(top.count));
+                const lead = pairs.length === 1 && n === changes ? 'All' : 'Most';
+                const from = side(top.from), to = side(top.to);
+                const amount = `${num(n)} × ${logic.grams((Number(top.grams) || 0) / n)}`;
+                most = { from, to, lead, amount, text: `${lead} from ${from.name} → ${to.name}: ${amount}` };
+            }
+            const notes = (Array.isArray(p.notes) ? p.notes : []).map(String).filter(Boolean);
+            const as = p.material ? ` of ${String(p.material)}` : '';
+            return { line: `Changes throw away about ${logic.grams(grams)}${as} (${count}).`, most, note: notes[0] || '' };
+        },
+
+        /* The spools of one of My printers as the "Filaments I own" list: their colours in
+           slot order, each once, at most `max`. */
+        ownedFromSpools(spools, max = 32) {
+            const out = [];
+            for (const s of Array.isArray(spools) ? spools : []) {
+                const hex = hexOf(s && s.hex);
+                if (hex && !out.includes(hex)) out.push(hex);
+            }
+            return out.slice(0, Math.max(0, Math.round(Number(max) || 0)));
+        },
+
+        /* The "Use the spools loaded in …" button in Filaments I own, for the printer chosen
+           (`current`, meshwrightPrinter.current()) and its spools.
+           {show, label, disabled, title}. */
+        spoolsButton(current, spools, owned, ownedOnly, max = 32) {
+            const from = logic.ownedFromSpools(spools, max);
+            if (!current || !current.mine || current.technology === 'resin' || !from.length) {
+                return { show: false, label: '', disabled: true, title: '' };
+            }
+            const name = String(current.name || '').trim() || 'your printer';
+            const now = (Array.isArray(owned) ? owned : []).map(hexOf).filter(Boolean);
+            const same = !!ownedOnly && now.length === from.length && from.every(h => now.includes(h));
+            return {
+                show: true,
+                label: 'Use my loaded spools',
+                disabled: same,
+                title: same ? `The list already is the spools loaded in ${name}.`
+                    : `Replaces the list below with the ${plural(from.length, 'colour')} loaded in ${name} (My printers), `
+                      + 'and chooses only from those.',
+            };
         },
 
         /* ---------- Open in slicer ---------- */

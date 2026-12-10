@@ -1740,6 +1740,31 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 .colour-changes .changes-about { margin-top: 6px; font-size: 11.5px; }
 .colour-changes .colour-notes { margin: 6px 0 0; }
 .colour-changes .link { font-size: 12px; text-decoration: underline; padding: 0; }
+/* Load your printer (which filament in which slot) and the purge, under the report. */
+.colour-changes .load-plan, .colour-changes .load-purge { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+.colour-changes .load-head { font-size: 12px; line-height: 1.5; }
+.colour-changes .load-title { font-weight: 600; color: var(--text); }
+.colour-changes .load-summary { color: var(--muted); }
+.load-rows { list-style: none; display: flex; flex-direction: column; margin-top: 4px; }
+.load-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.4; }
+.load-rows li:first-child { border-top: 0; }
+.load-rows .load-what { flex: 1 1 auto; min-width: 0; color: var(--text); }
+.load-rows .load-what .mono { font-weight: 600; }
+.load-rows .load-arrow { color: var(--muted); padding: 0 2px; }
+/* The border is lighter than --line, so a black spool still shows on the dark card. */
+.load-sw { display: inline-block; flex: none; width: 18px; height: 14px; border-radius: 3px; vertical-align: -2px;
+    border: 1px solid color-mix(in srgb, var(--muted) 45%, var(--line)); }
+.load-sw.small { width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.load-chip { display: inline-flex; align-items: center; margin-left: auto; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); color: var(--text); font-size: 11px; line-height: 16px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.load-chip.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+.load-chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+/* Past eight slots: tight rows in a box that scrolls, as the filament list goes compact. */
+.load-rows.compact { max-height: 190px; overflow-y: auto; padding-right: 4px; }
+.load-rows.compact::-webkit-scrollbar { width: 6px; }
+.load-rows.compact::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+.load-rows.compact li { padding: 2px 0; gap: 1px 6px; }
+.colour-changes .load-purge-most .load-sw.small { margin-left: 2px; }
+.card-fold .colour-owned .colour-owned-spools { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Open in slicer, under Export. */
 .slicer-open { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
