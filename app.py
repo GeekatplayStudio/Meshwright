@@ -859,8 +859,9 @@ class AppApi:
         result = self.ws.open(file_path, keep=keep, target=target)
         if result.get("success") and not result.get("focused_existing"):
             from engine import browse
-            # So the browser can offer it again next time: the ZIP it came out of, if it did.
-            browse.remember(fetch.origin(file_path))
+            # So the browser can offer it again next time: the ZIP it came out of, if it did,
+            # with which model in it, so History opens that one without asking again.
+            browse.remember(*fetch.source_of(file_path))
         return result
 
     @_guarded
@@ -986,12 +987,18 @@ class AppApi:
         """At start: watch again what was being watched when the window last closed."""
         from engine import settings
         from engine.validation import ValidationError as _VE
+        from engine.watch import WatchedElsewhere
         kept = settings.get("watch_folder") or {}
         if not isinstance(kept, dict) or not kept.get("on") or not kept.get("folder"):
             return
         try:
             self._watcher().start(kept["folder"], bool(kept.get("subfolders")))
             self._watch_note(f"Watching {kept['folder']} for new models, as last time.", "info")
+        except WatchedElsewhere as exc:
+            # Another window has it: said once, and remembered as it is for the next start.
+            log(str(exc), "info")
+            _eval_queue.put("window.meshwright && window.meshwright.incomingNote && "
+                            f"window.meshwright.incomingNote({json.dumps({'text': str(exc), 'kind': 'info', 'watch': self._watcher().status()})})")
         except _VE as exc:
             self._watch_note(f"The watched folder could not be watched again: {exc}", "error")
 

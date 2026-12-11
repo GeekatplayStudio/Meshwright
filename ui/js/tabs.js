@@ -987,7 +987,7 @@
         if (explainLock()) return;
         const load = app().load;
         if (!load) return;
-        const pick = path => load(path, 'new_tab');
+        const pick = (path, opts) => load(path, 'new_tab', opts && opts.model ? { model: opts.model } : {});
         if (window.meshwrightBrowser) window.meshwrightBrowser.open(pick);
         else {
             const a = bridge();

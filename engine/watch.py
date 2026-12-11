@@ -20,6 +20,11 @@ How it decides:
   copies, a model pack (`note_written`, called by the code that writes them).
 - It reads names and sizes, no file contents, every INTERVAL seconds, and stops by
   itself, saying why, when the folder goes away or holds more than MAX_ENTRIES.
+- One window per folder. With two Meshwright windows open, the first to watch a
+  folder keeps it (`claim`, a named Windows mutex that goes when that window does);
+  the other says so instead of opening every model a second time. Only the same
+  folder counts: one window watching a folder with its subfolders and another
+  watching a folder inside it both open what arrives there (rare, and left so).
 
 Polling rather than Windows change notifications: no new library, and it works the
 same on a network drive, where notifications often do not arrive.
@@ -27,6 +32,7 @@ same on a network drive, where notifications often do not arrive.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import threading
 import time
@@ -106,6 +112,75 @@ class TooMany(Exception):
     pass
 
 
+class WatchedElsewhere(ValidationError):
+    """Another Meshwright window is watching this folder already."""
+
+
+def elsewhere_message(folder: str) -> str:
+    return (f"Another Meshwright window is already watching {folder}, so new models open there. "
+            "To watch it here instead, stop watching in that window (or close it), then choose it here "
+            "(Open model, then Watch a folder…).")
+
+
+_kernel = None
+
+
+def _k32():
+    """kernel32 with the types of the two calls used here (a handle is 64 bits wide)."""
+    global _kernel
+    if _kernel is None:
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateMutexW.restype = wintypes.HANDLE
+        k.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+        k.CloseHandle.restype = wintypes.BOOL
+        k.CloseHandle.argtypes = (wintypes.HANDLE,)
+        _kernel = k
+    return _kernel
+
+
+class _Claim:
+    """This process's hold on one folder (a mutex handle; None where there is no such thing)."""
+
+    def __init__(self, key: str, handle=None):
+        self.key, self._handle = key, handle
+        self.alive = True
+
+    def release(self) -> None:
+        handle, self._handle, self.alive = self._handle, None, False
+        if handle:
+            _k32().CloseHandle(handle)
+
+
+def _claim_key(folder: str) -> str:
+    real = _norm(os.path.realpath(folder))
+    return hashlib.blake2b(real.encode("utf-8", "surrogatepass"), digest_size=10).hexdigest()
+
+
+def claim(folder: str):
+    """
+    A hold on watching `folder` for this window, or None when another Meshwright window
+    holds it. Windows ends the hold when the process ends, however it ends, so a window
+    that crashed never keeps a folder from being watched. Where it cannot be told (not
+    Windows, or Windows refused), the hold is given: watching twice beats not at all.
+    """
+    key = _claim_key(folder)
+    if os.name != "nt":
+        return _Claim(key)
+    import ctypes
+    kernel = _k32()
+    ctypes.set_last_error(0)
+    handle = kernel.CreateMutexW(None, False, f"Local\\Meshwright-watch-{key}")
+    already = ctypes.get_last_error() == 183                   # ERROR_ALREADY_EXISTS
+    if not handle:
+        return _Claim(key)
+    if already:
+        kernel.CloseHandle(handle)
+        return None
+    return _Claim(key, handle)
+
+
 def scan(folder: str, subfolders: bool, limit: int | None = None) -> dict:
     """{path: (size, mtime_ns)} of the model files in `folder`. TooMany past `limit` entries."""
     limit = MAX_ENTRIES if limit is None else limit
@@ -176,7 +251,7 @@ class FolderWatch:
     """
 
     def __init__(self, on_found, on_note=None, interval: float = INTERVAL, settle: float = SETTLE,
-                 clock=time.monotonic):
+                 clock=time.monotonic, claimer=None):
         self.on_found = on_found
         self.on_note = on_note or (lambda text, kind: None)
         self.interval = interval
@@ -192,6 +267,8 @@ class FolderWatch:
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self._generation = 0
+        self._claimer = claimer or claim
+        self._claim = None                 # this window's hold on the folder watched
 
     @property
     def watching(self) -> bool:
@@ -212,11 +289,23 @@ class FolderWatch:
         except OSError as exc:
             raise ValidationError(f"{full} cannot be read ({exc.strerror or exc}).") from None
         with self._lock:
+            # Decided and swapped under the lock: a stop on the watching thread (the folder
+            # gone) cannot let go of the hold between the look and the swap.
+            held = self._claim
+            if held is not None and held.alive and held.key == _claim_key(full):
+                mine = held                              # watching it again here: still ours
+            else:
+                mine = self._claimer(full)
+                if mine is None:
+                    raise WatchedElsewhere(elsewhere_message(full))
+            old, self._claim = self._claim, mine
             self._generation += 1
             self.folder, self.subfolders = full, bool(subfolders)
             self._known, self._pending = known, {}
             self.opened, self.stopped_because = 0, ""
             generation = self._generation
+        if old is not None and old is not mine:
+            old.release()
         if thread:
             self._wake.set()                       # an older loop notices and ends
             self._wake = threading.Event()
@@ -231,6 +320,9 @@ class FolderWatch:
             self.folder = None
             self._known, self._pending = {}, {}
             self.stopped_because = because
+            held, self._claim = self._claim, None
+        if held is not None:
+            held.release()
         self._wake.set()
         return self.status()
 

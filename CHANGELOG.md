@@ -2,6 +2,27 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.11.1] - 2026-12-10
+
+**Smaller fixes from the open list.**
+
+### Changed
+- **The Open dialog shows only ZIPs with a model in them.** A Downloads folder full of other ZIPs
+  no longer fills the list; tick **Show every file** to see them. Only the ZIP's table of contents is
+  read, nothing is unpacked, and a ZIP kept online only (OneDrive) is not downloaded to check.
+- **History remembers which model came out of a ZIP.** A ZIP of several models opens the one you
+  chose last time, straight from History, without asking again. Its card says which one.
+- **"Use my loaded spools" can be undone.** After it replaces your Filaments I own list, **Put my
+  list back** brings your own list back.
+- **Compare printers reads out one sentence.** A screen reader now hears which printer suits the
+  model best, rather than every row again; a printer the model is too big for shows its sizes on
+  one full-width line.
+
+### Fixed
+- **Two Meshwright windows no longer both watch the same folder**, which opened every new model
+  twice. The first window keeps it; the other says so. A window that crashes lets go of it.
+- The Open dialog's count no longer calls every file a model when **Show every file** is ticked.
+
 ## [2.11.0] - 2026-12-10
 
 **Straight from ComfyUI, or from a folder.** A model made in ComfyUI, or saved into a folder you

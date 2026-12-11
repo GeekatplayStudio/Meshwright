@@ -1825,6 +1825,8 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 .load-rows.compact li { padding: 2px 0; gap: 1px 6px; }
 .colour-changes .load-purge-most .load-sw.small { margin-left: 2px; }
 .card-fold .colour-owned .colour-owned-spools { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.colour-owned-undo { margin-top: 6px; }
+.colour-owned-undo .link { font-size: 12px; text-decoration: underline; padding: 0; }
 
 /* Open in slicer, under Export. */
 .slicer-open { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -1896,6 +1898,8 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 .compare-settings { margin-top: 8px; }
 .compare-state { margin-top: 8px; }
 .compare-result { margin-top: 10px; transition: opacity .15s; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .compare-result.outdated .compare-why, .compare-result.outdated .compare-row { opacity: .55; }
 .compare-outdated-note { margin-top: 6px; color: var(--warn); }
 .compare-why { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 6px; background: var(--bg);
@@ -1912,6 +1916,8 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 .compare-cell.good { border-left-color: var(--good); }
 .compare-cell.warn { border-left-color: var(--warn); }
 .compare-cell.bad { border-left-color: var(--bad); }
+/* "too big: fits at 0.73×" with its sizes needs the whole width, or it wraps word by word. */
+.compare-cell-fit.bad { grid-column: 1 / -1; }
 .compare-cell-material { border-left-color: var(--accent); }
 .compare-cell-cost { border-left-color: var(--good); }
 .compare-cell-time { border-left-color: var(--info); }

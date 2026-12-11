@@ -398,6 +398,51 @@ def peek(zip_path: str) -> list:
                    if safe_member(n) and os.path.splitext(n)[1].lower() in LOAD_EXTENSIONS), key=_rank)
 
 
+_held: dict = {}                       # (path, size, mtime) -> whether the ZIP holds a model
+_held_lock = threading.Lock()
+HELD_KEEP = 2000
+
+
+def has_models(zip_path: str, stat=None) -> bool:
+    """
+    Whether a ZIP holds a model Meshwright opens, read from its table of contents only
+    (nothing is unpacked). Remembered per file and version, so a folder of ZIPs is read
+    once. A ZIP that cannot be read counts as holding none.
+    """
+    try:
+        st = stat or os.stat(zip_path)
+        key = (os.path.normcase(os.path.abspath(zip_path)), st.st_size, st.st_mtime_ns)
+    except (OSError, ValueError):
+        return False
+    with _held_lock:
+        if key in _held:
+            return _held[key]
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            names = [i.filename for i in archive.infolist()[:MAX_ENTRIES] if not i.is_dir()]
+    except (zipfile.BadZipFile, ValueError):
+        answer = False                       # not a ZIP that can be read: that will not change
+    except OSError:
+        return True                          # locked for a moment (a virus check, a copy): offered, asked again next time
+    else:
+        answer = any(safe_member(n) and os.path.splitext(n)[1].lower() in LOAD_EXTENSIONS for n in names)
+    with _held_lock:
+        if len(_held) >= HELD_KEEP:
+            _held.clear()
+        _held[key] = answer
+    return answer
+
+
+def known_models(zip_path: str, stat) -> bool | None:
+    """`has_models` as already found for this version of the file, or None if not asked yet."""
+    try:
+        key = (os.path.normcase(os.path.abspath(zip_path)), stat.st_size, stat.st_mtime_ns)
+    except (AttributeError, ValueError):
+        return None
+    with _held_lock:
+        return _held.get(key)
+
+
 def pick(found: dict, model: str | None = None) -> str:
     """
     The model to open from an unpacked ZIP: the one named (by its name inside the ZIP or
@@ -761,17 +806,28 @@ def origin(path: str) -> str:
     unpacked from one that is still there, else `path` itself. An unpacked copy is
     tidied away after KEEP_DAYS; the ZIP it came from is not.
     """
+    return source_of(path)[0]
+
+
+def source_of(path: str) -> tuple:
+    """
+    (file, model): `origin(path)`, and when that is a ZIP, the name inside it of the
+    model `path` is ("figure/bust.glb"), so History can open that one again without
+    asking which. (path, None) for a file that did not come out of a ZIP.
+    """
     try:
-        root = os.path.normcase(os.path.abspath(imports_folder()))
-        here = os.path.normcase(os.path.abspath(path))
-        if not here.startswith(root + os.sep):
-            return path
-        top = here[len(root) + 1:].split(os.sep)[0]
-        with open(os.path.join(root, top, DONE_MARK), encoding="utf-8") as fh:
+        root = os.path.abspath(imports_folder())
+        here = os.path.abspath(path)
+        if not os.path.normcase(here).startswith(os.path.normcase(root) + os.sep):
+            return path, None
+        inside = here[len(root) + 1:].split(os.sep)
+        with open(os.path.join(root, inside[0], DONE_MARK), encoding="utf-8") as fh:
             source = json.load(fh).get("zip") or ""
     except (OSError, ValueError, AttributeError):
-        return path
-    return source if source and os.path.isfile(source) else path
+        return path, None
+    if not source or not os.path.isfile(source):
+        return path, None
+    return source, "/".join(inside[1:]) or None
 
 
 def resolve(path: str, model: str | None = None) -> str:

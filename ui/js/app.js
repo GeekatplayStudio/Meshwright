@@ -1235,7 +1235,7 @@ document.addEventListener('DOMContentLoaded', () => {
        (link.js asks). `found`: an answer already in hand (a ZIP just downloaded), so it
        is not unpacked twice. Resolves to a path, or null when there is nothing to open
        (the person backed out, or the ZIP could not be read, and that has been said). */
-    async function modelFromZip(path, found) {
+    async function modelFromZip(path, found, wanted) {
         const linkMod = window.meshwrightLink;
         const name = linkMod ? linkMod.logic.baseName(path) : path.split(/[\\/]/).pop();
         if (!found) {
@@ -1266,6 +1266,19 @@ document.addEventListener('DOMContentLoaded', () => {
         if (models.length === 1) {
             if (found.skipped && linkMod) logLine(`${name}: ${linkMod.logic.skippedLine(found.skipped)}`, 'info');
             return models[0].path;
+        }
+        // From History: the model chosen in it last time, without asking again.
+        if (wanted) {
+            const want = String(wanted).toLowerCase();
+            const hit = models.find(m => String(m.name || '').toLowerCase() === want);
+            if (hit) {
+                const said = `${name}: opening ${hit.name}, the model chosen in it last time. `
+                    + 'To open another, open the ZIP from its folder.';
+                logLine(said, 'info');
+                setStatus(said, 'ok', 8000);
+                return hit.path;
+            }
+            logLine(`${name} no longer holds ${wanted}: choose which model to open.`, 'info');
         }
         if (!linkMod) {
             setStatus(`${name} holds ${models.length} models. Unzip it in Windows and open the one you want.`, 'error', 8000);
@@ -1298,7 +1311,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // A ZIP is opened as the model inside it, whichever way it arrived.
             const unpacked = opts && opts.unpacked;
             if (unpacked || /\.zip$/i.test(path.trim())) {
-                const inside = await modelFromZip(path, unpacked || null);
+                const inside = await modelFromZip(path, unpacked || null, opts && opts.model);
                 if (!inside) return;
                 path = inside;
                 name = path.split(/[\\/]/).pop();
@@ -1385,7 +1398,7 @@ document.addEventListener('DOMContentLoaded', () => {
        fall straight back to Windows rather than leaving the button dead. */
     function chooseAndOpen(target) {
         if (!api()) return;
-        const open = path => loadFile(path, target);
+        const open = (path, opts) => loadFile(path, target, opts && opts.model ? { model: opts.model } : {});
         if (window.meshwrightBrowser) window.meshwrightBrowser.open(open);
         else Promise.resolve(api().select_file_dialog()).then(path => { if (path) open(path); });
     }

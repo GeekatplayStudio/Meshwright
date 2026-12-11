@@ -34,6 +34,9 @@ from engine.validation import LOAD_EXTENSIONS
 
 MAX_RECENT = 24
 MAX_ENTRIES = 5000          # a folder larger than this is listed in part, and says so
+MAX_ZIP_LOOKS = 200         # ZIPs looked inside per folder listed, to leave out ones with no model
+# Kept in the cloud (OneDrive "online only"): reading one would download it.
+_CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000
 
 MAX_OPENED = 50             # models worked on, kept in the history
 MAX_SAVED = 50              # files saved from Meshwright, kept in the history
@@ -176,8 +179,11 @@ def _is_scratch(path: str) -> bool:
     return any(part.startswith("meshwright-") for part in folders)
 
 
-def remember(path: str):
-    """Record a file that was actually opened, and the folder it came from."""
+def remember(path: str, model: str | None = None):
+    """
+    Record a file that was actually opened, and the folder it came from. `model`: for a
+    ZIP, the name inside it of the model opened, so History opens that one again.
+    """
     full = _full(path)
     if not full:
         return
@@ -188,8 +194,11 @@ def remember(path: str):
         state["recent"] = ([full] + recent)[:MAX_RECENT]
         opened = _entries(state, "opened")
         entry = {"path": full, "when": time.time()}
+        if model and full.lower().endswith(".zip"):
+            entry["model"] = str(model)
         earlier = next((e for e in opened if _same(e["path"], full)), None)
-        if earlier and earlier.get("thumb"):
+        # The picture is the model's: kept only while it is the same model out of a ZIP.
+        if earlier and earlier.get("thumb") and earlier.get("model") == entry.get("model"):
             entry["thumb"] = earlier["thumb"]          # still right if the file has not changed
         state["opened"] = _push(opened, entry, MAX_OPENED)
         state["folder"] = os.path.dirname(full)
@@ -355,6 +364,8 @@ def _describe(entry: dict, group: str, stats: dict, thumbs: set) -> dict:
         out["picture"] = "c:" + thumb
     elif not missing and not unreachable and ext in READERS:
         out["picture"] = f"l:{stat.st_size}:{int(stat.st_mtime)}"
+    if group == "opened" and ext == ".zip" and isinstance(entry.get("model"), str) and entry["model"]:
+        out["model"] = entry["model"]
     if group == "saved":
         fmt = str(entry.get("format") or "")
         out["format"] = SAVE_KINDS.get(fmt, ext[1:].upper())
@@ -625,7 +636,9 @@ def listing(path: str, show_all: bool = False) -> dict:
     result = {"path": path, "crumbs": crumbs(path), "folders": [], "files": [],
               "parent": os.path.dirname(path) if os.path.dirname(path) != path else None,
               "error": None, "other_files": 0, "truncated": False}
-    folders, files, others, seen = [], [], 0, 0
+    from engine import fetch
+    folders, files, others, seen, looked = [], [], 0, 0, 0
+    remote = _remote(path, {})
     try:
         # Opening it is the test. Asking first whether it exists gives the wrong
         # answer for a folder that is there but closed to you: the check fails the
@@ -645,12 +658,27 @@ def listing(path: str, show_all: bool = False) -> dict:
                     if not entry.is_file(follow_symlinks=False):
                         continue
                     ext = os.path.splitext(entry.name)[1].lower()
-                    known = ext in LOAD_EXTENSIONS or ext == ".zip"
+                    known = ext in LOAD_EXTENSIONS
+                    stat = None
+                    if ext == ".zip":
+                        # Only a ZIP with a model in it is one to offer (a folder of
+                        # Downloads holds plenty that are not). Read on this computer only,
+                        # never one kept online only (reading would download it), and only
+                        # so many new ones per listing: past that it is offered as it is.
+                        stat = entry.stat()
+                        known = fetch.known_models(entry.path, stat)
+                        if known is None:
+                            cloud = getattr(stat, "st_file_attributes", 0) & _CLOUD_ONLY
+                            if looked < MAX_ZIP_LOOKS and not remote and not cloud:
+                                looked += 1
+                                known = fetch.has_models(entry.path, stat)
+                            else:
+                                known = True
                     if not known:
                         others += 1
                         if not show_all:
                             continue
-                    stat = entry.stat()
+                    stat = stat or entry.stat()
                     files.append({"name": entry.name, "path": entry.path, "is_dir": False,
                                   "ext": ext, "known": known, "size": stat.st_size,
                                   "size_text": size_text(stat.st_size), "modified": stat.st_mtime})

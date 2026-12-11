@@ -639,6 +639,7 @@
     /* "Use the spools loaded in …": shown while the printer chosen is one of My printers
        with spools listed. Updated in place, never rebuilt. */
     function renderOwnedSpools() {
+        renderSpoolsUndo();
         const b = $('btnColourOwnedSpools');
         if (!b) return;
         const said = FL() && FL().spoolsButton
@@ -651,16 +652,48 @@
         b.title = said.title;
     }
 
+    /* The list as it was before "Use my loaded spools" replaced it, and what it was
+       replaced with: the way back is offered while the list is still as replaced. */
+    let spoolsUndo = null;          // {before: {owned, ownedOnly}, after: [hex], name}
+
+    function renderSpoolsUndo() {
+        const box = $('colourOwnedUndo');
+        if (!box) return;
+        if (spoolsUndo && !(FL() && FL().spoolsUndoStands(prefs.owned, spoolsUndo.after))) spoolsUndo = null;
+        box.classList.toggle('hidden', !spoolsUndo);
+        if (!spoolsUndo) return;
+        const n = spoolsUndo.before.owned.length;
+        $('colourOwnedUndoText').textContent = n
+            ? `Your own list of ${n} colour${n === 1 ? '' : 's'} was replaced by the spools in ${spoolsUndo.name}.`
+            : `The list is now the spools in ${spoolsUndo.name}.`;
+        $('btnColourOwnedUndo').textContent = n ? 'Put my list back' : 'Undo';
+    }
+
     function useSpoolsAsOwned() {
         if (!FL()) return;
         const list = FL().ownedFromSpools(spoolsOf(machineNow()), MAX_OWNED);
         if (!list.length) return;
+        const printer = printerNow();
+        spoolsUndo = { before: { owned: prefs.owned.slice(), ownedOnly: !!prefs.ownedOnly }, after: list.slice(),
+            name: (printer && String(printer.name || '').trim()) || 'your printer' };
         prefs.owned = list;
         prefs.ownedOnly = true;
         savePrefs();
         renderOwned();
-        // The button has just gone grey: keep the keyboard in the fold.
-        $('chkColourOwned').focus();
+        // The button has just gone grey: the way back is the next thing to reach.
+        $('btnColourOwnedUndo').focus();
+    }
+
+    function undoSpools() {
+        if (!spoolsUndo) return;
+        const { before } = spoolsUndo;
+        spoolsUndo = null;
+        prefs.owned = before.owned.slice();
+        prefs.ownedOnly = before.ownedOnly && prefs.owned.length > 0;
+        savePrefs();
+        renderOwned();
+        const b = $('btnColourOwnedSpools');
+        (b && !b.disabled && !b.classList.contains('hidden') ? b : $('chkColourOwned')).focus();
     }
 
     function ownedToSend() {
@@ -3432,6 +3465,7 @@
             if (swatches.length) swatches[swatches.length - 1].focus();
         });
         if ($('btnColourOwnedSpools')) $('btnColourOwnedSpools').addEventListener('click', useSpoolsAsOwned);
+        if ($('btnColourOwnedUndo')) $('btnColourOwnedUndo').addEventListener('click', undoSpools);
         renderOwned();
 
         $('colourDetail').value = prefs.detail;

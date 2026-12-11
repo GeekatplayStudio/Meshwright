@@ -122,10 +122,16 @@
                 if (known && known.picture) paintThumb(e.path, known.picture);
             }
         }
-        const models = entries.filter(e => !e.is_dir).length;
-        const folders = entries.length - models;
+        // With "Show every file" ticked, what Meshwright cannot open (a ZIP with no model
+        // included) is counted as other files, not models.
+        const files = entries.filter(e => !e.is_dir);
+        const models = files.filter(e => e.known !== false).length;
+        const others = files.length - models;
+        const folders = entries.length - files.length;
         $('browserCount').textContent =
-            `${count(models)} model${models === 1 ? '' : 's'}${folders ? `, ${count(folders)} folder${folders === 1 ? '' : 's'}` : ''}`;
+            `${count(models)} model${models === 1 ? '' : 's'}`
+            + `${others ? `, ${count(others)} other file${others === 1 ? '' : 's'}` : ''}`
+            + `${folders ? `, ${count(folders)} folder${folders === 1 ? '' : 's'}` : ''}`;
     }
 
     function select(index) {
@@ -355,6 +361,8 @@
             const kind = e.format || (e.ext || '').replace('.', '').toUpperCase();
             lines.push(`${kind}${e.source_name ? ` · from ${e.source_name}` : ''}`);
         }
+        // A ZIP of several models: History opens the one chosen last time.
+        if (!saved && e.model) lines.push(`Opens ${e.model} from it`);
         return lines;
     }
 
@@ -367,7 +375,8 @@
     const canOpen = e => !!e && !e.gone && !e.missing;
     const matches = (e, filter) => !filter
         || String(e.name || '').toLowerCase().includes(filter)
-        || String(e.folder || '').toLowerCase().includes(filter);
+        || String(e.folder || '').toLowerCase().includes(filter)
+        || String(e.model || '').toLowerCase().includes(filter);
     const pictureKey = e => `${e.path}|${e.picture}`;
 
     function cardHtml(e, i) {
@@ -692,10 +701,13 @@
     }
 
     /* ---------- opening ---------- */
-    function openFile(path) {
+    /* `opts.model`: for a ZIP from History, the model in it opened last time. */
+    function openFile(path, opts) {
         close();
-        if (opening) opening(path);
+        if (opening) opening(path, opts || {});
     }
+
+    const openEntry = e => openFile(e.path, e.model ? { model: e.model } : {});
 
     /* ---------- the dialog itself ---------- */
     const isOpen = () => !$('browser').classList.contains('hidden');
@@ -730,7 +742,7 @@
 
     function openChosen() {
         if (atHistory) {
-            if (canOpen(hist[selected])) openFile(hist[selected].path);
+            if (canOpen(hist[selected])) openEntry(hist[selected]);
         } else if (entries[selected]) {
             openFile(entries[selected].path);
         }
@@ -759,7 +771,7 @@
             const i = +card.dataset.k;
             if (e.target.closest('[data-forget]')) { e.stopPropagation(); forgetCard(i); return; }
             historySelect(i);
-            if (canOpen(hist[i])) openFile(hist[i].path);
+            if (canOpen(hist[i])) openEntry(hist[i]);
         });
 
         $('btnBrowseWindows').addEventListener('click', async () => {

@@ -503,6 +503,14 @@
             return out.slice(0, Math.max(0, Math.round(Number(max) || 0)));
         },
 
+        /* Whether the "Put my list back" offer still stands: the list is still exactly what
+           "Use my loaded spools" made it (ticking "only these" on or off does not matter). */
+        spoolsUndoStands(owned, after) {
+            const a = (Array.isArray(owned) ? owned : []).map(hexOf);
+            const b = (Array.isArray(after) ? after : []).map(hexOf);
+            return b.length > 0 && a.length === b.length && a.every((h, i) => !!h && h === b[i]);
+        },
+
         /* The "Use the spools loaded in …" button in Filaments I own, for the printer chosen
            (`current`, meshwrightPrinter.current()) and its spools.
            {show, label, disabled, title}. */

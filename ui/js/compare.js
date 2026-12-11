@@ -326,6 +326,20 @@
                 note: e ? '' : String(r.estimate_error || 'Material, cost and time could not be estimated on this printer.') };
         },
 
+        /* The status line once the printers are compared: the outcome in one sentence. */
+        doneText(res) {
+            const r = res || {};
+            const rows = Array.isArray(r.rows) ? r.rows : [];
+            const best = r.best ? rows.find(x => x && x.id === r.best) : null;
+            const usable = rows.filter(x => x && !x.error).length;
+            if (best) {
+                return `Printers compared: the ${String(best.name || best.id)} suits this model`
+                    + `${usable > 1 ? ' best' : ''}.`;
+            }
+            if (r.best) return 'Printers compared.';
+            return 'Printers compared: none of them suits as it is.';
+        },
+
         /* The whole answer in words: the recommendation, one block per printer (the best
            first, the rest in the order asked), the engine's notes, and a hint when some
            printers have no price. */
@@ -667,8 +681,14 @@
             return;
         }
         show(res, key, model);
-        setStatus(res.best ? 'Printers compared' : 'Printers compared: none of them suits as it is',
-            res.best ? 'ok' : 'rejected', 5000);
+        // The answer box is not read out as it is drawn (every row, every time): the
+        // status line says the outcome in one sentence instead.
+        const said = logic.doneText(res);
+        setStatus(said, res.best ? 'ok' : 'rejected', 5000);
+        if ($('compareSaid')) {
+            $('compareSaid').textContent = '';
+            setTimeout(() => { $('compareSaid').textContent = said; }, 50);   // said again when the same
+        }
         const box = $('compareResult');
         if (window.meshwrightPanel && window.meshwrightPanel.reveal) window.meshwrightPanel.reveal(box);
         box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });

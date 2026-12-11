@@ -449,3 +449,12 @@ test('the slicer offered suits the printer, and remembers the last choice of tha
     assert.equal(logic.pickSlicer(SLICERS, { kind: 'fdm', remembered: 'gone' }), 'bambu', 'uninstalled since');
     assert.equal(logic.pickSlicer([], { kind: 'fdm' }), '');
 });
+
+test('"Put my list back" stands while the list is what the spools made it', () => {
+    const after = ['#FF0000', '#00ff00'];
+    assert.equal(logic.spoolsUndoStands(['#ff0000', '#00FF00'], after), true, 'case and the tick do not matter');
+    assert.equal(logic.spoolsUndoStands(['#ff0000', '#00ff01'], after), false, 'a swatch nudged by hand');
+    assert.equal(logic.spoolsUndoStands(['#ff0000'], after), false, 'a colour removed');
+    assert.equal(logic.spoolsUndoStands([], []), false);
+    assert.equal(logic.spoolsUndoStands(null, after), false);
+});

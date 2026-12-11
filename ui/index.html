@@ -1079,6 +1079,11 @@
                                 <!-- Shown while the printer in Print check is one of My printers with spools
                                      listed (colour.js renderOwnedSpools). -->
                                 <button type="button" id="btnColourOwnedSpools" class="btn small colour-owned-spools hidden"></button>
+                                <!-- After the list was replaced by the spools: a way back, while it is as replaced. -->
+                                <p class="hint colour-owned-undo hidden" id="colourOwnedUndo">
+                                    <span id="colourOwnedUndoText"></span>
+                                    <button type="button" class="link" id="btnColourOwnedUndo" aria-describedby="colourOwnedUndoText">Put my list back</button>
+                                </p>
                                 <ul class="colour-owned-list" id="colourOwnedList"></ul>
                                 <button type="button" id="btnColourAddOwned" class="btn small">Add a colour</button>
                             </details>
@@ -1623,7 +1628,9 @@
                                     title="Works out how this model would print on each printer. Changes nothing.">Compare</button>
                             <p class="hint compare-state hidden" id="compareState" role="status"></p>
                             <div class="print-doubt hidden" id="compareError" role="alert"></div>
-                            <div class="compare-result hidden" id="compareResult" aria-live="polite"></div>
+                            <div class="compare-result hidden" id="compareResult"></div>
+                            <!-- The outcome in one sentence for screen readers; the box above is not read out whole. -->
+                            <p class="sr-only" id="compareSaid" role="status" aria-live="polite"></p>
                         </div>
                     </details>
                 </section>

@@ -486,3 +486,47 @@ def test_drive_pages_get_the_drive_advice(server):
     finally:
         fetch._page_advice = real
     assert "Google Drive" in real("drive.google.com drive.usercontent.google.com")
+
+
+def test_history_knows_which_model_came_out_of_the_zip(tmp_path):
+    z = _zip(tmp_path / "set.zip", {"figure/bust.glb": b"glTF", "base.stl": _stl_bytes()})
+    found = fetch.unpack(z)
+    bust = next(m["path"] for m in found["models"] if m["name"] == "figure/bust.glb")
+    source, model = fetch.source_of(bust)
+    assert os.path.normcase(source) == os.path.normcase(os.path.abspath(z))
+    assert model == "figure/bust.glb"
+    plain = str(tmp_path / "plain.stl")
+    assert fetch.source_of(plain) == (plain, None)
+    os.remove(z)
+    assert fetch.source_of(bust) == (bust, None)
+
+
+def test_has_models_reads_only_the_table_of_contents_and_remembers(tmp_path, monkeypatch):
+    yes = _zip(tmp_path / "yes.zip", {"a.stl": _stl_bytes()})
+    no = _zip(tmp_path / "no.zip", {"readme.txt": "x", "photo.png": b"png"})
+    bad = tmp_path / "bad.zip"
+    bad.write_bytes(b"not a zip")
+    assert fetch.has_models(yes) is True
+    assert fetch.has_models(no) is False
+    assert fetch.has_models(str(bad)) is False
+    assert fetch.has_models(str(tmp_path / "gone.zip")) is False
+    calls = []
+    monkeypatch.setattr(fetch, "peek", lambda p: calls.append(p) or [])
+    assert fetch.has_models(yes) is True, "remembered, not read again"
+    assert not calls
+    assert not os.listdir(fetch.imports_folder())          # nothing unpacked
+
+
+def test_a_zip_locked_for_a_moment_is_offered_and_asked_again(tmp_path, monkeypatch):
+    no = _zip(tmp_path / "busy.zip", {"readme.txt": "x"})
+    real = fetch.zipfile.ZipFile
+
+    def locked(*a, **k):
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr(fetch.zipfile, "ZipFile", locked)
+    assert fetch.has_models(no) is True, "offered while it cannot be read"
+    assert fetch.known_models(no, os.stat(no)) is None, "and not remembered"
+    monkeypatch.setattr(fetch.zipfile, "ZipFile", real)
+    assert fetch.has_models(no) is False
+    assert fetch.known_models(no, os.stat(no)) is False

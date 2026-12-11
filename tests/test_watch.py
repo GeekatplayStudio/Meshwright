@@ -266,3 +266,85 @@ def test_meshwrights_folder_through_another_spelling_is_still_refused(monkeypatc
     alias.mkdir()
     with pytest.raises(ValidationError, match="Meshwright's own working files"):
         W.check_folder(str(alias))
+
+
+# ------------------------------------------------------------------ one window per folder
+def test_a_folder_watched_by_another_window_is_not_watched_twice(folder):
+    held = set()
+
+    def claimer(path):
+        key = W._claim_key(path)
+        if key in held:
+            return None
+        held.add(key)
+        return W._Claim(key)
+
+    first = W.FolderWatch(on_found=lambda p: None, claimer=claimer)
+    first.start(str(folder), thread=False)
+    second = W.FolderWatch(on_found=lambda p: None, claimer=claimer)
+    with pytest.raises(W.WatchedElsewhere) as err:
+        second.start(str(folder), thread=False)
+    assert "Another Meshwright window is already watching" in str(err.value)
+    assert isinstance(err.value, ValidationError)
+    assert not second.watching
+    # The same window watching the same folder again keeps its hold.
+    first.start(str(folder), subfolders=True, thread=False)
+    assert first.watching
+
+
+def test_the_hold_is_let_go_on_stop_and_on_a_new_folder(folder, tmp_path):
+    released = []
+
+    class Hold(W._Claim):
+        def release(self):
+            released.append(self.key)
+
+    w = W.FolderWatch(on_found=lambda p: None, claimer=lambda p: Hold(W._claim_key(p)))
+    w.start(str(folder), thread=False)
+    other = tmp_path / "other"
+    other.mkdir()
+    w.start(str(other), thread=False)
+    assert released == [W._claim_key(str(folder))]
+    w.stop()
+    assert released[-1] == W._claim_key(str(other))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a named Windows mutex")
+def test_the_real_hold_is_one_per_folder_and_goes_with_its_window(folder):
+    a = W.claim(str(folder))
+    try:
+        assert a is not None
+        assert W.claim(str(folder)) is None, "a second hold on the same folder is refused"
+    finally:
+        a.release()
+    again = W.claim(str(folder))
+    assert again is not None, "let go: the folder can be watched again"
+    again.release()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a named Windows mutex")
+def test_a_window_that_crashed_holds_nothing(folder):
+    import subprocess
+    import sys
+    import signal
+    code = ("import os, sys; from engine import watch; h = watch.claim(sys.argv[1]); "
+            "print('held' if h else 'refused', os.getpid(), flush=True); sys.stdin.read()")
+    child = subprocess.Popen([sys.executable, "-c", code, str(folder)], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, text=True, cwd=os.path.dirname(os.path.dirname(__file__)))
+    try:
+        said, pid = child.stdout.readline().split()
+        assert said == "held"
+        assert W.claim(str(folder)) is None, "the other process has it"
+        # Ended the hard way, as a crash would (a venv's python.exe starts the real one
+        # as its own child, so that one is ended by its own id).
+        os.kill(int(pid), signal.SIGTERM)
+    finally:
+        child.kill()
+        child.wait(10)
+    for _ in range(50):
+        mine = W.claim(str(folder))
+        if mine is not None:
+            break
+        time.sleep(0.1)
+    assert mine is not None, "gone with the process that held it"
+    mine.release()

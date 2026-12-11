@@ -147,12 +147,23 @@ def test_watching_is_remembered_and_comes_back_at_the_next_start(api, tmp_path):
     assert settings.get("watch_folder") == {"folder": str(folder), "subfolders": True, "on": True}
     status = api.watch_status()
     assert status["watching"] and status["remembered"] == str(folder)
+    # A second window while this one watches: it says so, and leaves the setting as it is.
+    second = AppApi(MeshService(autosave=False))
+    try:
+        second._resume_watch()
+        assert not second._watcher().watching
+        assert settings.get("watch_folder")["on"] is True
+    finally:
+        second._stop_watching_all()
+    # This window closed, then Meshwright started again: watching comes back.
+    api._watcher().stop()
     again = AppApi(MeshService(autosave=False))
     try:
         again._resume_watch()
         assert again._watcher().status()["folder"] == str(folder)
     finally:
         again._stop_watching_all()
+    api.watch_start(str(folder), True)
     stopped = api.watch_stop()
     assert stopped["success"] and not stopped["watching"]
     assert settings.get("watch_folder")["on"] is False and api.watch_status()["remembered"] == str(folder)
@@ -230,3 +241,15 @@ def test_a_tab_brought_back_at_start_still_knows_its_file(tmp_path):
         assert not back.open(a, target="incoming").get("focused_existing") and len(back.list()) == 2
     finally:
         back.close()
+
+
+def test_watching_a_folder_another_window_watches_says_so(api, tmp_path, monkeypatch):
+    from engine import watch
+    folder = tmp_path / "shared"
+    folder.mkdir()
+    monkeypatch.setattr(api._watcher(), "_claimer", lambda path: None)
+    res = api.watch_start(str(folder), False)
+    assert res["success"] is False
+    assert "Another Meshwright window is already watching" in res["error"]
+    assert not api._watcher().watching
+    assert isinstance(watch.WatchedElsewhere(""), Exception)

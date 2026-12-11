@@ -343,7 +343,7 @@ test('the card: Compare sends My printers with Cost and time\'s material and inf
     assert.ok(!html.includes('<b>Mars'));
     assert.match(html, /Chosen in Print check/, 'the printer already chosen says so');
     assert.match(html, /data-use="my\|bb"[^>]*>Use this printer/);
-    assert.deepEqual(statuses.at(-1).slice(0, 2), ['Printers compared', 'ok']);
+    assert.deepEqual(statuses.at(-1).slice(0, 2), ['Printers compared: the Workshop K1 suits this model best.', 'ok']);
 });
 
 test('the card: an answer for a model that changed meanwhile is dropped, and a new model clears the old answer', async () => {
@@ -416,4 +416,16 @@ test('a printer the model does not fit says nothing about its detail', () => {
     const big = logic.detailCell(d, { fits: false, largest_scale: 0.75 });
     assert.equal(big.value, 'not judged');
     assert.equal(big.sub, 'the model does not fit at this size');
+});
+
+test('the outcome is said in one sentence, not the whole answer box', () => {
+    const rows = [{ id: 'k1', name: 'Creality K1' }, { id: 'p1', name: 'Bambu P1S' }];
+    assert.equal(logic.doneText({ best: 'k1', rows }), 'Printers compared: the Creality K1 suits this model best.');
+    assert.equal(logic.doneText({ best: 'k1', rows: [rows[0], { id: 'x', error: 'no' }] }),
+        'Printers compared: the Creality K1 suits this model.');
+    assert.equal(logic.doneText({ best: null, rows }), 'Printers compared: none of them suits as it is.');
+    assert.equal(logic.doneText(null), 'Printers compared: none of them suits as it is.');
+    const html = fs.readFileSync(path.join(__dirname, '../ui/index.html'), 'utf8');
+    assert.ok(/id="compareResult"(?![^>]*aria-live)/.test(html), 'the answer box is not a live region');
+    assert.ok(/id="compareSaid"[^>]*aria-live="polite"/.test(html));
 });

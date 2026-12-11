@@ -192,3 +192,65 @@ def test_remembering_still_works_when_it_cannot_be_written_down(folder, tmp_path
     browse.remember(str(folder / "a.stl"))          # must not raise
     assert browse.recent_files() == []
     assert os.path.isdir(browse.places()["start"]), "it must still know somewhere to start"
+
+
+# ------------------------------------------------------------------ ZIPs in a folder
+def _zip_file(path, names):
+    import zipfile
+    with zipfile.ZipFile(path, "w") as z:
+        for n in names:
+            z.writestr(n, b"x" * 100)
+    return str(path)
+
+
+def test_only_zips_with_a_model_in_them_are_offered(folder):
+    _zip_file(folder / "kit.zip", ["parts/a.stl", "readme.txt"])
+    _zip_file(folder / "photos.zip", ["one.jpg", "two.jpg"])
+    (folder / "broken.zip").write_bytes(b"not a zip")
+    listed = browse.listing(str(folder))
+    names = [f["name"] for f in listed["files"]]
+    assert "kit.zip" in names
+    assert "photos.zip" not in names and "broken.zip" not in names
+    assert listed["other_files"] == 4, "the txt, the png and the two ZIPs with no model"
+    shown = browse.listing(str(folder), show_all=True)
+    photos = next(f for f in shown["files"] if f["name"] == "photos.zip")
+    assert photos["known"] is False
+
+
+def test_past_the_limit_zips_are_offered_unread(folder, monkeypatch):
+    for i in range(3):
+        _zip_file(folder / f"p{i}.zip", ["x.jpg"])
+    monkeypatch.setattr(browse, "MAX_ZIP_LOOKS", 1)
+    names = [f["name"] for f in browse.listing(str(folder))["files"]]
+    assert sum(n.endswith(".zip") for n in names) == 2, "one read and left out, two offered as they are"
+
+
+def test_a_zip_in_history_remembers_the_model_opened_from_it(folder):
+    z = _zip_file(folder / "kit.zip", ["parts/a.stl", "b.glb"])
+    browse.remember(z, "parts/a.stl")
+    card = browse.history()["opened"][0]
+    assert card["model"] == "parts/a.stl"
+    browse.remember(str(folder / "a.stl"), "ignored.stl")
+    plain = browse.history()["opened"][0]
+    assert "model" not in plain, "only a ZIP has a model inside it"
+    browse.remember(z)
+    assert "model" not in browse.history()["opened"][0], "opened again without one: none remembered"
+
+
+def test_a_zip_kept_online_only_is_offered_unread(folder, monkeypatch):
+    from engine import fetch
+    _zip_file(folder / "cloud.zip", ["x.jpg"])
+    # A bit every new file has stands in for OneDrive's "online only" ones.
+    monkeypatch.setattr(browse, "_CLOUD_ONLY", 0x20 | 0x80)
+    monkeypatch.setattr(fetch, "has_models", lambda *a, **k: pytest.fail("read a cloud file"))
+    assert "cloud.zip" in [f["name"] for f in browse.listing(str(folder))["files"]]
+
+
+def test_zips_already_read_do_not_count_against_the_limit(folder, monkeypatch):
+    for i in range(3):
+        _zip_file(folder / f"q{i}.zip", ["x.jpg"])
+    monkeypatch.setattr(browse, "MAX_ZIP_LOOKS", 1)
+    for _ in range(3):
+        browse.listing(str(folder))
+    names = [f["name"] for f in browse.listing(str(folder))["files"]]
+    assert not any(n.endswith(".zip") for n in names), "each listing reads one more, until all are known"

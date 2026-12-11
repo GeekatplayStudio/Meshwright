@@ -17,7 +17,10 @@ A **ZIP** opens like any other file: from Open model, the Windows dialog, by dra
 History. Meshwright takes out only the models and what they need (textures, `.mtl` and `.bin`
 files); nothing in the ZIP is run and anything else stays in it. When a ZIP holds several models,
 Meshwright asks which one, with the richest format (GLB, then 3MF, FBX, OBJ… STL) chosen first. The
-Open dialog's preview lists the models in a ZIP before you open it.
+Open dialog's preview lists the models in a ZIP before you open it, and a folder shows only the ZIPs
+that have a model in them (tick **Show every file** to see the rest). From **History**, a ZIP opens
+the model you chose in it last time without asking again; its card says which ("Opens bust.glb from
+it"). To open another model in it, open the ZIP from its folder.
 
 **From a link…** (in the Open dialog, and under *Drop a model here* in the empty view) opens a model
 or a ZIP from the web. Paste the link and press **Open**; the download shows its progress and can be
@@ -95,7 +98,9 @@ folder and press **Watch**; every new model saved there while Meshwright is open
   one to open, as it does when you open it yourself.
 - What Meshwright saves into the watched folder itself (an export, a batch fix's copies, a model
   pack) is not opened again.
-- Two Meshwright windows open at once both watch the folder, so a new model opens in both.
+- With two Meshwright windows open, only one watches a folder: the other says the folder is
+  already watched and new models open in the first. Stop watching there (or close it) to watch
+  from the other one.
 
 How the node reaches Meshwright: the window listens on this computer only, with a password that is
 new each time Meshwright starts and that only your Windows account can read
@@ -608,7 +613,8 @@ is in slot 1, the second in slot 2, and so on), each filament goes where a spool
 already loaded, so you reload as little as possible. Each slot says what to do: already loaded, a
 near shade is loaded (check it is the one you want), load this colour, or swap out the spool that
 is there. Press **Use my loaded spools** under "Filaments I own" to reduce the colours to the
-spools you have loaded.
+spools you have loaded. It replaces your list; **Put my list back**, just below, brings your own
+list back.
 
 **Purge.** On a printer with one nozzle, every change pushes the old colour out before the new one
 prints clean. How much depends on the two colours: a pale colour after a dark one takes far more
