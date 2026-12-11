@@ -48,23 +48,23 @@ const DEMO = {
 /* ---------------------------------------------------------------- remembering */
 test('every step starts ticked, and only a step turned off stays off', () => {
     same(logic.readChoices(null).steps,
-        { repair: true, scale: true, walls: true, orient: false, fit: false, hollow: false, colours: true,
+        { repair: true, scale: true, walls: true, orient: false, base: true, fit: false, hollow: false, colours: true,
           check: true, cost: true, slicer: false });
     same(logic.readChoices({ steps: { walls: false, nonsense: false } }).steps,
-        { repair: true, scale: true, walls: false, orient: false, fit: false, hollow: false, colours: true,
+        { repair: true, scale: true, walls: false, orient: false, base: true, fit: false, hollow: false, colours: true,
           check: true, cost: true, slicer: false });
     same(logic.readChoices({ steps: { orient: true } }).steps.orient, true, 'Stand for printing only when turned on');
     same(logic.readChoices({ steps: { hollow: true } }).steps.hollow, true, 'Hollow only when turned on');
     same(logic.readChoices({ steps: { hollow: 'yes' } }).steps.hollow, false, 'only a real tick turns it on');
     same(logic.chosen({ steps: { hollow: true, orient: true } }),
-        ['repair', 'scale', 'walls', 'orient', 'hollow', 'colours', 'check', 'cost'], 'after the turn, before the check and the cost');
-    same(logic.chosen({ steps: { orient: true, check: false } }), ['repair', 'scale', 'walls', 'orient', 'colours', 'cost']);
+        ['repair', 'scale', 'walls', 'orient', 'base', 'hollow', 'colours', 'check', 'cost'], 'after the turn, before the check and the cost');
+    same(logic.chosen({ steps: { orient: true, check: false } }), ['repair', 'scale', 'walls', 'orient', 'base', 'colours', 'cost']);
     same(logic.readChoices({ steps: 'garbage' }).steps.cost, true, 'a broken memory is ignored');
-    same(logic.chosen(logic.readChoices({ steps: { repair: false, cost: false } })), ['scale', 'walls', 'colours', 'check']);
-    same(logic.chosen({ steps: { cost: true, repair: true } }), ['repair', 'scale', 'walls', 'colours', 'check', 'cost'],
+    same(logic.chosen(logic.readChoices({ steps: { repair: false, cost: false } })), ['scale', 'walls', 'base', 'colours', 'check']);
+    same(logic.chosen({ steps: { cost: true, repair: true } }), ['repair', 'scale', 'walls', 'base', 'colours', 'check', 'cost'],
         'always in the order the engine runs them');
     same(logic.chosen({ steps: { slicer: true, fit: true, orient: true } }),
-        ['repair', 'scale', 'walls', 'orient', 'fit', 'colours', 'check', 'cost', 'slicer'],
+        ['repair', 'scale', 'walls', 'orient', 'base', 'fit', 'colours', 'check', 'cost', 'slicer'],
         'cut to fit after the turn; the slicer last');
     same([logic.readChoices({ steps: { fit: 1, slicer: 'yes' } }).steps.fit,
         logic.readChoices({ steps: { fit: 1, slicer: 'yes' } }).steps.slicer], [false, false],
@@ -254,7 +254,7 @@ test('while it runs: the steps, then the one under way, then stopping', () => {
     assert.equal(logic.running(['repair', 'scale', 'walls', 'check', 'cost'], 'walls'), 'Now: Walls (step 3 of 5).');
     assert.equal(logic.stopping('walls'), 'Stopping after Walls. The steps already done stay done.');
     assert.equal(logic.stopping(null), 'Stopping. The steps already done stay done.');
-    same(logic.STEP_OF_JOB, { repair: 'repair', walls: 'walls', orient: 'orient', cut_to_fit: 'fit', hollow: 'hollow',
+    same(logic.STEP_OF_JOB, { repair: 'repair', walls: 'walls', orient: 'orient', cut_flat_bottom: 'base', cut_to_fit: 'fit', hollow: 'hollow',
         colours: 'colours', printability: 'check' });
 });
 
@@ -262,8 +262,8 @@ test('Hollow: off unless ticked, sent only when ticked, and its row opens the ca
     const hollow = logic.STEPS.find(s => s.id === 'hollow');
     assert.ok(hollow && hollow.optIn, 'opt-in, like Stand for printing');
     assert.equal(logic.STEPS.map(s => s.id).join(' '),
-        'repair scale walls orient fit hollow colours check cost slicer', 'the engine\'s order');
-    same(logic.args({ printer: RESIN, steps: undefined })[1], ['repair', 'scale', 'walls', 'colours', 'check', 'cost'],
+        'repair scale walls orient base fit hollow colours check cost slicer', 'the engine\'s order');
+    same(logic.args({ printer: RESIN, steps: undefined })[1], ['repair', 'scale', 'walls', 'base', 'colours', 'check', 'cost'],
         'nothing ticked: the engine\'s own steps, without the opt-in ones');
     same(logic.args({ printer: RESIN, steps: ['hollow', 'cost'] })[1], ['hollow', 'cost']);
     const rows = logic.rows({ steps: [

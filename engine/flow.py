@@ -27,7 +27,7 @@ import numpy as np
 # steps at most, stopping early once no wall is too thin or a step changes nothing.
 WALL_PASSES = 3
 
-STEPS = ("repair", "scale", "walls", "orient", "fit", "hollow", "colours", "check", "cost", "slicer")
+STEPS = ("repair", "scale", "walls", "orient", "base", "fit", "hollow", "colours", "check", "cost", "slicer")
 # Standing the model another way up is a judgement (which side shows, where supports
 # leave marks), and so is hollowing it (resin only: drain holes go through the model),
 # and cutting it into parts (a smaller size may be wanted instead), so they run only
@@ -42,7 +42,8 @@ MAX_FIT_PARTS = 8
 BIGGER = "Larger than the build volume"
 DEFAULT_STEPS = tuple(s for s in STEPS if s not in OPT_IN)
 TITLES = {
-    "repair": "Repair", "scale": "Size", "walls": "Walls", "orient": "Stand for printing", "fit": "Cut to fit",
+    "repair": "Repair", "scale": "Size", "walls": "Walls", "orient": "Stand for printing", "base": "Flat base",
+    "fit": "Cut to fit",
     "hollow": "Hollow", "colours": "Colours", "check": "Print check", "cost": "Cost and time",
     "slicer": "Open in slicer",
 }
@@ -99,7 +100,7 @@ class FlowMixin:
         """
         Run the steps that make the model printable on one printer, in order, and
         report each one's before and after. `steps` picks which of repair, scale,
-        walls, orient, fit, hollow, colours, check, cost, slicer to run (all but
+        walls, orient, base, fit, hollow, colours, check, cost, slicer to run (all but
         orient, fit, hollow and slicer by default), always in that order. `slicer_id`
         (from `list_slicers`) is the slicer the last step opens, when it is of the
         printer's kind; otherwise the first found of that kind. `align_origin` as for
@@ -259,6 +260,32 @@ class FlowMixin:
                 "detail": f"Turned to need the fewest supports: {now['support_area_cm2']:g} → "
                           f"{best['support_area_cm2']:g} cm² to support, {best['height_mm']:g} mm tall. "
                           "The Stand for printing card offers other ways."}
+
+    def _flow_base(self, profile, scale_unit="mm", **_):
+        """A model that only touches the plate gets a flat bottom, a sliver cut off (engine/base.py)."""
+        from engine import base as BASE
+
+        if profile["technology"] == "resin":
+            return {"status": "skipped", "detail": "Resin prints stand on supports, so the base was left as it is."}
+        doubt = self._size_doubt(scale_unit)
+        if doubt:
+            return doubt
+        # Each part on the plate by its own base (parts laid out side by side); a piece floating
+        # above is not on the plate. One cut serves them all.
+        mm = self._unit_mm(scale_unit)
+        base = BASE.measure(self.current.mesh, mm, groups=self._parts(self.current)[0])
+        if not base["uneven"]:
+            return {"status": "skipped", "detail": BASE.words(base)}
+        if base["loose"]:
+            return {"status": "advice", "detail": BASE.words(base)}
+        if base["flatten_mm"] is None:
+            return {"status": "advice", "detail": BASE.words(base), "need": "stand"}
+        before = base["contact_mm2"]
+        self.cut_flat_bottom(base["flatten_mm"] / mm)
+        return {"status": "done",
+                "detail": f"Cut {base['flatten_mm']:g} mm off the bottom, so it stands on a flat base of "
+                          f"{base['contact_after_mm2']:.0f} mm² instead of touching the plate on "
+                          f"{before:.1f} mm². Undo puts the bottom back."}
 
     def _flow_fit(self, profile, scale_unit="mm", **_):
         from engine.service import ServiceError

@@ -784,6 +784,10 @@ class AppApi:
         return self.svc.cut_flat_bottom(height_mm)
 
     @_guarded
+    def check_base(self, scale_unit: str = "mm") -> dict:
+        return self.svc.check_base(scale_unit)
+
+    @_guarded
     def fit_plan(self, printer_id: str = "", build_mm=None, margin_mm=None, scale_unit: str = "mm") -> dict:
         return self.svc.fit_plan(printer_id, build_mm, margin_mm, scale_unit)
 
@@ -1528,6 +1532,18 @@ class AppApi:
             return {"success": False, "error": "That folder is not there any more."}
         os.startfile(path)                      # Windows Explorer, on a folder we made
         return {"success": True}
+
+    @_guarded
+    def export_checkup(self, printer_id: str = "", scale_unit: str = "mm", material: str = "PLA",
+                       infill_percent: float = 15.0, price_per_kg: float = 0.0, price_per_litre: float = 0.0,
+                       holds: int = 0, currency: str = "") -> dict:
+        self.svc._require()
+        path = self._save_dialog(self.svc.default_export_name("_checkup", ".html"),
+                                 ('Web page (*.html)', 'JSON (*.json)', 'All files (*.*)'))
+        if not path:
+            return {"success": False, "canceled": True}
+        return self.svc.export_checkup(path, printer_id, scale_unit, material, infill_percent, price_per_kg,
+                                       price_per_litre, holds, currency)
 
     @_guarded
     def export_report(self) -> dict:

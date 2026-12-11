@@ -385,6 +385,9 @@
 
             <div class="drop-overlay hidden" id="dropOverlay"><span>Release to open in a new tab</span></div>
 
+            <!-- What would go wrong in the slicer, when a model opens (alert.js). -->
+            <div class="print-alert hidden" id="printAlert" role="status" aria-live="polite"></div>
+
             <!-- A tab whose model is still being worked on (tabs.js): shown in its place
                  until the work is done. It also keeps clicks off the view meanwhile. -->
             <div class="tab-wait hidden" id="tabWait" role="status" aria-live="polite">
@@ -507,6 +510,12 @@
                             <div class="health-verdict" id="verdict">No model loaded</div>
                             <div class="health-sub" id="verdictSub">Open a file to run diagnostics. Drag to orbit, scroll to zoom, right-drag to pan.</div>
                         </div>
+                    </div>
+                    <div class="health-actions">
+                        <button type="button" class="btn" id="btnCheckup" disabled
+                                title="Save every check on this model as a web page to keep, send or print: pictures, size, problems, how it stands, and (with a printer chosen) whether it prints and what it costs">Save checkup report…</button>
+                        <label class="check" title="When a file opens with a problem for the slicer, say so over the model, with the fix one click away">
+                            <input type="checkbox" id="chkOpenAlert" checked><span>Alert me when a model opens with problems</span></label>
                     </div>
                 </section>
 
@@ -1526,7 +1535,8 @@
                         <summary><h2>Make printable <span class="card-sub">every step in one go</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">Repairs the model, checks its size, thickens walls too thin for your
-                            printer, checks it will print and says what it costs, one step after another. Each
+                            printer, gives a model that only touches the plate a flat base, checks it will print
+                            and says what it costs, one step after another. Each
                             change is kept as its own step, so Undo can take any of them back. Stand for printing
                             is off until you tick it, because which side faces up is your call. So is Hollow, which
                             is for resin printers only and puts drain holes through the model.</p>
@@ -1538,6 +1548,7 @@
                                 <label class="check"><input type="checkbox" id="flowStep_scale" checked><span>Size</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_walls" checked><span>Walls</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_orient"><span>Stand for printing</span></label>
+                                <label class="check"><input type="checkbox" id="flowStep_base" checked><span>Flat base</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_fit"><span>Cut to fit</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_hollow"><span>Hollow for resin</span></label>
                                 <label class="check"><input type="checkbox" id="flowStep_colours" checked><span>Colours</span></label>
@@ -2338,6 +2349,7 @@
 <script src="js/compare.js"></script>
 <script src="js/part_printers.js"></script>
 <script src="js/flow.js"></script>
+<script src="js/alert.js"></script>
 <script src="js/walker.js"></script>
 <script src="js/pack.js"></script>
 <script src="js/batch.js"></script>

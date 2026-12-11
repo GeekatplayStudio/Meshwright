@@ -24,13 +24,15 @@ def test_a_broken_model_is_repaired_checked_and_costed(svc):
     out = svc.make_printable("bambu lab|a1 mini", price_per_kg=20)
     flow = out["flow"]
     assert [e["id"] for e in flow["steps"]] == list(FLOW.DEFAULT_STEPS)
-    assert _statuses(flow) == {"repair": "done", "scale": "skipped", "walls": "skipped", "colours": "skipped",
-                               "check": "done", "cost": "done"}
+    assert _statuses(flow) == {"repair": "done", "scale": "skipped", "walls": "skipped", "base": "done",
+                               "colours": "skipped", "check": "done", "cost": "done"}
     assert flow["after"]["watertight"] and flow["after"]["score"] > flow["before"]["score"]
-    assert flow["changed"] == ["Repair"] and flow["printer"] == "Bambu Lab A1 mini"
+    # The demo's round underside touches the plate on a few mm²: a sliver comes off.
+    assert flow["changed"] == ["Repair", "Flat base"] and flow["printer"] == "Bambu Lab A1 mini"
     assert flow["steps"][-1]["estimate"]["cost"] > 0
     assert out["success"] and out["can_undo"] and "preview" in out
-    # One undo takes back the one change.
+    # One undo for each change.
+    svc.undo()
     svc.undo()
     assert svc.current.id == flow["before"]["state_id"]
 
@@ -134,7 +136,7 @@ def test_an_assistant_can_make_a_model_printable():
         await _json(client, "load_demo")
         return await _json(client, "make_printable", {"printer_id": "bambu lab|a1 mini"})
     out = _session(work)
-    assert out["success"] and out["flow"]["changed"] == ["Repair"]
+    assert out["success"] and out["flow"]["changed"] == ["Repair", "Flat base"]
 
 
 def test_stop_reaches_the_run_in_a_tab_no_longer_on_screen(tmp_path, monkeypatch):

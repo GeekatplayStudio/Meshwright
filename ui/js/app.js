@@ -160,6 +160,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightScale) window.meshwrightScale.refresh(res);
         if (window.meshwrightCut) window.meshwrightCut.refresh(res);
         if (window.meshwrightStand) window.meshwrightStand.refresh(res);
+        // A file just opened with problems for the slicer: the alert over the view (alert.js).
+        if (window.meshwrightAlert) window.meshwrightAlert.opened(res, view);
         updateTarget();
 
         // A textured model opens showing its texture, not the piece colours.
@@ -399,7 +401,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const el = toasts.get(key);
             if (el) { cancelAnimationFrame(el.raf); el.el.querySelector('.toast-bar i').style.width = '100%'; }
             hideGlobalProgress(false);
-            toast(key, { kind: 'ok', title: (label || '').replace(/…$/, ''), body: `Finished in ${ev.elapsed}s`, ms: 5000 });
+            // A run of several jobs (Make printable) has no one time of its own to say.
+            toast(key, { kind: 'ok', title: (label || '').replace(/…$/, ''),
+                body: ev.elapsed !== '' && ev.elapsed != null ? `Finished in ${ev.elapsed}s` : 'Finished', ms: 5000 });
             document.body.classList.remove('working');
         } else if (ev.state === 'cancelled') {
             // Stopped on purpose: the toast simply goes.
@@ -1154,6 +1158,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         $('btnSlivers').classList.toggle('hidden', !a.issues.some(i => i.id === 'slivers'));
         $('btnReport').disabled = false;
+        if ($('btnCheckup')) $('btnCheckup').disabled = false;
         $('btnReanalyse').disabled = false;
         $('btnRevert').disabled = false;
 
@@ -1465,7 +1470,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         for (const id of ['btnRepair', 'btnReduce', 'btnExport', 'sliderReduce', 'targetInput',
-                          'btnUndo', 'btnRedo', 'btnRevert', 'btnReanalyse', 'btnReport',
+                          'btnUndo', 'btnRedo', 'btnRevert', 'btnReanalyse', 'btnReport', 'btnCheckup',
                           'btnShellsRemove', 'btnShellsWeld', 'viewDetail', 'btnPrintCheck', 'btnRingMeasure', 'btnRingFix', 'btnPack']) {
             if ($(id)) $(id).disabled = true;
         }

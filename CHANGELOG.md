@@ -2,6 +2,30 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.16.0] - 2026-12-11
+
+**An alert when a model opens, and a checkup report.**
+
+### Added
+- **The alert when a model opens.** A file with problems for the slicer says so over the model, one
+  sentence each: *3 open holes and an uneven base found*. **Fix it** repairs it and, for a base that
+  only touches the plate, cuts a sliver off the bottom so it stands flat. It needs no printer, and
+  Undo takes each change back. **Export as it is** and **Show me where** (every problem spot lit at
+  once) are beside it. It can be turned off, and on again in the Health card.
+- **Checkup report.** **Save checkup report…** in the Health card saves one web page with two
+  pictures of the model, its size, every problem in words, how it stands and what needs supports,
+  and, with a printer chosen, whether it fits and prints and the material, cost and time. It opens
+  in any browser and prints to PDF. Name it *.json* for the same report as data.
+- **Make printable** has a **Flat base** step, on by default: a model that only touches the plate
+  gets the least cut off the bottom that lets it stand (at most 2 mm, and 5 % of its height).
+  Filament printers only.
+- MCP: `check_base`, `export_checkup`, and the `base` step in `make_printable`.
+
+### Changed
+- **Make printable now cuts a flat base by default** when a filament model only touches the plate:
+  a round or lumpy bottom loses a sliver (often 0.2 to 0.5 mm), one Undo step. Untick **Flat base** to
+  keep the bottom as it is; for MCP, leave `base` out of `steps`.
+
 ## [2.15.0] - 2026-12-11
 
 **Full colour for PrusaSlicer.**

@@ -333,6 +333,12 @@ def _field(name):
                     doc=f"The state's {name}, read back from its park folder if it was spilled.")
 
 
+
+def _n_ml(est: dict) -> str:
+    """Resin as the report says it: 42 ml (engine/cost.py)."""
+    return f"{float(est.get('ml') or 0.0):g} ml"
+
+
 class _State:
     """One accepted mesh, plus the UV channel that belongs to it.
 
@@ -1908,6 +1914,31 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                    "through the model.")
             return self._cut(st, n, origin, "above", 0.0, "cut_flat_bottom", {"height_mm": round(offset, 4)})
 
+    def check_base(self, scale_unit: str = "mm") -> dict:
+        """
+        How the model stands on the plate as it is (engine/base.py): the area its first
+        layer prints, whether that is enough to hold it, and the least flat cut off the
+        bottom that would be (`flatten_mm`, in mm; Cut's flat bottom makes it). `base` is
+        None, with `why`, when the size is plainly wrong. Changes nothing.
+        """
+        from engine import base as BASE
+        from engine import units as UNITS
+
+        with self.lock:
+            st = self._require()
+            mm = self._unit_mm(scale_unit)
+            largest = float(np.asarray(st.mesh.extents, float).max()) * mm
+            if UNITS.looks_wrong(largest):
+                return {"success": True, "base": None, "state_id": st.id,
+                        "why": f"Not measured: at {largest:.3g} mm on its longest side the size is probably wrong. "
+                               "Put the size right first."}
+            try:
+                base = BASE.measure(st.mesh, mm, groups=self._parts(st)[0])
+            except ValueError as why:
+                raise ServiceError(str(why))
+            base["words"] = BASE.words(base)
+            return {"success": True, "base": base, "state_id": st.id}
+
     def _cuts(self, st, planes, keep, gap, connectors=None, labels=None, names=None):
         """
         The model cut by each of `planes` ((normal, origin), in turn; or (normal, origin,
@@ -2782,6 +2813,179 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 raise ServiceError(_cannot_write(p, why)) from why
             self.log(f"Report saved to {p}", "ok")
             return {"success": True, "path": p}
+
+    UNIT_WORDS = {"mm": "millimetres", "cm": "centimetres", "in": "inches"}
+
+    def checkup(self, printer_id: str = "", scale_unit: str = "mm", material: str = "PLA",
+                infill_percent: float = 15.0, price_per_kg: float = 0.0, price_per_litre: float = 0.0,
+                holds: int = 0, currency: str = "", pictures: bool = True) -> dict:
+        """
+        Everything Meshwright can say about the model as it is now, for the checkup report
+        (engine/checkup.py): the model, mesh health, how it stands and what needs supports,
+        and, with `printer_id`, whether it fits and prints there and what it costs. A part
+        that cannot be measured says why. `currency`: the money sign to write. Changes nothing.
+        """
+        from engine import base as BASE
+        from engine import checkup as CK
+        from engine import overhang as OH
+        from engine import printers as P
+        from engine.version import __version__
+
+        with self.lock:
+            st = self._require()
+            unit_name = V.choice(scale_unit or "mm", "scale_unit", tuple(self.UNIT_MM), "mm")
+            mm = self._unit_mm(unit_name)
+            a = st.analysis
+            s = a.get("stats", {})
+            size = [round(float(v) * mm, 2) for v in np.asarray(st.mesh.extents, float)]
+            if st.paint is not None:
+                n = len(st.paint.get("palette") or [])
+                colours = (f"Full colour, mixed from its filaments ({n} colours)" if st.paint.get("mode") == "full"
+                           else f"Painted with {n} filament{'s' if n != 1 else ''}")
+            elif self._colour_source(st) is not None:
+                colours = "Has colours of its own (texture or painted in the file)"
+            else:
+                colours = "None: one colour"
+            issues = sorted(({k: it[k] for k in ("id", "severity", "title", "detail")} for it in a.get("issues", [])),
+                            key=lambda it: {"critical": 0, "warning": 1}.get(it["severity"], 2))
+            crit = sum(1 for it in issues if it["severity"] == "critical")
+            warn = sum(1 for it in issues if it["severity"] == "warning")
+            counted = [f"{k} {w}" for k, w in ((crit, "to fix"), (warn, "worth fixing"),
+                                                 (len(issues) - crit - warn, "to note")) if k]
+            summary = ("A closed solid, every face the right way: ready for the slicer." if not issues else
+                       ", ".join(counted).capitalize() + ".")
+            doc = {
+                "file": os.path.basename(self.file_path) if self.file_path else "model",
+                "generated": CK.now(), "version": __version__, "state_id": st.id,
+                "score": a.get("score"), "verdict": a.get("verdict"), "summary": summary,
+                "model": {"size_mm": size, "unit": unit_name, "unit_words": self.UNIT_WORDS[unit_name],
+                          "volume_cm3": round(float(s.get("volume_cm3") or 0.0) * mm ** 3, 3),
+                          "area_cm2": round(float(s.get("surface_area_cm2") or 0.0) * mm ** 2, 2),
+                          "faces": int(s.get("face_count") or len(st.mesh.faces)),
+                          "pieces": int(s.get("body_count") or 1),
+                          "watertight": bool(s.get("is_watertight")), "colours": colours},
+                "issues": issues,
+            }
+            largest = max(size) if size else 0.0
+            wrong_size = UNITS.looks_wrong(largest)
+            doubt = (f"Not measured: at {largest:.3g} mm on its longest side the size is probably wrong. "
+                     "Put the size right (Fix scale), or choose what it was made in under Export file.")
+
+            profile = P.profile(printer_id=str(printer_id or "")[:120])
+            # The base.
+            if wrong_size:
+                doc["base"] = {"ok": False, "why": doubt}
+            elif profile["technology"] == "resin":
+                doc["base"] = {"ok": True, "words": "Resin prints stand on supports, so the base is not a concern.",
+                               "uneven": False}
+            else:
+                try:
+                    base = BASE.measure(st.mesh, mm, groups=self._parts(st)[0])
+                    doc["base"] = {"ok": True, "words": BASE.words(base),
+                                   **{k: base[k] for k in ("contact_mm2", "needed_mm2", "uneven", "flatten_mm")}}
+                except Exception as why:                     # noqa: BLE001 - a section, not the report
+                    doc["base"] = {"ok": False, "why": f"Not measured: {why}"}
+            # Overhangs, at the printer's own angle.
+            if wrong_size:
+                doc["overhangs"] = {"ok": False, "why": doubt}
+            else:
+                try:
+                    threshold = OH.threshold_for(profile["technology"])
+                    over = OH.measure(st.mesh, threshold_deg=threshold, unit_mm=mm)
+                    doc["overhangs"] = {"ok": True, "threshold_deg": threshold,
+                                        "support_area_cm2": round(over["projected_mm2"] / 100.0, 2),
+                                        "islands": int(over.get("island_count", 0))}
+                except Exception as why:                     # noqa: BLE001
+                    doc["overhangs"] = {"ok": False, "why": f"Not measured: {why}"}
+            # The printer and the cost.
+            if not profile["id"]:
+                doc["printer"] = {"ok": False, "why": "No printer chosen. Choose yours in Print check to see whether "
+                                                      "it fits and prints, and what it costs."}
+                doc["cost"] = {"ok": False, "why": "No printer chosen."}
+            elif wrong_size:
+                doc["printer"] = {"ok": False, "why": doubt}
+                doc["cost"] = {"ok": False, "why": doubt}
+            else:
+                try:
+                    from engine import printability as PA
+
+                    # Measured in millimetres: a model made in cm or inches is measured at its real size.
+                    sized = st.mesh if mm == 1.0 else trimesh.Trimesh(np.asarray(st.mesh.vertices) * mm,
+                                                                    st.mesh.faces, process=False)
+                    _, lows, highs = self._parts(st)
+                    sizes = (highs - lows) * mm if len(lows) > 1 else None
+                    with self._job("printability", f"Checking against {profile['name']}", faces=len(st.mesh.faces)):
+                        rep = PA.check(sized, profile, thorough=False, part_sizes=sizes)
+                    fit = rep.get("fit") or {}
+                    wall = rep.get("wall") or {}
+                    doc["printer"] = {
+                        "ok": True, "name": profile["name"], "verdict": rep.get("verdict"),
+                        "printable": bool(rep.get("printable")),
+                        "fits": ("Yes" if fit.get("fits") else "No") + (
+                            f" ({' × '.join(f'{v:g}' for v in fit.get('build_mm') or [])} mm)" if fit.get("build_mm") else ""),
+                        "narrowest": f"{rep['narrowest_mm']:.2f} mm (the printer makes {profile['min_feature_mm']:g} mm)"
+                        if rep.get("narrowest_mm") else None,
+                        "thinnest": f"{wall['thinnest_mm']:.2f} mm" if wall.get("thinnest_mm") else None,
+                        "issues": [{k: i[k] for k in ("severity", "title", "detail")} for i in rep.get("issues", [])],
+                        "doubts": list(rep.get("doubts") or []),
+                    }
+                except PA.NotMeasurable as why:
+                    doc["printer"] = {"ok": False, "why": f"Not checked: {why}"}
+                try:
+                    est = self.estimate_cost(printer_id=profile["id"], material=material,
+                                             infill_percent=infill_percent, price_per_kg=price_per_kg,
+                                             price_per_litre=price_per_litre, holds=holds,
+                                             scale_unit=unit_name)["estimate"]
+                    band = est.get("band") or {}
+                    sign = str(currency or "")[:4]
+                    if est.get("technology") == "resin":
+                        amount = f"{_n_ml(est)} of resin"
+                    else:
+                        amount = f"{est.get('total_g', est.get('grams', 0)):g} g ({est.get('metres', 0):g} m of filament)"
+                    doc["cost"] = {
+                        "ok": True, "material": est.get("material"),
+                        "amount": amount + f", ± {round(100 * band.get('material', 0))} %",
+                        "cost": (f"{sign}{est['cost']:.2f}" if est.get("cost") is not None
+                                 else "No price given: set one in Cost and time"),
+                        "time": f"{est.get('duration')}, ± {round(100 * band.get('time', 0))} %",
+                        "notes": list(est.get("notes") or []),
+                    }
+                except ServiceError as why:
+                    doc["cost"] = {"ok": False, "why": f"Not estimated: {why}"}
+            # The states that lead to the model as it is (not undo, redo or a save).
+            doc["changes"] = [{"words": CK.operation_words({"operation": s.operation}), "score": s.analysis.get("score")}
+                              for s in self._states if s.id <= st.id]
+            shots = []
+            if pictures:
+                for view, caption in (("iso", "From the front, above"), ("iso-back", "From the back, above")):
+                    try:
+                        shot = self.snapshot(view, 480)
+                        shots.append({"caption": caption, "png_base64": CK.png_b64(shot["png_base64"])})
+                    except Exception:                        # noqa: BLE001 - a report without pictures still helps
+                        break
+            doc["pictures"] = shots
+            return {"success": True, "state_id": st.id, "checkup": doc}
+
+    def export_checkup(self, path: str, printer_id: str = "", scale_unit: str = "mm", material: str = "PLA",
+                       infill_percent: float = 15.0, price_per_kg: float = 0.0, price_per_litre: float = 0.0,
+                       holds: int = 0, currency: str = "") -> dict:
+        """
+        Save the checkup report at `path`: an HTML page (pictures inside it) that opens in
+        any browser and prints to PDF, or JSON when the name ends in .json. Changes nothing.
+        """
+        from engine import checkup as CK
+
+        with self.lock:
+            name = str(path or "").lower()
+            p = V.output_path(path, ".json" if name.endswith(".json") else ".htm" if name.endswith(".htm") else ".html")
+            doc = self.checkup(printer_id, scale_unit, material, infill_percent, price_per_kg, price_per_litre,
+                               holds, currency, pictures=not p.lower().endswith(".json"))["checkup"]
+            try:
+                CK.write(doc, p)
+            except OSError as why:
+                raise ServiceError(_cannot_write(p, why)) from why
+            self.log(f"Checkup report saved to {p}", "ok")
+            return {"success": True, "path": p, "verdict": doc.get("verdict"), "score": doc.get("score")}
 
     def default_export_name(self, suffix: str, ext: str) -> str:
         base = os.path.splitext(os.path.basename(self.file_path))[0] if self.file_path else "model"

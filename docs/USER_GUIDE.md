@@ -193,6 +193,44 @@ Separate pieces start open; the others start shut, so the panel stays short. Wha
 stays open the next time you start Meshwright. A card opens by itself when a result arrives in it,
 so a repair started with <kbd>Ctrl</kbd>+<kbd>R</kbd> while Repair is shut still shows its report.
 
+## When a model opens: the alert
+
+A model from an image or text generator often has open holes, faces turned the wrong way, or a base
+that only touches the plate (round feet, a lumpy bottom: the first layer is a few specks of plastic,
+which come loose halfway through the print). When a file opens with a problem like that, a card over
+the model says so, one sentence for each, for example *3 open holes and an uneven base found*:
+
+- **Fix it** repairs the model, and cuts a sliver off the bottom when it needs a flat base (at most
+  2 mm, and never more than 5 % of its height). It needs no printer. Each change is its own step, so
+  Undo takes it back. The card then says what was done, with **Export…** and **Make printable…** for
+  the next step, and **Save checkup report…**.
+- **Export as it is** goes to Export file, for when you want the file anyway.
+- **Show me where** lights up every problem spot on the model at once.
+
+A size that looks wrong (a model 1 mm across, made in metres) comes first: the card offers **Put the
+size right** instead, because the other checks mean little until then. A base too round for a small
+cut sends you to **Stand it another way**. Small things (duplicate corners, unused points) do not
+raise the alert; the Diagnostics card still lists them. **Don't show this when a model opens** turns
+the alert off; the tick in the Health card turns it on again.
+
+## The checkup report
+
+**Save checkup report…** in the Health card saves everything Meshwright found as one web page, to
+keep, send to a customer or a print shop, or print to PDF from your browser. It opens on any computer,
+with the pictures inside it. It has:
+
+- two pictures of the model, its size in millimetres, volume, surface, triangles, pieces, whether it
+  is a closed solid, and its colours;
+- every problem the checks found, worst first, in words;
+- how it stands on the plate and how much would need supports, standing as it is;
+- with a printer chosen in Print check: whether it fits, detail too fine to print, the thinnest wall,
+  and the material, cost (at the price in Cost and time) and time, each with how far off it may be;
+- the changes made in Meshwright since the file was opened.
+
+It describes the model as it is when you save it, so save it after Fix it or Make printable to show the
+model as it will print. Anything that cannot be measured says why (an open model has no volume to
+price). Name the file *.json* to save the same report as data instead.
+
 ## Reading the diagnostics
 
 The score ring gives you the verdict at a glance. Below it, every issue is listed with a severity dot:
@@ -206,7 +244,8 @@ sphere for the general area so even a single bad triangle is findable. Click aga
 <kbd>Esc</kbd>, or use **Clear** to dismiss.
 
 **Re-analyse** (under the list) re-runs the checks on the current mesh at any time. **Save report
-(JSON)** writes the full report — diagnostics plus every operation applied — for records or a client.
+(JSON)** writes every number — diagnostics plus every operation applied — for a program to read; for
+a person, use **Save checkup report…** in the Health card.
 
 The **Measurements** card holds the numbers: faces, size, volume, whether it is watertight, and the
 rest. Point at a name such as *Genus* or *Non-manifold* for what it means.
@@ -1074,21 +1113,26 @@ Print check, one after another:
 3. **Walls**: thickens walls too thin for the nozzle (or too fragile for a resin printer).
 4. **Stand for printing**: turns the model the way that needs the fewest supports. It is off until
    you tick it, because which side faces up is your call (a face you want smooth, say).
-5. **Cut to fit**: for a model too big for the printer, cuts it into the fewest parts that each fit,
+5. **Flat base**: a model that only touches the plate (round feet, a lumpy bottom) gets a sliver cut
+   off the bottom, the least that gives it enough to stand on: 25 mm², or less for a small model. At
+   most 2 mm comes off, and never more than 5 % of its height; a model that would need more is left
+   as it is, with buttons to Stand for printing and Plinth. Filament printers only: resin prints stand
+   on supports.
+6. **Cut to fit**: for a model too big for the printer, cuts it into the fewest parts that each fit,
    closes every cut face and lays the parts out on the plate, as **Cut to fit** on the Cut card does.
    It is off until you tick it, because a smaller size may suit you better (type it in **Longest
    side** instead). A model that fits is left alone.
-6. **Hollow for resin**: for a resin printer, hollows the model with drain holes to save resin. Off
+7. **Hollow for resin**: for a resin printer, hollows the model with drain holes to save resin. Off
    until you tick it.
-7. **Colours**: a model with colours of its own (a texture or painted colours) is painted with as
+8. **Colours**: a model with colours of its own (a texture or painted colours) is painted with as
    many filaments as the printer holds (as many as you set in Print check, if you changed it), so
    the slicer opens it in colour. The texture is kept, and the Colours card can change the filaments
    afterwards. A model you have already painted, on the Colours card or in full colour, is left as it
    is. A resin printer, or one that holds a single filament, is left alone.
-8. **Print check**: checks that the detail will print on that printer.
-9. **Cost and time**: the filament or resin, the money and the time, using the material and price from
+9. **Print check**: checks that the detail will print on that printer.
+10. **Cost and time**: the filament or resin, the money and the time, using the material and price from
    the Cost and time card.
-10. **Open in slicer**: saves a copy and opens it in your slicer, as **Open in slicer** in the Export
+11. **Open in slicer**: saves a copy and opens it in your slicer, as **Open in slicer** in the Export
     file card does. It uses the slicer chosen there if it suits the printer (a resin slicer for a resin
     printer), or else the first one found. It does not open a model that is not ready: when a step did
     not work, the size looks wrong, or the model is too big for the printer. Off until you tick it.

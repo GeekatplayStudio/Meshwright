@@ -529,8 +529,10 @@ async def make_printable(ctx: Context, printer_id: str = "", steps: list[str] | 
                          infill_percent: float = 15.0, price_per_kg: float = 0.0, price_per_litre: float = 0.0,
                          scale_unit: str = "mm", slicer_id: str = "", holds: int = 0) -> str:
     """Run the steps that make the model printable on one printer, in order: repair, size, walls,
-    colours, print check, cost (or the ones in `steps`, always run in the order repair, scale, walls,
-    orient, fit, hollow, colours, check, cost, slicer). Not run unless listed: "orient" turns the
+    flat base, colours, print check, cost (or the ones in `steps`, always run in the order repair,
+    scale, walls, orient, base, fit, hollow, colours, check, cost, slicer). "base" cuts a sliver (at
+    most 2 mm) off the bottom of a filament model that only touches the bed, so it stands flat (see
+    check_base). Not run unless listed: "orient" turns the
     model the way up that needs the fewest supports (see orient_options); "fit" cuts a model too big
     for the printer into parts that fit and lays them out (see fit_plan); "hollow" hollows it for a
     resin printer; "slicer" opens it in a slicer of the printer's kind (slicer_id from list_slicers,
@@ -726,6 +728,32 @@ async def cut_flat_bottom(ctx: Context, height_mm: float = 1.0) -> str:
     stands and sticks better. Use cut_preview with normal [0, 0, 1] to compare heights first. Undo
     takes it back."""
     return await _run(ctx, service.cut_flat_bottom, height_mm, heavy="cut_flat_bottom")
+
+
+@mcp.tool(**_hints("Save a checkup report", **SAVE))
+async def export_checkup(path: str, ctx: Context, printer_id: str = "", scale_unit: str = "mm",
+                         material: str = "PLA", infill_percent: float = 15.0, price_per_kg: float = 0.0,
+                         price_per_litre: float = 0.0, holds: int = 0, currency: str = "") -> str:
+    """Save a checkup report of the model as it is now, for a person to keep, send or print: an HTML
+    page with two pictures of the model inside it (or JSON, without pictures, when path ends in .json).
+    It holds the size in mm (scale_unit: what one unit of the model is), volume, mesh health, how it
+    stands on the bed (check_base) and what needs supports, and with printer_id (from list_printers)
+    whether it fits and prints there and the material, cost (at price_per_kg / price_per_litre,
+    written with `currency`, e.g. "$") and time. A part that cannot be measured says why. Changes
+    nothing in the model."""
+    return await _run(ctx, service.export_checkup, path, printer_id, scale_unit, material, infill_percent,
+                      price_per_kg, price_per_litre, holds, currency)
+
+
+@mcp.tool(**_hints("Check the base", **LOOK))
+async def check_base(ctx: Context, scale_unit: str = "mm") -> str:
+    """How the model stands on the print bed as it is: contact_mm2 (the area its first layer prints),
+    needed_mm2 (enough to hold it: 25 mm², or 30 % of its outline seen from above for a small model),
+    uneven (true when it only touches the bed), and flatten_mm: the least to cut off the bottom so it
+    stands flat (cut_flat_bottom with that height, in model units: divide by the mm in one unit), at
+    most 2 mm and 5 % of its height; null when no such cut is enough (stand it another way, or give it
+    a plinth). scale_unit: what one unit of the model is ("mm", "cm", "in"). Changes nothing."""
+    return await _run(ctx, service.check_base, scale_unit)
 
 
 @mcp.tool(**_hints("Plan cuts to fit a printer", **LOOK))

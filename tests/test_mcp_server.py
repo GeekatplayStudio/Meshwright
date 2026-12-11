@@ -40,12 +40,12 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
         "export_mixed_3mf", "make_mixing_card", "read_mixing_card", "fit_mixing_calibration",
         "mixing_calibration", "forget_mixing_calibration", "make_full_colour", "export_full_colour",
         "undo", "redo", "revert", "export_stl",
-        "export_model", "export_textures", "make_model_pack", "export_report",
+        "export_model", "export_textures", "make_model_pack", "export_report", "export_checkup", "check_base",
         "batch_fix_folder", "batch_status", "batch_control"}
     for tool in tools.tools:
         assert tool.description and tool.annotations is not None, tool.name
     # docs/MCP.md and the README give this count; change them with it.
-    assert len(tools.tools) == 94
+    assert len(tools.tools) == 96
     looks = {t.name for t in tools.tools if t.annotations.read_only_hint}
     assert {"analyze", "snapshot", "check_printer", "check_walls", "colour_info", "states"} <= looks
     assert not looks & {"repair", "export_model", "thicken_walls", "close_model"}

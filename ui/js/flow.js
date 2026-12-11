@@ -2,7 +2,8 @@
  * Make printable, in Before you print: the steps that turn a model from a generator
  * into one the chosen printer can make, run one after another by the engine
  * (engine/flow.py): Repair, Size, Walls, Stand for printing (only when ticked: which
- * way up is a judgement), Cut to fit (only when ticked: a smaller size may be wanted
+ * way up is a judgement), Flat base (a sliver off a bottom that only touches the
+ * plate), Cut to fit (only when ticked: a smaller size may be wanted
  * instead), Hollow (only when ticked: resin only, and it drills the model), Colours,
  * Print check, Cost and time, Open in slicer (only when ticked: it starts another program).
  *
@@ -17,7 +18,9 @@
  *
  * The wording and the arguments live in `logic` (tests/test_flow_logic.cjs); the
  * cost figures are worded by Cost and time's own logic (cost.js, loaded first).
- * Exposes window.meshwrightFlow = { logic, snapshot, restore, refresh }.
+ * The alert shown when a model opens (alert.js) runs some steps through `runSteps`,
+ * without a printer and without changing the steps ticked here.
+ * Exposes window.meshwrightFlow = { logic, snapshot, restore, refresh, runSteps }.
  */
 (function () {
     'use strict';
@@ -28,6 +31,8 @@
         { id: 'walls', label: 'Walls', tip: 'Thicken walls too thin for this printer' },
         { id: 'orient', label: 'Stand for printing', optIn: true,
           tip: 'Turn the model the way up that needs the fewest supports. Off unless you tick it: which side faces up is your call' },
+        { id: 'base', label: 'Flat base',
+          tip: 'A model that only touches the plate (round feet, a lumpy base): cut a sliver of at most 2 mm off the bottom so it stands flat and stays put. Filament printers only' },
         { id: 'fit', label: 'Cut to fit', optIn: true,
           tip: 'Only for a model too big for this printer: cut it into parts that each fit, and lay them out. Off unless you tick it: a smaller size may suit you better' },
         { id: 'hollow', label: 'Hollow for resin', optIn: true,
@@ -57,7 +62,8 @@
 
     // The engine's progress events that belong to a step (engine/service.py _job).
     const STEP_OF_JOB = {
-        repair: 'repair', walls: 'walls', orient: 'orient', cut_to_fit: 'fit', hollow: 'hollow', colours: 'colours',
+        repair: 'repair', walls: 'walls', orient: 'orient', cut_flat_bottom: 'base', cut_to_fit: 'fit', hollow: 'hollow',
+        colours: 'colours',
         printability: 'check',
     };
 
@@ -225,6 +231,11 @@
                 if (step.id === 'hollow' && step.status === 'done') row.actions.push({ act: 'hollow', label: 'Open Hollow' });
                 // The printer is not known (its size, how many filaments): Print check is where to choose it.
                 if (step.need === 'printer') row.actions.push({ act: 'printer', label: 'Open Print check' });
+                // Too round underneath for a small cut: standing it another way, or a plinth.
+                else if (step.need === 'stand') {
+                    row.actions.push({ act: 'stand', label: 'Open Stand for printing' });
+                    row.actions.push({ act: 'plinth', label: 'Open Plinth' });
+                }
                 // Cut, or not cut because it is in parts already: the Cut card moves and labels them.
                 else if (step.id === 'fit' && (step.status === 'done' || step.status === 'advice')) {
                     row.actions.push({ act: 'cut', label: 'Open Cut' });
@@ -553,6 +564,10 @@
             goTo('cardCost');
         } else if (which === 'cut') {
             goTo('cardCut');
+        } else if (which === 'stand') {
+            goTo('cardStand');
+        } else if (which === 'plinth') {
+            goTo('cardPlinth');
         } else if (which === 'colours') {
             goTo('cardColour', 'btnColourReduce');
         } else if (which === 'export') {
@@ -573,12 +588,17 @@
             : { state: 'error', operation: 'make_printable', label: 'Make printable', error: '' });
     }
 
-    async function run() {
+    /* `only`: the steps to run instead of the ones ticked, with or without a printer (the
+       alert's Fix it: Repair and Flat base need none). Returns the engine's answer. */
+    async function run(only) {
         const fn = bridge('make_printable');
         const printer = printerNow();
-        const steps = logic.chosen(choices);
-        const longest = logic.longest($('flowLongest').value);
-        if (running || !fn || !printer || !app().hasModel || !steps.length || longest.error) { render(); return; }
+        const steps = Array.isArray(only) ? only.filter(s => IDS.includes(s)) : logic.chosen(choices);
+        const longest = Array.isArray(only) ? { mm: 0 } : logic.longest($('flowLongest').value);
+        if (running || !fn || (!printer && !Array.isArray(only)) || !app().hasModel || !steps.length || longest.error) {
+            render();
+            return null;
+        }
 
         running = true;
         stopAsked = false;
@@ -586,7 +606,7 @@
         runTab = activeTab();
         const name = $('fileName') ? $('fileName').textContent : '';
         const args = logic.args({
-            printer, steps, fixScale: $('flowFixScale').checked && steps.includes('scale'),
+            printer, steps, fixScale: !Array.isArray(only) && $('flowFixScale').checked && steps.includes('scale'),
             longestMm: steps.includes('scale') ? longest.mm : 0,
             nozzle: nozzleNow(printer), unit: unit(), cost: costPrefs(),
             slicer: $('selSlicer') ? $('selSlicer').value : '',
@@ -616,14 +636,14 @@
             if (app().dismissToast) app().dismissToast('make_printable');
             render();
             state(`Make printable finished on ${name || 'another model'}. Click its tab to see the report.`, false);
-            return;
+            return res;
         }
         if (!res || !res.success || !res.flow) {
             progressDone(false);
             if (app().dismissToast) app().dismissToast('make_printable');
             render();
             state((res && res.error) || 'Make printable could not run. Try again.', true);
-            return;
+            return res || null;
         }
 
         const flow = res.flow;
@@ -643,12 +663,17 @@
         progressDone(true);
         const head = logic.headline(flow);
         const lines = logic.summary(flow);
-        if (app().toast) {
+        // Run from the alert (only), the alert's own card says what was done.
+        if (app().toast && !Array.isArray(only)) {
             app().toast('make_printable', { kind: head.tone === 'good' ? 'ok' : head.tone === 'bad' ? 'error' : 'warn',
                 title: head.text, body: lines[0] || '', ms: 9000 });
         }
-        if (app().setStatus) app().setStatus(`Make printable: ${lines[0] || head.text}`, head.tone === 'bad' ? 'error' : 'ok', 5000);
-        $('flowReport').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if (app().setStatus && !Array.isArray(only)) {
+            app().setStatus(`Make printable: ${lines[0] || head.text}`, head.tone === 'bad' ? 'error' : 'ok', 5000);
+        }
+        // Run from the alert, the alert says what was done where the person is looking.
+        if (!Array.isArray(only)) $('flowReport').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return res;
     }
 
     async function stop() {
@@ -704,7 +729,7 @@
         $('flowFixScale').addEventListener('change', () => { state('', false); render(); });
         $('flowLongest').addEventListener('input', render);
         $('flowLongest').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
-        $('btnFlowRun').addEventListener('click', run);
+        $('btnFlowRun').addEventListener('click', () => run());
         $('btnFlowStop').addEventListener('click', stop);
         $('btnFlowPrinter').addEventListener('click', () => {
             if (window.meshwrightPrinter && window.meshwrightPrinter.goTo) window.meshwrightPrinter.goTo();
@@ -734,5 +759,6 @@
         snapshot: () => shown,
         restore: flow => { if (flow && Array.isArray(flow.steps)) show(flow); else clearReport(); },
         get running() { return running; },
+        runSteps: steps => run(steps),
     };
 })();

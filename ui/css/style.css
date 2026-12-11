@@ -2060,3 +2060,28 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 .stand-compare td.better { color: var(--good); }
 .stand-compare td.worse { color: var(--warn); }
 .stand-option .btn.wide { margin-top: 6px; }
+
+/* The alert when a model opens (alert.js): over the view, below the tools, clear of the
+   toasts (bottom right) and the status line (bottom left). */
+.print-alert {
+    position: absolute; top: calc(var(--strip-h) + 58px); left: 50%; transform: translateX(-50%); z-index: 6;
+    width: 420px; max-width: calc(100% - 2 * (var(--nav-w) + 24px));
+    background: rgba(30,33,38,.98); border: 1px solid var(--line); border-left: 3px solid var(--warn);
+    border-radius: 10px; padding: 14px 16px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5);
+    animation: toast-in .18s ease-out; user-select: text;
+}
+.print-alert.good { border-left-color: var(--good); }
+.print-alert.bad { border-left-color: var(--bad); }
+.print-alert-head { display: flex; align-items: flex-start; gap: 10px; }
+.print-alert-title { flex: 1; font-weight: 600; font-size: 14px; line-height: 1.35; }
+.print-alert-lines { list-style: none; margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
+.print-alert-lines li { margin-top: 4px; }
+.print-alert-lines li:first-child { margin-top: 0; }
+.print-alert-buttons { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.print-alert-buttons .btn { height: 34px; font-size: 13px; justify-content: center; }
+.print-alert-buttons .btn-primary { font-weight: 600; }
+.print-alert-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.print-alert-links .link { font-size: 11.5px; padding: 0; }
+.print-alert-links .link:first-child { color: var(--accent-2); }
+.health-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.health-actions .btn { width: 100%; justify-content: center; }
