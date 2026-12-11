@@ -527,16 +527,22 @@ async def check_printer(ctx: Context, printer_id: str = "", technology: str = ""
 async def make_printable(ctx: Context, printer_id: str = "", steps: list[str] | None = None,
                          fix_scale: bool = False, longest_mm: float = 0.0, material: str = "PLA",
                          infill_percent: float = 15.0, price_per_kg: float = 0.0, price_per_litre: float = 0.0,
-                         scale_unit: str = "mm") -> str:
+                         scale_unit: str = "mm", slicer_id: str = "", holds: int = 0) -> str:
     """Run the steps that make the model printable on one printer, in order: repair, size, walls,
-    print check, cost (or the ones in `steps`, always run in the order repair, scale, walls, orient,
-    check, cost). "orient" (not run unless listed) turns the model the way up that needs the fewest
-    supports (see orient_options). Each change is its own state (undo takes back one
-    step); the result lists every step's status (done, skipped, kept, advice, failed), what it did,
-    and the model before and after. The size is only changed when fix_scale is true (wrong units)
-    or longest_mm is given. printer_id from list_printers."""
+    colours, print check, cost (or the ones in `steps`, always run in the order repair, scale, walls,
+    orient, fit, hollow, colours, check, cost, slicer). Not run unless listed: "orient" turns the
+    model the way up that needs the fewest supports (see orient_options); "fit" cuts a model too big
+    for the printer into parts that fit and lays them out (see fit_plan); "hollow" hollows it for a
+    resin printer; "slicer" opens it in a slicer of the printer's kind (slicer_id from list_slicers,
+    or the first found), but not after a failed step or a check that found it too big. "colours"
+    (run by default) paints a coloured model that is not painted yet with as many filaments as
+    the printer holds (holds: as its owner set it, 0 for as sold); a paint already on the model
+    stays. Each change is its own state (undo takes
+    back one step); the result lists every step's status (done, skipped, kept, advice, failed), what
+    it did, and the model before and after. The size is only changed when fix_scale is true (wrong
+    units) or longest_mm is given. printer_id from list_printers."""
     return await _run(ctx, service.make_printable, printer_id, steps, fix_scale, longest_mm, 0.0, 0.0,
-                      scale_unit, material, infill_percent, price_per_kg, price_per_litre, 0,
+                      scale_unit, material, infill_percent, price_per_kg, price_per_litre, holds, slicer_id,
                       heavy="make_printable")
 
 

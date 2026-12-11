@@ -154,6 +154,15 @@
             return [cuts, null, UNITS.includes(unit) ? unit : 'mm'];
         },
 
+        /* Two camera poses (viewer.viewPose) the same, to a hair: the camera was not moved
+           in between. Either missing: not the same. */
+        samePose(a, b) {
+            if (!a || !b) return false;
+            const close = (p, q) => Array.isArray(p) && Array.isArray(q) && p.length === 3 && q.length === 3
+                && p.every((v, k) => Math.abs(Number(v) - Number(q[k])) <= 1e-6 * Math.max(1, Math.abs(Number(q[k]))));
+            return close(a.position, b.position) && close(a.target, b.target);
+        },
+
         /* Where the Cut card's sheet goes to show a row's cut: the plane through `at`,
            square to the normal, as viewer.showCutPlane takes it ({normal, low, offset}:
            the plane lies `offset` beyond `low` along the normal). null when it cannot. */
@@ -274,6 +283,8 @@
     let saidFor = '';          // the model state the result and error are about
     let doneSaid = '';         // the status line after a split, while its result is shown
     let checking = false;      // the "Checking the split model" toast is up
+    let poseBefore = null;     // the camera before Show framed a limb, to go back to
+    let poseShown = null;      // the camera as Show left it: moved since, it is left alone
 
     /* ---------- the sheet and the mark ---------- */
     function pressShow(i, on) {
@@ -284,14 +295,21 @@
     }
 
     /* Clear the cut shown. `giveBack` hands the sheet back to the Cut card, which puts
-       its own cut where it was (or nothing, when the card is shut). */
-    function clearShown(giveBack) {
+       its own cut where it was (or nothing, when the card is shut). `restore` puts the
+       camera back where it was before Show framed the limb (not when going straight on
+       to another limb), unless it was moved since. */
+    function clearShown(giveBack, restore = true) {
         if (shown < 0) return;
         const was = shown;
         shown = -1;
         const v = window.viewer;
         if (v && v.clearHighlight) v.clearHighlight();
         if (v && v.hideCutPlane) v.hideCutPlane();
+        // Show framed the limb: put the camera back, unless it was moved since. (An orbit
+        // still coasting when Show was pressed counts as moved: the camera is left be.)
+        if (restore && v && poseBefore && v.viewPose && v.setViewPose
+                && logic.samePose(v.viewPose(), poseShown)) v.setViewPose(poseBefore);
+        if (restore) { poseBefore = null; poseShown = null; }
         pressShow(was, false);
         if (giveBack && window.meshwrightCut && window.meshwrightCut.place) window.meshwrightCut.place();
     }
@@ -301,13 +319,17 @@
         const v = window.viewer;
         if (!row || !v || !v.showCutPlane) return;
         if (shown === i) { clearShown(true); return; }
-        clearShown(false);
         const plane = logic.plane(row);
         if (!plane) return;
+        // From one limb straight to another: the camera to go back to is the one before the first.
+        const pose = v.viewPose && (shown < 0 || !logic.samePose(v.viewPose(), poseShown)) ? v.viewPose() : poseBefore;
+        clearShown(false, false);
         shown = i;
         // No onDrag: this sheet shows where the cut goes, it is not moved.
         v.showCutPlane({ normal: plane.normal, low: plane.low, offset: plane.offset, min: plane.offset, max: plane.offset });
         if (v.highlight) v.highlight(row.location);
+        poseBefore = pose || null;
+        poseShown = v.viewPose ? v.viewPose() : null;
         pressShow(i, true);
     }
 

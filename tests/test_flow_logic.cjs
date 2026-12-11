@@ -48,19 +48,27 @@ const DEMO = {
 /* ---------------------------------------------------------------- remembering */
 test('every step starts ticked, and only a step turned off stays off', () => {
     same(logic.readChoices(null).steps,
-        { repair: true, scale: true, walls: true, orient: false, hollow: false, check: true, cost: true });
+        { repair: true, scale: true, walls: true, orient: false, fit: false, hollow: false, colours: true,
+          check: true, cost: true, slicer: false });
     same(logic.readChoices({ steps: { walls: false, nonsense: false } }).steps,
-        { repair: true, scale: true, walls: false, orient: false, hollow: false, check: true, cost: true });
+        { repair: true, scale: true, walls: false, orient: false, fit: false, hollow: false, colours: true,
+          check: true, cost: true, slicer: false });
     same(logic.readChoices({ steps: { orient: true } }).steps.orient, true, 'Stand for printing only when turned on');
     same(logic.readChoices({ steps: { hollow: true } }).steps.hollow, true, 'Hollow only when turned on');
     same(logic.readChoices({ steps: { hollow: 'yes' } }).steps.hollow, false, 'only a real tick turns it on');
     same(logic.chosen({ steps: { hollow: true, orient: true } }),
-        ['repair', 'scale', 'walls', 'orient', 'hollow', 'check', 'cost'], 'after the turn, before the check and the cost');
-    same(logic.chosen({ steps: { orient: true, check: false } }), ['repair', 'scale', 'walls', 'orient', 'cost']);
+        ['repair', 'scale', 'walls', 'orient', 'hollow', 'colours', 'check', 'cost'], 'after the turn, before the check and the cost');
+    same(logic.chosen({ steps: { orient: true, check: false } }), ['repair', 'scale', 'walls', 'orient', 'colours', 'cost']);
     same(logic.readChoices({ steps: 'garbage' }).steps.cost, true, 'a broken memory is ignored');
-    same(logic.chosen(logic.readChoices({ steps: { repair: false, cost: false } })), ['scale', 'walls', 'check']);
-    same(logic.chosen({ steps: { cost: true, repair: true } }), ['repair', 'scale', 'walls', 'check', 'cost'],
+    same(logic.chosen(logic.readChoices({ steps: { repair: false, cost: false } })), ['scale', 'walls', 'colours', 'check']);
+    same(logic.chosen({ steps: { cost: true, repair: true } }), ['repair', 'scale', 'walls', 'colours', 'check', 'cost'],
         'always in the order the engine runs them');
+    same(logic.chosen({ steps: { slicer: true, fit: true, orient: true } }),
+        ['repair', 'scale', 'walls', 'orient', 'fit', 'colours', 'check', 'cost', 'slicer'],
+        'cut to fit after the turn; the slicer last');
+    same([logic.readChoices({ steps: { fit: 1, slicer: 'yes' } }).steps.fit,
+        logic.readChoices({ steps: { fit: 1, slicer: 'yes' } }).steps.slicer], [false, false],
+        'only a real tick turns on Cut to fit and Open in slicer');
 });
 
 test('the longest side is a size in millimetres, or empty', () => {
@@ -81,18 +89,20 @@ test('a filament printer: its nozzle, layer and holds, and the cost card\'s choi
         nozzle: 0.4, unit: 'mm', cost: { material: 'petg', infill: '22', perKg: '24,99', perLitre: '40' },
     });
     same(a, ['bambu lab|a1 mini', ['repair', 'scale', 'walls', 'check', 'cost'], false, 0, 0.4, 0.2, 'mm',
-        'PETG', 22, 24.99, 0, 4]);
+        'PETG', 22, 24.99, 0, 4, '', true]);
+    assert.equal(logic.args({ printer: FDM, steps: ['slicer'], slicer: 'orca' })[12], 'orca', 'the slicer chosen in Export file');
 });
 
 test('a resin printer: no nozzle, no holds, and its price by the litre', () => {
     const a = logic.args({ printer: RESIN, steps: ['check'], fixScale: true, longestMm: 80, nozzle: 0.4,
         unit: 'cm', cost: { perKg: '25', perLitre: '35' } });
-    same(a, ['elegoo|saturn 4 ultra', ['check'], true, 80, 0, 0.05, 'cm', 'PLA', 15, 0, 35, 0]);
+    same(a, ['elegoo|saturn 4 ultra', ['check'], true, 80, 0, 0.05, 'cm', 'PLA', 15, 0, 35, 0, '', true]);
+    assert.equal(logic.args({ printer: RESIN, steps: ['slicer'], align: false })[13], false, 'Align to origin unticked');
 });
 
 test('nothing remembered: the usual material and infill, no money', () => {
     const a = logic.args({ printer: FDM, steps: ['cost'], unit: 'parsecs', cost: null });
-    same(a.slice(6), ['mm', 'PLA', 15, 0, 0, 4]);
+    same(a.slice(6), ['mm', 'PLA', 15, 0, 0, 4, '', true]);
     same(logic.args({ printer: FDM, steps: ['repair', 'paint'] })[1], ['repair'], 'only steps the engine knows');
 });
 
@@ -244,14 +254,16 @@ test('while it runs: the steps, then the one under way, then stopping', () => {
     assert.equal(logic.running(['repair', 'scale', 'walls', 'check', 'cost'], 'walls'), 'Now: Walls (step 3 of 5).');
     assert.equal(logic.stopping('walls'), 'Stopping after Walls. The steps already done stay done.');
     assert.equal(logic.stopping(null), 'Stopping. The steps already done stay done.');
-    same(logic.STEP_OF_JOB, { repair: 'repair', walls: 'walls', orient: 'orient', hollow: 'hollow', printability: 'check' });
+    same(logic.STEP_OF_JOB, { repair: 'repair', walls: 'walls', orient: 'orient', cut_to_fit: 'fit', hollow: 'hollow',
+        colours: 'colours', printability: 'check' });
 });
 
 test('Hollow: off unless ticked, sent only when ticked, and its row opens the card when it hollowed', () => {
     const hollow = logic.STEPS.find(s => s.id === 'hollow');
     assert.ok(hollow && hollow.optIn, 'opt-in, like Stand for printing');
-    assert.equal(logic.STEPS.map(s => s.id).join(' '), 'repair scale walls orient hollow check cost', 'the engine\'s order');
-    same(logic.args({ printer: RESIN, steps: undefined })[1], ['repair', 'scale', 'walls', 'check', 'cost'],
+    assert.equal(logic.STEPS.map(s => s.id).join(' '),
+        'repair scale walls orient fit hollow colours check cost slicer', 'the engine\'s order');
+    same(logic.args({ printer: RESIN, steps: undefined })[1], ['repair', 'scale', 'walls', 'colours', 'check', 'cost'],
         'nothing ticked: the engine\'s own steps, without the opt-in ones');
     same(logic.args({ printer: RESIN, steps: ['hollow', 'cost'] })[1], ['hollow', 'cost']);
     const rows = logic.rows({ steps: [
@@ -280,4 +292,32 @@ test('every word the card writes is plain text apart from arrows, dots and curre
         logic.headline(DEMO).text, ...logic.summary(DEMO), logic.printerLine(FDM, 0.4),
     ].join(' ');
     assert.match(all, /^[\x20-\x7e→×·]*$/);
+});
+
+test('Cut to fit, Colours and Open in slicer: each row opens the card to carry on', () => {
+    const rows = logic.rows({ steps: [
+        { id: 'fit', title: 'Cut to fit', status: 'done', detail: 'Cut into 2 parts (2 side to side) so each fits the Bambu Lab A1 mini.' },
+        { id: 'colours', title: 'Colours', status: 'done', detail: 'Painted with 4 filaments.' },
+        { id: 'slicer', title: 'Open in slicer', status: 'advice', detail: 'No filament slicer was found on this PC.' },
+        { id: 'colours', title: 'Colours', status: 'skipped', detail: 'A resin printer prints in one colour.' },
+    ] });
+    same(rows.map(r => r.actions.map(a => a.act)), [['cut'], ['colours'], ['export'], []]);
+    const unknown = logic.rows({ steps: [
+        { id: 'fit', status: 'advice', need: 'printer', detail: 'Not cut: Meshwright does not know how big your printer is.' },
+        { id: 'colours', status: 'advice', need: 'printer', detail: 'Not painted: choose your printer in Print check.' },
+    ] });
+    same(unknown.map(r => r.actions), [[{ act: 'printer', label: 'Open Print check' }], [{ act: 'printer', label: 'Open Print check' }]],
+        'the printer is not known: Print check, not the Cut or Colours card');
+    same(rows.map(r => r.word), ['Done', 'Done', 'Your call', 'Nothing needed']);
+});
+
+test('the engine says how many presses of Undo a step takes', () => {
+    const summary = id => ({ state_id: id, score: 90, watertight: true, size_mm: [10, 10, 10] });
+    const flow = { steps: [
+        { id: 'fit', status: 'done', before: summary(3), after: summary(9), changes: 2, detail: 'Cut into 2 parts' },
+        { id: 'colours', status: 'done', before: summary(9), after: summary(10), changes: 1, detail: '' },
+    ], changed: ['Cut to fit', 'Colours'], before: summary(3), after: summary(10) };
+    same(logic.presses(flow).map(p => [p.id, p.n]), [['fit', 2], ['colours', 1]],
+        'states undone before the run do not count');
+    assert.match(logic.summary(flow)[0], /Cut to fit made 2 changes, so it takes 2 presses\./);
 });

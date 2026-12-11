@@ -149,6 +149,7 @@ def _guarded(fn):
                     # Whether the model has been changed since it was opened, as the engine
                     # sees it (its history), so the window never guesses from the state number.
                     result["modified"] = ws.modified(result["tab_id"])
+                    result["undone"] = ws.undone(result["tab_id"])
                     ws.touched(result["tab_id"])
                 except Exception:               # noqa: BLE001 - bookkeeping must not fail an operation
                     traceback.print_exc()
@@ -1366,9 +1367,11 @@ class AppApi:
     def make_printable(self, printer_id: str = "", steps=None, fix_scale: bool = False, longest_mm: float = 0.0,
                        nozzle_mm: float = 0.0, layer_mm: float = 0.0, scale_unit: str = "mm",
                        material: str = "PLA", infill_percent: float = 15.0, price_per_kg: float = 0.0,
-                       price_per_litre: float = 0.0, holds: int = 0) -> dict:
+                       price_per_litre: float = 0.0, holds: int = 0, slicer_id: str = "",
+                       align_origin: bool = True) -> dict:
         return self.svc.make_printable(printer_id, steps, fix_scale, longest_mm, nozzle_mm, layer_mm,
-                                       scale_unit, material, infill_percent, price_per_kg, price_per_litre, holds)
+                                       scale_unit, material, infill_percent, price_per_kg, price_per_litre, holds,
+                                       slicer_id, align_origin)
 
     @_guarded
     def cancel_make_printable(self) -> dict:

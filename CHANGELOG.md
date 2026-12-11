@@ -2,6 +2,26 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.14.0] - 2026-12-11
+
+**Make printable, all the way to the slicer.**
+
+### Added
+- **Make printable** has three more steps. **Cut to fit** cuts a model too big for the printer into
+  parts that each fit and lays them out on the plate (off until ticked: a smaller size may suit you
+  better). **Colours** paints a model with colours of its own with as many filaments as the printer
+  holds, so the slicer opens it in colour, and keeps the texture; a model you have already painted
+  is left as it is. **Open in slicer** saves a copy and
+  opens it in the slicer chosen in Export file, or the first one found for the printer, but not a
+  model that is not ready yet (off until ticked).
+- The report says how many presses of Undo each step takes, now that cutting to fit makes two changes.
+- MCP: `make_printable` takes the steps `fit`, `colours` and `slicer`, `slicer_id` and `holds`.
+
+### Changed
+- After **Show** in Split a figure, the camera goes back to where it was, unless you moved it.
+- A tab whose every change was undone says **As it was opened, with changes to Redo**, and closing it
+  says that Redo would be lost, instead of calling it changed.
+
 ## [2.13.0] - 2026-12-10
 
 **Split a figure.**

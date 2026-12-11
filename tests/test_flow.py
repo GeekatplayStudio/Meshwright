@@ -24,7 +24,7 @@ def test_a_broken_model_is_repaired_checked_and_costed(svc):
     out = svc.make_printable("bambu lab|a1 mini", price_per_kg=20)
     flow = out["flow"]
     assert [e["id"] for e in flow["steps"]] == list(FLOW.DEFAULT_STEPS)
-    assert _statuses(flow) == {"repair": "done", "scale": "skipped", "walls": "skipped",
+    assert _statuses(flow) == {"repair": "done", "scale": "skipped", "walls": "skipped", "colours": "skipped",
                                "check": "done", "cost": "done"}
     assert flow["after"]["watertight"] and flow["after"]["score"] > flow["before"]["score"]
     assert flow["changed"] == ["Repair"] and flow["printer"] == "Bambu Lab A1 mini"
@@ -168,3 +168,211 @@ def test_standing_it_for_fewest_supports_runs_only_when_asked(svc):
     assert svc.overhang_map()["overhang"]["support_area_cm2"] == 0
     flow = svc.make_printable("bambu lab|a1 mini", steps=["orient"])["flow"]
     assert _statuses(flow)["orient"] == "skipped"
+
+
+# ---------------------------------------------------------------- 2.14: cut to fit, colours, open in slicer
+def _coloured_box(tmp_path, colours=6, size=(30, 30, 30)):
+    box = trimesh.creation.box(size).subdivide()
+    palette = np.array([[220, 30, 30, 255], [30, 200, 40, 255], [30, 60, 220, 255], [240, 220, 20, 255],
+                        [240, 240, 240, 255], [20, 20, 20, 255], [200, 40, 200, 255]], dtype=np.uint8)[:colours]
+    normals = np.round(box.face_normals).astype(int)
+    side = (np.argmax(np.abs(normals), axis=1) * 2 + (normals.sum(axis=1) > 0)) % colours
+    box.visual.face_colors = palette[side]
+    path = tmp_path / "coloured.ply"
+    box.export(path)
+    return str(path)
+
+
+def test_the_new_steps_run_in_order_and_the_judgements_only_when_ticked():
+    assert FLOW.STEPS.index("orient") < FLOW.STEPS.index("fit") < FLOW.STEPS.index("hollow") \
+        < FLOW.STEPS.index("colours") < FLOW.STEPS.index("check") < FLOW.STEPS.index("slicer")
+    assert set(FLOW.OPT_IN) == {"orient", "fit", "hollow", "slicer"}
+    assert "colours" in FLOW.DEFAULT_STEPS and "fit" not in FLOW.DEFAULT_STEPS
+
+
+def test_a_coloured_model_is_painted_with_as_many_filaments_as_the_printer_holds(svc, tmp_path):
+    svc.load(_coloured_box(tmp_path))
+    assert svc.current.rgb is not None and svc.current.paint is None
+    first = svc.current.id
+    flow = svc.make_printable("bambu lab|a1 mini", steps=["colours"])["flow"]
+    step = flow["steps"][0]
+    assert step["status"] == "done", step
+    assert 2 <= len(svc.current.paint["palette"]) <= 4 and "A1 mini" in step["detail"]
+    assert svc.current.rgb is not None, "the model's own colours are kept"
+    # Run again: already painted with what the printer holds, so nothing changes.
+    again = svc.make_printable("bambu lab|a1 mini", steps=["colours"])["flow"]
+    assert again["steps"][0]["status"] == "skipped" and again["changed"] == []
+    while svc.current.id != first:
+        svc.undo()
+    assert svc.current.paint is None
+
+
+def test_colours_are_left_alone_for_a_one_filament_or_resin_printer(svc, tmp_path):
+    svc.load(_coloured_box(tmp_path))
+    for printer in ("creality|k1", "elegoo|mars 5 ultra"):
+        step = svc.make_printable(printer, steps=["colours"])["flow"]["steps"][0]
+        assert step["status"] == "skipped" and svc.current.paint is None, (printer, step)
+
+
+def test_a_model_without_colours_skips_the_colour_step(svc, tmp_path):
+    trimesh.creation.box((30, 30, 30)).export(tmp_path / "cube.stl")
+    svc.load(str(tmp_path / "cube.stl"))
+    step = svc.make_printable("bambu lab|a1 mini", steps=["colours"])["flow"]["steps"][0]
+    assert step["status"] == "skipped" and "no colours" in step["detail"]
+
+
+def test_a_model_too_big_is_cut_to_fit_and_laid_out_only_when_ticked(svc, tmp_path):
+    trimesh.creation.box((300, 40, 40)).export(tmp_path / "long.stl")
+    svc.load(str(tmp_path / "long.stl"))
+    plain = svc.make_printable("bambu lab|a1 mini")["flow"]
+    assert "fit" not in _statuses(plain), "not cut unless ticked"
+    flow = svc.make_printable("bambu lab|a1 mini", steps=["fit", "check"])["flow"]
+    step = flow["steps"][0]
+    assert step["status"] == "done" and "2 parts" in step["detail"], step
+    assert len(svc._parts(svc.current)[0]) == 2
+    assert step["changes"] == 2, "cut, then laid out: two presses of Undo"
+    check = flow["steps"][1]["report"]
+    assert check["printable"] and "Larger than the build volume" not in check["issues"], check
+    # Each part now fits the 180 mm plate.
+    lows, highs = svc._parts(svc.current)[1:]
+    assert all(float(np.max(np.asarray(h) - np.asarray(lo))) <= 180 for lo, h in zip(lows, highs))
+    # Ticked again: everything fits, nothing to cut.
+    again = svc.make_printable("bambu lab|a1 mini", steps=["fit"])["flow"]["steps"][0]
+    assert again["status"] == "skipped"
+
+
+def test_a_model_that_fits_is_not_cut(svc, tmp_path):
+    trimesh.creation.box((30, 30, 30)).export(tmp_path / "cube.stl")
+    svc.load(str(tmp_path / "cube.stl"))
+    first = svc.current.id
+    step = svc.make_printable("bambu lab|a1 mini", steps=["fit"])["flow"]["steps"][0]
+    assert step["status"] == "skipped" and svc.current.id == first
+
+
+def _fake_slicer(root, folder, exe):
+    import os
+    path = os.path.join(root, folder, exe)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b"MZ")
+
+
+def test_open_in_slicer_picks_a_slicer_of_the_printers_kind(svc, tmp_path, monkeypatch):
+    root = str(tmp_path / "programs")
+    _fake_slicer(root, "Bambu Studio", "bambu-studio.exe")
+    _fake_slicer(root, "CHITUBOX", "CHITUBOX.exe")
+    monkeypatch.setenv("MESHWRIGHT_SLICER_DIRS", root)
+    monkeypatch.setenv("MESHWRIGHT_SLICER_DRY_RUN", "1")
+    trimesh.creation.box((30, 30, 30)).export(tmp_path / "cube.stl")
+    svc.load(str(tmp_path / "cube.stl"))
+    fdm = svc.make_printable("bambu lab|a1 mini", steps=["slicer"])["flow"]["steps"][0]
+    assert fdm["status"] == "done" and "Bambu Studio" in fdm["detail"] and fdm["path"].endswith(".3mf")
+    resin = svc.make_printable("elegoo|mars 5 ultra", steps=["slicer"])["flow"]["steps"][0]
+    assert resin["status"] == "done" and "CHITUBOX" in resin["detail"] and resin["path"].endswith(".stl")
+    # A slicer asked for by id is used when it is the right kind, and passed over when not.
+    asked = svc.make_printable("elegoo|mars 5 ultra", steps=["slicer"], slicer_id="bambu")["flow"]["steps"][0]
+    assert "CHITUBOX" in asked["detail"]
+
+
+def test_with_no_slicer_found_the_last_step_says_how_to_go_on(svc, tmp_path, monkeypatch):
+    monkeypatch.setenv("MESHWRIGHT_SLICER_DIRS", str(tmp_path / "nothing"))
+    monkeypatch.setenv("MESHWRIGHT_SLICER_DRY_RUN", "1")
+    trimesh.creation.box((30, 30, 30)).export(tmp_path / "cube.stl")
+    svc.load(str(tmp_path / "cube.stl"))
+    step = svc.make_printable("bambu lab|a1 mini", steps=["slicer"])["flow"]["steps"][0]
+    assert step["status"] == "advice" and "Export file" in step["detail"]
+
+
+# ---------------------------------------------------------------- 2.14 review: a paint chosen stays
+def test_a_full_colour_paint_is_left_as_it_is(svc, tmp_path):
+    svc.load(_coloured_box(tmp_path))
+    svc.full_colour(printer_id="bambu lab|a1 mini")
+    assert svc.current.paint["mode"] == "full"
+    first = svc.current.id
+    step = svc.make_printable("bambu lab|a1 mini", steps=["colours"])["flow"]["steps"][0]
+    assert step["status"] == "skipped" and "full colour" in step["detail"], step
+    assert svc.current.id == first and svc.current.paint["mode"] == "full"
+
+
+def test_a_paint_with_more_filaments_than_the_printer_holds_is_advice_not_redone(svc, tmp_path):
+    svc.load(_coloured_box(tmp_path, colours=6))
+    spools = ["#FFFFFF", "#FF0000", "#FFFF00", "#0000FF", "#000000", "#00FF00"]
+    svc.reduce_colours(count=6, mode="closest", filaments=spools)
+    first, palette = svc.current.id, [e["hex"] for e in svc.current.paint["palette"]]
+    step = svc.make_printable("bambu lab|a1 mini", steps=["colours"])["flow"]["steps"][0]
+    assert step["status"] == "advice" and "swapped by hand" in step["detail"], step
+    assert svc.current.id == first and [e["hex"] for e in svc.current.paint["palette"]] == palette
+
+
+def test_colours_follow_how_many_filaments_the_owner_says_it_holds(svc, tmp_path):
+    svc.load(_coloured_box(tmp_path))
+    step = svc.make_printable("creality|k1", steps=["colours"], holds=4)["flow"]["steps"][0]
+    assert step["status"] == "done" and 2 <= len(svc.current.paint["palette"]) <= 4, step
+
+
+def test_colours_with_no_printer_known_asks_for_one(svc, tmp_path):
+    svc.load(_coloured_box(tmp_path))
+    step = svc.make_printable("", steps=["colours"])["flow"]["steps"][0]
+    assert step["status"] == "advice" and step["need"] == "printer" and "Print check" in step["detail"]
+    assert svc.current.paint is None
+
+
+def test_colours_say_what_was_made_and_what_was_kept(svc, tmp_path):
+    svc.load(_coloured_box(tmp_path, colours=2))
+    step = svc.make_printable("bambu lab|a1 mini", steps=["colours"])["flow"]["steps"][0]
+    assert step["status"] == "done", step
+    assert "Painted with 2 filaments (the Bambu Lab A1 mini holds 4)" in step["detail"], step["detail"]
+    assert "its own colours are kept" in step["detail"] and "texture" not in step["detail"]
+
+
+# ---------------------------------------------------------------- 2.14 review: fit and the slicer
+def test_cut_to_fit_stops_short_of_a_great_many_parts(svc, tmp_path):
+    # 90 × 40 × 40 cm: under a metre, so a size people print, but dozens of A1 mini plates.
+    trimesh.creation.box((90, 40, 40)).export(tmp_path / "long.stl")
+    svc.load(str(tmp_path / "long.stl"))
+    first = svc.current.id
+    step = svc.make_printable("bambu lab|a1 mini", steps=["fit"], scale_unit="cm")["flow"]["steps"][0]
+    assert step["status"] == "advice" and "smaller size" in step["detail"] and svc.current.id == first, step
+
+
+def test_cut_to_fit_with_no_printer_size_asks_for_the_printer(svc, tmp_path):
+    trimesh.creation.box((300, 40, 40)).export(tmp_path / "long.stl")
+    svc.load(str(tmp_path / "long.stl"))
+    step = svc.make_printable("", steps=["fit"])["flow"]["steps"][0]
+    assert step["status"] == "advice" and step["need"] == "printer", step
+
+
+def test_a_resin_model_cut_to_fit_is_not_a_failed_check(svc, tmp_path):
+    trimesh.creation.box((400, 60, 60)).export(tmp_path / "long.stl")
+    svc.load(str(tmp_path / "long.stl"))
+    flow = svc.make_printable("elegoo|mars 5 ultra", steps=["fit", "check"])["flow"]
+    statuses = _statuses(flow)
+    assert statuses["fit"] == "done" and statuses["check"] in ("done", "advice"), flow["steps"]
+
+
+def _slicers(tmp_path, monkeypatch):
+    root = str(tmp_path / "programs")
+    _fake_slicer(root, "Bambu Studio", "bambu-studio.exe")
+    _fake_slicer(root, "CHITUBOX", "CHITUBOX.exe")
+    monkeypatch.setenv("MESHWRIGHT_SLICER_DIRS", root)
+    monkeypatch.setenv("MESHWRIGHT_SLICER_DRY_RUN", "1")
+
+
+def test_the_slicer_is_not_opened_for_a_model_that_is_not_ready(svc, tmp_path, monkeypatch):
+    _slicers(tmp_path, monkeypatch)
+    trimesh.creation.icosphere(3, radius=0.03).export(tmp_path / "metres.stl")
+    svc.load(str(tmp_path / "metres.stl"))
+    step = svc.make_printable("bambu lab|a1 mini", steps=["scale", "slicer"])["flow"]["steps"][-1]
+    assert step["status"] == "advice" and step["detail"].startswith("Not opened in the slicer"), step
+    trimesh.creation.box((300, 40, 40)).export(tmp_path / "long.stl")
+    svc.load(str(tmp_path / "long.stl"))
+    step = svc.make_printable("bambu lab|a1 mini", steps=["check", "slicer"])["flow"]["steps"][-1]
+    assert step["status"] == "advice" and "Cut to fit" in step["detail"], step
+
+
+def test_a_slicer_of_the_wrong_kind_is_said_to_be_passed_over(svc, tmp_path, monkeypatch):
+    _slicers(tmp_path, monkeypatch)
+    trimesh.creation.box((30, 30, 30)).export(tmp_path / "cube.stl")
+    svc.load(str(tmp_path / "cube.stl"))
+    step = svc.make_printable("elegoo|mars 5 ultra", steps=["slicer"], slicer_id="bambu")["flow"]["steps"][0]
+    assert "CHITUBOX" in step["detail"] and "Bambu Studio is for filament printers" in step["detail"], step

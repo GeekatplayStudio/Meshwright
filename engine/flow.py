@@ -9,10 +9,12 @@ own numbered state and Undo takes back one step at a time; nothing here edits th
 model any other way.
 
 It decides only what a person would decide the same way every time — repair a
-model that is not a closed solid, thicken walls thinner than the nozzle can print.
-What needs a judgement is asked for up front instead: putting the size right
-changes what the file means, so it happens only when `fix_scale` is on (and the
-report names the unit it chose); a size of its own is given as `longest_mm`.
+model that is not a closed solid, thicken walls thinner than the nozzle can print,
+paint a coloured model with as many filaments as the printer holds. What needs a
+judgement is asked for up front instead: putting the size right changes what the
+file means, so it happens only when `fix_scale` is on (and the report names the
+unit it chose); a size of its own is given as `longest_mm`. Cutting a model too big
+for the printer into parts, and starting a slicer, run only when ticked.
 
 A step that would make the model worse is refused by the same guard as everywhere
 else, and the flow carries on with the model as it was, saying so.
@@ -25,20 +27,37 @@ import numpy as np
 # steps at most, stopping early once no wall is too thin or a step changes nothing.
 WALL_PASSES = 3
 
-STEPS = ("repair", "scale", "walls", "orient", "hollow", "check", "cost")
+STEPS = ("repair", "scale", "walls", "orient", "fit", "hollow", "colours", "check", "cost", "slicer")
 # Standing the model another way up is a judgement (which side shows, where supports
 # leave marks), and so is hollowing it (resin only: drain holes go through the model),
-# so they run only when asked for. Hollowing comes after the turn, because the drain
-# holes go at the bottom of the way it stands, and before the cost, which it lowers.
-DEFAULT_STEPS = tuple(s for s in STEPS if s not in ("orient", "hollow"))
+# and cutting it into parts (a smaller size may be wanted instead), so they run only
+# when asked for; so does starting a slicer, another program. Cutting to fit comes
+# after the turn, which changes the size to fit; hollowing after both, because the
+# drain holes go at the bottom of each part as it stands, and before the cost, which
+# it lowers. The colours come after every change of shape, so each new face has one.
+OPT_IN = ("orient", "fit", "hollow", "slicer")
+# Cut to fit stops short of more parts than this, and says to give the model a smaller size.
+MAX_FIT_PARTS = 8
+# Print check's title for a model too big for the printer (printability.py).
+BIGGER = "Larger than the build volume"
+DEFAULT_STEPS = tuple(s for s in STEPS if s not in OPT_IN)
 TITLES = {
-    "repair": "Repair", "scale": "Size", "walls": "Walls", "orient": "Stand for printing", "hollow": "Hollow",
-    "check": "Print check", "cost": "Cost and time",
+    "repair": "Repair", "scale": "Size", "walls": "Walls", "orient": "Stand for printing", "fit": "Cut to fit",
+    "hollow": "Hollow", "colours": "Colours", "check": "Print check", "cost": "Cost and time",
+    "slicer": "Open in slicer",
 }
 
 
 class Cancelled(Exception):
     pass
+
+
+def _the(profile, start=False) -> str:
+    """"the Bambu Lab A1 mini", but one of My printers by its own name ("Mini", not "the Mini")."""
+    from engine import printers as P
+    if str(profile.get("id") or "").lower().startswith(P.MINE_PREFIX):
+        return profile["name"]
+    return ("The " if start else "the ") + profile["name"]
 
 
 def _summary(st) -> dict:
@@ -75,12 +94,18 @@ class FlowMixin:
     def make_printable(self, printer_id: str = "", steps=None, fix_scale: bool = False, longest_mm: float = 0.0,
                        nozzle_mm: float = 0.0, layer_mm: float = 0.0, scale_unit: str = "mm",
                        material: str = "PLA", infill_percent: float = 15.0, price_per_kg: float = 0.0,
-                       price_per_litre: float = 0.0, holds: int = 0) -> dict:
+                       price_per_litre: float = 0.0, holds: int = 0, slicer_id: str = "",
+                       align_origin: bool = True) -> dict:
         """
         Run the steps that make the model printable on one printer, in order, and
         report each one's before and after. `steps` picks which of repair, scale,
-        walls, orient, check, cost to run (all but orient by default), always in that
-        order.
+        walls, orient, fit, hollow, colours, check, cost, slicer to run (all but
+        orient, fit, hollow and slicer by default), always in that order. `slicer_id`
+        (from `list_slicers`) is the slicer the last step opens, when it is of the
+        printer's kind; otherwise the first found of that kind. `align_origin` as for
+        Export. `holds`: how many filaments the printer holds, as its owner set it (0:
+        as sold), for Colours and Cost and time. Colours paints only a model not painted
+        yet, so a paint chosen on the Colours card stays.
         """
         from engine import printers as P
         from engine import validation as V
@@ -112,10 +137,15 @@ class FlowMixin:
                                                                     longest=longest, scale_unit=scale_unit,
                                                                     material=material, infill=infill_percent,
                                                                     price_kg=price_per_kg, price_l=price_per_litre,
-                                                                    holds=holds))
+                                                                    holds=holds, slicer_id=slicer_id,
+                                                                    align_origin=V.boolean(align_origin, True),
+                                                                    report=list(report)))
                     except ServiceError as why:
                         entry.update(status="failed", detail=str(why))
                     entry["after"] = _summary(self.current)
+                    # Undo presses it takes back: the states it made (cut to fit lays the parts
+                    # out too; colours may split large triangles first).
+                    entry["changes"] = sum(1 for s in self._states if s.id > before["state_id"])
                     report.append(entry)
             except Cancelled:
                 # The step that did not run (or did not finish: what it had done is kept).
@@ -230,6 +260,135 @@ class FlowMixin:
                           f"{best['support_area_cm2']:g} cm² to support, {best['height_mm']:g} mm tall. "
                           "The Stand for printing card offers other ways."}
 
+    def _flow_fit(self, profile, scale_unit="mm", **_):
+        from engine.service import ServiceError
+
+        doubt = self._size_doubt(scale_unit)
+        if doubt:
+            return doubt
+        if not all(float(v) > 0 for v in profile["build_mm"]):
+            return {"status": "advice", "need": "printer",
+                    "detail": "Not cut: Meshwright does not know how big your printer is. Choose it in Print check, "
+                              "then press Make printable again."}
+        try:
+            plan = self.fit_plan(printer_id=profile.get("id", ""), build_mm=profile["build_mm"],
+                                 scale_unit=scale_unit)
+        except ServiceError as why:
+            return {"status": "advice", "detail": str(why)}
+        if plan["fits"]:
+            return {"status": "skipped", "detail": f"It fits {_the(profile)} as it is: nothing to cut."}
+        if plan["parts_now"] > 1:
+            return {"status": "advice",
+                    "detail": f"Not cut: the model is already in {plan['parts_now']} parts and at least one is too "
+                              f"big for {_the(profile)}. Give it a smaller size, or cut that part on the Cut card."}
+        if plan["parts"] > MAX_FIT_PARTS:
+            return {"status": "advice",
+                    "detail": f"Not cut: it would take {plan['parts']} parts to fit {_the(profile)}. Give it a smaller "
+                              "size (Longest side above, or the Scale card), or cut it yourself on the Cut card."}
+        res = self.cut_to_fit(printer_id=profile.get("id", ""), build_mm=profile["build_mm"], scale_unit=scale_unit)
+        fit = res.get("fit") or {}
+        parts = fit.get("parts") or plan["parts"]
+        ways = [f"{n} {word}" for n, word in zip(plan["counts"], ("side to side", "front to back", "top to bottom"))
+                if n > 1]
+        detail = (f"Cut into {parts} parts ({' × '.join(ways)}) so each fits {_the(profile)}. "
+                  "Every cut face is closed.")
+        try:
+            laid = self.lay_out(printer_id=profile.get("id", ""), build_mm=profile["build_mm"], scale_unit=scale_unit)
+            plates = (laid.get("layout") or {}).get("plates") or 1
+            if not laid.get("unchanged"):
+                detail += " The parts are laid out on the plate" + (f"s ({plates})." if plates > 1 else ".")
+        except ServiceError:
+            detail += " Lay them out on the Cut card."
+        return {"status": "done", "detail": detail}
+
+    def _flow_colours(self, profile, holds=0, **_):
+        from engine import colour_service as CS
+        from engine import printers as P
+
+        st = self.current
+        if profile["technology"] == "resin":
+            return {"status": "skipped", "detail": "A resin printer prints in one colour."}
+        source = self._colour_source(st)
+        paint = st.paint
+        if source is None and paint is None:
+            return {"status": "skipped", "detail": "The model has no colours of its own: it prints in one filament."}
+        # A paint already on the model was chosen (on the Colours card, or Full colour): it stays.
+        if paint is not None and paint.get("mode") == "full":
+            inks = len(paint.get("inks") or [])
+            return {"status": "skipped",
+                    "detail": f"Already in full colour: {len(paint['palette'])} colours mixed from {inks} "
+                              f"filament{'s' if inks != 1 else ''}. Left as it is."}
+        machine = P.find(profile.get("id", "")) if profile.get("id") else None
+        try:
+            asked = int(holds or 0)
+        except (TypeError, ValueError):
+            asked = 0
+        # What the owner said it holds (Print check), else as sold.
+        slots = min(asked, CS.MAX_COUNT) if asked > 0 else P.filament_slots(machine)
+        if machine is None and asked <= 0:
+            return {"status": "advice", "need": "printer",
+                    "detail": "Not painted: choose your printer in Print check, so Meshwright knows how many "
+                              "filaments it holds."}
+        if paint is not None:
+            count = len(paint["palette"])
+            if count <= slots:
+                return {"status": "skipped",
+                        "detail": f"Already painted with {count} filament{'s' if count != 1 else ''}, which "
+                                  f"{_the(profile)} holds. Left as it is."}
+            return {"status": "advice",
+                    "detail": f"Painted with {count} filaments, and {_the(profile)} holds {slots}, so {count - slots} "
+                              f"would be swapped by hand during the print. To use fewer, set Filaments on the "
+                              "Colours card and press Reduce colours."}
+        if slots < 2:
+            return {"status": "skipped",
+                    "detail": f"{_the(profile, start=True)} holds one filament at a time, so it prints in one "
+                              "colour. The model keeps its colours for a printer that holds more (Colours card)."}
+        res = self.reduce_colours(count=slots)
+        if not res.get("success"):
+            return {"status": "kept", "detail": res.get("reason") or "The colours were not changed."}
+        made = len((self.current.paint or {}).get("palette") or [])
+        kept = "the texture is kept" if source == "texture" else "its own colours are kept"
+        holds_said = (f"as many as {_the(profile)} holds" if made == slots else f"{_the(profile)} holds {slots}")
+        return {"status": "done",
+                "detail": f"Painted with {made} filament{'s' if made != 1 else ''} ({holds_said}), and {kept}. "
+                          "The Colours card picks the spools and tidies the edges."}
+
+    def _flow_slicer(self, profile, scale_unit="mm", slicer_id="", align_origin=True, report=(), **_):
+        from engine import slicers as S
+
+        # Another program is started only with a model worth slicing.
+        doubt = self._size_doubt(scale_unit)
+        if doubt:
+            return {"status": "advice", "detail": "Not opened in the slicer: " + doubt["detail"].split(": ", 1)[-1]}
+        failed = next((e for e in report if e.get("status") == "failed"), None)
+        if failed is not None:
+            return {"status": "advice",
+                    "detail": f"Not opened in the slicer: {failed['title']} did not work. Put that right, then press "
+                              "Make printable again."}
+        check = next((e for e in report if e.get("id") == "check"), None)
+        if check is not None and BIGGER in ((check.get("report") or {}).get("issues") or []):
+            return {"status": "advice",
+                    "detail": f"Not opened in the slicer: Print check found it larger than {_the(profile)}. Tick Cut "
+                              "to fit, or give it a smaller size, then press Make printable again."}
+        kind = "resin" if profile["technology"] == "resin" else "fdm"
+        found = S.find()
+        asked = next((s for s in found if s["id"] == str(slicer_id or "")), None)
+        chosen = asked if asked is not None and asked["kind"] == kind else next((s for s in found if s["kind"] == kind), None)
+        if chosen is None:
+            what = "resin" if kind == "resin" else "filament"
+            return {"status": "advice",
+                    "detail": f"No {what} slicer was found on this PC. Use Export file, then open the file in your "
+                              "slicer."}
+        res = self.open_in_slicer(chosen["id"], scale_unit=scale_unit, align_origin=align_origin)
+        detail = (f"Opened in {chosen['name']}" if res.get("started") else f"Saved for {chosen['name']}") \
+            + f" as a {chosen['format'].upper()}. Save the project there; Export file keeps a copy of your own."
+        if asked is not None and asked is not chosen:
+            detail += (f" ({asked['name']} is for {'resin' if asked['kind'] == 'resin' else 'filament'} printers, "
+                       f"so {chosen['name']} was used.)")
+        if res.get("plates_note"):
+            detail += " " + res["plates_note"]
+        return {"status": "done", "detail": detail, "path": res.get("path")}
+
     def _flow_hollow(self, profile, scale_unit="mm", price_l=0.0, **_):
         if profile["technology"] != "resin":
             return {"status": "skipped",
@@ -237,7 +396,7 @@ class FlowMixin:
                               "infill by itself."}
         if self._hollowed_already():
             return {"status": "skipped", "detail": "The model is hollow already."}
-        doubt = self._size_doubt()
+        doubt = self._size_doubt(scale_unit)
         if doubt:
             return doubt
         preview = self.hollow_preview(scale_unit=scale_unit, price_per_litre=price_l)["hollow"]
@@ -252,24 +411,35 @@ class FlowMixin:
             detail += " " + done["cup_warning"]
         return {"status": "done", "detail": detail}
 
-    def _size_doubt(self):
+    def _size_doubt(self, scale_unit="mm"):
         """What to say instead of measuring a model whose size is plainly wrong, or None."""
         from engine import units as UNITS
-        largest = float(np.asarray(self.current.mesh.extents, float).max())
+        largest = float(np.asarray(self.current.mesh.extents, float).max()) * self._unit_mm(scale_unit)
         if UNITS.looks_wrong(largest):
             return {"status": "skipped",
                     "detail": f"Not measured: at {largest:.3g} mm on its longest side the size is probably "
                               "wrong, and the answer would mean nothing. Put the size right first."}
         return None
 
-    def _flow_check(self, profile, **_):
-        doubt = self._size_doubt()
+    def _flow_check(self, profile, scale_unit="mm", **_):
+        from engine.service import ServiceError
+
+        doubt = self._size_doubt(scale_unit)
         if doubt:
             return doubt
-        res = self.printability(printer_id=profile.get("id", ""), technology=profile["technology"],
-                                pixel_um=profile["unit_mm"] * 1000 if profile["technology"] == "resin" else 0.0,
-                                nozzle_mm=profile["unit_mm"] if profile["technology"] != "resin" else 0.0,
-                                layer_mm=profile["layer_mm"])
+        try:
+            res = self.printability(printer_id=profile.get("id", ""), technology=profile["technology"],
+                                    pixel_um=profile["unit_mm"] * 1000 if profile["technology"] == "resin" else 0.0,
+                                    nozzle_mm=profile["unit_mm"] if profile["technology"] != "resin" else 0.0,
+                                    layer_mm=profile["layer_mm"])
+        except ServiceError:
+            parts = len(self._parts(self.current)[0])
+            if parts < 2:
+                raise
+            # Cut parts laid out side by side span more than the check can take at this detail.
+            return {"status": "advice",
+                    "detail": f"Not checked: the {parts} parts lie too far apart to check together at this "
+                              "printer's detail. Keep one part (Pieces) and press Print check for it."}
         rep = res["report"]
         return {"status": "done" if rep["printable"] else "advice", "detail": rep["verdict"],
                 "report": {"printable": rep["printable"], "verdict": rep["verdict"],
@@ -277,7 +447,7 @@ class FlowMixin:
 
     def _flow_cost(self, profile, scale_unit="mm", material="PLA", infill=15.0, price_kg=0.0, price_l=0.0,
                    holds=0, **_):
-        doubt = self._size_doubt()
+        doubt = self._size_doubt(scale_unit)
         if doubt:
             return doubt
         res = self.estimate_cost(printer_id=profile.get("id", ""), material=material, infill_percent=infill,

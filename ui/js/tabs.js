@@ -244,7 +244,9 @@
                 const b = Number(info.bytes);
                 lines.push(b < 1024 * 1024 ? 'Uses less than 1 MB of memory' : `Uses about ${logic.bytes(b)} of memory`);
             }
-            lines.push(logic.needsConfirm(info) ? 'Changed since it was opened' : 'As it was opened');
+            // Undone all the way back: as it was opened, but Redo still has the changes.
+            lines.push(!logic.needsConfirm(info) ? 'As it was opened'
+                : info.undone ? 'As it was opened, with changes to Redo' : 'Changed since it was opened');
             return { lines, status: info.status || '' };
         },
 
@@ -541,6 +543,7 @@
         v.info = v.info || {};
         v.info.state_id = res.state_id;
         if (typeof res.modified === 'boolean') v.info.modified = res.modified;
+        if (typeof res.undone === 'boolean') v.info.undone = res.undone;
     }
 
     /* showModel's question (app.js): may this result be drawn? */
@@ -944,8 +947,9 @@
         const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         app().openModal(changed ? `Close ${name}?` : 'Close the model?',
             `<p><strong>${esc(name)}</strong> will be closed.</p>
-             <p>${changed ? 'The changes made to it and its undo history are discarded. Export it first if you want to keep the result.'
-                          : 'Nothing has been changed, so nothing is lost.'}</p>`,
+             <p>${!changed ? 'Nothing has been changed, so nothing is lost.'
+                 : info && info.undone ? 'Every change was undone, so it is as it was opened, but closing also discards the changes Redo could bring back.'
+                 : 'The changes made to it and its undo history are discarded. Export it first if you want to keep the result.'}</p>`,
             [{ label: 'Keep working' }, { label: 'Close it', primary: true, action: () => serial(() => doClose(id)) }]);
     }
 

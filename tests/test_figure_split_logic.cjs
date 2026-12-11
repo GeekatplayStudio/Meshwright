@@ -539,3 +539,11 @@ test('the section: a split that finished after its tab was left shows nothing he
     same(d.shown, []);
     assert.deepEqual(d.statuses.at(-1), ['', 'ok']);
 });
+
+test('Show puts the camera back only when it was not moved in between', () => {
+    const pose = { position: [10, 20, 30], target: [0, 0, 5] };
+    assert.ok(logic.samePose(pose, { position: [10, 20, 30.0000000001], target: [0, 0, 5] }), 'a hair is the same');
+    assert.ok(!logic.samePose(pose, { position: [10, 20, 31], target: [0, 0, 5] }), 'orbited: moved');
+    assert.ok(!logic.samePose(pose, { position: [10, 20, 30], target: [0, 1, 5] }), 'panned: moved');
+    assert.ok(!logic.samePose(pose, null) && !logic.samePose(null, pose), 'nothing to compare: not the same');
+});

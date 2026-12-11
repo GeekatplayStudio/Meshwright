@@ -291,6 +291,9 @@ test('a tab\'s card says what it holds, in words', () => {
     const parked = logic.describe({ faces: 10, status: 'parked', bytes: 0, modified: false, state_id: 1 });
     assert.ok(parked.lines.some(l => /Put away on disk to save memory/.test(l)));
     assert.ok(parked.lines.includes('As it was opened'));
+    const undone = logic.describe({ status: 'hot', modified: true, undone: true, state_id: 1 });
+    assert.ok(undone.lines.includes('As it was opened, with changes to Redo'), undone.lines.join(' | '));
+    assert.ok(logic.needsConfirm({ modified: true, undone: true }), 'closing still asks: Redo would be lost');
     assert.ok(logic.describe({ busy: true, status: 'hot' }).lines.includes('Working on it now'));
     same(logic.describe(null, true).lines, ['Opening…']);
 });

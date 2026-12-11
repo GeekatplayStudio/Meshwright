@@ -2,8 +2,9 @@
  * Make printable, in Before you print: the steps that turn a model from a generator
  * into one the chosen printer can make, run one after another by the engine
  * (engine/flow.py): Repair, Size, Walls, Stand for printing (only when ticked: which
- * way up is a judgement), Hollow (only when ticked: resin only, and it drills the model),
- * Print check, Cost and time.
+ * way up is a judgement), Cut to fit (only when ticked: a smaller size may be wanted
+ * instead), Hollow (only when ticked: resin only, and it drills the model), Colours,
+ * Print check, Cost and time, Open in slicer (only when ticked: it starts another program).
  *
  * The card gathers what the run needs (the printer from Print check, material, infill
  * and price from Cost and time, the unit from Export file), runs it, offers Stop while
@@ -27,10 +28,16 @@
         { id: 'walls', label: 'Walls', tip: 'Thicken walls too thin for this printer' },
         { id: 'orient', label: 'Stand for printing', optIn: true,
           tip: 'Turn the model the way up that needs the fewest supports. Off unless you tick it: which side faces up is your call' },
+        { id: 'fit', label: 'Cut to fit', optIn: true,
+          tip: 'Only for a model too big for this printer: cut it into parts that each fit, and lay them out. Off unless you tick it: a smaller size may suit you better' },
         { id: 'hollow', label: 'Hollow for resin', optIn: true,
           tip: 'Resin only: hollow the model to a 2 mm wall with drain holes, to save resin. Off unless you tick it' },
+        { id: 'colours', label: 'Colours',
+          tip: 'A model with colours: paint it with as many filaments as this printer holds, so the slicer gets them. The texture is kept' },
         { id: 'check', label: 'Print check', tip: 'Measure the detail against this printer' },
         { id: 'cost', label: 'Cost and time', tip: 'Estimate the material, the money and the print time' },
+        { id: 'slicer', label: 'Open in slicer', optIn: true,
+          tip: 'Save a copy and open it in your slicer (the one chosen in Export file, if it suits this printer). Off unless you tick it' },
     ];
     const IDS = STEPS.map(s => s.id);
     // Steps that start unticked and run only when ticked.
@@ -49,7 +56,10 @@
     };
 
     // The engine's progress events that belong to a step (engine/service.py _job).
-    const STEP_OF_JOB = { repair: 'repair', walls: 'walls', orient: 'orient', hollow: 'hollow', printability: 'check' };
+    const STEP_OF_JOB = {
+        repair: 'repair', walls: 'walls', orient: 'orient', cut_to_fit: 'fit', hollow: 'hollow', colours: 'colours',
+        printability: 'check',
+    };
 
     const C = () => (typeof window !== 'undefined' && window.meshwrightCost && window.meshwrightCost.logic) || null;
     const titleOf = id => (STEPS.find(s => s.id === id) || {}).label || String(id || '');
@@ -132,9 +142,12 @@
 
         /* Everything make_printable is asked, in its order:
            printer_id, steps, fix_scale, longest_mm, nozzle_mm, layer_mm, scale_unit,
-           material, infill_percent, price_per_kg, price_per_litre, holds.
-           `cost` is what Cost and time remembers (localStorage meshwright.cost). */
-        args({ printer, steps, fixScale = false, longestMm = 0, nozzle = 0, unit = 'mm', cost = {} } = {}) {
+           material, infill_percent, price_per_kg, price_per_litre, holds, slicer_id, align_origin.
+           `cost` is what Cost and time remembers (localStorage meshwright.cost); `slicer`
+           the slicer chosen in Export file (the engine passes it over if it is the wrong kind),
+           `align` that card's Align to origin, as its own Open in slicer sends it. */
+        args({ printer, steps, fixScale = false, longestMm = 0, nozzle = 0, unit = 'mm', cost = {}, slicer = '',
+            align = true } = {}) {
             const c = C();
             const resin = !!printer && printer.technology === 'resin';
             const prefs = cost && typeof cost === 'object' ? cost : {};
@@ -154,6 +167,8 @@
                 resin ? 0 : price(prefs.perKg),
                 resin ? price(prefs.perLitre) : 0,
                 resin ? 0 : (Number(printer && printer.holds) || 0),
+                String(slicer || ''),
+                align !== false,
             ];
         },
 
@@ -208,6 +223,15 @@
                 if (step.id === 'walls' && step.status === 'kept') row.actions.push({ act: 'walls', label: 'Open Wall thickness' });
                 // Hollowed: the Hollow card is where more drain holes are added.
                 if (step.id === 'hollow' && step.status === 'done') row.actions.push({ act: 'hollow', label: 'Open Hollow' });
+                // The printer is not known (its size, how many filaments): Print check is where to choose it.
+                if (step.need === 'printer') row.actions.push({ act: 'printer', label: 'Open Print check' });
+                // Cut, or not cut because it is in parts already: the Cut card moves and labels them.
+                else if (step.id === 'fit' && (step.status === 'done' || step.status === 'advice')) {
+                    row.actions.push({ act: 'cut', label: 'Open Cut' });
+                } else if (step.id === 'colours' && (step.status === 'done' || step.status === 'advice')) {
+                    row.actions.push({ act: 'colours', label: 'Open Colours' });
+                }
+                if (step.id === 'slicer' && step.status === 'advice') row.actions.push({ act: 'export', label: 'Open Export file' });
                 if (step.id === 'check' && step.report) {
                     row.issues = (step.report.issues || []).map(String).filter(Boolean);
                     if (step.status === 'advice') row.actions.push({ act: 'printer', label: 'Show them in Print check' });
@@ -242,10 +266,11 @@
         },
 
         /* How many presses of Undo each step that changed the model takes: [{id, title, n}],
-           n null when it cannot be told. Repair and Size make one state each; Walls one per
-           pass. State numbers keep counting past states that were undone, so a step's own
-           count is read from the run's states, which follow one another: from the state
-           the step before it made. Walls changing first: from the passes it reports. */
+           n null when it cannot be told. The engine says (`changes`, from 2.14). Before
+           that: Repair and Size make one state each; Walls one per pass. State numbers
+           keep counting past states that were undone, so a step's own count is read from
+           the run's states, which follow one another: from the state the step before it
+           made. Walls changing first: from the passes it reports. */
         presses(flow) {
             const out = [];
             let last = null;
@@ -253,7 +278,8 @@
                 const before = Number(s.before && s.before.state_id), after = Number(s.after && s.after.state_id);
                 if (!Number.isFinite(after) || before === after) continue;
                 let n;
-                if (last != null) n = after - last;
+                if (Number.isInteger(s.changes) && s.changes > 0) n = s.changes;
+                else if (last != null) n = after - last;
                 else if (s.id === 'repair' || s.id === 'scale') n = 1;
                 else {
                     const said = /\bin (\d+) steps?\b/.exec(String(s.detail || ''));
@@ -525,6 +551,12 @@
             goTo('cardHollow', 'btnHollowDrain');
         } else if (which === 'cost') {
             goTo('cardCost');
+        } else if (which === 'cut') {
+            goTo('cardCut');
+        } else if (which === 'colours') {
+            goTo('cardColour', 'btnColourReduce');
+        } else if (which === 'export') {
+            goTo('cardExport');
         } else if (which === 'printer') {
             goTo('cardPrinter', 'btnPrintCheck');
             // The full check lists each problem and can light it up on the model.
@@ -557,6 +589,8 @@
             printer, steps, fixScale: $('flowFixScale').checked && steps.includes('scale'),
             longestMm: steps.includes('scale') ? longest.mm : 0,
             nozzle: nozzleNow(printer), unit: unit(), cost: costPrefs(),
+            slicer: $('selSlicer') ? $('selSlicer').value : '',
+            align: $('chkAlign') ? $('chkAlign').checked : true,
         });
         render();
         state(logic.running(steps, null), false);

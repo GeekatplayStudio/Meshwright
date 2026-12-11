@@ -1061,9 +1061,24 @@ Print check, one after another:
 3. **Walls**: thickens walls too thin for the nozzle (or too fragile for a resin printer).
 4. **Stand for printing**: turns the model the way that needs the fewest supports. It is off until
    you tick it, because which side faces up is your call (a face you want smooth, say).
-5. **Print check**: checks that the detail will print on that printer.
-6. **Cost and time**: the filament or resin, the money and the time, using the material and price from
+5. **Cut to fit**: for a model too big for the printer, cuts it into the fewest parts that each fit,
+   closes every cut face and lays the parts out on the plate, as **Cut to fit** on the Cut card does.
+   It is off until you tick it, because a smaller size may suit you better (type it in **Longest
+   side** instead). A model that fits is left alone.
+6. **Hollow for resin**: for a resin printer, hollows the model with drain holes to save resin. Off
+   until you tick it.
+7. **Colours**: a model with colours of its own (a texture or painted colours) is painted with as
+   many filaments as the printer holds (as many as you set in Print check, if you changed it), so
+   the slicer opens it in colour. The texture is kept, and the Colours card can change the filaments
+   afterwards. A model you have already painted, on the Colours card or in full colour, is left as it
+   is. A resin printer, or one that holds a single filament, is left alone.
+8. **Print check**: checks that the detail will print on that printer.
+9. **Cost and time**: the filament or resin, the money and the time, using the material and price from
    the Cost and time card.
+10. **Open in slicer**: saves a copy and opens it in your slicer, as **Open in slicer** in the Export
+    file card does. It uses the slicer chosen there if it suits the printer (a resin slicer for a resin
+    printer), or else the first one found. It does not open a model that is not ready: when a step did
+    not work, the size looks wrong, or the model is too big for the printer. Off until you tick it.
 
 Untick any step you do not want. Press **Make printable**, and the card shows, for each step, what it
 did: **Done**, **Nothing needed**, **Kept as it was** (the change would have made the model worse, so
@@ -1075,7 +1090,8 @@ say) is only pointed out, unless you tick **Put the size right**. To give it a s
 the **Longest side** in millimetres.
 
 Each change is its own step in the history, so **Undo** takes them back one at a time. Thickening walls
-can take a few passes, each its own step; the card says how many presses that is. **Stop** finishes the
+can take a few passes, each its own step; cutting to fit is two (the cut, then laying the parts out);
+the card says how many presses that is. **Stop** finishes the
 step under way and stops there; what was done stays done, and pressing Make printable again carries on.
 
 ## Open in slicer

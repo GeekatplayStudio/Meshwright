@@ -249,8 +249,14 @@ def test_a_file_opened_in_place_of_an_untouched_tab_is_not_changed(two):
         changed = api.set_size(55.0)
         assert changed["success"] and changed["modified"] is True
         assert api.tabs_list()["tabs"][0]["modified"] is True
+        assert changed["undone"] is False
         back = api.undo()
         assert back["success"] and back["modified"] is True
+        # ...and is said as it is: back as opened, with the change still to redo.
+        assert back["undone"] is True and api.tabs_list()["tabs"][0]["undone"] is True
+        again = api.redo()
+        assert again["modified"] is True and again["undone"] is False
+        api.undo()
         # Opening into a tab that has been changed makes a new tab, which is unchanged.
         third = api.load_model_file(a, None, "new")
         assert third["tab_id"] == "t2" and third["modified"] is False

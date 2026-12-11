@@ -309,6 +309,17 @@ def _changed(svc) -> bool:
     return len(states) > 1 or bool(svc._redo) or states[0].operation != "load"
 
 
+def _undone(svc) -> bool:
+    """
+    Changed, but every change undone: back as the model was opened, with steps to redo.
+    Closing still loses those, so it still asks; it just says so in those words.
+    """
+    if svc is None:
+        return False
+    states = list(svc._states)
+    return len(states) == 1 and states[0].operation == "load" and bool(svc._redo)
+
+
 def _never_saved(folder: str) -> bool:
     """A tab folder with no tab.json and no finished array: its first save never completed."""
     try:
@@ -385,7 +396,7 @@ class Tab:
         return {
             "id": self.id, "name": self.name, "file_path": self.svc.file_path,
             "faces": int(stats.get("face_count", 0)), "state_id": top.id if top is not None else None,
-            "modified": _changed(self.svc),
+            "modified": _changed(self.svc), "undone": _undone(self.svc),
             "status": self.status, "busy": self.busy, "pinned": self.pinned,
             "active": self.id == active, "bytes": int(self.resident_bytes),
             "has_thumb": self.thumb is not None,
@@ -645,6 +656,11 @@ class Workspace:
         """
         tab = self.tabs.get(tab_id) if tab_id else None
         return _changed(tab.svc if tab is not None else self._blank)
+
+    def undone(self, tab_id) -> bool:
+        """Whether every change to a tab's model has been undone, leaving steps to redo."""
+        tab = self.tabs.get(tab_id) if tab_id else None
+        return _undone(tab.svc if tab is not None else self._blank)
 
     def live_sessions(self) -> set:
         """Session folders this window is writing to (never offered back as a crash)."""
