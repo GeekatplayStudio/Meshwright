@@ -541,14 +541,16 @@ def test_the_mixed_3mf_paints_every_face_with_its_tool_or_mixed_state_and_reads_
     assert {CE.FC.rgb_to_hex(c) for c in np.unique(again.face_rgb, axis=0)} == {mix, "#252E2E"}
 
     steps = out["slicer_steps"]
-    assert steps[0].startswith("Open this file on its own in Bambu Studio 2.5.3 or later, on an empty plate")
-    assert steps[1].startswith("The filaments come in as T1 Cyan, T2 Magenta, T3 Yellow, T4 White, T5 Black and "
+    assert steps[0].startswith("Open this file on its own in Bambu Studio 2.9.2 or later, on an empty plate")
+    assert steps[1].startswith("In Snapmaker Orca, bring it in with File > Import") and "geometry only" in steps[1]
+    assert steps[2].startswith("The filaments come in as T1 Cyan, T2 Magenta, T3 Yellow, T4 White, T5 Black and "
                                "1 mixed colour after them.")
-    assert "'Mixed color sublayer' under Quality" in steps[2] and "0.2 mm layers with a 0.4 mm nozzle" in steps[2]
+    assert "'Mixed color sublayer' under Quality" in steps[3] and "0.2 mm layers with a 0.4 mm nozzle" in steps[3]
+    assert "Save Project As" in steps[4]
     assert steps[-1] == "Mixed colours work best on upright walls; flat tops show one filament."
     with open(out["readme"], encoding="utf-8") as f:
         readme = f.read()
-    assert all(s in readme for s in steps) and "Bambu Studio 2.5.3" in readme and "8  Cyan 70 % + Yellow 30 %" in readme
+    assert all(s in readme for s in steps) and "Bambu Studio 2.9.2" in readme and "8  Cyan 70 % + Yellow 30 %" in readme
     assert "not yet" not in readme                                     # opened in Bambu Studio 2026-12-08
 
 
@@ -621,7 +623,8 @@ def test_dithered_patches_mix_walls_and_tops_in_proportion_and_stay_closed(svc, 
 @pytest.mark.parametrize("call, says", [
     (dict(printer_id=A1_MINI, backing="black"), "No tool holds black"),
     (dict(printer_id=ENDER), "holds one filament at a time"),
-    (dict(method="paint"), "mixed filaments \\(mixed\\), Layer bands \\(bands\\) or Dithered patches \\(dither\\)"),
+    (dict(method="paint"), "mixed filaments \\(mixed\\), PrusaSlicer ColorMix \\(prusa\\), Layer bands \\(bands\\) "
+                           "or Dithered patches \\(dither\\)"),
     (dict(layer_mm=0.5), "layer height must be between 0.04 and 0.4 mm"),
     (dict(method="dither", segment_mm=0.5), "shorter than 1 mm"),
 ])
@@ -817,3 +820,123 @@ def test_the_mixed_export_refuses_a_full_colour_paint_in_words(svc, tmp_path):
     with pytest.raises(ServiceError, match="Full colour's own Save"):
         svc.export_mixed(str(tmp_path / "x.3mf"), P3C, 0.2, 0.2, "auto", "mm")
     assert not (tmp_path / "x.3mf").exists()
+
+
+# ---------------------------------------------------------------- 2.15: PrusaSlicer's ColorMix
+def test_the_prusa_3mf_carries_the_mixes_as_prusaslicer_reads_them_and_no_printer_settings(svc, tmp_path):
+    k_pure, mix = _fine_hex([(4, 100)]), _fine_hex([(0, 70), (2, 30)])
+    svc.load(_coloured_box(tmp_path, [(10, k_pure), (5, mix)]))
+    svc.full_colour(0, 0, P3C)
+    out = svc.export_full_colour(str(tmp_path / "prusa.3mf"), P3C, method="prusa")
+    assert out["success"] and out["method"] == "prusa"
+    assert out["mixes"] == [{"state": 8, "tools": [1, 3], "parts": [[1, 70], [3, 30]], "label": "C70 Y30",
+                             "words": "Cyan 70 % + Yellow 30 %", "hex": mix}]
+    with zipfile.ZipFile(out["path"]) as archive:
+        names = set(archive.namelist())
+        spectrum = json.loads(archive.read(CE.PRUSA_SPECTRUM))
+        model = archive.read("3D/3dmodel.model").decode("utf-8")
+    # The person's own presets stay: no slicer config of any kind goes in.
+    assert CE.PROJECT_SETTINGS not in names and "Metadata/Slic3r_PE.config" not in names
+    assert spectrum["version"] == 1
+    assert [e["id"] for e in spectrum["physical_extruders"]] == [1, 2, 3, 4, 5, 6, 7]
+    assert spectrum["physical_extruders"][0]["color"] == "#009BC3"
+    assert spectrum["virtual_extruders"] == [{"id": 8, "kind": "fullspectrum", "color": mix,
+                                              "components": [{"extruder": 1, "ratio": 0.7},
+                                                             {"extruder": 3, "ratio": 0.3}]}]
+    assert 'xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"' in model
+    assert '<metadata name="slic3rpe:MmPaintingVersion">1</metadata>' in model
+    assert "paint_color" not in model and 'slic3rpe:mmu_segmentation="5C"' in model     # state 8
+    application = re.search(r'name="Application">([^<]*)<', model).group(1)
+    assert application.startswith("Meshwright-") and "PrusaSlicer" not in application
+
+    states, _ = _states_in_file(out["path"])
+    st = svc.current
+    below = st.mesh.triangles_center[:, 2] < 5.0
+    lower_slot = int(np.bincount(st.paint["slots"][below]).argmax())
+    assert np.array_equal(states, np.where(st.paint["slots"] == lower_slot, 8, 5))
+
+    steps = out["slicer_steps"]
+    assert steps[0].startswith("Open this file in PrusaSlicer 2.9.6 or later with File > Open Project (Ctrl+O)")
+    assert steps[1].startswith("The extruders come in as T1 Cyan") and "1 mixed extruder after them" in steps[1]
+    assert "needs 7 extruders or more" in steps[2]
+    assert "whole layers of each filament in turn" in steps[3] and "0.15 mm or thinner" in steps[3]
+    assert out["layer_mm"] == 0.12, "Prusa's guide asks for thin layers, not Bambu's 0.2 mm"
+    with open(out["readme"], encoding="utf-8") as f:
+        readme = f.read()
+    assert "PrusaSlicer 2.9.6" in readme and "8  Cyan 70 % + Yellow 30 %" in readme and "Bambu" not in readme
+    assert "printer with 7 extruders" in readme and "moves up by the difference" in readme
+    # Opened here again, every face is in the colour it prints as.
+    again = threemf.read(out["path"])
+    assert {CE.FC.rgb_to_hex(c) for c in np.unique(again.face_rgb, axis=0)} == {mix, "#252E2E"}
+
+
+def test_a_prusa_export_with_many_mixes_paints_past_sixteen_as_prusaslicer_reads_it(svc, tmp_path):
+    mesh = trimesh.creation.box((10.0, 10.0, 12.0))
+    mesh.apply_translation((0, 0, 6))
+    for _ in range(5):
+        mesh = mesh.subdivide()
+    recipes = [[(a, s), (b, 100 - s)] for a, b in ((0, 1), (0, 2), (1, 2)) for s in (30, 50, 70)]
+    recipes += [[(a, 50), (3, 50)] for a in (0, 1, 2)]
+    colours = np.full((len(mesh.vertices), 4), 255, np.uint8)
+    for k, parts in enumerate(recipes):                          # one 1 mm band each, from the top down
+        colours[mesh.vertices[:, 2] <= 12 - k + 1e-9, :3] = np.round(CM.hex_to_rgb(_fine_hex(parts)))
+    mesh.visual.vertex_colors = colours
+    mesh.export(tmp_path / "bands.ply")
+    svc.load(str(tmp_path / "bands.ply"))
+    svc.full_colour(0, 0, P3C)
+    out = svc.export_full_colour(str(tmp_path / "many.3mf"), P3C, method="prusa")
+    assert out["success"] and max(m["state"] for m in out["mixes"]) >= 17
+    with zipfile.ZipFile(out["path"]) as archive:
+        spectrum = json.loads(archive.read(CE.PRUSA_SPECTRUM))
+        model = archive.read("3D/3dmodel.model").decode("utf-8")
+    assert '<metadata name="slic3rpe:MmPaintingVersion">2</metadata>' in model
+    assert [v["id"] for v in spectrum["virtual_extruders"]] == [m["state"] for m in out["mixes"]]
+    codes = set(re.findall(r'slic3rpe:mmu_segmentation="([0-9A-F]+)"', model))
+    assert {threemf.paint_state(c, prusa=True) for c in codes} <= {5, *(m["state"] for m in out["mixes"])}
+    assert any(threemf.paint_state(c, prusa=True) >= 17 for c in codes)
+
+
+def test_prusa_spectrum_takes_three_filament_mixes_and_the_steps_say_how_to_set_the_backing():
+    rows = [{"state": 8, "parts": [[1, 40], [2, 30], [3, 30]], "hex": "#665544"}]
+    filaments = [{"tool": t, "name": n, "hex": h, "role": "colour"}
+                 for t, n, h in ((1, "Cyan", "#009BC3"), (2, "Magenta", "#C9378C"), (3, "Yellow", "#F6B921"),
+                                 (4, "White", "#E4E4E5"))]
+    spectrum = MIXOUT.prusa_spectrum(filaments, rows)
+    assert spectrum["virtual_extruders"][0]["components"] == [
+        {"extruder": 1, "ratio": 0.4}, {"extruder": 2, "ratio": 0.3}, {"extruder": 3, "ratio": 0.3}]
+    steps = MIXOUT.full_steps("prusa", 0.12, 0.2, {"tool": 4, "name": "White"}, filaments, 1)
+    assert any(s.startswith("Set the object's extruder to 4 (White)") and "Change extruder" in s for s in steps)
+    assert any(s.startswith("Switch to Expert mode") and "Maximum width of a segmented region" in s for s in steps)
+    assert not any("Bambu" in s or "filament_" in s for s in steps)
+
+
+def test_a_prusa_file_must_not_say_bambu_studio_made_it(tmp_path):
+    box = trimesh.creation.box((10, 10, 10))
+    with pytest.raises(ValueError, match="Bambu Studio"):
+        CE.write_3mf(box, np.ones(len(box.faces), int), [{"hex": "#808080", "name": "F1"}], str(tmp_path / "b.3mf"),
+                     application="BambuStudio-02.09.02", prusa_spectrum={"version": 1})
+    assert not (tmp_path / "b.3mf").exists()
+
+
+def test_prusa_paint_codes_go_past_sixteen_and_say_so():
+    for state, code in ((1, "4"), (2, "8"), (3, "0C"), (16, "DC"), (17, "00EC"), (18, "01EC"), (32, "0FEC"),
+                        (33, "10EC"), (255, "EEEC")):
+        assert CE.prusa_code(state) == code and threemf.paint_state(code, prusa=True) == state
+    with pytest.raises(ValueError):
+        CE.prusa_code(256)
+
+
+def test_a_prusa_file_painted_past_sixteen_says_painting_version_2(tmp_path):
+    import trimesh
+    box = trimesh.creation.box((10, 10, 10))
+    slots = np.arange(len(box.faces)) % 12 + 7                     # extruders 7..18
+    palette = [{"hex": "#808080", "name": f"F{k}"} for k in range(1, 19)]
+    path = str(tmp_path / "many.3mf")
+    CE.write_3mf(box, slots, palette, path, paint_all=True, application="Meshwright-test",
+                 prusa_spectrum={"version": 1, "physical_extruders": [], "virtual_extruders": []})
+    with zipfile.ZipFile(path) as archive:
+        model = archive.read("3D/3dmodel.model").decode("utf-8")
+    assert '<metadata name="slic3rpe:MmPaintingVersion">2</metadata>' in model and '"01EC"' in model
+    with pytest.raises(ValueError):
+        CE.write_3mf(box, slots, palette, path, paint_all=True, application="Meshwright-test",
+                     prusa_spectrum={}, project_settings={})

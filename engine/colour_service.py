@@ -1045,8 +1045,8 @@ class ColourServiceMixin:
             _fail(NOT_FULL_YET)
         method = str(method or "mixed").strip().lower()
         if method not in MIXOUT.FULL_METHODS:
-            _fail(f"The method must be Bambu Studio mixed filaments (mixed), Layer bands (bands) or Dithered "
-                  f"patches (dither); '{method[:20]}' is not one of them.")
+            _fail(f"The method must be Bambu Studio mixed filaments (mixed), PrusaSlicer ColorMix (prusa), Layer "
+                  f"bands (bands) or Dithered patches (dither); '{method[:20]}' is not one of them.")
         from engine.cmyk import dither as DITHER
         segment = float(V.number(segment_mm, "segment_mm", 0.0, 50.0, 0.0)) or DITHER.SEGMENT_MM
         if method == "dither" and segment < 1.0:
@@ -1089,8 +1089,9 @@ class ColourServiceMixin:
         try:
             chosen, notes = MIXOUT.choose_backing(backing, tools, [(r["printed_hex"], a)
                                                                    for r, a in zip(recipes, area)])
-            states, rows, definitions = (MIXOUT.mixed_definitions(recipes, numbers, int(tools["count"]))
-                                         if method == "mixed" else (None, [], ""))
+            states, rows, definitions = (MIXOUT.mixed_definitions(recipes, numbers, int(tools["count"]),
+                                                                  MIXOUT.SLICER_OF[method])
+                                         if method in MIXOUT.MIXING_METHODS else (None, [], ""))
         except MIXOUT.ExportError as why:
             _fail(str(why))
         if replanned:
@@ -1111,9 +1112,11 @@ class ColourServiceMixin:
                            inks=None, segment_mm: float = 0.0) -> dict:
         """
         Write a full-colour paint for the slicer. `method` "mixed" (the default): a 3MF
-        that Bambu Studio 2.5.3 or later opens with its own mixed filaments (filament k
+        that Bambu Studio 2.9.2 or later opens with its own mixed filaments (filament k
         = tool k, then one mixed filament per mix, every triangle painted whole), to be
-        opened on its own on an empty plate. "bands": the 2.4.10 export, each mix cut
+        opened on its own on an empty plate; Snapmaker Orca takes it too, imported as
+        geometry. "prusa": the same mixes as PrusaSlicer 2.9.6's ColorMix (virtual
+        extruders), opened with File > Open Project. "bands": the 2.4.10 export, each mix cut
         into layer bands of its cycle, for any slicer that reads painted 3MF. "dither":
         each mix cut into small patches of its filaments, scattered layer by layer
         (dither.py): walls in `segment_mm` segments (0 = 4 mm), tops and shallow
@@ -1154,7 +1157,8 @@ class ColourServiceMixin:
             ink_patterns = [list(r["pattern"]) for r in recipes]
             parts = [r["parts"] for r in recipes]
 
-            title = {"mixed": "the mixed filaments", "bands": f"{layer:g} mm layer bands",
+            title = {"mixed": "the mixed filaments", "prusa": "PrusaSlicer's mixed extruders",
+                     "bands": f"{layer:g} mm layer bands",
                      "dither": f"dithered patches ({segment:g} mm on walls)"}[method]
             with self._job("export", f"Writing full colour as {title}", faces=len(st.mesh.faces)):
                 mesh_mm = prepare_for_export(st.mesh, unit, True)
@@ -1168,20 +1172,24 @@ class ColourServiceMixin:
                 listed = [{"slot": number, "asked": e["hex"], "label": r["label"], "words": r["words"],
                            "parts": [list(x) for x in r["parts"]],
                            # Bands and dither print the cycle snapped to whole layers, not the free mix.
-                           "hex": r["printed_hex"] if method == "mixed" else r.get("cycle_hex", r["printed_hex"]),
+                           "hex": (r["printed_hex"] if method in MIXOUT.MIXING_METHODS
+                                   else r.get("cycle_hex", r["printed_hex"])),
                            "cycle_hex": r.get("cycle_hex", r["printed_hex"]), "delta_e": r["delta_e"],
                            "tools": pattern}
                           for number, (e, r, pattern) in enumerate(zip(palette, recipes, patterns), start=1)]
                 meta = {"mode": "full", "method": method, "layer_mm": layer, "first_layer_mm": first,
                         "backing_tool": chosen["tool"] if chosen else None, "tools": int(tools["count"]),
                         "recipes": listed}
-                if method == "mixed":
+                if method in MIXOUT.MIXING_METHODS:
                     states = np.asarray(plan["states"], dtype=np.int64)
                     face_state = states[face_recipe]
                     out_mesh = mesh_mm
-                    stats = TOOLS.stats(present, parts, tools["change"], used, first,
-                                        patterns=[[sorted({int(i) for i, _ in x})] for x in parts],
-                                        first=[x[0] for x in ink_patterns])
+                    # Bambu's sublayers put every filament of a mix in every layer; PrusaSlicer
+                    # prints whole layers of each in turn, as the layer bands do.
+                    stats = cycle_stats if method == "prusa" else TOOLS.stats(
+                        present, parts, tools["change"], used, first,
+                        patterns=[[sorted({int(i) for i, _ in x})] for x in parts],
+                        first=[x[0] for x in ink_patterns])
                     for item, state in zip(listed, plan["states"]):
                         item["state"] = int(state)
                     mixes = [{"state": row["state"], "tools": row["tools"], "parts": row["parts"],
@@ -1190,20 +1198,38 @@ class ColourServiceMixin:
                               "hex": next(i["hex"] for i in listed if i["state"] == row["state"])}
                              for row in plan["rows"]]
                     meta["definitions"] = plan["definitions"]
+                    # ColorMix cycles whole layers, so a model with too few layers for a cycle is
+                    # said, as with layer bands; Bambu's sublayers mix inside every layer.
                     notes += MIXOUT.cannot_mix_notes(mesh_mm, face_recipe, patterns, [r["label"] for r in recipes],
-                                                     None, layer)
-                    steps = MIXOUT.full_steps("mixed", layer, first, chosen, filament_list, len(mixes))
+                                                     layers if method == "prusa" else None, layer, first)
+                    steps = MIXOUT.full_steps(method, layer, first, chosen, filament_list, len(mixes))
                     file_palette = ([{"hex": f["hex"], "name": f["name"]} for f in filament_list]
                                     + [{"hex": m["hex"], "name": f"Mix {m['label']}"} for m in mixes])
-                    write = (lambda: CE.write_3mf(
-                        out_mesh, face_state, file_palette, p, paint_all=True, mixed=meta,
-                        project_settings=MIXOUT.project_settings(filament_list, plan["definitions"]),
-                        application=f"Meshwright-{__version__}"))
-                    intro = "Before you slice, in Bambu Studio 2.5.3 or later:"
-                    ending = ["If the mixes do not appear, check that Bambu Studio is 2.5.3 or later and that the file",
-                              "was opened on its own as a project, or use the Layer bands method."]
-                    more = (["Mixed colours (filament number in Bambu Studio, then the mix):", ""]
-                            + [f"  {m['state']}  {m['words']}, prints as {m['hex']}" for m in mixes] + [""])
+                    if method == "prusa":
+                        spectrum = MIXOUT.prusa_spectrum(filament_list, mixes)
+                        write = (lambda: CE.write_3mf(
+                            out_mesh, face_state, file_palette, p, paint_all=True, mixed=meta,
+                            prusa_spectrum=spectrum, application=f"Meshwright-{__version__}"))
+                        intro = f"Before you slice, in PrusaSlicer {MIXOUT.PRUSA_MIN} or later:"
+                        ending = [f"If the mixes do not appear, check that PrusaSlicer is {MIXOUT.PRUSA_MIN} or later and "
+                                  "that the file", "was opened with File > Open Project, or use the Layer bands method."]
+                        tools_n = len(filament_list)
+                        more = (["Mixed colours (extruder number in PrusaSlicer, then the mix):", ""]
+                                + [f"  {m['state']}  {m['words']}, prints as {m['hex']}" for m in mixes] + [""]
+                                + [f"These numbers are for a printer with {tools_n} extruders in PrusaSlicer. With more, "
+                                   "the mixed extruders come after yours,",
+                                   "so each number moves up by the difference. With fewer, a mix that needs a missing "
+                                   "extruder is left out.", ""])
+                    else:
+                        write = (lambda: CE.write_3mf(
+                            out_mesh, face_state, file_palette, p, paint_all=True, mixed=meta,
+                            project_settings=MIXOUT.project_settings(filament_list, plan["definitions"]),
+                            application=f"Meshwright-{__version__}"))
+                        intro = f"Before you slice, in Bambu Studio {MIXOUT.BAMBU_MIN} or later:"
+                        ending = [f"If the mixes do not appear, check that Bambu Studio is {MIXOUT.BAMBU_MIN} or later and "
+                                  "that the file", "was opened on its own as a project, or use the Layer bands method."]
+                        more = (["Mixed colours (filament number in Bambu Studio, then the mix):", ""]
+                                + [f"  {m['state']}  {m['words']}, prints as {m['hex']}" for m in mixes] + [""])
                 elif method == "dither":
                     try:
                         out_mesh, face_state, _ = DITHER.dither(mesh_mm, face_recipe, patterns, layer, first, segment)
@@ -1250,7 +1276,8 @@ class ColourServiceMixin:
                     intro=intro, ending=ending), notes)
 
             mixed_colours = sum(1 for x, a in zip(parts, area) if len(x) > 1 and a > 0)
-            said = {"mixed": "mixed filaments", "bands": "layer bands", "dither": "dithered patches"}[method]
+            said = {"mixed": "mixed filaments", "prusa": "PrusaSlicer mixed extruders", "bands": "layer bands",
+                    "dither": "dithered patches"}[method]
             self.log(f"Full-colour 3MF saved ({said}): "
                      f"{len(palette)} colours, {mixed_colours} of them mixed, {len(out_mesh.faces):,} faces", "ok")
             for step_number, step in enumerate(steps, start=1):

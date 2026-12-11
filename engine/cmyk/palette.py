@@ -13,7 +13,7 @@ looking the same (within DE2000 3) are dropped, keeping the one with fewer
 filaments and fewer layers to the repeat, since it prints faster and stripes less.
 
 Fine ratios (`ratios="fine"`, the Full colour path). A slicer that mixes filaments
-itself (Bambu Studio 2.5.3's mixed filaments) is not held to short repeats: it either
+itself (Bambu Studio's mixed filaments, PrusaSlicer's ColorMix) is not held to short repeats: it either
 splits each layer into sublayers in proportion, or cycles the filaments layer by
 layer with the shares rounded to tenths or simpler. So a recipe there is free
 shares: each filament alone, every pair with the second at 15 % to 85 % in steps of

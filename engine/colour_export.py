@@ -57,11 +57,18 @@ RELS = (
     '</Relationships>\n')
 
 
-# The highest paint state Bambu Studio 2.5.3 reads: 32 physical filaments and 64 mixed
-# ones after them (Model.hpp, MAX_FILAMENT_COUNT; states are kept in a signed byte). The
-# code itself has no limit; an older Bambu Studio misreads anything past 17 or so as
-# another filament, which is why ordinary exports stay at 32 (filament_colours).
+# The highest paint state Bambu Studio reads from 2.9.1: 32 physical filaments and 64
+# mixed ones after them (Model.hpp, MAX_FILAMENT_COUNT; states are kept in a signed byte;
+# before 2.9.1 the whole list stopped at 32). The code itself has no limit; an older
+# Bambu Studio misreads anything past 17 or so as another filament, which is why
+# ordinary exports stay at 32 (filament_colours).
 MAX_PAINT_STATE = 96
+# PrusaSlicer's painting from 2.9.6 (its ColorMix): states up to 255, and the model must
+# then say MmPaintingVersion 2 when any state is 17 or more (TriangleSelector.cpp).
+MAX_PRUSA_STATE = 255
+# Where PrusaSlicer keeps its mixed filaments ("virtual extruders") in a 3MF: read by
+# name, whatever wrote the file, when it is opened as a project (3mf.cpp, read, not copied).
+PRUSA_SPECTRUM = "Metadata/Prusa_Slicer_full_spectrum.json"
 # Where a slicer project keeps its settings. Meshwright writes it only for the
 # full-colour export, with the three keys Bambu Studio reads from a 3MF it did not make
 # itself (see write_3mf).
@@ -96,6 +103,24 @@ def paint_code(slot: int) -> str:
         return "4" if slot == 1 else "8"
     more, rest = divmod(slot - 3, 15)
     return f"{rest:X}" + "F" * more + "C"
+
+
+def prusa_code(state: int) -> str:
+    """
+    PrusaSlicer's code for "this whole triangle is extruder `state`" (1-based), in
+    `slic3rpe:mmu_segmentation`. Up to 16 it is Bambu Studio's ("4", "8", "0C" ...
+    "DC"); from 17 the escape C is followed by E, then the low and high nibbles of the
+    state less 17, written back to front: 17 "00EC", 18 "01EC", 32 "0FEC", 33 "10EC",
+    255 "EEEC" (TriangleSelector::serialize, read, not copied; threemf.paint_state
+    reads it back).
+    """
+    state = int(state)
+    if state < 1 or state > MAX_PRUSA_STATE:
+        raise ValueError(f"extruder {state} is outside 1..{MAX_PRUSA_STATE}")
+    if state <= 16:
+        return paint_code(state)
+    rest = state - 17
+    return f"{rest >> 4:X}{rest & 15:X}EC"
 
 
 def _number(values) -> list:
@@ -160,22 +185,27 @@ class _Writer:
             raise self._error
 
 
-def _write_model(put, name, vertices, faces, slots, lines, application=BAMBU_APPLICATION, objects=None):
+def _write_model(put, name, vertices, faces, slots, lines, application=BAMBU_APPLICATION, objects=None,
+                 prusa_version=0):
     """
     The model part's text, handed to `put` a block at a time. `objects`: optional
     lists of face numbers, each written as an object of its own ("<name> part 1", ...)
     with only the corners it uses; None writes the whole model as one object.
+    `prusa_version`: PrusaSlicer's MmPaintingVersion for a file painted its way (0: not).
     """
     if objects is None:
         objects = [None]
     put('<?xml version="1.0" encoding="UTF-8"?>\n'
         '<model unit="millimeter" xml:lang="en-US" '
         'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
-        'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">\n'
+        'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"'
+        + (' xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"' if prusa_version else '') + '>\n'
         # The "BambuStudio-" prefix is what makes the slicer read paint_color
         # as its own painting rather than ignore an attribute it does not know.
         f' <metadata name="Application">{quoteattr(application)[1:-1]}</metadata>\n'
         ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n'
+        + (f' <metadata name="slic3rpe:MmPaintingVersion">{int(prusa_version)}</metadata>\n'
+           if prusa_version else '') +
         f' <metadata name="Title">{quoteattr(name)[1:-1]}</metadata>\n'
         ' <metadata name="Designer">Meshwright</metadata>\n'
         ' <resources>\n')
@@ -203,7 +233,7 @@ def _write_model(put, name, vertices, faces, slots, lines, application=BAMBU_APP
 
 def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool = False,
               mixed: dict | None = None, project_settings: dict | None = None,
-              application: str | None = None, objects=None) -> dict:
+              application: str | None = None, objects=None, prusa_spectrum: dict | None = None) -> dict:
     """
     Write `mesh` as a 3MF whose triangles are painted with their filament.
 
@@ -231,19 +261,28 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
     the file here again shows each filament in the colour it was exported with.
 
     `project_settings` is the one exception, for the full-colour export only: written
-    as PROJECT_SETTINGS (JSON). Bambu Studio 2.5.3 reads a third-party file's settings
-    for just three keys (filament_colour, filament_type, mixed_filament_definitions)
+    as PROJECT_SETTINGS (JSON). Bambu Studio (mixes from 2.9.2) reads a third-party file's
+    settings for just three keys (filament_colour, filament_type, mixed_filament_definitions)
     and only when the Application is not "BambuStudio-"; a file that claimed to be
     Bambu Studio's would have them loaded as a whole project instead (bbs_3mf.cpp,
     read, not copied). So it must come with `application`, which must not claim that.
     `palette` may then run to MAX_PAINT_STATE entries (the tools, then the mixes).
 
+    `prusa_spectrum`: PrusaSlicer's mixed filaments instead (its ColorMix, from 2.9.6),
+    written as PRUSA_SPECTRUM. The triangles are then painted PrusaSlicer's way
+    (`slic3rpe:mmu_segmentation`, prusa_code), which agrees with Bambu's up to 16 and
+    reaches MAX_PRUSA_STATE. No printer settings go in, so PrusaSlicer keeps the
+    person's own presets; the file must be opened with File > Open Project, which reads
+    the mixes whoever wrote it. It cannot come with `project_settings`.
+
     `objects`: optional lists of face numbers, one per part, each written as an object
     of its own, so the slicer can place the parts on the plate (or plates) one by one.
     """
     application = BAMBU_APPLICATION if application is None else str(application)
-    if project_settings is not None and application.startswith("BambuStudio-"):
+    if (project_settings is not None or prusa_spectrum is not None) and application.startswith("BambuStudio-"):
         raise ValueError("A 3MF with project settings must not say it was made by Bambu Studio.")
+    if project_settings is not None and prusa_spectrum is not None:
+        raise ValueError("A 3MF is either for Bambu Studio's mixed filaments or for PrusaSlicer's, not both.")
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64)
     slots = np.asarray(slots, dtype=np.int64).reshape(-1)
@@ -253,7 +292,8 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
         raise ValueError("There are no filament colours to write.")
     # Past 32 the paint states are mixed filaments, which mean something only beside
     # the mixed_filament_definitions of project settings.
-    limit = MAX_PAINT_STATE if project_settings is not None else FC.MAX_FILAMENTS
+    limit = (MAX_PRUSA_STATE if prusa_spectrum is not None
+             else MAX_PAINT_STATE if project_settings is not None else FC.MAX_FILAMENTS)
     if len(palette) > limit:
         raise ValueError(f"A 3MF can hold at most {limit} filaments here; {len(palette)} were given.")
     if len(slots) and (slots.min() < 1 or slots.max() > len(palette)):
@@ -261,8 +301,14 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
     name = name or os.path.splitext(os.path.basename(path))[0]
     # One line per filament with its paint code already in it; the corners are filled in
     # a block at a time.
-    lines = [""] + [f'     <triangle v1="%d" v2="%d" v3="%d" paint_color="{paint_code(slot)}"/>\n'
-                    for slot in range(1, len(palette) + 1)]
+    if prusa_spectrum is not None:
+        lines = [""] + [f'     <triangle v1="%d" v2="%d" v3="%d" slic3rpe:mmu_segmentation="{prusa_code(slot)}"/>\n'
+                        for slot in range(1, len(palette) + 1)]
+        prusa_version = 2 if len(slots) and int(slots.max()) >= 17 else 1
+    else:
+        lines = [""] + [f'     <triangle v1="%d" v2="%d" v3="%d" paint_color="{paint_code(slot)}"/>\n'
+                        for slot in range(1, len(palette) + 1)]
+        prusa_version = 0
     if not paint_all:
         lines[1] = '     <triangle v1="%d" v2="%d" v3="%d"/>\n'
 
@@ -282,7 +328,7 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
                 writer = _Writer(out)
                 put = writer.put
                 try:
-                    _write_model(put, name, vertices, faces, slots, lines, application, objects)
+                    _write_model(put, name, vertices, faces, slots, lines, application, objects, prusa_version)
                 except BaseException:
                     writer.close(failed=True)
                     raise
@@ -301,6 +347,8 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
             archive.writestr(PALETTE_ENTRY, json.dumps(saved, indent=1))
             if project_settings is not None:
                 archive.writestr(PROJECT_SETTINGS, json.dumps(project_settings, indent=1))
+            if prusa_spectrum is not None:
+                archive.writestr(PRUSA_SPECTRUM, json.dumps(prusa_spectrum, indent=4))
         os.replace(part, path)
     except BaseException:
         with contextlib.suppress(OSError):

@@ -2,6 +2,25 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.15.0] - 2026-12-11
+
+**Full colour for PrusaSlicer.**
+
+### Added
+- **Export full colour** has a fourth way: **PrusaSlicer ColorMix**, for PrusaSlicer 2.9.6 or later.
+  Each mix comes in as one of PrusaSlicer's mixed extruders, printed as whole layers of each filament
+  in turn. Open it with File > Open Project; your printer settings stay as they are. The Layers view
+  draws it as whole layers in turn; PrusaSlicer picks its own short repeat close to the shares.
+- MCP: `export_full_colour` takes `method="prusa"`.
+
+### Fixed
+- Bambu Studio reads mixed filaments from a file it did not write only from **2.9.2**, not 2.5.3 as
+  the app and the guide said. The method hint, the how-to-print steps and the guide now say 2.9.2.
+- The how-to-print steps say how to bring the file into **Snapmaker Orca**: File > Import on an empty
+  plate, geometry only, because opening it as a project would replace your printer settings.
+- They also say to save from Bambu Studio with **File > Save Project As**, so the file Meshwright
+  wrote stays as it was.
+
 ## [2.14.0] - 2026-12-11
 
 **Make printable, all the way to the slicer.**

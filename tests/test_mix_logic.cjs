@@ -993,9 +993,11 @@ test('the two ways, the Colours choice and the export method are remembered safe
     assert.ok(logic.fullCountOptions().every(o => o.title.length > 20), 'each says what it gives');
     assert.equal(logic.cleanMethod('bands'), 'bands');
     assert.equal(logic.cleanMethod('mixed'), 'mixed');
+    assert.equal(logic.cleanMethod('prusa'), 'prusa');
     assert.equal(logic.cleanMethod(''), 'mixed', 'Bambu Studio mixed filaments by default');
     assert.equal(logic.printedMode('mixed'), 'sublayers');
     assert.equal(logic.printedMode('bands'), 'cycle');
+    assert.equal(logic.printedMode('prusa'), 'cycle', 'ColorMix prints whole layers of each filament in turn');
     assert.equal(logic.printedMode(undefined), 'sublayers');
     assert.equal(logic.isFull({ mode: 'full', palette: [] }), true);
     assert.equal(logic.isFull({ palette: [] }), false, 'a paint from Reduce colours');
@@ -1004,8 +1006,21 @@ test('the two ways, the Colours choice and the export method are remembered safe
 
 test('the method hint says which slicer each method is for, and how the mixes come in', () => {
     const mixed = logic.methodHint('mixed');
-    assert.match(mixed, /^For Bambu Studio 2\.5\.3 or later \(also Snapmaker Orca FullSpectrum\)/);
-    assert.match(mixed, /Open the file on its own, on an empty plate, so the mixes come in\.$/);
+    assert.match(mixed, /^For Bambu Studio 2\.9\.2 or later \(also Snapmaker Orca FullSpectrum\)/);
+    assert.match(mixed, /Open the file on its own, on an empty plate, so the mixes come in; in Snapmaker Orca, import it as geometry instead\.$/);
+    const prusaSaved = logic.exportResult({ ...EXPORTED, method: 'prusa', mixes: [{ state: 8 }, { state: 9 }] }, 'full', 'auto');
+    assert.equal(prusaSaved.stepsLabel, 'To print it, in PrusaSlicer:');
+    assert.ok(prusaSaved.lines.includes('2 mixed colours, each a mixed extruder: PrusaSlicer lists them after the extruders.'));
+    assert.ok(!prusaSaved.lines.some(l => /Bambu/.test(l)), 'no Bambu Studio words after a PrusaSlicer export');
+    assert.equal(logic.exportResult({ ...EXPORTED, method: 'mixed', mixes: [] }, 'full', 'auto').stepsLabel,
+        'To print it, in Bambu Studio:');
+    assert.match(logic.printedHint({ mode: 'cycle', method: 'prusa' }), /as PrusaSlicer's ColorMix prints a mix/);
+    assert.match(logic.printedHint({ mode: 'cycle', method: 'bands' }), /as the layer bands print\./);
+    const prusa = logic.methodHint('prusa');
+    assert.match(prusa, /^For PrusaSlicer 2\.9\.6 or later: .*ColorMix/);
+    assert.match(prusa, /File > Open Project/);
+    assert.match(logic.exportSettingsHint({ layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' }, 'prusa'),
+        /^The layers are drawn and counted at 0\.12 mm, first layer 0\.2 mm; your slicer's own layer height decides the print\. Prusa's guide asks for 0\.15 mm layers/);
     assert.doesNotMatch(mixed, /not yet tried/);
     assert.match(logic.methodHint('bands'), /^For any slicer that paints by colour: .*Set the same layer heights in your slicer/);
     assert.match(logic.exportSettingsHint({ layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto' }, 'mixed'),

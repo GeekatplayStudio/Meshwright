@@ -711,10 +711,11 @@ the colours for other programs. An STL saved here remembers its colours for Mesh
 
 A printer cannot blend plastic in the nozzle, but it can print thin layers of different filaments
 one on top of another, and from a little way off the eye sees the mix, like the dots in a printed
-picture. Bambu Studio 2.5.3 and later does this itself with **mixed filaments**: a mix such as
+picture. Bambu Studio 2.9.2 and later does this itself with **mixed filaments**: a mix such as
 *Cyan 70 % + Yellow 30 %* is a filament of its own in the slicer, and each layer of it is split into
 thinner sublayers of each filament. With cyan, magenta, yellow, white and black loaded, that is
-hundreds of colours from five spools. White makes colours lighter and black makes them deeper, so
+hundreds of colours from five spools. PrusaSlicer 2.9.6 and later mixes too, as **ColorMix**, but
+with whole layers of each filament in turn instead of sublayers. White makes colours lighter and black makes them deeper, so
 load both.
 
 1. Choose **Full colour** under *How to print the colours*.
@@ -797,18 +798,30 @@ would put a colour your tools can reach out of reach.
 
 #### Printing it: Export full colour
 
-Under the cost line, **Export full colour** saves a 3MF in one of three ways:
+Under the cost line, **Export full colour** saves a 3MF in one of four ways:
 
 - **Bambu Studio mixed filaments** (recommended). Filament 1 in the file is tool 1 of your printer,
   filament 2 is tool 2, and so on (with no printer chosen, the filaments listed under Inks, in that
   order); after them come the mixes as Bambu Studio's own mixed filaments,
   and every part of the model is painted with its filament or mix. Bambu Studio then prints the
-  sublayers itself. **Open the file on its own in Bambu Studio 2.5.3 or later, on an empty plate**
+  sublayers itself. **Open the file on its own in Bambu Studio 2.9.2 or later, on an empty plate**
   (double-click it, or File > Open): added to a plate that already has something on it, the mixes
   are lost. Turn on **Mixed color sublayer** under Quality for the smoothest mixes; Bambu's guide
-  suggests 0.2 mm layers with a 0.4 mm nozzle. Snapmaker Orca's FullSpectrum edition reads the same
-  mixes. If the mixes do not appear, check the Bambu Studio version and that the file was opened
-  on its own, or use layer bands.
+  suggests 0.2 mm layers with a 0.4 mm nozzle. When you save it in Bambu Studio, use **File > Save
+  Project As**, so the file Meshwright wrote stays as it was. Snapmaker Orca's FullSpectrum edition
+  reads the same mixes: there, bring the file in with **File > Import** on an empty plate and choose
+  geometry only if asked, because opening it as a project would replace your printer settings. If
+  the mixes do not appear, check the Bambu Studio version and that the file was opened on its own,
+  or use layer bands.
+- **PrusaSlicer ColorMix.** The same idea for PrusaSlicer 2.9.6 or later: filament 1 is tool 1,
+  and so on, then one mixed extruder per mix. **Open it with File > Open Project** (Ctrl+O); dragged
+  in, double-clicked or imported, it comes in without its mixes. Your printer settings stay as they
+  are, but your printer in PrusaSlicer needs at least as many extruders as the file has filaments,
+  and the extruder colours change to the filaments' colours so the preview matches. PrusaSlicer
+  prints a mix as whole layers of each filament in turn (not sublayers), in a short repeat of its
+  own close to the shares, so use layers of 0.15 mm or thinner (0.1 mm mixes best). The
+  how-to-print file says how to set the backing inside the walls, and which extruder number each
+  mix gets.
 - **Layer bands, any slicer.** Each mixed part of the surface is cut into thin bands, one per
   layer, and each band is painted with the filament that layer calls for, in turn (70 % cyan with
   30 % yellow prints 7 layers of cyan to 3 of yellow in every 10). Bambu Studio, Orca Slicer and

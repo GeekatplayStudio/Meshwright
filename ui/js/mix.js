@@ -95,7 +95,7 @@
     const WAYS = ['filaments', 'full'];
     const FULL_COUNTS = [0, 16, 32, 64];
     const FULL_MAX = 64;
-    const METHODS = ['mixed', 'bands', 'dither'];
+    const METHODS = ['mixed', 'prusa', 'bands', 'dither'];
     // Dithered patches (engine/cmyk/dither.py): the wall segment lengths offered
     // (SEGMENTS, default SEGMENT_MM), a top's square (CELL_TOP_MM), the slope from which
     // a face counts as a top (TOP_NZ), and the dither number's steps (STEPS,
@@ -306,16 +306,22 @@
                     + 'filaments, scattered so they never line up, on the walls and on flat tops too (layer bands '
                     + 'leave a flat top one filament). Set the same layer heights in your slicer.';
             }
-            return 'For Bambu Studio 2.5.3 or later (also Snapmaker Orca FullSpectrum): each colour becomes one of '
+            if (logic.cleanMethod(method) === 'prusa') {
+                return 'For PrusaSlicer 2.9.6 or later: each colour becomes one of its mixed extruders (ColorMix), '
+                    + 'printed as whole layers of each filament in turn. Open the file with File > Open Project, so '
+                    + 'the mixes come in; your printer settings stay as they are.';
+            }
+            return 'For Bambu Studio 2.9.2 or later (also Snapmaker Orca FullSpectrum): each colour becomes one of '
                 + 'its mixed filaments and the slicer mixes it as it prints. Open the file on its own, on an empty '
-                + 'plate, so the mixes come in.';
+                + 'plate, so the mixes come in; in Snapmaker Orca, import it as geometry instead.';
         },
 
         /* How the Layers view draws a mix for an export method: 'sublayers' (Bambu's
-           mixed filaments), 'cycle' (layer bands) or 'dither' (dithered patches). */
+           mixed filaments), 'cycle' (layer bands, and PrusaSlicer's ColorMix, which also
+           prints whole layers of each filament in turn) or 'dither' (dithered patches). */
         printedMode(method) {
             const m = logic.cleanMethod(method);
-            return m === 'bands' ? 'cycle' : (m === 'dither' ? 'dither' : 'sublayers');
+            return m === 'bands' || m === 'prusa' ? 'cycle' : (m === 'dither' ? 'dither' : 'sublayers');
         },
 
         /* Whether a paint is Full colour's (engine paint.mode "full"). */
@@ -902,6 +908,11 @@
                     + 'your slicer\'s own layer height decides the print. Bambu\'s guide suggests 0.2 mm layers with a '
                     + `0.4 mm nozzle for mixed colours. Backing: ${backing.title}`;
             }
+            if (method === 'prusa') {
+                return `The layers are drawn and counted at ${s.layer_mm} mm, first layer ${s.first_layer_mm} mm; `
+                    + 'your slicer\'s own layer height decides the print. Prusa\'s guide asks for 0.15 mm layers or '
+                    + `thinner, 0.1 mm for the smoothest mixes. Backing: ${backing.title}`;
+            }
             const patches = method === 'dither'
                 ? ` Patches: ${s.segment_mm} mm long on the walls, ${CELL_TOP_MM} mm squares on flat tops.` : '';
             return `Set the same heights in your slicer (${s.layer_mm} mm, first layer ${s.first_layer_mm} mm), `
@@ -973,8 +984,9 @@
         exportResult(res, kind, asked) {
             const r = res && typeof res === 'object' ? res : {};
             if (kind === 'full') {
-                // Layer bands and dithered patches are cut here; mixed filaments are Bambu's.
+                // Layer bands and dithered patches are cut here; mixed filaments are the slicer's.
                 const bands = r.method === 'bands' || r.method === 'dither';
+                const prusa = r.method === 'prusa';
                 const out = logic.exportResult(bands ? r : { ...r, faces_before: null, faces_after: null, layer_mm: null,
                     first_layer_mm: null, layers: null }, 'mixed', asked);
                 if (r.method === 'dither') {
@@ -989,11 +1001,14 @@
                 if (!bands) {
                     const at = out.lines.findIndex(l => l.startsWith('Filaments: ')) + 1;
                     out.lines.splice(at, 0, mixes
-                        ? `${plural(mixes, 'mixed colour')}, each a mixed filament: Bambu Studio lists ${mixes === 1 ? 'it' : 'them'} after the filaments.`
+                        ? (prusa
+                            ? `${plural(mixes, 'mixed colour')}, each a mixed extruder: PrusaSlicer lists ${mixes === 1 ? 'it' : 'them'} after the extruders.`
+                            : `${plural(mixes, 'mixed colour')}, each a mixed filament: Bambu Studio lists ${mixes === 1 ? 'it' : 'them'} after the filaments.`)
                         : 'No colour needed mixing: each prints in one filament.');
                 }
                 return { ...out, title: 'Full-colour 3MF saved',
-                    stepsLabel: bands ? 'Before you print, in your slicer:' : 'To print it, in Bambu Studio:' };
+                    stepsLabel: bands ? 'Before you print, in your slicer:'
+                        : (prusa ? 'To print it, in PrusaSlicer:' : 'To print it, in Bambu Studio:') };
             }
             const lines = [];
             const fil = logic.filamentList(r.filaments);
@@ -1509,7 +1524,7 @@
            `exportShown` false (Export full colour is hidden, e.g. a resin printer
            chosen): the heights are said without pointing at a block that is not there.
            `slope_share` (viewer.printedSlopes) adds slopeHint's warning. */
-        printedHint({ distance_mm, layer_mm, first_layer_mm, segment_mm, exportShown = true, mode = 'cycle',
+        printedHint({ distance_mm, layer_mm, first_layer_mm, segment_mm, exportShown = true, mode = 'cycle', method,
             slope_share } = {}) {
             const d = logic.cleanDistance(distance_mm);
             const s = logic.cleanExport({ layer_mm, first_layer_mm, segment_mm });
@@ -1519,7 +1534,10 @@
                 : (mode === 'dither'
                     ? ` Each mix is small patches of its filaments, as the dithered patches print: ${s.segment_mm} mm `
                         + `long on the walls, ${CELL_TOP_MM} mm squares on flat tops.`
-                    : ' Each layer is one filament, in turn, as the layer bands print.');
+                    : (method === 'prusa'
+                        ? ' Each layer is one filament, in turn, as PrusaSlicer\'s ColorMix prints a mix (it picks its own '
+                            + 'short repeat close to the shares).'
+                        : ' Each layer is one filament, in turn, as the layer bands print.'));
             let seen;
             if (!d) {
                 seen = 'The model shows each mix as it really prints. Zoom in to see its layers; zoom out and they '

@@ -1049,9 +1049,11 @@ async def export_full_colour(path: str, ctx: Context, printer_id: str = "", meth
                              layer_mm: float = 0.0, first_layer_mm: float = 0.0, backing: str = "auto",
                              scale_unit: str = "mm", segment_mm: float = 0.0) -> str:
     """Save a full-colour model (make_full_colour first) for the slicer. method mixed (default): a 3MF
-    Bambu Studio 2.5.3+ opens with its own mixed filaments: filament k = tool k of printer_id (none:
+    Bambu Studio 2.9.2+ opens with its own mixed filaments: filament k = tool k of printer_id (none:
     the filaments it was mixed from), then one mixed filament per mix; it must be opened on its own as
-    a project on an empty plate, or Bambu Studio drops the mixes. method bands: every mix cut into layer
+    a project on an empty plate, or Bambu Studio drops the mixes (Snapmaker Orca: File > Import,
+    geometry only). method prusa: the same mixes as PrusaSlicer 2.9.6+ ColorMix extruders, whole
+    layers of each filament in turn; open with File > Open Project. method bands: every mix cut into layer
     bands, for any slicer that reads painted 3MF. method dither: every mix cut into small patches of
     its filaments scattered layer by layer (walls in segment_mm segments, 0 = 4 mm; tops in 1 mm
     squares), so tops mix too and no stripes; any slicer that reads painted 3MF. For bands and dither

@@ -1626,7 +1626,7 @@
                 distance_mm: prefs.mix.seen_mm, layer_mm: s.layer_mm, first_layer_mm: s.first_layer_mm,
                 segment_mm: s.segment_mm,
                 exportShown: mixView === 'printed' ? !!exportShows().show : true,
-                mode: L.printedMode(prefs.mix.method),
+                mode: L.printedMode(prefs.mix.method), method: prefs.mix.method,
             }));
         }
     }
@@ -1787,7 +1787,8 @@
         full.title = said.ready && canExport
             ? (method === 'bands' ? 'Save a 3MF that prints each mixed colour as thin bands of your filaments'
                 : (method === 'dither' ? 'Save a 3MF that prints each mixed colour as small patches of your filaments'
-                    : 'Save a 3MF whose colours open as mixed filaments in Bambu Studio'))
+                    : (method === 'prusa' ? 'Save a 3MF whose colours open as mixed extruders in PrusaSlicer'
+                        : 'Save a 3MF whose colours open as mixed filaments in Bambu Studio')))
             : (noteText || '');
         card.title = said.ready ? 'Save a card of small test tiles, one for each mix, to print first and compare'
             : (said.note || '');

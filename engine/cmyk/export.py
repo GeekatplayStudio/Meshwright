@@ -292,9 +292,17 @@ def write(mesh_mm, face_tool, filament_list, path: str, mixed: dict, name: str =
     return CE.write_3mf(mesh_mm, face_tool, palette, path, name=name, paint_all=True, mixed=mixed)
 
 
-# ---------------------------------------------------------------- full colour: Bambu Studio's mixed filaments
-# Bambu Studio 2.5.3 holds at most 32 physical filaments and 64 mixed ones after them
-# (Model.hpp MAX_PHYSICAL_FILAMENT_COUNT, MAX_MIXED_FILAMENT_COUNT).
+# ---------------------------------------------------------------- full colour: the slicers' mixed filaments
+# Bambu Studio holds at most 32 physical filaments and 64 mixed ones after them (Model.hpp
+# MAX_PHYSICAL_FILAMENT_COUNT, MAX_MIXED_FILAMENT_COUNT, from 2.9.1). It reads mixes from
+# a 3MF it did not write (mixed_filament_definitions, ExternalMixedFilament) from 2.9.2.
+BAMBU_MIN = "2.9.2"
+# PrusaSlicer's ColorMix ("virtual extruders"), 2–3 filaments a mix, came in 2.9.6. It
+# prints a mix as whole layers in a short repeat of its own near the shares; Prusa's
+# guide asks for layers of 0.15 mm at most, 0.1 mm better.
+PRUSA_MIN = "2.9.6"
+PRUSA_MAX_LAYER_MM = 0.15
+PRUSA_BEST_LAYER_MM = 0.1
 MAX_PHYSICAL = 32
 MAX_MIXES = 64
 # Full colour with Bambu Studio's mixed filaments: its guide suggests 0.2 mm mixed
@@ -305,7 +313,10 @@ MIXED_LAYER_MM = 0.2
 # slicer spells it the American way, and a person searching its settings for
 # "colour" would not find it).
 SUBLAYER_SETTING = "Mixed color sublayer"
-FULL_METHODS = ("mixed", "bands", "dither")
+FULL_METHODS = ("mixed", "prusa", "bands", "dither")
+# The methods where the slicer itself mixes: one mixed filament per mix, after the tools.
+MIXING_METHODS = ("mixed", "prusa")
+SLICER_OF = {"mixed": "Bambu Studio", "prusa": "PrusaSlicer"}
 
 
 def _ids(tools) -> str:
@@ -313,7 +324,7 @@ def _ids(tools) -> str:
     return "".join(str(t) for t in tools) if max(tools) <= 9 else "/".join(str(t) for t in tools)
 
 
-def mixed_definitions(recipes, numbers, tool_count: int) -> tuple:
+def mixed_definitions(recipes, numbers, tool_count: int, slicer: str = "Bambu Studio") -> tuple:
     """
     Paint states and Bambu Studio's `mixed_filament_definitions` for full-colour recipes.
 
@@ -330,9 +341,11 @@ def mixed_definitions(recipes, numbers, tool_count: int) -> tuple:
     Components are in ascending tool number, the order Bambu prints sublayers in.
     Returns (state of each recipe, [{state, tools, parts [[tool, percent]], row}], the
     definitions joined by ';'). Refused in words past MAX_PHYSICAL tools or MAX_MIXES.
+    PrusaSlicer numbers its mixes the same way (physical count + 1 on), and takes 2–3
+    filaments a mix too; `slicer` names the one the words are about.
     """
     if tool_count > MAX_PHYSICAL:
-        raise ExportError(f"Bambu Studio's mixed filaments work with at most {MAX_PHYSICAL} tools; this printer has "
+        raise ExportError(f"Exporting {slicer}'s mixed filaments works with at most {MAX_PHYSICAL} tools; this printer has "
                           f"{tool_count}. Choose the Layer bands method instead.")
     states, rows, seen = [], [], {}
     for parts in (r["parts"] for r in recipes):
@@ -351,13 +364,14 @@ def mixed_definitions(recipes, numbers, tool_count: int) -> tuple:
             elif len(by_tool) == 3:
                 row = f"{tools[0]},{tools[1]},1,1,50,g{_ids(tools)},w{'/'.join(str(p) for p in shares)},m0"
             else:
-                raise ExportError("A mix uses more than three filaments, which Bambu Studio's mixed filaments do not "
+                raise ExportError(f"A mix uses more than three filaments, which {slicer}'s mixed filaments do not "
                                   "take. Make full colour again, then export.")
             seen[key] = tool_count + 1 + len(rows)
             rows.append({"state": seen[key], "tools": tools, "parts": [list(p) for p in by_tool], "row": row})
         states.append(seen[key])
     if len(rows) > MAX_MIXES:
-        raise ExportError(f"This paint needs {len(rows)} mixed colours, more than the {MAX_MIXES} Bambu Studio takes. "
+        raise ExportError(f"This paint needs {len(rows)} mixed colours, more than the {MAX_MIXES} "
+                          f"{'Bambu Studio takes' if slicer == 'Bambu Studio' else 'this export takes'}. "
                           "Make full colour again with 64 colours or fewer, or choose the Layer bands method.")
     return states, rows, ";".join(r["row"] for r in rows)
 
@@ -374,13 +388,31 @@ def project_settings(filament_list, definitions: str) -> dict:
             "mixed_filament_definitions": definitions}
 
 
+def prusa_spectrum(filament_list, rows) -> dict:
+    """
+    PrusaSlicer's mixed filaments (PRUSA_SPECTRUM, its format version 1): the tools in
+    order, with their colours, and one "virtual extruder" per mix, numbered as
+    mixed_definitions numbers them, its shares as fractions (PrusaSlicer evens them to
+    a sum of 1 itself). The colours of the tools become the printer's extruder colours
+    in PrusaSlicer, which is what makes the mixes it predicts match.
+    """
+    return {
+        "version": 1,
+        "physical_extruders": [{"id": number, "color": f["hex"]} for number, f in enumerate(filament_list, start=1)],
+        "virtual_extruders": [{"id": int(r["state"]), "kind": "fullspectrum", "color": r["hex"],
+                               "components": [{"extruder": int(tool), "ratio": round(float(share) / 100.0, 4)}
+                                              for tool, share in r["parts"]]}
+                              for r in rows],
+    }
+
+
 def full_steps(method: str, layer_mm: float, first_layer_mm: float, backing, filament_list, mixes: int) -> list:
     """The slicer steps of a full-colour export, as plain sentences, in order."""
     if method == "dither":
         return slicer_steps(layer_mm, first_layer_mm, backing, filament_list) + [
             "Each mixed colour is cut into small patches of its filaments, so the preview in the slicer looks "
             "speckled up close. That is the mix: a step or two back it reads as one colour, sooner the shorter the patches."]
-    if method != "mixed":
+    if method not in MIXING_METHODS:
         return slicer_steps(layer_mm, first_layer_mm, backing, filament_list)
     colours = [f"T{f['tool']} {f['name']}" for f in filament_list if f["role"] == "colour"]
     unused = [f"T{f['tool']}" for f in filament_list if f["role"] != "colour"]
@@ -389,10 +421,32 @@ def full_steps(method: str, layer_mm: float, first_layer_mm: float, backing, fil
                ". Every colour here is one filament, so there are no mixed colours.")
     if unused:
         loaded += f" {_and(unused)} {'is' if len(unused) == 1 else 'are'} not used by this print."
-    steps = ["Open this file on its own in Bambu Studio 2.5.3 or later, on an empty plate (double-click it, or "
-             "File > Open). Added to a plate that has other things on it, the mixes are lost.", loaded,
+    if method == "prusa":
+        tools = len(filament_list)
+        steps = [f"Open this file in PrusaSlicer {PRUSA_MIN} or later with File > Open Project (Ctrl+O). Dragged in, "
+                 "double-clicked or imported, it comes in without its mixes.",
+                 loaded.replace("filaments come in as", "extruders come in as").replace("mixed colours", "mixed extruders")
+                 .replace("mixed colour", "mixed extruder"),
+                 f"Your printer in PrusaSlicer needs {tools} extruder{'s' if tools != 1 else ''} or more. Its extruder "
+                 "colours change to these filaments' colours, so the preview shows the mixes as they will print.",
+                 "PrusaSlicer prints a mix as whole layers of each filament in turn, in a short repeat close to these "
+                 f"shares. Use layers of {PRUSA_MAX_LAYER_MM:g} mm or thinner ({PRUSA_BEST_LAYER_MM:g} mm mixes best), "
+                 "so the layers blend."]
+        if backing:
+            steps.append(f"Set the object's extruder to {backing['tool']} ({backing['name']}): right-click it, "
+                         "Change extruder. That is the backing inside the walls.")
+            steps.append(f"Switch to Expert mode (top right), then under Print Settings > Multiple Extruders set "
+                         f"'Maximum width of a segmented region' to {SEGMENT_MM:g} mm, so only the outer walls are "
+                         "coloured and the inside is the backing.")
+        steps.append("Mixed colours work best on upright walls; flat tops show one filament.")
+        return steps
+    steps = [f"Open this file on its own in Bambu Studio {BAMBU_MIN} or later, on an empty plate (double-click it, or "
+             "File > Open). Added to a plate that has other things on it, the mixes are lost.",
+             "In Snapmaker Orca, bring it in with File > Import on an empty plate instead, and choose geometry "
+             "only if asked: opening it as a project would replace your printer settings.", loaded,
              f"Turn on '{SUBLAYER_SETTING}' under Quality for the smoothest mixes. Bambu's guide suggests "
-             f"{MIXED_LAYER_MM:g} mm layers with a 0.4 mm nozzle."]
+             f"{MIXED_LAYER_MM:g} mm layers with a 0.4 mm nozzle.",
+             "When you save, use File > Save Project As, so this file stays as Meshwright saved it."]
     if backing:
         steps.append(f"Set the object's filament to {backing['tool']} ({backing['name']}): right-click it, "
                      "Change filament. That is the backing inside the walls.")
