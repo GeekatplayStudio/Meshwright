@@ -290,13 +290,28 @@ halves:
   (**Gap between the parts**, 5 mm to start), so they are two pieces: they appear in the pieces list,
   and right-click on one gives **Keep only these** to export it on its own.
 
-- **Join the parts with** (with both parts kept) — *None*, *Pins* or *Dowels*, so the parts go
-  back together in the right place, and one way only:
+- **Join the parts with** (with both parts kept) — *None*, *Pins*, *Dowels*, *Snap* or *Ball*, so
+  the parts go back together in the right place:
   - *Pins*: a round peg stands on the lower part and the upper part has a hole for it. The gap
     between the parts grows by itself so the peg is clear of the other part.
   - *Dowels*: both parts get a hole, and the dowels are printed as separate small pieces beside
     the model, standing up so they come out round. Better for a part that must sit flat on the
     bed with its cut face down.
+  - *Snap*: pins with a small ridge near the tip, and holes with a groove for it. Press the
+    parts together until they click: they are made to hold without glue, but print one pair
+    first to check the fit on your printer. The ridge stands 0.3 mm proud on a filament printer
+    and 0.15 mm on resin (resin is brittle: press gently and straight). A very short pin has no
+    room for its ridge, and the result says how long it needs to be.
+  - *Ball*: a ball on a short neck stands on the lower part, and the upper part has a round
+    socket whose mouth is a little narrower than the ball, so the ball clicks in and stays. The
+    part then turns all the way round and tilts until the cut faces meet (the result says about
+    how far; filing a bevel round the faces' edges lets it go further): for a posable
+    arm, leg or head. The parts sit a little apart once joined (the result says how much), so
+    they can move. A ball joint is for one limb: cut through one arm, leg or neck only. The ball
+    is 4 to 16 mm across, worked out from the cut face or typed in **Size across**, and the part
+    behind the cut face must be deep enough for the socket; where it is not, the result says so.
+    There is no dovetail: across a flat cut it has to slide in from the side, which a cut through
+    a figure rarely leaves room for.
 
   Meshwright puts the pin where the cut face has the most room, and a second, smaller **key pin**
   as far from it as it can where the part behind is deep enough, so the parts cannot be put
@@ -888,6 +903,24 @@ is sliced as a single-wall shell — one perimeter thick, no infill — whatever
 
 Inside-out models are turned the right way out on the way to the file, so a mesh a slicer used to
 read as a cavity comes out as a solid.
+
+### A printer for each part
+
+A model in two parts or more (cut on the **Cut** card, or one that came in pieces) shows **A printer for
+each part** at the bottom of the **Export file** card. Use it to print some parts on one printer and the rest
+on another: a face on a resin printer for its detail, the body on a filament printer for its size.
+
+1. Open **A printer for each part**. Each part is listed with its size; **Show** marks it in the view.
+2. Choose a printer for each part. Your own printers (**★ My printers**) come first; every part starts on
+   the printer chosen in **Print check**.
+3. Press **Save one file per printer** and choose where. Meshwright writes one file for each printer chosen,
+   named after the model and the printer, for example `robot - Creality K1 (3 parts).3mf`.
+
+A filament printer gets a 3MF with each part as its own object and its colours kept; a resin printer gets
+an STL, shape only, because resin prints one colour. A part bigger than its printer's plate, even turned, is
+still saved, and the result says which one: choose a bigger printer for it, scale the model down, or cut
+that part smaller. Over 64 separate parts is too many to list: join the small pieces first in **Separate
+pieces**, or export the whole model to one printer with **Export**.
 
 ## My printers — your own machines first
 

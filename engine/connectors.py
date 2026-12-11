@@ -8,6 +8,14 @@ A cut leaves two flat faces that meet. Here they get round holes and pins:
   hole for it.
 * **Dowels**: both cut faces have a hole, and the dowels are separate small parts
   printed beside the model (standing up, so they come out round).
+* **Snap pins** (2.12.0): pins with a ridge near the tip and a groove in the hole, so
+  the parts click together and hold without glue.
+* **Ball joint** (2.12.0): a ball on a neck stands on the lower part's cut face and the
+  upper part has a round socket whose mouth is a little narrower than the ball, so it
+  clicks in and then turns and tilts: for a posable arm or head. One per cut.
+
+A dovetail is not offered: across a flat cut it has to slide in from the side, so its
+slot must open at the model's edge, which a cut through a figure rarely allows.
 
 **Keyed.** Two pins of different sizes on the main cut face, so the parts cannot be
 put together turned round. Every other separate outline of the cut (each leg of a
@@ -40,7 +48,18 @@ from __future__ import annotations
 
 import numpy as np
 
-KINDS = ("pin", "dowel")
+KINDS = ("pin", "dowel", "snap", "ball")
+# How far a snap pin's ridge stands proud of the hole wall: what has to give as it goes
+# in (beyond the clearance). Filament bends a little more than resin, which cracks.
+SNAP_PROUD_MM = {"fdm": 0.3, "resin": 0.15}
+# A ball joint: the ball's diameter (auto between these), how much narrower than the
+# ball the socket's mouth is across (what clicks), the neck's share of the ball's
+# radius, and how far apart the parts sit (so they can tilt): at least BALL_GAP_MM.
+BALL_MIN_MM, BALL_MAX_MM = 4.0, 16.0
+BALL_GRIP_MM = {"fdm": 0.3, "resin": 0.2}
+BALL_NECK = 0.55
+BALL_GAP_MM = 1.5
+ARC = 14                        # steps round a ball's curve
 # Clearance per side between a pin and its hole, by technology: a common starting point
 # for a slip fit, not a published figure. The person can change it, and the card says to
 # try a test print first.
@@ -183,7 +202,7 @@ def depth_for(d: float, fits: float, wall: float, typed=None, word: str = "pin")
     depth = float(min(np.clip(1.5 * d, 4.0, 20.0), room_for))
     if depth < least:
         raise ConnectorError(f"The part behind this cut face is too thin for holes {least:g} mm deep with "
-                             f"{wall:g} mm of wall. Move the cut to a thicker place, or cut without pins.")
+                             f"{wall:g} mm of wall. Move the cut to a thicker place, or cut without {word}s.")
     return depth
 
 
@@ -245,9 +264,9 @@ def plan(rings, *, clearance: float, wall: float, depth_room, diameter=None, dep
         try:
             points, r, spacing = grid_for(grids, k, own, area, total, grid)
             if not len(points):
-                raise ConnectorError(too_narrow(wall))
+                raise ConnectorError(too_narrow(wall, word))
             centre, most = _best_near(own, points[int(np.argmax(r))], spacing)
-            d = sizes(most, clearance, wall, diameter)
+            d = sizes(most, clearance, wall, diameter, word)
             need = hole_radius(d / 2 + clearance) + wall
             pin_depth = depth_for(d, depth_room(centre, need) - clearance - wall, wall, depth, word)
         except ConnectorError as why:
@@ -264,7 +283,7 @@ def plan(rings, *, clearance: float, wall: float, depth_room, diameter=None, dep
             else:
                 notes.append(note)
     if not pins:
-        raise refusal or ConnectorError(too_narrow(wall))
+        raise refusal or ConnectorError(too_narrow(wall, word))
     if skipped > 0 and len(groups) - skipped >= MAX_PINS:
         notes.append(f"Only the {MAX_PINS} largest parts of the cut face were given pins.")
     if technology == "fdm" and min(p["d"] for p in pins) < 3.0:
@@ -424,31 +443,138 @@ def orient(vertices, faces, want):
     return faces
 
 
-def sizes(most_room: float, clearance: float, wall: float, diameter=None):
+def _limits(word: str):
+    """(smallest, largest, smallest on Auto, largest on Auto, what it is called) for a kind."""
+    if word == "ball joint":
+        return BALL_MIN_MM, BALL_MAX_MM, BALL_MIN_MM, BALL_MAX_MM, "ball"
+    return MIN_DIAMETER_MM, MAX_DIAMETER_MM, 3.0, 10.0, "pin"
+
+
+def sizes(most_room: float, clearance: float, wall: float, diameter=None, word: str = "pin"):
     """
-    A pin's diameter: as asked, or about half the room at the best point, rounded to
-    half a millimetre and kept between 3 and 10 mm (down to 2 where no more fits),
-    never more than fits with its clearance and wall round it, measured to the hole's
-    corners. Raises ConnectorError when not even the smallest fits.
+    A pin's (or a ball's) diameter: as asked, or about half the room at the best point,
+    rounded to half a millimetre and kept between 3 and 10 mm (a ball: 4 to 16; down to
+    the smallest where no more fits), never more than fits with its clearance and wall
+    round it, measured to the hole's corners. Raises ConnectorError when not even the
+    smallest fits.
     """
+    least, most, auto_lo, auto_hi, what = _limits(word)
     fits = 2.0 * ((most_room - wall) * np.cos(np.pi / SEGMENTS) - clearance)
     if diameter:
         d = float(diameter)
-        if not MIN_DIAMETER_MM <= d <= MAX_DIAMETER_MM:
-            raise ConnectorError(f"Choose a pin between {MIN_DIAMETER_MM:g} and {MAX_DIAMETER_MM:g} mm across.")
+        if not least <= d <= most:
+            raise ConnectorError(f"Choose a {what} between {least:g} and {most:g} mm across.")
         if d > fits + 1e-9:
-            if fits >= MIN_DIAMETER_MM:
-                raise ConnectorError(f"A {d:g} mm pin does not fit this cut face with {wall:g} mm of wall round "
+            if fits >= least:
+                raise ConnectorError(f"A {d:g} mm {what} does not fit this cut face with {wall:g} mm of wall round "
                                      f"it. The largest that fits is {np.floor(fits * 2) / 2:g} mm: choose that, "
                                      "or leave the size on Auto.")
-            raise ConnectorError(too_narrow(wall))
+            raise ConnectorError(too_narrow(wall, word))
         return d
-    if fits < MIN_DIAMETER_MM:
-        raise ConnectorError(too_narrow(wall))
-    d = float(np.clip(np.round(most_room * 0.5 * 2) / 2, 3.0, 10.0))
+    if fits < least:
+        raise ConnectorError(too_narrow(wall, word))
+    d = float(np.clip(np.round(most_room * 0.5 * 2) / 2, auto_lo, auto_hi))
     return float(min(d, np.floor(fits * 2) / 2))
 
 
-def too_narrow(wall: float) -> str:
-    return (f"The cut face is too narrow for a pin of {MIN_DIAMETER_MM:g} mm with {wall:g} mm of wall round it. "
-            "Move the cut to a thicker place, or cut without pins.")
+# ------------------------------------------------------------------ revolved shapes
+def _arc(cx_h, radius, h_from, h_to, steps=ARC):
+    """(r, h) points on a circle of `radius` round the axis point at height cx_h, from height
+    h_from to h_to (both on the circle), the right-hand half (r >= 0)."""
+    a0 = np.arcsin(np.clip((h_from - cx_h) / radius, -1.0, 1.0))
+    a1 = np.arcsin(np.clip((h_to - cx_h) / radius, -1.0, 1.0))
+    angles = np.linspace(a0, a1, steps + 1)
+    return [(float(radius * np.cos(a)), float(cx_h + radius * np.sin(a))) for a in angles]
+
+
+def snap_profiles(d: float, depth: float, clearance: float, technology: str = "fdm"):
+    """
+    A snap pin as two outlines turned round its axis, (radius, height) from the cut face
+    outward: the peg, with a ridge near its tip, and the hole, with the groove the ridge
+    clicks into (the clearance all round it once in). The last point of each is on the
+    axis: the end. Returns (peg, hole, ridge proud of the hole wall in mm).
+    """
+    r, c = d / 2, clearance
+    proud = SNAP_PROUD_MM.get(technology, 0.3)
+    bump = c + proud                                   # the ridge, out from the peg
+    if depth < 2 * bump + 0.6 - 1e-9:
+        raise ConnectorError(f"A snap pin {depth:g} mm long has no room for its ridge with {c:g} mm of clearance: "
+                             f"it needs to be at least {np.ceil((2 * bump + 0.6) * 2) / 2:g} mm long. Choose a smaller "
+                             "clearance, move the cut to a thicker place, or use plain pins.")
+    at = float(max(2 * bump + 0.5, 0.6 * depth))       # the ridge's crest, from the face
+    at = min(at, depth - bump - 0.3)
+    peg = [(r, 0.0), (r, at - bump), (r + bump, at), (r, at + bump), (r, depth), (0.0, depth)]
+    h = r + c
+    hole = [(h, 0.0), (h, at - bump), (h + bump, at), (h, at + bump), (h, depth + c), (0.0, depth + c)]
+    return peg, hole, proud
+
+
+def ball_profiles(ball: float, clearance: float, technology: str = "fdm"):
+    """
+    A ball joint as two outlines turned round the axis, (radius, height) from each cut
+    face outward: the ball on its neck (lower part) and the socket (upper part), with
+    the parts `gap` apart once joined. The socket's mouth is BALL_GRIP_MM narrower across
+    than the ball, so the ball clicks past it and stays. Returns (ball, socket, facts).
+    """
+    R, c = ball / 2, clearance
+    Rs = R + c
+    grip = BALL_GRIP_MM.get(technology, 0.3)
+    mouth = R - grip / 2                               # radius of the socket's mouth
+    neck = BALL_NECK * R
+    below = float(np.sqrt(max(Rs * Rs - mouth * mouth, 0.0)))   # mouth below the ball's centre
+    gap = float(max(BALL_GAP_MM, np.sqrt(max(R * R - neck * neck, 0.0)) - below + 0.5))
+    centre = gap + below                               # from the lower cut face
+    neck_top = centre - float(np.sqrt(R * R - neck * neck))
+    ball_shape = [(neck, 0.0)] + _arc(centre, R, neck_top, centre + R)
+    ball_shape[-1] = (0.0, centre + R)
+    socket = _arc(below, Rs, 0.0, below + Rs)          # from the upper cut face
+    socket[0] = (mouth, 0.0)
+    socket[-1] = (0.0, below + Rs)
+    # How far it tilts before the neck meets the mouth's rim (the faces may meet sooner).
+    tilt = np.degrees(np.arctan2(mouth, below) - np.arcsin(min(1.0, (neck + c) / Rs)))
+    facts = {"gap": gap, "neck": 2 * neck, "mouth": 2 * mouth, "height": centre + R,
+             "socket_depth": below + Rs, "tilt": float(max(0.0, tilt)), "grip": grip}
+    return ball_shape, socket, facts
+
+
+def revolved(profile, centre, n, u, v, start: int, cavity: bool):
+    """
+    Corners and faces of `profile` ((r, h) pairs, the first on the cut face, the last on
+    the axis) turned round the axis through `centre` along `n`. Corners are numbered from
+    `start`; faces face out of the solid (`cavity`: into the hollow, as a hole's walls
+    do). Returns (corners, faces, ids of the ring on the cut face).
+    """
+    corners, faces, rings = [], [], []
+    count = start
+    for r, h in profile[:-1]:
+        pts = ring(centre + n * h, u, v, hole_radius(r))
+        corners.append(pts)
+        rings.append(np.arange(count, count + len(pts)))
+        count += len(pts)
+    apex_r, apex_h = profile[-1]
+    corners.append((centre + n * apex_h)[None])
+    apex = count
+    allp = np.vstack(corners)
+    sign = -1.0 if cavity else 1.0
+
+    def want(face_ids, a, b):
+        (r0, h0), (r1, h1) = a, b
+        nr, nh = (h1 - h0), -(r1 - r0)                   # the outline's outward normal
+        mid = allp[face_ids - start].mean(axis=1) - centre
+        radial = mid - np.outer(mid @ n, n)
+        lengths = np.linalg.norm(radial, axis=1, keepdims=True)
+        radial = radial / np.maximum(lengths, 1e-12)
+        return sign * (nr * radial + nh * n[None])
+
+    for k in range(len(rings) - 1):
+        f = tube(rings[k], rings[k + 1])
+        faces.append(orient(allp, f - start, want(f, profile[k], profile[k + 1])) + start)
+    f = fan(rings[-1], apex)
+    faces.append(orient(allp, f - start, want(f, profile[-2], profile[-1])) + start)
+    return allp, np.vstack(faces), rings[0]
+
+
+def too_narrow(wall: float, word: str = "pin") -> str:
+    least, _, _, _, what = _limits(word)
+    return (f"The cut face is too narrow for a {what} of {least:g} mm with {wall:g} mm of wall round it. "
+            f"Move the cut to a thicker place, or cut without {word}s.")

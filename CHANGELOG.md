@@ -2,6 +2,31 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.12.0] - 2026-12-10
+
+**Joints that click, and a printer for each part.**
+
+### Added
+- **Snap pins.** A new way to join the two halves of a cut: pins with a small ridge near the tip
+  that click into a groove in the hole, made to hold without glue (print one pair first to check
+  the fit). The ridge is sized for filament or resin, from the printer you chose.
+- **Ball joint.** For a limb cut off a figure: a ball on a neck on one part, a socket on the other.
+  It clicks in and turns, so an arm or a head can be posed. On Auto the ball is 4 to 16 mm, sized
+  from the cut face, so an arm 8 mm thick takes one. The Cut card says how big the ball is, how far
+  it tilts before the cut faces meet, and how to print it. A cut through more than one limb, or a cut face too
+  small for a 4 mm ball, is refused with what to do instead.
+- **A printer for each part.** A model of several parts (a cut model, or one that came in pieces)
+  can now be saved as one file per printer: choose a printer for each part on the Export card, and
+  each printer gets its own file, named after it. A filament printer gets a 3MF with the colours
+  kept; a resin printer gets an STL. A part too big for the printer you chose is still saved, and
+  you are told which one and what to do. Saving again over the same names says which files it
+  replaced, and anything that would be refused is said before the Save dialog opens.
+- MCP: `list_parts` and `export_by_printer` (92 tools). `cut_plane` takes `"snap"` and `"ball"`.
+
+### Fixed
+- A PrusaSlicer 3MF painted with more than 16 filaments now opens with the right colours on the
+  parts painted with filament 17 and up.
+
 ## [2.11.1] - 2026-12-10
 
 **Smaller fixes from the open list.**

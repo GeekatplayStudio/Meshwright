@@ -353,7 +353,7 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
     rings each side's cap leaves open, each side's new faces, the dowels as
     (corners, faces) or None, what was made, the gap the pins need in model units).
 
-    `spec`: kind ("pin" or "dowel"), diameter (0: worked out), depth (0: worked out),
+    `spec`: kind ("pin", "dowel", "snap" or "ball"), diameter (0: worked out), depth (0: worked out),
     clearance, wall, count (1, or 2 for a key pin), technology, all in mm; unit: mm in
     one unit of the model.
     """
@@ -361,9 +361,15 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
 
     kind = spec.get("kind")
     if kind not in CON.KINDS:
-        raise CutError("Choose pins or dowels.")
+        raise CutError("Choose pins, dowels, snap pins or a ball joint.")
     unit = float(spec.get("unit") or 1.0)
     c, wall = float(spec.get("clearance", 0.2)), float(spec.get("wall", 1.2))
+    technology = spec.get("technology", "fdm")
+    word = {"snap": "snap pin", "ball": "ball joint"}.get(kind, kind)
+    # The room a pin is planned with: a snap pin's hole has a groove round it (a ball
+    # joint's socket is the ball and its clearance, as a hole is).
+    proud = CON.SNAP_PROUD_MM.get(technology, 0.3)
+    plan_c = 2 * c + proud if kind == "snap" else c
     # Planned in millimetres, in the cut's flat view: across the plane, and how far from it.
     view = view or _FaceView(V, Fo, side, on_plane, n, origin, unit)
     if not view.loops:
@@ -375,10 +381,39 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
         return min(b.within(point, radius) for b in behind)
 
     try:
-        pins, skipped, notes = CON.plan(rings, clearance=c, wall=wall, depth_room=depth_room,
-                                        diameter=spec.get("diameter") or None, depth=spec.get("depth") or None,
-                                        keyed=int(spec.get("count", 2)) >= 2,
-                                        technology=spec.get("technology", "fdm"), word=kind, grids=view.grids)
+        pins, skipped, notes = CON.plan(rings, clearance=plan_c, wall=wall, depth_room=depth_room,
+                                        diameter=spec.get("diameter") or None,
+                                        depth=(spec.get("depth") or None) if kind != "ball" else None,
+                                        keyed=int(spec.get("count", 2)) >= 2 and kind != "ball",
+                                        technology=technology, word=word, grids=view.grids)
+    except CON.ConnectorError as why:
+        raise CutError(str(why)) from why
+    ball = None
+    if kind == "ball":
+        if len(pins) > 1 or skipped:
+            raise CutError(f"A ball joint joins one limb, and this cut passes through {len(pins) + skipped} separate "
+                           "places. Move the cut so it crosses one arm, leg or neck only, or use pins.")
+        p = pins[0]
+        _, _, ball = CON.ball_profiles(p["d"], c, technology)
+        need = CON.hole_radius(p["d"] / 2 + c) + wall
+        room_for = depth_room(np.array([p["x"], p["y"]]), need) - wall
+        if room_for < ball["socket_depth"] - 1e-9:
+            raise CutError(f"The socket for a {p['d']:g} mm ball needs {ball['socket_depth']:.1f} mm of material "
+                           f"behind the cut face with {wall:g} mm of wall, and there is {max(room_for, 0):.1f} mm. "
+                           "Move the cut to a thicker place, choose a smaller ball, or use pins.")
+        p["depth"] = ball["socket_depth"]
+        # The flat cut faces meet when the upper part has turned far enough to close the gap
+        # at the face's edge nearest the axis: that, not the neck, usually stops it first.
+        edge = float(CON.room(rings, np.array([[p["x"], p["y"]]]))[0])
+        if edge > 0:
+            ball["tilt"] = min(ball["tilt"], float(np.degrees(np.arcsin(min(1.0, ball["gap"] / edge)))))
+    profiles = {}
+    try:
+        for p in pins:
+            if kind == "snap":
+                profiles[id(p)] = CON.snap_profiles(p["d"], p["depth"], c, technology)[:2]
+            elif kind == "ball":
+                profiles[id(p)] = CON.ball_profiles(p["d"], c, technology)[:2]
     except CON.ConnectorError as why:
         raise CutError(str(why)) from why
 
@@ -408,6 +443,15 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
     cu = c / unit
     for p in pins:
         centre = (p["x"] * u + p["y"] * v) / unit + h0 * n
+        if kind in ("snap", "ball"):
+            male, female = profiles[id(p)]
+            for shape, which, cavity in ((male, -1, False), (female, 1, True)):
+                pts, made_faces, on_face = CON.revolved([(a / unit, b / unit) for a, b in shape], centre, n, u, v,
+                                                        base[0], cavity)
+                add(pts)
+                holes[which].append(on_face)
+                faces[which].append(made_faces)
+            continue
         r, depth = p["d"] / 2 / unit, p["depth"] / unit
         hole_r = CON.hole_radius(r + cu)
         if kind == "dowel":
@@ -452,6 +496,13 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
 
     main = pins[0]
     key = next((p for p in pins if p["role"] == "key"), None)
+    if kind == "snap":
+        notes = notes + ["Snap pins are made to hold without glue: press the parts together until they click. "
+                         "Print one pair first to check the fit on your printer. "
+                         + ("Resin is brittle, so press gently and straight; if one cracks, glue it."
+                            if technology == "resin" else
+                            "In your slicer, lay the part with the holes on its cut face, and stand the part with "
+                            "the pins on another flat face, pins pointing up.")]
     made = {"kind": kind, "count": len(pins), "keyed": key is not None,
             "diameter_mm": round(main["d"], 3), "key_diameter_mm": round(key["d"], 3) if key else None,
             "depth_mm": round(main["depth"], 3), "clearance_mm": round(c, 3), "wall_mm": round(wall, 3),
@@ -462,8 +513,21 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
                      for p in pins],
             "notes": notes,
             # For labels (taken out by cut): the circles to keep clear of, flat view, mm.
-            "_clear": [(p["x"], p["y"], CON.hole_radius(p["d"] / 2 + c)) for p in pins]}
-    gap_needed = (max(p["depth"] for p in pins) + 2.0) / unit if kind == "pin" else 0.0
+            "_clear": [(p["x"], p["y"], CON.hole_radius(p["d"] / 2 + plan_c)) for p in pins]}
+    if kind == "snap":
+        made["pin_length_mm"] = round(main["depth"], 3)
+        made["ridge_mm"] = round(proud, 3)
+    if ball is not None:
+        made.update({"ball_diameter_mm": round(main["d"], 3), "neck_mm": round(ball["neck"], 3),
+                     "apart_mm": round(ball["gap"], 3), "tilt_deg": round(ball["tilt"]),
+                     "socket_depth_mm": round(ball["socket_depth"], 3), "height_mm": round(ball["height"], 3),
+                     "keyed": False, "pin_length_mm": None})
+    if kind == "pin" or kind == "snap":
+        gap_needed = (max(p["depth"] for p in pins) + 2.0) / unit
+    elif ball is not None:
+        gap_needed = (ball["height"] + 2.0) / unit
+    else:
+        gap_needed = 0.0
     return (np.vstack(new) if new else np.zeros((0, 3))), holes, \
         {k: (np.vstack(v) if v else np.zeros((0, 3), dtype=np.int64)) for k, v in faces.items()}, dowels, made, \
         gap_needed

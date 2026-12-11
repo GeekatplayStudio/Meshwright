@@ -46,7 +46,9 @@
     const KEEPS = ['both', 'above', 'below'];
     // Pins and dowels across a cut (engine/connectors.py): what joins the parts, the
     // size across a pin may be (0 is Auto), the most clearance, and the printer's usual.
-    const JOINS = ['none', 'pin', 'dowel'];
+    const JOINS = ['none', 'pin', 'dowel', 'snap', 'ball'];
+    // What each join is called in a sentence.
+    const JOIN_WORD = { pin: 'pin', dowel: 'dowel', snap: 'snap pin', ball: 'ball joint' };
     const JOIN_MIN = 2;
     const JOIN_MAX = 20;
     const CLEARANCE_MAX = 1;
@@ -240,12 +242,18 @@
         /* The line under "Join the parts with": what the choice does, or why it cannot. */
         joinHint({ join = 'none', keep = 'both', dir = 'across' } = {}) {
             const d = logic.dir(dir);
-            if (keep !== 'both') return 'Pins and dowels join two parts: choose Both parts under Keep to add them.';
+            if (keep !== 'both') return 'Pins, dowels and joints join two parts: choose Both parts under Keep to add them.';
             if (join === 'pin') {
                 return `A pin on the ${d.lower} part fits a hole in the ${d.upper} part. The gap between the parts grows by itself to clear the pins.`;
             }
             if (join === 'dowel') return 'Holes in both parts, and separate dowels printed beside the model to push into them.';
-            return 'Pins: a peg on one part fits a hole in the other. Dowels: holes in both parts, and separate dowels to push in.';
+            if (join === 'snap') {
+                return `Pins with a ridge near the tip on the ${d.lower} part, and holes with a groove in the ${d.upper} part: press them together until they click. No glue.`;
+            }
+            if (join === 'ball') {
+                return `A ball on the ${d.lower} part clicks into a socket in the ${d.upper} part, so it turns and tilts: for a posable arm, leg or head. Cut through one limb only.`;
+            }
+            return 'Pins: a peg on one part fits a hole in the other. Dowels: holes in both parts, and separate dowels to push in. Snap pins click and hold. A ball joint turns.';
         },
 
         /* The label as typed: spaces tidied, empty is Auto (the next free letter), else
@@ -456,7 +464,7 @@
                 if (!s.ok) return { ok: false, error: s.error };
                 const c = logic.joinClearance(clearance);
                 if (!c.ok) return { ok: false, error: c.error };
-                connectors = { kind: join, diameter_mm: s.value, clearance_mm: c.value, count: keyed ? 2 : 1 };
+                connectors = { kind: join, diameter_mm: s.value, clearance_mm: c.value, count: keyed && join !== 'ball' ? 2 : 1 };
             }
             let labels = null;
             if (k === 'both' && label) {
@@ -519,7 +527,19 @@
         joinLines(con, dirKey) {
             const d = logic.dir(dirKey);
             const dowel = con.kind === 'dowel';
-            const word = dowel ? 'dowel' : 'pin';
+            const word = JOIN_WORD[con.kind] || 'pin';
+            if (con.kind === 'ball') {
+                const ballLines = [
+                    `Added a ${logic.mm(con.ball_diameter_mm || con.diameter_mm)} mm ball joint: the ball on the ${d.lower} part, `
+                        + `the socket ${logic.mm(con.socket_depth_mm || con.depth_mm)} mm deep in the ${d.upper} part, ${logic.fine(con.clearance_mm)} mm clearance.`,
+                    `Joined, the parts sit ${logic.mm(con.apart_mm)} mm apart, so it turns all the way round and tilts about ${Math.round(Number(con.tilt_deg) || 0)}° `
+                        + 'before the cut faces meet. To pose it further, file a bevel round the edge of the cut faces.',
+                    `In your slicer, lay the ${d.upper} part on its cut face (socket down) and stand the ${d.lower} part with the ball pointing up; `
+                        + 'the underside of the ball overhangs, so turn on supports for it if your slicer shows it sagging. '
+                        + 'Print one joint first to check the fit, then press the ball into the socket until it clicks.',
+                ];
+                return { lines: ballLines, notes: (Array.isArray(con.notes) ? con.notes : []).filter(n => typeof n === 'string' && n) };
+            }
             const n = Math.max(0, Math.round(Number(con.count) || 0));
             const across = con.keyed && Number(con.key_diameter_mm) > 0
                 ? `${logic.mm(con.diameter_mm)} and ${logic.mm(con.key_diameter_mm)} mm across`
@@ -535,7 +555,9 @@
             if (con.keyed) lines.push(`The smaller key ${word} means the parts only go together one way.`);
             lines.push(dowel
                 ? 'In your slicer, lay each part on its flat cut face for the cleanest print. Push the dowels into the holes to join the parts, with a little glue if you like.'
-                : `In your slicer, stand the ${d.lower} part with its pins pointing up, and lay the ${d.upper} part on its cut face. Push the parts together, with a little glue if you like.`);
+                : con.kind === 'snap'
+                    ? `In your slicer, stand the ${d.lower} part with its snap pins pointing up, and lay the ${d.upper} part on its cut face. Press the parts together until they click.`
+                    : `In your slicer, stand the ${d.lower} part with its pins pointing up, and lay the ${d.upper} part on its cut face. Push the parts together, with a little glue if you like.`);
             const without = Math.max(0, Math.round(Number(con.outlines_without) || 0));
             const notes = [];
             if (without > 0) {
@@ -591,7 +613,7 @@
                 const labelled = cut.labels && typeof cut.labels === 'object'
                     ? logic.labelLines(cut.labels) : { lines: [], notes: [] };
                 const con = cut.connectors;
-                if (con && typeof con === 'object' && (con.kind === 'pin' || con.kind === 'dowel')) {
+                if (con && typeof con === 'object' && JOINS.includes(con.kind) && con.kind !== 'none') {
                     const join = logic.joinLines(con, d.key);
                     const notes = [...join.notes, ...labelled.notes];
                     return {
@@ -1131,7 +1153,9 @@
         });
         $('cutJoinHint').textContent = logic.joinHint({ join: prefs.join, keep: prefs.keep, dir: prefs.dir });
         $('cutJoinMore').classList.toggle('hidden', !both || prefs.join === 'none');
-        $('cutJoinKeyText').textContent = `Add a smaller key ${prefs.join === 'dowel' ? 'dowel' : 'pin'} so they only fit one way`;
+        $('cutJoinKeyText').textContent = `Add a smaller key ${JOIN_WORD[prefs.join] || 'pin'} so they only fit one way`;
+        // A ball turns anyway: there is nothing to key.
+        $('cutJoinKey').closest('label').classList.toggle('hidden', prefs.join === 'ball');
         $('cutJoinClear').placeholder = logic.fine(logic.clearanceUsual(printerNow().technology));
         renderLabel();
     }

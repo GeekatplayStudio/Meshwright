@@ -684,7 +684,10 @@ async def cut_plane(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_
 
     connectors (keep "both" only): "pin" (a peg on the lower part, a hole in the upper; the gap grows
     to clear the peg) or "dowel" (holes in both, the dowels as separate parts beside the model), so
-    the parts go back together one way only. diameter_mm and depth_mm 0 = worked out from the cut
+    the parts go back together one way only; "snap" (pins with a ridge near the tip that click into
+    grooved holes and hold without glue) or "ball" (a ball on a neck on the lower part that clicks
+    into a socket in the upper one, so the part turns and tilts: one limb per cut; no key; the
+    result says how far apart the parts sit and how far it tilts). diameter_mm and depth_mm 0 = worked out from the cut
     face; clearance_mm per side (default 0.2 for filament, 0.1 for resin); count 2 adds a smaller
     key pin where there is room and depth for it; scale_unit: what one unit of the model is ("mm",
     "cm", "in"), so the sizes are true millimetres. Each separate outline of the cut gets a pin
@@ -1166,6 +1169,26 @@ async def export_model(path: str, ctx: Context, format: str = "", scale_unit: st
     up in it, so each plate is a plain 3MF that opens on the printer and filaments already chosen."""
     fmt = (format or os.path.splitext(path)[1].lstrip(".") or "stl").lower()
     return await _run(ctx, service.export_model, path, fmt, scale_unit, align_origin, parts)
+
+
+@mcp.tool(**_hints("List the parts", **LOOK))
+async def list_parts(ctx: Context, scale_unit: str = "mm") -> str:
+    """The model's parts in order (its pieces grouped where they touch): each one's size in mm and
+    its box corners, and `key` for export_by_printer. After a cut, part 1 is usually the lower one."""
+    return await _run(ctx, service.parts_overview, scale_unit)
+
+
+@mcp.tool(**_hints("Save one file per printer", **SAVE))
+async def export_by_printer(path: str, printers: list[str], ctx: Context, key: str = "", scale_unit: str = "mm",
+                            align_origin: bool = True) -> str:
+    """Give each part its own printer and save one file per printer beside `path`, named after the
+    model and the printer ("Robot - Elegoo Mars 5 Ultra (1 part).stl"). printers: one printer id per
+    part, in list_parts order (ids from list_printers or list_my_printers); always pass key from
+    list_parts, so a model changed in between is refused rather than given to the wrong parts. A file of
+    the same name already there is replaced (named in `replaced`). A filament printer gets a 3MF (each part its own object, with
+    the filament colours); a resin printer gets an STL (one colour). A part bigger than its printer's
+    plate is still saved, and the result's notes say which, so a bigger printer can be chosen."""
+    return await _run(ctx, service.export_by_printer, path, printers, key, scale_unit, align_origin)
 
 
 @mcp.tool(**_hints("Slicers on this PC", **LOOK))

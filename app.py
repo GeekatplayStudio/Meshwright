@@ -1329,6 +1329,26 @@ class AppApi:
             return {"success": False, "canceled": True}
         return self.svc.export_model(path, fmt, scale_unit, align_origin, parts=bool(parts))
 
+    @_guarded
+    def parts_overview(self, scale_unit: str = "mm") -> dict:
+        """The model's parts, each one's size and box, for "A printer for each part"."""
+        return self.svc.parts_overview(scale_unit)
+
+    @_guarded
+    def export_by_printer(self, printers, key: str = "", scale_unit: str = "mm", align_origin: bool = True) -> dict:
+        """
+        One file per printer, each with the parts given that printer (engine/part_printers.py):
+        asks where to save once, then names each file after the model and the printer. What
+        would be refused (a changed parts list, a printer gone, too many colours) is refused
+        before the dialog opens.
+        """
+        self.svc.export_by_printer("", printers, key, scale_unit, align_origin, check=True)
+        path = self._save_dialog(self.svc.default_fixed_export_name(".3mf"),
+                                 ("3MF (*.3mf)", "All files (*.*)"))
+        if not path:
+            return {"success": False, "canceled": True}
+        return self.svc.export_by_printer(path, printers, key, scale_unit, align_origin)
+
     # ------------------------------------------------------------------ make printable
     @_guarded
     @_heavy("make_printable")

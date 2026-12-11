@@ -38,6 +38,7 @@ from engine.flow import FlowMixin
 from engine.orient_service import OrientMixin
 from engine.plinth_service import PlinthMixin
 from engine.hollow_service import HollowMixin
+from engine.part_printers import PartPrinterMixin
 
 MAX_SHELLS = 200
 REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it well enough without a bake
@@ -442,7 +443,7 @@ class _State:
             yield from self._store.pending(tree)
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, ParkMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, PartPrinterMixin, ParkMixin):
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
@@ -1755,7 +1756,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         its texture, colour and filament exactly; the cut faces take the commonest of
         the faces around them. One Undo takes it back.
 
-        `connectors` (both parts kept): {"kind": "pin" or "dowel", "diameter_mm" (0:
+        `connectors` (both parts kept): {"kind": "pin", "dowel", "snap" (pins with a ridge that
+        click into grooved holes) or "ball" (a ball joint that turns: one limb only), "diameter_mm" (0:
         worked out from the cut face), "depth_mm" (0: worked out), "clearance_mm" (per
         side; default by the printer's kind), "count" (2: a smaller key pin as well)}.
         The wall round each is the printer's (Print check): a pin is refused where there
@@ -1777,7 +1779,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                    f"{length:.4g} mm along it.")
             spec = self._connector_spec(connectors)
             if spec and keep != "both":
-                raise ServiceError("Pins and dowels join two parts: choose Keep both parts to add them.")
+                raise ServiceError("Pins, dowels and joints join two parts: choose Keep both parts to add them.")
             label = self._label_spec(labels)
             if label and keep != "both":
                 raise ServiceError("Labels mark the two faces that go together: choose Keep both parts to add them.")
@@ -1843,7 +1845,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         if not connectors:
             return None
         if not isinstance(connectors, dict):
-            raise ServiceError("Pins need a kind: pin or dowel.")
+            raise ServiceError("Joins need a kind: pin, dowel, snap or ball.")
         kind = str(connectors.get("kind") or "none").lower()
         if kind in ("none", "off", ""):
             return None

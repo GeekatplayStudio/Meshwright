@@ -241,3 +241,113 @@ def test_pins_need_both_parts(svc):
     with pytest.raises(ServiceError, match="Keep both parts"):
         svc.cut_plane([0, 0, 1], 30.0, "above", None, {"kind": "pin"})
     assert svc.cut_plane([0, 0, 1], 30.0, "both", None, {"kind": "none"})["success"]
+
+
+# ------------------------------------------------------------------ snap pins and ball joints (2.12.0)
+@pytest.mark.parametrize("kind", ["snap", "ball"])
+def test_snap_pins_and_ball_joints_leave_every_part_closed(kind):
+    out = _cut(_cylinder(), kind)
+    whole = trimesh.Trimesh(out["vertices"], out["faces"], process=False)
+    assert whole.is_watertight and whole.is_winding_consistent
+    pieces = whole.split(only_watertight=False)
+    assert len(pieces) == 2 and all(p.is_watertight and p.volume > 0 for p in pieces)
+    made = out["info"]["connectors"]
+    lower_top = whole.vertices[np.unique(whole.faces[out["part"] == 0])][:, 2].max()
+    upper_bottom = whole.vertices[np.unique(whole.faces[out["part"] == 1])][:, 2].min()
+    assert upper_bottom > lower_top, "shown apart: the ball or pins stand clear of the other part"
+    assert made["kind"] == kind
+
+
+def test_a_snap_pins_ridge_clicks_into_its_groove_with_the_clearance():
+    d, depth, c = 6.0, 9.0, 0.2
+    peg, hole, proud = CON.snap_profiles(d, depth, c, "fdm")
+    crest = max(peg[:-1], key=lambda p: p[0])
+    groove = max(hole[:-1], key=lambda p: p[0])
+    assert crest[1] == pytest.approx(groove[1]), "the ridge sits in the groove"
+    assert groove[0] - crest[0] == pytest.approx(c), "once in, the clearance all round"
+    assert crest[0] - hole[0][0] == pytest.approx(proud), "what has to give on the way in"
+    assert 0 < crest[1] < depth and peg[-1] == (0.0, depth)
+
+
+def test_a_ball_clicks_past_the_mouth_turns_and_sits_with_the_clearance():
+    D, c = 10.0, 0.2
+    ball, socket, facts = CON.ball_profiles(D, c, "fdm")
+    R = D / 2
+    mouth = socket[0][0]
+    assert mouth < R, "narrower than the ball: it clicks in and stays"
+    assert R - mouth == pytest.approx(CON.BALL_GRIP_MM["fdm"] / 2)
+    assert ball[0][0] + c < mouth, "the neck turns in the mouth"
+    # Joined, the upper face sits `gap` above the lower one: every socket point is R + c
+    # from the ball's centre, and every ball point R.
+    centre = facts["gap"] + np.sqrt((R + c) ** 2 - mouth ** 2)
+    for r, h in socket:
+        assert np.hypot(r, h + facts["gap"] - centre) == pytest.approx(R + c, abs=1e-9)
+    for r, h in ball[1:]:
+        assert np.hypot(r, h - centre) == pytest.approx(R, abs=1e-9)
+    assert facts["gap"] >= CON.BALL_GAP_MM and 10 < facts["tilt"] < 80
+
+
+def test_the_ball_joint_on_the_model_says_how_it_moves():
+    made = _cut(_cylinder(), "ball")["info"]["connectors"]
+    assert made["count"] == 1 and made["keyed"] is False
+    assert made["ball_diameter_mm"] == made["diameter_mm"] >= CON.BALL_MIN_MM
+    assert made["apart_mm"] >= CON.BALL_GAP_MM and made["tilt_deg"] > 0
+    assert made["socket_depth_mm"] == made["depth_mm"]
+
+
+def test_a_ball_joint_is_for_one_limb_and_needs_room():
+    legs = trimesh.util.concatenate([trimesh.creation.cylinder(radius=8, height=40, sections=64)
+                                     .apply_translation([x, 0, 0]) for x in (-15, 15)])
+    with pytest.raises(CUT.CutError, match="joins one limb"):
+        _cut(legs, "ball")
+    with pytest.raises(CUT.CutError, match="too narrow for a ball of 4 mm"):
+        _cut(_cylinder(r=3.0), "ball")
+    with pytest.raises(CUT.CutError, match="Choose a ball between 4 and 16 mm"):
+        _cut(_cylinder(), "ball", diameter=3.0)
+    with pytest.raises(CUT.CutError, match="Choose a ball between 4 and 16 mm"):
+        _cut(_cylinder(), "ball", diameter=18.0)
+    with pytest.raises(CUT.CutError, match="socket for a 5 mm ball"):
+        flat = trimesh.creation.box(extents=[60, 60, 8])
+        _cut(flat, "ball", diameter=5.0)
+
+
+@pytest.mark.parametrize("r", [4.0, 5.0, 6.0, 7.4])
+def test_a_ball_joint_on_auto_fits_an_arm_or_a_neck(r):
+    """Limbs 8 to 15 mm across take a ball on Auto: at least 4 mm, closed, and it fits."""
+    out = _cut(_cylinder(r=r), "ball")
+    made = out["info"]["connectors"]
+    assert CON.BALL_MIN_MM <= made["ball_diameter_mm"] <= CON.BALL_MAX_MM
+    whole = trimesh.Trimesh(out["vertices"], out["faces"], process=False)
+    assert whole.is_watertight and whole.is_winding_consistent
+
+
+def test_a_ball_on_auto_stays_within_16_mm_and_the_tilt_is_where_the_faces_meet():
+    made = _cut(_cylinder(r=60.0), "ball")["info"]["connectors"]
+    assert made["ball_diameter_mm"] <= CON.BALL_MAX_MM
+    # On a 40 mm limb the flat faces, a few mm apart, meet long before the neck does.
+    made = _cut(_cylinder(r=20.0), "ball", diameter=10.0)["info"]["connectors"]
+    edge = 20.0
+    assert made["tilt_deg"] == pytest.approx(np.degrees(np.arcsin(made["apart_mm"] / edge)), abs=1.0)
+
+
+@pytest.mark.parametrize("clearance,depth", [(0.6, 2.0), (1.0, 2.5)])
+def test_a_snap_pin_too_short_for_its_ridge_is_refused(clearance, depth):
+    with pytest.raises(CUT.CutError, match="no room for its ridge"):
+        _cut(_cylinder(), "snap", diameter=3.0, depth=depth, clearance=clearance)
+
+
+@pytest.mark.parametrize("d,depth,c", [(3, 2.6, 0.2), (6, 9, 0.2), (4, 4, 0.5), (3, 5, 1.0)])
+def test_a_snap_pins_outline_never_turns_back_through_the_cut_face(d, depth, c):
+    for outline in CON.snap_profiles(d, depth, c, "fdm")[:2]:
+        heights = [h for _, h in outline]
+        assert heights[1] > 0 and all(b >= a for a, b in zip(heights, heights[1:]))
+
+
+def test_the_service_offers_snap_pins_and_ball_joints(svc):
+    svc.file_path = "post.stl"
+    svc._commit(_cylinder(), "load", guard=False)
+    for kind in ("snap", "ball"):
+        res = svc.cut_plane([0, 0, 1], 30.0, "both", 5.0, {"kind": kind})
+        assert res["success"], res
+        assert res["cut"]["connectors"]["kind"] == kind
+        svc.undo()

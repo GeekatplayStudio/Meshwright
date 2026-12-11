@@ -644,3 +644,13 @@ def test_a_triangle_pointing_past_the_last_vertex_is_not_believed(tmp_path):
                       '<item objectid="1"/>')
     with pytest.raises(threemf.Unsupported):
         threemf.read(package(tmp_path / "past-the-end.3mf", model))
+
+
+@pytest.mark.parametrize("code, state", [("4", 1), ("8", 2), ("0C", 3), ("DC", 16), ("00EC", 17), ("01EC", 18),
+                                         ("0FEC", 32), ("10EC", 33), ("EEEC", 255)])
+def test_prusaslicer_codes_past_16_are_read_as_prusaslicer_writes_them(code, state):
+    assert threemf.paint_state(code, prusa=True) == state
+
+
+def test_bambu_codes_are_read_as_before():
+    assert threemf.paint_state("EC") == 17 and threemf.paint_state("0FC") == 18

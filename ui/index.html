@@ -704,8 +704,12 @@
                                                     title="A peg on one part fits a hole in the other, so the parts line up">Pins</button>
                                             <button type="button" data-join="dowel" role="radio" aria-checked="false" tabindex="-1" disabled
                                                     title="Holes in both parts, and separate dowels printed beside the model to push into them">Dowels</button>
+                                            <button type="button" data-join="snap" role="radio" aria-checked="false" tabindex="-1" disabled
+                                                    title="Pins with a ridge that click into grooved holes and hold without glue">Snap</button>
+                                            <button type="button" data-join="ball" role="radio" aria-checked="false" tabindex="-1" disabled
+                                                    title="A ball that clicks into a socket, so the part turns and tilts: for a posable arm, leg or head">Ball</button>
                                         </div>
-                                        <p class="hint" id="cutJoinHint">Pins: a peg on one part fits a hole in the other. Dowels: holes in both parts, and separate dowels to push in.</p>
+                                        <p class="hint" id="cutJoinHint">Pins: a peg on one part fits a hole in the other. Dowels: holes in both parts, and separate dowels to push in. Snap pins click and hold. A ball joint turns.</p>
                                     </div>
                                     <div class="cut-join-more hidden" id="cutJoinMore">
                                         <label class="cut-inline" for="cutJoinSize"><span>Size across (mm)</span>
@@ -1749,6 +1753,28 @@
                                 <div id="slicerError"></div>
                                 <button type="button" class="link" id="btnSlicerRescan">Look again</button>
                             </div>
+
+                            <!-- A printer for each part: part_printers.js. Shows only for a model in two
+                                 parts or more (parts_overview); shut until wanted, then remembered. -->
+                            <details class="colour-sub part-printers hidden" id="partPrintersFold" data-fold="part-printers">
+                                <summary>A printer for each part</summary>
+                                <p class="hint">Print some parts on one printer and the rest on another: the face on a
+                                resin printer for its detail, the body on a filament printer for its size. Saving writes
+                                one file per printer: a 3MF for a filament printer, each part its own object with its
+                                colours, and an STL for a resin printer.</p>
+                                <p class="hint pp-too-many hidden" id="partPrintersTooMany"></p>
+                                <div id="partPrintersBody">
+                                    <ol class="pp-list" id="partPrintersList" aria-label="The parts and the printer for each"></ol>
+                                    <p class="pp-summary" id="partPrintersSummary" aria-live="polite"></p>
+                                    <button type="button" id="btnPartPrinters" class="btn btn-primary wide" disabled
+                                            title="Asks where to save, then writes one file for each printer chosen, named after the model and the printer">Save one file per printer</button>
+                                    <p class="hint pp-state hidden" id="partPrintersState" role="status"></p>
+                                    <div class="print-doubt hidden" id="partPrintersError" role="alert"></div>
+                                    <div class="pp-result hidden" id="partPrintersResult"></div>
+                                    <!-- The outcome in one sentence for screen readers; the box above is not read out whole. -->
+                                    <p class="sr-only" id="partPrintersSaid" role="status" aria-live="polite"></p>
+                                </div>
+                            </details>
                         </div>
                     </details>
                 </section>
@@ -2283,6 +2309,7 @@
 <script src="js/slicer.js"></script>
 <script src="js/cost.js"></script>
 <script src="js/compare.js"></script>
+<script src="js/part_printers.js"></script>
 <script src="js/flow.js"></script>
 <script src="js/walker.js"></script>
 <script src="js/pack.js"></script>

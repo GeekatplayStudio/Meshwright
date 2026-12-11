@@ -417,7 +417,7 @@ def _read_part(data: bytes) -> _Part:
 _CHILD_SHARES = {1: (0.5, 0.5), 2: (0.5, 0.25, 0.25), 3: (0.25, 0.25, 0.25, 0.25)}
 
 
-def paint_state(code) -> int:
+def paint_state(code, prusa: bool = False) -> int:
     """
     The filament a painted triangle is printed in: 0 for "not painted" (it takes its
     object's filament), otherwise the 1-based filament number. The inverse of
@@ -428,6 +428,11 @@ def paint_state(code) -> int:
     a leaf keeps its state in the high two bits, with 3 meaning "the next nibble plus
     three" (each F before it adding fifteen), and a split node is followed by its
     children.
+
+    `prusa`: the code is PrusaSlicer's (`slic3rpe:mmu_segmentation`), which agrees with
+    Bambu's up to filament 16 and then goes its own way: after the escape C, a nibble
+    of E is followed by the low and high nibbles of the filament less 17 ("00EC" is 17,
+    "01EC" 18, "0FEC" 32), where Bambu counts on with F nibbles (17 "EC", 18 "0FC").
 
     A triangle split between colours is still one face here, so it takes the colour
     covering most of its area, the children's shares following the split. On a tie
@@ -462,6 +467,11 @@ def paint_state(code) -> int:
             # The next nibble plus three; a nibble of F means fifteen more and read on
             # (filament 18 is "0FC", 32 is "EFC").
             more = take()
+            if prusa and more == 0xE:
+                low = take()
+                state = 17 + low + 16 * take()
+                weight[state] = weight.get(state, 0.0) + share
+                return
             while more == 0xF:
                 state += 15
                 more = take()
@@ -771,7 +781,8 @@ def _filaments(obj, build_id, settings):
     for name in ("paint_color", "slic3rpe:mmu_segmentation"):
         if name in obj.mesh.extras:
             codes, table = obj.mesh.extras[name]
-            states = np.array([0] + [paint_state(v) for v in table[1:]], dtype=np.int64)[codes]
+            prusa = name == "slic3rpe:mmu_segmentation"
+            states = np.array([0] + [paint_state(v, prusa) for v in table[1:]], dtype=np.int64)[codes]
             painted = states > 0
             filament[painted] = states[painted]
             break

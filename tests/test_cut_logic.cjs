@@ -434,7 +434,7 @@ test('the line under the choice says what each does, and why it waits for Both p
     assert.match(logic.joinHint({ join: 'pin', dir: 'side' }), /on the left-hand part fits a hole in the right-hand part/);
     assert.match(logic.joinHint({ join: 'dowel' }), /separate dowels printed beside the model/);
     assert.equal(logic.joinHint({ join: 'pin', keep: 'above' }),
-        'Pins and dowels join two parts: choose Both parts under Keep to add them.');
+        'Pins, dowels and joints join two parts: choose Both parts under Keep to add them.');
 });
 
 const PINS = { kind: 'pin', count: 2, keyed: true, diameter_mm: 10, key_diameter_mm: 7.5, depth_mm: 15,
@@ -800,4 +800,29 @@ test('every element the card uses is on the page, and Fit your printer sits unde
     const app = fs.readFileSync(path.join(__dirname, '../ui/js/app.js'), 'utf8');
     assert.match(app, /if \(exportParts\(\)\.send\) args\.push\(true\);/, 'unticked, export is called exactly as before');
     assert.match(app, /api\(\)\.export_model_file\(\.\.\.args\)/);
+});
+
+test('snap pins and a ball joint: chosen, sent and described', () => {
+    const ok = logic.validateCut({ dir: 'across', position: 30, length: 60, keep: 'both', join: 'ball', size: '', clearance: '', keyed: true });
+    assert.ok(ok.ok);
+    assert.equal(ok.args[4].kind, 'ball');
+    assert.equal(ok.args[4].count, 1, 'a ball turns anyway: no key');
+    const snap = logic.validateCut({ dir: 'across', position: 30, length: 60, keep: 'both', join: 'snap', size: '', clearance: '', keyed: true });
+    assert.equal(snap.args[4].kind, 'snap');
+    assert.equal(snap.args[4].count, 2);
+    assert.match(logic.joinHint({ join: 'snap', keep: 'both' }), /click/);
+    assert.match(logic.joinHint({ join: 'ball', keep: 'both' }), /turns and tilts/);
+    const ball = logic.summary({ cut: { keep: 'both', gap_mm: 14, connectors: { kind: 'ball', count: 1, diameter_mm: 10,
+        ball_diameter_mm: 10, socket_depth_mm: 7.1, depth_mm: 7.1, clearance_mm: 0.2, apart_mm: 1.5, tilt_deg: 34, notes: [] } } },
+    { kind: 'cut', dir: 'across' });
+    const text = ball.lines.join(' ');
+    assert.match(text, /10 mm ball joint/);
+    assert.match(text, /1\.5 mm apart/);
+    assert.match(text, /about 34°/);
+    assert.match(text, /clicks/);
+    const snapped = logic.summary({ cut: { keep: 'both', gap_mm: 17, connectors: { kind: 'snap', count: 2, keyed: true, diameter_mm: 10,
+        key_diameter_mm: 7.5, depth_mm: 15, clearance_mm: 0.2, notes: [] } } }, { kind: 'cut', dir: 'across' });
+    assert.match(snapped.lines.join(' '), /2 snap pins/);
+    assert.match(snapped.lines.join(' '), /key snap pin/);
+    assert.match(snapped.lines.join(' '), /until they click/);
 });

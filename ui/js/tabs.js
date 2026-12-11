@@ -61,7 +61,7 @@
     // comes back after its tab was left is dropped without a word: no toast, and the
     // tab is not marked as changed.
     const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options',
-        'hollow_preview', 'compare_printers']);
+        'hollow_preview', 'compare_printers', 'parts_overview']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.
@@ -76,6 +76,7 @@
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
         export_texture_folder: 'Saving the textures', export_report: 'Saving the report',
         export_full_colour: 'Saving the full-colour 3MF',
+        export_by_printer: 'Saving one file per printer',
         full_colour: 'Full colour',
         open_in_slicer: 'Opening in the slicer', calibrate_cost: 'Matching your slicer',
         reduce_colours: 'Colour reduction', thicken_walls: 'Thickening the walls', wall_check: 'Wall check',
@@ -507,7 +508,11 @@
         if (!res.success || (!what && res.state_id == null)) return;
         const file = res.result && res.result.filename ? res.result.filename
             : (name === 'export_full_colour' && res.path
-                ? String(res.path).split(/[\\/]/).pop() : '');
+                ? String(res.path).split(/[\\/]/).pop()
+                // A file per printer: the first one names them, the rest are beside it.
+                : (name === 'export_by_printer' && Array.isArray(res.files) && res.files.length
+                    ? `${String(res.files[0].filename || '')}${res.files.length > 1 ? ' and the rest beside it' : ''}`
+                    : ''));
         const saved = file ? ` Saved ${file}.` : '';
         toast(`tab-done-${tab}`, {
             kind: 'ok', ms: 9000,
