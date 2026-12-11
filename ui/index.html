@@ -742,6 +742,26 @@
                                         title="Cut the model where the sheet is. Undo puts it back.">Cut</button>
                             </div>
 
+                            <!-- Split a figure: figure_split.js. The head, arms and legs found (figure_cuts) and
+                                 cut off, each with its own join, in one step (split_figure); shut until wanted, then remembered. -->
+                            <div class="cut-part" id="cutFigurePart">
+                                <details class="colour-sub figure-split" id="figureFold" data-fold="figure-split">
+                                    <summary>Split a figure <span class="card-sub">head, arms and legs</span></summary>
+                                    <p class="hint">For a character: Meshwright finds the head, arms and legs, and cuts each one off with a join, so you can print the parts on their own and put the figure back together.</p>
+                                    <button type="button" id="btnFigureFind" class="btn wide" disabled
+                                            title="Look over the model for a head, arms and legs to cut off. Nothing is changed yet.">Find the head, arms and legs</button>
+                                    <p class="hint fs-state" id="figureState" role="status"></p>
+                                    <div class="cut-error print-doubt hidden" id="figureError" role="alert"></div>
+                                    <div class="fs-body hidden" id="figureBody">
+                                        <p class="hint" id="figureHint">Each cut goes through that limb only, and the limb moves a little away so the parts stand apart. A ball joint lets an arm or the head turn. Pins suit legs, which carry the figure's weight.</p>
+                                        <ul class="fs-list" id="figureList" aria-label="Places to cut the figure" aria-describedby="figureHint"></ul>
+                                        <button type="button" id="btnFigureSplit" class="btn btn-primary wide" disabled
+                                                title="Cut off every ticked part in one step. Undo puts the figure back together.">Split into parts</button>
+                                    </div>
+                                    <div class="cut-result hidden" id="figureResult"></div>
+                                </details>
+                            </div>
+
                             <div class="cut-part" id="cutFlatPart" role="group" aria-labelledby="cutFlatTitle">
                                 <h3 id="cutFlatTitle">Flat bottom</h3>
                                 <p class="hint">For a model that wobbles, or has a round base that barely touches the bed: takes a thin slice off the bottom so it stands flat and stays put while it prints.</p>
@@ -2298,6 +2318,7 @@
 <script src="js/incoming.js"></script>
 <script src="js/weld.js"></script>
 <script src="js/cut.js"></script>
+<script src="js/figure_split.js"></script>
 <script src="js/plinth.js"></script>
 <script src="js/hollow.js"></script>
 <script src="js/stand.js"></script>

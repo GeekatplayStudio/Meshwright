@@ -349,6 +349,32 @@ below is thrown away. Undo puts it back.
 If the model has holes where the cut goes, the cut face cannot be closed, and Meshwright says so
 and changes nothing: run **Repair** first, then cut.
 
+### Split a figure — head, arms and legs
+
+A character is easier to print in parts: each lies on its flat cut face, needs fewer supports,
+and an arm or a head on a ball joint can be posed. Open **Split a figure** on the **Cut** card.
+
+1. Press **Find the head, arms and legs**. Meshwright looks the figure over and lists one cut
+   for each part it finds: the **Head** through the neck, each **Arm** and each **Leg** at its
+   narrowest place near the body. "Left" and "right" are as you look at the figure from the
+   front. Nothing is changed yet.
+2. **Show** puts the cut's plane on the model and marks the part it cuts off. The plane may pass
+   through other parts too (a hand hanging beside the hip); only the marked part is cut.
+3. Untick any cut you do not want, and choose the join for each: a **Ball joint** for the head
+   and the arms (they click in and turn), **Pins** for the legs (they carry the figure's
+   weight), or none to glue.
+4. Press **Split into parts**. Every ticked part is cut off, closed flat, joined as chosen and
+   moved a little away so the parts stand apart. It is one step: **Undo** puts the figure back
+   together.
+
+Then **A printer for each part** on the **Export file** card can send each part to its own
+printer. Splitting works best on a figure that is one closed shape. A model with holes is told
+to run **Repair** first. A model whose limbs touch its body, or that is not a figure, gets no
+suggestions: cut it by hand with the plane above. A cut through a limb too thin for its join is
+refused by name, with nothing changed: untick it or choose another join. An arm hanging close
+to the body may be cut a little below the shoulder; to cut it higher, untick it and cut it by
+hand.
+
 ### Fit your printer
 
 For a model bigger than your printer. Choose your printer in **Print check** first; the Cut card

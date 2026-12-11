@@ -672,7 +672,7 @@ async def cut_plane(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_
                     keep: str = "both", gap_mm: float | None = None, connectors: str = "none",
                     diameter_mm: float = 0.0, depth_mm: float = 0.0, clearance_mm: float | None = None,
                     count: int = 2, scale_unit: str = "mm", label: str = "",
-                    label_height_mm: float = 0.0) -> str:
+                    label_height_mm: float = 0.0, at: list[float] | None = None) -> str:
     """Cut the model in two with a flat plane and close both cuts, so each part is a solid of its
     own (e.g. to print a tall model in two halves). The plane faces `normal` (model space, Z up;
     [0, 0, 1] cuts across, [1, 0, 0] down the middle side to side) and lies offset_mm along it from
@@ -697,7 +697,11 @@ async def cut_plane(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_
 
     label (keep "both" only): "" for none, "auto" for the next letter (A, then B...), or up to 8
     characters, engraved the same in both cut faces (never raised, so they still meet flat), clear
-    of the pins; label_height_mm 0 = the largest that fits. cut.labels says what was cut."""
+    of the pins; label_height_mm 0 = the largest that fits. cut.labels says what was cut.
+
+    at ([x, y, z], model space): cut only where the plane crosses the model nearest that point (one
+    arm, not the body and the other arm as well); each part goes with the side it is joined to, and
+    cut.places says how many places the plane crosses. figure_cuts gives these for a figure."""
     spec = None if connectors in ("", "none") else {"kind": connectors, "diameter_mm": diameter_mm,
                                                     "depth_mm": depth_mm, "clearance_mm": clearance_mm,
                                                     "count": count, "scale_unit": scale_unit}
@@ -705,7 +709,8 @@ async def cut_plane(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_
     if label:
         labels = {"text": "" if label.strip().lower() == "auto" else label, "height_mm": label_height_mm,
                   "scale_unit": scale_unit}
-    return await _run(ctx, service.cut_plane, normal, offset_mm, keep, gap_mm, spec, labels, heavy="cut_plane")
+    return await _run(ctx, service.cut_plane, normal, offset_mm, keep, gap_mm, spec, labels, at,
+                      heavy="cut_plane")
 
 
 @mcp.tool(**_hints("Cut a flat bottom", **EDIT))
@@ -1169,6 +1174,26 @@ async def export_model(path: str, ctx: Context, format: str = "", scale_unit: st
     up in it, so each plate is a plain 3MF that opens on the printer and filaments already chosen."""
     fmt = (format or os.path.splitext(path)[1].lstrip(".") or "stl").lower()
     return await _run(ctx, service.export_model, path, fmt, scale_unit, align_origin, parts)
+
+
+@mcp.tool(**_hints("Where to split a figure", **LOOK))
+async def figure_cuts(ctx: Context, scale_unit: str = "mm") -> str:
+    """Where to cut a figure (a character, a statue) into its body, head, arms and legs, so each
+    prints well and fits: one flat cut per limb at its narrowest place near the body. Each cut has
+    a name ("Head", "Arm (left)": left as seen from the front), normal, offset_mm (as cut_plane takes
+    them), at (the limb's middle on the plane), diameter_mm, and a suggested joint (ball for a head
+    or an arm, pin for a leg). Changes nothing. A model that is not a figure gets no cuts and a note."""
+    return await _run(ctx, service.figure_cuts, scale_unit)
+
+
+@mcp.tool(**_hints("Split a figure", **EDIT))
+async def split_figure(cuts: list[dict], ctx: Context, gap_mm: float | None = None, scale_unit: str = "mm") -> str:
+    """Cut a figure at each of `cuts` (from figure_cuts; each {"name", "normal", "at", "joint"}, the
+    joint "none", "pin", "dowel", "snap" or "ball"): every cut goes through its own limb only, the limb
+    moved gap_mm (default 5) out along its normal, and joined as chosen. All the cuts are one step:
+    one undo takes the whole split back. A cut that cannot be made is refused by name, nothing
+    changed. Afterwards list_parts and export_by_printer give each part its own printer."""
+    return await _run(ctx, service.split_figure, cuts, gap_mm, scale_unit, heavy="split_figure")
 
 
 @mcp.tool(**_hints("List the parts", **LOOK))

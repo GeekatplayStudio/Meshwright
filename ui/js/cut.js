@@ -28,7 +28,11 @@
  * what is sent, and the sentence that says what was done. Export's "Each part its own
  * object" box (app.js) asks `logic.exportParts` when to show it.
  *
- * Exposes window.meshwrightCut = { logic, refresh, leave }.
+ * Split a figure, in the same card, is figure_split.js: while it shows one of its cuts
+ * on the sheet, placePlane leaves the sheet to it, and `place` puts this card's own
+ * sheet back afterwards.
+ *
+ * Exposes window.meshwrightCut = { logic, refresh, leave, place, restart }.
  */
 (function () {
     'use strict';
@@ -1055,6 +1059,10 @@
     function placePlane() {
         const v = window.viewer;
         if (!v || !v.showCutPlane) return;
+        // Split a figure is showing one of its cuts on the sheet (figure_split.js): it
+        // hands the sheet back through `place` when that is cleared.
+        const figure = window.meshwrightFigureSplit;
+        if (figure && typeof figure.showing === 'function' && figure.showing()) return;
         if (!isOpen() || !hasModel()) { v.hideCutPlane(); return; }
         const which = part === 'flat' ? 'across' : dir().key;
         const m = measures[which];
@@ -1533,6 +1541,13 @@
         if (isOpen()) { ask('cut', 'open'); ask('flat', 'open'); askFit(); }
     }
 
+    /* A new shape made elsewhere on this card (Split a figure), as after a cut here:
+       the cut starts again from halfway along it. */
+    function restart() {
+        position = null;
+        chosen = false;
+    }
+
     /* Another tab is about to show: the sheet belongs to the model that is leaving. */
     function leave() {
         if (window.viewer && window.viewer.hideCutPlane) window.viewer.hideCutPlane();
@@ -1791,5 +1806,5 @@
         render();
     });
 
-    window.meshwrightCut = { logic, refresh, leave };
+    window.meshwrightCut = { logic, refresh, leave, place: placePlane, restart };
 })();

@@ -47,6 +47,10 @@ class CutError(ValueError):
     """The cut cannot be made as asked; the message says what to change."""
 
 
+class StillJoined(CutError):
+    """A cut through one place that frees nothing: the part is joined to the rest elsewhere."""
+
+
 def _unit(normal) -> np.ndarray:
     n = np.asarray(normal, dtype=np.float64).reshape(3)
     length = float(np.linalg.norm(n))
@@ -69,6 +73,183 @@ def _crossing(faces, s):
     cross = (fs > 0).any(axis=1) & (fs < 0).any(axis=1)
     flat = (fs == 0).all(axis=1)
     return cross, flat
+
+
+def _segments(vertices, faces, s, d):
+    """
+    Where each face meets the plane, as a segment (2 points), for faces with corners on
+    both sides or one corner on the plane and the others on either side. Returns (rows
+    of `faces` that have one, start points, end points), each segment running the same
+    way round its outline (the way the face's own outline runs).
+    """
+    v = np.asarray(vertices, dtype=np.float64)
+    fs = s[faces]
+    # Faces across the plane, and faces with an edge lying in it (above it, so each edge once).
+    edge_on = ((fs == 0).sum(axis=1) == 2) & (fs > 0).any(axis=1)
+    rows = np.flatnonzero(((fs > 0).any(axis=1) & (fs < 0).any(axis=1)) | edge_on)
+    if not len(rows):
+        return rows, np.zeros((0, 3)), np.zeros((0, 3))
+    f = faces[rows]
+    pts = np.full((len(rows), 2, 3), np.nan)
+    got = np.zeros(len(rows), dtype=np.int64)
+    for i in range(3):
+        a, b = f[:, i], f[:, (i + 1) % 3]
+        # The edge leaving the + side and the one entering it, in the face's own order.
+        for want, slot in ((s[a] > 0) & (s[b] < 0), 0), ((s[a] < 0) & (s[b] > 0), 1):
+            t = np.where(want, d[a] / np.where(want, d[a] - d[b], 1.0), 0.0)[:, None]
+            pts[want, slot] = (v[a] + t * (v[b] - v[a]))[want]
+            got[want] += 1
+        on = s[a] == 0
+        # A corner on the plane, after a + corner, is where the outline leaves the + side
+        # (as a +- edge would); after a - corner, where it comes back.
+        prev = f[:, (i + 2) % 3]
+        leave = on & (s[prev] > 0) & np.isnan(pts[:, 0, 0])
+        enter = on & (s[prev] < 0) & np.isnan(pts[:, 1, 0])
+        pts[leave, 0] = v[a][leave]
+        pts[enter, 1] = v[a][enter]
+    flat_edge = edge_on[rows]
+    if flat_edge.any():
+        # Two corners on the plane, one above: from the corner after it to the one before it.
+        top = np.argmax(s[f[flat_edge]] > 0, axis=1)
+        k = np.arange(len(top))
+        pts[flat_edge, 0] = v[f[flat_edge][k, (top + 1) % 3]]
+        pts[flat_edge, 1] = v[f[flat_edge][k, (top + 2) % 3]]
+    ok = ~np.isnan(pts).any(axis=(1, 2))
+    return rows[ok], pts[ok, 0], pts[ok, 1]
+
+
+def _place(vertices, faces, s, d, n, near, fixed=None):
+    """
+    For a cut through one place only: the faces the plane crosses fall into separate
+    outlines (an arm, the body, the other arm), joined only where the plane crosses an
+    edge or passes through a corner, so a coarse armpit does not join arm and body. The
+    outline nearest `near` is cut, with every outline inside it (the inner wall of a
+    hollow limb). `fixed` (one per face): parts already cut off, never cut again.
+    Returns (which faces to cut, which corners belong to it, how many outlines there
+    are), or None when the plane crosses nothing. Raises CutError where shells overlap.
+    """
+    from scipy import sparse
+    from scipy.sparse.csgraph import connected_components
+
+    rows, p, q = _segments(vertices, faces, s, d)
+    if fixed is not None and len(rows):
+        keep = ~np.asarray(fixed, dtype=bool)[rows]
+        rows, p, q = rows[keep], p[keep], q[keep]
+    if not len(rows):
+        return None
+    f = faces[rows]
+    # Faces are joined through the edges the plane crosses and the corners on it.
+    links = []
+    count = len(vertices)
+    for i in range(3):
+        a, b = f[:, i], f[:, (i + 1) % 3]
+        cross = (s[a] * s[b]) < 0
+        key = np.minimum(a, b).astype(np.int64) * count + np.maximum(a, b)
+        links.append(np.where(cross, key, -1))
+        links.append(np.where(s[a] == 0, count * count + a, -1))
+    links = np.stack(links, axis=1)
+    keys, inverse = np.unique(links[links >= 0], return_inverse=True)
+    owner = np.repeat(np.arange(len(rows)), (links >= 0).sum(axis=1))
+    graph = sparse.coo_matrix((np.ones(len(owner), dtype=np.int8), (owner, len(rows) + inverse)),
+                              shape=(len(rows) + len(keys),) * 2)
+    _, label = connected_components(graph, directed=False)
+    ring = np.unique(label[: len(rows)], return_inverse=True)[1]
+    rings = int(ring.max()) + 1
+    # Each outline flat: its signed area (outlines one way, the walls of hollows the other).
+    u, w = _basis(n)
+    p2 = np.column_stack([p @ u, p @ w])
+    q2 = np.column_stack([q @ u, q @ w])
+    area = np.bincount(ring, weights=(p2[:, 0] * q2[:, 1] - q2[:, 0] * p2[:, 1]) / 2, minlength=rings)
+    outer = np.sign(area[int(np.argmax(np.abs(area)))]) or 1.0
+
+    def inside(point, which):
+        """Whether `point` (2D) is inside outline `which`: a ray along +u crosses it an odd number of times."""
+        m = ring == which
+        a, b = p2[m], q2[m]
+        straddle = (a[:, 1] > point[1]) != (b[:, 1] > point[1])
+        t = (point[1] - a[straddle, 1]) / (b[straddle, 1] - a[straddle, 1])
+        x = a[straddle, 0] + t * (b[straddle, 0] - a[straddle, 0])
+        return int(np.count_nonzero(x > point[0])) % 2 == 1
+
+    # The outline nearest `near` (measured where it is, not at its faces' middles), an outer one.
+    mid = (p + q) / 2
+    gap = np.linalg.norm(mid - np.asarray(near, dtype=np.float64).reshape(3), axis=1)
+    best = ring[int(np.argmin(np.where(np.sign(area[ring]) == outer, gap, np.inf)))] \
+        if np.any(np.sign(area[ring]) == outer) else ring[int(np.argmin(gap))]
+    chosen = [best]
+    for other in range(rings):
+        if other == best:
+            continue
+        probe = p2[np.flatnonzero(ring == other)[0]]
+        within = inside(probe, best)
+        around = inside(p2[np.flatnonzero(ring == best)[0]], other)
+        same_way = np.sign(area[other]) == np.sign(area[best])
+        if (within and same_way) or (around and same_way):
+            raise CutError("Two separate pieces of the model overlap where this cut goes, so it cannot cut just "
+                           "one of them. Join the pieces into one first (Weld pieces, or Make printable), then "
+                           "cut again.")
+        if within:
+            chosen.append(other)                         # the inner wall of a hollow
+    pick = np.isin(ring, chosen)
+    only = np.zeros(len(faces), dtype=bool)
+    only[rows[pick]] = True
+    corners = np.zeros(count, dtype=bool)
+    corners[f[pick].ravel()] = True
+    return only, corners, int(np.count_nonzero(np.sign(area) == outer))
+
+
+def _sides_by_connection(V, Fo, side, on_loop, pinned=None):
+    """
+    For a cut through one place: each face goes with the side of the cut it is joined to
+    (the arm with the arm, the rest of the figure with the body), not with the side of
+    the plane it lies on. Pieces the cut does not touch (an eye, a separate button) go
+    with the side nearest them; `pinned` pieces (parts already cut off) stay below.
+    Raises CutError when a piece is joined to both sides.
+    """
+    from scipy import sparse
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+
+    F = len(Fo)
+    e = np.concatenate([Fo[:, [0, 1]], Fo[:, [1, 2]], Fo[:, [2, 0]]])
+    owner = np.tile(np.arange(F), 3)
+    keep = ~(on_loop[e[:, 0]] & on_loop[e[:, 1]])          # the cut's own outline joins nothing
+    e, owner = e[keep], owner[keep]
+    key = np.minimum(e[:, 0], e[:, 1]).astype(np.int64) * len(V) + np.maximum(e[:, 0], e[:, 1])
+    order = np.argsort(key, kind="stable")
+    key, owner = key[order], owner[order]
+    same = np.flatnonzero(key[1:] == key[:-1])
+    graph = sparse.coo_matrix((np.ones(len(same), dtype=np.int8), (owner[same], owner[same + 1])), shape=(F, F))
+    count, piece = connected_components(graph, directed=False)
+    touching = on_loop[Fo].any(axis=1)                    # sure of their side: they meet the cut
+    below = np.bincount(piece[touching & (side < 0)], minlength=count)
+    above = np.bincount(piece[touching & (side > 0)], minlength=count)
+    if np.any((below > 0) & (above > 0)):
+        raise StillJoined("Cutting only here does not free this part: it is still joined to the rest somewhere "
+                          "else (a hand resting on a hip, say). Move the cut, or cut through every place the "
+                          "plane crosses.")
+    out = np.where(above[piece] > 0, 1, np.where(below[piece] > 0, -1, 0)).astype(np.int8)
+    if pinned is not None:
+        held = np.zeros(count, dtype=bool)
+        held[piece[np.asarray(pinned, dtype=bool)]] = True
+        out[held[piece] & (out == 0)] = -1
+    free = np.flatnonzero(out == 0)
+    if len(free):
+        trees = {}
+        for which in (-1, 1):
+            corners = np.unique(Fo[out == which].ravel())
+            if len(corners) > 200_000:
+                corners = corners[:: len(corners) // 200_000 + 1]
+            trees[which] = cKDTree(V[corners]) if len(corners) else None
+        by_piece = free[np.argsort(piece[free], kind="stable")]
+        bounds = np.flatnonzero(np.r_[True, np.diff(piece[by_piece]) != 0, True])
+        for start, end in zip(bounds[:-1], bounds[1:]):
+            rows = by_piece[start:end]
+            corners = np.unique(Fo[rows].ravel())
+            sample = corners[:: max(1, len(corners) // 200)]
+            dist = {w: (t.query(V[sample])[0].min() if t is not None else np.inf) for w, t in trees.items()}
+            out[rows] = -1 if dist[-1] <= dist[1] else 1
+    return out
 
 
 def _roll(faces, s, rows):
@@ -148,14 +329,16 @@ def section_area(vertices, faces, origin, normal) -> float:
     return float(abs(twice.sum() + twice_on) / 2.0)
 
 
-def _split(vertices, faces, n, d, s, corner_uv):
+def _split(vertices, faces, n, d, s, corner_uv, only=None):
     """
     Steps 2 and 3: the faces the plane crosses replaced by pieces wholly on one side.
     Returns (vertices, faces, side of each face (+1 above, -1 below), source face of
     each, corner uv or None, how many faces were cut). Kept faces come first, in
-    their order.
+    their order. `only`: the faces that may be cut (one place, see _place).
     """
     cross, flat = _crossing(faces, s)
+    if only is not None:
+        cross &= only
     keep_rows = np.flatnonzero(~cross)
     fs = s[faces[keep_rows]]
     side = np.where(fs.max(axis=1) > 0, 1, -1).astype(np.int8)
@@ -663,7 +846,7 @@ def _commonest(values, weights):
 
 
 def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0, corner_uv=None,
-        face_values=None, connectors=None, labels=None) -> dict:
+        face_values=None, connectors=None, labels=None, near=None, fixed=None) -> dict:
     """
     Cut the model (`vertices`, `faces`) with the plane through `origin` facing `normal`
     and close both cuts. `keep`: "both" parts (the upper moved `gap` along the normal),
@@ -683,6 +866,11 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
 
     `labels` (both parts kept): the same letters engraved in both cut faces, clear of
     any pins, see `_labels`; info then has "labels".
+
+    `near` (a point): cut only where the plane crosses the model nearest it (one arm,
+    not the arm, the body and the other arm), and give each face to the side it is
+    joined to; info then has "places", how many places the plane crosses. `fixed` (one
+    per face, with `near`): parts already cut off, left where they are and never cut.
     """
     if keep not in KEEPS:
         raise CutError("Choose which part to keep: both, the one above the cut, or the one below.")
@@ -702,10 +890,15 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
     s = np.sign(d).astype(np.int8)
     if not (s > 0).any() or not (s < 0).any():
         raise CutError("The cut plane misses the model: move it so it passes through the model, then cut again.")
-    V, Fo, side, source, uv, faces_cut = _split(vertices, faces, n, d, s, corner_uv)
+    place = _place(vertices, faces, s, d, n, near, fixed) if near is not None else None
+    only = place[0] if place is not None else None
+    V, Fo, side, source, uv, faces_cut = _split(vertices, faces, n, d, s, corner_uv, only)
     on_plane = np.zeros(len(V), dtype=bool)
-    on_plane[: len(vertices)] = d == 0
+    on_plane[: len(vertices)] = d == 0 if place is None else (d == 0) & place[1]
     on_plane[len(vertices):] = True
+    if place is not None:
+        pinned = np.asarray(fixed, dtype=bool)[source] if fixed is not None else None
+        side = _sides_by_connection(V, Fo, side, on_plane, pinned)
     holes, extra_faces, dowels, made = {-1: [], 1: []}, None, None, None
     islands, labelled = {-1: [], 1: []}, None
     view = None
@@ -829,5 +1022,6 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
             "parts": [int((part == p).sum()) for p in (0, 1)],
             **({"connectors": made} if made else {}),
             **({"labels": labelled} if labelled else {}),
+            **({"places": place[2]} if place is not None else {}),
         },
     }

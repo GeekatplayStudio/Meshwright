@@ -39,6 +39,7 @@ from engine.orient_service import OrientMixin
 from engine.plinth_service import PlinthMixin
 from engine.hollow_service import HollowMixin
 from engine.part_printers import PartPrinterMixin
+from engine.split_service import FigureSplitMixin
 
 MAX_SHELLS = 200
 REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it well enough without a bake
@@ -369,6 +370,9 @@ class _State:
     # plates, the model unit in mm), carried forward like the letters, so a 3MF of the
     # parts can be saved one file per plate. None when the parts were never laid out.
     plates = None
+    # After a cut through one place (a figure split): each face's part, so a forearm hanging
+    # beside the body is a part of its own though their boxes touch (MeshService._parts).
+    part_of = None
     # File names in the park folder: g7.vertices.npy, u7.npy, c7.npy, p7.slots.npy...
     PREFIX = {"mesh": "g", "uv": "u", "rgb": "c", "paint": "p", "maps": "m"}
 
@@ -443,7 +447,7 @@ class _State:
             yield from self._store.pending(tree)
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, PartPrinterMixin, ParkMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, PartPrinterMixin, FigureSplitMixin, ParkMixin):
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
@@ -740,7 +744,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         return out
 
     def _commit(self, mesh: trimesh.Trimesh, operation: str, detail: dict | None = None,
-                force: bool = False, guard: bool = True, uv=_INHERIT, rgb=_INHERIT, paint=_INHERIT) -> dict:
+                force: bool = False, guard: bool = True, uv=_INHERIT, rgb=_INHERIT, paint=_INHERIT,
+                part_of=None) -> dict:
         prev_state = self.current
         incoming = mesh
         if uv is _INHERIT:
@@ -788,6 +793,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         # A file opened or put back as it was is not where Lay out put anything.
         st.plates = (detail or {}).get("plate_layout") if operation == "lay_out" else \
             None if operation in ("load", "revert") or prev_state is None else prev_state.plates
+        if part_of is not None and len(part_of) == len(incoming.faces):
+            # Which part each face is (a figure split): faces renumbered with the mesh.
+            part_of = np.asarray(part_of)
+            st.part_of = part_of[face_order] if face_order is not None else part_of
         self._next_id += 1
         self._states.append(st)
         # Every face kept and only corners moved: the display copy follows the corners.
@@ -1745,7 +1754,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     "length_mm": round(length, 4), "area_mm2": round(area, 3)}
 
     def cut_plane(self, normal=(0, 0, 1), offset_mm=None, keep: str = "both", gap_mm=None,
-                  connectors=None, labels=None) -> dict:
+                  connectors=None, labels=None, at=None) -> dict:
         """
         Cut the model in two with a flat plane and close both cuts, so each part is a
         solid of its own (engine/cut.py). The plane faces `normal` (model space, Z up;
@@ -1766,12 +1775,17 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         `labels` (both parts kept): {"text": "" (the next letter: A, then B...) or up to 8
         characters, "height_mm" (0: the largest that fits), "scale_unit"}, engraved the
         same in both cut faces, clear of the pins (engine/labels.py).
+
+        `at` (a point, model space): cut only where the plane crosses the model nearest
+        it (one arm, not the body and the other arm too); each part goes with the side
+        of the cut it is joined to.
         """
         from engine import cut as CUT
 
         with self.lock:
             st = self._require()
             n, origin, offset, length = self._cut_plane(st, normal, offset_mm)
+            near = self._point(at, "at")
             keep = V.choice(keep, "keep", CUT.KEEPS, "both")
             gap = float(V.number(gap_mm, "gap_mm", 1.0, 200.0, CUT.GAP_MM))
             if not 0.0 < offset < length:
@@ -1783,8 +1797,23 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             label = self._label_spec(labels)
             if label and keep != "both":
                 raise ServiceError("Labels mark the two faces that go together: choose Keep both parts to add them.")
-            return self._cut(st, n, origin, keep, gap, "cut_plane", {"offset_mm": round(offset, 4)},
-                             connectors=spec, labels=label)
+            detail = {"offset_mm": round(offset, 4), **({"at": [round(float(v), 4) for v in near]}
+                                                        if near is not None else {})}
+            return self._cut(st, n, origin, keep, gap, "cut_plane", detail, connectors=spec, labels=label,
+                             near=near)
+
+    @staticmethod
+    def _point(value, name):
+        """A point [x, y, z] as given, checked; None for none."""
+        if value is None or (isinstance(value, (list, tuple)) and not len(value)):
+            return None
+        try:
+            point = np.asarray(value, dtype=np.float64).reshape(3)
+        except (TypeError, ValueError):
+            raise ServiceError(f"{name} needs to be a point: three numbers, x, y and z.")
+        if not np.isfinite(point).all():
+            raise ServiceError(f"{name} needs to be a point: three numbers, x, y and z.")
+        return point
 
     def _letters_used(self) -> set:
         """The labels already cut into the model as it stands (Undo gives a letter back)."""
@@ -1879,13 +1908,17 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                    "through the model.")
             return self._cut(st, n, origin, "above", 0.0, "cut_flat_bottom", {"height_mm": round(offset, 4)})
 
-    def _cuts(self, st, planes, keep, gap, connectors=None, labels=None):
+    def _cuts(self, st, planes, keep, gap, connectors=None, labels=None, names=None):
         """
-        The model cut by each of `planes` ((normal, origin), in turn), with its texture
+        The model cut by each of `planes` ((normal, origin), in turn; or (normal, origin,
+        near, connectors) for a cut through one place with its own join), with its texture
         coordinates, colours and filaments carried through every cut. Returns
         (vertices, faces, corner uv, rgb, paint, the last cut's info, faces cut in all).
         `labels` (from `_label_spec`, one text per plane): each cut labelled, clear of
         the cuts still to come; the last info then has "all_labels", every cut's.
+        The last info also has "all_connectors", what each cut's join made (None where
+        none), and, where any cut went through one place, "part_of": one part number per
+        face (0 the body, then one per limb cut off), so parts that touch are not grouped.
         """
         from engine import cut as CUT
 
@@ -1897,24 +1930,44 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         if layers is not None:
             values["paint"] = layers
         vertices, faces, uv = mesh.vertices, mesh.faces, st.uv
-        info, cut_faces, all_labels = None, 0, []
-        for k, (n, origin) in enumerate(planes):
+        info, cut_faces, all_labels, all_connectors = None, 0, [], []
+        part_of = None                                 # with cuts through one place: each face's part
+        known = st.part_of if st.part_of is not None and len(st.part_of) == len(faces) else None
+        first_new = None
+        for k, plane in enumerate(planes):
+            n, origin = plane[0], plane[1]
+            near = plane[2] if len(plane) > 2 else None
+            joins = plane[3] if len(plane) > 3 else connectors
             label = None
             if labels:
                 label = {key: labels[key] for key in ("height", "technology", "unit", "wall")}
                 label.update(text=labels["texts"][k], lines=planes[k + 1:])
             try:
-                out = CUT.cut(vertices, faces, origin, n, keep=keep, gap=gap,
-                              corner_uv=uv, face_values=values or None, connectors=connectors, labels=label)
+                if near is not None and part_of is None:
+                    part_of = known.copy() if known is not None else np.zeros(len(faces), dtype=np.int64)
+                    first_new = int(part_of.max()) + 1
+                # Parts this call has already cut off stay put and are not cut again.
+                fixed = (part_of >= first_new) if near is not None else None
+                out = CUT.cut(vertices, faces, origin, n, keep=keep, gap=gap, corner_uv=uv,
+                              face_values=values or None, connectors=joins, labels=label, near=near, fixed=fixed)
             except CUT.CutError as why:
-                raise ServiceError(f"{why} Nothing was changed.")
+                where = f"{names[k]}: " if names else ""
+                raise ServiceError(f"{where}{why} Nothing was changed.") from why
+            if part_of is not None:
+                source, side = out["source"], out["part"]
+                kept = np.where(source >= 0, part_of[np.maximum(source, 0)], 0)
+                part_of = np.where(side == 1, int(part_of.max()) + 1, kept) if near is not None else kept
             vertices, faces, uv, values = out["vertices"], out["faces"], out["corner_uv"], out["face_values"]
             info = out["info"]
             cut_faces += info["faces_cut"]
             if "labels" in info:
                 all_labels.append(info["labels"])
+            all_connectors.append(info.get("connectors"))
         if info is not None:
             info["all_labels"] = all_labels
+            info["all_connectors"] = all_connectors
+            if part_of is not None:
+                info["part_of"] = part_of
         paint = None
         if "paint" in values and st.paint is not None:
             paint = dict(st.paint)
@@ -1923,9 +1976,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 paint[key] = np.ascontiguousarray(values["paint"][:, column])
         return vertices, faces, uv, values.get("rgb"), paint, info, cut_faces
 
-    def _cut(self, st, n, origin, keep, gap, operation, detail, connectors=None, labels=None) -> dict:
+    def _cut(self, st, n, origin, keep, gap, operation, detail, connectors=None, labels=None, near=None) -> dict:
         with self._job(operation, "Cutting the model", faces=len(st.mesh.faces)):
-            vertices, faces, uv, rgb, paint, info, _ = self._cuts(st, [(n, origin)], keep, gap, connectors, labels)
+            plane = (n, origin) if near is None else (n, origin, near, connectors)
+            vertices, faces, uv, rgb, paint, info, _ = self._cuts(st, [plane], keep, gap, connectors, labels)
             labelled = info.get("labels")
             if labelled:
                 detail = dict(detail, labels=self._log_labels(info["all_labels"]))
@@ -1954,13 +2008,15 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             cut_mesh = trimesh.Trimesh(vertices, faces, process=False)
             res = self._commit(cut_mesh, operation,
                                {"keep": keep, "normal": [round(float(v), 6) for v in n], **detail},
-                               guard=False, uv=uv, rgb=rgb, paint=paint)
+                               guard=False, uv=uv, rgb=rgb, paint=paint, part_of=info.get("part_of"))
         res["cut"] = {"keep": keep, "gap_mm": gap if keep == "both" else 0.0, "area_mm2": round(area, 3),
                       "faces_cut": info["faces_cut"], "outlines": info["loops"], **detail}
         if made:
             res["cut"]["connectors"] = made
         if labelled:
             res["cut"]["labels"] = labelled
+        if "places" in info:
+            res["cut"]["places"] = info["places"]
         return res
 
     def _log_labels(self, all_labels) -> list:
@@ -2103,8 +2159,15 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         corners = vertices[faces if order is None else faces[order]]
         lows = np.minimum.reduceat(corners.min(axis=1), starts, axis=0)
         highs = np.maximum.reduceat(corners.max(axis=1), starts, axis=0)
+        found = FP.groups(lows, highs)
+        if st.part_of is not None and len(st.part_of) == len(faces):
+            # Split off by a cut through one place: never grouped back with what it was cut from.
+            label = np.asarray(st.part_of)[starts if order is None else order[starts]]
+            found = sorted((sorted(int(i) for i in np.flatnonzero(label == lab)[g])
+                            for lab in np.unique(label)
+                            for g in FP.groups(lows[label == lab], highs[label == lab])), key=lambda g: g[0])
         rows, part_lows, part_highs = [], [], []
-        for group in FP.groups(lows, highs):
+        for group in found:
             run = np.concatenate([np.arange(starts[i], ends[i], dtype=np.int64) for i in group])
             rows.append(run if order is None else order[run])
             part_lows.append(lows[group].min(axis=0))

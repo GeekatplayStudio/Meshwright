@@ -57,11 +57,12 @@
     // shown (Cost and time, the Full colour preview in Colour printing, the cut sheet and
     // Fit your printer in Cut, the overhangs and the ways up in Stand for printing; the saving
     // worked out in Hollow and the printers in Compare printers are simply asked for again,
-    // or shown from what that card keeps for the tab). An answer that
+    // or shown from what that card keeps for the tab; the places Split a figure finds are
+    // dropped with their tab, so there is nothing to go back to). An answer that
     // comes back after its tab was left is dropped without a word: no toast, and the
     // tab is not marked as changed.
     const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options',
-        'hollow_preview', 'compare_printers', 'parts_overview']);
+        'hollow_preview', 'compare_printers', 'parts_overview', 'figure_cuts']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.
@@ -71,6 +72,7 @@
         optimize_pieces: 'Simplifying pieces', isolate_pieces: 'Keeping the chosen pieces',
         weld_pieces: 'Welding pieces', cut_plane: 'Cutting', cut_flat_bottom: 'Cutting a flat bottom',
         cut_to_fit: 'Cutting to fit the printer', lay_out: 'Laying out the parts',
+        figure_cuts: 'Finding the head, arms and legs', split_figure: 'Splitting the figure',
         move_pieces: 'Moving pieces', unwrap_model_uvs: 'UV unwrap', generate_pbr_maps: 'Making texture maps',
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
@@ -641,6 +643,7 @@
         try { if (window.meshwrightContext) { window.meshwrightContext.close(); window.meshwrightContext.cancelMove(); } } catch { /* go on */ }
         try { if (window.meshwrightMarquee) window.meshwrightMarquee.cancel(); } catch { /* go on */ }
         try { if (window.meshwrightCut) window.meshwrightCut.leave(); } catch { /* go on */ }
+        try { if (window.meshwrightFigureSplit && window.meshwrightFigureSplit.leave) window.meshwrightFigureSplit.leave(); } catch { /* go on */ }
         try { if (window.meshwrightStand) window.meshwrightStand.leave(); } catch { /* go on */ }
         if (!v || !vw || !vw.mesh || !app().hasModel) return;
         const snap = fn => { try { return fn(); } catch { return null; } };

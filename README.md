@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.12.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.13.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6ea8fe.svg)](#quick-start)
@@ -46,7 +46,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Export | "Here is your STL" | Seven formats, and it **says when the file is not a solid** — the shell that slices with no infill |
 | AI-generated rings | An oval nobody can wear | **Measured and corrected to a real finger size**, comfort-fit bore, edges softened |
 | Multi-part models | One lump, one set of operations | **Right-click any piece** — move it, thin it, fuse it, **weld a loose detail on**, drop it, on its own |
-| Too tall, or wobbly | Cut it in another program, lose the colours | **Cut with a plane** into closed parts, with pins, dowels, snap pins or a posable ball joint so they fit back one way and matching letters on both faces, or **cut a flat bottom** with its contact area shown; texture and colours kept |
+| Too tall, or wobbly | Cut it in another program, lose the colours | **Cut with a plane** into closed parts, with pins, dowels, snap pins or a posable ball joint so they fit back one way and matching letters on both faces, **split a figure** into head, arms, legs and body in one go, or **cut a flat bottom** with its contact area shown; texture and colours kept |
 | Too big for the printer | Work out the cuts by hand, arrange the parts yourself | **Cut to fit** your printer in the fewest parts, **lay them out on the plate**, save each part as its own object in the 3MF |
 | Scene files | Floor and walls welded to your model | **Lists what is in the file and lets you pick**, grouped by your own Blender collections |
 | A base and a name | Model one in another program and glue it on | **Plinth**: round, rectangle or the model's outline, with its **name raised or engraved** on it, one solid with the model |
@@ -67,7 +67,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 **You need Windows 10 or 11 (64-bit) and an internet connection — nothing else.** No Python, no
 programming, no administrator account.
 
-**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.12.0.exe`** from the
+**Easiest — the Windows installer.** Download **`Meshwright-Setup-2.13.0.exe`** from the
 [**download page**](https://github.com/GeekatplayStudio/Meshwright/releases/latest), double-click
 it, and click **Next → Next → Install → Finish**. If Windows says *"Windows protected your PC"*,
 click **More info → Run anyway**.
@@ -292,7 +292,7 @@ Multi-part models rarely want the same treatment everywhere. Right-click any pie
 
 Right-clicking a piece that is not selected selects it first. Shift-right-click adds to the selection, the same as shift-click — and **Alt+drag rubber-bands a box** over the viewport to catch everything inside it at once, which is what makes a model that split into three hundred pieces workable at all. Everything stays in step with the Separate pieces panel, and every action is a numbered state you can undo.
 
-**Cut** splits a model with a flat plane you drag in the viewport, and closes every cut face so each part is a solid a slicer can fill, with **pins, dowels, snap pins that click and hold, or a ball joint that turns and tilts** across the cut if you like (a smaller key pin so the parts go together one way only, and a clearance that is exactly what you set) and **matching letters engraved in both faces**; or it cuts a **flat bottom** and tells you the area the model will stand on. For a model bigger than your printer, **Cut to fit** works out the fewest straight cuts that make every part fit the printer chosen in Print check, makes them (labelling each cut's faces A, B, C… if you like), and **Lay out on the plate** puts the parts flat on the plate (or plates), spaced and turned to fit. Export 3MF with **Each part its own object** and the slicer receives them as separate objects; when the layout needed several plates, you get **one 3MF per plate**, each opening laid out as it was, on the printer and filaments you already have set up. **A printer for each part** gives each part its own machine (the face on resin, the body on filament) and saves one file per printer: a 3MF with the colours for a filament printer, an STL for resin. Every face no cut touches keeps its texture, colours and filaments.
+**Cut** splits a model with a flat plane you drag in the viewport, and closes every cut face so each part is a solid a slicer can fill, with **pins, dowels, snap pins that click and hold, or a ball joint that turns and tilts** across the cut if you like (a smaller key pin so the parts go together one way only, and a clearance that is exactly what you set) and **matching letters engraved in both faces**; or it cuts a **flat bottom** and tells you the area the model will stand on. **Split a figure** finds the head, the arms and the legs of a character and cuts each one off at its narrowest place near the body, through that limb only, with a ball joint or pins at each cut, in one step one Undo takes back. For a model bigger than your printer, **Cut to fit** works out the fewest straight cuts that make every part fit the printer chosen in Print check, makes them (labelling each cut's faces A, B, C… if you like), and **Lay out on the plate** puts the parts flat on the plate (or plates), spaced and turned to fit. Export 3MF with **Each part its own object** and the slicer receives them as separate objects; when the layout needed several plates, you get **one 3MF per plate**, each opening laid out as it was, on the printer and filaments you already have set up. **A printer for each part** gives each part its own machine (the face on resin, the body on filament) and saves one file per printer: a 3MF with the colours for a filament printer, an STL for resin. Every face no cut touches keeps its texture, colours and filaments.
 
 **Plinth** stands the model on a base, round, rectangular or following its outline, and puts its **name** on it, raised or engraved, in a filament of its own if you like. The model sinks half a millimetre into the plinth, cut flat where it touched, so the two are one solid that prints in one go; its texture and colours stay as they were. **Update plinth** tries another size in place of the last one.
 
@@ -567,7 +567,7 @@ the installed program is its own server:
 } }
 ```
 
-92 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+94 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once, from a ZIP or a web link), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
 retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, printer check and your own printers, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and

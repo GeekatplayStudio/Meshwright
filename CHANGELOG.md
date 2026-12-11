@@ -2,6 +2,27 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.13.0] - 2026-12-10
+
+**Split a figure.**
+
+### Added
+- **Split a figure** on the Cut card. **Find the head, arms and legs** looks at a character and
+  suggests one cut for each: the head through the neck, each arm and each leg at its narrowest
+  place near the body. Each cut goes through that limb only, even where the plane also passes
+  through the body or the other arm. Choose a join for each (a ball joint for the head and arms
+  so they can be posed, pins for the legs, which carry weight), untick any you do not want, and
+  split. It is one step: one Undo takes the whole split back. Then **A printer for each part**
+  on the Export card can send each part to its own printer.
+- A model that is not closed is told to run Repair first; a model that is not a figure gets no
+  suggestions and is told to cut by hand. Where two shells overlap at a cut, the cut is refused
+  and you are told to run Repair, rather than closing it wrongly.
+- Arms raised above the head, a figure on a base, and a figure lying down (told to stand it up
+  first) are handled. An arm hanging close to the body may be cut a little below the shoulder;
+  to cut it higher, untick it and cut it by hand on the Cut card.
+- MCP: `figure_cuts` and `split_figure` (94 tools). `cut_plane` takes `at`, a point, to cut only
+  the place nearest it.
+
 ## [2.12.0] - 2026-12-10
 
 **Joints that click, and a printer for each part.**

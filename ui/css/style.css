@@ -1965,6 +1965,25 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 .pp-what { font-size: 11.5px; color: var(--muted); }
 .pp-folder { margin-top: 6px; overflow-wrap: anywhere; user-select: text; }
 
+/* -------------------------------------------------------------- Split a figure
+   In Cut: one row per place found (a tick, its name, how thick the limb is, Show, the
+   join under it), as A printer for each part lays out its rows. */
+.card-fold .colour-sub > .fs-state:empty { margin-top: 0; }
+.fs-body > * + * { margin-top: 8px; }
+.fs-list { list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow-y: auto; padding: 0; }
+.fs-row { padding: 7px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.fs-row.off .fs-name, .fs-row.off .fs-size { color: var(--muted); }
+.fs-head { display: flex; align-items: center; gap: 8px; }
+.fs-head .check.fs-pick { align-items: center; flex-shrink: 0; }
+.fs-head .check.fs-pick input { margin-top: 0; }
+.fs-name { font-weight: 600; color: var(--text); font-size: 12.5px; }
+.fs-size { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.card-fold .fs-head .btn.small.fs-show { height: 22px; padding: 0 8px; flex-shrink: 0; }
+.fs-show[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.fs-join { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 12px; }
+.fs-join select { flex: 1; min-width: 0; font-size: 12px; background-color: var(--bg-2); }
+.fs-join select:focus { border-color: var(--accent); }
+
 /* -------------------------------------------------------------- Make printable
    The steps to run, then one row per step with its outcome beside its name. */
 .flow-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 4px 0 10px; }
