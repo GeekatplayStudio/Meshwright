@@ -2,7 +2,9 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
-## [Unreleased]
+## [2.17.1] - 2026-12-15
+
+**Letters and names on new installs, and Cut to fit for models in parts.**
 
 ### Changed
 - **Cut to fit** works on a model already in parts: each part too big for the printer is cut on its
@@ -21,6 +23,9 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 - **Letters on cut faces and names on plinths** work again on a new install. Manifold 4.0.0, out on
   9 December 2026, dropped an option they used, so copies installed from the ZIP since then could
   not make them. Both the older versions and 4.0.0 work now, and the installer stays below 5.
+- **install.bat** reads its list of optional packages as UTF-8, whatever the language of Windows.
+- **install.bat** started from a PowerShell 7 window no longer refuses the Python it downloaded as
+  if the file were bad.
 
 ## [2.17.0] - 2026-12-15
 

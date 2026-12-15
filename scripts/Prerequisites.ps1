@@ -8,6 +8,15 @@
 # Every probe is a small function of its own, so the tests can replace one and see
 # exactly what the installer tells a person whose computer lacks that thing.
 
+# --- PowerShell's own modules -----------------------------------------------------------
+# Started from a PowerShell 7 window (install.bat typed there, say), Windows PowerShell
+# inherits that one's module folders, finds its copies first and cannot load them:
+# Get-FileHash and Get-AuthenticodeSignature are then missing, and Meshwright's Python is
+# refused as if the download were bad. Its own folder goes first, for this process only.
+if ($PSVersionTable.PSVersion.Major -le 5) {
+    $env:PSModulePath = (Join-Path $PSHOME 'Modules') + ';' + $env:PSModulePath
+}
+
 # --- Meshwright's own Python ---------------------------------------------------------
 # The official CPython from the Python Software Foundation, as the plain zip they publish
 # on nuget.org: no installer, no administrator, no PATH, no registry. It lives in .python

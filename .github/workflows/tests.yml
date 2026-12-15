@@ -30,11 +30,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -75,6 +75,8 @@ jobs:
           python --version
           python -m pip list --disable-pip-version-check
 
+      # In PowerShell 7 on purpose: the installer tests then start Windows PowerShell from it,
+      # as someone typing install.bat in a PowerShell 7 window does.
       - name: Run the Python tests
         shell: pwsh
         run: python -m pytest -q --cov=engine --cov=app tests/
@@ -84,11 +86,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
