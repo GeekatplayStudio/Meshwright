@@ -25,6 +25,7 @@
     let machines = [];
     let mineOrder = [];             // list_printers' `mine`: the ids of My printers, in their order
     let chosen = null;
+    let guessed = false;            // `chosen` is only a guess: nobody has picked one yet
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -121,6 +122,7 @@
             filaments_max: Number(chosen.filaments_max) || null,
             layer_mm: layer(),
             holds: holds(),
+            guessed,
         };
     }
 
@@ -173,9 +175,14 @@
         box.title = option ? option.textContent : '';
     }
 
+    function remember() {
+        try { localStorage.setItem(REMEMBER, chosen.id); } catch (e) { /* a preference, not a requirement */ }
+    }
+
     function select(id, opts = {}) {
         const before = chosen;
         chosen = machines.find(m => m.id === id) || null;
+        guessed = !!opts.guess;
         // An answer about another printer is not an answer about this one. The same
         // printer with the same sizes, after the list is read again, is the same one; so
         // is a printer just added to My printers from the one chosen (keepReport).
@@ -190,7 +197,7 @@
         $('printerUnit').value = resin ? chosen.pixel_um : chosen.nozzle_mm;
         $('printerUnit').step = resin ? 0.5 : 0.05;
         $('printerLayer').value = chosen.layer_mm;
-        try { localStorage.setItem(REMEMBER, id); } catch (e) { /* a preference, not a requirement */ }
+        if (!guessed) remember();
         renderHolds();
         announce();
     }
@@ -303,6 +310,7 @@
     /* ---------- running it ---------- */
     async function run() {
         if (!api() || !chosen) return;
+        if (guessed) { guessed = false; remember(); }      // checked against it: it is the one they mean
         const button = $('btnPrintCheck');
         button.disabled = true;
         const previous = button.textContent;
@@ -367,11 +375,11 @@
         try { wanted = localStorage.getItem(REMEMBER); } catch (e) { /* no memory, no matter */ }
         // Failing a remembered choice, start on one of mine, then on a machine this PC's
         // slicer knows about: that is the one they are most likely to be printing on.
-        const id = ML()
-            ? ML().startId(machines, { choose: opts.choose, current: before && before.id,
-                fallback: before && before.based_on, remembered: wanted })
+        const asked = { choose: opts.choose, current: before && !guessed && before.id,
+            fallback: before && before.based_on, remembered: wanted };
+        const id = ML() ? ML().startId(machines, asked)
             : (machines.find(m => m.id === wanted) || machines.find(m => m.installed) || machines[0]).id;
-        choose(id, { keepReport: !!opts.keepReport });
+        choose(id, { keepReport: !!opts.keepReport, guess: !!ML() && ML().startIsGuess(machines, asked) });
         return true;
     }
 
@@ -417,7 +425,8 @@
         choose: id => choose(id),
         machines: () => machines.slice(),
         // The chosen machine and its tuning ({id, name, technology, colour_system,
-        // filaments, filaments_max, layer_mm, holds}), or null before the list arrives.
+        // filaments, filaments_max, layer_mm, holds, guessed}), or null before the list
+        // arrives. `guessed`: shown to start with, but nobody has picked it.
         // 'meshwright:printer' on document says when any of it changes.
         current, setHolds, goTo: goToPrinter,
         // Each model tab keeps its own answer (tabs.js): taken when the tab is left,

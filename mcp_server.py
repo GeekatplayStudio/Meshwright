@@ -752,7 +752,10 @@ async def check_base(ctx: Context, scale_unit: str = "mm") -> str:
     uneven (true when it only touches the bed), and flatten_mm: the least to cut off the bottom so it
     stands flat (cut_flat_bottom with that height, in model units: divide by the mm in one unit), at
     most 2 mm and 5 % of its height; null when no such cut is enough (stand it another way, or give it
-    a plinth). scale_unit: what one unit of the model is ("mm", "cm", "in"). Changes nothing."""
+    a plinth). A flat base that is tilted (it touches the bed on one side) gives tilt_deg and
+    base_mm2, and, when no cut is enough but a turn of at most 5° sets it down, level_matrix:
+    make_printable with steps ["base"] makes that turn (about the model's middle, one undo step).
+    scale_unit: what one unit of the model is ("mm", "cm", "in"). Changes nothing."""
     return await _run(ctx, service.check_base, scale_unit)
 
 
@@ -820,19 +823,22 @@ async def orient_for_print(ctx: Context, choice: int = 1, printer_id: str = "", 
 @mcp.tool(**_hints("Stand the model on a plinth", **EDIT))
 async def add_plinth(ctx: Context, shape: str = "round", margin_mm: float = 5.0, height_mm: float = 5.0,
                      sink_mm: float = 0.5, text: str = "", text_mm: float = 6.0, style: str = "raised", plinth_slot: int = 0,
-                     text_slot: int = 0, scale_unit: str = "mm", replace: bool = False, printer_id: str = "") -> str:
+                     text_slot: int = 0, scale_unit: str = "mm", replace: bool = False, printer_id: str = "",
+                     name_on: str = "top") -> str:
     """Stand the model on a plinth, one solid with it: shape "round", "rectangle" or "outline" (its own
     outline from above), margin_mm beyond it all round, height_mm tall. The model sinks sink_mm in (0.2 to 20),
     cut flat where it touched (it must be closed there: repair it first if not); plinth.warning says when it
     barely touches or part of it hangs just above. text (up to 24 characters) goes on
-    the top in front of the model, text_mm tall, "raised" or "engraved". With filaments (reduce_colours or
-    full colour), plinth_slot and text_slot (1-based; 0 = the model's foot colour, and the plinth's) give
-    them filaments of their own. replace=True builds it in place of a plinth added just before; a plinth
+    the top in front of the model, text_mm tall, "raised" or "engraved". name_on="side" puts it on the
+    plinth's front side (facing -Y) instead; the plinth does not grow for it, so a name too long for the
+    front, or a plinth too low for the letters (letters + 3.5 mm, more with a g or a y), is refused saying what would fit.
+    With filaments (reduce_colours or full colour), plinth_slot and text_slot (1-based; 0 = the model's
+    foot colour, and the plinth's) give them filaments of their own. replace=True builds it in place of a plinth added just before; a plinth
     further back is refused (no stacking). Parts side by side share one plinth; parts at other heights are
     refused. printer_id (default: the one chosen in Print check) sets the smallest letters. One undo takes
     it back."""
     return await _run(ctx, service.add_plinth, shape, margin_mm, height_mm, sink_mm, text, text_mm, style, plinth_slot,
-                      text_slot, scale_unit, replace, printer_id, heavy="add_plinth")
+                      text_slot, scale_unit, replace, printer_id, name_on, heavy="add_plinth")
 
 
 @mcp.tool(**_hints("What hollowing would save", **LOOK))
@@ -1215,7 +1221,9 @@ async def export_model(path: str, ctx: Context, format: str = "", scale_unit: st
 @mcp.tool(**_hints("Where to split a figure", **LOOK))
 async def figure_cuts(ctx: Context, scale_unit: str = "mm") -> str:
     """Where to cut a figure (a character, a statue) into its body, head, arms and legs, so each
-    prints well and fits: one flat cut per limb at its narrowest place near the body. Each cut has
+    prints well and fits: one flat cut per limb at its narrowest place near the body (an arm hanging
+    so close to the body that a level cut would fall well below the shoulder gets a slanted cut at
+    the shoulder, in the gap beside the torso). Each cut has
     a name ("Head", "Arm (left)": left as seen from the front), normal, offset_mm (as cut_plane takes
     them), at (the limb's middle on the plane), diameter_mm, and a suggested joint (ball for a head
     or an arm, pin for a leg). Changes nothing. A model that is not a figure gets no cuts and a note."""

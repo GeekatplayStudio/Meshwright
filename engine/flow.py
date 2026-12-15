@@ -278,6 +278,20 @@ class FlowMixin:
             return {"status": "skipped", "detail": BASE.words(base)}
         if base["loose"]:
             return {"status": "advice", "detail": BASE.words(base)}
+        if base["flatten_mm"] is None and base.get("level_matrix") is not None:
+            # A flat base a few degrees off: turned, it stands on all of it and nothing is cut.
+            # Tried on a copy first: a turn that would not leave it standing is not made.
+            turned = self.current.mesh.copy()
+            matrix = np.eye(4)
+            matrix[:3, :3] = np.asarray(base["level_matrix"], dtype=float)
+            turned.apply_transform(matrix)
+            if BASE.measure(turned, mm)["uneven"]:
+                return {"status": "advice", "detail": BASE.words({**base, "level_matrix": None}), "need": "stand"}
+            self.rotate(base["level_matrix"])
+            return {"status": "done",
+                    "detail": f"Turned it {base['tilt_deg']:g}° so its flat base of {base['base_mm2']:.0f} mm² sits "
+                              f"on the plate, instead of one edge on {base['contact_mm2']:.1f} mm². Undo turns it "
+                              "back."}
         if base["flatten_mm"] is None:
             return {"status": "advice", "detail": BASE.words(base), "need": "stand"}
         before = base["contact_mm2"]

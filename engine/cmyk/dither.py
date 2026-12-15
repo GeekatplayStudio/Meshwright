@@ -108,56 +108,121 @@ def pick(table, lengths, recipe, t) -> np.ndarray:
     return table[recipe, at]
 
 
-def _turned(mesh_vertices, axis: int) -> np.ndarray:
-    """The coordinates turned so `axis` (0 x, 1 y) points up: a cyclic swap, a rotation."""
-    order = (1, 2, 0) if axis == 0 else (2, 0, 1)
-    return mesh_vertices[:, order]
+def _turned(vertices, axis: int) -> np.ndarray:
+    """The coordinates turned so `axis` (0 x, 1 y, 2 z) points up: a cyclic swap, a
+    rotation, which moves no number, so turning back gives the same bits."""
+    return vertices if axis == 2 else vertices[:, (1, 2, 0) if axis == 0 else (2, 0, 1)]
 
 
 def _back(turned_vertices, axis: int) -> np.ndarray:
-    order = (2, 0, 1) if axis == 0 else (1, 2, 0)
-    return turned_vertices[:, order]
+    return turned_vertices if axis == 2 else turned_vertices[:, (2, 0, 1) if axis == 0 else (1, 2, 0)]
 
 
-def _band_some(vertices, faces, face_recipe, patterns, layer_mm: float, first_mm: float):
+def _band_some(vertices, faces, used, face_recipe, patterns, layer_mm: float, first_mm: float, axis: int = 2):
     """
-    bands.band (with its source faces) on z-up `vertices`, handed only the faces that
-    can be cut: those whose corners are not all in one layer. A face inside one layer
-    has no plane strictly between any two of its corners, so none of its edges gets a
-    point and it comes out as it went in; leaving it out spares band building the edge
-    table of the whole mesh, five times over (5.3 s to 2.4 s on 1.3M faces, the same
-    triangles). Returns (vertices, faces, source face).
+    bands.band (with its source faces) at the cell planes along `axis`, handed only
+    what it can change, and the answer put together as if it had been handed
+    everything: the same arrays to the bit. `used` marks the vertices the faces use.
+    Returns (vertices, faces, source face, used).
+
+    Only faces with corners in more than one cell: a face inside one cell has no plane
+    strictly between two of its corners, so none of its edges gets a point and band
+    hands it back as it came (5.3 s to 2.4 s on 1.3M faces, 2.5.3). The cell grid is
+    counted from the whole model and passed in as `extent`, so it is unchanged.
+
+    Of those, only the ones to be cut and the ones beside them. A face not to be cut
+    changes only where a cut face put points on an edge they share, so one sharing no
+    corner with any face to be cut comes back whole. band puts the faces it keeps whole
+    first, in their order, so the ones held back here go in among them by number.
+
+    And only the vertices those faces use. band works on every vertex it is given and
+    keys edges as low * n + high; after the first cut a model of 1.3M faces holds 1.6M
+    vertices, of which an x or y pass needs a few tens of thousands. Numbering the
+    needed ones in their old order keeps every edge key in the same order, so the
+    crossings come out in the same order and are numbered after the vertices as
+    before; mapping the numbers back gives band's own arrays.
+
+    These two, with the cells at the end found for mixed faces only (2.17.0), took the
+    whole dither of that model from 2.9 s to 2.2 s with the output unchanged to the
+    bit; tests/test_dither_unchanged.py keeps the old cutting to compare against.
     """
     import trimesh
 
-    model = BANDS.layers_of(trimesh.Trimesh(vertices, faces, process=False), layer_mm, first_mm)
+    n = len(vertices)
+    face_recipe = np.asarray(face_recipe).astype(np.int64, copy=False)
+    # The extent along `axis` over the vertices the faces use, as layers_of reads it,
+    # and each vertex's cell. Worked per vertex and then looked up per corner: three
+    # corners a face, and a cut model has about two faces a vertex.
+    z = vertices[:, axis]
+    on_model = z if used.all() else z[used]
+    model = BANDS.layers_between(float(on_model.min()), float(on_model.max()), layer_mm, first_mm)
     base, count = model["base_mm"], model["count"]
-    cell = np.floor(FCH.layer_coordinate(vertices[:, 2] - base, float(layer_mm), float(first_mm))).astype(np.int64)
+    cell = np.floor(FCH.layer_coordinate(z - base, float(layer_mm), float(first_mm))).astype(np.int64)
     corner = cell[faces]
     can = (corner[:, 0] != corner[:, 1]) | (corner[:, 1] != corner[:, 2])
-    chosen = np.flatnonzero(can)
-    if not len(chosen):
-        return vertices, faces, np.arange(len(faces), dtype=np.int64)
-    out, _, source = BANDS.band(trimesh.Trimesh(vertices, faces[chosen], process=False), face_recipe[chosen],
-                                patterns, layer_mm, first_mm, 1.0, return_source=True, extent=(base, count))
-    rest = np.flatnonzero(~can)
-    # band keeps every input vertex first, in order, so the faces left out still point at theirs.
-    return (np.asarray(out.vertices, dtype=np.float64),
-            np.concatenate([faces[rest], np.asarray(out.faces, dtype=np.int64)]),
-            np.concatenate([rest, chosen[source]]))
+    _, _, mixed = BANDS._patterns(patterns)
+    cut = can & mixed[face_recipe]
+    if not cut.any():
+        # band would cut nothing and keep every face it was handed, after the others
+        # (and refuse what it would have refused).
+        if not can.any():
+            return vertices, faces, np.arange(len(faces), dtype=np.int64), used
+        BANDS._refuse_heights(layer_mm, first_mm)
+        BANDS._refuse_past(int(can.sum()), float(layer_mm))
+        order = np.concatenate([np.flatnonzero(~can), np.flatnonzero(can)])
+        return vertices, faces[order], order, used
+    near_cut = np.zeros(n, dtype=bool)
+    near_cut[faces[cut].reshape(-1)] = True
+    beside = np.flatnonzero(can & ~cut)
+    handed = cut.copy()
+    handed[beside[near_cut[faces[beside]].any(axis=1)]] = True
+    chosen = np.flatnonzero(handed)
+    some = faces[chosen]
+    needed = np.zeros(n, dtype=bool)
+    needed[some.reshape(-1)] = True
+    kept = np.flatnonzero(needed)
+    number = np.cumsum(needed, dtype=np.int64) - 1                  # old vertex -> its place among the needed
+    held = int(can.sum()) - len(chosen)                             # would have been handed over, and kept whole
+    out, _, source, whole = BANDS._band(trimesh.Trimesh(_turned(vertices[kept], axis), number[some], process=False),
+                                        face_recipe[chosen], patterns, layer_mm, first_mm, 1.0,
+                                        extent=(base, count), kept_beside=held)
+    # band keeps the vertices it was given first, in order, then the points it made.
+    out_vertices = np.asarray(out.vertices, dtype=np.float64)
+    out_faces = np.asarray(out.faces, dtype=np.int64)[whole:]
+    made = len(out_vertices) - len(kept)
+    old_number = np.concatenate([kept, n + np.arange(made, dtype=np.int64)])
+    # In the order band(everything) gives: the faces in one cell, then every face it
+    # keeps whole (those it was handed and those held back), then the pieces.
+    changed = chosen[source[whole:]]
+    whole_faces = can.copy()
+    whole_faces[changed] = False
+    order = np.concatenate([np.flatnonzero(~can), np.flatnonzero(whole_faces)])
+    new_faces = np.empty((len(order) + len(out_faces), 3), dtype=np.int64)
+    np.take(faces, order, axis=0, out=new_faces[:len(order)])
+    np.take(old_number, out_faces, out=new_faces[len(order):])
+    new_vertices = np.concatenate([vertices, _back(out_vertices[len(kept):], axis)])
+    # Which vertices are used now: the faces kept whole use what they did, so if the
+    # pieces and the kept faces band was given still use every vertex it was given,
+    # only its new points are to add.
+    by_band = np.zeros(len(out_vertices), dtype=bool)
+    by_band[np.asarray(out.faces, dtype=np.int64).reshape(-1)] = True
+    if by_band[:len(kept)].all():
+        now_used = np.concatenate([used, by_band[len(kept):]])
+    else:
+        now_used = np.zeros(len(new_vertices), dtype=bool)
+        now_used[new_faces.reshape(-1)] = True
+    return new_vertices, new_faces, np.concatenate([order, changed]), now_used
 
 
-def _cut_along(vertices, faces, cut_mask, axis: int, cell_mm: float, why: str, longer: bool):
+def _cut_along(vertices, faces, used, cut_mask, axis: int, cell_mm: float, why: str, longer: bool):
     """Cut the faces in `cut_mask` at every multiple of `cell_mm` along `axis`, counted
-    from the model's lowest point on it. Returns (vertices, faces, source face)."""
+    from the model's lowest point on it. Returns (vertices, faces, source face, used)."""
     try:
-        v, f, source = _band_some(_turned(vertices, axis), faces, cut_mask.astype(np.int64), [[0], [0, 1]],
-                                  cell_mm, cell_mm)
+        return _band_some(vertices, faces, used, cut_mask, [[0], [0, 1]], cell_mm, cell_mm, axis)
     except BANDS.BandsError as error:
         raise DitherError(f"Cutting this model into {why} would make too many triangles for a slicer to open. "
                           f"Choose {'longer patches or ' if longer else ''}a taller layer height, or reduce the model "
                           "first (Simplify), then export again.") from error
-    return _back(v, axis), f, source
 
 
 def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, segment_mm: float = SEGMENT_MM,
@@ -185,9 +250,13 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
     if face_recipe.min() < 0 or face_recipe.max() >= len(table):
         raise DitherError("A face is painted with a colour that has no recipe. Make full colour again.")
     # Counted from the lowest corner the faces use, as bands.band counts its planes.
-    used = vertices[faces.reshape(-1)]
-    origin = used.min(axis=0)
-    span = used.max(axis=0) - origin
+    # `used` marks those vertices, and follows the cuts so each pass reads its extent
+    # without gathering every face's corners again.
+    used = np.zeros(len(vertices), dtype=bool)
+    used[faces.reshape(-1)] = True
+    on_model = vertices if used.all() else vertices[used]
+    origin = on_model.min(axis=0)
+    span = on_model.max(axis=0) - origin
     if max(span[0], span[1]) / min(segment_mm, top_mm) > FCH.MAX_LAYERS:
         raise DitherError(f"This model is {max(span[0], span[1]):,.0f} mm across, too wide to cut into "
                           f"{min(segment_mm, top_mm):g} mm patches. It is probably in the wrong units. Set its real "
@@ -200,7 +269,7 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
 
     # Up first, at the slicer's own layers; then across, each class at its own cell.
     try:
-        v, f, source = _band_some(vertices, faces, face_recipe, patterns, layer_mm, first_layer_mm)
+        v, f, source, used = _band_some(vertices, faces, used, face_recipe, patterns, layer_mm, first_layer_mm)
     except BANDS.BandsError as error:
         raise DitherError(str(error)) from error
     for axis in (0, 1):
@@ -210,7 +279,7 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
             mask = mixed[source] & which[source]
             if not mask.any() or size >= span[axis]:
                 continue
-            v, f, step = _cut_along(v, f, mask, axis, size, why, longer)
+            v, f, step, used = _cut_along(v, f, used, mask, axis, size, why, longer)
             source = source[step]
     if len(f) > BANDS.MAX_FACES_OUT:
         raise DitherError(f"Dithering this model would make {len(f):,} triangles, more than the "
@@ -219,16 +288,24 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
 
     # Each output face's cell: from its centre, which lies inside one cell on every
     # axis it was cut along (a face on a boundary takes the cell above, as the layers do).
-    centre = v[f].mean(axis=1) - origin
+    # Only a mixed face has a cell to find; the rest print their one filament. The
+    # centre is summed corner by corner, (a + b) + c then / 3, which is what
+    # mean(axis=1) does to the bit without first gathering a (faces, 3, 3) copy.
     recipe = face_recipe[source]
-    cell = np.where(top_like[source], top_mm, segment_mm)
-    ix = np.floor(centre[:, 0] / cell + 1e-9)
-    iy = np.floor(centre[:, 1] / cell + 1e-9)
-    k = np.floor(FCH.layer_coordinate(centre[:, 2], float(layer_mm), float(first_layer_mm)) + 1e-9)
-    together, _, _ = BANDS._patterns([grouped(p) for p in patterns])
-    t = threshold(ix, iy, k, top_like[source], x_against_y[source])
-    tools = np.where(mixed[source], pick(together, lengths, recipe, t), table[recipe, 0])
-    return trimesh.Trimesh(v, f, process=False), tools.astype(np.int64), source.astype(np.int64)
+    tools = table[recipe, 0].astype(np.int64)
+    inked = np.flatnonzero(mixed_recipe[recipe])
+    if len(inked):
+        whose = source[inked]
+        corners = np.take(v, f[inked], axis=0)
+        centre = (corners[:, 0] + corners[:, 1] + corners[:, 2]) / 3.0 - origin
+        cell = np.where(top_like[whose], top_mm, segment_mm)
+        ix = np.floor(centre[:, 0] / cell + 1e-9)
+        iy = np.floor(centre[:, 1] / cell + 1e-9)
+        k = np.floor(FCH.layer_coordinate(centre[:, 2], float(layer_mm), float(first_layer_mm)) + 1e-9)
+        together, _, _ = BANDS._patterns([grouped(p) for p in patterns])
+        t = threshold(ix, iy, k, top_like[whose], x_against_y[whose])
+        tools[inked] = pick(together, lengths, recipe[inked], t)
+    return trimesh.Trimesh(v, f, process=False), tools, source.astype(np.int64)
 
 
 def shares_printed(tools, area, recipe_of_face, recipe: int) -> dict:

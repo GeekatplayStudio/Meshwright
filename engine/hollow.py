@@ -14,15 +14,24 @@ How (measured in HOLLOW.md §1-3):
 1. Points on every triangle no further apart than a quarter of the voxel go into a
    point tree.
 2. The voxels holding a point are the shell; the grid's closed-in voxels inside it are
-   the inside (`binary_fill_holes`).
+   the inside (what `binary_fill_holes` gives, by labelling the spaces).
 3. A rough distance to the surface over the inside (`distance_transform_edt`), made
    exact near the wall level from the point tree.
 4. The inner surface is the level set at the wall thickness (marching cubes). It comes
    out closed and facing into the hollow, and is added to the model as it is: the
    model's own faces, uv, colours and filaments are untouched, vertex for vertex.
-5. The wall is measured from every inner vertex to the surface; if the thinnest is more
-   than 5 % under the wall asked for (a coarse grid on a big model), the level moves in
-   by the shortfall and the shell is made again.
+5. The wall is the distance from the inner surface to the model, found over the whole
+   surface and not only its corners (a triangle is cut finer only where a bound says it
+   could be thinner); if the thinnest is more than 5 % under the wall asked for (a
+   coarse grid on a big model), the level moves in by the shortfall and the shell is
+   made again.
+6. Each cavity's shell is simplified (2.17.0, HOLLOW.md §3.6): marching cubes makes two
+   or three triangles, many of them slivers, in every voxel the wall passes through.
+   The simplified surface is measured the same way, and a share that leaves the wall
+   more than 1 % of it thinner, is not closed, faces the wrong way or crosses itself
+   gives way to the next (15 %, 35 %, 60 % of the faces), and then to the shell as
+   marching cubes made it. Without fast_simplification (an optional package) every
+   shell is kept as made.
 
 Each closed hollow (a cavity) gets drain holes: by default two, at its lowest and its
 highest point in the way the model stands now, each drilled straight out through the
@@ -58,6 +67,10 @@ MAX_CELLS = 40_000_000
 SPECK_MM3 = 1.0
 # The thinnest wall may be this share under the wall asked for (the PRD's acceptance).
 WALL_TOLERANCE = 0.05
+# The thinnest wall is found over the whole inner shell, not only at its corners, to
+# within this share of the wall (HOLLOW.md §3.6). 2.7.0 read the corners only, which reads
+# up to 0.03 mm thick where the wall curves round a re-entrant edge.
+WALL_SURE = 0.005
 # A hollow open towards the build plate smaller than this (mm³) is not worth a warning.
 CUP_MM3 = 20.0
 # A plug is the hole less this gap all round (engine/connectors.py CLEARANCE_MM resin).
@@ -67,6 +80,22 @@ PLUG_GAP_MM = 3.0
 # The segments of a hole's circle: smooth enough at 10 mm, cheap at 1.5 mm.
 HOLE_SEGMENTS = 32
 CLICK_SLACK_MM = 1.0       # a clicked hole's ray starts this far outside the click
+# The simplified shell (HOLLOW.md §3.6): the shares of a cavity's faces tried, fewest
+# first; the first that passes every check is kept, else the shell as it was made. 60 %
+# is for creased shells (a rippled ball, hair, folds), where fewer faces cut the creases.
+SHELL_KEEP = (0.15, 0.35, 0.6)
+# A cavity with fewer faces than this is not simplified: there is little to save, and a
+# small shell has little room to stay clear of the wall.
+SHELL_MIN_FACES = 2000
+# A simplified cavity may hold this share less than the one marching cubes made: it
+# moves into the hollow where it cannot keep a crease, which only thickens the wall,
+# but past this the saving shown would no longer be the saving asked for.
+SHELL_VOLUME_SHARE = 0.02
+# Simplifying may take at most this share of the wall off the thinnest wall of the shell
+# as made, and never below the PRD's 5 %. The shell as made is within about 2 % at a
+# quarter-wall voxel (HOLLOW.md §3.6): the 5 % is the acceptance line, not a budget to
+# spend on fewer triangles.
+SHELL_WALL_SHARE = 0.01
 
 
 class HollowError(Exception):
@@ -78,17 +107,23 @@ class HollowError(Exception):
 def surface_points(vertices, faces, spacing: float) -> np.ndarray:
     """Points on every triangle no further apart than `spacing`, none twice: the corners,
     each edge's points once (an edge is shared by two triangles), and each triangle's
-    inside on a barycentric grid (so no triangle is skipped however thin)."""
+    inside in rows parallel to its longest edge (so no triangle is skipped however thin).
+
+    The inside goes by the triangle's area, not its longest edge: rows `spacing` apart
+    across its height, points `spacing` apart along each row. A grid sized by the longest
+    edge alone gives a sliver as many points as a fat triangle that long: a plate with
+    lumps (manifold3d's long slivers) made 18 M points where 0.8 M cover it as closely,
+    and every query against them was 20 times slower (2.16.0, HOLLOW.md §3.6)."""
     v = np.asarray(vertices, dtype=np.float64)
     f = np.asarray(faces, dtype=np.int64)
-    out = [v[np.unique(f)]]
+    out = [v[_used(f, len(v))]]
     # Only edges long enough to need points between their ends, each once.
     edges = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
     edges = edges[np.linalg.norm(v[edges[:, 1]] - v[edges[:, 0]], axis=1) > spacing]
     edges.sort(axis=1)
-    _, first = np.unique(edges[:, 0] * np.int64(len(v)) + edges[:, 1], return_index=True)
-    edges = edges[first]
-    a, b = v[edges[:, 0]], v[edges[:, 1]]
+    key = np.sort(edges[:, 0] * np.int64(len(v)) + edges[:, 1])
+    key = key[np.concatenate([[True], key[1:] != key[:-1]])] if len(key) else key    # each once
+    a, b = v[key // len(v)], v[key % len(v)]
     m = np.maximum(1, np.ceil(np.linalg.norm(b - a, axis=1) / spacing).astype(np.int64))
     for k in np.unique(m):
         if k < 2:
@@ -96,23 +131,46 @@ def surface_points(vertices, faces, spacing: float) -> np.ndarray:
         sel = m == k
         t = (np.arange(1, k) / k)[None, :, None]
         out.append((a[sel][:, None] + t * (b[sel] - a[sel])[:, None]).reshape(-1, 3))
-    del a, b, edges, m
+    del a, b, edges, key, m
+    # Each triangle as base p -> q (its longest edge) and apex c.
     tri = v[f]
-    edge = np.max(np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2), axis=1)
-    n = np.maximum(1, np.ceil(edge / spacing).astype(np.int64))
-    for k in np.unique(n):
-        if k < 3:
-            continue                                   # no point strictly inside
-        sel = tri[n == k]
-        i, j = np.meshgrid(np.arange(1, k), np.arange(1, k), indexing="ij")
-        keep = (i + j) <= k - 1
-        a_, b_ = i[keep] / k, j[keep] / k
-        w = np.stack([a_, b_, 1.0 - a_ - b_], 1)
-        # A big triangle on a fine grid can be millions of points: a batch at a time.
-        step = max(1, 4_000_000 // max(1, len(w)))
-        for s in range(0, len(sel), step):
-            out.append(np.einsum("pk,tkd->tpd", w, sel[s:s + step]).reshape(-1, 3))
+    side = np.linalg.norm(np.roll(tri, -1, axis=1) - tri, axis=2)         # edge i runs from corner i to i + 1
+    k = np.argmax(side, axis=1)
+    rows_f = np.arange(len(f))
+    p, q, c = tri[rows_f, k], tri[rows_f, (k + 1) % 3], tri[rows_f, (k + 2) % 3]
+    length = side[rows_f, k]
+    height = np.linalg.norm(np.cross(q - p, c - p), axis=1) / np.maximum(length, 1e-300)
+    rows = np.ceil(height / spacing).astype(np.int64)                     # row r of `rows` at r / rows up
+    inner = np.nonzero(rows >= 2)[0]
+    if len(inner):
+        per = rows[inner] - 1
+        face = np.repeat(inner, per)
+        r = np.arange(len(face)) - np.repeat(np.cumsum(per) - per, per) + 1
+        t = r / rows[face]
+        count = np.ceil(length[face] * (1.0 - t) / spacing).astype(np.int64)   # gaps along the row
+        keep = count >= 2
+        face, t, count = face[keep], t[keep], count[keep]
+        # Rows with the same number of points share their steps along the row: laid out
+        # together, a batch at a time (a big triangle on a fine grid can be millions).
+        for gaps in np.unique(count):
+            rows_k = np.nonzero(count == gaps)[0]
+            u = (np.arange(1, gaps) / gaps)[None, :, None]
+            step = max(1, 4_000_000 // int(gaps))
+            for s_ in range(0, len(rows_k), step):
+                rk = rows_k[s_:s_ + step]
+                fr, tr = face[rk], t[rk, None]
+                ra = p[fr] + tr * (c[fr] - p[fr])
+                rb = q[fr] + tr * (c[fr] - q[fr])
+                out.append((ra[:, None] + u * (rb - ra)[:, None]).reshape(-1, 3))
     return np.concatenate(out)
+
+
+def _used(faces: np.ndarray, count: int) -> np.ndarray:
+    """The vertices `faces` use, in order: np.unique(faces), which numpy 2.5 answers by
+    hashing, five to fifty times slower on a few million corners."""
+    used = np.zeros(count, dtype=bool)
+    used[np.asarray(faces).ravel()] = True
+    return np.flatnonzero(used)
 
 
 def voxel_for(extents_mm, wall_mm: float) -> float:
@@ -153,10 +211,451 @@ def _clean(verts: np.ndarray, faces: np.ndarray):
     f = inverse[faces]
     keep = (f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])
     f = f[keep]
-    used = np.unique(f)
+    used = _used(f, len(first))
     remap = np.full(len(first), -1, dtype=np.int64)
     remap[used] = np.arange(len(used))
     return verts[first][used], remap[f]
+
+
+# ---------------------------------------------------------------------- the lighter shell
+
+def _filled(mask: np.ndarray) -> np.ndarray:
+    """`mask` with every space it closes in filled: what ndimage.binary_fill_holes gives
+    (the same faces-touching neighbours), in half the time, by labelling the spaces once
+    rather than growing the outside a cell at a time."""
+    from scipy import ndimage
+
+    label, _ = ndimage.label(~mask)
+    outside = np.unique(np.concatenate([label[0].ravel(), label[-1].ravel(), label[:, 0].ravel(),
+                                        label[:, -1].ravel(), label[:, :, 0].ravel(), label[:, :, -1].ravel()]))
+    space = np.zeros(int(label.max()) + 1, dtype=bool)
+    space[outside] = True
+    space[0] = True                                                  # label 0 is the mask itself
+    return ~space[label] | mask
+
+
+def _distance_inside(inside: np.ndarray, h: float) -> np.ndarray:
+    """ndimage.distance_transform_edt(inside) * h, in single precision. The nearest
+    outside cell is found by scipy; the distance to it is worked out here an axis at a
+    time, rather than through a grid of every cell's indices in double precision (the
+    same numbers, an eighth less time on a 5.8 M-cell grid)."""
+    from scipy import ndimage
+
+    nearest = ndimage.distance_transform_edt(inside, return_distances=False, return_indices=True)
+    out = np.zeros(inside.shape, dtype=np.float32)
+    for k in range(3):
+        shape = [1, 1, 1]
+        shape[k] = inside.shape[k]
+        step = (nearest[k] - np.arange(inside.shape[k], dtype=nearest.dtype).reshape(shape)).astype(np.float32)
+        out += step * step
+    np.sqrt(out, out=out)
+    out *= np.float32(h)
+    return out
+
+
+def _simplifier():
+    """fast_simplification, or None: it is an optional package (requirements-optional.txt),
+    and without it every shell is kept as marching cubes made it."""
+    try:
+        import fast_simplification
+    except ImportError:
+        return None
+    return fast_simplification
+
+
+def _closed(faces: np.ndarray) -> bool:
+    """Whether every edge is in exactly two faces, once each way round: closed, and
+    wound the same way throughout. A simplifier can fold or double faces."""
+    f = np.asarray(faces, dtype=np.int64)
+    if not len(f) or ((f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2]) | (f[:, 2] == f[:, 0])).any():
+        return False
+    n = np.int64(f.max() + 1)
+    a = np.concatenate([f[:, 0], f[:, 1], f[:, 2]])
+    b = np.concatenate([f[:, 1], f[:, 2], f[:, 0]])
+    key = np.sort(a * n + b)
+    if (np.diff(key) == 0).any():
+        return False                                   # an edge twice the same way round
+    back = b * n + a
+    at = np.searchsorted(key, back)
+    return bool((key[np.minimum(at, len(key) - 1)] == back).all())
+
+
+def _drillable(vertices, faces) -> bool:
+    """Whether manifold3d, which cuts the drain holes, takes the shell as a closed solid:
+    the drill's own judge, asked before the shell is kept rather than after."""
+    import manifold3d as M
+
+    shell = M.Manifold(M.Mesh64(vert_properties=np.array(vertices, dtype=np.float64, order="C"),
+                                tri_verts=np.array(faces, dtype=np.uint64, order="C")))
+    return shell.status() == M.Error.NoError and shell.num_tri() > 0
+
+
+def _crossings(vertices, faces) -> np.ndarray:
+    """The faces of a surface that cross another of its faces: one per face, True where
+    it does. Two triangles cross when an edge of one passes through the other, so every
+    edge is followed by a ray from one end to the other, and a face it meets on the way
+    that shares neither end is a crossing. Marching cubes never crosses itself; a
+    simplifier can, where a hollow is thinner than the triangles it makes."""
+    import trimesh
+
+    v = np.asarray(vertices, dtype=np.float64)
+    f = np.asarray(faces, dtype=np.int64)
+    edges = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    edges.sort(axis=1)
+    _, first = np.unique(edges[:, 0] * np.int64(len(v)) + edges[:, 1], return_index=True)
+    edges = edges[first]
+    start, end = v[edges[:, 0]], v[edges[:, 1]]
+    length = np.linalg.norm(end - start, axis=1)
+    ok = length > 0
+    edges, start, end, length = edges[ok], start[ok], end[ok], length[ok]
+    way = (end - start) / length[:, None]
+    mesh = trimesh.Trimesh(v, f, process=False)
+    slack = 1e-6 * float(np.ptp(v)) + 1e-9
+    hair = np.minimum(np.maximum(1e-4 * length, 1e-6 * float(np.abs(v).max())), 0.5 * length)
+
+    def meets(rays, multiple):
+        """(triangle, ray, crossing?, settled?) for the hits of these rays."""
+        # From a hair along the edge: from its very end the nearest hit is nearly always a
+        # face round that corner. The hair is above single precision's error, and far
+        # under any crossing a simplifier makes.
+        tri, ray, where = mesh.ray.intersects_id(start[rays] + way[rays] * hair[rays, None], way[rays],
+                                                 multiple_hits=multiple, max_hits=16, return_locations=True)
+        ray = rays[ray]
+        t = np.einsum("ij,ij->i", where - start[ray], way[ray])
+        inside = (t > slack) & (t < length[ray] - slack)
+        near = (f[tri] == edges[ray, 0][:, None]).any(axis=1) | (f[tri] == edges[ray, 1][:, None]).any(axis=1)
+        hit = inside & ~near
+        # Embree works in single precision: a vertex 40 mm out is good to about 4e-6 mm, so
+        # a ray along a sliver's edge can report its neighbour's neighbour. Each hit is
+        # asked again in double precision, segment against triangle, before it counts.
+        cand = np.nonzero(hit)[0]
+        hit[cand] = _segment_meets_triangle(start[ray[cand]], end[ray[cand]], v[f[tri[cand]]])
+        # A first hit past the far end settles its edge; a hit before it that is not a
+        # crossing may hide one behind it.
+        unsure = ~hit & (t < length[ray] - slack)
+        return tri, ray, hit, unsure
+
+    # First the nearest hit of each edge (one cast); only the edges whose nearest hit is
+    # short of the far end and not a crossing are followed further, every hit on the way.
+    tri, ray, hit, unsure = meets(np.arange(len(edges)), False)
+    again = np.unique(ray[unsure])
+    if len(again):
+        tri2, ray2, hit2, _ = meets(again, True)
+        tri, ray, hit = np.concatenate([tri, tri2]), np.concatenate([ray, ray2]), np.concatenate([hit, hit2])
+    out = np.zeros(len(f), dtype=bool)
+    if hit.any():
+        out[tri[hit]] = True
+        # The faces on either side of a crossing edge cross too.
+        crossing = np.zeros(len(edges), dtype=bool)
+        crossing[ray[hit]] = True
+        bad = edges[crossing]
+        ends = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+        n = np.int64(len(v))
+        out |= np.isin(ends[:, 0] * n + ends[:, 1], bad[:, 0] * n + bad[:, 1]).reshape(3, -1).any(axis=0)
+    return out
+
+
+def _segment_meets_triangle(p0, p1, tri) -> np.ndarray:
+    """Whether each segment p0 -> p1 meets its triangle, in double precision (Moller-
+    Trumbore). The segment's own ends do not count (they are corners of the shell); a
+    triangle's edges do, so a crossing exactly through an edge is not missed."""
+    e1, e2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    d = p1 - p0
+    h = np.cross(d, e2)
+    det = np.einsum("ij,ij->i", e1, h)
+    ok = np.abs(det) > 1e-30
+    det = np.where(ok, det, 1.0)
+    s_ = p0 - tri[:, 0]
+    u = np.einsum("ij,ij->i", s_, h) / det
+    q = np.cross(s_, e1)
+    w = np.einsum("ij,ij->i", d, q) / det
+    t = np.einsum("ij,ij->i", e2, q) / det
+    eps = 1e-9
+    return ok & (t > eps) & (t < 1 - eps) & (u >= -eps) & (w >= -eps) & (u + w <= 1 + eps)
+
+
+def _thinnest(vertices, faces, tree, sure: float, enough: float = np.inf, corner=None, give_up=None):
+    """
+    The thinnest wall over the whole of a shell: (best, least, corner). `best` is the
+    thinnest found (a real point of the shell, so the wall is no thicker there); no point
+    of the shell is thinner than `least`. Distances are to `tree`, points on the model;
+    `corner` is the wall at each corner (measured here unless given).
+
+    Corners alone read thick where the wall curves (the middle of a triangle across a
+    curve sits nearer the outside than its corners), and points all over the shell cost a
+    query each: 1.8 M of them took 38 s on a plate. So a triangle is only looked into where
+    it could be thinner than the thinnest found by more than `sure`, and (to answer only
+    "is it under `enough`?") under `enough`: cut in four at its midpoints, which are
+    measured, and asked again. With `enough` left out, best - least <= sure. With
+    `give_up`, the search stops as soon as something thinner than that is found.
+    """
+    v = np.asarray(vertices, dtype=np.float64)
+    f = np.asarray(faces, dtype=np.int64)
+    if corner is None:
+        corner = tree.query(v, workers=-1)[0]
+    best = float(corner.min())
+    settled = np.inf
+    # The triangles still asked, as corners into `point` (and `dist`, the wall there). A
+    # midpoint is shared by the triangles either side of its edge: measured once. Each of
+    # the four a triangle is cut into is the same shape at half the size, so its longest
+    # edge and the circle round it are halved, not measured again.
+    point, dist = v, np.asarray(corner, dtype=np.float64)
+    edge, reach = _triangle_sizes(v[f[:, 0]], v[f[:, 1]], v[f[:, 2]])
+    for _ in range(12):
+        low = _least_on_triangle(dist[f].min(axis=1), edge, reach)
+        ask = (low < best - sure) & (low < enough) & (low < give_up if give_up is not None else True)
+        if (~ask).any():
+            settled = min(settled, float(low[~ask].min()))
+        if not ask.any() or (give_up is not None and best < give_up):
+            return best, min(best, settled, float(low.min())), corner
+        f, edge, reach = f[ask], np.tile(edge[ask] / 2, 4), np.tile(reach[ask] / 2, 4)
+        pair = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+        key, mid = np.unique(pair[:, 0] * np.int64(len(point)) + pair[:, 1], return_inverse=True)
+        new = (point[key // len(point)] + point[key % len(point)]) / 2
+        d = tree.query(new, workers=-1)[0]
+        best = min(best, float(d.min()))
+        mid = mid.reshape(3, -1) + len(point)                         # the midpoints of edges 01, 12, 20
+        point, dist = np.concatenate([point, new]), np.concatenate([dist, d])
+        m01, m12, m20 = mid
+        f = np.concatenate([np.stack([f[:, 0], m01, m20], 1), np.stack([m01, f[:, 1], m12], 1),
+                            np.stack([m20, m12, f[:, 2]], 1), np.stack([m01, m12, m20], 1)])
+    # Still asking after 12 halvings: something touches the outside. Say the least it can be.
+    # (Within a four-thousandth of a triangle's edge of `best`, which is still a point found.)
+    least = min(settled, float(_least_on_triangle(dist[f].min(axis=1), edge, reach).min()))
+    return best, min(best, least), corner
+
+
+def _triangle_sizes(a, b, c):
+    """Each triangle's longest edge, and the radius of the smallest circle round it (half
+    the longest edge where the triangle is right or obtuse, else the circle through its
+    corners)."""
+    ab, bc, ca = (np.einsum("ij,ij->i", q - p, q - p) for p, q in ((a, b), (b, c), (c, a)))
+    longest = np.maximum(np.maximum(ab, bc), ca)
+    rest = ab + bc + ca - longest
+    area16 = 2 * (ab * bc + bc * ca + ca * ab) - (ab * ab + bc * bc + ca * ca)    # 16 x area squared
+    acute = (longest < rest) & (area16 > 0)
+    reach2 = np.where(acute, ab * bc * ca / np.where(acute, area16, 1.0), longest / 4)
+    return np.sqrt(longest), np.sqrt(np.minimum(reach2, longest / 3))
+
+
+def _least_on_triangle(least_corner, edge, reach):
+    """For each triangle, a number its least distance to the model cannot be under, from
+    the wall at its least corner, its longest edge and the radius `reach` of the smallest
+    circle round it.
+
+    The distance is 1-Lipschitz, so it is at least the least corner less the longest edge.
+    Where that is above nought, it is also semiconcave on the triangle with constant 1 / m
+    (m its least there): at any point, at least the corners' weighted mean less (1 / 2m)
+    times the weighted spread of the corners about that point, which is at most reach²
+    (L² / 3 for an even triangle, less for a long one). So m >= c - reach² / 2m, and m is
+    at least the larger root of m² - c m + reach² / 2 = 0. Near the wall the triangle
+    measures, that is the least corner less about reach² / 4."""
+    lip = least_corner - edge
+    disc = least_corner ** 2 - 2.0 * reach ** 2
+    root = np.sqrt(np.maximum(disc, 0.0))
+    small, large = (least_corner - root) / 2.0, (least_corner + root) / 2.0
+    sound = (lip > 0) & (disc >= 0) & (lip > small)
+    return np.where(sound, np.maximum(lip, large), lip)
+
+
+def _simplified(fs, verts: np.ndarray, faces: np.ndarray, keep: float):
+    """One cavity's shell simplified to `keep` of its faces, or None if that failed. The
+    simplifier works in single precision with fixed tolerances (engine/mesh_reducer.py),
+    so it is shown the shell about the origin at a working size, and the answer put back."""
+    centre = (verts.min(axis=0) + verts.max(axis=0)) / 2.0
+    size = float(np.ptp(verts, axis=0).max())
+    if size <= 0:
+        return None
+    factor = 100.0 / size
+    try:
+        sv, sf = fs.simplify(np.ascontiguousarray((verts - centre) * factor, dtype=np.float64),
+                             np.ascontiguousarray(faces, dtype=np.int32),
+                             target_count=max(4, int(len(faces) * keep)))
+    except Exception:                                  # noqa: BLE001 - a failure keeps the shell as made
+        return None
+    sv = np.asarray(sv, dtype=np.float64) / factor + centre
+    sf = np.asarray(sf, dtype=np.int64)
+    if not len(sf):
+        return None
+    used = _used(sf, len(sv))
+    remap = np.full(len(sv), -1, dtype=np.int64)
+    remap[used] = np.arange(len(used))
+    return sv[used], remap[sf]
+
+
+def _facing_into_hollow(verts, faces, made) -> bool:
+    """Whether every face of a simplified shell faces the way the shell as made faces
+    there (into the hollow): a face turned over by the simplifier faces back into the
+    wall. Asked of the six nearest faces as made (`made`, from _made_faces), so a face in
+    a crease, which has made faces either side of it, is judged by the side it lies on.
+
+    Two other ways were tried and took sound faces in creases for turned ones: the grid
+    gradient of the distance field, which points across the crease, and the direction
+    from the nearest point of the model (19 sound faces flagged on a rippled ball)."""
+    made_tree, made_normal = made
+    tri = verts[faces]
+    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    size = np.linalg.norm(normal, axis=1)
+    big = size > 1e-12 * float(np.ptp(verts)) ** 2                    # a speck of a face has no direction to ask
+    _, near = made_tree.query(tri[big].mean(axis=1), k=min(6, len(made_normal)), workers=-1)
+    near = near.reshape(len(near), -1)
+    cos = np.einsum("ikj,ij->ik", made_normal[near], normal[big] / size[big][:, None])
+    return bool((cos.max(axis=1) > 0).all())
+
+
+def _made_faces(verts, faces):
+    """The shell as made, for _facing_into_hollow: its face centres, searchable, and its
+    faces' unit normals. Built once for every share tried."""
+    from scipy.spatial import cKDTree
+
+    tri = verts[faces]
+    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    normal /= np.maximum(np.linalg.norm(normal, axis=1), 1e-300)[:, None]
+    return cKDTree(tri.mean(axis=1), leafsize=48, balanced_tree=False, compact_nodes=False), normal
+
+
+def _lighter_shell(pieces, *, tree, solid, lo, h, wall_mm, progress=None):
+    """
+    Each cavity's shell simplified where that keeps it sound, else as it was made.
+    `pieces`: [(verts, faces, wall at each corner, thinnest found, least it can be)] as
+    marching cubes made them; the thinnest wall of a shell as made is only found to
+    within WALL_SURE when it is needed (when a simplified shell comes close, or when the
+    shell is kept as made).
+
+    A simplified shell is kept only if it is closed and wound one way (and manifold3d,
+    which cuts the holes, agrees), faces into the hollow, lies within the model, holds
+    the cavity to SHELL_VOLUME_SHARE, does not cross itself, and its thinnest wall,
+    found over its whole surface, is no more than SHELL_WALL_SHARE of `wall_mm` under the
+    shell as made's and not under the PRD's floor (where the shell as made is under that
+    already, no thinner than it). The shares in SHELL_KEEP are tried fewest first. Then no
+    simplified shell may cross another; one that does is put back as made.
+
+    Returns ([(verts, faces, wall at each corner, thinnest wall, simplified)], how many
+    simplified). Every thinnest wall returned is found to within WALL_SURE.
+    """
+    import trimesh.ray
+
+    sure = WALL_SURE * wall_mm
+
+    def made(i):
+        """Cavity i as made, its thinnest wall found to within `sure`."""
+        verts, faces, corner, best, least = pieces[i]
+        if best - least > sure:
+            best, least, _ = _thinnest(verts, faces, tree, sure, corner=corner)
+            pieces[i] = (verts, faces, corner, best, least)
+        return verts, faces, corner, best
+
+    def made_as_thin(i, mark):
+        """Whether cavity i as made is somewhere as thin as `mark`. Asked as a yes or no,
+        this looks into far fewer triangles than finding its thinnest to within `sure`:
+        only those that could reach `mark`, and it stops at the first point that does."""
+        verts, faces, corner, best, least = pieces[i]
+        if best <= mark or least > mark:
+            return best <= mark
+        # Where it is thin is most likely where its corners are: those triangles first.
+        some = max(1000, len(faces) // 100)
+        first = np.argpartition(corner[faces].min(axis=1), min(len(faces) - 1, some))[:some]
+        found = _thinnest(verts, faces[first], tree, 1e-4 * wall_mm, enough=mark, corner=corner, give_up=mark)[0]
+        if found <= mark:
+            pieces[i] = (verts, faces, corner, found, least)
+            return True
+        found, low, _ = _thinnest(verts, faces, tree, 1e-4 * wall_mm, enough=mark, corner=corner, give_up=mark)
+        if found <= mark:
+            pieces[i] = (verts, faces, corner, found, least)
+            return True
+        # Nowhere under `mark`, or (found within a ten-thousandth of the wall over it) too
+        # close to say: refused either way, which is the safe side.
+        pieces[i] = (verts, faces, corner, min(best, found), max(least, low))
+        return False
+
+    pieces = list(pieces)
+    out = [None] * len(pieces)
+    fs = _simplifier()
+    # Without embree the crossing check would take minutes in Python: keep the shells as made.
+    if fs is None or not trimesh.ray.has_embree or not any(len(piece[1]) >= SHELL_MIN_FACES for piece in pieces):
+        return [(*made(i), False) for i in range(len(pieces))], 0
+    say = progress or (lambda *_: None)
+    say("Simplifying the inner wall")
+    dims = np.asarray(solid.shape)
+    floor_mm = wall_mm * (1 - WALL_TOLERANCE)
+
+    for i, (verts, faces, _, _, _) in enumerate(pieces):
+        if len(faces) < SHELL_MIN_FACES:
+            out[i] = (*made(i), False)
+            continue
+        made_vol = abs(_signed_volumes(verts, faces, np.zeros(len(faces), dtype=np.int64), 1)[0])
+        facing = None
+        # Each share is simplified from the next larger one where that is to hand: a
+        # quarter of the time, and as thick a wall (HOLLOW.md §3.6). The larger is made
+        # first, so when the fewest faces thin the wall too far it is ready to try.
+        tried = {}
+        for keep in SHELL_KEEP:
+            if keep not in tried:
+                larger = [k for k in SHELL_KEEP if k > keep]
+                if larger and larger[0] not in tried:
+                    tried[larger[0]] = _simplified(fs, verts, faces, larger[0])
+                source = tried.get(larger[0]) if larger else None
+                tried[keep] = (_simplified(fs, *source, keep / larger[0]) if source is not None
+                               else _simplified(fs, verts, faces, keep))
+            cand = tried[keep]
+            if cand is None:
+                continue
+            sv, sf = cand
+            if len(sf) >= len(faces) or not _closed(sf) or _components(sf, len(sv))[1] != 1:
+                continue
+            vol = -_signed_volumes(sv, sf, np.zeros(len(sf), dtype=np.int64), 1)[0]
+            if abs(vol - made_vol) > SHELL_VOLUME_SHARE * made_vol:
+                continue
+            cell = np.floor((sv - lo) / h).astype(np.int64)
+            if (cell < 0).any() or (cell >= dims).any() or not solid[cell[:, 0], cell[:, 1], cell[:, 2]].all():
+                continue
+            # No more than SHELL_WALL_SHARE of the wall thinner than the shell as made, and
+            # not under the floor unless the shell as made is under it too, and then no
+            # thinner: so the shell as made must be somewhere as thin as this mark.
+            def mark(thinnest):
+                return thinnest + SHELL_WALL_SHARE * wall_mm if thinnest >= floor_mm else thinnest
+
+            # Its thinnest is no more than its thinnest corner: when the shell as made is
+            # thicker than even that allows, it is refused before it is measured all over.
+            corners = tree.query(sv, workers=-1)[0]
+            if not made_as_thin(i, mark(float(corners.min()))):
+                continue
+            thinnest = _thinnest(sv, sf, tree, sure, corner=corners)[0]
+            if not made_as_thin(i, mark(thinnest)):
+                continue
+            if facing is None:
+                facing = _made_faces(verts, faces)
+            if not _facing_into_hollow(sv, sf, facing) or not _drillable(sv, sf) or _crossings(sv, sf).any():
+                continue
+            out[i] = (sv, sf, corners, thinnest, True)
+            break
+        if out[i] is None:
+            out[i] = (*made(i), False)
+    # No simplified shell may cross another. A crossing found puts back every simplified
+    # shell it touches, and the rest are asked again (a shell as made never crosses
+    # another as made). Only shells whose boxes meet a simplified one's can reach it.
+    while True:
+        lighter = [i for i, piece in enumerate(out) if piece[4]]
+        if len(out) < 2 or not lighter:
+            return out, len(lighter)
+        boxes = [(piece[0].min(axis=0) - h, piece[0].max(axis=0) + h) for piece in out]
+        asked = [i for i in range(len(out)) if any(
+            j != i and (boxes[i][0] <= boxes[j][1]).all() and (boxes[j][0] <= boxes[i][1]).all() for j in lighter)]
+        if not asked:
+            return out, len(lighter)
+        verts, faces, owner, offset = [], [], [], 0
+        for i in asked:
+            v, f = out[i][0], out[i][1]
+            verts.append(v)
+            faces.append(f + offset)
+            owner.append(np.full(len(f), i))
+            offset += len(v)
+        crossed = _crossings(np.concatenate(verts), np.concatenate(faces))
+        bad = set(np.unique(np.concatenate(owner)[crossed]).tolist()) & set(lighter)
+        if not bad:
+            return out, len(lighter)
+        for i in bad:
+            out[i] = (*made(i), False)
 
 
 def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, voxel_mm: float = 0.0,
@@ -167,7 +666,10 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
     low, high (points, model units), faces: (start, stop) into inner_faces}], wall: {min_mm,
     p01_mm, mean_mm}, solid_mm3, cavity_mm3, voxel_mm, relevelled, cups: [{volume_mm3,
     point}], buried: indices of the faces of parts wholly inside another (they would lie
-    loose in the hollow: the caller takes them out), buried_parts: how many, seconds}.
+    loose in the hollow: the caller takes them out), buried_parts: how many, shell:
+    {faces_made (by marching cubes), faces (kept), simplified (cavities whose shell was
+    simplified), cavities}, seconds}. The thinnest wall is found over the whole inner shell,
+    to within WALL_SURE of the wall; the 1st percentile and the mean are of its corners.
     No cavity (the model is nowhere thicker than two walls) is an answer, not an error:
     cavities is empty. A model with a
     closed space inside it already (a part facing inwards) is refused in words.
@@ -192,7 +694,8 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
 
     say("Finding the surface")
     pts = surface_points(v, f, h * 0.25)
-    tree = cKDTree(pts, balanced_tree=False, compact_nodes=False)
+    # Leaves of 48 points: queries a third faster than the default 16, and quicker to build.
+    tree = cKDTree(pts, leafsize=48, balanced_tree=False, compact_nodes=False)
 
     lo = lo_mm - 2 * h
     dims = np.ceil((hi_mm - lo_mm) / h).astype(np.int64) + 5
@@ -200,7 +703,7 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
     shell = np.zeros(dims, dtype=bool)
     shell[idx[:, 0], idx[:, 1], idx[:, 2]] = True
     del idx
-    solid = ndimage.binary_fill_holes(shell)
+    solid = _filled(shell)
     inside = solid & ~shell
     if not inside.any():
         raise HollowError("This model is not a closed solid, so it has no inside to hollow. Press Repair first.")
@@ -234,7 +737,7 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
     floor_k = int(np.floor((lo_mm[2] - lo[2]) / h))
     plate = np.zeros_like(solid)
     plate[:, :, :floor_k + 1] = True
-    cupped = ndimage.binary_fill_holes(solid | plate) & ~solid & ~plate
+    cupped = _filled(solid | plate) & ~solid & ~plate
     cups = []
     if cupped.any():
         lab, n = ndimage.label(cupped)
@@ -250,7 +753,7 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
     del plate, cupped
 
     say("Measuring the inside")
-    field = ndimage.distance_transform_edt(inside).astype(np.float32) * np.float32(h)
+    field = _distance_inside(inside, h)
     del shell
     band = inside & (np.abs(field - wall) < 3 * h)
     bi = np.nonzero(band)
@@ -267,57 +770,80 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
         verts = verts.astype(np.float64) + lo + 0.5 * h
         return _clean(verts, tris.astype(np.int64))
 
+    def cavities_at(level):
+        """The cavities at this level, biggest first, specks dropped: [(verts, faces, the
+        wall at each corner, the thinnest wall over the whole shell)]. The corners alone
+        read thick: where the wall curves round a re-entrant edge, the middle of each
+        triangle sits nearer the outside than its corners (1.955 mm where the corners said
+        1.985, HOLLOW.md §3.6)."""
+        iv, itri = shell_at(level)
+        pieces = []
+        if len(itri):
+            label, n = _components(itri, len(iv))
+            vol = -_signed_volumes(iv, itri, label, n)              # faces point into the hollow
+            for k in np.argsort(-vol):
+                if vol[k] < SPECK_MM3:
+                    continue
+                sel = itri[label == k]
+                used = _used(sel, len(iv))
+                remap = np.full(len(iv), -1, dtype=np.int64)
+                remap[used] = np.arange(len(used))
+                pv, pf = iv[used], remap[sel]
+                # Only "is it under the floor?" is asked here; how thin, when it is needed.
+                best, least, corner = _thinnest(pv, pf, tree, WALL_SURE * wall, enough=wall * (1 - WALL_TOLERANCE))
+                pieces.append((pv, pf, corner, best, least))
+        return pieces
+
     say("Making the inner wall")
     level = wall
-    iv, itri = shell_at(level)
+    pieces = cavities_at(level)
     relevelled = False
-    measured = tree.query(iv, workers=-1)[0] if len(iv) else np.zeros(0)
-    if len(iv) and measured.min() < wall * (1 - WALL_TOLERANCE):
-        level = wall + 1.1 * (wall - float(measured.min()))
-        iv, itri = shell_at(level)
-        measured = tree.query(iv, workers=-1)[0] if len(iv) else np.zeros(0)
+    thinnest = min((p[3] for p in pieces), default=None)
+    if thinnest is not None and thinnest < wall * (1 - WALL_TOLERANCE):
+        level = wall + 1.1 * (wall - thinnest)
+        pieces = cavities_at(level)
         relevelled = True
     solid_mm3 = float(np.einsum("ij,ij->i", v[f[:, 0]], np.cross(v[f[:, 1]], v[f[:, 2]])).sum() / 6.0)
+
+    faces_made = int(sum(len(piece[1]) for piece in pieces))
+    shells, simplified = _lighter_shell(pieces, tree=tree, solid=solid, lo=lo, h=h, wall_mm=wall,
+                                        progress=progress)
+    del pieces
 
     cavities = []
     kept_faces = []
     kept_verts = []
-    if len(itri):
-        label, n = _components(itri, len(iv))
-        vol = -_signed_volumes(iv, itri, label, n)                  # faces point into the hollow
-        order = np.argsort(-vol)
-        offset = 0
-        faces_so_far = 0
-        for k in order:
-            if vol[k] < SPECK_MM3:
-                continue
-            sel = itri[label == k]
-            used = np.unique(sel)
-            remap = np.full(len(iv), -1, dtype=np.int64)
-            remap[used] = np.arange(len(used)) + offset
-            pts_k = iv[used]
-            cavities.append({
-                "volume_mm3": round(float(vol[k]), 1),
-                "low": (pts_k[np.argmin(pts_k[:, 2])] / unit).tolist(),
-                "high": (pts_k[np.argmax(pts_k[:, 2])] / unit).tolist(),
-                "faces": (faces_so_far, faces_so_far + len(sel)),
-            })
-            faces_so_far += len(sel)
-            kept_verts.append(pts_k)
-            kept_faces.append(remap[sel])
-            offset += len(used)
+    walls = []
+    thinnest = []
+    offset = 0
+    faces_so_far = 0
+    for pts_k, f_k, wall_k, thin_k, _ in shells:
+        cavities.append({
+            "volume_mm3": round(float(-_signed_volumes(pts_k, f_k, np.zeros(len(f_k), dtype=np.int64), 1)[0]), 1),
+            "low": (pts_k[np.argmin(pts_k[:, 2])] / unit).tolist(),
+            "high": (pts_k[np.argmax(pts_k[:, 2])] / unit).tolist(),
+            "faces": (faces_so_far, faces_so_far + len(f_k)),
+        })
+        faces_so_far += len(f_k)
+        walls.append(wall_k)
+        thinnest.append(thin_k)
+        kept_verts.append(pts_k)
+        kept_faces.append(f_k + offset)
+        offset += len(pts_k)
     inner_v = np.concatenate(kept_verts) if kept_verts else np.zeros((0, 3))
     inner_f = np.concatenate(kept_faces) if kept_faces else np.zeros((0, 3), dtype=np.int64)
-    wall_at = tree.query(inner_v, workers=-1)[0] if len(inner_v) else np.zeros(0)
+    wall_at = np.concatenate(walls) if walls else np.zeros(0)
     cavity_mm3 = float(sum(c["volume_mm3"] for c in cavities))
     return {
         "inner_vertices": inner_v / unit, "inner_faces": inner_f, "cavities": cavities,
         "wall": {"asked_mm": wall,
-                 "min_mm": round(float(wall_at.min()), 3) if len(wall_at) else None,
+                 "min_mm": round(min(thinnest), 3) if thinnest else None,
                  "p01_mm": round(float(np.percentile(wall_at, 1)), 3) if len(wall_at) else None,
                  "mean_mm": round(float(wall_at.mean()), 3) if len(wall_at) else None},
         "solid_mm3": round(abs(solid_mm3), 1), "cavity_mm3": round(cavity_mm3, 1),
         "voxel_mm": round(h, 4), "relevelled": relevelled, "level_mm": round(level, 4),
+        "shell": {"faces_made": faces_made, "faces": len(inner_f), "simplified": simplified,
+                  "cavities": len(cavities)},
         "cups": cups, "buried": np.zeros(0, dtype=np.int64) if _buried is None else np.asarray(_buried),
         "buried_parts": 0,
         "seconds": round(time.perf_counter() - began, 2),

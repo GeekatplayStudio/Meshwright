@@ -2,6 +2,36 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.17.0] - 2026-12-15
+
+**Tidier cuts, bases and shells, and quicker colour files.**
+
+### Added
+- **Plinth**: the name can go on the plinth's **front side** as well as its top, raised or engraved,
+  following the curve on a round plinth. A name too big for the side says how tall the plinth must
+  be, or how small the letters, or to put it on the top.
+- MCP: `add_plinth` takes `name_on` ("top" or "side").
+
+### Changed
+- **A flat base that is tilted** (a figure on a plinth a few degrees off) is found now: it touches the
+  plate along one edge and the rest of the base would print in the air. Make printable's **Flat
+  base** step cuts up to where the base ends when that is a sliver, or else turns the model up to 5°
+  so the whole base sits on the plate, one Undo step. Further off, it says to stand it on that face.
+  `check_base` says `tilt_deg`.
+- **Split a figure** cuts an arm that hangs so close to the body that it was cut well below the
+  shoulder (60 mm or more on a tall figure) at the shoulder instead, with a slanted cut in the gap
+  beside the body. Other arms are cut as before, and an arm that touches the body is cut level.
+- **Hollow** makes the inner wall with up to about 85 % fewer triangles (less on a finely detailed
+  model), checked to be no more than 1 % thinner, so the file is smaller. A small figure or a plate
+  of parts is planned and drilled about nine times quicker; other models take about as long as
+  before. The thinnest wall is now measured over the whole inner wall, not just at its corners, so it
+  can read a few hundredths of a millimetre less than before.
+- Before a printer has been picked, the alert, its **Fix it** and the checkup report go by no printer.
+  They went by the one the list started on, often a resin printer, so a base that only touches the
+  plate could go unsaid on a new install.
+- Saving a 3MF is quicker on a big model (about a third less time at 1.3 million triangles), and the
+  dithered full-colour export about a quarter quicker. Both write the same file as before.
+
 ## [2.16.0] - 2026-12-11
 
 **An alert when a model opens, and a checkup report.**

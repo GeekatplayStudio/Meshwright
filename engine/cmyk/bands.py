@@ -73,13 +73,30 @@ def layers_of(mesh, layer_mm: float, first_layer_mm: float, mm_per_unit: float =
     """The layers a model stands in: {base_mm, height_mm, count}, refused past MAX_LAYERS."""
     z = np.asarray(mesh.vertices, dtype=np.float64)[:, 2] * float(mm_per_unit)
     used = z[np.asarray(mesh.faces, dtype=np.int64).reshape(-1)] if len(mesh.faces) else z
-    base, top = float(used.min()), float(used.max())
+    return layers_between(float(used.min()), float(used.max()), layer_mm, first_layer_mm)
+
+
+def layers_between(base: float, top: float, layer_mm: float, first_layer_mm: float) -> dict:
+    """layers_of for a model whose lowest and highest used heights (mm) are known."""
     count = FCH.layer_count(top - base, layer_mm, first_layer_mm)
     if count > FCH.MAX_LAYERS:
         raise BandsError(f"This model is {top - base:,.0f} mm tall: {count:,} layers of {layer_mm:g} mm, more than "
                          f"the {FCH.MAX_LAYERS:,} Meshwright cuts. It is probably in the wrong units. Set its "
                          "real size (Scale), or choose the unit it was made in, then export again.")
     return {"base_mm": base, "height_mm": top - base, "count": count}
+
+
+def _refuse_heights(layer_mm: float, first_layer_mm: float) -> None:
+    if not (float(layer_mm) > 0 and float(first_layer_mm) > 0):
+        raise BandsError("The layer heights must be more than 0 mm.")
+
+
+def _refuse_past(estimate: int, layer_mm: float) -> None:
+    """Refuse, before building anything big, a cut that would make too many triangles."""
+    if estimate > MAX_FACES_OUT:
+        raise BandsError(f"Cutting this model into {layer_mm:g} mm layers would make about {estimate:,} triangles, "
+                         f"more than the {MAX_FACES_OUT:,} Meshwright writes. Choose a taller layer height, or "
+                         "reduce the model first (Simplify), then export again.")
 
 
 def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm_per_unit: float = 1.0,
@@ -100,9 +117,23 @@ def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm
     `extent`, (base_mm, layer count), counts the planes from a whole model when `mesh`
     holds only some of its faces (dither hands over only those that can be cut).
     """
+    out, tools, source, _ = _band(mesh, face_recipe, patterns, layer_mm, first_layer_mm, mm_per_unit, extent)
+    return (out, tools, source) if return_source else (out, tools)
+
+
+def _band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm_per_unit: float = 1.0,
+          extent=None, kept_beside: int = 0):
+    """
+    band, returning (mesh, tools, source face, how many faces were kept whole). The
+    kept faces come first, in their input order, so source[:kept] names them and
+    source[kept:] the faces that were cut or re-triangulated.
+
+    `kept_beside` counts faces the caller holds back because they cannot change (dither
+    keeps them whole beside these): they go into the refusal's estimate, so a model is
+    refused at the same size whether or not they were handed over.
+    """
     layer_mm, first_layer_mm = float(layer_mm), float(first_layer_mm)
-    if not (layer_mm > 0 and first_layer_mm > 0):
-        raise BandsError("The layer heights must be more than 0 mm.")
+    _refuse_heights(layer_mm, first_layer_mm)
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64).reshape(-1, 3)
     n, m = len(vertices), len(faces)
@@ -113,8 +144,8 @@ def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm
     if m and (face_recipe.min() < 0 or face_recipe.max() >= len(table)):
         raise BandsError("A face is painted with a colour that has no recipe. Reduce the colours again.")
     if not m:
-        empty = (trimesh.Trimesh(vertices, faces, process=False), np.zeros(0, dtype=np.int64))
-        return empty + ((np.zeros(0, dtype=np.int64),) if return_source else ())
+        return trimesh.Trimesh(vertices, faces, process=False), np.zeros(0, dtype=np.int64), \
+            np.zeros(0, dtype=np.int64), 0
 
     if extent is None:
         model = layers_of(mesh, layer_mm, first_layer_mm, mm_per_unit)
@@ -201,12 +232,9 @@ def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm
     # (fan from a corner) or + 3 (fan from its middle).
     on_face = edge_points.sum(axis=1)
     several = (edge_points > 0).sum(axis=1) > 1
-    estimate = (len(kept_faces) + int((on_face[banded] + 1).sum())
+    estimate = (int(kept_beside) + len(kept_faces) + int((on_face[banded] + 1).sum())
                 + int((on_face[redone] + np.where(several[redone], 3, 1)).sum()))
-    if estimate > MAX_FACES_OUT:
-        raise BandsError(f"Cutting this model into {layer_mm:g} mm layers would make about {estimate:,} triangles, "
-                         f"more than the {MAX_FACES_OUT:,} Meshwright writes. Choose a taller layer height, or "
-                         "reduce the model first (Simplify), then export again.")
+    _refuse_past(estimate, layer_mm)
 
     out_faces = [faces[kept_faces]]
     out_tools = [kept_tool]
@@ -324,6 +352,4 @@ def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm
     all_vertices = np.concatenate([vertices, points] + extra) if (total_new or extra) else vertices
     out = trimesh.Trimesh(all_vertices, np.concatenate(out_faces).astype(np.int64), process=False)
     tools = np.concatenate(out_tools).astype(np.int64)
-    if return_source:
-        return out, tools, np.concatenate(out_source).astype(np.int64)
-    return out, tools
+    return out, tools, np.concatenate(out_source).astype(np.int64), len(kept_faces)

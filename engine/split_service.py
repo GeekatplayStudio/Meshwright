@@ -26,8 +26,9 @@ class FigureSplitMixin:
         """
         Where to cut this figure into its body, head, arms and legs, without cutting:
         each cut's name ("Head", "Arm (left)"...), its plane (`normal`, pointing out
-        along the limb, and `offset_mm` from the model's lowest point that way, as
-        cut_plane takes them), `at` (the middle of the limb on the plane), about how
+        toward the limb, and `offset_mm` from the model's lowest point that way, as
+        cut_plane takes them; an arm hanging close beside the body gets a slanted plane
+        in the gap, at the shoulder), `at` (the middle of the cut on the plane), about how
         thick the limb is there, and the join suggested (a ball for a head or an arm, pins
         for a leg, which carries weight). "Left" is as seen from the front.
         """

@@ -236,3 +236,192 @@ def test_a_figure_lying_down_is_told_to_stand_up():
     assert len(names) == len(set(names)), "each cut has a name of its own"
     if not any(c["kind"] in ("Head", "Leg") for c in found["cuts"]):
         assert "lying down" in found["note"]
+
+
+# ------------------------------------------------------------------ arms hanging close to the body
+def _hugging(gap, angle=0.0, turn=0.0, bridge=None, k=2.0, n=32, fist=None, feet=12, hip=10, leg=9):
+    """
+    A figure 372 mm tall (at k=2) whose arms hang `gap` mm from the torso where it is
+    widest, from a bar across the shoulders. Its grid cubes are about 3.3 mm, so the grid
+    cannot see a 1-3 mm gap. `angle`: arms held that many degrees out from the body;
+    `turn`: the figure turned that many degrees about the vertical; `bridge`: a lump
+    joining arm and torso at that height (as at k=1), like an elbow resting on the waist;
+    `fist`: a ball that wide (radius, as at k=1) for a hand, its inner side in line with the arm's;
+    `feet`, `hip`: how far out from the middle the feet and the tops of the legs are, and `leg`
+    how thick the legs are (radius), all as at k=1.
+    Returns (mesh, the torso's half sizes and centre).
+    """
+    x = 27 * k + gap                  # the arm's centre: the torso's side (22k), the gap, its radius (5k)
+    parts = [M.Manifold.sphere(1, n * 3 // 2).scale((22 * k, 13 * k, 38 * k)).translate((0, 0, 115 * k)),
+             M.Manifold.sphere(15 * k, n * 3 // 2).translate((0, 0, 172 * k)),
+             _capsule((0, 0, 145 * k), (0, 0, 160 * k), 6 * k, n),
+             _capsule((-hip * k, 0, 90 * k), (-feet * k, 0, 8 * k), leg * k, n),
+             _capsule((hip * k, 0, 90 * k), (feet * k, 0, 8 * k), leg * k, n)]
+    tilt = np.radians(angle)
+    for sx in (-1, 1):
+        top = np.array([sx * x, 0.0, 140 * k])
+        hand = top + 60 * k * np.array([sx * np.sin(tilt), 0.0, -np.cos(tilt)])
+        parts += [_capsule((0, 0, 140 * k), top, 5.5 * k, n), _capsule(top, hand, 5 * k, n)]
+        if bridge is not None:
+            parts.append(M.Manifold.sphere(3.5 * k, n).translate((sx * (22 * k + gap / 2), 0, bridge * k)))
+        if fist is not None:
+            parts.append(M.Manifold.sphere(fist * k, n).translate(hand + [sx * (fist - 5) * k, 0, 0]))
+    whole = parts[0]
+    for p in parts[1:]:
+        whole = whole + p
+    m = whole.to_mesh()
+    mesh = trimesh.Trimesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts), process=False)
+    if turn:
+        mesh.apply_transform(trimesh.transformations.rotation_matrix(np.radians(turn), [0, 0, 1]))
+    return mesh, (np.array([22 * k, 13 * k, 38 * k]), np.array([0.0, 0.0, 115 * k]))
+
+
+def _arms(fig):
+    return [c for c in S.suggest(fig.vertices, fig.faces)["cuts"] if c["kind"] == "Arm"]
+
+
+def _level_only(monkeypatch, fig):
+    """The arm cuts as 2.16 made them: level, where the grid sees the arm join the body."""
+    with monkeypatch.context() as m:
+        m.setattr(S, "_slanted", lambda *a, **kw: None)
+        return _arms(fig)
+
+
+# (scale, gap): figures from 372 to 450 mm tall, arms 1-2 mm from the chest. On each, the
+# grid misses the gap on one side, where its cube centres happen to fall either side of it,
+# and sees it on the other. A 2.5-3 mm gap it sees at these sizes.
+MISSED = [(2.0, 1.0), (2.0, 1.5), (2.5, 1.0), (2.5, 2.0), (3.0, 2.0)]
+
+
+def _paired(monkeypatch, fig):
+    """Each arm's cut as 2.16 made it (level) beside the cut made now, by name."""
+    level = {c["name"]: c for c in _level_only(monkeypatch, fig)}
+    now = {c["name"]: c for c in _arms(fig)}
+    assert sorted(level) == sorted(now)
+    return [(level[name], now[name]) for name in sorted(now)]
+
+
+def _missed(level, k):
+    """Whether the level cut is more than an arm's width (10k) below the bar under the shoulders."""
+    return level["at"][2] < (140 - 5.5) * k - 10 * k
+
+
+@pytest.mark.parametrize("k, gap", MISSED)
+def test_with_level_cuts_only_an_arm_close_to_the_body_is_cut_well_below_the_shoulder(monkeypatch, k, gap):
+    """What the slanted cut fixes: the grid runs the arm into the chest, 60-110 mm below the shoulder."""
+    lows = [lv for lv, _ in _paired(monkeypatch, _hugging(gap, k=k)[0]) if _missed(lv, k)]
+    assert lows and all(lv["at"][2] < 140 * k - 60 for lv in lows)
+
+
+@pytest.mark.parametrize("k, gap", MISSED)
+def test_an_arm_the_grid_runs_into_the_chest_is_cut_at_the_shoulder_and_the_rest_as_before(monkeypatch, k, gap):
+    for level, now in _paired(monkeypatch, _hugging(gap, k=k)[0]):
+        if not _missed(level, k):
+            assert now == level, "the grid saw the gap: the level cut at the armpit stays"
+            continue
+        n, at = np.array(now["normal"]), np.array(now["at"])
+        out = np.sign(at[0])
+        assert n[0] * out > 0.99 and abs(n[2]) < 0.05, "along the hanging arm, facing out toward it"
+        assert 22 * k < abs(at[0]) < 22 * k + gap, "in the gap: beside the torso, short of the arm"
+        assert at[2] == pytest.approx(140 * k, abs=3.0), "at the shoulder, where the arm meets the body"
+
+
+@pytest.mark.parametrize("k, gap", MISSED)
+def test_a_slanted_cut_takes_the_whole_arm_in_one_closed_part_and_leaves_the_torso_whole(k, gap):
+    fig, (half, centre) = _hugging(gap, k=k)
+    v = np.asarray(fig.vertices)
+    on_torso = np.abs((((v - centre) / half) ** 2).sum(axis=1) - 1) < 1e-6
+    torso_faces = np.flatnonzero(on_torso[fig.faces].all(axis=1))
+    assert len(torso_faces) > 100
+    slanted = [c for c in _arms(fig) if abs(c["normal"][2]) < 0.5]
+    assert slanted
+    for c in slanted:
+        at = np.array(c["at"])
+        out = CUT.cut(fig.vertices, fig.faces, at, c["normal"], keep="both", gap=5.0, near=at)
+        whole = trimesh.Trimesh(out["vertices"], out["faces"], process=False)
+        assert whole.is_watertight and whole.is_winding_consistent, c["name"]
+        assert out["info"]["loops"] == 1 and len(whole.split(only_watertight=False)) == 2, c["name"]
+        assert sum(p.volume for p in whole.split(only_watertight=False)) == pytest.approx(fig.volume, rel=1e-6)
+        part, source = out["part"], out["source"]
+        moved = np.isin(source, torso_faces) & (part == 1)
+        assert not moved.any(), f"{c['name']}: every torso face stays with the body"
+        arm = trimesh.Trimesh(out["vertices"], out["faces"][part == 1], process=False)
+        arm.remove_unreferenced_vertices()
+        assert len(arm.split(only_watertight=False)) == 1, "the arm is one part"
+        assert arm.bounds[0][2] < 80 * k and arm.bounds[1][2] > 142 * k, "from the hand to over the shoulder"
+
+
+def test_legs_standing_wider_than_the_shoulders_are_still_found():
+    """
+    The slanted plane runs the model's whole height and reaches the leg, and the hanging hand
+    joins the thigh in the grid: dropping every find beyond the plane joined to the arm lost a
+    leg here. Only finds lying along the arm itself go.
+    """
+    fig, _ = _hugging(1.5, k=2.0, feet=50, hip=8, leg=8)     # feet 100 mm out, shoulders 66 mm
+    cuts = S.suggest(fig.vertices, fig.faces)["cuts"]
+    assert any(c["kind"] == "Arm" and abs(c["normal"][2]) < 0.5 for c in cuts), "a slanted arm"
+    assert sorted(c["name"] for c in cuts if c["kind"] == "Leg") == ["Leg (left)", "Leg (right)"]
+
+
+@pytest.mark.parametrize("case", [dict(gap=0.0), dict(gap=-2.0), dict(gap=3.0, bridge=110)],
+                         ids=["touching", "pressed in", "elbow resting on the waist"])
+def test_an_arm_touching_the_body_is_cut_as_before(monkeypatch, case):
+    fig, _ = _hugging(**case)
+    assert _arms(fig) == _level_only(monkeypatch, fig)
+
+
+def test_the_figures_that_split_well_before_are_cut_exactly_as_before(monkeypatch):
+    """Including arms 3-16 mm from the body, which the grid sees: their level cut is at the armpit."""
+    hugging = [_hugging(gap)[0] for gap in (3.0, 5.0, 8.0, 12.0, 16.0)]
+    for fig in [_figure("down"), _figure("T"), _figure("up"), _figure("down", base=True)] + hugging:
+        before = _level_only(monkeypatch, fig)
+        with monkeypatch.context() as m:
+            m.setattr(S, "_slanted", lambda *a, **kw: None)
+            level = S.suggest(fig.vertices, fig.faces)
+        assert _arms(fig) == before and S.suggest(fig.vertices, fig.faces) == level
+
+
+def test_an_arm_held_out_a_little_gets_a_plane_tilted_along_it():
+    fig, _ = _hugging(1.0, angle=8, k=1.0)
+    for c in _arms(fig):
+        n = np.array(c["normal"])
+        arm = np.array([np.sign(c["at"][0]) * np.sin(np.radians(8)), 0, -np.cos(np.radians(8))])
+        assert abs(n @ arm) < 0.03 and n[2] > 0.1, "square to the arm, so tipped up 8 degrees"
+        at = np.array(c["at"])
+        out = CUT.cut(fig.vertices, fig.faces, at, n, keep="both", gap=5.0, near=at)
+        assert len(trimesh.Trimesh(out["vertices"], out["faces"], process=False).split(only_watertight=False)) == 2
+
+
+def test_an_arm_found_twice_is_cut_once_when_a_slanted_cut_takes_it_whole():
+    """Turned 35 degrees, the grid sees the right arm as two pieces either side of the chest."""
+    fig, _ = _hugging(1.0, turn=35, k=1.0)
+    cuts = S.suggest(fig.vertices, fig.faces)["cuts"]
+    assert sorted(c["name"] for c in cuts) == ["Arm (left)", "Arm (right)", "Head", "Leg (left)", "Leg (right)"]
+    for c in cuts:
+        at = np.array(c["at"])
+        out = CUT.cut(fig.vertices, fig.faces, at, c["normal"], keep="both", gap=5.0, near=at)
+        assert len(trimesh.Trimesh(out["vertices"], out["faces"], process=False).split(only_watertight=False)) == 2
+
+
+def test_the_service_splits_a_figure_with_hugging_arms_at_the_shoulders_in_one_undo(svc):
+    fig, _ = _hugging(1.0, k=2.5)
+    _load(svc, fig)
+    found = svc.figure_cuts()
+    arms = [c for c in found["cuts"] if c["kind"] == "Arm"]
+    assert len(arms) == 2 and any(abs(c["normal"][2]) < 0.05 for c in arms), "one slanted"
+    res = svc.split_figure(found["cuts"])
+    assert res["split"]["parts"] == 6
+    assert {c["name"]: c["joint"] for c in res["split"]["cuts"]}["Arm (left)"] == "ball"
+    pieces = svc.current.mesh.split(only_watertight=False)
+    assert len(pieces) == 6 and all(p.is_watertight and p.volume > 0 for p in pieces)
+    svc.undo()
+    assert len(svc.current.mesh.faces) == len(fig.faces)
+
+
+def test_a_fist_wider_than_the_arm_is_not_taken_for_the_shoulder(monkeypatch):
+    fig, _ = _hugging(1.0, k=2.5, fist=7.0)
+    pairs = _paired(monkeypatch, fig)
+    assert any(_missed(level, 2.5) for level, _ in pairs)
+    for level, now in pairs:
+        if _missed(level, 2.5):
+            assert abs(now["normal"][2]) < 0.05 and now["at"][2] == pytest.approx(350.0, abs=3.0), now["name"]

@@ -14,6 +14,9 @@ How (docs/design/SPLIT.md):
    above (the head) and a wider one below (the shoulders) is the neck.
 4. A limb found sweeping two ways (an arm held out at an angle) is kept once, cut
    nearer the body.
+5. An arm hanging beside the body, where the grid runs it into the chest below the
+   shoulder, gets a slanted plane instead: rays measure the gap between arm and body,
+   the plane goes along it, and it is checked on the model before it is offered.
 
 Nothing here changes the model: it only suggests planes, each with a point on the limb,
 for engine/cut.py to cut that limb only (the plane may pass through other parts of the
@@ -28,10 +31,23 @@ MIN_SHARE = 0.004             # a limb is at least this share of the model's vol
 MAX_CUTS = 12
 HEAD_REACH = 0.45            # the neck is within this share of the figure's height from the top
 STUB_SLICES = 4               # pieces this few slices long that meet (fingers) start a limb
+# A slanted plane must clear the arm and the body by this share of the arm's radius where the
+# rays measured them (0.1 mm on a 10 mm arm). The rays sample; the check on the model decides.
+SLANT_MARGIN = 0.02
 
 
 class SplitError(ValueError):
     """Why a figure cannot be split, said so a person can act on it."""
+
+
+def _facing(vertices, faces, tri):
+    """
+    Which way the triangles `tri` face (not of unit length; only the sign is wanted). Only
+    the triangles a ray hit, a few thousand: all of a million-face model's normals take a
+    third of a second.
+    """
+    v = vertices[faces[tri]]
+    return np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])
 
 
 def _fill(mesh, lo, pitch, shape):
@@ -56,7 +72,8 @@ def _fill(mesh, lo, pitch, shape):
     keep = np.ones(len(z), dtype=bool)
     keep[1:] = ~((ray[1:] == ray[:-1]) & (np.diff(z) < pitch * 0.01))
     ray, z, tri = ray[keep], z[keep], tri[keep]
-    step = np.where(mesh.face_normals[tri, 2] < 0, 1, -1)       # facing down: going in
+    step = np.where(_facing(mesh.vertices.view(np.ndarray), mesh.faces.view(np.ndarray), tri)[:, 2] < 0,
+                    1, -1)                                      # facing down: going in
     starts = np.flatnonzero(np.r_[True, ray[1:] != ray[:-1]])
     count = np.cumsum(step)
     count -= np.repeat(count[starts] - step[starts], np.diff(np.r_[starts, len(ray)]))
@@ -82,7 +99,7 @@ def _grid(vertices, faces):
         raise SplitError("The model has no size to split. Open a figure first.")
     lo = lo - pitch
     shape = tuple(int(v) for v in np.ceil((hi - lo) / pitch) + 2)
-    return _fill(mesh, lo, pitch, shape), lo, pitch
+    return _fill(mesh, lo, pitch, shape), lo, pitch, mesh
 
 
 def _slices(inside, axis):
@@ -234,6 +251,258 @@ def _neck_from(labels, succ, start, limit):
     return float(areas[:best].sum()), (chain[:best], chain[best])
 
 
+def _rays(mesh, model, origins, direction, pitch):
+    """
+    Where rays from `origins` along `direction` cross the surface, nearest first, an edge
+    hit twice counted once: per ray, (distances, +1 leaving the inside / -1 going in, points).
+    `model`: (corners, faces) of `mesh` as arrays.
+    """
+    dirs = np.tile(direction, (len(origins), 1))
+    locations, ray, tri = mesh.ray.intersects_location(origins, dirs, multiple_hits=True)
+    out = [(np.zeros(0), np.zeros(0, dtype=np.int8), np.zeros((0, 3))) for _ in range(len(origins))]
+    if not len(ray):
+        return out
+    t = np.einsum("ij,j->i", locations - origins[ray], direction)
+    order = np.lexsort((t, ray))
+    ray, t, tri, locations = ray[order], t[order], tri[order], locations[order]
+    keep = np.ones(len(t), dtype=bool)
+    keep[1:] = ~((ray[1:] == ray[:-1]) & (np.diff(t) < pitch * 0.01))
+    ray, t, tri, locations = ray[keep], t[keep], tri[keep], locations[keep]
+    way = np.where(_facing(model[0], model[1], tri) @ direction > 0, 1, -1).astype(np.int8)
+    bounds = np.flatnonzero(np.r_[True, ray[1:] != ray[:-1], True])
+    for a, b in zip(bounds[:-1], bounds[1:]):
+        out[int(ray[a])] = (t[a:b], way[a:b], locations[a:b])
+    return out
+
+
+def _slanted(mesh, model, cubes, shape, lo, pitch, centre, level_at):
+    """
+    A slanted plane that takes a hanging arm off at the shoulder, where the level cut
+    has to go lower: {"normal", "at", "diameter"}, or None to keep the level cut.
+
+    The grid cannot see a gap narrower than one of its cubes, so an arm hanging a
+    millimetre or two from the chest joins the body there, and the level cut lands
+    mid upper arm. Rays from the arm's own centre line toward the body measure that gap
+    exactly. Where the arm runs beside the body with a gap all the way up to where it
+    meets it, a plane lying in the gap, along the arm, crosses the model at the shoulder
+    only (and, apart, wherever else it passes), so the local cut takes the whole arm.
+
+    Every plane is checked on the model itself before it is offered: the place it cuts
+    must be about the arm's size (a plane that slices into the chest crosses far more),
+    and the arm's side must be joined to the rest through that place only. If anything
+    is in doubt the level cut stays; it is never worse than before.
+
+    `model`: (corners, faces) of `mesh` as arrays.
+
+    Also returns, under "arm", the arm's own stretch: (a point on its centre line, the line's
+    direction, its radius, from where to where along the line), for telling other finds on
+    the same arm apart from a leg the plane happens to reach.
+    """
+    from engine import cut as CUT
+
+    idx = np.column_stack(np.unravel_index(cubes, shape))
+    pts = lo + (idx + 0.5) * pitch
+    levels, inverse, counts = np.unique(idx[:, 2], return_inverse=True, return_counts=True)
+    if len(levels) < 6:
+        return None
+    # The arm's centre line: the middle of each slice, fitted straight (a hanging arm).
+    z = lo[2] + (levels + 0.5) * pitch
+    middle = np.column_stack([np.bincount(inverse, pts[:, i]) / counts for i in (0, 1)])
+    w = np.sqrt(counts.astype(np.float64))
+    sx = np.polyfit(z, middle[:, 0], 1, w=w)[0]
+    sy = np.polyfit(z, middle[:, 1], 1, w=w)[0]
+    a = np.array([sx, sy, 1.0])
+    a /= np.linalg.norm(a)                                  # up the arm, toward the shoulder
+    if a[2] < 0.8:
+        return None                                         # not hanging: the level cut suits it
+    r = float(np.sqrt(np.median(counts) / np.pi) * pitch)   # the arm's radius
+    m = pts.mean(axis=0)
+    out = m - np.asarray(centre, dtype=np.float64)
+    out[2] = 0.0
+    if np.linalg.norm(out) < r:
+        return None                                         # in front of the body: no side to cut along
+    out /= np.linalg.norm(out)
+    across = out - (out @ a) * a                            # from the body toward the arm, square to it
+    across /= np.linalg.norm(across)
+    side = np.cross(a, across)
+
+    # Up the arm in half cubes, from the hand to the top of the model: five rays across it
+    # at each step, each cast both ways, toward the body and away from it.
+    lowest = float(((pts - m) @ a).min()) + pitch
+    V, F = model
+    top = (float(V[:, 2].max()) - m[2]) / a[2]
+    heights = np.arange(lowest, top, pitch / 2)
+    if len(heights) < 4:
+        return None
+    offsets = np.array([-0.6, -0.3, 0.0, 0.3, 0.6]) * r
+    centre_ray = len(offsets) // 2
+    origins = (m + heights[:, None, None] * a + offsets[None, :, None] * side).reshape(-1, 3)
+    inward = _rays(mesh, model, origins, -across, pitch)
+    outward = _rays(mesh, model, origins, across, pitch)
+    reach = 2.0 * r                    # the body is "close" within one arm's width of it
+    arm_side, body_side, rows = [], [], []
+    before = [[] for _ in offsets]                          # each ray's way out on the body side so far
+    joined_at = None
+    for i, h in enumerate(heights):
+        status = "gap"
+        for j in range(len(offsets)):
+            t, way, hit = inward[i * len(offsets) + j]
+            t_out, way_out, _ = outward[i * len(offsets) + j]
+            if not len(t) or way[0] < 0 or not len(t_out) or way_out[0] < 0:
+                if j == centre_ray:
+                    status = "outside"                      # the centre line has left the arm
+                continue
+            # Still the arm while its surface on the body side carries on as it was. At the
+            # shoulder the way out toward the body runs on through the shoulder itself (and
+            # out under it, or not at all): suddenly much longer than a step or two before,
+            # and longer than the way out on the other side. A fist or a biceps grows over
+            # several steps and on both sides, so it is not taken for the shoulder. (Comparing
+            # the two sides alone is not enough: the fitted line can sit a millimetre off the
+            # arm's middle.)
+            recent = before[j][-6:]
+            if t[0] > t_out[0] + 0.5 * pitch and (
+                    not recent or t[0] > 1.3 * float(np.median(recent)) + 0.5 * pitch):
+                if j == centre_ray:
+                    status = "joined"
+                continue
+            before[j].append(float(t[0]))
+            arm_side.append(hit[0])
+            rows.append(i)
+            if len(t) > 1 and way[1] < 0 and t[1] - t[0] <= reach:
+                body_side.append((hit[1], i))
+        if status == "outside":
+            return None                                     # the arm ends, or bends away, before it meets the body
+        if status == "joined":
+            joined_at = float(h)
+            break
+    if joined_at is None or not body_side:
+        return None
+    level_h = float((np.asarray(level_at) - m) @ a)
+    if joined_at - level_h < 2 * r:
+        # The grid saw the gap: the level cut is already within an arm's width of where the
+        # arm meets the body. It stays, as in 2.16, so both arms of a figure are cut alike
+        # (on a mirror image one arm was slanted and the other not, either side of this line).
+        return None
+    if not any(heights[i] > level_h for _, i in body_side):
+        return None                     # the body is not close above the level cut: that cut is at the shoulder
+
+    # The plane in the gap: tipped a little along the arm, it keeps the widest margin from both.
+    below = heights[np.asarray(rows)] < joined_at             # the shoulder's own row is not the gap
+    E, E_h = np.asarray(arm_side)[below], heights[np.asarray(rows)][below]
+    T = np.array([p for p, i in body_side if heights[i] < joined_at])
+    T_h = np.array([heights[i] for _, i in body_side if heights[i] < joined_at])
+    if not len(T):
+        return None
+    # Clear of the whole arm if it can be (the hand too), else of the stretch just below the
+    # shoulder only: the check on the model then decides whether that still frees the arm.
+    best = None
+    for window in (np.inf, 4.0 * r):
+        e, t_ = E[E_h >= joined_at - window], T[T_h >= joined_at - window]
+        if not len(e) or not len(t_):
+            continue
+        tries = []
+        for k in np.linspace(-0.25, 0.25, 51):               # up to 14 degrees either way
+            n = across + k * a
+            n /= np.linalg.norm(n)
+            arm_at, body_at = float((e @ n).min()), float((t_ @ n).max())
+            tries.append(((arm_at - body_at) / 2, k, n, (arm_at + body_at) / 2))
+        margin, _, n, c = max(tries, key=lambda x: (x[0], -abs(x[1])))
+        if margin >= SLANT_MARGIN * r:
+            best = (n, c)
+            break
+    if best is None:
+        return None                                         # arm and body touch: no plane between them
+    n, c = best
+
+    # Checked on the model, with the cut's own code: the place the plane crosses at the
+    # shoulder, how big it is, and what cutting it frees. Only faces that reach the plane
+    # can be crossed, so only those are handed over (a large model has a million).
+    shoulder = m + joined_at * a
+    shoulder = shoulder - (shoulder @ n - c) * n
+    d = CUT._distances(V, shoulder, n)
+    s = np.sign(d).astype(np.int8)
+    fs = s[F]
+    reaching = np.flatnonzero((fs.max(axis=1) >= 0) & (fs.min(axis=1) <= 0))
+    near = F[reaching]
+    try:
+        place = CUT._place(V, near, s, d, n, shoulder)
+    except CUT.CutError:
+        return None                                         # overlapping shells: the level cut says so
+    if place is None:
+        return None
+    rows_cut, p, q = CUT._segments(V, near, s, d)
+    mine = place[0][rows_cut]
+    p, q = p[mine], q[mine]
+    length = np.linalg.norm(q - p, axis=1)
+    if not len(p) or length.sum() <= 0:
+        return None
+    at = (((p + q) / 2) * length[:, None]).sum(axis=0) / length.sum()
+    u, v = CUT._basis(n)
+    area = abs(float(((p @ u) * (q @ v) - (q @ u) * (p @ v)).sum() / 2))
+    extent = float(np.linalg.norm(np.vstack([p, q]) - at, axis=1).max()) * 2
+    # A shoulder is thicker than the arm below it, but a plane that has slid into the chest
+    # crosses a long stretch of it: far more than a few arm widths.
+    if area > 4.0 * np.pi * r * r or extent > 3.0 * 2 * r:
+        return None
+    if float((at - m) @ a) < joined_at - r:
+        return None                                         # not at the shoulder
+    again = CUT._place(V, near, s, d, n, at)
+    if again is None or not np.array_equal(again[0], place[0]):
+        return None                                         # the cut, aimed at `at`, would pick another place
+    only = np.zeros(len(F), dtype=bool)
+    only[reaching[place[0]]] = True
+    hand = m + lowest * a
+    if not _frees(F, fs, only, int(np.argmin(np.einsum("ij,ij->i", V - hand, V - hand)))):
+        return None
+    return {"normal": n, "at": at, "diameter": float(2 * np.sqrt(area / np.pi)),
+            "arm": (m, a, r, lowest - pitch, joined_at + r)}
+
+
+def _on_arm(shape, lo, pitch, arm, cubes):
+    """
+    The share of `cubes` (flat ids) that lie on the arm's own stretch: within two radii of
+    its centre line, from the hand to the shoulder. Asking only which cubes lie beyond the
+    plane and join the arm in the grid would take in a leg: the plane runs the model's whole
+    height, and a hand hanging by the thigh joins it in the grid.
+    """
+    m, a, r, start, end = arm
+    p = lo + (np.column_stack(np.unravel_index(cubes, shape)) + 0.5) * pitch - m
+    along = p @ a
+    off = np.linalg.norm(p - along[:, None] * a, axis=1)
+    return float(np.mean((along >= start) & (along <= end) & (off <= 2 * r)))
+
+
+def _frees(F, fs, only, hand):
+    """
+    Whether cutting faces `only` frees the arm (the corner `hand` on it): its faces on the
+    arm's side of the plane are joined to the rest through the cut place only, never
+    crossing the plane anywhere else (a hand on a hip). `fs`: each face's corners, -1, 0
+    or +1 for their side of the plane. Only the arm's side is looked at, so this costs
+    little on a model of a million faces.
+    """
+    from scipy import sparse
+    from scipy.sparse.csgraph import connected_components
+
+    rows = np.flatnonzero((fs > 0).any(axis=1) & ~only)
+    sub = F[rows]
+    holding = np.flatnonzero((sub == hand).any(axis=1))
+    if not len(holding):
+        return False                                        # the hand is not on the arm's side
+    crossing = (fs[rows] < 0).any(axis=1)                   # crosses the plane somewhere else
+    e = np.concatenate([sub[:, [0, 1]], sub[:, [1, 2]], sub[:, [2, 0]]])
+    owner = np.tile(np.arange(len(sub)), 3)
+    key = np.minimum(e[:, 0], e[:, 1]).astype(np.int64) * (int(F.max()) + 1) + np.maximum(e[:, 0], e[:, 1])
+    order = np.argsort(key, kind="stable")
+    key, owner = key[order], owner[order]
+    same = np.flatnonzero(key[1:] == key[:-1])
+    graph = sparse.coo_matrix((np.ones(len(same), dtype=np.int8), (owner[same], owner[same + 1])),
+                              shape=(len(sub),) * 2)
+    _, piece = connected_components(graph, directed=False)
+    arm = piece == piece[holding[0]]
+    touches = np.isin(sub[arm].ravel(), F[only].ravel()).any()
+    return bool(touches) and not crossing[arm].any()
+
+
 def suggest(vertices, faces) -> dict:
     """
     Planes that cut a figure into its body, head, arms and legs. Returns {"cuts":
@@ -245,7 +514,7 @@ def suggest(vertices, faces) -> dict:
     faces = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
     if not len(faces):
         raise SplitError("There is no model to split. Open a figure first.")
-    inside, lo, pitch = _grid(vertices, faces)
+    inside, lo, pitch, mesh = _grid(vertices, faces)
     total = int(inside.sum())
     if total < 50:
         raise SplitError("This model is too thin or too open to tell its parts apart. Run Repair first, "
@@ -327,7 +596,7 @@ def suggest(vertices, faces) -> dict:
     body_lo = lo + (body_idx.min(axis=0) + 0.5) * pitch
     body_hi = lo + (body_idx.max(axis=0) + 0.5) * pitch
     height = max(float(body_hi[2] - body_lo[2]), pitch)
-    out = []
+    rows = []
     tall = float(vertices[:, 2].max()) - floor
     for hint, normal, at, cubes, diameter, lowest in kept:
         up = normal[2]
@@ -340,8 +609,36 @@ def suggest(vertices, faces) -> dict:
         else:
             kind = "Part"
         side = "" if kind == "Head" else ("left" if at[0] < body_centre[0] else "right")
-        out.append({"kind": kind, "side": side, "normal": [round(float(v), 6) for v in normal],
-                    "at": [round(float(v), 6) for v in at], "diameter": round(diameter, 4),
+        rows.append({"kind": kind, "side": side, "normal": normal, "at": at, "diameter": diameter, "cubes": cubes})
+
+    # A hanging arm: the level cut goes where the grid first sees it join the body, which
+    # can be the chest, well below the shoulder. A slanted plane in the gap beside the body
+    # takes it off at the shoulder, when one fits.
+    dropped = set()
+    model = (vertices, faces)
+    for k, row in enumerate(rows):
+        if k in dropped or row["kind"] != "Arm" or row["normal"][2] > -0.99:
+            continue
+        slant = _slanted(mesh, model, row["cubes"], shape, lo, pitch, body_centre, row["at"])
+        if slant is None:
+            continue
+        row.update(normal=slant["normal"], at=slant["at"], diameter=slant["diameter"])
+        # The whole arm now comes off in one piece, so any other find on it (the grid can
+        # see one arm as two, either side of where it touches the body) would be cut after
+        # it is gone, and a cut through one place skips parts already cut off: it would
+        # land on whatever else the plane crosses, the body. Such finds are left out: an
+        # arm or a part that lies mostly along this arm, between its hand and its shoulder.
+        for j, other in enumerate(rows):
+            if (j != k and other["kind"] in ("Arm", "Part")
+                    and _on_arm(shape, lo, pitch, slant["arm"], other["cubes"]) >= 0.5):
+                dropped.add(j)
+    out = []
+    for k, row in enumerate(rows):
+        if k in dropped:
+            continue
+        kind, side = row["kind"], row["side"]
+        out.append({"kind": kind, "side": side, "normal": [round(float(v), 6) for v in row["normal"]],
+                    "at": [round(float(v), 6) for v in row["at"]], "diameter": round(row["diameter"], 4),
                     "joint": "pin" if kind == "Leg" else "ball",
                     "name": kind + (f" ({side})" if side else "")})
     order = ("Head", "Arm", "Leg", "Part")

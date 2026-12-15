@@ -210,7 +210,7 @@
 
         /* Whether an answer that finished away from its tab is put aside for the panel
            that shows it once the tab is back: the results of the checks, and a saved
-           mixed or full-colour 3MF, whose slicer steps are shown nowhere else in the window. */
+           full-colour 3MF, whose slicer steps are shown nowhere else in the window. */
         keeps(name, res) {
             if (!res || typeof res !== 'object' || !res.success) return false;
             return !!(res.report || res.ring || res.flow) || name === 'export_full_colour';

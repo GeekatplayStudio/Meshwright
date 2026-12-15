@@ -399,3 +399,13 @@ test('adding the printer chosen keeps its answer (keepReport), as it is the same
     assert.equal(printer.current().id, 'my|7a2f3687');
     assert.equal(printer.snapshot(), report);
 });
+
+test('a printer nobody picked is a guess; one asked for, one of mine or the only one installed is not', () => {
+    assert.equal(logic.startIsGuess([K1, P1], {}), true);
+    assert.equal(logic.startIsGuess([K1, P1], { remembered: 'gone' }), true);
+    assert.equal(logic.startIsGuess([K1, P1], { remembered: 'creality|k1' }), false);
+    assert.equal(logic.startIsGuess([K1, A1, P1], {}), false, 'this PC\'s slicer knows just one');
+    assert.equal(logic.startIsGuess([K1, A1, { ...P1, installed: true }], {}), true,
+        'a slicer\'s whole list of machines says nothing about the one they own');
+    assert.equal(logic.startIsGuess(LIST, {}), false, 'one of mine');
+});

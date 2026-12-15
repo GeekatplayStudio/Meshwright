@@ -201,7 +201,8 @@ which come loose halfway through the print). When a file opens with a problem li
 the model says so, one sentence for each, for example *3 open holes and an uneven base found*:
 
 - **Fix it** repairs the model, and cuts a sliver off the bottom when it needs a flat base (at most
-  2 mm, and never more than 5 % of its height). It needs no printer. Each change is its own step, so
+  2 mm, and never more than 5 % of its height), or turns it a few degrees when its flat base is
+  tilted. It needs no printer. Each change is its own step, so
   Undo takes it back. The card then says what was done, with **Export…** and **Make printable…** for
   the next step, and **Save checkup report…**.
 - **Export as it is** goes to Export file, for when you want the file anyway.
@@ -410,9 +411,11 @@ Then **A printer for each part** on the **Export file** card can send each part 
 printer. Splitting works best on a figure that is one closed shape. A model with holes is told
 to run **Repair** first. A model whose limbs touch its body, or that is not a figure, gets no
 suggestions: cut it by hand with the plane above. A cut through a limb too thin for its join is
-refused by name, with nothing changed: untick it or choose another join. An arm hanging close
-to the body may be cut a little below the shoulder; to cut it higher, untick it and cut it by
-hand.
+refused by name, with nothing changed: untick it or choose another join. An arm hanging so close
+to the body that a level cut would fall well below the shoulder is cut at the shoulder instead,
+by a slanted cut that runs in the gap beside the body. An arm that touches the body along its
+side is cut level, which may be a little below the shoulder; to cut it higher, untick it and cut
+it by hand.
 
 ### Fit your printer
 
@@ -468,6 +471,15 @@ clearly (5 mm on a filament printer, 3 mm on resin) are refused. With filaments 
 printing, the plinth and the name can each have a filament of their own: raised letters in a second
 colour need only one filament change. Raised letters in the plinth's own colour are hard to see in
 the Shaded view; switch the view to **Clay**, or give them a filament of their own, to check them.
+
+**Name on: Front side** puts the name on the plinth's front side instead (the side facing you on the
+printer's plate), raised or engraved the same depth, and wrapped round the curve on a round plinth.
+The plinth does not grow for it, so it must be tall enough: the hint under the letter size says
+about how tall for your name (for 6 mm letters, 9.5 mm; 11 mm with a g or a y). The usual 5 mm
+plinth is too low. If the name does not fit, the card says how tall the plinth
+must be, or how small the letters must be, or suggests the top. A name in a filament of its own on
+the side means a filament change on every layer the letters cross, so on a filament printer the
+top is quicker.
 
 Not happy with it? Change the settings and press **Update plinth**: the new plinth takes the last
 one's place (if the new one cannot be made, the old one stays). **Undo** takes it off. A plinth is
@@ -1116,8 +1128,10 @@ Print check, one after another:
 5. **Flat base**: a model that only touches the plate (round feet, a lumpy bottom) gets a sliver cut
    off the bottom, the least that gives it enough to stand on: 25 mm², or less for a small model. At
    most 2 mm comes off, and never more than 5 % of its height; a model that would need more is left
-   as it is, with buttons to Stand for printing and Plinth. Filament printers only: resin prints stand
-   on supports.
+   as it is, with buttons to Stand for printing and Plinth. A model on a flat base that is a few
+   degrees off (it touches along one edge, and the rest of the base would print in the air) is cut
+   up to where the base ends when that is a sliver, or else turned, up to 5°, so the whole base sits
+   on the plate; nothing is cut then. Filament printers only: resin prints stand on supports.
 6. **Cut to fit**: for a model too big for the printer, cuts it into the fewest parts that each fit,
    closes every cut face and lays the parts out on the plate, as **Cut to fit** on the Cut card does.
    It is off until you tick it, because a smaller size may suit you better (type it in **Longest

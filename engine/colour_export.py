@@ -23,6 +23,9 @@ import os
 import queue
 import threading
 import zipfile
+import zlib
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from xml.sax.saxutils import quoteattr
 
 import numpy as np
@@ -135,6 +138,9 @@ _VERTEX = '     <vertex x="%s" y="%s" z="%s"/>\n'
 # for 37 MB, level 3 2.5 s for 45 MB, level 1 1.4 s for 49 MB), and a slicer reads all
 # three alike.
 MODEL_LEVEL = 3
+# The model's text is squeezed in pieces this big on SQUEEZE_THREADS threads at once.
+SQUEEZE_CHUNK = 4 << 20
+SQUEEZE_THREADS = max(1, min(4, (os.cpu_count() or 2) - 1))
 
 
 def _vertex_lines(block) -> str:
@@ -149,16 +155,81 @@ def _vertex_lines(block) -> str:
     return (_VERTEX * (len(flat) // 3)) % tuple([n.rstrip("0").rstrip(".") for n in numbers])
 
 
+class _Squeezer:
+    """
+    Stands in for the compressor of a zip entry open for writing, squeezing on several
+    threads at once (zlib lets go of the interpreter while it works). The text is cut
+    into SQUEEZE_CHUNK pieces; each is squeezed on its own as raw deflate ended by a full
+    flush, which leaves the stream byte-aligned with nothing carried over, so the pieces
+    joined in order are one ordinary deflate stream (what pigz does). Every slicer reads
+    it as it reads any other. The finished pieces are handed back in order; at most
+    twice as many as there are threads wait, plus the pieces of the write in hand (a
+    block of 10 to 20 MB of text), so a slow disk holds the writing back.
+    """
+
+    def __init__(self, level: int, threads: int = SQUEEZE_THREADS):
+        self._level = level
+        self._pool = ThreadPoolExecutor(threads, thread_name_prefix="3mf-squeeze")
+        self._waiting, self._most, self._held = deque(), 2 * threads, bytearray()
+
+    def _piece(self, data: bytes, last: bool) -> bytes:
+        squeeze = zlib.compressobj(self._level, zlib.DEFLATED, -15)
+        return squeeze.compress(data) + squeeze.flush(zlib.Z_FINISH if last else zlib.Z_FULL_FLUSH)
+
+    def compress(self, data) -> bytes:
+        self._held += data
+        while len(self._held) >= SQUEEZE_CHUNK:
+            with memoryview(self._held) as view:            # one copy, not two
+                piece = bytes(view[:SQUEEZE_CHUNK])
+            del self._held[:SQUEEZE_CHUNK]
+            self._waiting.append(self._pool.submit(self._piece, piece, False))
+        done = []
+        while self._waiting and (self._waiting[0].done() or len(self._waiting) > self._most):
+            done.append(self._waiting.popleft().result())
+        return b"".join(done)
+
+    def flush(self) -> bytes:
+        try:
+            done = [f.result() for f in self._waiting]
+            done.append(self._piece(bytes(self._held), True))
+            return b"".join(done)
+        finally:
+            self.close()
+
+    def close(self):
+        self._waiting.clear()
+        self._held = bytearray()
+        self._pool.shutdown(wait=False, cancel_futures=True)
+
+    @classmethod
+    def fit(cls, out, level: int):
+        """
+        Put a squeezer in place of `out`'s own compressor (`out` from ZipFile.open(...,
+        "w")); None, and `out` left as it was, where zipfile is not as this was written
+        for (it keeps its compressor in `_compressor`, and calls only compress and
+        flush). zipfile still counts the CRC and sizes of what passes through.
+        """
+        own = getattr(out, "_compressor", None)
+        if own is None or not hasattr(own, "compress") or not hasattr(own, "flush") or SQUEEZE_THREADS < 2:
+            return None
+        squeezer = cls(level)
+        out._compressor = squeezer
+        return squeezer
+
+
 class _Writer:
     """
     Writes to `out` on a thread of its own, in order, so the text of the next block is
     made while the last one is being squeezed (zlib lets go of the interpreter while it
     works). At most two blocks wait, so a slow disk holds the writing back instead of
     filling the memory. An error on the thread is raised by the next put or by close.
+    `out` (a zip entry) is squeezed on several threads (_Squeezer), shut down if the
+    writing fails.
     """
 
     def __init__(self, out):
         self._out, self._queue, self._error = out, queue.Queue(maxsize=2), None
+        self._squeezer = _Squeezer.fit(out, MODEL_LEVEL)
         self._thread = threading.Thread(target=self._run, name="3mf-writer", daemon=True)
         self._thread.start()
 
@@ -181,6 +252,8 @@ class _Writer:
     def close(self, failed: bool = False):
         self._queue.put(None)
         self._thread.join()
+        if failed and self._squeezer is not None:
+            self._squeezer.close()
         if self._error is not None and not failed:
             raise self._error
 

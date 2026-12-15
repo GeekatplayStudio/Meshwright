@@ -186,6 +186,17 @@
             return first ? first.id : null;
         },
 
+        /* Whether the printer startId gives is a guess: nobody chose it, and it is not one of
+           mine nor the only one this PC's slicer knows (CHITUBOX lists every machine it
+           ships with, dozens of them, which says nothing about the one they own). The alert and the checkup
+           report then go by no printer, not by a machine the person may never have seen. */
+        startIsGuess(machines, asked = {}) {
+            const all = machines || [];
+            const has = id => !!id && all.some(m => m.id === id);
+            if ([asked.choose, asked.current, asked.fallback, asked.remembered].some(has)) return false;
+            return !all.some(m => logic.isMine(m)) && all.filter(m => m.installed).length !== 1;
+        },
+
         /* The same printer with the same sizes: an answer about one is an answer about the other. */
         sameTuning(a, b) {
             if (!a || !b || a.id !== b.id || a.technology !== b.technology) return false;

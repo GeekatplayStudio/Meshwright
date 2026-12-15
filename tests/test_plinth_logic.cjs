@@ -28,17 +28,51 @@ const PALETTE = [
 test('the usual plinth: round, 5 mm beyond, 5 mm tall, no name, the model\'s colour', () => {
     const v = logic.validate({});
     assert.ok(v.ok);
-    same(v.args, ['round', 5, 5, 0, '', 0, 'raised', 0, 0, 'mm', false, ''], 'sink 0: the engine\'s own 0.5 mm');
+    same(v.args, ['round', 5, 5, 0, '', 0, 'raised', 0, 0, 'mm', false, '', 'top'], 'sink 0: the engine\'s own 0.5 mm');
 });
 
 test('every box goes in its place, in the order the bridge takes them', () => {
     const v = logic.validate({
         shape: 'outline', margin: '8', height: '3,5', sink: '2.04', text: '  Hero  of   Time ', textMm: '7.25', style: 'engraved',
         plinthSlot: '2', textSlot: '1', unit: 'cm', technology: 'fdm', palette: PALETTE, replace: true,
-        printerId: 'bambu lab|a1 mini',
+        printerId: 'bambu lab|a1 mini', place: 'side',
     });
     assert.ok(v.ok);
-    same(v.args, ['outline', 8, 3.5, 2, 'Hero of Time', 7.3, 'engraved', 2, 1, 'cm', true, 'bambu lab|a1 mini']);
+    same(v.args, ['outline', 8, 3.5, 2, 'Hero of Time', 7.3, 'engraved', 2, 1, 'cm', true, 'bambu lab|a1 mini', 'side']);
+});
+
+test('the name goes on the top or the front side; anything else, or no name, is the top', () => {
+    assert.equal(logic.validate({ text: 'Hero', place: 'side' }).args[12], 'side');
+    assert.equal(logic.validate({ text: 'Hero', place: 'top' }).args[12], 'top');
+    assert.equal(logic.validate({ text: 'Hero', place: 'back' }).args[12], 'top');
+    assert.equal(logic.validate({ text: '', place: 'side' }).args[12], 'top', 'no name, nowhere to put it');
+    same(logic.PLACES, ['top', 'side']);
+});
+
+test('the hint says where the name goes, and on the side how tall the plinth must be for it', () => {
+    assert.match(logic.letterHint('fdm', 'top'), /^Set on the top of the plinth, in front of the model\./);
+    assert.equal(logic.letterHint('fdm', 'side', { name: 'Hero', letterMm: 6, height: 5 }),
+        'Set on the front side of the plinth, which needs to be about 9.5 mm tall for these letters (it is 5 mm now). '
+        + 'Letters smaller than 5 mm do not print clearly in filament.');
+    assert.match(logic.letterHint('fdm', 'side', { name: 'Gary', letterMm: 6, height: 12 }),
+        /about 11\.5 mm tall for these letters\. Letters/, 'tall enough already: nothing said of now');
+    assert.match(logic.letterHint('resin', 'side', { name: 'Hi' }), /about 10 mm tall.*smaller than 3 mm do not print clearly in resin/);
+});
+
+test('the side height in the hint is never lower than the engine needs, and at most half a millimetre more', () => {
+    // engine/plinth.py's own answers: the lowest plinth, in half millimetres, each name
+    // is built on at these letter sizes (a 150 x 40 mm model, the usual 5 mm margin).
+    const engine = { 'Hero|5': 8.5, 'Hero|6': 9.5, 'Hero|8': 11.5, 'Hi|5': 9, 'Hi|6': 10, 'Hi|8': 12.5,
+        'Gary|5': 9.5, 'Gary|6': 11, 'Gary|8': 13.5, 'Quay|5': 9.5, 'Quay|6': 11, 'Quay|8': 13.5,
+        'Émile|5': 10, 'Émile|6': 11.5, 'Émile|8': 14, 'Zoë|5': 8.5, 'Zoë|6': 10, 'Zoë|8': 12,
+        'A&B|5': 8.5, 'A&B|6': 9.5, 'A&B|8': 12, 'jojo|5': 10, 'jojo|6': 11.5, 'jojo|8': 14.5,
+        'Bob 8|5': 8.5, 'Bob 8|6': 9.5, 'Bob 8|8': 11.5 };
+    for (const [key, need] of Object.entries(engine)) {
+        const [name, size] = key.split('|');
+        const said = logic.sideHeight(name, Number(size));
+        assert.ok(said >= need && said <= need + 0.5, `${key}: said ${said}, the engine needs ${need}`);
+    }
+    assert.equal(logic.sideHeight('Hero', 0), 9.5, 'no size: the usual 6 mm letters');
 });
 
 test('anything not offered falls back to what is', () => {
@@ -191,6 +225,8 @@ test('the name is said with how it is set', () => {
         text: 'Ann', style: 'engraved' }, true);
     assert.equal(engraved.lines[0], 'Now on a plinth that follows its outline, 1,235 × 60 mm, 5 mm tall, standing on '
         + '4,321 mm², with “Ann” engraved in front. Undo takes it off.');
+    const side = logic.summary({ ...ROUND, text: 'Ann', style: 'raised', name_on: 'side' });
+    assert.match(side.lines[0], /with “Ann” raised on its front side\. Undo takes it off\.$/);
     assert.equal(engraved.status, 'Plinth changed');
 });
 
@@ -219,9 +255,10 @@ test('a refusal says where to go next', () => {
 });
 
 test('what is remembered: shape, sizes, letters; never a name', () => {
-    same(logic.cleanPrefs(null), { shape: 'round', margin: 5, height: 5, sink: 0.5, style: 'raised', textMm: 6 });
-    same(logic.cleanPrefs({ shape: 'outline', margin: 12, height: 99, sink: 3, style: 'engraved', textMm: 4, text: 'Hero' }),
-        { shape: 'outline', margin: 12, height: 5, sink: 3, style: 'engraved', textMm: 4 });
+    same(logic.cleanPrefs(null), { shape: 'round', margin: 5, height: 5, sink: 0.5, style: 'raised', place: 'top', textMm: 6 });
+    same(logic.cleanPrefs({ shape: 'outline', margin: 12, height: 99, sink: 3, style: 'engraved', place: 'side', textMm: 4,
+        text: 'Hero' }), { shape: 'outline', margin: 12, height: 5, sink: 3, style: 'engraved', place: 'side', textMm: 4 });
+    assert.equal(logic.cleanPrefs({ place: 'underneath' }).place, 'top');
     assert.equal(logic.cleanPrefs({ sink: 50 }).sink, 0.5, 'a sink out of range is not brought back');
 });
 
@@ -237,7 +274,7 @@ test('every element the card uses is on the page, in Fix & shape right after Cut
         assert.match(html, new RegExp(`id="${id}"`), `#${id}`);
     }
     // Also the ones it reaches through a string.
-    for (const id of ['plinthShape', 'plinthStyle', 'plinthSlotSwatch', 'plinthTextSlotSwatch']) {
+    for (const id of ['plinthShape', 'plinthStyle', 'plinthPlace', 'plinthSlotSwatch', 'plinthTextSlotSwatch']) {
         assert.match(html, new RegExp(`id="${id}"`), `#${id}`);
     }
     for (const shape of logic.SHAPES) assert.match(html, new RegExp(`data-shape="${shape}"`));
@@ -315,7 +352,7 @@ function fakePage() {
         return node;
     };
     const ids = [...source.matchAll(/\$\('([A-Za-z0-9_]+)'\)/g)].map(m => m[1])
-        .concat(['plinthShape', 'plinthStyle', 'plinthSlotSwatch', 'plinthTextSlotSwatch']);
+        .concat(['plinthShape', 'plinthStyle', 'plinthPlace', 'plinthSlotSwatch', 'plinthTextSlotSwatch']);
     for (const id of new Set(ids)) {
         const tag = /^btn/.test(id) ? 'button' : /^plinth(Text)?Slot$/.test(id) ? 'select' : 'div';
         nodes.set(id, make(tag, id));
@@ -326,7 +363,7 @@ function fakePage() {
     nodes.get('plinthTextSize').value = '6';
     nodes.get('selUnit').value = 'mm';
     nodes.get('stateBadge').textContent = '';
-    const seg = { plinthShape: ['shape', logic.SHAPES], plinthStyle: ['style', logic.STYLES] };
+    const seg = { plinthShape: ['shape', logic.SHAPES], plinthStyle: ['style', logic.STYLES], plinthPlace: ['place', logic.PLACES] };
     const buttons = {};
     for (const [box, [attr, list]] of Object.entries(seg)) {
         buttons[box] = list.map(v => { const b = make('button', ''); b.dataset[attr] = v; return b; });
@@ -419,7 +456,7 @@ test('the card: Add sends the boxes; the plinth step turns it into Update with r
     assert.equal($('btnPlinth').textContent, 'Adding the plinth…');
     assert.equal($('btnPlinth').disabled, true, 'not twice at once');
     await settle();
-    same(sent[0], ['rectangle', 5, 5, 0.5, 'Hero', 6, 'engraved', 0, 0, 'mm', false, PRINTER_ID]);
+    same(sent[0], ['rectangle', 5, 5, 0.5, 'Hero', 6, 'engraved', 0, 0, 'mm', false, PRINTER_ID, 'top']);
     assert.equal($('btnPlinth').textContent, 'Update plinth');
     assert.match($('plinthResult').textContent, /^On a round plinth 37 mm across.*with “Hero” engraved in front\. Undo takes it off\./);
     assert.equal($('plinthResult').classList.contains('hidden'), false);
@@ -431,7 +468,7 @@ test('the card: Add sends the boxes; the plinth step turns it into Update with r
     $('btnPlinth').fire('click');
     assert.equal($('btnPlinth').textContent, 'Changing the plinth…');
     await settle();
-    same(sent[1], ['rectangle', 9, 5, 0.5, 'Hero', 6, 'engraved', 0, 0, 'mm', true, PRINTER_ID]);
+    same(sent[1], ['rectangle', 9, 5, 0.5, 'Hero', 6, 'engraved', 0, 0, 'mm', true, PRINTER_ID, 'top']);
     assert.match($('plinthResult').textContent, /^Now on a round plinth/);
     assert.deepEqual(state.statuses.at(-1), ['Plinth changed', 'ok']);
 
@@ -573,4 +610,29 @@ test('the card: a name is about one model, so another file or another tab starts
     window.meshwrightTabs.active = 't2';                 // another tab
     open('rotate', 5);
     assert.equal($('plinthText').value, '');
+});
+
+test('the card: Front side is sent, said in the hint, remembered, and Update swaps it back to the top', async () => {
+    const answer = (args, n) => ({ success: true, operation: 'add_plinth', state_id: 1 + n,
+        plinth: { ...ROUND, text: args[4], style: args[6], name_on: args[12] } });
+    const { $, page, sent, open, store } = driveCard({ answer });
+    open('load', 1);
+    $('plinthText').value = 'Hero';
+    $('plinthText').fire('input');
+    $('plinthPlace').fire('click', { target: page.buttons.plinthPlace[1] });
+    assert.equal(page.buttons.plinthPlace[1].attrs['aria-checked'], 'true');
+    assert.match($('plinthTextHint').textContent, /^Set on the front side of the plinth, which needs to be about 9\.5 mm tall for these letters \(it is 5 mm now\)\./);
+    $('plinthHeight').value = '10';
+    $('plinthHeight').fire('input');
+    assert.doesNotMatch($('plinthTextHint').textContent, /now/, 'followed as the height is typed');
+    assert.equal(JSON.parse(store.get('meshwright.plinth')).place, 'side');
+    $('btnPlinth').fire('click');
+    await settle();
+    assert.equal(sent[0][12], 'side');
+    assert.match($('plinthResult').textContent, /with “Hero” raised on its front side\./);
+    $('plinthPlace').fire('click', { target: page.buttons.plinthPlace[0] });
+    $('btnPlinth').fire('click');
+    await settle();
+    same([sent[1][10], sent[1][12]], [true, 'top'], 'swapped in place, back on the top');
+    assert.match($('plinthResult').textContent, /with “Hero” raised in front\./);
 });

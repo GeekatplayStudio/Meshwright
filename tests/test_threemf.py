@@ -654,3 +654,48 @@ def test_prusaslicer_codes_past_16_are_read_as_prusaslicer_writes_them(code, sta
 
 def test_bambu_codes_are_read_as_before():
     assert threemf.paint_state("EC") == 17 and threemf.paint_state("0FC") == 18
+
+
+# ---------------------------------------------------------------------------- squeezed on several threads
+def test_the_model_squeezed_on_several_threads_is_the_same_file_inside(tmp_path, monkeypatch):
+    """Pieces squeezed apart and joined (each ended by a full flush) are one deflate stream:
+    the model reads back byte for byte as the one squeezed in one go, and the CRC holds."""
+    ball = trimesh.creation.icosphere(subdivisions=5)
+    slots = (np.arange(len(ball.faces)) % 3 + 1).astype(np.int64)
+    palette = [{"hex": h, "name": h} for h in ("#ff0000", "#00ff00", "#0000ff")]
+    monkeypatch.setattr(CE, "SQUEEZE_THREADS", 1)                          # one go: the squeezer is not fitted
+    CE.write_3mf(ball, slots, palette, str(tmp_path / "one.3mf"), name="m")
+    monkeypatch.setattr(CE, "SQUEEZE_THREADS", 3)
+    monkeypatch.setattr(CE, "SQUEEZE_CHUNK", 4096)                         # many pieces from a small model
+    CE.write_3mf(ball, slots, palette, str(tmp_path / "many.3mf"), name="m")
+    with zipfile.ZipFile(tmp_path / "one.3mf") as one, zipfile.ZipFile(tmp_path / "many.3mf") as many:
+        assert many.testzip() is None
+        assert many.read("3D/3dmodel.model") == one.read("3D/3dmodel.model")
+        assert len(many.read("3D/3dmodel.model")) > 50 * 4096
+    assert len(threemf.read(str(tmp_path / "many.3mf")).faces) == len(ball.faces)
+    # On this Python the squeezer is really fitted: a zipfile change that turned it off would show here.
+    import zipfile as Z
+    with Z.ZipFile(tmp_path / "probe.zip", "w", Z.ZIP_DEFLATED) as probe, probe.open("x", "w") as out:
+        squeezer = CE._Squeezer.fit(out, 3)
+        assert squeezer is not None
+        out.write(b"probe")
+
+
+def test_a_failed_write_leaves_no_file_and_no_squeezing_threads(tmp_path, monkeypatch):
+    import threading
+    ball = trimesh.creation.icosphere(subdivisions=4)
+    monkeypatch.setattr(CE, "SQUEEZE_THREADS", 3)
+    monkeypatch.setattr(CE, "SQUEEZE_CHUNK", 4096)
+
+    def broken(*args, **kwargs):
+        args[0]("x" * 100_000)
+        raise OSError("the disk is full")
+    monkeypatch.setattr(CE, "_write_model", broken)
+    with pytest.raises(OSError):
+        CE.write_3mf(ball, np.ones(len(ball.faces), np.int64), [{"hex": "#ffffff", "name": "w"}],
+                     str(tmp_path / "x.3mf"), name="m")
+    assert not list(tmp_path.iterdir())
+    for t in threading.enumerate():
+        if t.name.startswith("3mf-squeeze"):
+            t.join(timeout=5)
+    assert not [t for t in threading.enumerate() if t.name.startswith("3mf-squeeze") and t.is_alive()]

@@ -4,9 +4,9 @@
  *
  * The model sinks into the plinth (0.5 mm unless asked otherwise) and is cut flat where
  * it touched, so the two are one solid that prints in one go. The plinth is round, a rectangle, or the model's
- * own outline from above; the name goes on its top, in front of the model, raised or
- * engraved. With filaments chosen in Colour printing, the plinth and the name can each
- * take one of them.
+ * own outline from above; the name goes on its top, in front of the model, or on its
+ * front side, raised or engraved. With filaments chosen in Colour printing, the plinth
+ * and the name can each take one of them.
  *
  * It is one Undo step. When the step on screen is itself a plinth, the button reads
  * Update plinth and the engine builds the new one in its place (the old one stays if the
@@ -25,6 +25,7 @@
     // engine/plinth.py: the shapes and letter styles, and the sizes it takes.
     const SHAPES = ['round', 'rectangle', 'outline'];
     const STYLES = ['raised', 'engraved'];
+    const PLACES = ['top', 'side'];          // where the name goes: engine/plinth.py PLACES
     const MARGIN = { min: 1, max: 50, fallback: 5 };
     const HEIGHT = { min: 1, max: 50, fallback: 5 };
     const SINK = { min: 0.2, max: 20, fallback: 0.5 };   // sent as 0 when the box is empty: the engine's own
@@ -41,7 +42,7 @@
     const round1 = v => Math.round(v * 10) / 10;
 
     const logic = {
-        SHAPES, STYLES, MARGIN, HEIGHT, SINK, TEXT_MM, TEXT_MAX_MM, TEXT_MIN, TEXT_CHARS,
+        SHAPES, STYLES, PLACES, MARGIN, HEIGHT, SINK, TEXT_MM, TEXT_MAX_MM, TEXT_MIN, TEXT_CHARS,
 
         /* A number typed in a box: '' and anything not a number are NaN; a comma is a point. */
         parse(text) {
@@ -71,6 +72,11 @@
 
         style(value) {
             return STYLES.includes(value) ? value : 'raised';
+        },
+
+        /* Where the name goes: 'top' (in front of the model) or 'side' (the front side). */
+        place(value) {
+            return PLACES.includes(value) ? value : 'top';
         },
 
         /* The name as it will be set: spaces tidied, as the engine tidies them. */
@@ -122,12 +128,36 @@
             return { ok: true, value: round1(v), error: '' };
         },
 
-        /* Said beside the letter size: where the name goes and how small it can be. */
-        letterHint(technology) {
+        /* About how tall a plinth a name on its front side needs, in mm: the letters, 1 mm
+           clear above and below, and the 1 mm chamfer (engine/plinth.py). A name reaches
+           past its capitals: the dot of an i, a capital's accent, a g's tail. The shares
+           are measured in the bundled font, rounded up, so this errs tall; the engine
+           measures the name itself and says exactly when it does not fit. */
+        sideHeight(name, letterMm) {
+            const text = logic.cleanText(name);
+            const size = Number(letterMm) > 0 ? Number(letterMm) : TEXT_MM;
+            let top = 1.04;                                           // O and S overshoot the capitals
+            if (/[ijf&()[\]{}/|$%]/.test(text)) top = 1.14;
+            if ([...text].some(c => c > '\x7f' && c !== c.toLowerCase())) top = 1.34;   // É, Ä
+            else if ([...text].some(c => c > '\x7f')) top = Math.max(top, 1.14);       // é, ñ
+            const tail = /[gjpqy,;]/.test(text) ? 0.31 : /Q/.test(text) ? 0.1 : 0;
+            return Math.ceil((size * (top + tail) + 3) * 2 - 1e-9) / 2;
+        },
+
+        /* Said beside the letter size: where the name goes and how small it can be. On the
+           side, about how tall the plinth must be for this name, and what it is now when
+           that is lower, so the usual 5 mm plinth is not simply refused at Add. */
+        letterHint(technology, place = 'top', { name = '', letterMm = 0, height = NaN } = {}) {
             const least = logic.textMin(technology);
             const kind = logic.technology(technology) === 'resin' ? 'resin' : 'filament';
-            return `Set on the top of the plinth, in front of the model. Letters smaller than ${least} mm `
-                + `do not print clearly in ${kind}.`;
+            let where = 'Set on the top of the plinth, in front of the model.';
+            if (logic.place(place) === 'side') {
+                const need = logic.sideHeight(name, letterMm);
+                const now = Number(height);
+                where = `Set on the front side of the plinth, which needs to be about ${logic.mm(need)} mm tall for `
+                    + `these letters${Number.isFinite(now) && now < need ? ` (it is ${logic.mm(now)} mm now)` : ''}.`;
+            }
+            return `${where} Letters smaller than ${least} mm do not print clearly in ${kind}.`;
         },
 
         /* ---------- filaments ---------- */
@@ -203,7 +233,8 @@
 
         /* What add_plinth is sent, from the boxes: {ok, args} or {ok: false, error}. */
         validate({ shape = 'round', margin = '', height = '', sink = '', text = '', textMm = '', style = 'raised',
-            plinthSlot = 0, textSlot = 0, unit = 'mm', technology = 'fdm', palette = [], replace = false, printerId = '' } = {}) {
+            plinthSlot = 0, textSlot = 0, unit = 'mm', technology = 'fdm', palette = [], replace = false, printerId = '',
+            place = 'top' } = {}) {
             const m = logic.size(margin, 'margin');
             if (!m.ok) return { ok: false, error: m.error };
             const h = logic.size(height, 'height');
@@ -227,7 +258,7 @@
             return {
                 ok: true,
                 args: [logic.shape(shape), m.value, h.value, blankSink ? 0 : k.value, name, letters, logic.style(style), ps, ts,
-                    logic.unit(unit), !!replace, String(printerId || '')],
+                    logic.unit(unit), !!replace, String(printerId || ''), name ? logic.place(place) : 'top'],
             };
         },
 
@@ -260,7 +291,10 @@
                     : `a round plinth ${size}`;
             let first = `${replaced ? 'Now on' : 'On'} ${lead}, ${logic.mm(p.height_mm)} mm tall, standing on ${logic.mm2(p.contact_mm2)}`;
             const name = logic.cleanText(p.text);
-            if (name) first += `, with “${name}” ${p.style === 'engraved' ? 'engraved' : 'raised'} in front`;
+            if (name) {
+                first += `, with “${name}” ${p.style === 'engraved' ? 'engraved' : 'raised'} `
+                    + (p.name_on === 'side' ? 'on its front side' : 'in front');
+            }
             first += '. Undo takes it off.';
             const lines = [first];
             const sink = Number(p.sink_mm);
@@ -298,6 +332,7 @@
                 height: h.ok ? h.value : HEIGHT.fallback,
                 sink: k.ok ? k.value : SINK.fallback,
                 style: logic.style(s.style),
+                place: logic.place(s.place),
                 textMm: t.ok && t.value > 0 ? t.value : TEXT_MM,
             };
         },
@@ -432,12 +467,17 @@
 
         renderSeg('plinthShape', 'shape', prefs.shape);
         renderSeg('plinthStyle', 'style', prefs.style);
-        document.querySelectorAll('#plinthShape button, #plinthStyle button').forEach(b => { b.disabled = !can; });
+        renderSeg('plinthPlace', 'place', prefs.place);
+        document.querySelectorAll('#plinthShape button, #plinthStyle button, #plinthPlace button').forEach(b => { b.disabled = !can; });
         for (const id of ['plinthMargin', 'plinthHeight', 'plinthSink', 'plinthText', 'plinthTextSize', 'plinthSlot', 'plinthTextSlot']) {
             $(id).disabled = !can;
         }
         $('plinthTextMore').classList.toggle('hidden', !named);
-        $('plinthTextHint').textContent = logic.letterHint(printerNow().technology);
+        const size = logic.letterSize($('plinthTextSize').value, 'resin');
+        const tall = logic.size($('plinthHeight').value, 'height');
+        $('plinthTextHint').textContent = logic.letterHint(printerNow().technology, prefs.place, {
+            name: $('plinthText').value, letterMm: size.ok ? size.value : 0, height: tall.ok ? tall.value : NaN,
+        });
         renderFilaments(named);
 
         const line = logic.stateLine({ hasModel: hasModel(), bridge: !!bridge('add_plinth'), plinth });
@@ -535,6 +575,7 @@
             plinthSlot: $('plinthSlot').value, textSlot: $('plinthTextSlot').value, unit: unitNow(),
             technology: printerNow().technology, palette: paletteNow(), replace,
             printerId: printerNow().id || '',   // the printer the letter size was checked for
+            place: prefs.place,
         });
         clearSaid();
         if (!v.ok) { showError(v.error); return; }
@@ -639,8 +680,12 @@
 
         wireSeg('plinthShape', 'shape', SHAPES);
         wireSeg('plinthStyle', 'style', STYLES);
+        wireSeg('plinthPlace', 'place', PLACES);
         $('plinthMargin').addEventListener('change', () => sizeBox('plinthMargin', 'margin'));
         $('plinthHeight').addEventListener('change', () => sizeBox('plinthHeight', 'height'));
+        // The hint for a name on the side follows the height and the letter size as they are typed.
+        $('plinthHeight').addEventListener('input', render);
+        $('plinthTextSize').addEventListener('input', render);
         $('plinthSink').addEventListener('change', () => sizeBox('plinthSink', 'sink'));
         $('plinthTextSize').addEventListener('change', () => {
             const t = logic.letterSize($('plinthTextSize').value, 'resin');

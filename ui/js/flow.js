@@ -592,7 +592,9 @@
        alert's Fix it: Repair and Flat base need none). Returns the engine's answer. */
     async function run(only) {
         const fn = bridge('make_printable');
-        const printer = printerNow();
+        // The alert's steps go by a printer somebody picked, or by none (printer.js, guessed).
+        const listed = printerNow();
+        const printer = Array.isArray(only) && listed && listed.guessed ? null : listed;
         const steps = Array.isArray(only) ? only.filter(s => IDS.includes(s)) : logic.chosen(choices);
         const longest = Array.isArray(only) ? { mm: 0 } : logic.longest($('flowLongest').value);
         if (running || !fn || (!printer && !Array.isArray(only)) || !app().hasModel || !steps.length || longest.error) {

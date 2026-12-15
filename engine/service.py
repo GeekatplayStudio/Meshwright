@@ -1918,8 +1918,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         """
         How the model stands on the plate as it is (engine/base.py): the area its first
         layer prints, whether that is enough to hold it, and the least flat cut off the
-        bottom that would be (`flatten_mm`, in mm; Cut's flat bottom makes it). `base` is
-        None, with `why`, when the size is plainly wrong. Changes nothing.
+        bottom that would be (`flatten_mm`, in mm; Cut's flat bottom makes it). A flat base
+        that is tilted says `tilt_deg`, and `level_matrix` when a small turn (rotate) sets
+        it down instead. `base` is None, with `why`, when the size is plainly wrong.
+        Changes nothing.
         """
         from engine import base as BASE
         from engine import units as UNITS
@@ -2882,7 +2884,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 try:
                     base = BASE.measure(st.mesh, mm, groups=self._parts(st)[0])
                     doc["base"] = {"ok": True, "words": BASE.words(base),
-                                   **{k: base[k] for k in ("contact_mm2", "needed_mm2", "uneven", "flatten_mm")}}
+                                   **{k: base[k] for k in ("contact_mm2", "needed_mm2", "uneven", "flatten_mm",
+                                                           "tilt_deg")}}
                 except Exception as why:                     # noqa: BLE001 - a section, not the report
                     doc["base"] = {"ok": False, "why": f"Not measured: {why}"}
             # Overhangs, at the printer's own angle.

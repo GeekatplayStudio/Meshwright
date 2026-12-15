@@ -50,9 +50,61 @@ What we use instead is a Reeb-graph-like sweep over a filled grid:
 7. Pieces under 3 cubes across are left out, because at that size the grid can't tell a
    limb from noise. A model that is not closed is told to run Repair first.
 
-All cuts are flat and square to an axis. That suits printing, because a flat cut face lies
-on the plate. A hanging arm that hugs the body is cut where it leaves the body (mid upper
-arm), since that is where a horizontal plane can reach it alone.
+Every cut is one flat plane, which suits printing: a flat cut face lies on the plate. Most
+are square to an axis. A hanging arm close to the body gets a slanted one (below).
+
+## Arms hanging close to the body
+
+The grid's cubes are about a 112th of the model's longest side (1.7 mm on a 19 cm figure,
+3.3 mm on a 37 cm one). A gap narrower than that between an arm and the chest does not show:
+the grid runs the arm into the chest there, and the level cut lands mid upper arm, or lower.
+On the test figure below, 372 mm tall with arms 1 mm from the chest, one arm was cut 70 mm
+below the shoulder.
+
+So for each arm that hangs (its level cut faces down and it does not reach the floor),
+`_slanted` in `engine/split_auto.py` looks again, on the model rather than the grid:
+
+1. **The arm's line.** A straight line through the middle of each of the arm's slices.
+   If the level cut is already within an arm's width of where the arm meets the body (step 3),
+   the grid saw the gap and the level cut is at the armpit: it stays, exactly as in 2.16.0.
+   Without this, arms 5-16 mm from the body were slanted too, and on a mirror-image figure one
+   arm could be slanted and the other not, either side of the line.
+2. **The gap, by rays.** Going up the arm from the hand in half cubes, five rays at each step
+   (across the arm) go toward the body and away from it. Each says where the arm's surface is
+   on the body side, and where the body starts after the gap.
+3. **Where it meets the body.** At the shoulder the ray toward the body runs on through the
+   shoulder (out under it, or not at all), so its way out is suddenly much longer: more than
+   1.3 times what that ray found over the last three cubes, and longer than the way out on the
+   other side. A fist or a biceps grows over several steps and on both sides, so it is not
+   taken for the shoulder (checked with a fist 1.4 times the arm's width). Comparing the two
+   sides alone was tried first and missed a shoulder: the fitted line can sit a millimetre off
+   the arm's middle.
+4. **The plane.** Between the arm's points and the body's points, along the arm, tipped up
+   to 14° either way to keep the widest margin from both. It has to clear the whole arm, hand
+   included; failing that, the stretch within two arm widths below the shoulder. The margin
+   must be at least 2% of the arm's radius (0.1 mm on a 10 mm arm).
+5. **Checked on the model, with the cut's own code.** `cut._place` finds the place the plane
+   crosses at the shoulder. It is refused when it is more than 4 times the arm's area or 3
+   arm widths across (a plane that has slid into the chest crosses a long stretch of it), when
+   aiming the cut at its middle would pick another place, or when the arm's side is joined to
+   the rest anywhere but there (a hand on a hip). Only faces that reach the plane are handed
+   to the cut's code, and only the triangles a ray hit have their normals worked out, so on
+   1.35 million faces a slanted arm costs about 0.1 s, and a figure with none costs nothing.
+
+Any doubt, and the level cut stays, so a figure is never cut worse than before. An arm that
+touches or presses into the body has no gap for a plane, and is cut level as before.
+
+The plane runs along the arm, so the arm piece lies on its side on the plate, on the cut face.
+With a ball joint, the ball stands out of the body's side and the socket is in the arm.
+
+**The same arm found twice.** Where the arm touches the chest, the grid can see it as two
+pieces, above and below. Once the slanted cut takes the whole arm, a second cut on it would come
+after it is gone. A cut through one place skips parts already cut off, so that cut would land on
+whatever else its plane crosses: the body. So another arm or part find lying mostly (half or more
+of its cubes) along this arm is left out: within two of its radii of its line, from the hand to
+the shoulder. The first version left out any find beyond the plane and joined to the arm in the
+grid. The plane runs the model's whole height, and a hanging hand joins the thigh in the grid, so
+in a wide stance it took a leg out of the list.
 
 ## Cutting one place only
 
@@ -85,8 +137,22 @@ arm), since that is where a horizontal plane can reach it alone.
   both walls of it) were checked too.
 - Two shells overlapping where the cut goes, as AI models often have, are refused with a
   message to run Repair first, instead of closing the cut wrongly.
-- A hanging arm close to the body is cut where it leaves the body's outline, which can be
-  lower than the shoulder. Cutting it at the shoulder needs a slanted cut (below).
+- Figures 372 to 450 mm tall with arms 1-2 mm from the chest. Where the grid missed the gap,
+  the level cut was 60-110 mm below the shoulder (210 mm on the 372 mm figure, shoulder at
+  280 mm). Each such arm is now cut at the shoulder, in the gap. The torso keeps every one of
+  its faces, the arm comes off as one closed part from the hand to over the shoulder, and the
+  volumes add up. Where the grid saw the gap, the level cut at the armpit stays.
+- Arms 3, 5, 8, 12 and 16 mm from the body, arms touching the chest, pressed 2 mm into it, or
+  resting an elbow on the waist get exactly the cuts they got in 2.16.0. So do the arms-down,
+  T-pose, raised-arms and on-a-base figures.
+- Feet 100 mm out from the middle, wider than the shoulders, with one arm slanted: both legs
+  are still found.
+- An arm held 8° out gets a plane tipped 8° to match. On a figure turned 35° the arm the grid
+  saw as two pieces gets one slanted cut. A fist 1.4 times the arm's width is not taken for the
+  shoulder.
+- Finding the parts on 1.35 million faces: 0.77 s in 2.16.0, 0.88 s now with one arm slanted;
+  0.78 s against 0.76 s, and 0.72 s against 0.72 s, on figures where no arm is slanted. The split
+  itself is unchanged.
 - The three.js RobotExpressive (CC0, a game model of about 2,000 open shells): nothing is
   found, even after Repair. Its forearms are separate shells, so its arms are already
   separate parts. Game models like it are not what the finder is for.
@@ -94,6 +160,14 @@ arm), since that is where a horizontal plane can reach it alone.
 ## Still to do
 
 - Run it against real figures from AI generators (the golden set): the cut position, and
-  whether a cut at a slant should be offered for shoulders.
-- Cuts that are not square to an axis, for limbs held at an angle. Sweeping along the
+  how the slanted shoulder cuts fare on real armpits, which are smoother than the test bar.
+- Slanted cuts for limbs held out at an angle (other than a hanging arm). Sweeping along the
   limb's own direction is the next step.
+- An arm that touches the body along its length is still cut level, where the grid sees it
+  join. An arm the grid joins to the body all the way down to the hand is not found at all,
+  as before.
+- Some level arm cuts cannot be made, or cut off the wrong side (both as in 2.16.0, seen in the
+  2.17.0 review). An arm with a lump joining it to the waist: the cut above the lump is refused
+  ("does not free this part"). Hips wider than the hanging hands: an arm cut whose "limb" side
+  is the body. The check slanted cuts get on the model (`_frees`) could be run on level arm cuts
+  too, leaving out the ones that fail; about 0.1 s per arm on a million faces.

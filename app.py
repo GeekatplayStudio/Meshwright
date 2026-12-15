@@ -818,9 +818,10 @@ class AppApi:
     @_heavy("add_plinth")
     def add_plinth(self, shape: str = "round", margin_mm=None, height_mm=None, sink_mm=None, text: str = "",
                    text_mm=None, style: str = "raised", plinth_slot: int = 0, text_slot: int = 0,
-                   scale_unit: str = "mm", replace: bool = False, printer_id: str = "") -> dict:
+                   scale_unit: str = "mm", replace: bool = False, printer_id: str = "",
+                   name_on: str = "top") -> dict:
         return self.svc.add_plinth(shape, margin_mm, height_mm, sink_mm, text, text_mm, style, plinth_slot,
-                                   text_slot, scale_unit, replace, printer_id)
+                                   text_slot, scale_unit, replace, printer_id, name_on)
 
     @_guarded
     @_heavy("hollow")

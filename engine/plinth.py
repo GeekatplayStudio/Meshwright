@@ -16,6 +16,16 @@ How it is made, so the model's own faces stay as they were:
   4. A name, if given, is set in the bundled font (engine/text_mesh.py) on the top in
      front of the model (towards -Y, the front of a printer's plate), raised from it
      or engraved into it, its outlines again holes in the top face.
+  5. Or the name goes on the front side (`name_on="side"`): the stretch of the
+     vertical side that faces the front (towards -Y, within FRONT_DEG). That stretch
+     is laid out flat, along the wall by height, as one panel with the letters'
+     outlines as holes, triangulated by manifold3d like the top, then wrapped back
+     onto the wall facet by facet. A round plinth's side is the polygon its edge is
+     made of (ARC_DEG pieces), so the letters wrap round the curve as built: mapped
+     onto a true cylinder they would stand up to r(1 - cos 2.5 deg) proud of the wall
+     beside them, and the raised and engraved depths would be off by that much. The
+     plinth does not grow for a name on its side (it is the model's plinth, and a
+     taller one would change what was asked): a name that does not fit is refused.
 
 Shapes: "round" (the smallest circle round the model, plus the margin), "rectangle"
 (the model's box plus the margin, corners rounded by the margin) and "outline" (the
@@ -41,6 +51,11 @@ RELIEF_MM = {"fdm": 0.6, "resin": 0.4}      # how far the letters stand up (or g
 MAX_TEXT = 24
 ARC_DEG = 5.0               # a round edge is made of pieces this many degrees apart
 CLEAR_MM = 0.5              # least plinth top left round the model and the name
+PLACES = ("top", "side")    # where the name goes
+FRONT_DEG = 45.0            # the front side: the wall facing within this of -Y
+SIDE_GAP_MM = 1.0           # least wall kept round a name on the side: above (under the
+                            # chamfer), below (the first layers spread) and at each end
+HEIGHT_MAX_MM = 50.0        # the tallest plinth the service builds
 
 
 class PlinthError(ValueError):
@@ -129,6 +144,11 @@ def _triangulate(rings2d, ids):
     than saying so): a clean fill of N corners, H holes and P outlines has exactly
     N + 2H - 2P faces.
     """
+    return np.concatenate([np.asarray(i, dtype=np.int64) for i in ids])[_fill(rings2d)]
+
+
+def _fill(rings2d, where: str = "top") -> np.ndarray:
+    """`_triangulate` by place in `rings2d` (all the rings' corners, in order), checked the same way."""
     import manifold3d
 
     rings = [np.asarray(r, dtype=np.float64) for r in rings2d]
@@ -137,9 +157,130 @@ def _triangulate(rings2d, ids):
     holes = sum(1 for r in rings if _area(r) < 0)
     outlines = len(rings) - holes
     if len(tris) != corners + 2 * holes - 2 * outlines:
+        if where == "side":
+            raise PlinthError("The name could not be set on the plinth's front side. Try the top, or another "
+                              "shape.")
         raise PlinthError("The plinth's top could not be made round this model. Try another shape or a wider "
                           "margin.")
-    return np.concatenate([np.asarray(i, dtype=np.int64) for i in ids])[tris]
+    return tris
+
+
+# ---------------------------------------------------------------- a name on the front side
+def _front(outline: np.ndarray):
+    """
+    The front of the side: the run of the outline's pieces (piece k joins corner k to
+    k + 1) whose outward faces turn no more than FRONT_DEG from -Y, around the one that
+    faces -Y most squarely. Returns the corners along it, first to last (indices).
+    """
+    n = len(outline)
+    d = np.roll(outline, -1, axis=0) - outline
+    length = np.linalg.norm(d, axis=1)
+    facing = np.where(length > 0, d[:, 0] / np.maximum(length, 1e-300), -1.0)    # -n_y of the outward normal
+    ok = facing >= math.cos(math.radians(FRONT_DEG)) - 1e-9
+    best = int(np.argmax(facing))
+    if not ok[best]:
+        return None
+    first = last = best
+    while ok[(first - 1) % n] and (first - 1) % n != best:
+        first = (first - 1) % n
+    while ok[(last + 1) % n] and (last + 1) % n != first:
+        last = (last + 1) % n
+    count = (last - first) % n + 1
+    return (first + np.arange(count + 1)) % n
+
+
+def _refine(ring: np.ndarray, lines: np.ndarray, snap: float) -> np.ndarray:
+    """
+    `ring` (along, up) with a corner wherever it crosses a fold of the wall (the
+    vertical `lines`), and corners within `snap` of one put on it: then every edge
+    lies on one flat piece of the wall, the letters' sides stay on it, and cutting the
+    faces at the folds later never cuts a letter's edge.
+    """
+    ring = np.array(ring, dtype=np.float64)
+    if not len(lines):
+        return ring
+    near = lines[np.abs(ring[:, 0][:, None] - lines[None, :]).argmin(axis=1)]
+    on = np.abs(ring[:, 0] - near) <= snap
+    ring[on, 0] = near[on]
+    out = []
+    for p, q in zip(ring, np.roll(ring, -1, axis=0)):
+        out.append(p)
+        lo, hi = min(p[0], q[0]), max(p[0], q[0])
+        cross = lines[(lines > lo) & (lines < hi)]
+        if q[0] < p[0]:
+            cross = cross[::-1]
+        for at in cross:
+            t = (at - p[0]) / (q[0] - p[0])
+            out.append(np.array([at, p[1] + t * (q[1] - p[1])]))
+    out = np.asarray(out)
+    keep = np.any(out != np.roll(out, -1, axis=0), axis=1)            # a corner put on top of the next
+    return out[keep]
+
+
+def _split(points: np.ndarray, tris: np.ndarray, lines: np.ndarray):
+    """
+    Faces (`tris`, by place in `points`, (along, up)) cut at each fold line so that
+    none spans two flat pieces of the wall: a face across a fold, laid flat on the
+    wall, would cut a chord inside it. A new corner is made once per edge and line, so
+    the faces either side of a cut edge share it. Returns (points, tris).
+    """
+    pts = [p for p in np.asarray(points, dtype=np.float64)]
+    tris = np.asarray(tris, dtype=np.int64).reshape(-1, 3)
+    for at in lines:
+        P = np.asarray(pts)
+        side = np.sign(P[:, 0] - at)
+        s = side[tris]
+        across = (s.max(axis=1) > 0) & (s.min(axis=1) < 0)
+        if not across.any():
+            continue
+        made = {}
+
+        def cut(i, j):
+            key = (min(i, j), max(i, j))
+            if key not in made:
+                t = (at - P[i, 0]) / (P[j, 0] - P[i, 0])
+                pts.append(np.array([at, P[i, 1] + t * (P[j, 1] - P[i, 1])]))
+                made[key] = len(pts) - 1
+            return made[key]
+
+        out = [tris[~across]]
+        for tri in tris[across]:
+            sides = side[tri]
+            zero = np.flatnonzero(sides == 0)
+            # Turn the face (keeping its way round) so the corner on the line, or the one
+            # alone on its side, comes first.
+            first = int(zero[0]) if len(zero) else int(np.flatnonzero(sides != np.sign(sides.sum()))[0])
+            a, b, c = (int(v) for v in np.roll(tri, -first))
+            if len(zero):
+                p = cut(b, c)
+                out.append(np.array([[a, b, p], [a, p, c]]))
+            else:
+                p, q = cut(a, b), cut(c, a)
+                out.append(np.array([[a, p, q], [p, b, c], [p, c, q]]))
+        tris = np.vstack(out)
+    return np.asarray(pts), tris
+
+
+def _first_that_fit(text: str, text_mm: float, room: float) -> int:
+    """How many of the name's first characters fit in `room` mm at this size, measured in the font."""
+    from engine import text_mesh as TM
+
+    n = 0
+    for k in range(1, len(text)):
+        part = text[:k].rstrip()
+        if part and part != text[:n].rstrip():
+            if TM.outlines(part, text_mm, limit=MAX_TEXT)[1] > room + 1e-9:
+                break
+        n = k
+    return len(text[:n].rstrip())
+
+
+def _half_down(v: float) -> float:
+    return math.floor(v * 2.0 + 1e-9) / 2.0
+
+
+def _half_up(v: float) -> float:
+    return math.ceil(v * 2.0 - 1e-9) / 2.0
 
 
 # What the cut says, said for a plinth (the person asked for no cut).
@@ -159,14 +300,18 @@ HOVER_MM = 2.0              # a part this close above the plinth, not touching i
 def build(vertices, faces, *, unit_mm: float = 1.0, shape: str = "round", margin_mm: float = MARGIN_MM,
           height_mm: float = HEIGHT_MM, sink_mm: float = SINK_MM, chamfer_mm: float = CHAMFER_MM,
           text: str = "", text_mm: float = TEXT_MM, style: str = "raised", relief_mm: float = 0.6,
-          corner_uv=None, face_values=None) -> dict:
+          corner_uv=None, face_values=None, name_on: str = "top", least_text_mm: float = 0.0) -> dict:
     """
     The model (`vertices`, `faces`, Z up) standing on a plinth, as one closed solid.
 
     Returns {"vertices", "faces", "corner_uv", "face_values", "rows": {"model", "plinth",
     "letters"} (face numbers of each), "info"}: info has the plinth's "width_mm",
     "depth_mm", "height_mm", the area the model stands on ("contact_mm2"), "outlines",
-    and, with a name, "text", "text_mm", "style", "relief_mm". The model's faces come
+    and, with a name, "text", "text_mm", "style", "relief_mm", "name_on". `name_on`
+    "side" sets the name on the front side instead of the top; `least_text_mm` (the
+    printer's smallest readable letters) only shapes what a refusal says. "width_mm" and
+    "depth_mm" are the plinth's own outline: raised letters on its side stand
+    `relief_mm` beyond it at the front, which they leave out. The model's faces come
     first, in their order, carrying their texture coordinates and `face_values`; the
     plinth's and the letters' faces take the values of the model's faces along the cut
     (as a cut face does).
@@ -178,6 +323,9 @@ def build(vertices, faces, *, unit_mm: float = 1.0, shape: str = "round", margin
         raise PlinthError("Choose a plinth shape: round, rectangle or outline.")
     if style not in STYLES:
         raise PlinthError("Choose raised or engraved letters.")
+    if name_on not in PLACES:
+        raise PlinthError("Choose where the name goes: on the top or on the front side.")
+    on_side = bool(text) and name_on == "side"
     mu = 1.0 / float(unit_mm)                            # model units in a millimetre
     vertices = np.asarray(vertices, dtype=np.float64)
     faces = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
@@ -216,7 +364,8 @@ def build(vertices, faces, *, unit_mm: float = 1.0, shape: str = "round", margin
     signed = [_area(V[np.asarray(loop)][:, :2]) for loop in loops]
     contact = float(sum(signed))                          # outlines less the holes in them
 
-    # 2. Where the name goes: centred in front of everything the model covers from above.
+    # 2. Where the name goes on the top: centred in front of everything the model covers
+    # from above. On the side it goes in once the plinth's outline is known (5).
     mask = np.zeros(len(V), dtype=bool)
     mask[model.ravel()] = True
     flat = V[mask][:, :2]
@@ -230,13 +379,15 @@ def build(vertices, faces, *, unit_mm: float = 1.0, shape: str = "round", margin
             rings, width, tall = TM.outlines(text, float(text_mm), limit=MAX_TEXT)
         except TM.TextError as why:
             raise PlinthError(name_words(why)) from why
-        centre = np.array([(lo2[0] + hi2[0]) / 2.0, lo2[1] - TEXT_GAP_MM * mu - tall * mu / 2.0])
-        letters = [r * mu + centre for r in rings]
-        half = np.array([width, tall]) * mu / 2.0
-        text_box = np.array([centre - half, [centre[0] + half[0], centre[1] - half[1]], centre + half,
-                             [centre[0] - half[0], centre[1] + half[1]]])
+        if not on_side:
+            centre = np.array([(lo2[0] + hi2[0]) / 2.0, lo2[1] - TEXT_GAP_MM * mu - tall * mu / 2.0])
+            letters = [r * mu + centre for r in rings]
+            half = np.array([width, tall]) * mu / 2.0
+            text_box = np.array([centre - half, [centre[0] + half[0], centre[1] - half[1]], centre + half,
+                                 [centre[0] - half[0], centre[1] + half[1]]])
         text_info = {"text": TM.clean(text, MAX_TEXT), "text_mm": round(float(text_mm), 3), "style": style,
-                     "relief_mm": round(float(relief_mm), 3), "text_width_mm": round(float(width), 2)}
+                     "relief_mm": round(float(relief_mm), 3), "text_width_mm": round(float(width), 2),
+                     "name_on": "side" if on_side else "top"}
     covered = np.vstack([footprint] + ([text_box] if text_box is not None else []))
 
     # 3. The plinth's outline, and its top's (inside the chamfer).
@@ -260,6 +411,11 @@ def build(vertices, faces, *, unit_mm: float = 1.0, shape: str = "round", margin
     top = _rounded(base, offset - chamfer, centre) if chamfer > 0 else outline
     if len(top) != len(outline):
         top, chamfer = outline, 0.0
+    band = None
+    if on_side:
+        band = _side_fit(outline, width, tall, height=height, chamfer=chamfer, margin=margin,
+                         text_mm=float(text_mm), chamfer_mm=float(chamfer_mm), least=float(least_text_mm),
+                         unit_mm=float(unit_mm), text=text_info["text"])
 
     # 4. Corners: the plinth's rings, then the letters'.
     new_v, count = [], len(V)
@@ -272,15 +428,33 @@ def build(vertices, faces, *, unit_mm: float = 1.0, shape: str = "round", margin
         count += len(pts)
         return ids
 
+    def add3(points3d):
+        nonlocal count
+        new_v.append(np.asarray(points3d, dtype=np.float64).reshape(-1, 3))
+        ids = np.arange(count, count + len(new_v[-1]), dtype=np.int64)
+        count += len(ids)
+        return ids
+
     z_bottom = z0 - height
     ring_bottom = add(outline, z_bottom)
     if chamfer > 0:
         ring_side = add(outline, z0 - chamfer)
         ring_top = add(top, z0)
-        plinth = [_wall(ring_bottom, ring_side), _wall(ring_side, ring_top)]
     else:
-        ring_top = add(outline, z0)
-        plinth = [_wall(ring_bottom, ring_top)]
+        ring_side = ring_top = add(outline, z0)
+    upright = _wall(ring_bottom, ring_side)              # piece k's two faces: rows k and n + k
+    letter_faces, panel = [], None
+    if band is not None:
+        # The front's pieces of the upright wall give way to the panel with the name in it.
+        n = len(outline)
+        mine = np.zeros(n, dtype=bool)
+        mine[band[:-1]] = True
+        upright = np.vstack([upright[:n][~mine], upright[n:][~mine]])
+        panel, letter_faces = _side_panel(outline[band], ring_bottom[band], ring_side[band], z_bottom,
+                                          z0 - chamfer, rings, mu, style, float(relief_mm) * mu, add3)
+    plinth = [upright] + ([panel] if panel is not None else [])
+    if chamfer > 0:
+        plinth.append(_wall(ring_side, ring_top))
     bottom = _triangulate([outline], [ring_bottom])
     plinth.append(bottom[:, ::-1])                        # facing down
 
@@ -292,7 +466,6 @@ def build(vertices, faces, *, unit_mm: float = 1.0, shape: str = "round", margin
         rings2d.append(V[r][:, :2])
         ring_ids.append(r)
     relief = float(relief_mm) * mu
-    letter_faces = []
     if letters:
         at_top = [add(r, z0) for r in letters]
         for r, ids in zip(letters, at_top):
@@ -345,6 +518,147 @@ def build(vertices, faces, *, unit_mm: float = 1.0, shape: str = "round", margin
                  "letters": np.arange(n_model + n_plinth, n_model + extra)},
         "info": info,
     }
+
+
+def _side_fit(outline, width, tall, *, height, chamfer, margin, text_mm, chamfer_mm, least, unit_mm, text):
+    """
+    Whether the name `text` (`width` x `tall` mm at `text_mm`) fits on
+    the front side: within the upright part, SIDE_GAP_MM clear above and below, and
+    along the front, as much clear at each end. Returns the front's corners (_front),
+    or refuses in words. Every way out offered mends everything that is wrong: a
+    taller plinth is never offered for a name that is also too long, and smaller
+    letters come with the height they need (`least` is the printer's smallest letters).
+    """
+    gap = SIDE_GAP_MM
+    room_mm = (height - chamfer) * unit_mm - 2.0 * gap
+    ratio = tall / text_mm if text_mm > 0 else 1.0       # a g, a y or the dot of an i reach past the capitals
+    band = _front(outline)
+    if band is None:
+        raise PlinthError("This plinth has no side facing the front for the name. Put the name on the top.")
+    room = max(float(np.linalg.norm(np.diff(outline[band], axis=0), axis=1).sum()) * unit_mm - 2.0 * gap, 0.0)
+    low, long = tall > room_mm + 1e-9, width > room + 1e-9
+    if not (low or long):
+        return band
+    # A taller plinth keeps the chamfer it has now: that is limited by chamfer_mm and the
+    # margin, not by the height, once the plinth is taller than twice it.
+    bevel = min(chamfer_mm, max(0.0, margin * unit_mm - CLEAR_MM))
+
+    def need(letters_tall):                              # the plinth these letters need
+        return _half_up(letters_tall + 2.0 * gap + bevel)
+
+    def readable(size):
+        return size > 0 and size >= least
+
+    def letters_up_to(size):                             # smaller letters, with the plinth they need
+        if size * ratio <= room_mm + 1e-9:
+            return f"choose letters up to {size:g} mm"
+        if need(size * ratio) <= HEIGHT_MAX_MM:
+            return f"choose letters up to {size:g} mm on a plinth at least {need(size * ratio):g} mm tall"
+        return ""
+
+    ways = []
+    if long:
+        # Only shorter or smaller mends the length; a taller plinth alone never does.
+        said = (f"The name is too long for the front side of this plinth: it is {width:.0f} mm long and the front "
+                f"has room for {room:.0f} mm")
+        first = _first_that_fit(text, text_mm, room)
+        if first:
+            said += f", its first {first} character{'s' if first > 1 else ''} at this size"
+        if low:
+            said += f", and the plinth is too low for letters {text_mm:g} mm tall"
+            if need(tall) <= HEIGHT_MAX_MM:
+                ways.append(f"shorten it and make the plinth at least {need(tall):g} mm tall")
+        else:
+            ways.append("shorten it")
+        fit = _half_down(text_mm * room / width)        # a name's width follows its size
+        if readable(fit):
+            ways.append(letters_up_to(fit))
+    else:
+        if need(tall) <= HEIGHT_MAX_MM:
+            said = f"Letters {text_mm:g} mm tall need a plinth at least {need(tall):g} mm tall to go on its front side"
+            ways.append("make the plinth taller")
+        else:
+            said = f"Letters {text_mm:g} mm tall are too tall for the front side of a plinth"
+        fit = _half_down(max(room_mm, 0.0) / ratio)
+        if readable(fit):
+            ways.append(f"choose letters up to {fit:g} mm")
+        elif least and text_mm > least and need(least * ratio) <= HEIGHT_MAX_MM:
+            ways.append(f"choose {least:g} mm letters (the smallest that print clearly) on a plinth at least "
+                        f"{need(least * ratio):g} mm tall")
+    ways = [w for w in ways if w]
+    if not ways:
+        raise PlinthError(f"{said}. Put the name on the top.")
+    raise PlinthError(f"{said}. {ways[0][0].upper()}{ways[0][1:]}{''.join(', ' + w for w in ways[1:])}, or put "
+                      "the name on the top.")
+
+
+def _side_panel(edge, ids_low, ids_high, z_low, z_high, rings, mu, style, relief, add3):
+    """
+    The front side with the name in it: (panel faces, letter faces).
+
+    `edge` is the front's corners along the outline (2D, the way the outline runs),
+    `ids_low` and `ids_high` the plinth's corners there at the bottom (`z_low`) and at
+    the top of the upright part (`z_high`). The panel is laid out flat as (along the
+    wall, height): seen from outside, along runs left to right, so the letters read the
+    right way and an anticlockwise fill faces out of the wall. The letters are centred
+    in it, their outlines holes in it (the middle of an O kept). Everything is then
+    cut at the wall's folds and put back on the wall piece by piece. The letters' faces,
+    `relief` out of the wall (raised) or into it (an engraving's floor), go on that
+    piece's own wall moved `relief` along its normal, between the mitre points of its two
+    folds: each piece's stretch maps onto that segment, end to end. Moving each point
+    along its own piece's normal instead would put the points just beside a fold past
+    the mitre, on the next piece's side, and an engraving's floor would fold over
+    itself there (a strip relief x tan 2.5 deg wide on a round plinth). Mapped end to
+    end the floor is a little shorter than the wall and raised tops a little longer,
+    as on any curved surface, and every letter face is exactly `relief` from its piece.
+    """
+    seg = np.linalg.norm(np.diff(edge, axis=0), axis=1)
+    along = np.concatenate([[0.0], np.cumsum(seg)])
+    folds = along[1:-1]
+    tangent = np.diff(edge, axis=0) / seg[:, None]
+    normal = np.column_stack([tangent[:, 1], -tangent[:, 0]])     # outward: right of the way the outline runs
+    # On the planes of both pieces moved one unit out: m . n = 1 for each. The ends are
+    # not folds (the wall beyond is not the front): there it is the end piece's normal.
+    mitre = np.vstack([normal[:1], np.zeros((len(edge) - 2, 2)), normal[-1:]])
+    if len(edge) > 2:
+        a, b = normal[:-1], normal[1:]
+        mitre[1:-1] = (a + b) / (1.0 + np.sum(a * b, axis=1))[:, None]
+    moved = edge + (relief if style == "raised" else -relief) * mitre
+    if (np.sum(np.diff(moved, axis=0) * tangent, axis=1) <= 0).any():
+        raise PlinthError("The plinth's corners are too tight for letters this deep on its side. Give it a wider "
+                          "margin, or put the name on the top.")
+
+    def place(points, depth):
+        s, z = points[:, 0], points[:, 1]
+        k = np.clip(np.searchsorted(along, s, side="right") - 1, 0, len(seg) - 1)
+        t = ((s - along[k]) / seg[k])[:, None]
+        start, end = edge[k] + depth * mitre[k], edge[k + 1] + depth * mitre[k + 1]
+        return np.column_stack([start + t * (end - start), z])
+
+    snap = 1e-6 * mu
+    middle = np.array([along[-1] / 2.0, (z_low + z_high) / 2.0])
+    letters = [_refine(r * mu + middle, folds, snap) for r in rings]
+
+    def surface(rings2d, ids, depth, where):
+        pts = np.vstack(rings2d)
+        tris = _fill(rings2d, where)
+        pts, tris = _split(pts, tris, folds)
+        made = add3(place(pts[len(ids):], depth)) if len(pts) > len(ids) else np.zeros(0, dtype=np.int64)
+        return np.concatenate([ids, made])[tris]
+
+    base = [add3(place(r, 0.0)) for r in letters]
+    level = [add3(place(r, relief if style == "raised" else -relief)) for r in letters]
+    n = len(edge)
+    outer = np.vstack([np.column_stack([along, np.full(n, z_low)]),
+                       np.column_stack([along[::-1], np.full(n, z_high)])])
+    panel = surface([outer] + [r[::-1] for r in letters],
+                    np.concatenate([ids_low, ids_high[::-1]] + [i[::-1] for i in base]), 0.0, "side")
+    if style == "raised":
+        walls = [_wall(a, b) for a, b in zip(base, level)]
+    else:
+        walls = [_wall(b[::-1], a[::-1]) for a, b in zip(base, level)]
+    faces = walls + [surface(letters, np.concatenate(level), relief if style == "raised" else -relief, "side")]
+    return panel, faces
 
 
 def name_words(why) -> str:

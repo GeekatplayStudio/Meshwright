@@ -978,8 +978,8 @@
         },
 
         /* The result box after a save: {title, file, path, lines, steps, stepsLabel}.
-           `kind` is 'full' (export_full_colour), 'mixed' (export_mixed) or 'card'
-           (mixing_card); `asked` the backing chosen. Every string the engine sent stays a
+           `kind` is 'full' (export_full_colour) or 'card' (mixing_card); 'mixed' is the
+           layer-band lines 'full' is built on. `asked` the backing chosen. Every string the engine sent stays a
            string: the page escapes it. */
         exportResult(res, kind, asked) {
             const r = res && typeof res === 'object' ? res : {};

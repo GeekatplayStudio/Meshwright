@@ -70,6 +70,9 @@ class HollowMixin:
             "cups": len(plan["cups"]), "cup_warning": H.cup_warning(plan["cups"]),
             "note": H.thin_note(plan), "voxel_mm": plan["voxel_mm"], "relevelled": plan["relevelled"],
             "buried": plan["buried_parts"], "seconds": plan["seconds"],
+            # The inner wall's triangles, as marching cubes made them and as kept (simplified
+            # where the wall still held, HOLLOW.md §3.6).
+            "inner_faces": plan["shell"]["faces"], "inner_faces_made": plan["shell"]["faces_made"],
         }
 
     def hollow_preview(self, wall_mm=None, scale_unit: str = "mm", price_per_litre: float = 0.0,

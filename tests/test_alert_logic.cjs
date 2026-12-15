@@ -108,3 +108,20 @@ test('the checkup report is for the printer, unit, material and price chosen els
     same(logic.checkupArgs({ unit: 'parsecs', cost: null }), ['', 'mm', 'PLA', 15, 0, 0, 0, ''], 'no printer: still a report');
     same(logic.checkupArgs({ cost: { infill: 400, perKg: -3 } }).slice(3, 5), [100, 0]);
 });
+
+test('A flat base a few degrees off is turned, and Fix it says so', () => {
+    const TILTED = { uneven: true, flatten_mm: null, level_matrix: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], tilt_deg: 3,
+        words: 'It stands on a flat base of 2500 mm² that is tilted by 3°…' };
+    const f = logic.findings({ issues: [] }, TILTED);
+    same(logic.fixSteps(f, TILTED), ['base']);
+    assert.equal(logic.primary(f, TILTED).act, 'fix');
+    assert.match(logic.primary(f, TILTED).title, /^Level its base\. /);
+    const both = logic.findings({ issues: [HOLES] }, TILTED);
+    assert.match(logic.primary(both, TILTED).title, /^Repair it and level its base\. /);
+});
+
+test('a printer nobody picked is no printer: its kind does not hide the base', () => {
+    assert.equal(logic.picked(null), null);
+    assert.equal(logic.picked({ id: 'a', technology: 'resin', guessed: true }), null);
+    assert.equal(logic.picked({ id: 'a', technology: 'resin', guessed: false }).id, 'a');
+});

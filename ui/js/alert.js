@@ -117,7 +117,7 @@
             if (ids.has('scale')) return [];                 // a wrong size first: base and walls mean nothing yet
             const steps = [];
             if (REPAIRS.some(id => ids.has(id))) steps.push('repair');
-            if (ids.has('base') && base && base.flatten_mm != null) steps.push('base');
+            if (ids.has('base') && base && (base.flatten_mm != null || base.level_matrix)) steps.push('base');
             return steps;
         },
 
@@ -129,8 +129,11 @@
             }
             const steps = logic.fixSteps(findings, base);
             if (steps.length) {
-                const what = steps.length === 2 ? 'Repair it and cut a flat base'
-                    : steps[0] === 'repair' ? 'Repair it' : 'Cut a flat base';
+                // A flat base a few degrees off is levelled by a cut or a small turn (engine/base.py);
+                // which one is decided again after Repair, so the title promises neither.
+                const fix = base && base.tilt_deg != null ? 'level its base' : 'cut a flat base';
+                const what = steps.length === 2 ? `Repair it and ${fix}`
+                    : steps[0] === 'repair' ? 'Repair it' : fix.charAt(0).toUpperCase() + fix.slice(1);
                 return { act: 'fix', label: 'Fix it',
                     title: `${what}. Each change is its own step, so Undo takes it back.` };
             }
@@ -179,6 +182,12 @@
                 tone: good ? 'good' : 'warn',
                 lines: good ? lines : lines.concat(['The Health card lists what is left.']),
             };
+        },
+
+        /* The printer, if somebody picked it: the one shown before anybody has is no printer
+           here (it may be a resin one, and the base would go unsaid). */
+        picked(printer) {
+            return printer && !printer.guessed ? printer : null;
         },
 
         /* export_checkup's arguments: the printer of Print check, the unit of Export, Cost and
@@ -257,7 +266,8 @@
             say('This copy of Meshwright cannot save a checkup report yet: run install.bat again to bring it up to date.', 'error');
             return;
         }
-        const printer = window.meshwrightPrinter && window.meshwrightPrinter.current ? window.meshwrightPrinter.current() : null;
+        const printer = logic.picked(window.meshwrightPrinter && window.meshwrightPrinter.current
+            ? window.meshwrightPrinter.current() : null);
         const C = window.meshwrightCost && window.meshwrightCost.logic;
         const prefs = costPrefs();
         const symbol = prefs.symbol || (C ? C.currencyFor(navigator.language) : '');
@@ -401,7 +411,8 @@
             } catch { /* the base is a nicety: the mesh findings still stand */ }
         }
         if (mine !== ask || activeTab() !== tab || badgeState() !== state) return;   // another model meanwhile
-        const printer = window.meshwrightPrinter && window.meshwrightPrinter.current ? window.meshwrightPrinter.current() : null;
+        const printer = logic.picked(window.meshwrightPrinter && window.meshwrightPrinter.current
+            ? window.meshwrightPrinter.current() : null);
         const findings = logic.findings(res.analysis, base, { resin: !!printer && printer.technology === 'resin' });
         if (!logic.shouldShow({ operation, tabSwitch, canUndo: !!res.can_undo, canRedo: !!res.can_redo,
             off: off(), findings })) return;

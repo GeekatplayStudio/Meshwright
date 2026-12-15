@@ -15,7 +15,7 @@ class PlinthMixin:
 
     def add_plinth(self, shape: str = "round", margin_mm=None, height_mm=None, sink_mm=None, text: str = "",
                    text_mm=None, style: str = "raised", plinth_slot: int = 0, text_slot: int = 0,
-                   scale_unit: str = "mm", replace: bool = False, printer_id: str = "") -> dict:
+                   scale_unit: str = "mm", replace: bool = False, printer_id: str = "", name_on: str = "top") -> dict:
         """
         Stand the model on a plinth: "round", "rectangle" or "outline" (its own outline
         from above), `margin_mm` beyond it all round (default 5), `height_mm` tall
@@ -30,6 +30,10 @@ class PlinthMixin:
         heights (cut apart, or laid out on plates) are refused. One Undo takes it back;
         `plinth.warning` says when it barely stands on the plinth. `printer_id` (default:
         the one chosen in Print check) sets the smallest letters and their relief.
+        `name_on` "side" sets the name on the plinth's front side (the side facing -Y)
+        instead of its top, raised or engraved the same depth; the plinth does not grow
+        for it, so a name too long for the front, or letters too tall for the side
+        below the chamfer, are refused with what to change.
         """
         from engine import labels as LB
         from engine import plinth as PL
@@ -40,6 +44,7 @@ class PlinthMixin:
             st = self._require()
             shape = V.choice(shape, "shape", PL.SHAPES, "round")
             style = V.choice(style, "style", PL.STYLES, "raised")
+            name_on = V.choice(name_on, "name_on", PL.PLACES, "top")
             margin = float(V.number(margin_mm, "margin_mm", 1.0, 50.0, PL.MARGIN_MM))
             height = float(V.number(height_mm, "height_mm", 1.0, 50.0, PL.HEIGHT_MM))
             sink = float(V.number(sink_mm, "sink_mm", 0.0, 20.0, 0.0)) or PL.SINK_MM
@@ -65,7 +70,9 @@ class PlinthMixin:
                 raise ServiceError(f"Choose letters at least {least:g} mm tall for the {profile['name']}: smaller "
                                    "ones do not print clearly.")
             relief = PL.RELIEF_MM.get(tech, 0.6)
-            if text and style == "engraved" and relief >= height - 1.0:
+            # On the top an engraving goes down into the plinth; on the side it goes in
+            # sideways, where the plinth is as deep as the model's footprint and the margin.
+            if text and name_on == "top" and style == "engraved" and relief >= height - 1.0:
                 raise ServiceError(f"Engraved letters need a plinth at least {relief + 1.0:g} mm tall. Make it "
                                    "taller, or raise the letters instead.")
             slots = {}
@@ -117,7 +124,8 @@ class PlinthMixin:
                 try:
                     out = PL.build(st.mesh.vertices, st.mesh.faces, unit_mm=mm, shape=shape, margin_mm=margin,
                                    height_mm=height, sink_mm=sink, text=text, text_mm=letters, style=style, relief_mm=relief,
-                                   corner_uv=st.uv, face_values=values or None)
+                                   corner_uv=st.uv, face_values=values or None, name_on=name_on,
+                                   least_text_mm=least)
                 except PL.PlinthError as why:
                     raise ServiceError(f"{why} Nothing was changed.")
                 paint = None
@@ -150,11 +158,12 @@ class PlinthMixin:
                 info = out["info"]
                 detail = {k: info[k] for k in ("shape", "width_mm", "depth_mm", "height_mm", "margin_mm")}
                 if text:
-                    detail.update(text=info["text"], text_mm=info["text_mm"], style=style)
+                    detail.update(text=info["text"], text_mm=info["text_mm"], style=style, name_on=info["name_on"])
                 said = (f"Stood the model on a {shape} plinth {info['width_mm']:g} x {info['depth_mm']:g} mm, "
                         f"{info['height_mm']:g} mm tall; it stands on {info['contact_mm2']:,.1f} mm²")
                 if text:
-                    said += f", with '{info['text']}' {style} in front"
+                    said += f", with '{info['text']}' {style} " + ("on its front side" if info["name_on"] == "side"
+                                                                    else "in front")
                 self.log(said, "ok")
                 if info.get("warning"):
                     self.log(info["warning"], "warn")

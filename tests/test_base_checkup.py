@@ -264,3 +264,96 @@ def test_for_a_resin_printer_the_report_does_not_ask_for_a_flat_base(svc, tmp_pa
     _load(svc, tmp_path, _ball())
     doc = svc.checkup("elegoo|mars 5 ultra", pictures=False)["checkup"]
     assert doc["base"]["words"].startswith("Resin prints stand on supports")
+
+
+# ---------------------------------------------------------------------------- a flat base, tilted
+def _tilted_box(degrees, size=(50, 50, 20)):
+    box = trimesh.creation.box(size)
+    box.apply_transform(trimesh.transformations.rotation_matrix(np.radians(degrees), (1, 0, 0)))
+    box.apply_translation((0, 0, -box.bounds[0][2]))
+    return box
+
+
+def test_a_flat_base_tilted_a_little_is_levelled_by_a_cut():
+    # 1° across 50 mm: one edge 0.87 mm up, within the 1 mm a 20 mm tall box may lose.
+    base = BASE.measure(_tilted_box(1.0))
+    assert base["uneven"] and base["tilt_deg"] == pytest.approx(1.0, abs=0.05)
+    assert base["contact_mm2"] < 0.5 * 2500 and base["base_mm2"] == pytest.approx(2500, rel=1e-3)
+    assert base["flatten_mm"] == pytest.approx(0.9) and base["level_matrix"] is None
+    assert base["contact_after_mm2"] == pytest.approx(2500, rel=0.01)
+    assert "tilted by 1°" in BASE.words(base) and "Cutting 0.9 mm off the bottom would level it" in BASE.words(base)
+
+
+def test_a_flat_base_tilted_more_than_a_cut_allows_is_turned_level(svc, tmp_path):
+    # 3°: 2.6 mm up, more than may be cut off; the model is turned 3° instead, nothing cut.
+    box = _tilted_box(3.0)
+    base = BASE.measure(box)
+    assert base["uneven"] and base["flatten_mm"] is None and base["level_matrix"] is not None
+    assert "Turning it 3° would set the whole base down" in BASE.words(base)
+    _load(svc, tmp_path, box)
+    faces = len(svc.current.mesh.faces)
+    step = svc.make_printable(A1, ["base"])["flow"]["steps"][0]
+    assert step["status"] == "done" and step["detail"].startswith("Turned it 3° so its flat base of 2500 mm²")
+    after = BASE.measure(svc.current.mesh)
+    assert not after["uneven"] and after["contact_mm2"] == pytest.approx(2500, rel=1e-3)
+    assert len(svc.current.mesh.faces) == faces                         # turned, not cut
+    svc.undo()
+    assert BASE.measure(svc.current.mesh)["tilt_deg"] == pytest.approx(3.0, abs=0.05)
+
+
+def test_a_base_tilted_too_far_to_turn_unseen_is_left_to_the_person():
+    # The review's case: 50 × 50 mm, one edge 5 mm up. It touched on 50 mm² and was "enough to hold it".
+    base = BASE.measure(_tilted_box(np.degrees(np.arcsin(5 / 50))))
+    assert base["uneven"] and base["tilt_deg"] == pytest.approx(5.7, abs=0.1)
+    assert base["flatten_mm"] is None and base["level_matrix"] is None
+    assert BASE.words(base).endswith("Stand it on that face (Stand for printing), or give it a plinth.")
+
+
+def test_a_level_flat_base_and_a_round_one_are_not_called_tilted():
+    assert BASE.measure(_tilted_box(0.2))["tilt_deg"] is None            # within MIN_TILT_DEG: level
+    assert not BASE.measure(_tilted_box(0.2))["uneven"]
+    big = _ball(radius=100.0, subdivisions=6)                            # many near-flat faces at the bottom
+    assert BASE.measure(big)["tilt_deg"] is None
+
+
+def _v_hull(side_deg, keel=(10.0, 40.0), width=60.0, height=10.0):
+    """A boat hull upside down: a level keel on the plate, two side faces rising at `side_deg`."""
+    kx, ky = keel[0] / 2, keel[1] / 2
+    rise = (width / 2 - kx) * np.tan(np.radians(side_deg))
+    w = width / 2
+    v = np.array([[-kx, -ky, 0], [kx, -ky, 0], [kx, ky, 0], [-kx, ky, 0],
+                  [w, -ky, rise], [w, ky, rise], [-w, -ky, rise], [-w, ky, rise]], float)
+    top = v[4:].copy()
+    top[:, 2] = rise + height
+    pts = np.vstack([v, top])
+    return trimesh.convex.convex_hull(pts)
+
+
+def test_a_model_on_a_level_base_is_not_tipped_onto_a_bigger_shallow_side():
+    # The review's case: a level 400 mm² keel with 4° sides of 1200 mm² each is standing, not tilted.
+    for side in (4.0, 12.0):
+        base = BASE.measure(_v_hull(side))
+        assert not base["uneven"] and base["tilt_deg"] is None and base["contact_mm2"] >= 400
+    # A many-sided cylinder lying on an edge, and low-poly balls and a cone, are not "a flat base".
+    lying = trimesh.creation.cylinder(radius=20, height=60, sections=24)
+    lying.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, (1, 0, 0)))
+    assert BASE.measure(lying)["tilt_deg"] is None
+    for sub in (2, 3):
+        assert BASE.measure(_ball(50.0, sub))["tilt_deg"] is None
+
+
+def test_a_finely_meshed_slightly_uneven_tilted_plinth_is_found():
+    # Generated plinths are many small triangles and never quite flat: 1 mm triangles, 0.01 mm noise.
+    plinth = trimesh.creation.cylinder(radius=30, height=8, sections=96).subdivide().subdivide()
+    plinth.apply_translation((0, 0, 4))
+    body = trimesh.creation.box((10, 10, 40))
+    body.apply_translation((0, 0, 28))
+    model = trimesh.util.concatenate([plinth, body])
+    rng = np.random.default_rng(3)
+    model.vertices = model.vertices + rng.normal(scale=0.01, size=model.vertices.shape)
+    model.apply_transform(trimesh.transformations.rotation_matrix(np.radians(3.0), (1, 1, 0)))
+    model.apply_translation((0, 0, -model.bounds[0][2]))
+    base = BASE.measure(model)
+    assert base["uneven"] and base["tilt_deg"] == pytest.approx(3.0, abs=0.1)
+    assert base["base_mm2"] == pytest.approx(np.pi * 30 ** 2, rel=0.03)
+    assert base["level_matrix"] is not None

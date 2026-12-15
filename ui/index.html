@@ -852,12 +852,21 @@
                                         <input type="number" id="plinthTextSize" min="3" max="40" step="0.5" value="6" disabled
                                                aria-describedby="plinthTextHint"></label>
                                     <div class="cut-field">
+                                        <span id="plinthPlaceLabel">Name on</span>
+                                        <div class="seg full cut-seg plinth-two" id="plinthPlace" role="radiogroup" aria-labelledby="plinthPlaceLabel">
+                                            <button type="button" data-place="top" role="radio" aria-checked="true" class="active" disabled
+                                                    title="On the top of the plinth, in front of the model. The plinth grows to fit it">Top</button>
+                                            <button type="button" data-place="side" role="radio" aria-checked="false" tabindex="-1" disabled
+                                                    title="On the plinth's front side. The plinth must be tall enough: the hint below says how tall">Front side</button>
+                                        </div>
+                                    </div>
+                                    <div class="cut-field">
                                         <span id="plinthStyleLabel">Letters</span>
                                         <div class="seg full cut-seg plinth-two" id="plinthStyle" role="radiogroup" aria-labelledby="plinthStyleLabel">
                                             <button type="button" data-style="raised" role="radio" aria-checked="true" class="active" disabled
-                                                    title="The letters stand up from the top of the plinth">Raised</button>
+                                                    title="The letters stand out from the plinth">Raised</button>
                                             <button type="button" data-style="engraved" role="radio" aria-checked="false" tabindex="-1" disabled
-                                                    title="The letters are cut into the top of the plinth">Engraved</button>
+                                                    title="The letters are cut into the plinth">Engraved</button>
                                         </div>
                                     </div>
                                     <p class="hint" id="plinthTextHint">Set on the top of the plinth, in front of the model. Letters smaller than 5 mm do not print clearly in filament.</p>
