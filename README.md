@@ -661,6 +661,8 @@ Meshwright is a careful integration of the best open mesh libraries. Full credit
 | [docs/API.md](docs/API.md) | Python API reference |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the engine is put together |
 | [docs/design/MODEL_TABS.md](docs/design/MODEL_TABS.md) | Design of model tabs (several models open at once), with measurements and what each phase built |
+| [docs/design/PART_CUTTING.md](docs/design/PART_CUTTING.md) | Planned: drawing cuts, locking and posable joints. Open design, MIT |
+| [docs/design/PART_PLACEMENT.md](docs/design/PART_PLACEMENT.md) | Planned: placing parts in 3D to fit more in one print. Open design, MIT |
 | [docs/LICENSES.md](docs/LICENSES.md) | Third-party licences in full |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, tests, style |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
