@@ -2,6 +2,13 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+
+### Fixed
+- **Letters on cut faces and names on plinths** work again on a new install. Manifold 4.0.0, out on
+  9 December 2026, dropped an option they used, so copies installed from the ZIP since then could
+  not make them. Both the older versions and 4.0.0 work now, and the installer stays below 5.
+
 ## [2.17.0] - 2026-12-15
 
 **Tidier cuts, bases and shells, and quicker colour files.**

@@ -14,7 +14,7 @@
 
 pymeshlab>=2023.12         # non-manifold repair, decimation, isotropic remesh   (GPL-3)
 pymeshfix>=0.17            # hole filling, self-intersection repair              (GPL-3)
-manifold3d>=2.3            # guaranteed-manifold solid reconstruction
+manifold3d>=2.3,<5         # guaranteed-manifold solid reconstruction; 4.0 renamed parts of it
 fast-simplification>=0.1.7 # fast quadric decimation
 pyQuadriFlow>=0.0.4        # smart quad retopology (QuadriFlow)
 scikit-image>=0.22,<0.27   # marching cubes for the voxel remesh fallback

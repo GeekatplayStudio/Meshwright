@@ -144,6 +144,21 @@ def _glyph(ch: str):
     return tuple(flat.contours), float(glyph.width)
 
 
+def filled(contours, rule: str):
+    """
+    Outlines as one manifold3d shape. `rule` says what is inside where they overlap or
+    nest: "non_zero" or "even_odd". manifold3d 4 took away FillRule and names each rule
+    as its own constructor; older ones have only FillRule, so both are asked for here.
+    """
+    import manifold3d
+
+    make = getattr(manifold3d.CrossSection, rule, None)
+    if make is not None:
+        return make(contours)
+    return manifold3d.CrossSection(contours, {"non_zero": manifold3d.FillRule.NonZero,
+                                              "even_odd": manifold3d.FillRule.EvenOdd}[rule])
+
+
 @lru_cache(maxsize=1024)
 def _shape(text: str, height_mm: float, tolerance: float):
     import manifold3d
@@ -157,7 +172,7 @@ def _shape(text: str, height_mm: float, tolerance: float):
         x += width + TRACKING_EM * units
     if not contours:
         raise TextError("A label needs at least one letter or number.")
-    shape = manifold3d.CrossSection(contours, manifold3d.FillRule.NonZero)
+    shape = filled(contours, "non_zero")
     # Fill walls between letters too thin to print: grow, then shrink back.
     shape = shape.offset(CLOSE_MM, manifold3d.JoinType.Round).offset(-CLOSE_MM, manifold3d.JoinType.Round)
     shape = shape.simplify(tolerance / 4)

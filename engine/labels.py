@@ -130,7 +130,7 @@ def _cells(rings, lines):
     """
     import manifold3d
 
-    shape = manifold3d.CrossSection([np.asarray(r, dtype=np.float64) for r in rings], manifold3d.FillRule.EvenOdd)
+    shape = TM.filled([np.asarray(r, dtype=np.float64) for r in rings], "even_odd")
     lo = np.min([r.min(axis=0) for r in rings], axis=0)
     hi = np.max([r.max(axis=0) for r in rings], axis=0)
     far = 4.0 * float(np.max(hi - lo)) + 1.0

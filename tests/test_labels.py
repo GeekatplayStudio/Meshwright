@@ -42,6 +42,13 @@ def test_letters_are_outlines_of_the_size_asked():
     np.testing.assert_allclose((lo + hi) / 2, 0, atol=1e-9)
 
 
+@pytest.mark.parametrize("rule, area", [("even_odd", 300.0), ("non_zero", 400.0)])
+def test_outlines_fill_the_same_on_every_manifold3d(rule, area):
+    """A 20 mm square with a 10 mm one inside it, both wound the same way."""
+    square = np.array([[0.0, 0.0], [20, 0], [20, 20], [0, 20]])
+    assert TM.filled([square, square / 2 + 5], rule).area() == pytest.approx(area)
+
+
 def test_a_label_the_font_cannot_make_is_refused_in_words():
     with pytest.raises(TM.TextError, match="up to 8 characters"):
         TM.clean("ABCDEFGHIJ")
