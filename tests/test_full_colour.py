@@ -280,7 +280,9 @@ def test_a_few_flat_colours_are_found_exactly_by_auto():
     colours = ["#009BC3", "#C9378C", "#F6B921", "#E4E4E5", "#252E2E", "#7FAA40"]
     rgb = np.repeat(np.array([CM.hex_to_rgb(c) for c in colours], dtype=np.uint8), [50, 40, 30, 20, 10, 5], axis=0)
     grouped = FULL.group(FULL.Colours(rgb, np.ones(len(rgb))), 0)
-    assert grouped["auto"] and grouped["reached"] and grouped["count"] == 6 and grouped["radius"] == 0.0
+    assert grouped["auto"] and grouped["reached"] and grouped["count"] == 6
+    # Zero to within floating-point rounding (a colour-distance sum can leave 1e-15 behind).
+    assert grouped["radius"] == pytest.approx(0.0, abs=1e-9)
     found = sorted(CM.lab_to_hex(c) for c in grouped["centres"])
     assert found == sorted(colours)
 

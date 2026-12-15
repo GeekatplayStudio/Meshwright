@@ -237,6 +237,8 @@ def test_a_zip_in_history_remembers_the_model_opened_from_it(folder):
     assert "model" not in browse.history()["opened"][0], "opened again without one: none remembered"
 
 
+@pytest.mark.skipif(not hasattr(os.stat_result, "st_file_attributes"),
+                    reason="OneDrive's online-only flag is a Windows file attribute (st_file_attributes)")
 def test_a_zip_kept_online_only_is_offered_unread(folder, monkeypatch):
     from engine import fetch
     _zip_file(folder / "cloud.zip", ["x.jpg"])

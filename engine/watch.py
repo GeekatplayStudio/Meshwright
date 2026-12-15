@@ -77,7 +77,9 @@ def _app_folder() -> str:
 
 
 def _norm(path: str) -> str:
-    return os.path.normcase(os.path.abspath(path))
+    # realpath, so one file has one spelling however it was reached: through a linked
+    # folder or junction, a Windows short (8.3) name, or another capitalisation.
+    return os.path.normcase(os.path.realpath(path))
 
 
 def _inside(child: str, parent: str) -> bool:

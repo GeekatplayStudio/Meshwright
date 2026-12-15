@@ -318,21 +318,26 @@ class FlowMixin:
             return {"status": "advice", "detail": str(why)}
         if plan["fits"]:
             return {"status": "skipped", "detail": f"It fits {_the(profile)} as it is: nothing to cut."}
-        if plan["parts_now"] > 1:
+        # A model already in parts: only those too big are cut, so only what they make is counted.
+        to_cut, now = plan.get("to_cut"), plan["parts_now"]
+        made = sum(p["parts"] for p in to_cut) if to_cut else plan["parts"]
+        if made > MAX_FIT_PARTS:
+            too_big = f" ({len(to_cut)} of its {now} parts {'is' if len(to_cut) == 1 else 'are'} too big)" \
+                if to_cut else ""
             return {"status": "advice",
-                    "detail": f"Not cut: the model is already in {plan['parts_now']} parts and at least one is too "
-                              f"big for {_the(profile)}. Give it a smaller size, or cut that part on the Cut card."}
-        if plan["parts"] > MAX_FIT_PARTS:
-            return {"status": "advice",
-                    "detail": f"Not cut: it would take {plan['parts']} parts to fit {_the(profile)}. Give it a smaller "
+                    "detail": f"Not cut: it would take {made} parts to fit {_the(profile)}{too_big}. Give it a smaller "
                               "size (Longest side above, or the Scale card), or cut it yourself on the Cut card."}
         res = self.cut_to_fit(printer_id=profile.get("id", ""), build_mm=profile["build_mm"], scale_unit=scale_unit)
         fit = res.get("fit") or {}
         parts = fit.get("parts") or plan["parts"]
-        ways = [f"{n} {word}" for n, word in zip(plan["counts"], ("side to side", "front to back", "top to bottom"))
-                if n > 1]
-        detail = (f"Cut into {parts} parts ({' × '.join(ways)}) so each fits {_the(profile)}. "
-                  "Every cut face is closed.")
+        if to_cut:
+            detail = (f"Cut {len(to_cut)} of its {now} parts, too big for {_the(profile)}: it is in {parts} parts "
+                      "now, and each fits. Every cut face is closed.")
+        else:
+            ways = [f"{n} {word}" for n, word in zip(plan["counts"], ("side to side", "front to back",
+                                                                      "top to bottom")) if n > 1]
+            detail = (f"Cut into {parts} parts ({' × '.join(ways)}) so each fits {_the(profile)}. "
+                      "Every cut face is closed.")
         try:
             laid = self.lay_out(printer_id=profile.get("id", ""), build_mm=profile["build_mm"], scale_unit=scale_unit)
             plates = (laid.get("layout") or {}).get("plates") or 1

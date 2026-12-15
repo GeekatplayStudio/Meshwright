@@ -644,9 +644,16 @@ test('the plan line says whether the model fits, and how it would be cut', () =>
     // Pieces that are one part (an eye in a head): the whole is cut, nothing more to say.
     const pieces = logic.planLine({ ...P1S, fits: false, parts: 2, counts: [2, 1, 1], size_mm: [400, 100, 100] }, { pieces: 3 });
     assert.equal(pieces.note, '');
-    // Already in parts, at least one too big: the engine will not cut across them.
-    const parts = logic.planLine({ ...P1S, fits: false, parts: 4, counts: [2, 2, 1], size_mm: [800, 300, 100], parts_now: 2 });
-    assert.equal(parts.note, 'It is in 2 parts now, and at least one is too big. Undo back to the whole model, then Cut to fit.');
+    // Already in parts: how many are too big, how those are cut, and that the rest are not.
+    const part = { part: 1, parts: 2, counts: [2, 1, 1], size_mm: [400, 100, 100] };
+    const parts = { ...P1S, fits: false, parts: 4, size_mm: [800, 300, 100], parts_now: 3, to_cut: [part] };
+    same(logic.planLine(parts), {
+        text: '1 of its 3 parts is too big for the Bambu Lab P1S (256 × 256 × 256 mm): cut it into 2 parts side to side.',
+        note: 'Parts that fit are not cut.', kind: 'warn' });
+    same(logic.planLine({ ...parts, parts: 5, parts_now: 2, to_cut: [part, { ...part, part: 2, parts: 3, counts: [3, 1, 1] }] }), {
+        text: '2 of its 2 parts are too big for the Bambu Lab P1S (256 × 256 × 256 mm): cut them into 5 parts.', note: '', kind: 'warn' });
+    // The margin is the reason for the part, whatever the size of the whole layout.
+    assert.match(logic.planLine({ ...parts, to_cut: [{ ...part, size_mm: [254, 100, 100] }] }).text, /keeping 5 mm clear at the edge/);
     // Each part fits already (cut before, or brought back by Redo): no cut is offered.
     same(logic.planLine({ ...P1S, fits: true, parts: 1, counts: [1, 1, 1], parts_now: 4 }),
         { text: 'Each of its 4 parts fits the Bambu Lab P1S.', note: '', kind: '' });
@@ -664,6 +671,7 @@ test('a state the card made is said as what was done, not planned again', () => 
 test('Cut to fit only when the model does not fit; Lay out whenever there is a model', () => {
     const big = { fits: false }, fine = { fits: true };
     same(logic.fitButtons({ hasModel: true, plan: big }), { cut: true, lay: true });
+    same(logic.fitButtons({ hasModel: true, plan: { fits: false, parts_now: 3 } }), { cut: true, lay: true }, 'in parts already: those too big are cut');
     same(logic.fitButtons({ hasModel: true, plan: fine }), { cut: false, lay: true }, 'it fits: nothing to cut');
     same(logic.fitButtons({ hasModel: true, plan: null }), { cut: false, lay: true }, 'no answer yet, or no printer');
     same(logic.fitButtons({ hasModel: true, plan: big, record: { kind: 'fit' } }), { cut: false, lay: true },
@@ -696,6 +704,11 @@ test('what Cut to fit and Lay out did is said in plain words, with what Undo doe
     same(cut.lines, [cut.status, 'The parts are 5 mm apart, and every cut face is closed flat.', 'Undo puts the model back together.']);
     assert.equal(cut.kind, 'ok');
     same(cut.notes, []);
+    const some = { printer: 'Bambu Lab P1S', parts: 4, parts_before: 3, to_cut: [{ part: 1 }], gap_mm: 5 };
+    same(logic.fitSummary({ fit: some }).lines, [
+        'Cut 1 of the 3 parts: 4 parts now, and each fits the Bambu Lab P1S. Lay them out next.',
+        'The new parts are 5 mm apart, and every cut face is closed flat.',
+        'Parts that already fitted are as they were.', 'Undo puts the cut parts back together.']);
 
     const one = logic.layoutSummary({ layout: { printer: 'Bambu Lab P1S', parts: 4, plates: 1, turned: 0 } });
     assert.equal(one.status, 'Laid out: 4 parts on 1 plate of the Bambu Lab P1S.');

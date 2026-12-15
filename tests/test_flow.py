@@ -243,6 +243,33 @@ def test_a_model_too_big_is_cut_to_fit_and_laid_out_only_when_ticked(svc, tmp_pa
     assert again["status"] == "skipped"
 
 
+def test_a_model_already_in_parts_has_only_those_too_big_cut(svc, tmp_path):
+    long, small = trimesh.creation.box((300, 40, 40)), trimesh.creation.box((50, 50, 50))
+    small.apply_translation([0, 100, 0])
+    trimesh.util.concatenate([long, small]).export(tmp_path / "two.stl")
+    svc.load(str(tmp_path / "two.stl"))
+    first = svc.current.id
+    step = svc.make_printable("bambu lab|a1 mini", steps=["fit"])["flow"]["steps"][0]
+    assert step["status"] == "done" and step["changes"] == 2, step
+    assert "Cut 1 of its 2 parts" in step["detail"] and "in 3 parts now" in step["detail"], step
+    _, lows, highs = svc._parts(svc.current)
+    assert len(lows) == 3 and (highs - lows).max() <= 180
+    svc.undo()
+    svc.undo()
+    assert svc.current.id == first
+
+
+def test_parts_that_would_make_a_great_many_more_are_left_for_a_smaller_size(svc, tmp_path):
+    long, small = trimesh.creation.box((900, 400, 40)), trimesh.creation.box((50, 50, 50))
+    small.apply_translation([0, 300, 0])
+    trimesh.util.concatenate([long, small]).export(tmp_path / "two.stl")
+    svc.load(str(tmp_path / "two.stl"))
+    first = svc.current.id
+    step = svc.make_printable("bambu lab|a1 mini", steps=["fit"])["flow"]["steps"][0]
+    assert step["status"] == "advice" and "1 of its 2 parts is too big" in step["detail"], step
+    assert svc.current.id == first
+
+
 def test_a_model_that_fits_is_not_cut(svc, tmp_path):
     trimesh.creation.box((30, 30, 30)).export(tmp_path / "cube.stl")
     svc.load(str(tmp_path / "cube.stl"))

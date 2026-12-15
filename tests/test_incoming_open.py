@@ -147,14 +147,6 @@ def test_watching_is_remembered_and_comes_back_at_the_next_start(api, tmp_path):
     assert settings.get("watch_folder") == {"folder": str(folder), "subfolders": True, "on": True}
     status = api.watch_status()
     assert status["watching"] and status["remembered"] == str(folder)
-    # A second window while this one watches: it says so, and leaves the setting as it is.
-    second = AppApi(MeshService(autosave=False))
-    try:
-        second._resume_watch()
-        assert not second._watcher().watching
-        assert settings.get("watch_folder")["on"] is True
-    finally:
-        second._stop_watching_all()
     # This window closed, then Meshwright started again: watching comes back.
     api._watcher().stop()
     again = AppApi(MeshService(autosave=False))
@@ -167,6 +159,22 @@ def test_watching_is_remembered_and_comes_back_at_the_next_start(api, tmp_path):
     stopped = api.watch_stop()
     assert stopped["success"] and not stopped["watching"]
     assert settings.get("watch_folder")["on"] is False and api.watch_status()["remembered"] == str(folder)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="one window per folder is a named Windows mutex (watch.claim); "
+                    "elsewhere a second window may watch the same folder")
+def test_a_second_window_does_not_watch_what_the_first_one_watches(api, tmp_path):
+    folder = tmp_path / "out"
+    folder.mkdir()
+    assert api.watch_start(str(folder), True)["success"]
+    # It says so, and leaves the setting as it is.
+    second = AppApi(MeshService(autosave=False))
+    try:
+        second._resume_watch()
+        assert not second._watcher().watching
+        assert settings.get("watch_folder")["on"] is True
+    finally:
+        second._stop_watching_all()
 
 
 def test_a_folder_that_cannot_be_watched_is_an_error_in_words(api, tmp_path):

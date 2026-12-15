@@ -647,7 +647,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             with self._timer(f"Separating {bodies} shells"):
                 groups = trimesh.graph.connected_components(
                     mesh.face_adjacency, nodes=np.arange(len(mesh.faces)), min_len=1)
-                groups = sorted(groups, key=len, reverse=True)
+                # Each piece's faces stay in the order they already had. trimesh finds the
+                # groups with a sort that need not keep ties in order, so faces could come
+                # out shuffled inside their piece even when the pieces were already in
+                # order: a second copy of the faces and UVs, in memory and on disk, for
+                # Revert's copy and for any step that had the same faces separated again.
+                groups = sorted((np.sort(g) for g in groups), key=len, reverse=True)
                 if len(groups) > MAX_SHELLS:
                     self.log(f"Only the {MAX_SHELLS} largest shells are listed individually", "warn")
                     groups = groups[:MAX_SHELLS] + [np.concatenate(groups[MAX_SHELLS:])]
@@ -796,9 +801,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         st.maps = dict(self.materials.maps)
         st.letters = (prev_state.letters if prev_state is not None else frozenset()) \
             | frozenset((detail or {}).get("labels") or ())
-        # A file opened or put back as it was is not where Lay out put anything.
+        # A file opened or put back as it was is not where Lay out put anything. Nor are parts
+        # cut since: that layout was for a printer some were too big for, and its plates would
+        # be saved as files this printer cannot print.
         st.plates = (detail or {}).get("plate_layout") if operation == "lay_out" else \
-            None if operation in ("load", "revert") or prev_state is None else prev_state.plates
+            None if operation in ("load", "revert") or prev_state is None or (detail or {}).get("cut_parts") \
+            else prev_state.plates
         if part_of is not None and len(part_of) == len(incoming.faces):
             # Which part each face is (a figure split): faces renumbered with the mesh.
             part_of = np.asarray(part_of)
@@ -2009,6 +2017,77 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 paint[key] = np.ascontiguousarray(values["paint"][:, column])
         return vertices, faces, uv, values.get("rgb"), paint, info, cut_faces
 
+    def _cut_parts(self, st, parts, jobs, gap, labels=None):
+        """
+        Some of the model's parts cut, each on its own: `parts` is what `_parts` gave and
+        `jobs` a list of (part, its planes). Every other part keeps its corners, its place,
+        its texture, colours and filaments to the last bit. Returns what `_cuts` returns;
+        the info has only "all_labels" and "part_of".
+
+        The pieces of a cut part stand `gap` apart, so it takes more room than it did: one
+        that would come within `gap` of another part is set down to the right of everything,
+        rather than pushing parts that were not cut.
+        """
+        from types import SimpleNamespace
+
+        rows, lows, highs = parts
+        lows, highs = np.array(lows), np.array(highs)
+        all_faces = np.asarray(st.mesh.faces, dtype=np.int64)
+        all_vertices = np.asarray(st.mesh.vertices, dtype=np.float64)
+        rgb = st.rgb if st.rgb is not None and len(st.rgb) == len(all_faces) else None
+        present = [key for key in self.PAINT_LAYERS if st.paint is not None and key in st.paint]
+
+        def take(pick):
+            """The faces `pick` as a model of their own, shaped as `_cuts` reads a step."""
+            used, local = np.unique(all_faces[pick], return_inverse=True)
+            return SimpleNamespace(
+                mesh=SimpleNamespace(vertices=all_vertices[used], faces=local.reshape(-1, 3)),
+                uv=None if st.uv is None else st.uv[pick], rgb=None if rgb is None else rgb[pick],
+                paint=None if st.paint is None else {**st.paint, **{key: st.paint[key][pick] for key in present}},
+                part_of=None)
+
+        cut_now = {i for i, _ in jobs}
+        kept = [i for i in range(len(rows)) if i not in cut_now]
+        # In the order they were in, so the parts not cut are the same run of faces as before.
+        pick = np.sort(np.concatenate([rows[i] for i in kept])) if kept else np.zeros(0, dtype=np.int64)
+        number = np.zeros(len(all_faces), dtype=np.int64)
+        for i in kept:
+            number[rows[i]] = i
+        rest = take(pick)
+        done = [(rest.mesh.vertices, rest.mesh.faces, rest.uv, rest.rgb, rest.paint, number[pick])]
+        all_labels, cut_faces, used_texts = [], 0, 0
+        for i, planes in jobs:
+            spec = None
+            if labels:
+                spec = dict(labels, texts=labels["texts"][used_texts:used_texts + len(planes)])
+                used_texts += len(planes)
+            vertices, faces, uv, colours, paint, info, count = self._cuts(
+                take(rows[i]), planes, "both", gap, labels=spec, names=[f"Part {i + 1}"] * len(planes))
+            all_labels += info["all_labels"]
+            cut_faces += count
+            lo, hi = vertices.min(axis=0), vertices.max(axis=0)
+            others = np.arange(len(rows)) != i
+            clear = gap * (1 - 1e-6)                     # two parts exactly `gap` apart are apart
+            if (np.all((lows[others] < hi + clear) & (highs[others] > lo - clear), axis=1)).any():
+                right = float(highs[others, 0].max()) + gap - lo[0]
+                vertices = vertices + np.array([right, 0.0, 0.0])
+                lo, hi = vertices.min(axis=0), vertices.max(axis=0)
+            lows[i], highs[i] = lo, hi
+            done.append((vertices, faces, uv, colours, paint, np.full(len(faces), i, dtype=np.int64)))
+        starts = np.cumsum([0] + [len(piece[0]) for piece in done[:-1]])
+        paint = None
+        if st.paint is not None:
+            paint = dict(st.paint)
+            for key in present:
+                paint[key] = np.concatenate([piece[4][key] for piece in done])
+        return (np.concatenate([piece[0] for piece in done]),
+                np.concatenate([piece[1] + start for piece, start in zip(done, starts)]),
+                None if st.uv is None else np.concatenate([piece[2] for piece in done]),
+                None if rgb is None else np.concatenate([piece[3] for piece in done]),
+                paint,
+                # Parts of a split figure may have overlapping boxes: told apart by number still.
+                {"all_labels": all_labels, "part_of": np.concatenate([piece[5] for piece in done])}, cut_faces)
+
     def _cut(self, st, n, origin, keep, gap, operation, detail, connectors=None, labels=None, near=None) -> dict:
         with self._job(operation, "Cutting the model", faces=len(st.mesh.faces)):
             plane = (n, origin) if near is None else (n, origin, near, connectors)
@@ -2082,7 +2161,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if entry.get("state_id") in alive and entry.get("state_id", 0) <= st.id:
                 if entry.get("operation") == "lay_out":
                     found = entry.get("plate_layout")
-                elif entry.get("operation") in ("load", "revert"):
+                elif entry.get("operation") in ("load", "revert") or entry.get("cut_parts"):
                     found = None
         return found
 
@@ -2217,7 +2296,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         """
         The cut plan for the whole model, in millimetres (`mm` in one model unit); but a
         model already in parts that each fit (cut to fit before, or laid out) needs no
-        cut, whatever its overall size. Returns (plan, how many parts it is in now).
+        cut, whatever its overall size, and in one whose parts do not all fit only those
+        too big are cut: the plan then has "to_cut", each such part's number (from 1),
+        size and own plan, in place of one set of counts and planes, which would slice
+        across the gaps and the parts that fit. Returns (plan, how many parts it is in now).
         """
         from engine import fit_plate as FP
 
@@ -2233,6 +2315,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     each = [FP.plan(size, profile["build_mm"], margin) for size in sizes]
                     if all(p["fits"] for p in each):
                         plan = each[int(np.argmax(sizes.prod(axis=1)))]       # the largest part's: no cut
+                    else:
+                        to_cut = [{"part": i + 1, "size_mm": [round(float(v), 3) for v in sizes[i]], **p}
+                                  for i, p in enumerate(each) if not p["fits"]]
+                        plan = {"parts": parts_now + sum(p["parts"] - 1 for p in to_cut),
+                                "cuts": sum(p["cuts"] for p in to_cut), "fits": False,
+                                "build_mm": plan["build_mm"], "to_cut": to_cut}
         except FP.FitError as why:
             raise ServiceError(str(why))
         return plan, parts_now
@@ -2243,7 +2331,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         to fit: the fewest straight cuts along its own axes that leave every part within
         the plate (less `margin_mm`, default 5 mm, on its width and depth) and the
         height. `scale_unit`: what one unit of the model is ("mm", "cm" or "in", as
-        Export's "Model made in"); every size here is in millimetres. Changes nothing.
+        Export's "Model made in"); every size here is in millimetres. A model already in
+        parts (`parts_now`) has `to_cut` instead of counts and planes: a plan for each part
+        that is too big, its planes measured from that part's own lowest point. Changes
+        nothing.
         """
         from engine import fit_plate as FP
 
@@ -2258,6 +2349,24 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     "size_mm": [round(float(v), 3) for v in size], "margin_mm": margin,
                     "parts_now": parts_now, **plan}
 
+    @staticmethod
+    def _fit_planes(plan, low, mm):
+        """The cuts of a plan (fit_plate.plan) for what has its lowest corner at `low`, for `_cuts`."""
+        from engine import fit_plate as FP
+
+        planes = []
+        for entry in plan["planes"]:
+            axis = FP.AXES.index(entry["axis"])
+            n = np.zeros(3)
+            n[axis] = 1.0
+            # From the far end back, so each cut moves only parts already cut off
+            # and the planes still to come stay where they were worked out.
+            for offset in sorted(entry["offsets_mm"], reverse=True):
+                origin = np.zeros(3)
+                origin[axis] = low[axis] + offset / mm
+                planes.append((n, origin))
+        return planes
+
     def cut_to_fit(self, printer_id: str = "", build_mm=None, margin_mm=None, gap_mm=None,
                    scale_unit: str = "mm", labels=None) -> dict:
         """
@@ -2266,6 +2375,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         `gap_mm` (default 5 mm) apart; Lay out puts them on the plate. Every face no cut
         touches keeps its texture, colour and filament. `scale_unit` as for `fit_plan`.
         One Undo takes it back.
+
+        A model already in parts: only those too big are cut, each on its own and by the
+        same rules; the others are left exactly as and where they are. A part that cannot
+        be cut is refused by its number, and nothing is changed.
 
         `labels` (True, or as for `cut_plane` with "height_mm"): each cut's two faces
         engraved with the same letter, A, B, C..., numbered where a cut crosses several
@@ -2282,47 +2395,47 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             mm = self._unit_mm(scale_unit)
             low = np.asarray(st.mesh.vertices, dtype=np.float64).min(axis=0)
             plan, parts_now = self._fit_plan(st, profile, margin, mm)
-            if not plan["fits"] and parts_now > 1:
-                # Cutting the whole layout would slice across the gaps between parts that
-                # fit, leaving slivers; each part on its own is the job, which is not here yet.
-                raise ServiceError(f"This model is already in {parts_now} parts, and at least one is too big for "
-                                   f"the {profile['name']}. Undo back to the whole model, then Cut to fit for this "
-                                   "printer. Nothing was changed.")
             if plan["fits"]:
                 already = (f"Each of its {parts_now} parts already fits the {profile['name']}"
                            if parts_now > 1 else f"The model already fits the {profile['name']}")
                 return {"success": True, "unchanged": True, "state_id": st.id,
                         "reason": f"{already}: nothing to cut.",
                         "fit": {"printer": profile["name"], **plan}}
-            planes = []
-            for entry in plan["planes"]:
-                axis = FP.AXES.index(entry["axis"])
-                n = np.zeros(3)
-                n[axis] = 1.0
-                # From the far end back, so each cut moves only parts already cut off
-                # and the planes still to come stay where they were worked out.
-                for offset in sorted(entry["offsets_mm"], reverse=True):
-                    origin = np.zeros(3)
-                    origin[axis] = low[axis] + offset / mm
-                    planes.append((n, origin))
+            to_cut = plan.get("to_cut")                  # in parts already: those too big, each on its own
+            if to_cut:
+                parts = self._parts(st)
+                jobs = [(p["part"] - 1, self._fit_planes(p, parts[1][p["part"] - 1], mm)) for p in to_cut]
+            else:
+                planes = self._fit_planes(plan, low, mm)
             if isinstance(labels, dict):
                 labels = dict(labels, text="", scale_unit=scale_unit)
             elif labels:
                 labels = {"scale_unit": scale_unit}
-            label_spec = self._label_spec(labels, count=len(planes))
-            label = f"Cutting the model into {plan['parts']} parts"
+            label_spec = self._label_spec(labels, count=plan["cuts"])
+            what = f"{len(to_cut)} of the model's {parts_now} parts" if to_cut else "the model"
+            label = f"Cutting {what}, into {plan['parts']} in all" if to_cut \
+                else f"Cutting the model into {plan['parts']} parts"
             with self._job("cut_to_fit", label, faces=len(st.mesh.faces)):
-                vertices, faces, uv, rgb, paint, info, cut_faces = self._cuts(st, planes, "both", gap / mm,
-                                                                              labels=label_spec)
-                detail = {"printer": profile["name"], "parts": plan["parts"], "counts": plan["counts"]}
+                detail = {"printer": profile["name"], "parts": plan["parts"]}
+                if to_cut:
+                    vertices, faces, uv, rgb, paint, info, cut_faces = self._cut_parts(st, parts, jobs, gap / mm,
+                                                                                       labels=label_spec)
+                    detail["cut_parts"] = [p["part"] for p in to_cut]
+                else:
+                    vertices, faces, uv, rgb, paint, info, cut_faces = self._cuts(st, planes, "both", gap / mm,
+                                                                                  labels=label_spec)
+                    detail["counts"] = plan["counts"]
                 if label_spec:
                     detail["labels"] = self._log_labels(info["all_labels"])
-                self.log(f"Cut the model into {plan['parts']} parts with {plan['cuts']} cut"
+                self.log(f"Cut {what}{',' if to_cut else ''} into {plan['parts']} {'in all' if to_cut else 'parts'} "
+                         f"with {plan['cuts']} cut"
                          f"{'' if plan['cuts'] == 1 else 's'} ({cut_faces:,} faces cut) so each fits the "
                          f"{profile['name']}", "ok")
                 res = self._commit(trimesh.Trimesh(vertices, faces, process=False), "cut_to_fit", detail,
-                                   guard=False, uv=uv, rgb=rgb, paint=paint)
+                                   guard=False, uv=uv, rgb=rgb, paint=paint, part_of=info.get("part_of"))
         res["fit"] = {"printer": profile["name"], "gap_mm": gap, "margin_mm": margin, **plan}
+        if to_cut:
+            res["fit"]["parts_before"] = parts_now
         if label_spec:
             res["fit"]["labels"] = [label for made in info["all_labels"] for label in made["labels"]]
             res["fit"]["label_notes"] = [note for made in info["all_labels"] for note in made["notes"]]

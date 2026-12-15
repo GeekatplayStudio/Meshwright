@@ -402,6 +402,35 @@ def test_steps_that_leave_the_faces_alone_hold_one_copy_of_them(textured):
     assert len({id(st.mesh._data.data["vertices"]) for st in svc._states}) == len(svc._states)
 
 
+def test_separating_pieces_keeps_the_faces_of_each_in_order(monkeypatch):
+    """Whatever order the groups' faces are listed in: trimesh's sort promises none, and
+    which one comes out depends on the numpy build and the processor."""
+    whole = trimesh.util.concatenate(_parts())
+    real = trimesh.graph.connected_components
+    for shuffle in (lambda g: np.asarray(g), lambda g: np.sort(g)[::-1], lambda g: np.roll(np.sort(g), 7)):
+        monkeypatch.setattr(trimesh.graph, "connected_components",
+                            lambda *a, **k: [shuffle(g) for g in real(*a, **k)])
+        mesh, _, shells, order = _service(True)._prepare(whole.copy())
+        assert np.array_equal(order, np.arange(len(whole.faces)))      # biggest first already
+        assert _bytes(mesh.faces) == _bytes(whole.faces)
+        assert [len(s.faces) for s in shells] == [len(p.faces) for p in _parts()]
+
+
+def test_faces_separated_again_after_an_undo_are_still_one_copy(textured):
+    """Simplify makes other faces the last ones prepared, so the resize after its undo
+    separates the first ones afresh, and must come to the same order."""
+    svc = _service(True)
+    svc.load(textured)
+    svc.simplify(0.5)
+    svc.undo()
+    svc.set_size(50.0)
+    first, resized = svc._states
+    assert resized.mesh._data.data["faces"] is first.mesh._data.data["faces"]
+    assert resized.uv is first.uv
+    svc.revert()
+    assert svc.mesh._data.data["faces"] is first.mesh._data.data["faces"]
+
+
 def test_sharing_is_by_bytes_not_by_value():
     """Sharing is by bytes, not by value: an array that merely compares equal is not
     handed to another step."""

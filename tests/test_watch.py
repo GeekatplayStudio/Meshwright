@@ -234,8 +234,28 @@ def test_what_meshwright_saves_into_the_folder_is_not_opened_again(folder):
     w, found, _ = _watcher(clock)
     w.start(str(folder), thread=False)
     export = folder / "dragon_fixed.stl"
-    W.note_written(str(export).upper())                 # however the path is spelt
+    # However the path is spelt: Windows ignores capitals (and the file system here may not,
+    # so only there is one used), and a ".." in the middle gives it a second spelling anywhere.
+    spelt = os.path.join(str(folder), "..", folder.name, "dragon_fixed.stl")
+    W.note_written(spelt.upper() if os.name == "nt" else spelt)
     _write(export)
+    _write(folder / "from comfy.glb")
+    assert _settle(w, clock) == [str(folder / "from comfy.glb")]
+
+
+def test_what_meshwright_saves_through_a_linked_folder_is_not_opened_again(folder, tmp_path):
+    # A junction (Windows) or link to the watched folder is another spelling of it: an
+    # export saved by way of the link is still Meshwright's own file.
+    link = tmp_path / "link to the watch"
+    try:
+        os.symlink(str(folder), str(link), target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("this account may not make links")
+    clock = Clock()
+    w, found, _ = _watcher(clock)
+    w.start(str(folder), thread=False)
+    W.note_written(str(link / "dragon_fixed.stl"))
+    _write(folder / "dragon_fixed.stl")
     _write(folder / "from comfy.glb")
     assert _settle(w, clock) == [str(folder / "from comfy.glb")]
 

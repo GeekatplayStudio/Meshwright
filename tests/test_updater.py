@@ -327,8 +327,12 @@ def test_only_meshwrights_release_downloads_are_fetched(tmp_path):
         U.download(asset, str(tmp_path / "dl"))
 
 
-def test_a_name_with_a_folder_in_it_is_refused(tmp_path):
-    asset = {"name": r"..\Meshwright-Setup.exe", "url": U.DOWNLOAD_PREFIX + "x", "size": 1, "sha256": "ab" * 32}
+# A backslash only separates folders on Windows; elsewhere "..\\x.exe" is one odd file name.
+@pytest.mark.parametrize("name", ["../Meshwright-Setup.exe",
+                                  pytest.param(r"..\Meshwright-Setup.exe",
+                                               marks=pytest.mark.skipif(os.name != "nt", reason="a backslash is a folder mark only on Windows"))])
+def test_a_name_with_a_folder_in_it_is_refused(tmp_path, name):
+    asset = {"name": name, "url": U.DOWNLOAD_PREFIX + "x", "size": 1, "sha256": "ab" * 32}
     with pytest.raises(U.UpdateError, match="file name"):
         U.download(asset, str(tmp_path / "dl"))
 
@@ -383,12 +387,15 @@ def test_each_kind_says_how_it_updates(kind, can, words):
     assert info["newer"] and info["can_update"] is can and words in info["how"]
 
 
-def test_install_scope_follows_where_it_lives(monkeypatch):
-    monkeypatch.setenv("ProgramFiles", r"C:\Program Files")
-    monkeypatch.setenv("ProgramW6432", r"C:\Program Files")
-    assert U.install_scope(r"C:\Program Files\Meshwright\Meshwright.exe") == "AllUsers"
-    assert U.install_scope(r"C:\Users\Anna\AppData\Local\Programs\Meshwright\Meshwright.exe") == "CurrentUser"
-    assert U.install_scope(r"C:\Program Files Extra\Meshwright.exe") == "CurrentUser"
+def test_install_scope_follows_where_it_lives(monkeypatch, tmp_path):
+    # Folders under tmp_path stand in for C:\Program Files and the rest, so the same rule is
+    # checked with this machine's own kind of path.
+    program_files = tmp_path / "Program Files"
+    monkeypatch.setenv("ProgramFiles", str(program_files))
+    monkeypatch.setenv("ProgramW6432", str(program_files))
+    assert U.install_scope(str(program_files / "Meshwright" / "Meshwright.exe")) == "AllUsers"
+    assert U.install_scope(str(tmp_path / "Users" / "Anna" / "AppData" / "Local" / "Programs" / "Meshwright" / "Meshwright.exe")) == "CurrentUser"
+    assert U.install_scope(str(tmp_path / "Program Files Extra" / "Meshwright.exe")) == "CurrentUser"
 
 
 # ================================================================ settings and the daily check
@@ -867,7 +874,8 @@ def test_the_zip_hand_over_writes_a_plan_and_starts_the_helper_outside_the_folde
     out = U.launch_zip_update(str(new), str(root), "9.0.0", 4242, str(work))
     cmd, flags, cwd = started[0]
     assert cmd[1:4] == ["-I", "-X", "utf8"] and cmd[4] == str(work / "update_helper.py") and cwd == str(work)
-    assert flags & subprocess.CREATE_NEW_CONSOLE
+    if os.name == "nt":                     # the flags are Windows's; elsewhere there are none to set
+        assert flags & subprocess.CREATE_NEW_CONSOLE
     with open(H.__file__, "rb") as fh:
         assert (work / "update_helper.py").read_bytes() == fh.read()
     plan = json.loads((work / "plan.json").read_text(encoding="utf-8"))
@@ -888,7 +896,8 @@ def test_the_installer_hand_over_runs_the_script_from_a_temporary_copy(tmp_path,
     assert cmd[0].lower().endswith("powershell.exe") and args["-File"] == str(work / "Run-SetupUpdate.ps1")
     assert args["-AppPid"] == "4242" and args["-Scope"] == "CurrentUser" and args["-Version"] == "9.0.0"
     assert args["-Exe"] == INSTALLER["exe"] and args["-Result"] == U.outcome_path()
-    assert flags & subprocess.CREATE_NO_WINDOW
+    if os.name == "nt":
+        assert flags & subprocess.CREATE_NO_WINDOW
 
 
 # ================================================================ after the restart

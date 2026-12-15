@@ -466,7 +466,7 @@ def test_the_card_is_saved_through_the_save_dialog_and_never_written_when_it_is_
 
 
 @pytest.mark.parametrize("fmt", ["3mf", "obj", "stl"])
-def test_an_ordinary_export_that_cannot_be_written_says_what_to_do(svc, tmp_path, fmt):
+def test_an_ordinary_export_that_cannot_be_written_says_what_to_do(svc, tmp_path, fmt, unwritable):
     from engine.service import ServiceError
     ball, _ = _half_mixed_ball(2)
     ball.export(tmp_path / "ball.stl")
@@ -476,13 +476,10 @@ def test_an_ordinary_export_that_cannot_be_written_says_what_to_do(svc, tmp_path
                          "palette": [{"slot": 1, "hex": "#FFFFFF", "name": "white", "share": 1.0}]}, "test_paint")
     target = tmp_path / f"locked.{fmt}"
     target.write_bytes(b"an earlier export")
-    os.chmod(target, 0o444)
-    try:
+    with unwritable(target):
         with pytest.raises(ServiceError, match=rf"could not save locked.{fmt}.*then try again") as said:
             svc.export_model(str(target), fmt)
         assert "Errno" not in str(said.value)
-    finally:
-        os.chmod(target, 0o666)
 
 
 def test_a_full_disk_is_called_a_full_disk():

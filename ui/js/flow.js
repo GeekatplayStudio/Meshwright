@@ -236,7 +236,7 @@
                     row.actions.push({ act: 'stand', label: 'Open Stand for printing' });
                     row.actions.push({ act: 'plinth', label: 'Open Plinth' });
                 }
-                // Cut, or not cut because it is in parts already: the Cut card moves and labels them.
+                // Cut, or not cut because it would take too many parts: the Cut card cuts, moves and labels them.
                 else if (step.id === 'fit' && (step.status === 'done' || step.status === 'advice')) {
                     row.actions.push({ act: 'cut', label: 'Open Cut' });
                 } else if (step.id === 'colours' && (step.status === 'done' || step.status === 'advice')) {

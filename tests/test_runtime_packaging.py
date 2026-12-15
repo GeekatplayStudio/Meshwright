@@ -56,11 +56,24 @@ def test_helpers_never_flash_a_console_window():
 
 def test_every_registered_helper_is_importable_and_takes_two_paths():
     """The frozen build finds helpers by name, so a rename would break it silently."""
+    import ast
     import importlib
+    import importlib.util
     import inspect
     for name, (module, function) in runtime.WORKERS.items():
-        job = getattr(importlib.import_module(module), function)
-        assert len(inspect.signature(job).parameters) == 2, name
+        try:
+            job = getattr(importlib.import_module(module), function)
+            assert len(inspect.signature(job).parameters) == 2, name
+        except ModuleNotFoundError as missing:
+            # A helper that imports an optional package at the top (pyQuadriFlow, ufbx...)
+            # cannot be imported where that package is not installed. Its name and its two
+            # parameters are still checked, from the file itself.
+            assert missing.name and not missing.name.startswith("engine"), (name, missing)
+            origin = importlib.util.find_spec(module).origin
+            with open(origin, encoding="utf-8") as source:
+                defined = {n.name: n for n in ast.parse(source.read()).body if isinstance(n, ast.FunctionDef)}
+            assert function in defined, name
+            assert len(defined[function].args.args) == 2, name
 
 
 # ------------------------------------------------------------------ recognising a helper

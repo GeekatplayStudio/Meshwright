@@ -27,7 +27,13 @@ def test_the_installed_program_starts_itself_as_the_server(monkeypatch):
 def test_from_source_the_server_runs_on_the_projects_python():
     cmd = M.server_command()
     assert cmd["args"] == [os.path.join(M.ROOT, "mcp_server.py")]
-    assert os.path.isfile(cmd["command"]) and os.path.basename(cmd["command"]).lower() == "python.exe"
+    assert os.path.isfile(cmd["command"])
+    if os.name == "nt":
+        assert os.path.basename(cmd["command"]).lower() == "python.exe"
+    else:
+        # The project's own environment (.venv\\Scripts\\python.exe) is the Windows install's;
+        # anywhere else the Python running this is what the server runs on.
+        assert os.path.realpath(cmd["command"]) == os.path.realpath(sys.executable)
 
 
 def test_the_lines_to_paste_quote_paths_with_spaces():

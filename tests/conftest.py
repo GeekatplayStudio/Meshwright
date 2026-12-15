@@ -11,9 +11,12 @@ The redirect happens here, at import, rather than in a fixture: some modules cre
 service while pytest is still collecting, before any fixture has run. Tests that set
 LOCALAPPDATA themselves (the session-store tests) still do, and get this sandbox back afterwards.
 """
+import contextlib
 import os
 import shutil
 import tempfile
+
+import pytest
 
 _SANDBOX = tempfile.mkdtemp(prefix="meshwright-tests-")
 os.environ["LOCALAPPDATA"] = _SANDBOX
@@ -21,3 +24,33 @@ os.environ["LOCALAPPDATA"] = _SANDBOX
 
 def pytest_sessionfinish(session, exitstatus):
     shutil.rmtree(_SANDBOX, ignore_errors=True)
+
+
+@pytest.fixture
+def unwritable():
+    """`with unwritable(path):` makes saving to `path` fail, the way each system does it.
+
+    The file is made read-only. Windows then refuses to replace it, which is what a
+    model that is open in another program looks like. macOS and Linux replace a
+    read-only file without complaint (only the folder's permissions count), so there
+    the folder is made read-only too: the temporary file a save starts with cannot be
+    made. Either way the save has to fail, and say so.
+    """
+    @contextlib.contextmanager
+    def lock(path):
+        path = str(path)
+        folder = os.path.dirname(path)
+        os.chmod(path, 0o444)
+        if os.name != "nt":
+            os.chmod(folder, 0o555)
+            if os.access(folder, os.W_OK):
+                os.chmod(folder, 0o755)
+                os.chmod(path, 0o666)
+                pytest.skip("this account can write into a read-only folder (running as root)")
+        try:
+            yield
+        finally:
+            if os.name != "nt":
+                os.chmod(folder, 0o755)
+            os.chmod(path, 0o666)
+    return lock

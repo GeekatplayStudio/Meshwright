@@ -429,6 +429,11 @@ example *cut into 4 parts (2 side to side × 2 front to back)*.
   little apart. Tick **Label the cut faces** and both faces of every joint get the same label
   (A, B, C…; A1, A2… where one cut makes several joints, as on a grid of cuts), so the parts are
   easy to match up once printed.
+  It also works on a model already in parts (cut before, for a bigger printer, or made of separate
+  pieces): only the parts too big for this printer are cut, each on its own, and the others are
+  left exactly as they are. Labels carry on from the last letter used. A cut part that then needs
+  more room is set down to the right of the others. If one part cannot be cut, Meshwright says
+  which and why, and changes nothing.
 - **Lay out on the plate** puts the parts flat on the plate, 5 mm apart, turning one a quarter if
   it fits better that way. When one plate is not enough, the next plate is laid beside the first.
   Pieces that touch or sit inside each other (an eye in a head) stay together as one part.
@@ -1135,7 +1140,8 @@ Print check, one after another:
 6. **Cut to fit**: for a model too big for the printer, cuts it into the fewest parts that each fit,
    closes every cut face and lays the parts out on the plate, as **Cut to fit** on the Cut card does.
    It is off until you tick it, because a smaller size may suit you better (type it in **Longest
-   side** instead). A model that fits is left alone.
+   side** instead). A model that fits is left alone, and of a model already in parts only those too
+   big are cut.
 7. **Hollow for resin**: for a resin printer, hollows the model with drain holes to save resin. Off
    until you tick it.
 8. **Colours**: a model with colours of its own (a texture or painted colours) is painted with as

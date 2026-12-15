@@ -71,7 +71,10 @@ def test_the_folders_switch_replaces_the_search(tmp_path, monkeypatch):
 
 
 def test_registry_paths_are_cleaned():
-    assert S._clean('"C:\\Program Files\\Bambu Studio\\bambu-studio.exe",0') == os.path.normpath(
+    # A registry value is a Windows path, so the answer is the Windows spelling (backslashes)
+    # on any machine; os.path.normpath would give a forward-slash one off Windows.
+    import ntpath
+    assert S._clean('"C:\\Program Files\\Bambu Studio\\bambu-studio.exe",0') == ntpath.normpath(
         "C:/Program Files/Bambu Studio/bambu-studio.exe")
     assert S._clean("") == ""
 

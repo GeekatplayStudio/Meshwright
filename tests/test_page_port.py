@@ -6,9 +6,12 @@ a Meshwright already open there; the one already open then answered for both, so
 second window (another version, another folder) could get the first one's page. The
 page's storage belongs to the address, so a normal restart must keep it.
 """
+import os
 import socket
 import threading
 import time
+
+import pytest
 
 
 def _free_ports(n):
@@ -40,6 +43,9 @@ def test_a_port_another_window_listens_on_is_skipped_even_if_it_allowed_sharing(
         other.close()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows lets a port be bound while connections of an earlier run "
+                    "sit in TIME_WAIT; macOS and Linux refuse a bind without SO_REUSEADDR, which the "
+                    "page port deliberately does not set")
 def test_connections_of_an_earlier_run_still_closing_do_not_move_the_page():
     """A quick restart (an update, closing and opening again) keeps the page's address."""
     from app import _page_port

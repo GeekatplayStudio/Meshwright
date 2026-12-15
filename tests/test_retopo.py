@@ -111,6 +111,9 @@ def test_a_method_that_needs_meshlab_says_so_when_meshlab_is_missing(monkeypatch
     svc = MeshService(autosave=False)
     svc.load(path)
     monkeypatch.setattr(retopo, "HAS_PYMESHLAB", False)
+    # Smart retopology is the way out only when QuadriFlow is there, so say it is,
+    # whether or not pyQuadriFlow is installed on the machine running the test.
+    monkeypatch.setattr(retopo, "HAS_QUADRIFLOW", True)
 
     for method, label in (("quadric", "Decimate"), ("isotropic", "Uniform")):
         with pytest.raises(ServiceError) as raised:
@@ -121,7 +124,14 @@ def test_a_method_that_needs_meshlab_says_so_when_meshlab_is_missing(monkeypatch
 
     # what does not need MeshLab is untouched
     assert retopo.missing_engine_message("quadriflow") is None
-    assert svc.retopo(500, method="quadriflow")["success"]
+    if HAS_QUADRIFLOW:                  # really running it needs the real package
+        assert svc.retopo(500, method="quadriflow")["success"]
+
+    # and with QuadriFlow missing too, the way out is the full installer, not a method that is not there
+    monkeypatch.setattr(retopo, "HAS_QUADRIFLOW", False)
+    for method in ("quadric", "isotropic"):
+        text = retopo.missing_engine_message(method)
+        assert "full installer" in text and "Smart retopology" not in text, text
 
 
 def test_meshlab_methods_are_not_blocked_when_meshlab_is_present():

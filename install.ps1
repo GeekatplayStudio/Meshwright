@@ -398,7 +398,7 @@ if ($NoOptional) {
     Say "      One at a time on purpose: if one has no build for this computer, only" DarkGray
     Say "      that engine is left out - the install carries on." DarkGray
     # Strip trailing comments: pip rejects "pymeshlab>=2023.12   # repair" as one spec.
-    $specs = Get-Content $optionalFile |
+    $specs = Get-Content -LiteralPath $optionalFile -Encoding UTF8 |
              ForEach-Object { ($_ -replace '\s+#.*$', '').Trim() } |
              Where-Object { $_ -and -not $_.StartsWith("#") }
     foreach ($spec in $specs) {

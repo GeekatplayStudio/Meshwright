@@ -336,13 +336,196 @@ def test_cut_to_fit_reports_the_parts_there_are_not_the_grid():
     assert svc.lay_out(build_mm=PLATE)["layout"]["parts"] == 3
 
 
-def test_cut_to_fit_will_not_slice_across_parts_laid_out_for_another_printer():
+def test_parts_laid_out_for_a_bigger_printer_are_each_cut_for_a_smaller_one():
     svc = _box()
     svc.cut_to_fit(build_mm=PLATE)
     svc.lay_out(build_mm=PLATE)
-    state = svc.current.id
-    with pytest.raises(ServiceError, match="Undo back to the whole model"):
-        svc.cut_to_fit(build_mm=[180, 180, 180])
-    assert svc.current.id == state
+    res = svc.cut_to_fit(build_mm=[180, 180, 180])
+    # Four parts of 250 x 150 x 100, each in two: no slivers from cutting across the layout.
+    assert res["fit"]["parts"] == 8 and res["fit"]["parts_before"] == 4
+    assert svc._plates_used(svc.current) == 0, "the bigger printer's plates are not saved as this one's"
+    assert all(np.allclose(sorted(s.extents), [100, 125, 150]) for s in svc.current.shells)
     with pytest.raises(ServiceError, match="three numbers"):
         svc.fit_plan(build_mm="256")
+
+
+# ---------------------------------------------------------------- a model already in parts
+def _at(mesh, *centre):
+    mesh.apply_translation(centre)
+    return mesh
+
+
+def _in_parts():
+    """
+    A 500 x 60 x 40 beam, red on its left half and blue on its right, with a ball 3 mm from its
+    right end (where the cut beam must grow) and a block behind it, every face of the two a
+    colour, filament and texture point of its own.
+    """
+    beam = _at(trimesh.creation.box((500, 60, 40)).subdivide().subdivide(), 0, 0, 20)
+    ball = _at(trimesh.creation.icosphere(2, radius=20), 273, 0, 20)
+    block = _at(trimesh.creation.box((70, 50, 30)).subdivide(), -60, 120, 15)
+    mesh = trimesh.util.concatenate([beam, ball, block])
+    faces, first = len(mesh.faces), len(beam.faces)
+    left = mesh.triangles_center[:, 0] < 0
+    rng = np.random.default_rng(3)
+    uv = rng.random((faces, 3, 2))
+    rgb = rng.integers(0, 200, (faces, 3)).astype(np.uint8)
+    rgb[:first] = np.where(left[:first, None], [255, 0, 0], [0, 0, 255])
+    slots = rng.integers(1, 3, faces).astype(np.uint8)
+    slots[:first] = np.where(left[:first], 1, 2)
+    svc = MeshService(autosave=False)
+    paint = {
+        "slots": slots, "swatch": slots - 1, "auto": slots.copy(), "hand": (slots == 2).astype(np.uint8),
+        "palette": [{"slot": 1, "hex": "#ff0000", "name": "Red"}, {"slot": 2, "hex": "#0000ff", "name": "Blue"}]}
+    svc._commit(mesh, "init", guard=False, uv=uv, rgb=rgb, paint=paint)
+    return svc
+
+
+def _faces_of(st, rows):
+    """Each face's corners, exactly, with everything kept per face."""
+    corners = np.asarray(st.mesh.vertices)[np.asarray(st.mesh.faces)[rows]]
+    return {c.tobytes(): (u.tobytes(), tuple(int(v) for v in colour), int(slot), int(hand))
+            for c, u, colour, slot, hand in zip(corners, st.uv[rows], st.rgb[rows], st.paint["slots"][rows],
+                                                st.paint["hand"][rows])}
+
+
+def _all_fit_closed_and_apart(svc, build, apart=5.0):
+    rows, lows, highs = svc._parts(svc.current)
+    for size in highs - lows:
+        assert FP.plan(size, build)["fits"], size
+    for i in range(len(rows)):
+        piece = trimesh.Trimesh(svc.current.mesh.vertices, np.asarray(svc.current.mesh.faces)[rows[i]], process=False)
+        assert piece.is_watertight and piece.is_winding_consistent and piece.volume > 0
+        for j in range(i):
+            gap = np.maximum(lows[i] - highs[j], lows[j] - highs[i]).max()
+            assert gap >= apart - 1e-6, (i, j, gap)
+    return rows, lows, highs
+
+
+def test_only_the_part_too_big_is_cut_and_the_others_keep_every_face_exactly():
+    svc = _in_parts()
+    before = svc.current
+    rows, lows, highs = svc._parts(before)
+    volume = before.mesh.volume
+    big = int(np.argmax((highs - lows)[:, 0]))
+    others = np.concatenate([r for i, r in enumerate(rows) if i != big])
+    kept = _faces_of(before, others)
+    plan = svc.fit_plan(build_mm=PLATE)
+    assert not plan["fits"] and plan["parts_now"] == 3 and plan["parts"] == 4 and plan["cuts"] == 1
+    assert [p["part"] for p in plan["to_cut"]] == [big + 1] and plan["to_cut"][0]["counts"] == [2, 1, 1]
+    assert svc.current is before, "asking changes nothing"
+    res = svc.cut_to_fit(build_mm=PLATE)
+    assert res["fit"]["parts"] == 4 and res["fit"]["parts_before"] == 3
+    st = svc.current
+    after = _faces_of(st, np.arange(len(st.mesh.faces)))
+    assert len(kept) == len(others) and all(after.get(key) == value for key, value in kept.items()), \
+        "in the same place, with the same texture, colour and filament"
+    _, lows, highs = _all_fit_closed_and_apart(svc, PLATE, apart=3.0)
+    halves = [size for size in highs - lows if np.allclose(size, [250, 60, 40])]
+    assert len(halves) == 2
+    assert st.mesh.volume == pytest.approx(volume, rel=1e-9)
+    assert len(st.mesh.faces) > len(before.mesh.faces) and res["can_undo"]
+
+
+def test_a_part_cut_on_its_own_keeps_its_colours_and_its_cut_faces_take_those_beside_them():
+    svc = _in_parts()
+    svc.cut_to_fit(build_mm=PLATE)
+    st = svc.current
+    rows, lows, highs = svc._parts(st)
+    halves = sorted((i for i in range(len(rows)) if np.allclose(highs[i] - lows[i], [250, 60, 40])),
+                    key=lambda i: lows[i][0])
+    # Cut where red meets blue: each half is one colour all over, its cut face too.
+    for i, colour, slot in zip(halves, ([255, 0, 0], [0, 0, 255]), (1, 2)):
+        assert (st.rgb[rows[i]] == colour).all() and (st.paint["slots"][rows[i]] == slot).all()
+        assert (st.paint["hand"][rows[i]] == slot - 1).all()
+    assert [p["name"] for p in st.paint["palette"]] == ["Red", "Blue"] and len(st.uv) == len(st.mesh.faces)
+
+
+def test_several_parts_too_big_are_each_cut_in_one_undo_step():
+    svc = _box((800, 300, 60), textured=True)
+    svc.cut_plane((1, 0, 0), 300.0)                          # 300 x 300 and 500 x 300: both too big
+    before, steps = svc.current, len(svc._states)
+    vertices, faces, uv = before.mesh.vertices.copy(), before.mesh.faces.copy(), before.uv.copy()
+    res = svc.cut_to_fit(build_mm=PLATE)
+    assert res["fit"]["parts"] == 8 and len(res["fit"]["to_cut"]) == 2 and len(svc._states) == steps + 1
+    assert svc.current.mesh.volume == pytest.approx(800 * 300 * 60, rel=1e-9)
+    _all_fit_closed_and_apart(svc, PLATE)
+    assert svc.cut_to_fit(build_mm=PLATE)["unchanged"], "all fit now"
+    svc.undo()
+    assert svc.current is before
+    assert np.array_equal(svc.current.mesh.vertices, vertices) and np.array_equal(svc.current.mesh.faces, faces)
+    assert np.array_equal(svc.current.uv, uv)
+    svc.redo()
+    assert svc.lay_out(build_mm=PLATE)["layout"]["parts"] == 8
+
+
+def test_labels_on_parts_cut_later_go_on_from_the_letters_already_used():
+    svc = _box((1200, 60, 60))
+    first = svc.cut_plane((1, 0, 0), 500.0, labels={"text": ""})["cut"]["labels"]["labels"]
+    assert [made["text"] for made in first] == ["A"]
+    volume = svc.current.mesh.volume
+    res = svc.cut_to_fit(build_mm=PLATE, labels=True)
+    texts = [made["text"] for made in res["fit"]["labels"]]
+    assert texts == ["B", "C", "D"] and not res["fit"]["label_notes"]     # 700 mm in three, 500 mm in two
+    assert svc.current.letters == {"A", "B", "C", "D"}
+    _all_fit_closed_and_apart(svc, PLATE)
+    # Less only the letters: three on two faces each, 0.6 mm deep, none bigger than 15 x 15 mm.
+    assert 0 < volume - svc.current.mesh.volume < 6 * 0.6 * 15 * 15
+
+
+@pytest.mark.parametrize("labels", [None, True])
+def test_a_part_that_cannot_be_cut_is_named_and_nothing_changes(labels):
+    good = _at(trimesh.creation.box((600, 60, 40)).subdivide().subdivide().subdivide(), 0, 0, 20)
+    bad = _at(trimesh.creation.box((500, 60, 40)).subdivide().subdivide(), 0, 200, 20)
+    middle = (np.abs(bad.triangles_center[:, 0]) < 70) & (bad.triangles_center[:, 2] > 39)
+    bad.update_faces(~middle)                                # open on top, where its cut would go
+    svc = MeshService(autosave=False)
+    svc._commit(trimesh.util.concatenate([good, bad]), "init", guard=False)
+    st, vertices, faces = svc.current, svc.current.mesh.vertices.copy(), svc.current.mesh.faces.copy()
+    history = len(svc.history)
+    with pytest.raises(ServiceError, match=r"^Part 2: .*open where the cut goes.*Nothing was changed\.$"):
+        svc.cut_to_fit(build_mm=PLATE, labels=labels)
+    assert svc.current is st and len(svc._states) == 1 and len(svc.history) == history and not st.letters
+    assert np.array_equal(st.mesh.vertices, vertices) and np.array_equal(st.mesh.faces, faces)
+
+
+def test_parts_whose_boxes_overlap_stay_parts_of_their_own_when_one_is_cut():
+    # An L with a small block in its nook, as a split figure leaves an arm beside the body.
+    long = _at(trimesh.creation.box((500, 40, 40)), 0, 0, 20)
+    up = _at(trimesh.creation.box((40, 40, 150)), -230, 0, 114.9)
+    block = _at(trimesh.creation.box((60, 30, 60)), 60, 0, 90)
+    svc = MeshService(autosave=False)
+    mesh = trimesh.util.concatenate([long, up, block])
+    svc._commit(mesh, "init", guard=False, part_of=np.repeat([0, 0, 1], 12))
+    assert svc.fit_plan(build_mm=PLATE)["parts_now"] == 2
+    res = svc.cut_to_fit(build_mm=PLATE)
+    assert res["fit"]["parts"] == 3
+    _, lows, highs = svc._parts(svc.current)
+    for i in range(3):
+        for j in range(i):
+            assert np.maximum(lows[i] - highs[j], lows[j] - highs[i]).max() >= 5 - 1e-6, "set down clear of it"
+    assert any(np.allclose(lo, [30, -15, 60]) for lo in lows), "the block has not moved"
+    assert svc.lay_out(build_mm=PLATE)["layout"]["parts"] == 3
+
+
+def test_parts_made_in_centimetres_are_cut_in_millimetres():
+    svc = _box((80, 10, 5))
+    svc.cut_plane((1, 0, 0), 20.0)                           # 200 mm fits; 600 mm does not
+    res = svc.cut_to_fit(build_mm=PLATE, scale_unit="cm")
+    assert res["fit"]["parts"] == 4 and [p["size_mm"][0] for p in res["fit"]["to_cut"]] == [600]
+    _, lows, highs = svc._parts(svc.current)
+    assert np.allclose(sorted((highs - lows)[:, 0]), 20)
+    lows = np.sort(lows[:, 0])
+    assert np.allclose(np.diff(lows)[-2:], 20.5), "5 mm apart"
+
+
+def test_a_model_in_one_piece_is_cut_as_before():
+    svc = _box()
+    plan = svc.fit_plan(build_mm=PLATE)
+    res = svc.cut_to_fit(build_mm=PLATE)
+    for key in ("counts", "planes", "cuts", "turned"):
+        assert res["fit"][key] == plan[key]
+    assert "to_cut" not in plan and "to_cut" not in res["fit"] and "parts_before" not in res["fit"]
+    # The grid where it stood, each cut opening a 5 mm gap.
+    _, lows, _ = svc._parts(svc.current)
+    assert sorted(map(tuple, lows.round(6))) == [(-250, -150, 0), (-250, 5, 0), (5, -150, 0), (5, 5, 0)]

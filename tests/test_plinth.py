@@ -306,7 +306,7 @@ def test_the_printer_the_card_checked_the_letters_for_is_the_one_used():
     from engine.service import ServiceError
 
     svc = _service()
-    res = svc.add_plinth(text="Hi", text_mm=3, printer_id="anycubic|photon p1")       # resin: 3 mm letters
+    res = svc.add_plinth(text="Hi", text_mm=3, printer_id="anycubic|photon mono m7")       # resin: 3 mm letters
     assert res["plinth"]["relief_mm"] == pytest.approx(0.4)
     svc.undo()
     with pytest.raises(ServiceError, match="at least 5 mm"):

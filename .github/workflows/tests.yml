@@ -1,0 +1,100 @@
+# Runs Meshwright's tests on Windows, the system it is built for.
+#
+# Python 3.12 is what install.ps1 sets up (scripts/Prerequisites.ps1). Packages are
+# installed the way install.ps1 does it: requirements.txt and requirements-dev.txt
+# together, then each line of requirements-optional.txt on its own, so an engine with
+# no build for this Python is left out (as it would be for a person) and the run goes on.
+# Nothing is pinned beyond what the requirements files say, so the weekly run also
+# notices a new release of a library that breaks the app. The installed versions are
+# printed, so a failure can be traced to the release that caused it.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"        # Mondays, 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python tests (Windows, Python 3.12)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            requirements-optional.txt
+
+      - name: Install required and development packages
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip --disable-pip-version-check
+          python -m pip install --disable-pip-version-check -r requirements.txt -r requirements-dev.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install the optional engines, one at a time
+        shell: pwsh
+        run: |
+          # Same reading of the file as install.ps1: drop trailing comments and comment lines.
+          $specs = Get-Content requirements-optional.txt |
+                   ForEach-Object { ($_ -replace '\s+#.*$', '').Trim() } |
+                   Where-Object { $_ -and -not $_.StartsWith('#') }
+          $skipped = @()
+          foreach ($spec in $specs) {
+            Write-Host "pip install $spec"
+            python -m pip install --disable-pip-version-check --quiet $spec
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "::warning::$spec could not be installed here and was left out"
+              $skipped += $spec
+            }
+          }
+          if ($skipped.Count) { Write-Host "Left out: $($skipped -join ', ')" }
+          exit 0
+
+      - name: Show the installed versions
+        shell: pwsh
+        run: |
+          python --version
+          python -m pip list --disable-pip-version-check
+
+      - name: Run the Python tests
+        shell: pwsh
+        run: python -m pytest -q --cov=engine --cov=app tests/
+
+  node:
+    name: Viewport tests (Node)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # The same files `npm test` runs after pytest (scripts/test.js). They use only what
+      # Node ships with, so there is no npm install. Node 22 expands the pattern itself.
+      - name: Run the Node tests
+        run: |
+          node --version
+          node --test "tests/*.cjs"

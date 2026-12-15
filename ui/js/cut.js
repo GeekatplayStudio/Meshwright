@@ -19,8 +19,8 @@
  * A third has a model bigger than the printer's plate. Fit your printer asks the engine
  * (fit_plan, a quiet look) whether it fits the printer chosen in Print check, and if not
  * how it would be cut; Cut to fit cuts it into the fewest parts that each fit
- * (cut_to_fit), lettering the cut faces A, B, C... when asked, and Lay out on the plate
- * puts the parts flat on the plate (lay_out).
+ * (cut_to_fit; of a model already in parts, only those too big), lettering the cut faces
+ * A, B, C... when asked, and Lay out on the plate puts the parts flat on the plate (lay_out).
  *
  * The rules and the words are in `logic`, apart from the page, so they can be tested
  * (tests/test_cut_logic.cjs): the three directions and what each side is called,
@@ -704,7 +704,8 @@
         },
 
         /* The line under Fit your printer, from a fit_plan answer: {text, note, kind}.
-           `parts_now` in the answer: how many parts the model is in (pieces that touch are one). */
+           `parts_now` in the answer: how many parts the model is in (pieces that touch are one);
+           `to_cut`, when it is in several: a plan for each one too big, the only ones cut. */
         planLine(plan) {
             if (!plan) return { text: '', note: '', kind: '' };
             const printer = plan.printer || 'printer';
@@ -714,25 +715,29 @@
                 return { text, note: '', kind: '' };
             }
             const build = Array.isArray(plan.build_mm) ? plan.build_mm.map(Number) : [];
-            const size = Array.isArray(plan.size_mm) ? plan.size_mm.map(Number) : [];
+            const cuts = Array.isArray(plan.to_cut) ? plan.to_cut : [];
             const margin = Number(plan.margin_mm);
             // Smaller than the plate, but not with the margin kept clear at its edge.
-            let tight = false;
-            if (build.length === 3 && size.length === 3 && margin > 0) {
+            const tight = build.length === 3 && margin > 0 && (cuts.length ? cuts : [plan]).every(p => {
+                const size = Array.isArray(p.size_mm) ? p.size_mm.map(Number) : [];
+                if (size.length !== 3) return false;
                 const [bs, bl] = [Math.min(build[0], build[1]), Math.max(build[0], build[1])];
                 const [ms, ml] = [Math.min(size[0], size[1]), Math.max(size[0], size[1])];
-                tight = ms <= bs && ml <= bl && size[2] <= build[2];
-            }
+                return ms <= bs && ml <= bl && size[2] <= build[2];
+            });
             const plate = logic.size(build);
             const where = plate ? ` (${plate}${tight ? `, keeping ${logic.mm(margin)} mm clear at the edge` : ''})` : '';
+            if (cuts.length) {
+                const n = cuts.length;
+                const made = cuts.reduce((sum, p) => sum + (Math.round(Number(p.parts)) || 0), 0);
+                const way = n === 1 ? logic.howCut(cuts[0].counts) : '';
+                const text = `${n} of its ${now} parts ${n === 1 ? 'is' : 'are'} too big for the ${printer}${where}: cut `
+                    + `${n === 1 ? 'it' : 'them'} into ${logic.count(made, 'part')}${way ? ` ${way}` : ''}.`;
+                return { text, note: n < now ? 'Parts that fit are not cut.' : '', kind: 'warn' };
+            }
             const how = logic.howCut(plan.counts);
             const text = `Too big for the ${printer}${where}: cut into ${logic.count(plan.parts, 'part')}${how ? ` ${how}` : ''}.`;
-            // In parts already (the engine has judged each), and at least one is too big:
-            // the engine will not cut across the parts, so say how to start again.
-            const note = now > 1
-                ? `It is in ${now} parts now, and at least one is too big. Undo back to the whole model, then Cut to fit.`
-                : '';
-            return { text, note, kind: 'warn' };
+            return { text, note: '', kind: 'warn' };
         },
 
         /* The line when this state is one the card made: cut to fit, or laid out. */
@@ -751,7 +756,7 @@
         fitButtons({ hasModel = false, busy = false, plan = null, record = null, canCut = true, canLay = true } = {}) {
             const ready = !!hasModel && !busy;
             return {
-                cut: ready && !!canCut && !!plan && plan.fits === false && !(Number(plan.parts_now) > 1) && !record,
+                cut: ready && !!canCut && !!plan && plan.fits === false && !record,
                 lay: ready && !!canLay,
             };
         },
@@ -760,12 +765,18 @@
         fitSummary(res) {
             const fit = (res && res.fit) || {};
             const printer = fit.printer || 'printer';
-            const status = `Cut into ${logic.count(fit.parts, 'part')} so each fits the ${printer}. Lay them out next.`;
-            const apart = Number(fit.gap_mm) > 0 ? `The parts are ${logic.mm(fit.gap_mm)} mm apart` : 'The parts are apart';
+            const before = Math.round(Number(fit.parts_before) || 0);      // it was in parts already
+            const cuts = Array.isArray(fit.to_cut) ? fit.to_cut.length : 0;
+            const status = before > 1
+                ? `Cut ${cuts} of the ${before} parts: ${logic.count(fit.parts, 'part')} now, and each fits the ${printer}. Lay them out next.`
+                : `Cut into ${logic.count(fit.parts, 'part')} so each fits the ${printer}. Lay them out next.`;
+            const which = before > 1 ? 'The new parts' : 'The parts';
+            const apart = Number(fit.gap_mm) > 0 ? `${which} are ${logic.mm(fit.gap_mm)} mm apart` : `${which} are apart`;
             const lines = [status, `${apart}, and every cut face is closed flat.`];
+            if (before > cuts) lines.push('Parts that already fitted are as they were.');
             const texts = logic.labelTexts(fit.labels);
             if (texts.length) lines.push(`Labelled the cut faces ${logic.listWords(texts)}.`);
-            lines.push('Undo puts the model back together.');
+            lines.push(before > 1 ? 'Undo puts the cut parts back together.' : 'Undo puts the model back together.');
             // Labels the engine found no room for, and the like: things to check.
             const notes = logic.noteList(fit.label_notes);
             return { status, kind: notes.length ? 'warn' : 'ok', notes, lines };

@@ -12,7 +12,7 @@ import trimesh
 from engine import part_printers as PP
 from engine.service import MeshService
 
-RESIN = "anycubic|photon p1"          # 223.6 × 126 × 230 mm
+RESIN = "anycubic|photon mono m7"     # 223.6 × 126.5 × 230 mm, in the bundled list
 FDM = "anycubic|kobra 2"              # 220 × 220 × 250 mm
 
 
@@ -52,7 +52,7 @@ def test_one_file_per_printer_each_with_its_parts(svc, tmp_path):
                             "in the same folder."]
     by_tech = {f["technology"]: f for f in res["files"]}
     resin, fdm = by_tech["resin"], by_tech["fdm"]
-    assert resin["filename"] == "robot - Anycubic Photon P1 (2 parts).stl"
+    assert resin["filename"] == "robot - Anycubic Photon Mono M7 (2 parts).stl"
     assert fdm["filename"] == "robot - Anycubic Kobra 2 (1 part).3mf"
     assert sorted(resin["parts"]) == sorted(k + 1 for k in range(3) if k != big)
     stl = trimesh.load(resin["output_path"], force="mesh")
@@ -83,7 +83,7 @@ def test_a_part_too_big_for_its_printer_is_saved_and_said(svc, tmp_path):
     parts = svc.parts_overview()
     res = svc.export_by_printer(str(tmp_path / "robot.3mf"), [RESIN] * 3, parts["key"])
     assert len(res["files"]) == 1 and res["files"][0]["fits"] is False
-    assert any("bigger than the Anycubic Photon P1's plate" in n and "even turned" in n for n in res["notes"])
+    assert any("bigger than the Anycubic Photon Mono M7's plate" in n and "even turned" in n for n in res["notes"])
 
 
 def test_a_changed_model_or_a_wrong_list_is_refused(svc, tmp_path):

@@ -131,7 +131,7 @@ def test_app_api_dialogs_with_and_without_window():
     api.set_window(None)
 
 
-def test_model_loader_ufbx_quad_triangulation(tmp_path):
+def test_model_loader_ufbx_quad_triangulation(tmp_path, monkeypatch):
     class MockFace:
         def __init__(self, index_begin, num_indices):
             self.index_begin = index_begin
@@ -157,10 +157,15 @@ def test_model_loader_ufbx_quad_triangulation(tmp_path):
     with open(fake_fbx, "wb") as f:
         f.write(b"fake fbx binary")
 
+    # Stands in for the ufbx package, so the test needs neither it nor a real FBX: only
+    # what the loader does with the faces ufbx hands back is under test here.
+    import types
+    monkeypatch.setitem(sys.modules, "ufbx", types.SimpleNamespace(load_file=lambda *a, **k: mock_scene))
+    monkeypatch.setattr(ML, "ufbx", sys.modules["ufbx"], raising=False)    # the loader imported it at the top
+    monkeypatch.setattr(ML, "HAS_UFBX", True)
     # The mock lives in this process, so the reader has to run here rather than in
     # the helper _load_fbx normally starts.
-    with patch("ufbx.load_file", return_value=mock_scene), \
-            patch.object(ML, "_load_fbx", ML._read_fbx):
+    with patch.object(ML, "_load_fbx", ML._read_fbx):
         loaded, stats = ML.load_model(fake_fbx)
         assert len(loaded.faces) == 2
         assert len(loaded.vertices) == 4

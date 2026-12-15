@@ -98,20 +98,25 @@ def test_only_models_are_opened(tmp_path, name, words):
         check_model(str(path))
 
 
-def test_missing_empty_and_network_files_are_explained(tmp_path):
+def test_missing_and_empty_files_are_explained(tmp_path):
     with pytest.raises(ValidationError, match="There is no file"):
         check_model(str(tmp_path / "gone.glb"))
     empty = tmp_path / "empty.stl"
     empty.write_bytes(b"")
     with pytest.raises(ValidationError, match="still be being saved"):
         check_model(str(empty))
-    for unc in (r"\\server\share\model.glb", "//server/share/model.glb"):
-        with pytest.raises(ValidationError, match="another computer on the network"):
-            check_model(unc)
     with pytest.raises(ValidationError, match="No file was named"):
         check_model("  ")
     with pytest.raises(ValidationError):
         check_model(None)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a network path (\\\\server\\share) is only a network path on Windows; "
+                    "elsewhere check_model deliberately leaves it to the file system")
+def test_network_files_are_explained():
+    for unc in (r"\\server\share\model.glb", "//server/share/model.glb"):
+        with pytest.raises(ValidationError, match="another computer on the network"):
+            check_model(unc)
 
 
 def test_a_refused_file_is_answered_in_words_and_never_reaches_the_window(window, tmp_path):

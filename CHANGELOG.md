@@ -4,7 +4,20 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+- **Cut to fit** works on a model already in parts: each part too big for the printer is cut on its
+  own, and the parts that fit are left exactly as they are. Labels carry on from the last letter
+  used, one Undo takes it back, and if a part cannot be cut it says which and why and changes
+  nothing. Make printable's Cut to fit step does the same. Before, it asked you to Undo back to the
+  whole model. MCP: for such a model `fit_plan` gives `to_cut`, a plan for each part too big, in
+  place of one set of `counts` and `planes`.
+
 ### Fixed
+- A model made of **several pieces** no longer keeps a second copy of its faces and texture
+  coordinates for Revert and Undo: about 70 MB less memory after opening a textured model of 1.5
+  million triangles, and smaller undo files, on the computers where this happened.
+- **Watching a folder** that is reached through a link or a junction no longer opens Meshwright's
+  own saved files as new models.
 - **Letters on cut faces and names on plinths** work again on a new install. Manifold 4.0.0, out on
   9 December 2026, dropped an option they used, so copies installed from the ZIP since then could
   not make them. Both the older versions and 4.0.0 work now, and the installer stays below 5.

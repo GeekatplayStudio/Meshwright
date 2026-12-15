@@ -175,19 +175,16 @@ def test_mixed_colour_on_flat_faces_and_on_too_few_layers_is_said(svc, tmp_path)
     assert any("only 2 layers" in note and "C1 : Y3" in note for note in out["notes"])
 
 
-def test_a_file_that_cannot_be_written_is_refused_in_words(svc, tmp_path):
+def test_a_file_that_cannot_be_written_is_refused_in_words(svc, tmp_path, unwritable):
     from engine.service import ServiceError
     _painted_box(svc, tmp_path, [20, 20, 10])
     target = tmp_path / "locked.3mf"
     target.write_bytes(b"")
-    os.chmod(target, 0o444)
-    try:
+    with unwritable(target):
         with pytest.raises(ServiceError, match="could not save locked.3mf.*then try again"):
             svc.export_mixed(str(target))
         with pytest.raises(ServiceError, match="could not save locked.3mf"):
             svc.mixing_card(str(target))
-    finally:
-        os.chmod(target, 0o666)
 
 
 def test_a_save_that_fails_half_way_leaves_the_earlier_file_and_nothing_broken(tmp_path, monkeypatch):

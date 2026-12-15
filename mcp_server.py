@@ -766,7 +766,9 @@ async def fit_plan(ctx: Context, printer_id: str = "", build_mm: list[float] | N
     make every part fit: counts per axis, parts, and where each cut goes. printer_id from
     list_printers (empty: the one last used in the print check), or build_mm = [width, depth, height]
     for a printer not in the list. margin_mm is kept clear on the plate's width and depth. scale_unit: what
-    one unit of the model is ("mm", "cm", "in"), as for export_model. Changes nothing."""
+    one unit of the model is ("mm", "cm", "in"), as for export_model. For a model already in several
+    parts (parts_now), to_cut holds a plan for each part that is too big, and parts is how many there
+    would be in all. Changes nothing."""
     return await _run(ctx, service.fit_plan, printer_id, build_mm, margin_mm, scale_unit)
 
 
@@ -776,8 +778,10 @@ async def cut_to_fit(ctx: Context, printer_id: str = "", build_mm: list[float] |
                      labels: bool = False, label_height_mm: float = 0.0) -> str:
     """Cut the model into the fewest equal parts that each fit the printer (see fit_plan), every cut
     face closed, the parts moved gap_mm apart. Faces no cut touches keep their texture, colours and
-    filaments. labels: engrave each cut's two faces with the same letter (A, B, C..., A1/A2 where a
-    cut crosses several parts), label_height_mm 0 = the largest that fits; fit.labels lists them.
+    filaments. Of a model already in several parts only those too big are cut, each on its own; the
+    rest are left exactly as they are. labels: engrave each cut's two faces with the same letter
+    (A, B, C..., A1/A2 where a cut crosses several parts), label_height_mm 0 = the largest that fits;
+    fit.labels lists them.
     Follow with lay_out_parts to put them on the plate. Undo takes it back."""
     spec = {"height_mm": label_height_mm} if labels else None
     return await _run(ctx, service.cut_to_fit, printer_id, build_mm, margin_mm, gap_mm, scale_unit, spec,
