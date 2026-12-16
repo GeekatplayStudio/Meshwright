@@ -1,0 +1,12 @@
+{"maker": "sainsmart", "products": [
+  {"id": "sainsmart-flex-tpu", "name": "Flex TPU", "type": "tpu-95a", "note": "From the maker's help-centre article; it gives hardness A95. Its 87A TPU and ePA-CF could not be read.",
+   "sources": {"tds": {"url": "https://docs.sainsmart.com/article/vp0fa76z6v-flex-tpu-material-data-sheet", "title": "Flex TPU material data sheet", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "shore_a", "value": 95, "test": "ASTM D2240", "as_given": "A95", "source": "tds"},
+    {"field": "density", "value": 1.21, "test": "ASTM D792", "source": "tds"},
+    {"field": "stress_100", "value": 16, "test": "ASTM D412", "source": "tds", "note": "the sheet calls it 100% tensile strength"},
+    {"field": "tensile_max", "value": 40, "test": "ASTM D412", "source": "tds"},
+    {"field": "elongation_break", "value": 450, "test": "ASTM D412", "source": "tds"},
+    {"field": "tear_strength", "value": 160, "test": "ASTM D624", "as_given": "160 N/mm", "source": "tds"}
+   ]}
+]}

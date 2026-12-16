@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-105 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+109 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -81,6 +81,10 @@ that `undo` takes back) or *saving* (writes a file).
 | `check_printer` | `printer_id` or `technology` + `nozzle_mm` / `pixel_um`, `layer_mm`, `thorough` | What is too fine for that printer, and whether it fits |
 | `estimate_cost` | `printer_id`, `material="PLA"`, `infill_percent=15`, `price_per_kg`, `price_per_litre`, `holds`, `layer_mm`, `scale_unit` | Rough grams and metres of filament (or ml of resin), the money, and print time, each with its error band. A painted model adds its filament changes. Supports are not counted; needs a closed solid |
 | `compare_printers` | `printer_ids=[]`, `material="PLA"`, `infill_percent=15`, `scale_unit="mm"` | *Looking.* The model on up to 8 printers side by side (empty = My printers): fits the plate (and the scale that would), share of the surface finer than each printer can make, colours against its slots (swaps by hand, purge), grams or ml, cost and time. Then `best` and `why`, in words |
+| `find_materials` | `search=""`, `form=""`, `maker=""` | The filament and resin guide: with nothing given, the kinds and makers; else the kinds and products that match a kind, a product or a use. Needs no model |
+| `material_details` | `material_id` | One kind (what it is good for, drawbacks, how to print it, safety, usual figures) or one product (every figure with its test and source) |
+| `compare_materials` | `product_ids` (2 to 8) | Products side by side. Each cell is `ok`, `different` (tested another way, not to be compared) or `unknown` (no figure) |
+| `materials_for_model` | `printer_id=""`, `needs=[]`, `feel="any"`, `hottest_c=0`, `printer_limits={}`, `scale_unit="mm"` | What suits a part on one printer: the same three groups as the guide's For my model (`fits`, `care`, `no`), each from A to Z with the reasons. `needs`: `outdoors`, `knocks`, `load`, `water`, `easy`, `food`; `feel`: `any`, `stiff`, `rubber`. Uses the open model's size and thin walls when there is one. Not a ranking: the person chooses |
 | `check_walls` | `min_wall_mm`, `nozzle_mm` | Where walls are too thin |
 | `measure_ring` | — | Ring size (ISO/US), roundness, thinnest wall |
 | `colour_info` | — | The model's colours and filament painting |

@@ -1,0 +1,156 @@
+{
+  "maker": "coex",
+  "products": [
+    {
+      "id": "coex-pla",
+      "name": "PLA (Standard PLA)",
+      "type": "pla",
+      "note": "No technical data sheet found; the figures are the maker's recommended starting settings and its density list.",
+      "sources": {
+        "page": {"url": "https://coex3d.com/pages/filament-parameters", "title": "COEX 3D filament print settings and drying temperatures", "kind": "maker page", "version": "Last updated: October 2, 2026", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "nozzle_temp", "min": 220, "max": 240, "source": "page"},
+        {"field": "bed_temp", "min": 0, "max": 60, "source": "page"},
+        {"field": "fan", "max": 100, "as_given": "Up to 100%, off for first layer", "source": "page"},
+        {"field": "enclosure", "text": "not needed", "source": "page"},
+        {"field": "surface", "text": "Often no adhesive needed on PEI; glue stick, painter's tape or WELD3D", "source": "page"},
+        {"field": "density", "value": 1.24, "source": "page"},
+        {"field": "dry_temp", "value": 55, "source": "page"},
+        {"field": "dry_time", "min": 3, "max": 6, "source": "page"}
+      ]
+    },
+    {
+      "id": "coex-petg",
+      "name": "PETG",
+      "type": "petg",
+      "note": "No technical data sheet found; the figures are the maker's recommended starting settings and its density list.",
+      "sources": {
+        "page": {"url": "https://coex3d.com/pages/filament-parameters", "title": "COEX 3D filament print settings and drying temperatures", "kind": "maker page", "version": "Last updated: October 2, 2026", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "nozzle_temp", "min": 240, "max": 265, "source": "page"},
+        {"field": "bed_temp", "min": 70, "max": 90, "source": "page"},
+        {"field": "fan", "min": 40, "max": 70, "as_given": "40-70%, off for first layer", "source": "page"},
+        {"field": "enclosure", "text": "recommended", "source": "page"},
+        {"field": "surface", "text": "Glue stick or hairspray as a release agent, or WELD3D", "source": "page"},
+        {"field": "density", "value": 1.27, "source": "page"},
+        {"field": "dry_temp", "value": 65, "source": "page"},
+        {"field": "dry_time", "min": 4, "max": 6, "source": "page"}
+      ]
+    },
+    {
+      "id": "coex-pctg-prime",
+      "name": "PCTG Prime",
+      "type": "pctg",
+      "note": "No technical data sheet found; the figures are the maker's recommended starting settings and its density list.",
+      "sources": {
+        "page": {"url": "https://coex3d.com/pages/filament-parameters", "title": "COEX 3D filament print settings and drying temperatures", "kind": "maker page", "version": "Last updated: October 2, 2026", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "nozzle_temp", "min": 250, "max": 280, "source": "page"},
+        {"field": "bed_temp", "min": 75, "max": 90, "source": "page"},
+        {"field": "fan", "min": 20, "max": 50, "source": "page"},
+        {"field": "enclosure", "text": "recommended", "source": "page"},
+        {"field": "surface", "text": "Glue stick or hairspray as a release agent, or WELD3D", "source": "page"},
+        {"field": "density", "value": 1.23, "source": "page"},
+        {"field": "dry_temp", "value": 65, "source": "page"},
+        {"field": "dry_time", "min": 4, "max": 6, "source": "page"}
+      ]
+    },
+    {
+      "id": "coex-abs",
+      "name": "ABS",
+      "type": "abs",
+      "note": "No technical data sheet found; the figures are the maker's recommended starting settings and its density list.",
+      "sources": {
+        "page": {"url": "https://coex3d.com/pages/filament-parameters", "title": "COEX 3D filament print settings and drying temperatures", "kind": "maker page", "version": "Last updated: October 2, 2026", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "nozzle_temp", "min": 245, "max": 265, "source": "page"},
+        {"field": "bed_temp", "min": 90, "max": 110, "source": "page"},
+        {"field": "fan", "min": 0, "max": 30, "as_given": "0-30%, off for first layer", "source": "page"},
+        {"field": "enclosure", "text": "required", "source": "page"},
+        {"field": "surface", "text": "WELD3D, ABS slurry or Kapton tape", "source": "page"},
+        {"field": "density", "value": 1.03, "source": "page"},
+        {"field": "dry_temp", "value": 80, "source": "page"},
+        {"field": "dry_time", "min": 4, "max": 6, "source": "page"}
+      ]
+    },
+    {
+      "id": "coex-asa-prime",
+      "name": "ASA Prime",
+      "type": "asa",
+      "note": "No technical data sheet found; the figures are the maker's recommended starting settings and its density list.",
+      "sources": {
+        "page": {"url": "https://coex3d.com/pages/filament-parameters", "title": "COEX 3D filament print settings and drying temperatures", "kind": "maker page", "version": "Last updated: October 2, 2026", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "nozzle_temp", "min": 240, "max": 265, "source": "page"},
+        {"field": "bed_temp", "min": 90, "max": 110, "source": "page"},
+        {"field": "enclosure", "text": "required", "source": "page"},
+        {"field": "surface", "text": "WELD3D or ABS/ASA slurry", "source": "page"},
+        {"field": "density", "value": 1.07, "source": "page"},
+        {"field": "dry_temp", "value": 80, "source": "page"},
+        {"field": "dry_time", "min": 4, "max": 6, "source": "page"}
+      ]
+    },
+    {
+      "id": "coex-flex-40d-tpe",
+      "name": "COEXFlex 40D TPE",
+      "type": "tpe",
+      "note": "No technical data sheet found; the figures are the maker's recommended starting settings and its density list. The page lists the 30D, 40D and 60D grades with the same settings and different densities; Shore hardness is not given there.",
+      "sources": {
+        "page": {"url": "https://coex3d.com/pages/filament-parameters", "title": "COEX 3D filament print settings and drying temperatures", "kind": "maker page", "version": "Last updated: October 2, 2026", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "nozzle_temp", "min": 220, "max": 240, "source": "page"},
+        {"field": "bed_temp", "min": 25, "max": 85, "source": "page"},
+        {"field": "fan", "min": 0, "max": 40, "as_given": "0-40%, off for first layer", "source": "page"},
+        {"field": "enclosure", "text": "not needed", "source": "page"},
+        {"field": "surface", "text": "Glue stick or hairspray as a release agent, or WELD3D", "source": "page"},
+        {"field": "density", "value": 1.18, "source": "page"},
+        {"field": "dry_temp", "value": 50, "source": "page"},
+        {"field": "dry_time", "min": 4, "max": 6, "source": "page"}
+      ]
+    },
+    {
+      "id": "coex-nylex-unfilled",
+      "name": "COEXNylex Unfilled Nylon",
+      "type": "pa6",
+      "note": "No technical data sheet found; the figures are the maker's recommended starting settings and its density list. The page does not name the base plastic; it is listed here with the PA6 nylons.",
+      "sources": {
+        "page": {"url": "https://coex3d.com/pages/filament-parameters", "title": "COEX 3D filament print settings and drying temperatures", "kind": "maker page", "version": "Last updated: October 2, 2026", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "nozzle_temp", "min": 245, "max": 295, "source": "page"},
+        {"field": "bed_temp", "min": 85, "max": 110, "source": "page"},
+        {"field": "enclosure", "text": "required", "source": "page"},
+        {"field": "surface", "text": "WELD3D or a PVA-based glue stick", "source": "page"},
+        {"field": "density", "value": 1.1, "source": "page"},
+        {"field": "dry_temp", "value": 80, "source": "page"},
+        {"field": "dry_time", "min": 8, "max": 12, "source": "page"}
+      ]
+    },
+    {
+      "id": "coex-nylex-pa6-cf",
+      "name": "COEXNylex PA6-CF",
+      "type": "pa6-cf",
+      "note": "No technical data sheet found; the figures are the maker's recommended starting settings and its density list.",
+      "sources": {
+        "page": {"url": "https://coex3d.com/pages/filament-parameters", "title": "COEX 3D filament print settings and drying temperatures", "kind": "maker page", "version": "Last updated: October 2, 2026", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "nozzle_temp", "min": 265, "max": 290, "source": "page"},
+        {"field": "bed_temp", "min": 80, "max": 100, "source": "page"},
+        {"field": "fan", "min": 40, "max": 80, "as_given": "40-80%, off for first layer", "source": "page"},
+        {"field": "enclosure", "text": "required", "source": "page"},
+        {"field": "surface", "text": "WELD3D or a PVA-based glue stick", "source": "page"},
+        {"field": "density", "value": 1.18, "source": "page"},
+        {"field": "dry_temp", "value": 80, "source": "page"},
+        {"field": "dry_time", "min": 8, "max": 12, "source": "page"},
+        {"field": "hardened_nozzle", "text": "recommended", "source": "page"}
+      ]
+    }
+  ]
+}

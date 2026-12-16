@@ -1,0 +1,44 @@
+{
+  "maker": "voxelpla",
+  "products": [
+    {
+      "id": "voxelpla-pla-plus-pro",
+      "name": "PLA+ (PRO)",
+      "type": "pla-tough",
+      "note": "Shown as VOXELPLA+ (PRO) on its sheet. The sheet sits on the maker's file store; SimplyPrint links to it. Left out: the impact figure (no notch named) and the heat deflection (no load named).",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0632/8614/9338/files/PLA_pro_Technical_Data_Sheet.pdf", "title": "VOXELPLA+ (PRO) technical data sheet", "kind": "copy of maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.23, "test": "GB/T 1033", "source": "tds"},
+        {"field": "tensile_max", "value": 47, "test": "GB/T 1040", "source": "tds"},
+        {"field": "elongation_break", "value": 7, "test": "GB/T 1040", "source": "tds"},
+        {"field": "flexural_strength", "value": 95, "test": "GB/T 9341", "source": "tds"},
+        {"field": "flexural_modulus", "value": 3580, "test": "GB/T 9341", "source": "tds"},
+        {"field": "nozzle_temp", "min": 200, "max": 210, "as_given": "200 - 210 C", "source": "tds"},
+        {"field": "bed_temp", "min": 45, "max": 60, "as_given": "45 - 60 C", "source": "tds"},
+        {"field": "fan", "value": 100, "as_given": "100%", "source": "tds"}
+      ]
+    },
+    {
+      "id": "voxelpla-petg-plus-pro",
+      "name": "PETG+ (PRO)",
+      "type": "petg",
+      "note": "Shown as VOXELPETG+ (PRO) on its sheet. The sheet sits beside the PLA+ sheet on the maker's file store. Left out: the impact figure (no notch named) and the heat deflection (no load named).",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0632/8614/9338/files/PETG_pro_Technical_Data_Sheet.pdf", "title": "VOXELPETG+ (PRO) technical data sheet", "kind": "copy of maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.27, "test": "GB/T 1033", "source": "tds"},
+        {"field": "tensile_max", "value": 52.5, "test": "GB/T 1040", "specimen": "printed", "direction": "flat", "as_given": "52.5 MPa (X-Y)", "source": "tds"},
+        {"field": "tensile_max", "value": 46.8, "test": "GB/T 1040", "specimen": "printed", "direction": "upright", "as_given": "46.8 MPa (Z)", "source": "tds"},
+        {"field": "elongation_break", "value": 83, "test": "GB/T 1040", "source": "tds"},
+        {"field": "flexural_strength", "value": 58.5, "test": "GB/T 9341", "source": "tds"},
+        {"field": "flexural_modulus", "value": 1072, "test": "GB/T 9341", "source": "tds"},
+        {"field": "nozzle_temp", "min": 230, "max": 260, "as_given": "230-260 C", "source": "tds"},
+        {"field": "bed_temp", "min": 60, "max": 80, "as_given": "60-80 C", "source": "tds"},
+        {"field": "fan", "value": 20, "as_given": "20%", "source": "tds"}
+      ]
+    }
+  ]
+}

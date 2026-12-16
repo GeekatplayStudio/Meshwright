@@ -1,0 +1,191 @@
+{
+  "maker": "taulman",
+  "products": [
+    {
+      "id": "taulman-alloy-910",
+      "name": "Alloy 910",
+      "type": "pa6",
+      "note": "Industrial nylon alloy. The older sheet quotes a different tensile figure; the newer product data sheet is used. Sheet is issued under the Xtellar name and says its values are estimates from internal test methods, without a named standard.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0843/3791/8249/files/Product_Data_Sheet_-_Alloy_910.pdf", "title": "Alloy 910 product data sheet", "kind": "maker sheet", "checked": "2026-12-16"},
+        "old": {"url": "https://cdn.shopify.com/s/files/1/0380/5149/files/Alloy-910-_TDS.pdf", "title": "Alloy 910 TDS, older taulman sheet", "kind": "copy of maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.11, "source": "tds"},
+        {"field": "tensile_max", "value": 48, "specimen": "printed", "source": "tds"},
+        {"field": "flexural_modulus", "value": 1838, "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 250, "max": 255, "source": "tds"},
+        {"field": "bed_temp", "value": 55, "source": "tds"},
+        {"field": "speed", "value": 40, "source": "tds"},
+        {"field": "service_temp", "value": 82, "cond": "'82C working range' in the older taulman Alloy 910 sheet", "source": "old"}
+      ]
+    },
+    {
+      "id": "taulman-alloy-910-hdt",
+      "name": "Alloy 910 High Heat Nylon",
+      "type": "pa6",
+      "note": "Sheet says it has better heat deflection than Alloy 910 but gives no heat deflection figure. Sheet is issued under the Xtellar name and says its values are estimates from internal test methods, without a named standard.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0843/3791/8249/files/Product_Data_Sheet_-_Alloy_910_High_Heat_Nylon.pdf", "title": "Alloy 910 High Heat Nylon product data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.25, "source": "tds"},
+        {"field": "tensile_max", "value": 50, "specimen": "printed", "source": "tds"},
+        {"field": "flexural_modulus", "value": 1877, "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 280, "max": 300, "source": "tds"},
+        {"field": "bed_temp", "value": 55, "source": "tds"},
+        {"field": "speed", "value": 40, "source": "tds"}
+      ]
+    },
+    {
+      "id": "taulman-nylon-645",
+      "name": "Nylon 645",
+      "type": "pa6",
+      "note": "Sheet says it has the highest chemical resistance of the taulman nylons. Sheet is issued under the Xtellar name and says its values are estimates from internal test methods, without a named standard.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0843/3791/8249/files/Product_Data_Sheet_-_645_Nylon.pdf", "title": "645 Nylon product data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.1, "source": "tds"},
+        {"field": "tensile_max", "value": 34, "specimen": "printed", "source": "tds"},
+        {"field": "flexural_modulus", "value": 615, "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 250, "max": 255, "source": "tds"},
+        {"field": "bed_temp", "value": 55, "source": "tds"},
+        {"field": "speed", "value": 40, "source": "tds"}
+      ]
+    },
+    {
+      "id": "taulman-bridge-nylon",
+      "name": "Bridge Nylon",
+      "type": "pa6",
+      "note": "Sheet calls it an entry level nylon with less water uptake and minimal shrinkage, but gives no figures for those. Sheet is issued under the Xtellar name and says its values are estimates from internal test methods, without a named standard.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0843/3791/8249/files/Product_Data_Sheet_-_Bridge_Nylon.pdf", "title": "Bridge Nylon product data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.1, "source": "tds"},
+        {"field": "tensile_max", "value": 27, "specimen": "printed", "source": "tds"},
+        {"field": "flexural_modulus", "value": 492, "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 250, "max": 260, "source": "tds"},
+        {"field": "bed_temp", "value": 55, "source": "tds"},
+        {"field": "speed", "value": 40, "source": "tds"}
+      ]
+    },
+    {
+      "id": "taulman-nylon-230",
+      "name": "Nylon 230",
+      "type": "pa6",
+      "note": "Plain nylon 6 with no additives, for lower printing temperatures. The sheet's flexural modulus and elongation are left out: they repeat the PCTPE sheet's modulus and look copied. Sheet is issued under the Xtellar name and says its values are estimates from internal test methods, without a named standard.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0843/3791/8249/files/Product_Data_Sheet_-_230_Nylon.pdf", "title": "230 Nylon product data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.25, "source": "tds"},
+        {"field": "tensile_max", "value": 35, "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 230, "max": 238, "source": "tds"},
+        {"field": "bed_temp", "value": 55, "source": "tds"},
+        {"field": "speed", "value": 40, "source": "tds"}
+      ]
+    },
+    {
+      "id": "taulman-pctpe",
+      "name": "PCTPE Flexible Nylon",
+      "type": "peba",
+      "note": "Plasticized copolyamide TPE: flexible nylon and TPE. No Shore hardness on the sheet. Sheet is issued under the Xtellar name and says its values are estimates from internal test methods, without a named standard.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0843/3791/8249/files/Product_Data_Sheet_-_PCTPE_Nylon.pdf", "title": "PCTPE Flexible Nylon product data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.12, "source": "tds"},
+        {"field": "tensile_max", "value": 35, "specimen": "printed", "source": "tds"},
+        {"field": "flexural_modulus", "value": 73, "specimen": "printed", "source": "tds"},
+        {"field": "elongation_break", "value": 497, "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 235, "max": 245, "source": "tds"},
+        {"field": "bed_temp", "value": 55, "source": "tds"},
+        {"field": "speed", "value": 40, "source": "tds"}
+      ]
+    },
+    {
+      "id": "taulman-t-glase",
+      "name": "T-Glase PETG",
+      "type": "petg",
+      "note": "Water-clear PETG in clear, coloured, white and black. The figures are the same as on the plain PETG sheet. Sheet is issued under the Xtellar name and says its values are estimates from internal test methods, without a named standard.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0843/3791/8249/files/Product_Data_Sheet_-_T-Glase_PETG.pdf", "title": "T-Glase PETG product data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.27, "source": "tds"},
+        {"field": "tensile_max", "value": 45, "specimen": "printed", "source": "tds"},
+        {"field": "flexural_modulus", "value": 2014, "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 238, "max": 245, "source": "tds"},
+        {"field": "bed_temp", "value": 55, "source": "tds"},
+        {"field": "speed", "value": 45, "source": "tds"}
+      ]
+    },
+    {
+      "id": "taulman-petg",
+      "name": "PETG",
+      "type": "petg",
+      "note": "Sheet is issued under the Xtellar name and says its values are estimates from internal test methods, without a named standard.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0843/3791/8249/files/Product_Data_Sheet_-_PETG.pdf", "title": "PETG product data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.27, "source": "tds"},
+        {"field": "tensile_max", "value": 45, "specimen": "printed", "source": "tds"},
+        {"field": "flexural_modulus", "value": 2014, "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 238, "max": 245, "source": "tds"},
+        {"field": "bed_temp", "value": 55, "source": "tds"},
+        {"field": "speed", "value": 45, "source": "tds"}
+      ]
+    },
+    {
+      "id": "taulman-glass-fiber-nylon",
+      "name": "Glass Fiber Nylon",
+      "type": "pa-gf",
+      "note": "Glass fibre amount not given. Sheet is issued under the Xtellar name and says its values are estimates from internal test methods, without a named standard.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0843/3791/8249/files/Product_Data_Sheet_-_Glass_Fiber_Nylon.pdf", "title": "Glass Fiber Nylon product data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.15, "source": "tds"},
+        {"field": "tensile_max", "value": 38, "specimen": "printed", "source": "tds"},
+        {"field": "flexural_modulus", "value": 3472, "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 250, "max": 260, "source": "tds"},
+        {"field": "bed_temp", "value": 55, "source": "tds"},
+        {"field": "speed", "value": 40, "source": "tds"},
+        {"field": "hardened_nozzle", "text": "recommended", "source": "tds"}
+      ]
+    },
+    {
+      "id": "taulman-carbon-fiber-nylon",
+      "name": "Carbon Fiber Nylon",
+      "type": "pa6-cf",
+      "note": "Carbon fibre amount not given. Sheet is issued under the Xtellar name and says its values are estimates from internal test methods, without a named standard.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0843/3791/8249/files/Product_Data_Sheet_-_Carbon_Fiber_Nylon.pdf", "title": "Carbon Fiber Nylon product data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.12, "source": "tds"},
+        {"field": "tensile_max", "value": 140, "specimen": "printed", "source": "tds"},
+        {"field": "flexural_modulus", "value": 4900, "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 250, "max": 260, "source": "tds"},
+        {"field": "bed_temp", "value": 55, "source": "tds"},
+        {"field": "speed", "value": 40, "source": "tds"},
+        {"field": "hardened_nozzle", "text": "recommended", "source": "tds"}
+      ]
+    },
+    {
+      "id": "taulman-nylon-680-fda",
+      "name": "Nylon 680 FDA",
+      "type": "pa6",
+      "note": "Only the maker's 2015 materials description was found; no data sheet with figures. It also calls the nylon non-leaching and suitable for ethylene oxide and flash steam sterilisation, and less pliable than Nylon 645.",
+      "sources": {
+        "desc": {"url": "https://cdn.shopify.com/s/files/1/0151/1735/files/Taulman3DMaterialsDescription.pdf", "title": "taulman3D Materials description, 16 Jan 2015", "kind": "copy of maker sheet", "version": "2015-01-16", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "food", "text": "Made from a polymer developed to meet FDA 21 CFR 177.1500 for indirect food contact, except for foods with over 8 % alcohol", "source": "desc"}
+      ]
+    }
+  ]
+}

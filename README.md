@@ -531,6 +531,12 @@ Repair, Export file and Separate pieces start open; the rest start shut, and wha
 open next time. A card opens by itself when a result arrives in it — <kbd>Ctrl</kbd>+<kbd>R</kbd>
 with Repair shut still shows you the report.
 
+## Filament and resin guide
+
+Press <kbd>?</kbd>, then **Filament and resin guide**. It says in plain words what each kind of material is good for, what it is bad at and how to print it, from PLA to PEEK, TPU by hardness, and resins. It also holds products from many makers, with the figures from their own data sheets, and puts up to eight of them side by side. Every figure shows its test and its source. Figures from different tests are marked, because they cannot be compared, and a figure nobody published is shown as missing. It is all on your PC, so it works offline.
+
+Its **For my model** page helps you choose for the part you have open. Say what the part is for: outdoors, near heat, under a weight, or bending like rubber. Meshwright adds the model's size and thin walls and what your printer can do, then sorts every filament or resin into **Fits**, **Fits with care** and **Does not fit**, each with its reasons. The rules are fixed and you can read them. Nothing is ranked, and you make the choice.
+
 ## Keyboard
 
 | | | | |
@@ -569,9 +575,9 @@ the installed program is its own server:
 } }
 ```
 
-105 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+109 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once, from a ZIP or a web link), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
-retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, printer check and your own printers, colour painting and mixing, textures, rings, undo, and saving in every
+retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, printer check and your own printers, a filament and resin guide, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and
 making a pack; a `meshwright://report` resource holds the diagnostics.
 

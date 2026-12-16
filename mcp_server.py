@@ -33,6 +33,7 @@ except ImportError as missing:                       # pragma: no cover - depend
         f"({missing})\n")
     raise SystemExit(1)
 
+from engine import filament_fit, knowledge
 from engine.service import ServiceError
 from engine.validation import ValidationError
 from engine.version import __version__
@@ -575,6 +576,52 @@ async def compare_printers(ctx: Context, printer_ids: list[str] | None = None, m
     for choosing; printability gives the full check for one printer. Changes nothing."""
     return await _run(ctx, service.compare_printers, printer_ids, material, infill_percent, scale_unit,
                       price_per_kg, price_per_litre)
+
+
+@mcp.tool(**_hints("Find filaments and resins", **LOOK))
+async def find_materials(ctx: Context, search: str = "", form: str = "", maker: str = "") -> str:
+    """Meshwright's own filament and resin guide, kept on this PC. With nothing given: the kinds of
+    material and the makers. With a search (a kind, a product or a use: 'tpu', 'outdoor', 'prusa petg'),
+    a form ('filament' or 'resin') or a maker: the matching kinds and products, each line starting with
+    the id material_details and compare_materials take. Needs no model."""
+    return await _run(ctx, knowledge.find, search, form, maker, about_model=False)
+
+
+@mcp.tool(**_hints("One filament or resin", **LOOK))
+async def material_details(ctx: Context, material_id: str) -> str:
+    """One material from find_materials. A kind: what it is good and not good for, benefits, drawbacks,
+    how to print it, safety, and the spread of the figures held. A product: every figure with its test,
+    how the test piece was made, and the source it was read from. A figure that is not there was not
+    published or not found: say so, and never fill it in."""
+    return await _run(ctx, knowledge.details, material_id, about_model=False)
+
+
+@mcp.tool(**_hints("Compare filaments and resins", **LOOK))
+async def compare_materials(ctx: Context, product_ids: list[str]) -> str:
+    """2 to 8 products from find_materials side by side, one row for each figure. Each cell has a state:
+    `ok` may be compared with the other `ok` cells of its row; `different` was tested another way and must
+    not be compared with them (say so); `unknown` has no figure. `highest` marks the largest of the `ok`
+    figures, which is not always the best one. Figures describe the maker's test pieces, not this print."""
+    return await _run(ctx, knowledge.compare, product_ids, about_model=False)
+
+
+@mcp.tool(**_hints("Filaments that fit a part", **LOOK))
+async def materials_for_model(ctx: Context, printer_id: str = "", needs: list[str] | None = None, feel: str = "any",
+                              hottest_c: float = 0.0, printer_limits: dict | None = None,
+                              scale_unit: str = "mm") -> str:
+    """Which kinds and products suit a part on one printer (ids from list_printers), by plain fixed rules:
+    the same answer as the guide's "For my model". Ask the person what the part is for; do not guess it.
+    `needs`, any of: outdoors, knocks, load (holds a weight all the time), water, easy, food. `feel`: any,
+    stiff or rubber. `hottest_c`: the hottest it gets, 0 = not warm. `printer_limits`: only what the person
+    says of their own printer, which goes before the figures held: nozzle_max, bed_max, chamber_max (°C),
+    enclosure (enclosed, open, optional), hardened_nozzle (fitted, optional, not fitted), extruder (direct
+    drive, bowden), wavelength (nm). The open model adds its size and thin walls; none is needed.
+    Three groups, `fits`, `care` and `no`, each A to Z with its reasons. It is not a ranking: give the groups
+    and reasons, name no best one, and let the person choose. Changes nothing."""
+    def ask():
+        return filament_fit.brief(service.filament_fit(printer_id, needs, feel, hottest_c or None, printer_limits,
+                                                       scale_unit))
+    return await _run(ctx, ask, about_model=False)
 
 
 @mcp.tool(**_hints("Measure wall thickness", **LOOK))

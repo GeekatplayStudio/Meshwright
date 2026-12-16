@@ -2,6 +2,20 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+
+### Added
+- **Filament and resin guide**, under **?** (Help): what each kind of material is good for, its drawbacks,
+  how to print it and how to handle it safely, with TPU split by hardness. Products from many makers are
+  listed with the figures from their data sheets, each with its test and its source, and up to eight can be
+  compared side by side. Figures tested in different ways are marked, and missing ones are shown as missing.
+  It works offline.
+- **For my model**, in the same guide and from Print check: say what the part is for, and every filament or
+  resin goes under Fits, Fits with care or Does not fit for your printer, with the reasons. It looks at the
+  model's size and thin walls, the makers' own figures, and what your printer's maker says it can do; you can
+  fill in or change what your printer can do. The rules are fixed, nothing is ranked, and you choose.
+- MCP: `find_materials`, `material_details`, `compare_materials` and `materials_for_model`.
+
 ## [2.20.0] - 2026-12-16
 
 **Save your cuts and use them again.**

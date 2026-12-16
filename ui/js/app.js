@@ -933,9 +933,11 @@ document.addEventListener('DOMContentLoaded', () => {
         ['Del', 'Remove selected pieces, or close this tab'], ['?', 'This list'],
     ];
     function showHelp() {
-        openModal('Keyboard shortcuts',
-            `<div class="keys">${SHORTCUTS.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')}</div>`,
+        openModal('Help',
+            `<button type="button" class="btn" id="btnGuide">Filament and resin guide…</button>
+             <p class="kn-keys">Keyboard shortcuts</p><div class="keys">${SHORTCUTS.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')}</div>`,
             [{ label: 'Close', primary: true }]);
+        $('btnGuide').addEventListener('click', () => { closeModal(); window.meshwrightKnowledge.open(); });
     }
     $('btnHelp').addEventListener('click', showHelp);
     const VIEWS = ['top', 'front', 'right', 'iso', 'bottom', 'back', 'left'];
@@ -1666,6 +1668,8 @@ document.addEventListener('DOMContentLoaded', () => {
     window.meshwright = {
         load: loadFile, log: logLine, offerRecovery, tabsRestored, progress: onProgress, toast, dismissToast, showModel,
         setStatus,
+        // A web address in the system browser (only ones app.py's open_url allows).
+        openExternal,
         // The engine says a tab opened, closed, was put away on disk or came back.
         tabEvent: ev => { if (window.meshwrightTabs) window.meshwrightTabs.onEvent(ev); },
         // For the tab strip: no model on screen (or one still busy, with {waiting: true}).

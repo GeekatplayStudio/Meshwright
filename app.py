@@ -19,7 +19,7 @@ import webview
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from engine import fetch
+from engine import fetch, filament_fit, knowledge
 from engine import preview as PV
 from engine.preview_server import LOOPBACK_ORIGIN, PreviewServer
 from engine.runtime import resource_path
@@ -1332,7 +1332,7 @@ class AppApi:
     def open_url(self, url: str) -> dict:
         """Open a whitelisted URL in the system browser."""
         import webbrowser
-        if url not in self.ALLOWED_URLS:
+        if url not in self.ALLOWED_URLS and url not in knowledge.source_urls() | filament_fit.source_urls():
             return {"success": False, "error": "URL not allowed."}
         webbrowser.open(url)
         return {"success": True}
@@ -1502,6 +1502,21 @@ class AppApi:
     @_guarded
     def reset_cost_calibration(self, printer_id: str = "") -> dict:
         return self.svc.reset_cost_calibration(printer_id)
+
+    # ------------------------------------------------------------------ filament and resin guide
+    @_guarded
+    def knowledge_library(self) -> dict:
+        """The whole guide (engine/knowledge.py): kinds, products, figures and their sources."""
+        return {**knowledge.library(), "fit": filament_fit.questions()}
+
+    @_guarded
+    def knowledge_compare(self, product_ids=None) -> dict:
+        return knowledge.compare(product_ids)
+
+    @_guarded
+    def filament_fit(self, printer_id: str = "", needs=None, feel: str = "any", hottest_c=None, limits=None,
+                     scale_unit: str = "mm") -> dict:
+        return self.svc.filament_fit(printer_id, needs, feel, hottest_c, limits, scale_unit)
 
     # ------------------------------------------------------------------ open in slicer
     @_guarded

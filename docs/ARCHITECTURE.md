@@ -88,10 +88,16 @@ expectations, never to decide anything.
 | `engine/cut_savings.py` | What cutting saves: the space under overhangs and the height, whole against parts each laid its best way up |
 | `engine/fit_strip.py` | The fit test strip's geometry: a bar of holes at rising clearances and the pegs to try, each joint the real one |
 | `engine/fit_strip_service.py` | The strip's calls on `MeshService` (`fit_strip`, `fit_strip_current`, `fit_strip_answer`); never touches the open model (mixed into `MeshService`) |
+| `engine/knowledge.py`, `engine/data/knowledge/` | The filament and resin guide: kinds, makers, products and the fields they are measured in, as JSON edited by hand; the check every entry must pass; which figures may be compared |
 | `engine/stl_exporter.py` | Thin STL-only wrapper kept for older scripts |
 | `engine/demo_model.py` | The built-in broken test object offered on an empty viewport |
 | `ui/js/draw_cuts.js` | Draw cuts: the line drawn across a limb, the list of cuts and their joints, what the cuts save, how far a posable ball moves |
 | `ui/js/fit_strip.js` | The fit test strip: make it, open it in a tab, take the number that fitted best |
+| `engine/filament_fit.py`, `engine/filament_fit_service.py` | The guide's For my model: holds the person's answers, the model's size and thin walls and the printer's limits against fixed rules, and puts every kind and product in one of three groups with the reasons. No score and no order but the alphabet; an unknown is never a yes |
+| `engine/data/knowledge/fit_rules.json` | Those rules, edited by hand: which kinds suit which need, and why. Checked by `python -m engine.filament_fit` |
+| `engine/data/printer_limits.json` | What makers say their printers can do (hottest nozzle and bed, enclosure, light), each with its page and the day it was read |
+| `ui/js/knowledge.js` | The filament and resin guide's window: Guide, Products and Compare |
+| `ui/js/filamentfit.js` | Its For my model page |
 | `ui/js/viewer.js` | Three.js viewport: geometry, shading, highlights, compass, gizmo |
 | `ui/js/app.js` | Panels, console, shortcuts, state UI, dialogs |
 

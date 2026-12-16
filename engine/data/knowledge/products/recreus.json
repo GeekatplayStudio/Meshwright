@@ -1,0 +1,180 @@
+{
+  "maker": "recreus",
+  "products": [
+    {
+      "id": "recreus-filaflex-60a",
+      "name": "Filaflex 60A Pro",
+      "type": "tpu-soft",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0413/1065/0535/files/FILAFLEX_60A___TECHNICAL_DATA_SHEET___TDS___2023.pdf", "title": "Filaflex 60A 'PRO' technical data sheet", "kind": "maker sheet", "version": "Date / Revised: 20.10.2023 (REF: 20032018)", "checked": "2026-12-16"},
+        "page": {"url": "https://recreus.com/en/pages/print-parameters", "title": "Print Settings & Downloads for Recreus TPU & TPE 3D Filaments", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.07, "test": "ISO 1183", "source": "tds"},
+        {"field": "shore_a", "value": 63, "test": "DIN ISO 7619-1", "cond": "3 s", "source": "tds"},
+        {"field": "tensile_max", "value": 26, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "elongation_break", "value": 950, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "stress_100", "value": 2.5, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "tear_strength", "value": 40, "test": "ISO 34-1", "as_given": "40 N/mm", "source": "tds"},
+        {"field": "glass_transition", "value": -54, "test": "ISO 11357-1/-2", "cond": "10 °C/min", "source": "tds"},
+        {"field": "vicat", "value": 70, "test": "Vicat A", "load": "10 N, 120 °C/h", "source": "tds"},
+        {"field": "nozzle_temp", "min": 215, "max": 235, "source": "tds"},
+        {"field": "speed", "min": 20, "max": 30, "source": "tds"},
+        {"field": "bed_temp", "value": 21, "source": "tds"},
+        {"field": "nozzle_min", "value": 0.4, "source": "tds"},
+        {"field": "dry_temp", "value": 55, "source": "page"},
+        {"field": "dry_time", "min": 1, "source": "page"},
+        {"field": "direct_drive", "text": "required", "source": "page"},
+        {"field": "changer", "text": "not supported", "source": "page"}
+      ]
+    },
+    {
+      "id": "recreus-filaflex-70a",
+      "name": "Filaflex 70A Ultra-Soft",
+      "type": "tpu-75a",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0413/1065/0535/files/FILAFLEX_70A_ULTRA-SOFT___TECHNICAL_DATA_SHEET___TDS___2020.pdf", "title": "Filaflex 70A Ultra-Soft technical data sheet", "kind": "maker sheet", "version": "Date / Revised: 16.04.2018", "checked": "2026-12-16"},
+        "page": {"url": "https://recreus.com/en/pages/print-parameters", "title": "Print Settings & Downloads for Recreus TPU & TPE 3D Filaments", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.08, "test": "DIN EN ISO 1183-1-A", "source": "tds"},
+        {"field": "shore_a", "value": 70, "test": "DIN ISO 7619-1", "cond": "3 s", "source": "tds"},
+        {"field": "tensile_max", "value": 32, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "elongation_break", "value": 900, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "stress_100", "value": 3.6, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "tear_strength", "value": 47, "test": "DIN ISO 34-1Bb", "as_given": "47 N/mm", "source": "tds"},
+        {"field": "nozzle_temp", "min": 215, "max": 235, "source": "tds"},
+        {"field": "speed", "min": 20, "max": 40, "source": "tds"},
+        {"field": "bed_temp", "min": 0, "max": 40, "source": "tds"},
+        {"field": "nozzle_min", "value": 0.4, "source": "tds"},
+        {"field": "dry_temp", "value": 55, "source": "page"},
+        {"field": "dry_time", "min": 1, "source": "page"},
+        {"field": "direct_drive", "text": "required", "source": "page"},
+        {"field": "changer", "text": "not supported", "source": "page"}
+      ]
+    },
+    {
+      "id": "recreus-filaflex-82a",
+      "name": "Filaflex 82A Original",
+      "type": "tpu-85a",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0413/1065/0535/files/FILAFLEX_82A_ORIGINAL___TECHNICAL_DATA_SHEET___TDS___2020.pdf", "title": "Filaflex 82A Original technical data sheet", "kind": "maker sheet", "version": "Date / Revised: 16.04.2018", "checked": "2026-12-16"},
+        "page": {"url": "https://recreus.com/en/pages/print-parameters", "title": "Print Settings & Downloads for Recreus TPU & TPE 3D Filaments", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.12, "test": "DIN EN ISO 1183-1-A", "source": "tds"},
+        {"field": "shore_a", "value": 82, "test": "DIN ISO 7619-1", "cond": "3 s", "source": "tds"},
+        {"field": "tensile_max", "value": 45, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "elongation_break", "value": 650, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "stress_100", "value": 6, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "tear_strength", "value": 70, "test": "DIN ISO 34-1Bb", "as_given": "70 N/mm", "source": "tds"},
+        {"field": "nozzle_temp", "min": 215, "max": 250, "source": "tds"},
+        {"field": "speed", "min": 20, "max": 60, "source": "tds"},
+        {"field": "bed_temp", "value": 0, "source": "tds"},
+        {"field": "nozzle_min", "value": 0.4, "source": "tds"},
+        {"field": "dry_temp", "value": 55, "source": "page"},
+        {"field": "dry_time", "min": 1, "source": "page"},
+        {"field": "direct_drive", "text": "recommended", "source": "page"},
+        {"field": "changer", "text": "not supported", "source": "page"}
+      ]
+    },
+    {
+      "id": "recreus-filaflex-95a",
+      "name": "Filaflex 95A Medium-Flex",
+      "type": "tpu-95a",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0413/1065/0535/files/FILAFLEX_95A_MEDIUM-FLEX___TECHNICAL_DATA_SHEET___TDS___2020.pdf", "title": "Filaflex 95A Medium-Flex technical data sheet", "kind": "maker sheet", "version": "Date / Revised: 16.04.2018", "checked": "2026-12-16"},
+        "page": {"url": "https://recreus.com/en/pages/print-parameters", "title": "Print Settings & Downloads for Recreus TPU & TPE 3D Filaments", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "shore_a", "value": 96, "test": "DIN ISO 7619-1", "cond": "3 s", "source": "tds"},
+        {"field": "tensile_max", "value": 55, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "elongation_break", "value": 500, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "stress_100", "value": 10, "test": "DIN 53504-S2", "source": "tds"},
+        {"field": "tear_strength", "value": 100, "test": "DIN ISO 34-1Bb", "as_given": "100 N/mm", "source": "tds"},
+        {"field": "flame", "text": "HB", "test": "UL 94", "source": "tds"},
+        {"field": "nozzle_temp", "min": 215, "max": 250, "source": "tds"},
+        {"field": "speed", "min": 20, "max": 70, "source": "tds"},
+        {"field": "bed_temp", "min": 0, "max": 40, "source": "tds"},
+        {"field": "nozzle_min", "value": 0.4, "source": "tds"},
+        {"field": "dry_temp", "value": 55, "source": "page"},
+        {"field": "dry_time", "min": 1, "source": "page"},
+        {"field": "direct_drive", "text": "recommended", "source": "page"},
+        {"field": "changer", "text": "not supported", "source": "page"}
+      ]
+    },
+    {
+      "id": "recreus-filaflex-foamy",
+      "name": "Filaflex Foamy",
+      "type": "tpu-foam",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0413/1065/0535/files/FILAFLEX_FOAMY___TECHNICAL_DATA_SHEET___TDS___2023.pdf", "title": "Filaflex Foamy technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"},
+        "page": {"url": "https://recreus.com/en/pages/print-parameters", "title": "Print Settings & Downloads for Recreus TPU & TPE 3D Filaments", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.05, "test": "ISO 1183", "specimen": "raw filament", "as_given": "1,050 g/cm3", "source": "tds"},
+        {"field": "shore_a", "value": 78, "test": "DIN ISO 7619-1", "specimen": "raw filament", "cond": "3 s, filament", "source": "tds"},
+        {"field": "density", "value": 0.945, "test": "ISO 1183", "specimen": "printed", "cond": "printed at 250 °C, 90 % flow", "source": "tds"},
+        {"field": "density", "value": 0.814, "test": "ISO 1183", "specimen": "printed", "cond": "printed at 250 °C, 80 % flow", "source": "tds"},
+        {"field": "density", "value": 0.709, "test": "ISO 1183", "specimen": "printed", "cond": "printed at 250 °C, 70 % flow", "source": "tds"},
+        {"field": "shore_a", "value": 65, "test": "DIN ISO 7619-1", "specimen": "printed", "cond": "3 s, printed at 250 °C, 90 % flow", "source": "tds"},
+        {"field": "shore_a", "value": 51, "test": "DIN ISO 7619-1", "specimen": "printed", "cond": "3 s, printed at 250 °C, 70 % flow", "source": "tds"},
+        {"field": "tensile_max", "value": 37, "test": "DIN 53504-S2", "specimen": "raw filament", "cond": "non-foamed filament", "source": "tds"},
+        {"field": "elongation_break", "value": 740, "test": "DIN 53504-S2", "specimen": "raw filament", "cond": "non-foamed filament", "source": "tds"},
+        {"field": "vicat", "value": 94, "test": "Vicat A", "specimen": "raw filament", "load": "10 N, 120 °C/h", "cond": "non-foamed filament", "source": "tds"},
+        {"field": "nozzle_temp", "min": 245, "max": 255, "source": "tds"},
+        {"field": "speed", "min": 20, "max": 40, "source": "tds"},
+        {"field": "dry_temp", "value": 55, "source": "page"},
+        {"field": "dry_time", "min": 1, "source": "page"},
+        {"field": "changer", "text": "not supported", "source": "page"}
+      ]
+    },
+    {
+      "id": "recreus-reciflex",
+      "name": "Reciflex",
+      "type": "tpu-95a",
+      "sources": {
+        "tds": {"url": "https://www.materialpro3d.cz/user/related_files/reciflex_technical_data_sheet_tds_2021.pdf", "title": "Reciflex technical data sheet (shop copy of the Recreus sheet)", "kind": "copy of maker sheet", "version": "Date / Revised: 01.02.2021", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "min": 1.0, "max": 1.22, "test": "ISO 1183", "source": "tds"},
+        {"field": "shore_a", "min": 92, "max": 98, "test": "ISO 868", "source": "tds"},
+        {"field": "tensile_max", "min": 40, "max": 50, "test": "Recreus Test", "source": "tds"},
+        {"field": "elongation_break", "min": 400, "test": "Recreus Test", "source": "tds"},
+        {"field": "nozzle_temp", "min": 220, "max": 235, "source": "tds"},
+        {"field": "speed", "min": 20, "max": 60, "source": "tds"},
+        {"field": "bed_temp", "min": 50, "max": 60, "source": "tds"}
+      ]
+    },
+    {
+      "id": "recreus-pp3d",
+      "name": "PP3D",
+      "type": "pp",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0413/1065/0535/files/PP_3D___TECHNICAL_DATA_SHEET___TDS___2020.pdf", "title": "PP3D technical data sheet", "kind": "maker sheet", "version": "Date / Revised: 20.01.2020", "checked": "2026-12-16"},
+        "page": {"url": "https://recreus.com/en/pages/print-parameters", "title": "Print Settings & Downloads for Recreus TPU & TPE 3D Filaments", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 0.905, "test": "ISO 1183", "cond": "23 °C", "as_given": "905 kg/m³", "source": "tds"},
+        {"field": "flexural_modulus", "value": 800, "test": "ISO 178", "source": "tds"},
+        {"field": "charpy_notched", "value": 60, "test": "ISO 179", "cond": "23 °C", "source": "tds"},
+        {"field": "charpy_notched", "value": 10, "test": "ISO 179", "cond": "-20 °C", "source": "tds"},
+        {"field": "hdt_045", "value": 61, "test": "ISO 75-2", "cond": "method B", "source": "tds"},
+        {"field": "nozzle_temp", "value": 235, "source": "tds"},
+        {"field": "speed", "value": 40, "source": "tds"},
+        {"field": "speed", "value": 25, "cond": "outer perimeters", "source": "tds"},
+        {"field": "speed", "value": 30, "cond": "inner perimeters", "source": "tds"},
+        {"field": "bed_temp", "value": 40, "cond": "with PP3D primer", "source": "tds"},
+        {"field": "fan", "value": 0, "cond": "regular layers", "source": "tds"},
+        {"field": "fan", "value": 80, "cond": "layers under 15 s", "source": "tds"},
+        {"field": "hardened_nozzle", "text": "not needed", "source": "tds"},
+        {"field": "surface", "text": "needs the maker's PP3D primer on the bed; release the part by heating the bed afterwards", "source": "tds"},
+        {"field": "food", "text": "Maker says the pure grade complies with the European food-contact directives; no test or limits named", "source": "tds"},
+        {"field": "skin", "text": "Maker says not intended for medical, pharmaceutical or healthcare use and does not support it", "source": "tds"},
+        {"field": "storage", "text": "Dry place, below 60 °C, away from UV", "source": "tds"},
+        {"field": "dry_temp", "value": 50, "source": "page"},
+        {"field": "dry_time", "min": 4, "max": 6, "source": "page"}
+      ]
+    }
+  ]
+}

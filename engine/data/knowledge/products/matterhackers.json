@@ -1,0 +1,202 @@
+{
+  "maker": "matterhackers",
+  "products": [
+    {
+      "id": "matterhackers-pro-pla",
+      "name": "PRO Series PLA",
+      "type": "pla",
+      "note": "The elongation is given without saying at what point and is left out.",
+      "sources": {
+        "tds": {"url": "https://matterhackers.com/r/ETCZbl", "title": "MatterHackers PRO Series PLA technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "tensile_break", "value": 53.1, "test": "ASTM D638", "as_given": "7700 PSI", "source": "tds"},
+        {"field": "tensile_yield", "value": 60.0, "test": "ASTM D638", "as_given": "8700 PSI", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 16, "test": "ASTM D256", "as_given": "0.3 ft-lb/in", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "as_given": "1.75 +/- 0.02 mm and 2.85 +/- 0.02 mm", "source": "tds"},
+        {"field": "nozzle_temp", "min": 190, "max": 230, "as_given": "190-230 C", "source": "tds"},
+        {"field": "speed", "min": 50, "as_given": "50-90+ mm/s", "source": "tds"},
+        {"field": "bed_temp", "min": 60, "max": 70, "as_given": "60-70 C", "source": "tds"}
+      ]
+    },
+    {
+      "id": "matterhackers-pro-tough-pla",
+      "name": "PRO Series Tough PLA",
+      "type": "pla-tough",
+      "note": "The test column of the data sheet does not line up with its rows, so no test is named. Several of its figures repeat the 3D-Fuel Pro PLA sheet. Left out: the impact figure (no notch named), the heat deflection (load unclear) and the flexural modulus (printed as 350 MPa, too low for the other figures). Density differs between the sheet and the page.",
+      "sources": {
+        "tds": {"url": "https://matterhackers.com/r/8AWUF9", "title": "MatterHackers PRO Series Tough PLA technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"},
+        "page": {"url": "https://www.matterhackers.com/store/l/pro-series-tough-pla-filament/sk/MC2YDS13", "title": "MatterHackers PRO Series Tough PLA product page", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.22, "source": "tds"},
+        {"field": "melting", "min": 165, "max": 180, "as_given": "165-180 C", "source": "tds"},
+        {"field": "tensile_modulus", "value": 2865, "as_given": "2,865 MPa", "source": "tds"},
+        {"field": "tensile_max", "value": 40, "source": "tds"},
+        {"field": "flexural_strength", "value": 73, "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "as_given": "1.75 +/- 0.02 mm and 2.85 +/- 0.02 mm", "source": "tds"},
+        {"field": "nozzle_temp", "min": 190, "max": 230, "as_given": "190-230 C", "source": "tds"},
+        {"field": "speed", "value": 40, "as_given": "40 mm/s", "source": "tds"},
+        {"field": "bed_temp", "min": 60, "max": 70, "as_given": "60-70 C", "source": "tds"},
+        {"field": "density", "value": 1.25, "source": "page"},
+        {"field": "nozzle_temp", "value": 220, "pm": 10, "as_given": "220 +/- 10 C", "source": "page"},
+        {"field": "bed_temp", "value": 60, "source": "page"},
+        {"field": "diameters", "text": "1.75, 2.85", "as_given": "1.75mm or 2.85mm", "source": "page"}
+      ]
+    },
+    {
+      "id": "matterhackers-pro-petg",
+      "name": "PRO Series PETG",
+      "type": "petg",
+      "note": "Left out as implausible for PETG: the tensile yield (10800 PSI), the flexural modulus (935 KPSI) and the flexural stress (24.7 KPSI). The elongation is given without saying at what point.",
+      "sources": {
+        "tds": {"url": "https://www.matterhackers.com/r/4b8JqK", "title": "MatterHackers PRO Series PETG technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.27, "test": "ASTM D792", "source": "tds"},
+        {"field": "glass_transition", "value": 80, "test": "ASTM D3418", "source": "tds"},
+        {"field": "hdt_045", "value": 65, "test": "ASTM D648", "as_given": "65 C at 66 PSI", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 20, "test": "ASTM D256", "as_given": "20 J/m", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "as_given": "1.75 +/- 0.05 mm and 2.85 +/- 0.05 mm", "source": "tds"},
+        {"field": "nozzle_temp", "min": 230, "max": 250, "as_given": "230-250 C", "source": "tds"},
+        {"field": "speed", "min": 30, "max": 150, "as_given": "30-150 mm/s", "source": "tds"},
+        {"field": "bed_temp", "value": 65, "source": "tds"}
+      ]
+    },
+    {
+      "id": "matterhackers-ryno",
+      "name": "PRO Series Ryno",
+      "type": "petg",
+      "note": "The data sheet names PETG as the raw material; the page calls it a copolyester and an alternative to PETG. Left out as implausible for PETG: the flexural modulus (603 KPSI) and flexural stress (17.8 KPSI). The elongation is given without saying at what point.",
+      "sources": {
+        "tds": {"url": "https://www.matterhackers.com/r/xomIDF", "title": "MatterHackers PRO Series Ryno technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"},
+        "page": {"url": "https://www.matterhackers.com/store/l/pro-series-ryno/sk/M6989PRZ", "title": "MatterHackers PRO Series Ryno product page", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.27, "test": "ASTM D792", "source": "tds"},
+        {"field": "glass_transition", "value": 80, "test": "ASTM D3418", "source": "tds"},
+        {"field": "hdt_045", "value": 71, "test": "ASTM D648", "as_given": "71 C at 66 PSI", "source": "tds"},
+        {"field": "tensile_yield", "value": 55.2, "test": "ASTM D638", "as_given": "8010 PSI", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 36, "test": "ASTM D256", "as_given": "36 J/m", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "as_given": "1.75 +/- 0.05 mm and 2.85 +/- 0.05 mm", "source": "tds"},
+        {"field": "nozzle_temp", "min": 235, "max": 255, "as_given": "235-255 C", "source": "tds"},
+        {"field": "speed", "min": 30, "max": 150, "as_given": "30-150 mm/s", "source": "tds"},
+        {"field": "bed_temp", "value": 65, "source": "tds"},
+        {"field": "nozzle_temp", "value": 240, "pm": 10, "as_given": "240 +/- 10 C", "source": "page"},
+        {"field": "bed_temp", "value": 65, "pm": 5, "as_given": "65 +/- 5 C", "source": "page"},
+        {"field": "speed", "min": 60, "max": 100, "as_given": "60 - 100 mm/s", "source": "page"},
+        {"field": "surface", "text": "LayerLock PEI, BuildTak or BuildTak PEI, blue painter's tape", "source": "page"}
+      ]
+    },
+    {
+      "id": "matterhackers-pro-nylon",
+      "name": "PRO Series Nylon",
+      "type": "pa6",
+      "note": "The sheet says only nylon; it is listed here with the PA6 nylons. Left out: the melting point (printed as 5 - 15, a melt-flow figure) and the elongation (no point named).",
+      "sources": {
+        "tds": {"url": "https://matterhackers.com/r/RczMCr", "title": "MatterHackers PRO Series Nylon technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.14, "test": "ASTM D792", "source": "tds"},
+        {"field": "hdt_045", "value": 102, "test": "ASTM D648", "as_given": "102 C at 66 PSI", "source": "tds"},
+        {"field": "tensile_yield", "value": 36.3, "test": "ASTM D638", "as_given": "5260 PSI", "source": "tds"},
+        {"field": "flexural_modulus", "value": 2520, "test": "ASTM D790", "as_given": "366 KPSI", "source": "tds"},
+        {"field": "flexural_strength", "value": 91.7, "test": "ASTM D790", "as_given": "13.3 KPSI", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 142, "test": "ASTM D256", "as_given": "142 J/m", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "as_given": "1.75 +/- 0.05 mm and 2.85 +/- 0.05 mm", "source": "tds"},
+        {"field": "surface", "text": "Glass with glue, Garolite or PEI", "source": "tds"},
+        {"field": "nozzle_temp", "min": 240, "max": 260, "as_given": "240-260 C", "source": "tds"},
+        {"field": "speed", "min": 30, "max": 150, "as_given": "30-150 mm/s", "source": "tds"},
+        {"field": "bed_temp", "value": 65, "source": "tds"},
+        {"field": "dry_temp", "value": 75, "as_given": "75 C for 8 hours", "source": "tds"},
+        {"field": "dry_time", "value": 8, "as_given": "8 hours", "source": "tds"}
+      ]
+    },
+    {
+      "id": "matterhackers-nylonx",
+      "name": "NylonX",
+      "type": "pa12-cf",
+      "note": "PA12 with carbon fibre, by the page. Left out: the 'Shore hardness' in MPa and the mould shrinkage (no unit). Heat deflection is listed as HDT/A. Print speed differs between the sheet and the page.",
+      "sources": {
+        "tds": {"url": "https://matterhackers.com/r/9UK0fw", "title": "MatterHackers NylonX technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"},
+        "page": {"url": "https://www.matterhackers.com/store/l/nylonx-carbon-fiber-nylon-filament-1.75mm/sk/MD5LDGS7", "title": "MatterHackers NylonX product page", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.0, "test": "ISO 1183", "as_given": "1.00 g/cm3", "source": "tds"},
+        {"field": "melting", "value": 180, "test": "ISO 11357", "source": "tds"},
+        {"field": "tensile_modulus", "value": 6000, "test": "ISO 527", "source": "tds"},
+        {"field": "tensile_max", "value": 100, "test": "ISO 527", "source": "tds"},
+        {"field": "charpy_unnotched", "value": 60, "test": "ISO 179/2-1eU", "source": "tds"},
+        {"field": "hdt_180", "value": 155, "test": "ISO 75", "as_given": "155 C (HDT/A)", "source": "tds"},
+        {"field": "service_temp", "min": 90, "max": 120, "test": "ISO 2578", "cond": "long term", "as_given": "90-120 C", "source": "tds"},
+        {"field": "service_temp", "value": 150, "test": "ISO 2578", "cond": "short term", "source": "tds"},
+        {"field": "flame", "text": "HB", "test": "ISO 1210", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "as_given": "1.75 +/- 0.05 mm and 2.85 +/- 0.05 mm", "source": "tds"},
+        {"field": "nozzle_temp", "min": 250, "max": 265, "as_given": "250-265 C", "source": "tds"},
+        {"field": "speed", "min": 35, "max": 45, "as_given": "35-45 mm/s", "source": "tds"},
+        {"field": "bed_temp", "min": 60, "max": 65, "as_given": "60-65 C", "source": "tds"},
+        {"field": "filler", "value": 20, "as_given": "20% chopped carbon fibres, approximately by weight", "source": "page"},
+        {"field": "nozzle_temp", "min": 250, "max": 265, "as_given": "250-265 C, 270 C for high-speed printers", "source": "page"},
+        {"field": "bed_temp", "min": 60, "max": 65, "cond": "Garolite", "as_given": "60-65 C", "source": "page"},
+        {"field": "bed_temp", "value": 80, "cond": "glass with glue stick", "as_given": "80 C", "source": "page"},
+        {"field": "speed", "min": 25, "max": 35, "as_given": "25-35 mm/s", "source": "page"},
+        {"field": "dry_temp", "min": 80, "max": 95, "as_given": "80-95 C", "source": "page"},
+        {"field": "dry_time", "min": 6, "max": 8, "as_given": "6 to 8 hours", "source": "page"},
+        {"field": "surface", "text": "Garolite, glass with adhesive, or PEI with adhesive", "source": "page"},
+        {"field": "hardened_nozzle", "text": "recommended", "source": "page"}
+      ]
+    },
+    {
+      "id": "matterhackers-nylong",
+      "name": "NylonG",
+      "type": "pa-gf",
+      "note": "PA12 with glass fibre, by the page. Left out: the 'Shore hardness' in MPa and the mould shrinkage (no unit). Heat deflection is listed as HDT/A.",
+      "sources": {
+        "tds": {"url": "https://matterhackers.com/r/eZ4iY1", "title": "MatterHackers NylonG technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"},
+        "page": {"url": "https://www.matterhackers.com/store/l/nylong-glass-fiber-filament/sk/M49RPFYR", "title": "MatterHackers NylonG product page", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.0, "test": "ISO 1183", "source": "tds"},
+        {"field": "melting", "value": 180, "test": "ISO 11357", "source": "tds"},
+        {"field": "tensile_modulus", "value": 4000, "test": "ISO 527", "source": "tds"},
+        {"field": "tensile_max", "value": 95, "test": "ISO 527", "source": "tds"},
+        {"field": "charpy_unnotched", "value": 80, "test": "ISO 179/2-1eU", "source": "tds"},
+        {"field": "hdt_180", "value": 160, "test": "ISO 75", "as_given": "160 C (HDT/A)", "source": "tds"},
+        {"field": "service_temp", "min": 90, "max": 120, "test": "ISO 2578", "cond": "long term", "as_given": "90-120 C", "source": "tds"},
+        {"field": "service_temp", "value": 150, "test": "ISO 2578", "cond": "short term", "source": "tds"},
+        {"field": "flame", "text": "HB", "test": "ISO 1210", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "as_given": "1.75 +/- 0.05 mm and 2.85 +/- 0.05 mm", "source": "tds"},
+        {"field": "nozzle_temp", "min": 250, "max": 265, "as_given": "Between 250 C and 265 C", "source": "tds"},
+        {"field": "speed", "value": 40, "as_given": "40 mm/s", "source": "tds"},
+        {"field": "bed_temp", "min": 60, "max": 70, "as_given": "60 C / 70 C", "source": "tds"},
+        {"field": "nozzle_temp", "value": 255, "pm": 10, "as_given": "255 +/- 10 C", "source": "page"},
+        {"field": "bed_temp", "value": 65, "source": "page"},
+        {"field": "filler", "value": 15, "as_given": "Glass-fill Percentage: 15%", "source": "page"},
+        {"field": "surface", "text": "Garolite preferred; glass with Magigoo if there is no Garolite", "source": "page"},
+        {"field": "hardened_nozzle", "text": "recommended", "source": "page"}
+      ]
+    },
+    {
+      "id": "matterhackers-nylonk",
+      "name": "NylonK",
+      "type": "pa6",
+      "note": "Nylon with Kevlar (aramid) fibre; no type fits it exactly. Left out: the flexural figures (84 KPSI and 2.9 KPSI do not fit each other), the elongation (no point named) and the abrasion figure (no unit or test).",
+      "sources": {
+        "tds": {"url": "https://matterhackers.com/r/mb8cT3", "title": "MatterHackers NylonK technical data sheet", "kind": "maker sheet", "version": "Last Updated 02/19/2024", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "hdt_045", "value": 113, "test": "ASTM D648", "as_given": "113 C at 66 psi", "source": "tds"},
+        {"field": "tensile_max", "value": 35.0, "test": "ASTM D638", "as_given": "5070 PSI", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 119, "test": "ASTM D256", "as_given": "119 J/m", "source": "tds"},
+        {"field": "density", "value": 1.13, "as_given": "1.13 g/cm3", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "as_given": "1.75 +/- 0.02 mm and 2.85 +/- 0.02 mm", "source": "tds"},
+        {"field": "nozzle_temp", "min": 250, "max": 265, "as_given": "250-265 C", "source": "tds"},
+        {"field": "bed_temp", "min": 65, "max": 75, "as_given": "65-75 C", "source": "tds"},
+        {"field": "dry_temp", "value": 75, "as_given": "75 C - 8 hours", "source": "tds"},
+        {"field": "dry_time", "value": 8, "as_given": "8 Hours", "source": "tds"},
+        {"field": "shelf_life", "min": 12, "as_given": "minimum shelf life will exceed 12 months", "source": "tds"},
+        {"field": "storage", "text": "Between 15 and 25 C in its original packaging, in a clean and dry place", "source": "tds"}
+      ]
+    }
+  ]
+}

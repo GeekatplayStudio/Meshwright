@@ -6,6 +6,7 @@
     <title>Meshwright — Geekatplay Studio</title>
     <link rel="icon" type="image/png" href="assets/icon.png">
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/knowledge.css">
     <!-- The start-up splash, styled here so it paints with the first frame: nothing in it
          waits for a script, a web font or the engine. The colours are the tokens on :root
          in style.css, which the page waits for anyway. Three.js is loaded at the end of
@@ -274,7 +275,7 @@
             <!-- Shown only while a folder is watched (incoming.js); a click opens the watch dialog. -->
             <button type="button" id="btnWatching" class="watch-chip hidden"><span class="watch-dot" aria-hidden="true"></span><span id="watchingLabel">Watching</span></button>
             <button id="btnComfyUI" class="btn" title="Install custom nodes into ComfyUI">ComfyUI Nodes</button>
-            <button id="btnHelp" class="btn" title="Keyboard shortcuts (?)">?</button>
+            <button id="btnHelp" class="btn" title="Help: filament and resin guide, keyboard shortcuts (?)">?</button>
             <button id="btnConsole" class="btn" title="Show activity log (Ctrl+`)">Console</button>
             <button id="btnBatch" class="btn" title="Fix every model in a folder, one after another, and save each fixed copy next to its original">Batch fix…</button>
             <button id="btnOpen" class="btn btn-primary" title="Open model (Ctrl+O)">Open model</button>
@@ -1591,6 +1592,7 @@
                             </div>
                             <label class="check"><input type="checkbox" id="chkThorough"><span>Check every layer (slower, exact)</span></label>
                             <button id="btnPrintCheck" class="btn btn-primary wide" disabled>Check this model</button>
+                            <button type="button" id="btnPrinterFit" class="btn wide" title="What fits this part on this printer, with the reasons">Which filament or resin suits it?</button>
                             <div id="printResult"></div>
                         </div>
                     </details>
@@ -2113,6 +2115,41 @@
     </div>
 </div>
 
+<!-- The filament and resin guide (knowledge.js), opened from ? (Help). It reads only, so there is no undo. -->
+<div class="modal hidden" id="knowledge" role="dialog" aria-modal="true" aria-labelledby="knTitle">
+    <div class="modal-card kn-card">
+        <button type="button" class="about-close" id="btnKnClose" title="Close (Esc)" aria-label="Close the guide">&times;</button>
+        <div class="kn-head">
+            <h2 id="knTitle">Filament and resin guide</h2>
+            <p id="knCoverage"></p>
+            <div class="kn-bar">
+                <div class="kn-tabs" id="knTabs" role="tablist" aria-label="What to show">
+                    <button type="button" role="tab" data-view="guide" aria-selected="true">Guide</button>
+                    <button type="button" role="tab" data-view="products" aria-selected="false" tabindex="-1">Products</button>
+                    <button type="button" role="tab" data-view="compare" id="knTabCompare" aria-selected="false" tabindex="-1">Compare<span id="knCount"></span></button>
+                    <button type="button" role="tab" data-view="fit" id="knTabFit" aria-selected="false" tabindex="-1">For my model</button>
+                </div>
+                <input type="search" id="knSearch" placeholder="Search, such as outdoor or TPU" aria-label="Search the guide">
+                <select id="knForm" aria-label="Filament or resin"><option value="">Filament and resin</option><option value="filament">Filament</option><option value="resin">Resin</option></select>
+                <select id="knType" class="hidden" aria-label="Kind of material"></select>
+                <select id="knMaker" class="hidden" aria-label="Maker"></select>
+                <label class="check hidden" id="knFairBox"><input type="checkbox" id="knFair"><span>Only what can be compared</span></label>
+                <button type="button" class="btn small hidden" id="btnKnClear">Clear</button>
+                <span class="kn-say" id="knSay" role="status"></span>
+            </div>
+        </div>
+        <div class="kn-browse" id="knBrowse">
+            <nav class="kn-list" id="knList" aria-label="Materials"></nav>
+            <div class="kn-page" id="knPage" tabindex="-1"></div>
+        </div>
+        <div class="kn-compare hidden" id="knCompare" tabindex="-1"></div>
+        <div class="kn-browse kf hidden" id="knFit">
+            <div class="kn-list kf-form" id="knFitForm"></div>
+            <div class="kn-page" id="knFitPage" tabindex="-1" aria-live="polite" aria-busy="false"></div>
+        </div>
+    </div>
+</div>
+
 <!-- My printers (myprinters.js): the printers this person owns, first in Print check's list.
      Kept in this PC's settings (engine/my_printers.py), not in the model, so there is no
      undo: Remove asks first, through #modal, which comes after this so it shows on top. -->
@@ -2460,5 +2497,7 @@
 <script src="js/batch.js"></script>
 <script src="js/updater.js"></script>
 <script src="js/resources.js"></script>
+<script src="js/knowledge.js"></script>
+<script src="js/filamentfit.js"></script>
 </body>
 </html>

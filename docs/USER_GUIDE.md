@@ -1689,6 +1689,70 @@ You are asked to confirm before anything with changes is thrown away. When the l
 the workspace is empty again. **New** (<kbd>Ctrl</kbd>+<kbd>N</kbd>) now opens a model in a new
 tab rather than closing the one you have.
 
+## Filament and resin guide
+
+Press <kbd>?</kbd> (or the **?** button), then **Filament and resin guide** at the top. It needs no model and no
+internet.
+
+- **Guide** explains each kind of material: what it is good for, what to avoid it for, benefits,
+  drawbacks, how to print it and any safety advice. TPU is split by hardness, from softer than 70A
+  up to 64D. Search for a name or a use, such as *outdoor*.
+- **Products** lists real filaments and resins. Filter them by kind or maker. Each figure shows the
+  test behind it, and the links at the bottom open the pages it was read from in your web browser.
+- **Compare** puts up to eight products side by side. Tick **Compare** on each one first. Your
+  choice is kept for next time.
+
+In the comparison:
+
+| You see | It means |
+|---|---|
+| **highest** | The largest of the figures tested the same way. Larger is not always better |
+| **different test** | Tested another way, so it cannot be compared with the rest of the row |
+| **no figure** | The maker does not give it, or we did not find it. It does not mean zero |
+
+Tick **Only what can be compared** to hide the rows where fewer than two figures match. Click a
+row's name to read what it means.
+
+The figures come from the makers' own test pieces. Your print also depends on your printer, your
+settings and which way up the part is printed. The guide does not cover every product sold.
+
+### For my model
+
+**For my model** in the guide, or **Which filament or resin suits it?** in **Print check**, sorts every
+filament or resin for the part you have open and the printer you chose.
+
+1. Say what the part is for: stiff or bending like rubber, outdoors, knocks, a weight that never comes
+   off, water, food, or easy to print. If it gets warm, type the hottest it gets.
+2. Look at **What your printer can do**. Where its maker says so, it is filled in, with a link to the
+   page. Fill in what is not known, and change what is different on yours. It is kept on this PC for
+   each printer, and **Undo** goes back to the maker's figure.
+3. Read the three groups. They run from A to Z, not best first.
+
+| Group | It means |
+|---|---|
+| **Fits** | Every rule passes, and every fact it rests on is known |
+| **Fits with care** | There is something to do or to check first, or a fact is not known. It says which |
+| **Does not fit** | At least one rule says no. It says which |
+
+Click a kind to see its reasons and its products. A kind goes where its most suitable product goes, so
+look at the count on the right: *2 of 19 products fit* means the other 17 do not, or need care.
+
+With a model open, its size and thin walls are looked at too. With none, only your answers and the
+printer are used.
+
+The rules are fixed, and the same for everybody. They do not work out how strong your part is, and they
+are not a test of it: print a small piece first when it matters. Nothing is chosen for you, and no
+setting is changed.
+
+### Adding or correcting a product
+
+The data is in `engine/data/knowledge`, one file for each maker under `products`. Every figure needs
+a source with its address and the date it was read. Leave out what the maker does not say. Then run
+`python -m engine.knowledge`, which lists anything wrong.
+
+The rules of **For my model** are in `fit_rules.json` in the same folder, and what printers can do is in
+`engine/data/printer_limits.json`. Check both with `python -m engine.filament_fit`.
+
 ## Keyboard
 
 Press <kbd>?</kbd> at any time for the full list. The ones worth learning:

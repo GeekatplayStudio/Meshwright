@@ -43,11 +43,11 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
         "export_model", "export_textures", "make_model_pack", "export_report", "export_checkup", "check_base",
         "batch_fix_folder", "batch_status", "batch_control",
         "preview_cuts", "cuts_savings", "check_motion", "make_cuts", "fit_strip", "fit_strip_current",
-        "fit_strip_answer"}
+        "fit_strip_answer", "find_materials", "material_details", "compare_materials", "materials_for_model"}
     for tool in tools.tools:
         assert tool.description and tool.annotations is not None, tool.name
     # docs/MCP.md and the README give this count; change them with it.
-    assert len(tools.tools) == 105
+    assert len(tools.tools) == 109
     looks = {t.name for t in tools.tools if t.annotations.read_only_hint}
     assert {"analyze", "snapshot", "check_printer", "check_walls", "colour_info", "states"} <= looks
     assert not looks & {"repair", "export_model", "thicken_walls", "close_model"}
@@ -553,3 +553,30 @@ def test_a_folder_left_by_a_server_that_is_gone_is_swept_at_start_and_live_ones_
     finally:
         ws.close()
     assert not os.path.exists(ws.park_root)
+
+
+def test_an_assistant_can_look_up_and_compare_materials():
+    async def work(client):
+        found = await _json(client, "find_materials", {"search": "ninjatek"})
+        ids = [line.split(" = ")[0] for line in found["products"]][:2]
+        one = await _json(client, "material_details", {"material_id": ids[0]})
+        assert one["product"]["id"] == ids[0] and one["product"]["sources"]
+        both = await _json(client, "compare_materials", {"product_ids": ids})
+        assert both["success"] and [p["id"] for p in both["products"]] == ids
+        alone = await _json(client, "compare_materials", {"product_ids": ids[:1]})
+        assert alone["success"] is False and "at least two" in alone["error"]
+    _session(work)
+
+
+def test_an_assistant_gets_the_three_groups_and_no_best_one():
+    async def work(client):
+        ask = {"printer_id": "creality|ender 3 v3", "needs": ["outdoors"], "feel": "stiff",
+               "printer_limits": {"enclosure": "enclosed", "nozzle_max": 300, "bed_max": 110}}
+        got = await _json(client, "materials_for_model", ask)
+        assert got["success"] and list(got["groups"]) == ["fits", "care", "no"] and "best" not in got
+        assert "asa" in [k["kind"] for k in got["groups"]["fits"]] and "pla" in [k["kind"] for k in got["groups"]["no"]]
+        wrong = await _json(client, "materials_for_model", {**ask, "needs": ["pretty"]})
+        assert wrong["success"] is False and "outdoors" in wrong["error"]
+        none = await _json(client, "materials_for_model", {"needs": ["outdoors"]})
+        assert none["success"] is False and "printer" in none["error"]
+    _session(work)

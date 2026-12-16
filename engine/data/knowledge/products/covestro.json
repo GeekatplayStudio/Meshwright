@@ -1,0 +1,61 @@
+{
+  "maker": "covestro",
+  "products": [
+    {
+      "id": "covestro-novamid-id1030-cf10",
+      "name": "Novamid ID1030 CF10",
+      "type": "pa6-cf",
+      "note": "A DSM sheet; DSM's 3D-printing materials went to Covestro in 2021 and to Stratasys in 2023, by the Stratasys page. PA6/66 with carbon fibre. The leaflet labels the Y-X strain at yield as a stress, so that figure and two others, whose numbers the leaflet prints with a gap, are read from the provisional data sheet. The leaflet text gives the heat deflection of 184 C at 1.8 MPa, while its table gives 184 C at 0.45 MPa and 153 C at 1.8 MPa; the table is followed.",
+      "sources": {
+        "tds": {"url": "https://www.dream3d.co.uk/wp-content/uploads/2022/12/dsm-lmt_productleaflet_novamid_id1030_cf10-f.pdf", "title": "Novamid ID1030 CF10 product leaflet, DSM, copy on a reseller site", "kind": "copy of maker sheet", "version": "Doc 0003-01, copyright 2020", "checked": "2026-12-16"},
+        "pds": {"url": "https://matterhackers.com/r/vqZYaq", "title": "Novamid ID 1030-CF10 provisional property data, DSM, copy on the MatterHackers site", "kind": "copy of maker sheet", "version": "Print Date 2019-01-09", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "filler", "value": 10, "as_given": "10% carbon fiber", "source": "tds"},
+        {"field": "density", "value": 1.17, "test": "ISO 1183", "state": "dry", "as_given": "1170 kg/m3", "source": "tds"},
+        {"field": "tensile_modulus", "value": 7570, "test": "ISO 527-1/-2", "specimen": "moulded", "state": "dry", "source": "tds"},
+        {"field": "tensile_yield", "value": 110, "test": "ISO 527-1/-2", "specimen": "moulded", "state": "dry", "source": "tds"},
+        {"field": "elongation_yield", "value": 2.8, "test": "ISO 527-1/-2", "specimen": "moulded", "state": "dry", "source": "tds"},
+        {"field": "tensile_break", "value": 110, "test": "ISO 527-1/-2", "specimen": "moulded", "state": "dry", "source": "tds"},
+        {"field": "elongation_break", "value": 3, "test": "ISO 527-1/-2", "specimen": "moulded", "state": "dry", "source": "tds"},
+        {"field": "tensile_modulus", "value": 7630, "test": "ISO 527-1/-2", "specimen": "printed", "direction": "flat", "cond": "X-X direction", "source": "tds"},
+        {"field": "tensile_yield", "value": 110, "test": "ISO 527-1/-2", "specimen": "printed", "direction": "flat", "cond": "X-X direction", "source": "tds"},
+        {"field": "elongation_yield", "value": 2.5, "test": "ISO 527-1/-2", "specimen": "printed", "direction": "flat", "cond": "X-X direction", "source": "pds"},
+        {"field": "tensile_break", "value": 110, "test": "ISO 527-1/-2", "specimen": "printed", "direction": "flat", "cond": "X-X direction", "source": "tds"},
+        {"field": "elongation_break", "value": 2.2, "test": "ISO 527-1/-2", "specimen": "printed", "direction": "flat", "cond": "X-X direction", "source": "pds"},
+        {"field": "tensile_modulus", "value": 2720, "test": "ISO 527-1/-2", "specimen": "printed", "direction": "flat", "cond": "Y-X direction", "source": "tds"},
+        {"field": "tensile_yield", "value": 63, "test": "ISO 527-1/-2", "specimen": "printed", "direction": "flat", "cond": "Y-X direction", "source": "tds"},
+        {"field": "tensile_break", "value": 58, "test": "ISO 527-1/-2", "specimen": "printed", "direction": "flat", "cond": "Y-X direction", "source": "tds"},
+        {"field": "elongation_break", "value": 4.5, "test": "ISO 527-1/-2", "specimen": "printed", "direction": "flat", "cond": "Y-X direction", "source": "tds"},
+        {"field": "elongation_yield", "value": 3, "test": "ISO 527-1/-2", "specimen": "printed", "direction": "flat", "cond": "Y-X direction", "source": "pds"},
+        {"field": "melting", "value": 200, "test": "ISO 11357-1/-3", "state": "dry", "source": "tds"},
+        {"field": "glass_transition", "value": 58, "test": "ISO 11357-1/-2", "state": "dry", "source": "tds"},
+        {"field": "hdt_180", "value": 153, "test": "ISO 75-1/-2", "state": "dry", "source": "tds"},
+        {"field": "hdt_045", "value": 184, "test": "ISO 75-1/-2", "state": "dry", "source": "tds"}
+      ]
+    },
+    {
+      "id": "covestro-arnitel-id2045",
+      "name": "Arnitel ID 2045",
+      "type": "tpc",
+      "note": "A DSM provisional sheet; DSM's 3D-printing materials went to Covestro in 2021 and to Stratasys in 2023, by the Stratasys page. The printed bars were laid in two raster directions. Humidity absorption and the electrical figures are not entered.",
+      "sources": {
+        "tds": {"url": "https://matterhackers.com/r/kVK5ym", "title": "Arnitel ID 2045 property data (provisional), DSM, copy on the MatterHackers site", "kind": "copy of maker sheet", "version": "Print Date 2018-12-13", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "melting", "value": 158, "test": "ISO 11357-1/-3", "source": "tds"},
+        {"field": "glass_transition", "value": -35, "test": "ISO 11357-1/-2", "source": "tds"},
+        {"field": "vicat", "value": 90, "test": "ISO 306", "load": "10 N", "cond": "50 C/h", "source": "tds"},
+        {"field": "density", "value": 1.1, "test": "ISO 1183", "as_given": "1100 kg/m3", "source": "tds"},
+        {"field": "shore_d", "value": 34, "test": "ISO 868", "cond": "read after 3 s", "source": "tds"},
+        {"field": "tensile_max", "value": 8, "test": "ISO 527-1/-2", "specimen": "printed", "cond": "0-90 degree raster", "source": "tds"},
+        {"field": "tensile_max", "value": 7.6, "test": "ISO 527-1/-2", "specimen": "printed", "cond": "45-45 degree raster", "source": "tds"},
+        {"field": "tensile_modulus", "value": 29, "test": "ISO 527-1/-2", "specimen": "printed", "cond": "0-90 degree raster", "source": "tds"},
+        {"field": "tensile_modulus", "value": 29, "test": "ISO 527-1/-2", "specimen": "printed", "cond": "45-45 degree raster", "source": "tds"},
+        {"field": "elongation_break", "value": 350, "test": "ISO 527-1/-2", "specimen": "printed", "cond": "0-90 degree raster", "source": "tds"},
+        {"field": "elongation_break", "value": 390, "test": "ISO 527-1/-2", "specimen": "printed", "cond": "45-45 degree raster", "source": "tds"},
+        {"field": "skin", "text": "Passed the ISO irritation, ISO cytotoxicity and USP VI tests, as the sheet says", "source": "tds"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+ "about": "The rules of 'For my model' in the filament and resin guide (engine/filament_fit.py). Plain rules, read from top to bottom, the same for everybody. Nothing here is learned from prints or people. A kind a list does not name gets that list's 'other' answer. Where a product's own page says something, the page wins over the lists here.",
+ "groups": [["fits", "Fits"], ["care", "Fits with care"], ["no", "Does not fit"]],
+ "limits": {
+  "heat_spare_c": 10,
+  "kin": 3,
+  "closed_box_c": 60,
+  "thin_share": 0.01,
+  "large_mm": 150
+ },
+ "limits_why": {
+  "heat_spare_c": "The plastic's own softening figure must be this much above the heat you type.",
+  "kin": "When a maker gives no softening figure, this many other products of the kind, all softening sooner, are enough to say no.",
+  "closed_box_c": "A chamber figure up to this is taken as a closed, warm printer. Above it the printer has to heat its chamber.",
+  "thin_share": "The share of the model's surface that Print check would call thin enough to break on this printer, before thin walls are mentioned.",
+  "large_mm": "From this length on the longest side, warping is mentioned."
+ },
+ "always": [
+  {"level": "no", "why": "A support material, not for the part itself.", "kinds": ["pva", "bvoh", "breakaway"]},
+  {"level": "care", "why": "Sold mostly as a support that dissolves in limonene.", "kinds": ["hips"]},
+  {"level": "care", "why": "Made to carry a small current. Choose it only when you need that.", "kinds": ["conductive"]},
+  {"level": "care", "why": "Made to lead static away. Choose it only when you need that.", "kinds": ["esd", "resin-esd"]},
+  {"level": "care", "why": "Made to burn away for metal casting. Weak as a finished part.", "kinds": ["resin-cast"]},
+  {"level": "care", "why": "Made for a named dental or medical use, with the printer and steps its maker lists.", "kinds": ["resin-dental"]},
+  {"level": "care", "why": "Gives off dangerous gas when overheated. Only with the maker's settings.", "kinds": ["pvdf", "pom"]},
+  {"level": "care", "why": "Only a few printers can feed it. Read the maker's list of printers first.", "kinds": ["tpu-soft"]},
+  {"level": "care", "why": "The print is not metal yet. A furnace service has to bake it, and it shrinks a lot there.", "kinds": ["metal-sinter"]}
+ ],
+ "feel": {
+  "any": {"label": "No matter", "rules": [], "other": null},
+  "stiff": {
+   "label": "Stiff",
+   "rules": [
+    {"level": "no", "why": "Flexible: it does not stay stiff.", "kinds": ["tpu-95a", "tpu-90a", "tpu-85a", "tpu-75a", "tpu-soft", "tpu-foam", "tpe", "tpc", "peba", "resin-flex", "resin-elastic"]},
+    {"level": "care", "why": "Firm, but it gives under a load.", "kinds": ["tpu-hard", "tpu-filled", "pp", "pha", "resin-tough", "resin-cast"]},
+    {"level": "care", "why": "Tough and bendable rather than stiff, and softer in damp air.", "kinds": ["pa6", "pa12"]},
+    {"level": "care", "why": "Sold in stiff and in flexible kinds: look at the product.", "kinds": ["esd", "conductive", "flame", "resin-dental", "resin-skin", "resin-plant"]}
+   ],
+   "other": {"level": "fits", "why": "A stiff material."}
+  },
+  "rubber": {
+   "label": "Bends like rubber",
+   "rules": [
+    {"level": "fits", "why": "Bends and springs back like rubber.", "kinds": ["tpu-95a", "tpu-90a", "tpu-85a", "tpu-75a", "tpu-soft", "tpu-foam", "tpe", "peba", "resin-flex", "resin-elastic"]},
+    {"level": "care", "why": "Firm: it gives a little, and only thin parts really bend.", "kinds": ["tpu-hard", "tpu-filled", "tpc"]},
+    {"level": "care", "why": "Bends many times as a thin hinge, but it is not rubbery.", "kinds": ["pp"]},
+    {"level": "care", "why": "Sold in stiff and in flexible kinds: look at the product.", "kinds": ["esd", "conductive", "resin-dental", "resin-skin"]}
+   ],
+   "other": {"level": "no", "why": "It does not bend like rubber."}
+  }
+ },
+ "needs": [
+  {
+   "id": "outdoors", "label": "Stays outdoors", "hint": "Sun and rain for months.",
+   "rules": [
+    {"level": "fits", "why": "Stands up to sun and weather.", "kinds": ["asa", "asa-fibre", "asa-foam", "pmma", "pvdf"]},
+    {"level": "fits", "why": "Used for parts outdoors and in damp places.", "kinds": ["petg", "petg-cf", "pa12-cf"]},
+    {"level": "no", "why": "PLA weakens in sunlight and softens in summer heat.", "kinds": ["pla", "pla-tough", "pla-fast", "pla-matte", "pla-silk", "pla-wood", "pla-metal", "pla-stone", "pla-cf", "pla-gf", "pla-foam", "pla-glow"]},
+    {"level": "care", "why": "Better in heat than plain PLA, but still PLA, which weakens in sunlight.", "kinds": ["pla-ht"]},
+    {"level": "no", "why": "Yellows and gets brittle in sunlight.", "kinds": ["abs", "abs-fibre", "resin-standard", "resin-fast", "resin-clear"]},
+    {"level": "no", "why": "Breaks down over time outdoors.", "kinds": ["pha"]},
+    {"level": "no", "why": "Not made for long use outdoors.", "kinds": ["resin-flex"]}
+   ],
+   "other": {"level": "care", "why": "The guide does not say how it lasts in sun and rain. Ask the maker."}
+  },
+  {
+   "id": "knocks", "label": "Takes knocks", "hint": "Dropped, hit or bumped.",
+   "rules": [
+    {"level": "fits", "why": "Takes knocks well.", "kinds": ["pla-tough", "petg", "pctg", "cpe", "abs", "asa", "pc", "pc-blend", "pa6", "pa12", "pa-gf", "resin-tough"]},
+    {"level": "fits", "why": "Soaks up knocks: it gives and springs back.", "kinds": ["tpu-hard", "tpu-95a", "tpu-90a", "tpu-85a", "tpu-75a", "tpu-soft", "tpu-foam", "tpu-filled", "tpe", "tpc", "peba", "resin-flex", "resin-elastic"]},
+    {"level": "care", "why": "Less tough than the same plastic without fibre.", "kinds": ["petg-cf", "petg-gf", "abs-fibre", "asa-fibre", "pet-cf", "pa6-cf", "pa12-cf"]},
+    {"level": "care", "why": "Takes knocks better than standard resin, but the name has no fixed meaning. Compare the figures.", "kinds": ["resin-abs"]},
+    {"level": "no", "why": "Brittle: it snaps when hit or dropped.", "kinds": ["pla", "pla-fast", "pla-ht", "pla-matte", "pla-metal", "pla-stone", "pla-cf", "pla-gf", "pla-glow", "pet-gf", "pmma", "ppa", "pps", "resin-standard", "resin-fast", "resin-water", "resin-rigid", "resin-ht", "resin-model"]},
+    {"level": "no", "why": "Weak: not for parts that get hit.", "kinds": ["pla-silk", "pla-wood", "pla-foam", "asa-foam", "pvb", "conductive", "resin-cast"]},
+    {"level": "no", "why": "The fibre costs it the toughness of plain polycarbonate.", "kinds": ["pc-fibre"]}
+   ],
+   "other": {"level": "care", "why": "The guide does not say how it takes knocks. Compare the figures."}
+  },
+  {
+   "id": "load", "label": "Holds a weight all the time", "hint": "A shelf bracket or a hook, for months.",
+   "rules": [
+    {"level": "fits", "why": "Made for parts that work under load.", "kinds": ["pet-cf", "pa6-cf", "pa-gf", "ppa", "asa-fibre", "pei", "pekk", "peek", "resin-rigid"]},
+    {"level": "no", "why": "PLA slowly gives way under a steady load.", "kinds": ["pla", "pla-fast", "pla-matte", "pla-silk", "pla-wood", "pla-metal", "pla-stone", "pla-foam", "pla-glow"]},
+    {"level": "care", "why": "Still PLA, which slowly gives way under a steady load.", "kinds": ["pla-tough", "pla-ht", "pla-cf", "pla-gf"]},
+    {"level": "no", "why": "Flexible: it gives way under a load.", "kinds": ["tpu-95a", "tpu-90a", "tpu-85a", "tpu-75a", "tpu-soft", "tpu-foam", "tpe", "tpc", "peba", "resin-flex", "resin-elastic"]},
+    {"level": "care", "why": "Gets softer in damp air, so it gives more under a load.", "kinds": ["pa6"]},
+    {"level": "no", "why": "Weak: not for parts under load.", "kinds": ["asa-foam", "pvb", "conductive", "resin-cast", "resin-plant"]},
+    {"level": "no", "why": "Slowly bends under a constant heavy load.", "kinds": ["resin-abs"]},
+    {"level": "care", "why": "Many of these slowly bend under a constant heavy load.", "kinds": ["resin-tough"]}
+   ],
+   "other": {"level": "care", "why": "The guide does not say how it holds a steady load. Test a part first."}
+  },
+  {
+   "id": "water", "label": "Stays wet", "hint": "In water, or wet most of the time.",
+   "rules": [
+    {"level": "fits", "why": "Stands up to water.", "kinds": ["petg", "asa", "psu", "pp", "pp-fibre", "pvdf", "pps"]},
+    {"level": "fits", "why": "Takes up little water.", "kinds": ["pet", "pet-cf", "pet-gf", "pa12", "pa12-cf"]},
+    {"level": "care", "why": "Takes up water and gets softer.", "kinds": ["pa6", "pa6-cf", "pa-gf"]},
+    {"level": "no", "why": "The wood in it takes up water.", "kinds": ["pla-wood"]},
+    {"level": "no", "why": "Breaks down in water over time.", "kinds": ["pha"]},
+    {"level": "no", "why": "Can crack or swell when it stays wet.", "kinds": ["resin-water"]}
+   ],
+   "other": {"level": "care", "why": "The guide does not say how it does in water. Ask the maker."}
+  },
+  {
+   "id": "easy", "label": "Easy to print", "hint": "For a first print, or a printer that is not tuned.",
+   "rules": [
+    {"level": "fits", "why": "Easy to print.", "kinds": ["pla", "pla-tough", "pla-fast", "pla-matte", "petg", "petg-fast", "pvb"]},
+    {"level": "fits", "why": "One of the everyday resins.", "kinds": ["resin-standard", "resin-fast", "resin-abs", "resin-water", "resin-plant"]},
+    {"level": "no", "why": "Hard to print. Not one to start with.", "kinds": ["pet", "tpu-75a", "tpu-soft", "tpe", "pa6", "pc", "pp", "pom", "ppa", "psu", "pei", "pekk", "peek", "pvdf", "metal-sinter"]}
+   ],
+   "other": {"level": "care", "why": "Takes some practice. Read how to print it first."}
+  }
+ ],
+ "heat": {
+  "soft": ["tpu-hard", "tpu-95a", "tpu-90a", "tpu-85a", "tpu-75a", "tpu-soft", "tpu-foam", "tpu-filled", "tpe", "tpc", "peba", "resin-flex", "resin-elastic"],
+  "soft_why": "It bends at any heat, so a softening test says little about it. Ask the maker how warm it may get."
+ },
+ "food": {
+  "label": "Touches food",
+  "hint": "Short contact only. Layer lines hold germs.",
+  "no_phrases": ["not FDA conform", "does not recommend", "non-suitable use", "not food-contact", "compliant: no"],
+  "said_no": "The maker says it is not for food.",
+  "said_yes": "Only for short contact: layer lines hold germs, and the nozzle and colour count too. What we hold:",
+  "silent": "The maker does not say it may touch food."
+ },
+ "model": {
+  "thin": {"why": "Your model has thin walls, and this snaps easily when thin.", "kinds": ["pla", "pla-matte", "pla-silk", "pla-wood", "pla-metal", "pla-stone", "pla-cf", "pla-gf", "pla-foam", "pla-glow", "pet-gf", "pmma", "ppa", "pps", "resin-standard", "resin-fast", "resin-water", "resin-ht", "resin-model", "resin-cast"]},
+  "large": {"why": "Your model is large, and this warps. Use a brim.", "kinds": ["abs", "asa", "hips", "pa6", "pc", "pc-blend", "pp", "pha", "pom", "pmma", "pvdf", "peek", "metal-sinter"]}
+ },
+ "rules": {
+  "use": "what it is made for", "feel": "stiff or bendy", "outdoors": "outdoors", "knocks": "knocks", "load": "weight", "water": "water", "easy": "easy to print", "heat": "heat", "food": "food",
+  "thin": "thin walls", "large": "size", "nozzle": "nozzle heat", "bed": "bed heat", "chamber": "heated chamber", "closed": "closed printer", "wear": "nozzle wear", "feed": "direct drive", "nozzle size": "nozzle size", "width": "filament width", "light": "light", "sold": "no longer sold", "held": "products held"
+ },
+ "printer": {
+  "closed": ["abs", "abs-fibre", "asa", "asa-fibre", "asa-foam", "hips", "pa6", "pa12", "pc", "pc-blend", "pc-fibre", "pmma", "metal-sinter"],
+  "hot_chamber": ["psu", "pei", "pekk", "peek"],
+  "hardened": ["pla-cf", "pla-gf", "pla-metal", "pla-glow", "petg-cf", "petg-gf", "pet-cf", "pet-gf", "abs-fibre", "asa-fibre", "pa6-cf", "pa12-cf", "pa-gf", "ppa", "pc-fibre", "pp-fibre", "pps", "tpu-filled", "metal-sinter"],
+  "direct_required": ["tpu-75a", "tpu-soft", "tpe"],
+  "direct": ["tpu-95a", "tpu-90a", "tpu-85a", "tpu-foam", "tpu-filled", "tpc", "peba"]
+ }
+}

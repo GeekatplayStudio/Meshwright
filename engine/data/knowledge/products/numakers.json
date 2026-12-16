@@ -1,0 +1,50 @@
+{
+  "maker": "numakers",
+  "products": [
+    {
+      "id": "numakers-pla-plus",
+      "name": "PLA+",
+      "type": "pla",
+      "note": "The data sheet linked for this product is titled Numakers PLA. Its elongation is printed with a wrong test method and is left out. So is its softening figure (80-90 °C): it is far above the sheet's own glass transition, with no word of heat treatment, and the product page says 60 °C.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0740/4643/9732/files/PLA_TDS.pdf?v=1788392242", "title": "Numakers PLA technical data sheet", "kind": "maker sheet", "version": "v1.0", "checked": "2026-12-16"},
+        "page": {"url": "https://numakers.com/products/pla-filament", "title": "Numakers PLA+ product page", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.24, "test": "ASTM D792", "source": "tds"},
+        {"field": "tensile_break", "value": 50, "test": "ASTM D638", "source": "tds"},
+        {"field": "tensile_modulus", "value": 2315, "test": "ASTM D638", "source": "tds"},
+        {"field": "flexural_strength", "value": 126, "test": "ASTM D790", "source": "tds"},
+        {"field": "flexural_modulus", "value": 4357, "test": "ASTM D790", "source": "tds"},
+        {"field": "glass_transition", "min": 55, "max": 60, "test": "ASTM D3418", "as_given": "55-60 C", "source": "tds"},
+        {"field": "diameters", "text": "1.75", "as_given": "1.75 mm +/- 0.03 mm", "source": "page"},
+        {"field": "nozzle_temp", "min": 200, "max": 220, "as_given": "200-220 C", "source": "page"},
+        {"field": "bed_temp", "min": 40, "max": 60, "as_given": "40-60 C", "source": "page"},
+        {"field": "speed", "max": 300, "as_given": "Up to 300 mm/s", "source": "page"},
+        {"field": "fan", "value": 100, "as_given": "100 % fan", "source": "page"},
+        {"field": "surface", "text": "PEI; glass, tape or glue stick", "source": "page"},
+        {"field": "enclosure", "text": "not needed", "source": "page"},
+        {"field": "hardened_nozzle", "text": "not needed", "source": "page"},
+        {"field": "service_temp", "value": 60, "as_given": "Temperature resistance 60 C", "source": "page"}
+      ]
+    },
+    {
+      "id": "numakers-petg",
+      "name": "PETG",
+      "type": "petg",
+      "note": "The sheet is on the maker's own file store, in the same folder and naming as its PLA sheet. Its elongation is printed with a wrong test method and is left out.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0740/4643/9732/files/PETG_TDS.pdf", "title": "Numakers PETG technical data sheet", "kind": "maker sheet", "version": "v1.0", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.27, "test": "ASTM D792", "source": "tds"},
+        {"field": "tensile_break", "value": 48, "test": "ASTM D638", "source": "tds"},
+        {"field": "tensile_modulus", "value": 2000, "test": "ASTM D638", "source": "tds"},
+        {"field": "flexural_strength", "value": 67, "test": "ASTM D790", "source": "tds"},
+        {"field": "flexural_modulus", "value": 2100, "test": "ASTM D790", "source": "tds"},
+        {"field": "glass_transition", "value": 80, "test": "ASTM D3418", "source": "tds"},
+        {"field": "hdt_045", "value": 70, "test": "ASTM E2092", "as_given": "70 C at 0.45 MPa (66 psi)", "source": "tds"}
+      ]
+    }
+  ]
+}

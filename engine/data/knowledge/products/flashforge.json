@@ -1,0 +1,97 @@
+{"maker": "flashforge", "products": [
+  {"id": "flashforge-hs-pla", "name": "HS PLA", "type": "pla-fast", "note": "The data sheet's table of printing conditions is empty, so the printing figures come from the maker's filament guide. The guide's tensile figure differs from the sheet's.",
+   "sources": {"tds": {"url": "https://www.123-3d.nl/pdf/Flashforge_HS_PLA_TDS_EN.pdf", "title": "HS PLA Filament technical data sheet", "kind": "copy of maker sheet", "checked": "2026-12-16"}, "guide": {"url": "https://wiki.flashforge.com/resource/common_resources/flashforge_filament_guide.pdf", "title": "Flashforge Filament Guides", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "density", "min": 1.25, "max": 1.26, "test": "ISO 1183", "source": "tds"},
+    {"field": "water_uptake", "max": 0.3, "test": "ISO 62", "load": "23 °C, 24 h", "source": "tds"},
+    {"field": "tensile_max", "min": 45, "max": 49, "test": "ISO 527", "specimen": "printed", "direction": "flat", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "tensile_max", "min": 35, "max": 40, "test": "ISO 527", "specimen": "printed", "direction": "on edge", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "elongation_break", "min": 10.5, "max": 15.5, "test": "ISO 527", "specimen": "printed", "direction": "flat", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "elongation_break", "min": 5, "max": 8, "test": "ISO 527", "specimen": "printed", "direction": "on edge", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "tensile_modulus", "min": 2000, "max": 2100, "test": "ISO 527", "specimen": "printed", "direction": "flat", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "tensile_modulus", "min": 1950, "max": 2050, "test": "ISO 527", "specimen": "printed", "direction": "on edge", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "flexural_strength", "min": 70, "max": 80, "test": "ISO 178", "specimen": "printed", "direction": "flat", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "hdt_045", "value": 53, "test": "ISO 75", "specimen": "printed", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "service_temp", "value": 50, "test": "IEC 60216", "source": "tds"},
+    {"field": "storage", "text": "Keep the pack closed and undamaged, reseal part-used spools, and use it up soon after opening: moisture, air and UV age it.", "source": "tds"},
+    {"field": "tensile_max", "min": 50, "max": 60, "source": "guide", "note": "the maker's filament guide; no test named"},
+    {"field": "flexural_strength", "min": 75, "max": 79, "source": "guide", "note": "the maker's filament guide; no test named"},
+    {"field": "nozzle_temp", "min": 190, "max": 220, "source": "guide"},
+    {"field": "bed_temp", "min": 25, "max": 60, "source": "guide"},
+    {"field": "speed", "min": 60, "max": 150, "source": "guide"}
+   ]},
+  {"id": "flashforge-hs-petg", "name": "HS PETG", "type": "petg-fast",
+   "sources": {"tds": {"url": "https://www.123-3d.nl/pdf/Flashforge_HS_PETG_TDS_EN.pdf", "title": "HS PETG Filament technical data sheet", "kind": "copy of maker sheet", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "density", "min": 1.27, "max": 1.28, "test": "ISO 1183", "source": "tds"},
+    {"field": "water_uptake", "max": 0.2, "test": "ISO 62", "load": "23 °C, 24 h", "source": "tds"},
+    {"field": "tensile_max", "min": 41, "max": 45, "test": "ISO 527", "specimen": "printed", "direction": "flat", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "elongation_break", "min": 10, "max": 12, "test": "ISO 527", "specimen": "printed", "direction": "flat", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "tensile_modulus", "min": 1400, "max": 1500, "test": "ISO 527", "specimen": "printed", "direction": "flat", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "flexural_strength", "min": 64, "max": 66, "test": "ISO 178", "specimen": "printed", "direction": "flat", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "hdt_045", "value": 68, "test": "ISO 75", "specimen": "printed", "cond": "100 % infill at 45°, 0.4 mm nozzle, Flashforge Adventurer 5M", "source": "tds"},
+    {"field": "service_temp", "value": 65, "test": "IEC 60216", "source": "tds"},
+    {"field": "nozzle_temp", "min": 220, "max": 260, "source": "tds"},
+    {"field": "bed_temp", "max": 60, "as_given": "Room temperature~60℃", "source": "tds"},
+    {"field": "nozzle_min", "value": 0.4, "source": "tds", "note": "the sheet lists 0.4 and 0.6 mm nozzles and recommends 0.4"},
+    {"field": "fan", "min": 50, "max": 100, "source": "tds"},
+    {"field": "speed", "min": 100, "max": 350, "source": "tds"},
+    {"field": "surface", "text": "Glass, PEI or carbon-fibre plate.", "source": "tds"},
+    {"field": "storage", "text": "Keep the pack closed and undamaged, reseal part-used spools, and use it up soon after opening: moisture, air and UV age it.", "source": "tds"}
+   ]},
+  {"id": "flashforge-asa", "name": "ASA", "type": "asa", "note": "Figures from the maker's filament guide, a table for several filaments; the guide has no separate data sheet for ASA.",
+   "sources": {"guide": {"url": "https://wiki.flashforge.com/resource/common_resources/flashforge_filament_guide.pdf", "title": "Flashforge Filament Guides", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "min": 42, "max": 45, "source": "guide", "note": "no test named in the guide"},
+    {"field": "flexural_strength", "min": 75, "max": 79, "source": "guide", "note": "no test named in the guide"},
+    {"field": "nozzle_temp", "min": 240, "max": 260, "source": "guide"},
+    {"field": "bed_temp", "min": 100, "max": 120, "source": "guide"},
+    {"field": "speed", "min": 40, "max": 60, "source": "guide"}
+   ]},
+  {"id": "flashforge-abs", "name": "ABS", "type": "abs", "note": "Figures from the maker's filament guide, a table for several filaments.",
+   "sources": {"guide": {"url": "https://wiki.flashforge.com/resource/common_resources/flashforge_filament_guide.pdf", "title": "Flashforge Filament Guides", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "min": 35, "max": 40, "source": "guide", "note": "no test named in the guide"},
+    {"field": "flexural_strength", "min": 65, "max": 70, "source": "guide", "note": "no test named in the guide"},
+    {"field": "nozzle_temp", "min": 220, "max": 240, "source": "guide"},
+    {"field": "bed_temp", "min": 100, "max": 110, "source": "guide"},
+    {"field": "speed", "min": 40, "max": 60, "source": "guide"}
+   ]},
+  {"id": "flashforge-pa6-cf", "name": "PA6-CF", "type": "pa6-cf", "note": "Drying and chamber advice from the maker's carbon fibre usage guide; it is not a data sheet.",
+   "sources": {"guide": {"url": "https://wiki.flashforge.com/resource/pictures/filament/carbon_fiber_filament_usage_guide.pdf", "title": "Carbon Fiber Filament Usage Guide", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "dry_temp", "value": 80, "cond": "in an oven", "source": "guide"},
+    {"field": "dry_time", "min": 8, "max": 12, "cond": "in an oven", "source": "guide"},
+    {"field": "chamber_temp", "min": 40, "max": 60, "cond": "not needed, but steadier printing", "source": "guide"},
+    {"field": "service_temp", "value": 180, "cond": "the guide says this for PA-CF filaments, calling PA6-CF the most common", "source": "guide"},
+    {"field": "hardened_nozzle", "text": "recommended", "source": "guide", "note": "0.6 mm hardened steel nozzle"}
+   ]},
+  {"id": "flashforge-asa-cf", "name": "ASA-CF", "type": "asa-fibre", "note": "Drying and chamber advice from the maker's carbon fibre usage guide; it is not a data sheet.",
+   "sources": {"guide": {"url": "https://wiki.flashforge.com/resource/pictures/filament/carbon_fiber_filament_usage_guide.pdf", "title": "Carbon Fiber Filament Usage Guide", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "dry_temp", "value": 80, "cond": "in an oven", "source": "guide"},
+    {"field": "dry_time", "value": 8, "cond": "in an oven", "source": "guide"},
+    {"field": "chamber_temp", "min": 50, "max": 60, "source": "guide"},
+    {"field": "enclosure", "text": "recommended", "source": "guide", "note": "the guide says to print it in a heated chamber"},
+    {"field": "hardened_nozzle", "text": "recommended", "source": "guide", "note": "0.6 mm hardened steel nozzle"},
+    {"field": "fumes", "text": "The guide warns that it may give off harmful fumes: do not print for long in a closed room, ventilate well.", "source": "guide"}
+   ]},
+  {"id": "flashforge-pet-cf", "name": "PET-CF", "type": "pet-cf", "note": "Drying and chamber advice from the maker's carbon fibre usage guide; it is not a data sheet.",
+   "sources": {"guide": {"url": "https://wiki.flashforge.com/resource/pictures/filament/carbon_fiber_filament_usage_guide.pdf", "title": "Carbon Fiber Filament Usage Guide", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "dry_temp", "value": 90, "cond": "in an oven", "source": "guide"},
+    {"field": "dry_time", "value": 8, "cond": "in an oven", "source": "guide"},
+    {"field": "chamber_temp", "min": 40, "max": 60, "cond": "not needed, but steadier printing", "source": "guide"},
+    {"field": "service_temp", "value": 120, "source": "guide"},
+    {"field": "hardened_nozzle", "text": "recommended", "source": "guide", "note": "0.6 mm hardened steel nozzle"}
+   ]},
+  {"id": "flashforge-pps-cf", "name": "PPS-CF", "type": "pps", "note": "Carbon-fibre filled PPS. Drying and chamber advice from the maker's carbon fibre usage guide; it is not a data sheet.",
+   "sources": {"guide": {"url": "https://wiki.flashforge.com/resource/pictures/filament/carbon_fiber_filament_usage_guide.pdf", "title": "Carbon Fiber Filament Usage Guide", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "dry_temp", "value": 90, "cond": "in an oven", "source": "guide"},
+    {"field": "dry_time", "value": 8, "cond": "in an oven", "source": "guide"},
+    {"field": "chamber_temp", "min": 40, "max": 60, "cond": "not needed, but steadier printing", "source": "guide"},
+    {"field": "service_temp", "value": 220, "source": "guide"},
+    {"field": "hardened_nozzle", "text": "recommended", "source": "guide", "note": "0.6 mm hardened steel nozzle"}
+   ]}
+]}
