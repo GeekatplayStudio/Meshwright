@@ -181,6 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // After Colour printing, so the filaments it offers are this result's.
         if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(res);
         if (window.meshwrightHollow) window.meshwrightHollow.refresh(res);
+        if (window.meshwrightMaterials) window.meshwrightMaterials.refresh(res);
         return true;
     }
 
@@ -933,9 +934,11 @@ document.addEventListener('DOMContentLoaded', () => {
         ['Del', 'Remove selected pieces, or close this tab'], ['?', 'This list'],
     ];
     function showHelp() {
-        openModal('Keyboard shortcuts',
-            `<div class="keys">${SHORTCUTS.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')}</div>`,
+        openModal('Help',
+            `<button type="button" class="btn" id="btnGuide">Filament and resin guide…</button>
+             <p class="kn-keys">Keyboard shortcuts</p><div class="keys">${SHORTCUTS.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')}</div>`,
             [{ label: 'Close', primary: true }]);
+        $('btnGuide').addEventListener('click', () => { closeModal(); window.meshwrightKnowledge.open(); });
     }
     $('btnHelp').addEventListener('click', showHelp);
     const VIEWS = ['top', 'front', 'right', 'iso', 'bottom', 'back', 'left'];
@@ -1058,6 +1061,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(res);
         // ...and whether it is hollow is looked up again.
         if (window.meshwrightHollow) window.meshwrightHollow.refresh(res);
+        if (window.meshwrightMaterials) window.meshwrightMaterials.refresh(res);
         document.querySelectorAll('#issueList li').forEach(x => x.classList.remove('active'));
     }
 
@@ -1453,6 +1457,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightStand) window.meshwrightStand.refresh(null);
         if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(null);
         if (window.meshwrightHollow) window.meshwrightHollow.refresh(null);
+        if (window.meshwrightMaterials) window.meshwrightMaterials.refresh(null);
         if (window.meshwrightTexture) window.meshwrightTexture.resetTextureState();
 
         $('emptyState').classList.toggle('hidden', waitingForTab);
@@ -1666,6 +1671,8 @@ document.addEventListener('DOMContentLoaded', () => {
     window.meshwright = {
         load: loadFile, log: logLine, offerRecovery, tabsRestored, progress: onProgress, toast, dismissToast, showModel,
         setStatus,
+        // A web address in the system browser (only ones app.py's open_url allows).
+        openExternal,
         // The engine says a tab opened, closed, was put away on disk or came back.
         tabEvent: ev => { if (window.meshwrightTabs) window.meshwrightTabs.onEvent(ev); },
         // For the tab strip: no model on screen (or one still busy, with {waiting: true}).

@@ -1,0 +1,156 @@
+{
+  "maker": "protopasta",
+  "products": [
+    {
+      "id": "protopasta-htpla",
+      "name": "HTPLA (Translucent and Sparkly)",
+      "type": "pla-ht",
+      "note": "Heat treating on the sheet: 95-110 °C for 10 minutes or more; scale the model 102.2 % in x/y and 99 % in z before printing to offset shrinkage. The sheet names a theoretical heat deflection temperature above 140 °C after heat treating, without a test load.",
+      "sources": {
+        "tds": {"url": "https://www.farnell.com/datasheets/3179307.pdf", "title": "Translucent / Sparkly HTPLA technical data sheet, distributor copy", "kind": "copy of maker sheet", "version": "Rev. 1", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.24, "source": "tds"},
+        {"field": "glass_transition", "value": 60, "cond": "onset, approximate", "source": "tds"},
+        {"field": "melting", "value": 155, "cond": "onset, approximate", "source": "tds"},
+        {"field": "nozzle_temp", "value": 206, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "bed_temp", "value": 60, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "speed", "min": 25, "max": 45, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "source": "tds"}
+      ]
+    },
+    {
+      "id": "protopasta-htpla-carbon-fiber",
+      "name": "Carbon Fiber Composite HTPLA",
+      "type": "pla-cf",
+      "note": "Heat treating on the sheet: 95-110 °C for 10 minutes or more; scale the model 100.6 % in x/y and 99 % in z before printing to offset shrinkage.",
+      "sources": {
+        "tds": {"url": "https://www.farnell.com/datasheets/3195228.pdf", "title": "Carbon Fiber Composite HTPLA technical data sheet, distributor copy", "kind": "copy of maker sheet", "version": "Rev. 1", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.3, "source": "tds"},
+        {"field": "glass_transition", "value": 60, "cond": "onset, approximate", "source": "tds"},
+        {"field": "melting", "value": 155, "cond": "onset, approximate", "source": "tds"},
+        {"field": "nozzle_temp", "value": 205, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "bed_temp", "value": 60, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "speed", "min": 20, "max": 40, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "source": "tds"},
+        {"field": "filler", "value": 10, "cond": "milled carbon fibre, by weight", "source": "tds"},
+        {"field": "service_temp", "max": 155, "state": "annealed", "cond": "potential use after heat treating", "source": "tds"}
+      ]
+    },
+    {
+      "id": "protopasta-carbon-fiber-pla",
+      "name": "Original Carbon Fiber Composite PLA",
+      "type": "pla-cf",
+      "note": "Sheet says it is slightly more abrasive than standard PLA and suggests a wear-resistant nozzle.",
+      "sources": {
+        "tds": {"url": "https://www.farnell.com/datasheets/3179308.pdf", "title": "Original Carbon Fiber Composite PLA technical data sheet, distributor copy", "kind": "copy of maker sheet", "version": "Rev. 1", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.3, "source": "tds"},
+        {"field": "melting", "value": 155, "cond": "onset, approximate", "source": "tds"},
+        {"field": "nozzle_temp", "value": 205, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "bed_temp", "value": 60, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "speed", "min": 20, "max": 40, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "source": "tds"},
+        {"field": "filler", "value": 10, "cond": "milled carbon fibre, by weight", "source": "tds"},
+        {"field": "hardened_nozzle", "text": "recommended", "source": "tds"}
+      ]
+    },
+    {
+      "id": "protopasta-htpla-matte-fiber",
+      "name": "Matte Fiber HTPLA",
+      "type": "pla-matte",
+      "note": "Heat treating on the sheet: 95-110 °C for 10 minutes or more; scale the model 101.1 % in x/y and 99 % in z before printing to offset shrinkage. Plant fibres; sheet says no wear-resistant nozzle is needed.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0717/9095/files/TDS__Matte_Fiber_HTPLA_1.0.0.pdf", "title": "Matte Fiber HTPLA technical data sheet", "kind": "maker sheet", "version": "Rev. 1 (file 1.0.0)", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.14, "source": "tds"},
+        {"field": "glass_transition", "value": 60, "cond": "onset, approximate", "source": "tds"},
+        {"field": "melting", "value": 155, "cond": "onset, approximate", "source": "tds"},
+        {"field": "nozzle_temp", "value": 195, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "bed_temp", "value": 60, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "speed", "min": 25, "max": 45, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "source": "tds"},
+        {"field": "hardened_nozzle", "text": "not needed", "source": "tds"}
+      ]
+    },
+    {
+      "id": "protopasta-htpla-brass-bronze-copper",
+      "name": "Brass, Bronze and Copper Fill HTPLA",
+      "type": "pla-metal",
+      "note": "Heat treating on the sheet: 95-110 °C for 10 minutes or more; scale the model 101.5 % in x/y and 99 % in z before printing to offset shrinkage. One sheet covers all three metals; the metal powder amount is not given.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0717/9095/files/TDS__BrassBronzeCopper_HTPLA_1.0.0.pdf?1771", "title": "Brass Fill, Bronze Fill, Copper Fill HTPLA technical data sheet", "kind": "maker sheet", "version": "Rev. 1 (file 1.0.0)", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 2.3, "source": "tds"},
+        {"field": "glass_transition", "value": 60, "cond": "onset, approximate", "source": "tds"},
+        {"field": "melting", "value": 155, "cond": "onset, approximate", "source": "tds"},
+        {"field": "nozzle_temp", "value": 195, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "bed_temp", "value": 60, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "speed", "min": 20, "max": 30, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "source": "tds"}
+      ]
+    },
+    {
+      "id": "protopasta-magnetic-iron-pla",
+      "name": "Magnetic Iron PLA",
+      "type": "pla-metal",
+      "note": "Ferromagnetic and rustable. Sheet gives induction at saturation about 0.15 T and relative permeability 5 to 8 up to 1 MHz. Slightly brittle and abrasive.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0717/9095/files/TDS__Iron_PLA_1.0.1.pdf?1771", "title": "Magnetic Iron PLA technical data sheet", "kind": "maker sheet", "version": "Rev. 1 (file 1.0.1)", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.85, "source": "tds"},
+        {"field": "melting", "value": 155, "cond": "onset, approximate", "source": "tds"},
+        {"field": "nozzle_temp", "value": 192, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "bed_temp", "value": 60, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "speed", "min": 20, "max": 30, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "source": "tds"},
+        {"field": "hardened_nozzle", "text": "recommended", "source": "tds"}
+      ]
+    },
+    {
+      "id": "protopasta-stainless-steel-pla",
+      "name": "Stainless Steel PLA",
+      "type": "pla-metal",
+      "note": "Sheet says no heated bed is needed, and that results may be less consistent in nozzles under 0.4 mm and on Bowden machines.",
+      "sources": {
+        "tds": {"url": "https://www.farnell.com/datasheets/3195227.pdf", "title": "Stainless Steel PLA technical data sheet, distributor copy", "kind": "copy of maker sheet", "version": "Rev. 1", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 2.3, "source": "tds"},
+        {"field": "melting", "value": 155, "cond": "onset, approximate", "source": "tds"},
+        {"field": "nozzle_temp", "value": 198, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "bed_temp", "value": 60, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "speed", "min": 20, "max": 30, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "source": "tds"},
+        {"field": "hardened_nozzle", "text": "recommended", "source": "tds"}
+      ]
+    },
+    {
+      "id": "protopasta-conductive-pla",
+      "name": "Conductive PLA",
+      "type": "conductive",
+      "note": "Volume resistivity on the sheet: 15 ohm-cm moulded, 30 ohm-cm printed along the layers (x/y), 115 ohm-cm against the layers (z). 10 cm of 1.75 mm filament: 2-3 kohm. Carbon black filled; the page says no substantial mechanical testing was done.",
+      "sources": {
+        "tds": {"url": "https://www.farnell.com/datasheets/3179312.pdf", "title": "Conductive PLA technical data sheet, distributor copy", "kind": "copy of maker sheet", "version": "Rev. 1", "checked": "2026-12-16"},
+        "page": {"url": "https://proto-pasta.com/pages/conductive-pla", "title": "Conductive PLA page of the maker", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.24, "source": "tds"},
+        {"field": "melting", "value": 155, "cond": "onset, approximate", "source": "tds"},
+        {"field": "nozzle_temp", "value": 215, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "bed_temp", "value": 60, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "speed", "min": 25, "max": 45, "cond": "Ultimaker S5 0.15 mm profile used on the sheet", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 2.85", "source": "tds"},
+        {"field": "nozzle_temp", "min": 215, "max": 230, "cond": "the page says it runs on the hotter side for layer adhesion", "source": "page"},
+        {"field": "bed_temp", "value": 50, "cond": "not required", "source": "page"},
+        {"field": "service_temp", "max": 50, "cond": "maker's rough advice, similar to PLA", "source": "page"}
+      ]
+    }
+  ]
+}

@@ -595,3 +595,18 @@ def test_a_shell_that_is_not_closed_is_answered_in_words_on_every_manifold3d():
     assert not H._drillable(v, f[:-1])
     with pytest.raises(H.HollowError, match="Press Repair"):
         H.drill(v, f[:-1], [{"point": [0, 0, -10], "direction": [0, 0, -1]}], outer_faces=len(f) - 1)
+
+
+def test_the_thinnest_wall_is_the_same_found_in_batches(monkeypatch):
+    b = trimesh.creation.box((30, 20, 12))
+    once = H.plan(b.vertices, b.faces, wall_mm=2.0)["wall"]["min_mm"]
+    monkeypatch.setattr(H, "THIN_BATCH", 500)
+    assert H.plan(b.vertices, b.faces, wall_mm=2.0)["wall"]["min_mm"] == pytest.approx(once, abs=H.WALL_SURE * 2.0)
+
+
+def test_volumes_are_right_far_from_the_origin():
+    b = _ball(20)
+    out = H.plan(b.vertices + 1e6, b.faces, wall_mm=2.0)
+    near = H.plan(b.vertices, b.faces, wall_mm=2.0)
+    assert out["solid_mm3"] == pytest.approx(near["solid_mm3"], rel=1e-4)
+    assert out["cavity_mm3"] == pytest.approx(near["cavity_mm3"], rel=1e-3)

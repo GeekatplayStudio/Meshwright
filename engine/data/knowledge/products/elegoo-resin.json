@@ -1,0 +1,40 @@
+{"maker": "elegoo", "products": [
+  {"id": "elegoo-standard", "name": "Standard Photopolymer Resin", "type": "resin-standard",
+   "note": "Copy of the maker's own sheet hosted by a reseller. Model number PJHC-D series; the sheet gives no version.",
+   "sources": {"tds": {"url": "https://123-3d.nl/pdf/Elegoo_Standaard_Resin_TDS_EN.pdf", "title": "Technical Data Sheet, Standard Photopolymer Resin (PJHC-D series)", "kind": "copy of maker sheet", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "viscosity", "min": 200, "max": 400, "test": "NDJ-8S rotary rheometer", "load": "25 °C", "as_given": "200~400mPa·s", "source": "tds"},
+    {"field": "density", "min": 1.05, "max": 1.25, "test": "densitometer", "cond": "liquid, before curing, 25 °C", "as_given": "1.05~1.25g/cm3", "source": "tds"},
+    {"field": "wavelength", "min": 385, "max": 410, "as_given": "385~410nm", "source": "tds"},
+    {"field": "exposure", "min": 2.5, "max": 3.5, "cond": "layer exposure, for a printer at 3500-4500 µW/cm2", "as_given": "2.5~3.5s", "source": "tds"},
+    {"field": "exposure_bottom", "min": 25, "max": 35, "cond": "bottom exposure, for a printer at 3500-4500 µW/cm2", "as_given": "25~35s", "source": "tds"},
+    {"field": "shelf_life", "value": 24, "as_given": "2 year", "source": "tds"},
+    {"field": "storage", "text": "Sealed, dry, well ventilated, away from heat, moisture and sunlight; the sheet says it is best kept at 25 to 30 °C.", "source": "tds"},
+    {"field": "postcure", "text": "The sheet gives only the test piece's cure: in water under 405 nm UV at 200 mW/cm2 for one minute.", "source": "tds"},
+    {"field": "tensile_max", "value": 33.78, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "33.78±10%", "source": "tds"},
+    {"field": "elongation_yield", "value": 4.55, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "4.55±10%", "source": "tds"},
+    {"field": "elongation_break", "value": 8.77, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "8.77±10%", "source": "tds"},
+    {"field": "flexural_strength", "value": 30.11, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "30.11±10%", "source": "tds", "note": "the sheet calls it maximum bending strength"},
+    {"field": "flexural_modulus", "value": 708.59, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "708.59±10%", "source": "tds"},
+    {"field": "shore_d", "min": 80, "max": 88, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "80~88", "source": "tds"}
+   ]},
+  {"id": "elegoo-water-washable-8k", "name": "8K Water Washable Photopolymer Resin", "type": "resin-water",
+   "note": "Copy of the maker's own sheet hosted on a retailer's image server. Model number WS-8K; the sheet gives no version.",
+   "sources": {"tds": {"url": "https://m.media-amazon.com/images/I/61m5wwnqTNL.pdf", "title": "Technical Data Sheet, 8K Water Washable Photopolymer Resin (WS-8K)", "kind": "copy of maker sheet", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "viscosity", "min": 200, "max": 400, "test": "NDJ-8S rotary rheometer", "load": "25 °C", "as_given": "200~400mPa·s", "source": "tds"},
+    {"field": "density", "min": 1.05, "max": 1.25, "test": "densitometer", "cond": "liquid, before curing, 25 °C", "as_given": "1.05~1.25g/cm3", "source": "tds"},
+    {"field": "wavelength", "min": 385, "max": 410, "as_given": "385~410nm", "source": "tds"},
+    {"field": "exposure", "min": 2.5, "max": 3.5, "cond": "layer exposure, for a printer at 3500-4500 µW/cm2", "as_given": "2.5~3.5s", "source": "tds"},
+    {"field": "exposure_bottom", "min": 25, "max": 35, "cond": "bottom exposure, for a printer at 3500-4500 µW/cm2", "as_given": "25~35s", "source": "tds"},
+    {"field": "shelf_life", "value": 24, "as_given": "2 year", "source": "tds"},
+    {"field": "storage", "text": "Sealed, dry, well ventilated, away from heat, moisture and sunlight; the sheet says it is best kept at 25 to 30 °C.", "source": "tds"},
+    {"field": "postcure", "text": "The sheet gives only the test piece's cure: in water under 405 nm UV at 200 mW/cm2 for one minute.", "source": "tds"},
+    {"field": "tensile_max", "value": 24.39, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "24.39±10%", "source": "tds"},
+    {"field": "elongation_yield", "value": 5.37, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "5.37±10%", "source": "tds"},
+    {"field": "elongation_break", "value": 10, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "10±10%", "source": "tds"},
+    {"field": "flexural_strength", "value": 28.08, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "28.08±10%", "source": "tds", "note": "the sheet calls it maximum bending strength"},
+    {"field": "flexural_modulus", "value": 760.53, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "760.53±10%", "source": "tds"},
+    {"field": "shore_d", "min": 80, "max": 85, "state": "post-cured", "cond": "23 °C and 50 % RH; test piece post-cured 1 minute in water under 405 nm UV at 200 mW/cm2", "as_given": "80-85", "source": "tds"}
+   ]}
+]}

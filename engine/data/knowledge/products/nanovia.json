@@ -1,0 +1,23 @@
+{"maker": "nanovia", "products": [
+  {"id": "nanovia-petg-gf-uv", "name": "PETG GF UV", "type": "petg-gf",
+   "note": "Glass fibre filled, with additives against sunlight. The maker says it stands water and warmth up to 80 °C.",
+   "sources": {"tds": {"url": "https://docs.rs-online.com/8bf5/A700000014177736.pdf", "title": "Nanovia PETG GF UV data sheet", "kind": "copy of maker sheet", "version": "26/02/24", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "density", "value": 1.42, "test": "ISO 1183", "source": "tds"},
+    {"field": "diameters", "text": "1.75, 2.85", "source": "tds"},
+    {"field": "glass_transition", "value": 80, "source": "tds"},
+    {"field": "nozzle_temp", "min": 220, "max": 240, "source": "tds"},
+    {"field": "bed_temp", "min": 80, "max": 90, "source": "tds"},
+    {"field": "chamber_temp", "value": 20, "source": "tds"},
+    {"field": "nozzle_min", "value": 0.5, "source": "tds"},
+    {"field": "hardened_nozzle", "text": "recommended", "source": "tds"},
+    {"field": "dry_temp", "value": 60, "source": "tds"},
+    {"field": "dry_time", "value": 4, "source": "tds"},
+    {"field": "tensile_max", "value": 63, "test": "ISO 527-2/1A", "specimen": "printed", "load": "lines along the pull", "cond": "1 mm/min", "source": "tds"},
+    {"field": "tensile_max", "value": 42, "test": "ISO 527-2/1A", "specimen": "printed", "load": "lines at 45° each way", "cond": "1 mm/min", "source": "tds"},
+    {"field": "tensile_max", "value": 27, "test": "ISO 527-2/1A", "specimen": "printed", "load": "lines across the pull", "cond": "1 mm/min", "source": "tds"},
+    {"field": "tensile_modulus", "value": 4284, "test": "ISO 527-2/1A", "specimen": "printed", "load": "lines along the pull", "cond": "1 mm/min", "source": "tds"},
+    {"field": "tensile_modulus", "value": 2810, "test": "ISO 527-2/1A", "specimen": "printed", "load": "lines at 45° each way", "cond": "1 mm/min", "source": "tds"},
+    {"field": "tensile_modulus", "value": 2313, "test": "ISO 527-2/1A", "specimen": "printed", "load": "lines across the pull", "cond": "1 mm/min", "source": "tds"}
+   ]}
+]}

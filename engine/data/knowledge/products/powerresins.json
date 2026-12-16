@@ -1,0 +1,52 @@
+{"maker": "powerresins", "products": [
+  {"id": "powerresins-burn", "name": "Burn", "type": "resin-cast", "note": "The page calls it a 100 % ash-free castable resin for DLP printers. It also lists Shore hardness 70 (ASTM D2240) with no scale (A or D), so it is left out. From PowerResins' own knowledge-base page. The page says no final cure is needed (wash in ethyl alcohol, air dry, ready for casting), so the figures are as printed.",
+   "sources": {"page": {"url": "https://powerresins.helpjuice.com/en_US/burn-resin-technical-data-sheet-tds", "title": "Burn Resin Technical Data Sheet (TDS)", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "value": 14.4, "test": "ASTM D638", "as_given": "14.4 Mpa", "source": "page"},
+    {"field": "flexural_strength", "value": 20.7, "test": "ASTM D790-02", "as_given": "20.7 Mpa", "source": "page"},
+    {"field": "flexural_modulus", "value": 472, "test": "ASTM D790-02", "as_given": "472 Mpa", "source": "page"},
+    {"field": "density", "value": 1.1, "test": "ASTM D1475", "cond": "at 23 °C", "as_given": "1.1 g/cm3 at 23C", "source": "page"},
+    {"field": "viscosity", "min": 490, "max": 510, "test": "DIN 53211-4", "load": "23 °C", "as_given": "490-510 mPa.s at 23 C", "source": "page"},
+    {"field": "postcure", "text": "The sheet says the part is washed in ethyl alcohol, air-dried and ready for casting; no final cure.", "source": "page"},
+    {"field": "shelf_life", "value": 12, "as_given": "1 year after production", "source": "page"},
+    {"field": "storage", "text": "Tightly closed container, ventilated and dry, away from sparks, open flames and direct sunlight.", "source": "page"}
+   ]},
+  {"id": "powerresins-zero", "name": "Zero (Zero Dark)", "type": "resin-cast", "note": "The page calls it Zero Dark resin (colour black). From PowerResins' own knowledge-base page. The page says no final cure is needed (wash in ethyl alcohol, air dry, ready for casting), so the figures are as printed.",
+   "sources": {"page": {"url": "https://powerresins.helpjuice.com/en_US/zero-resin-technical-data-sheet-tds", "title": "Zero Resin Technical Data Sheet (TDS)", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "value": 43, "test": "ASTM D638", "as_given": "43 MPa", "source": "page"},
+    {"field": "flexural_strength", "value": 72, "test": "ASTM D790-02", "as_given": "72 MPa", "source": "page"},
+    {"field": "flexural_modulus", "value": 1843, "test": "ASTM D790-02", "as_given": "1843 MPa", "source": "page"},
+    {"field": "shore_d", "value": 78.2, "test": "ASTM D2240", "as_given": "78.2 D", "source": "page"},
+    {"field": "density", "value": 1.1, "test": "ASTM D1475", "cond": "at 23 °C", "as_given": "1.1 g/cm3 @23°C", "source": "page"},
+    {"field": "viscosity", "min": 550, "max": 570, "test": "DIN 53211-4", "load": "23 °C", "as_given": "550-570 mPa.s @23°C", "source": "page"},
+    {"field": "postcure", "text": "The sheet says the part is washed in ethyl alcohol, air-dried and ready for casting; no final cure.", "source": "page"},
+    {"field": "shelf_life", "value": 12, "as_given": "1 year after production", "source": "page"},
+    {"field": "storage", "text": "Tightly closed container, ventilated and dry, away from sparks, open flames and direct sunlight.", "source": "page"},
+    {"field": "shrinkage", "max": 1, "as_given": "less than 1%", "source": "page"}
+   ]},
+  {"id": "powerresins-yellow", "name": "Yellow", "type": "resin-cast", "note": "The page calls it a 100 % ash-free castable resin for DLP printers. The Shore hardness row on the page is empty. From PowerResins' own knowledge-base page. The page says no final cure is needed (wash in ethyl alcohol, air dry, ready for casting), so the figures are as printed.",
+   "sources": {"page": {"url": "https://powerresins.helpjuice.com/en_US/yellow-resin-technical-data-sheet-tds", "title": "Yellow Resin Technical Data Sheet (TDS)", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "value": 19, "test": "ASTM D638", "as_given": "19 MPa", "source": "page"},
+    {"field": "flexural_strength", "value": 15.4, "test": "ASTM D790-02", "as_given": "15.4 MPa", "source": "page"},
+    {"field": "flexural_modulus", "value": 327, "test": "ASTM D790-02", "as_given": "327 MPa", "source": "page"},
+    {"field": "density", "value": 1.05, "test": "ASTM D1475", "cond": "at 23 °C", "as_given": "1.05 g/cm3 @23°C", "source": "page"},
+    {"field": "viscosity", "min": 650, "max": 700, "test": "DIN 53211-4", "load": "23 °C", "as_given": "650-700 mPa.s @23°C", "source": "page"},
+    {"field": "postcure", "text": "The sheet says the part is washed in ethyl alcohol, air-dried and ready for casting; no final cure.", "source": "page"},
+    {"field": "shelf_life", "value": 12, "as_given": "1 year after production", "source": "page"},
+    {"field": "storage", "text": "Tightly closed container, ventilated and dry, away from sparks, open flames and direct sunlight.", "source": "page"}
+   ]},
+  {"id": "powerresins-vintage", "name": "Vintage", "type": "resin-cast", "note": "The Shore hardness row on the page is empty. From PowerResins' own knowledge-base page. The page says no final cure is needed (wash in ethyl alcohol, air dry, ready for casting), so the figures are as printed.",
+   "sources": {"page": {"url": "https://powerresins.helpjuice.com/en_US/vintage-resin-technical-data-sheet-tds", "title": "Vintage Resin Technical Data Sheet (TDS)", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "value": 22, "test": "ASTM D638", "as_given": "22 MPa", "source": "page"},
+    {"field": "flexural_strength", "value": 45, "test": "ASTM D790-02", "as_given": "45 MPa", "source": "page"},
+    {"field": "flexural_modulus", "value": 1120, "test": "ASTM D790-02", "as_given": "1120 MPa", "source": "page"},
+    {"field": "density", "value": 1.1, "test": "ASTM D1475", "cond": "at 23 °C", "as_given": "1.1 g/cm3 @23°C", "source": "page"},
+    {"field": "viscosity", "min": 600, "max": 650, "test": "DIN 53211-4", "load": "23 °C", "as_given": "600-650 mPa.s @23°C", "source": "page"},
+    {"field": "postcure", "text": "The sheet says the part is washed in ethyl alcohol, air-dried and ready for casting; no final cure.", "source": "page"},
+    {"field": "shelf_life", "value": 12, "as_given": "1 year after production", "source": "page"},
+    {"field": "storage", "text": "Tightly closed container, ventilated and dry, away from sparks, open flames and direct sunlight.", "source": "page"}
+   ]}
+]}

@@ -1,0 +1,14 @@
+{"maker": "3dmaterials", "products": [
+  {"id": "3dmaterials-superflex", "name": "SuperFlex Clear", "type": "resin-flex", "note": "From the maker's product page. The page gives no data table: no strength, viscosity or test standards. The 3DMaterials pages for SuperPP and SuperRigid give only moduli and exposure times, so they have no entry.",
+   "sources": {"page": {"url": "https://www.3dmaterials.com/sub/resins.php?ptype=view&prdcode=2109150009&catcode=10000000&page=1&catcode=10000000&searchopt=&searchkey=", "title": "3DMaterials SuperFlex Clear product page, with the maker's replies in its Q&A", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "shore_a", "value": 80, "as_given": "80A Shore durameter", "source": "page", "note": "the page names no test standard"},
+    {"field": "elongation_break", "value": 150, "as_given": "150% elongation at break", "source": "page", "note": "the page names no test standard"},
+    {"field": "shelf_life", "value": 60, "as_given": "5 years from the date of manufacture", "source": "page", "note": "the maker says some earlier batches carry a 2-year label"},
+    {"field": "postcure", "text": "The maker's reply: UV post-cure unit for 20-30 minutes; optionally 10 minutes in water or glycerin after to remove a tacky surface.", "source": "page"},
+    {"field": "skin", "text": "The maker says properly cleaned and fully post-cured parts pass ISO 10993-5 testing; the method is in its User Guide.", "source": "page"},
+    {"field": "exposure", "value": 1.7, "cond": "Anycubic Photon P1, double platform, 50 µm layers; the maker's suggested start in a Q&A reply", "as_given": "Normal Exposure: 1.7 s", "source": "page"},
+    {"field": "exposure_bottom", "value": 20, "cond": "Anycubic Photon P1, double platform, 50 µm layers; the maker's suggested start in a Q&A reply", "as_given": "Bottom Exposure: 20.0 s", "source": "page"},
+    {"field": "resin_temp", "min": 25, "max": 30, "cond": "Anycubic Photon P1, double platform, 50 µm layers; the maker's suggested start in a Q&A reply", "as_given": "Resin Temperature: 25–30°C", "source": "page"}
+   ]}
+]}

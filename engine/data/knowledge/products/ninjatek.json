@@ -1,0 +1,169 @@
+{
+  "maker": "ninjatek",
+  "products": [
+    {
+      "id": "ninjatek-ninjaflex",
+      "name": "NinjaFlex",
+      "type": "tpu-85a",
+      "sources": {
+        "tds": {"url": "https://ninjatek.com/wp-content/uploads/NinjaFlex-TDS.pdf", "title": "NinjaFlex 3D Printing Filament technical specifications", "kind": "maker sheet", "version": "2016_04_NF_MSPEC", "checked": "2026-12-16"},
+        "page": {"url": "https://ninjatek.com/shop/ninjaflex/", "title": "NinjaFlex 3D Printer Filament (85A) product page", "kind": "maker page", "checked": "2026-12-16"},
+        "cr": {"url": "https://ninjatek.com/wp-content/uploads/NinjaFlex_CR.pdf", "title": "NinjaFlex Chemical Resistance Guide", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.19, "test": "ASTM D792", "source": "tds"},
+        {"field": "water_uptake", "value": 0.22, "test": "ASTM D570", "specimen": "raw filament", "load": "24 hours", "source": "tds"},
+        {"field": "tensile_yield", "value": 4, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "tensile_max", "value": 26, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "tensile_modulus", "value": 12, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "elongation_yield", "value": 65, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "elongation_break", "value": 660, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "shore_a", "value": 85, "test": "ASTM D2240", "source": "tds"},
+        {"field": "izod_notched", "value": 4.2, "test": "ASTM D256", "specimen": "printed", "cond": "23 °C, notch cut after printing", "source": "tds"},
+        {"field": "melting", "value": 216, "test": "DSC", "source": "tds"},
+        {"field": "glass_transition", "value": -35, "test": "DSC", "source": "tds"},
+        {"field": "hdt_045", "value": 44, "test": "ASTM D648", "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 225, "max": 250, "source": "page"},
+        {"field": "bed_temp", "max": 50, "source": "page"},
+        {"field": "speed", "min": 15, "max": 35, "cond": "infill and shells", "source": "page"},
+        {"field": "speed", "min": 10, "max": 20, "cond": "top and bottom layers", "source": "page"},
+        {"field": "surface", "text": "glue suggested on the bed", "source": "page"},
+        {"field": "direct_drive", "text": "recommended", "source": "tds"},
+        {"field": "diameters", "text": "1.75, 3", "source": "page"},
+        {"field": "chemicals", "text": "Maker's guide: resists water, soap, ASTM oils, kerosene, many fuels; not recommended with acetone, ethanol, isopropanol or most strong acids", "source": "cr"}
+      ]
+    },
+    {
+      "id": "ninjatek-ninjaflex-edge",
+      "name": "NinjaFlex Edge",
+      "type": "tpu-85a",
+      "sources": {
+        "page": {"url": "https://ninjatek.com/shop/edge/", "title": "NinjaFlex Edge 3D Printer Filament (83A) product page", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "shore_a", "value": 83, "source": "page"},
+        {"field": "nozzle_temp", "min": 225, "max": 250, "source": "page"},
+        {"field": "bed_temp", "max": 50, "source": "page"},
+        {"field": "speed", "min": 30, "max": 50, "cond": "infill and shells", "source": "page"},
+        {"field": "speed", "min": 20, "max": 30, "cond": "top and bottom layers", "source": "page"},
+        {"field": "surface", "text": "glue suggested on the bed", "source": "page"},
+        {"field": "diameters", "text": "1.75, 3", "source": "page"}
+      ]
+    },
+    {
+      "id": "ninjatek-chinchilla",
+      "name": "Chinchilla",
+      "type": "tpe",
+      "sources": {
+        "tds": {"url": "https://ninjatek.com/wp-content/uploads/Chinchilla-TDS.pdf", "title": "Chinchilla Technical Specifications", "kind": "maker sheet", "checked": "2026-12-16"},
+        "page": {"url": "https://ninjatek.com/shop/chinchilla/", "title": "Chinchilla 3D Printer Filament (75A) product page", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.13, "test": "ASTM D792", "source": "tds"},
+        {"field": "water_uptake", "value": 0.8, "test": "ASTM D570", "specimen": "raw filament", "load": "24 hours", "source": "tds"},
+        {"field": "tensile_yield", "value": 5, "test": "ASTM D638", "source": "tds"},
+        {"field": "tensile_max", "value": 22, "test": "ASTM D638", "source": "tds"},
+        {"field": "tensile_modulus", "value": 34, "test": "ASTM D638", "source": "tds"},
+        {"field": "elongation_yield", "value": 20, "test": "ASTM D638", "source": "tds"},
+        {"field": "elongation_break", "value": 600, "test": "ASTM D638", "source": "tds"},
+        {"field": "shore_a", "value": 75, "test": "ASTM D2240", "source": "tds"},
+        {"field": "melting", "value": 180, "test": "DSC", "source": "tds"},
+        {"field": "nozzle_temp", "min": 225, "max": 235, "source": "page"},
+        {"field": "bed_temp", "max": 40, "source": "page"},
+        {"field": "speed", "min": 15, "max": 35, "cond": "infill and shells", "source": "page"},
+        {"field": "speed", "min": 10, "max": 20, "cond": "top and bottom layers", "source": "page"},
+        {"field": "surface", "text": "sticks to standard build plates without glue or tape; on a cold bed glue or blue tape is suggested", "source": "page"},
+        {"field": "diameters", "text": "1.75, 3", "source": "page"},
+        {"field": "skin", "text": "Maker says tested skin-safe with the EpiDerm skin model; no certificate or limits named", "source": "page"}
+      ]
+    },
+    {
+      "id": "ninjatek-eel",
+      "name": "Eel",
+      "type": "conductive",
+      "sources": {
+        "tds": {"url": "https://ninjatek.com/wp-content/uploads/TDS_EEL-Revision1_26-06_V1.pdf", "title": "Eel 3D Printing Filament technical specifications", "kind": "maker sheet", "version": "TDS_EEL-Revision1_26-06_V1", "checked": "2026-12-16"},
+        "page": {"url": "https://ninjatek.com/shop/eel/", "title": "Eel 3D Printer Filament (60D) product page", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.18, "test": "ISO 2781", "source": "tds"},
+        {"field": "shore_d", "value": 60, "test": "ISO 868", "state": "conditioned", "cond": "15 s", "source": "tds"},
+        {"field": "flexural_modulus", "value": 310, "test": "ISO 178", "state": "conditioned", "cond": "23 °C", "source": "tds"},
+        {"field": "tensile_modulus", "value": 305, "test": "ISO 527-1/-2", "state": "dry", "cond": "23 °C, 1 mm/min", "source": "tds"},
+        {"field": "tensile_modulus", "value": 298, "test": "ISO 527-1/-2", "state": "conditioned", "cond": "23 °C, 1 mm/min", "source": "tds"},
+        {"field": "tensile_yield", "value": 18, "test": "ISO 527-1/-2", "state": "dry", "cond": "23 °C, 50 mm/min", "source": "tds"},
+        {"field": "tensile_yield", "value": 17, "test": "ISO 527-1/-2", "state": "conditioned", "cond": "23 °C, 50 mm/min", "source": "tds"},
+        {"field": "tensile_break", "value": 29, "test": "ISO 527-1/-2", "state": "conditioned", "cond": "23 °C, 50 mm/min", "source": "tds"},
+        {"field": "elongation_yield", "value": 31, "test": "ISO 527-1/-2", "state": "dry", "cond": "23 °C, 50 mm/min", "source": "tds"},
+        {"field": "elongation_yield", "value": 36, "test": "ISO 527-1/-2", "state": "conditioned", "cond": "23 °C, 50 mm/min", "source": "tds"},
+        {"field": "elongation_break", "min": 50, "test": "ISO 527-1/-2", "state": "conditioned", "cond": "23 °C, 50 mm/min, nominal strain", "source": "tds"},
+        {"field": "charpy_notched", "value": 18, "test": "ISO 179 1eA", "state": "conditioned", "cond": "-30 °C", "source": "tds"},
+        {"field": "surface_resistance", "value": 5500, "test": "IEC 62631-3-2", "state": "conditioned", "cond": "23 °C, per square", "source": "tds"},
+        {"field": "nozzle_temp", "min": 220, "max": 230, "source": "page"},
+        {"field": "bed_temp", "max": 45, "source": "page"},
+        {"field": "speed", "min": 45, "max": 60, "cond": "infill and shells", "source": "page"},
+        {"field": "speed", "min": 15, "max": 20, "cond": "top and bottom layers", "source": "page"},
+        {"field": "surface", "text": "glue suggested on the bed", "source": "page"},
+        {"field": "diameters", "text": "1.75, 3", "source": "page"}
+      ]
+    },
+    {
+      "id": "ninjatek-cheetah",
+      "name": "Cheetah",
+      "type": "tpu-95a",
+      "sources": {
+        "tds": {"url": "https://ninjatek.com/wp-content/uploads/Cheetah-TDS.pdf", "title": "Cheetah 3D Printing Filament technical specifications", "kind": "maker sheet", "checked": "2026-12-16"},
+        "page": {"url": "https://ninjatek.com/shop/cheetah/", "title": "Cheetah 3D Printer Filament (95A) product page", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.22, "test": "ASTM D792", "source": "tds"},
+        {"field": "water_uptake", "value": 0.18, "test": "ASTM D570", "specimen": "raw filament", "load": "24 hours", "source": "tds"},
+        {"field": "tensile_yield", "value": 9, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "tensile_max", "value": 39, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "tensile_modulus", "value": 26, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "elongation_yield", "value": 55, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "elongation_break", "value": 580, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "shore_a", "value": 95, "test": "ASTM D2240", "source": "tds"},
+        {"field": "izod_notched", "value": 19.1, "test": "ASTM D256", "specimen": "printed", "cond": "23 °C, notch cut after printing", "source": "tds"},
+        {"field": "melting", "value": 220, "test": "DSC", "source": "tds"},
+        {"field": "glass_transition", "value": -24, "test": "DSC", "source": "tds"},
+        {"field": "hdt_045", "value": 49, "test": "ASTM D648", "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 225, "max": 250, "source": "page"},
+        {"field": "bed_temp", "max": 50, "source": "page"},
+        {"field": "speed", "min": 50, "max": 80, "cond": "infill and shells", "source": "page"},
+        {"field": "speed", "min": 25, "max": 45, "cond": "top and bottom layers", "source": "page"},
+        {"field": "surface", "text": "glue suggested on the bed", "source": "page"},
+        {"field": "diameters", "text": "1.75, 3", "source": "page"}
+      ]
+    },
+    {
+      "id": "ninjatek-armadillo",
+      "name": "Armadillo",
+      "type": "tpu-hard",
+      "discontinued": true,
+      "sources": {
+        "tds": {"url": "https://ninjatek.com/wp-content/uploads/Armadillo-TDS.pdf", "title": "Armadillo 3D Printing Filament technical specifications", "kind": "maker sheet", "checked": "2026-12-16"},
+        "page": {"url": "https://ninjatek.com/shop/armadillo/", "title": "Armadillo 3D Printer Filament (75D) product page", "kind": "maker page", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.18, "test": "ASTM D792", "source": "tds"},
+        {"field": "tensile_yield", "value": 27, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "tensile_max", "value": 48, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "tensile_modulus", "value": 396, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "elongation_yield", "value": 18, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "elongation_break", "value": 295, "test": "ASTM D638", "specimen": "printed", "cond": "100 % infill, diagonal fill", "source": "tds"},
+        {"field": "shore_d", "value": 75, "test": "ASTM D2240", "source": "tds"},
+        {"field": "izod_notched", "value": 3.0, "test": "ASTM D256", "specimen": "printed", "cond": "23 °C, notch cut after printing", "source": "tds"},
+        {"field": "melting", "value": 212, "test": "DSC", "source": "tds"},
+        {"field": "glass_transition", "value": -10, "test": "DSC", "source": "tds"},
+        {"field": "hdt_045", "value": 41, "test": "ASTM D648", "specimen": "printed", "source": "tds"},
+        {"field": "nozzle_temp", "min": 210, "max": 230, "source": "page"},
+        {"field": "bed_temp", "max": 50, "source": "page"},
+        {"field": "speed", "min": 35, "max": 60, "cond": "infill and shells", "source": "page"},
+        {"field": "speed", "min": 20, "max": 30, "cond": "top and bottom layers", "source": "page"},
+        {"field": "surface", "text": "glue suggested on the bed; no heated bed required", "source": "page"},
+        {"field": "diameters", "text": "1.75, 3", "source": "page"}
+      ]
+    }
+  ]
+}

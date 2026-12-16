@@ -1,0 +1,55 @@
+{"maker": "bluecast", "products": [
+  {"id": "bluecast-x-wax", "name": "X-Wax", "type": "resin-cast",
+   "note": "A features and quick-start guide with few numbers. The maker says it contains over 80 % real investment casting wax. The sheet's bottom exposure line prints 30 with no unit, so it is left out.",
+   "sources": {"tds": {"url": "https://www.bluecast.info/upload/download/features-bc-x-wax_engpdf-3330220.pdf", "title": "BlueCast X-Wax product features and quick start guide", "kind": "maker sheet", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "layer", "value": 30, "cond": "baseline setting for monochrome LCD printers", "as_given": "0.03 mm", "source": "tds"},
+    {"field": "exposure", "value": 8.0, "cond": "0.03 mm layers, baseline setting for monochrome LCD printers", "as_given": "8.0 s", "source": "tds"},
+    {"field": "wavelength", "value": 405, "cond": "optimised for 405 nm light", "source": "tds"},
+    {"field": "wavelength", "value": 385, "cond": "optimised for 385 nm light", "source": "tds"},
+    {"field": "wash", "text": "Isopropyl or ethyl alcohol, 5 minutes then 3 minutes in clean alcohol, dried with cold compressed air.", "source": "tds"},
+    {"field": "postcure", "text": "No long UV cure is needed; a minimal UV cure can strengthen thin, light models.", "source": "tds"},
+    {"field": "storage", "text": "Closed bottles between 10 and 25 °C; it can solidify in storage, so warm it for 5 minutes at 30-40 °C and never above 60 °C.", "source": "tds"}
+   ]},
+  {"id": "bluecast-x-one-v2", "name": "X-One V2", "type": "resin-cast",
+   "note": "A features and quick-start guide with few numbers. The sheet says exposure times can vary by 30 % with the printer.",
+   "sources": {"tds": {"url": "https://www.bluecast.info/upload/download/features-bc-x-one_eng-v2pdf-7551663.pdf", "title": "BlueCast X-One V2 guidelines", "kind": "maker sheet", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "resin_temp", "min": 35, "max": 45, "cond": "pre-heat before use; the sheet says the resin is solid under 18 °C", "as_given": "35 to 45°C", "source": "tds"},
+    {"field": "wash", "text": "91-99 % ethyl alcohol: 5 minutes in an ultrasonic cleaner, or about 10 minutes of simple immersion; dry with compressed air.", "source": "tds"},
+    {"field": "postcure", "text": "If the wash is only 1 minute at most, post-cure for at least 15 minutes.", "source": "tds"}
+   ]},
+  {"id": "bluecast-x10", "name": "X10", "type": "resin-cast",
+   "note": "Copy of the maker's own features sheet hosted by a reseller; the starting settings are for 30-40 watt LCD printers.",
+   "sources": {"tds": {"url": "https://cdn.shopify.com/s/files/1/0789/2979/files/Features-BC_X10_eng.pdf", "title": "BlueCast X10 product features", "kind": "copy of maker sheet", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "shrinkage", "value": 0.8, "cond": "after 7 days", "as_given": "0.8% after 7 days", "source": "tds"},
+    {"field": "wavelength", "value": 405, "cond": "LCD printers of at least 30 W LED power", "source": "tds"},
+    {"field": "layer", "value": 50, "cond": "starting setting for LCD printers, first set of exposure times", "as_given": "0,05 mm", "source": "tds"},
+    {"field": "exposure", "min": 12, "max": 16, "cond": "0.05 mm layers; depends on geometry", "as_given": "from 12 to 16 seconds", "source": "tds"},
+    {"field": "exposure_bottom", "value": 60, "cond": "0.05 mm layers, 5 bottom layers", "as_given": "60 seconds", "source": "tds"},
+    {"field": "layer", "value": 30, "cond": "starting setting for LCD printers, second set of exposure times", "as_given": "0,03 mm", "source": "tds"},
+    {"field": "exposure", "min": 9, "max": 12, "cond": "0.03 mm layers; depends on geometry", "as_given": "from 9 to 12 seconds", "source": "tds"},
+    {"field": "exposure_bottom", "value": 50, "cond": "0.03 mm layers, 5 bottom layers", "as_given": "50 seconds", "source": "tds"},
+    {"field": "wash", "text": "91-99 % denatured alcohol (IPA) or 90-99 % ethyl alcohol, about 1 minute, dried with compressed air.", "source": "tds"},
+    {"field": "postcure", "text": "UV cure is not needed for casting in house; if a casting service does the casting, cure until the model is completely white or clear.", "source": "tds"}
+   ]},
+  {"id": "bluecast-cr3a", "name": "BlueCast Cr3a", "type": "resin-cast",
+   "note": "Copy of the maker's features sheet hosted by a reseller; the file name says BC crea. The maker claims 0.00 % ash after burn-off (its own TGA test) and a very low viscosity that needs no heating, without giving a number.",
+   "sources": {"tds": {"url": "https://cdn.shopify.com/s/files/1/1339/4265/files/Features-BC_crea_eng.pdf", "title": "BlueCast BC CR3A product features and printing settings (hosted by a reseller)", "kind": "copy of maker sheet", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "layer", "value": 50, "cond": "Phrozen Shuffle, normal layers", "source": "tds"},
+    {"field": "exposure", "value": 11, "cond": "Phrozen Shuffle, 50 µm layers", "as_given": "CURE TIME: 11 SEC", "source": "tds"},
+    {"field": "exposure_bottom", "value": 45, "cond": "Phrozen Shuffle, 5 burn-in layers of 50 µm", "as_given": "CURE TIME: 45 SEC", "source": "tds"},
+    {"field": "layer", "value": 30, "cond": "Phrozen Shuffle 4K, normal layers", "source": "tds"},
+    {"field": "exposure", "value": 10, "cond": "Phrozen Shuffle 4K, 30 µm layers", "as_given": "CURE TIME: 10 SEC", "source": "tds"},
+    {"field": "exposure_bottom", "value": 30, "cond": "Phrozen Shuffle 4K, 5 burn-in layers of 30 µm", "as_given": "CURE TIME: 30 SEC", "source": "tds"},
+    {"field": "layer", "value": 50, "cond": "Anycubic Photon, 0.05 mm", "as_given": "0.05 mm", "source": "tds"},
+    {"field": "exposure", "value": 14, "cond": "Anycubic Photon, 0.05 mm layers", "as_given": "NORMAL EXPOSURE TIME: 14 SEC", "source": "tds"},
+    {"field": "exposure_bottom", "value": 55, "cond": "Anycubic Photon, 5 bottom layers", "as_given": "BOTTOM EXPOSURE TIME: 55 SEC", "source": "tds"},
+    {"field": "exposure", "value": 11, "cond": "Anycubic Photon S, 0.05 mm layers", "as_given": "NORMAL EXPOSURE TIME: 11 SEC", "source": "tds"},
+    {"field": "exposure_bottom", "value": 45, "cond": "Anycubic Photon S, 5 bottom layers", "as_given": "BOTTOM EXPOSURE TIME: 45 SEC", "source": "tds"},
+    {"field": "wash", "text": "Wash in 90 to 99 % ethyl alcohol and dry with compressed air.", "source": "tds"},
+    {"field": "postcure", "text": "Submerge in the maker's BC Curing Liquid and cure under UV for 30 to 40 minutes; the print turns blue when done. Then rinse in water and dry.", "source": "tds"}
+   ]}
+]}

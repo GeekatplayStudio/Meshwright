@@ -1,0 +1,86 @@
+{"maker": "geeetech", "products": [
+  {"id": "geeetech-pla", "name": "PLA", "type": "pla", "note": "Page and wiki give different temperatures; both are kept.",
+   "sources": {"page": {"url": "https://support.geeetech.com/pla-black-3d-printer-filament-175mm-1kgroll-p-972.html", "title": "PLA Black 3D Printer Filament 1.75mm, shop page", "kind": "maker page", "checked": "2026-12-16"}, "wiki": {"url": "https://wiki.geeetech.com/index.php/Filament", "title": "Geeetech wiki, Filament", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "nozzle_temp", "min": 185, "max": 215, "source": "page"},
+    {"field": "bed_temp", "min": 25, "max": 60, "source": "page"},
+    {"field": "diameters", "text": "1.75", "source": "page"},
+    {"field": "storage", "text": "Vacuum packed with a desiccant bag; after opening keep it dry and dust-free.", "source": "page"},
+    {"field": "nozzle_temp", "min": 180, "max": 220, "source": "wiki", "note": "the wiki's Cura settings"},
+    {"field": "bed_temp", "min": 60, "max": 70, "source": "wiki", "note": "the wiki's Cura settings"},
+    {"field": "fan", "value": 100, "source": "wiki"}
+   ]},
+  {"id": "geeetech-silk-pla", "name": "Silk PLA", "type": "pla-silk",
+   "sources": {"page": {"url": "https://support.geeetech.com/pla-silk-black-3d-printer-filament-175mm-1kgroll-p-1266.html", "title": "PLA Silk Black 3D Printer Filament 1.75mm, shop page", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "nozzle_temp", "min": 200, "max": 230, "source": "page"},
+    {"field": "bed_temp", "min": 40, "max": 60, "source": "page"},
+    {"field": "diameters", "text": "1.75", "source": "page"},
+    {"field": "storage", "text": "Vacuum sealed with a desiccant bag to keep the moisture level low.", "source": "page"}
+   ]},
+  {"id": "geeetech-marble-pla", "name": "Marble PLA", "type": "pla-stone", "note": "Page and wiki give different temperatures; both are kept.",
+   "sources": {"page": {"url": "https://support.geeetech.com/pla-like-marble-grey-3d-printer-filament-175mm-1kgroll-p-1213.html", "title": "PLA like Marble Grey 3D Printer Filament 1.75mm, shop page", "kind": "maker page", "checked": "2026-12-16"}, "wiki": {"url": "https://wiki.geeetech.com/index.php/Filament", "title": "Geeetech wiki, Filament", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "nozzle_temp", "min": 185, "max": 215, "source": "page"},
+    {"field": "bed_temp", "min": 25, "max": 60, "source": "page"},
+    {"field": "diameters", "text": "1.75", "source": "page"},
+    {"field": "nozzle_temp", "min": 200, "max": 230, "source": "wiki"},
+    {"field": "bed_temp", "min": 50, "max": 60, "source": "wiki"},
+    {"field": "speed", "min": 30, "max": 60, "source": "wiki", "note": "the wiki recommends a medium speed"},
+    {"field": "hardened_nozzle", "text": "recommended", "source": "wiki", "note": "the wiki says a wear-resistant nozzle, because of the marble particles"},
+    {"field": "storage", "text": "Keep in a dry place, in a sealed bag with a desiccant.", "source": "wiki"}
+   ]},
+  {"id": "geeetech-petg", "name": "PETG", "type": "petg", "note": "Page and wiki give different temperatures; both are kept.",
+   "sources": {"page": {"url": "https://support.geeetech.com/petg-black-3d-printer-filament-175mm-1kgroll-p-1153.html", "title": "Black PETG 3D Printer Filament 1.75mm, shop page", "kind": "maker page", "checked": "2026-12-16"}, "wiki": {"url": "https://wiki.geeetech.com/index.php/Filament", "title": "Geeetech wiki, Filament", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "nozzle_temp", "min": 220, "max": 240, "source": "page"},
+    {"field": "bed_temp", "min": 80, "max": 90, "source": "page"},
+    {"field": "diameters", "text": "1.75", "source": "page"},
+    {"field": "storage", "text": "Vacuum packed with a desiccant bag; after opening keep it dry and dust-free.", "source": "page"},
+    {"field": "nozzle_temp", "min": 220, "max": 230, "source": "wiki", "note": "the wiki's Cura settings"},
+    {"field": "bed_temp", "min": 70, "max": 80, "source": "wiki", "note": "the wiki's Cura settings"},
+    {"field": "fan", "min": 30, "max": 40, "source": "wiki"}
+   ]},
+  {"id": "geeetech-tpu", "name": "TPU", "type": "tpu-95a", "note": "The wiki's TPU section names its hardness under the heading PLA, a misprint, so the hardness is taken from the page.",
+   "sources": {"page": {"url": "https://support.geeetech.com/tpu-white-3d-printer-filament-175mm-1kgroll-p-1321.html", "title": "TPU 3D Printer Filament White 1.75mm, shop page", "kind": "maker page", "checked": "2026-12-16"}, "wiki": {"url": "https://wiki.geeetech.com/index.php/Filament", "title": "Geeetech wiki, Filament", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "shore_a", "value": 95, "source": "page", "note": "the maker's reply to a customer question on the shop page; no test named"},
+    {"field": "nozzle_temp", "min": 200, "max": 230, "source": "page"},
+    {"field": "bed_temp", "min": 50, "max": 60, "source": "page"},
+    {"field": "diameters", "text": "1.75", "source": "page"},
+    {"field": "nozzle_temp", "min": 200, "max": 230, "source": "wiki"},
+    {"field": "bed_temp", "value": 60, "source": "wiki"},
+    {"field": "fan", "value": 100, "source": "wiki"}
+   ]},
+  {"id": "geeetech-wood-pla", "name": "PLA Wood", "type": "pla-wood", "note": "Page and wiki give different nozzle temperatures; both are kept.",
+   "sources": {"page": {"url": "https://support.geeetech.com/pla-wood-3d-printer-filament-175mm-1kgroll-p-1602.html", "title": "PLA Wood 3D Printer Filament 1.75mm, shop page", "kind": "maker page", "checked": "2026-12-16"}, "wiki": {"url": "https://wiki.geeetech.com/index.php/Filament", "title": "Geeetech wiki, Filament", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "nozzle_temp", "min": 190, "max": 230, "source": "page", "note": "the page's suggested extruder temperature"},
+    {"field": "diameters", "text": "1.75", "source": "page"},
+    {"field": "filler", "value": 15, "source": "wiki", "note": "wood fibre, 'about 85% PLA and 15% wooden fibers'; not stated by weight or volume"},
+    {"field": "nozzle_temp", "min": 180, "max": 190, "source": "wiki"},
+    {"field": "bed_temp", "min": 40, "max": 60, "source": "wiki"},
+    {"field": "nozzle_min", "value": 0.4, "source": "wiki", "note": "the wiki says 0.4 mm or larger"}
+   ]},
+  {"id": "geeetech-pla-cf", "name": "PLA Carbon Fiber", "type": "pla-cf", "note": "Page and wiki disagree on temperatures and nozzle size; both are kept.",
+   "sources": {"page": {"url": "https://support.geeetech.com/pla-black-carbon-fiber-3d-printer-filament-175mm-1kgroll-p-1579.html", "title": "PLA Black Carbon Fiber 3D Printer Filament 1.75mm, shop page", "kind": "maker page", "checked": "2026-12-16"}, "wiki": {"url": "https://wiki.geeetech.com/index.php/Filament", "title": "Geeetech wiki, Filament", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "nozzle_temp", "min": 190, "max": 215, "source": "page"},
+    {"field": "bed_temp", "min": 40, "max": 60, "source": "page"},
+    {"field": "diameters", "text": "1.75", "source": "page"},
+    {"field": "nozzle_min", "value": 0.6, "source": "page", "note": "the page recommends a 0.6 mm stainless steel nozzle"},
+    {"field": "nozzle_temp", "min": 200, "max": 230, "source": "wiki"},
+    {"field": "bed_temp", "min": 50, "max": 60, "source": "wiki"},
+    {"field": "nozzle_min", "value": 0.4, "source": "wiki", "note": "the wiki says 0.4 mm or larger"},
+    {"field": "storage", "text": "Store in sealed bags with a desiccant so moisture does not spoil the printing.", "source": "wiki"}
+   ]},
+  {"id": "geeetech-asa", "name": "ASA", "type": "asa",
+   "sources": {"wiki": {"url": "https://wiki.geeetech.com/index.php/Filament", "title": "Geeetech wiki, Filament", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "nozzle_temp", "min": 240, "max": 270, "source": "wiki"},
+    {"field": "bed_temp", "min": 80, "max": 110, "source": "wiki"},
+    {"field": "fan", "min": 40, "max": 50, "source": "wiki"},
+    {"field": "enclosure", "text": "recommended", "source": "wiki", "note": "the wiki says it benefits from a heated bed and an enclosure"},
+    {"field": "fumes", "text": "Fewer toxic fumes than ABS, but the wiki says it still needs ventilation.", "source": "wiki"}
+   ]}
+]}

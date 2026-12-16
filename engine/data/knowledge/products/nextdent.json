@@ -1,0 +1,31 @@
+{"maker": "nextdent", "products": [
+  {"id": "nextdent-ortho-rigid", "name": "Ortho Rigid", "type": "resin-dental",
+   "note": "From the maker's product page specifications table; its requirement column is the standard's limit and is not recorded, only the result column.",
+   "sources": {"tds": {"url": "https://nextdent.com/products/ortho-rigid/", "title": "NextDent Ortho Rigid | 3D Systems", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "flexural_strength", "value": 78, "test": "ISO 20795-2", "source": "tds", "note": "the sheet calls it ultimate flexural strength"},
+    {"field": "flexural_modulus", "value": 2075, "test": "ISO 20795-2", "source": "tds"},
+    {"field": "skin", "text": "Maker lists non-cytotoxic, non-mutagenic, no erythema or edema reactions, not a sensitizer and no systemic toxicity as complying (ISO 10993-1).", "source": "tds"}
+   ]},
+  {"id": "nextdent-ortho-clear", "name": "Ortho Clear", "type": "resin-dental",
+   "note": "From the maker's product page specifications table; its requirement column is the standard's limit and is not recorded, only the result column.",
+   "sources": {"tds": {"url": "https://nextdent.com/products/ortho-clear/", "title": "NextDent Ortho Clear | 3D Systems", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "flexural_strength", "value": 70, "test": "ISO 20795-2", "source": "tds", "note": "the sheet calls it ultimate flexural strength"},
+    {"field": "flexural_modulus", "value": 1596, "test": "ISO 20795-2", "source": "tds"},
+    {"field": "skin", "text": "Maker lists non-cytotoxic, non-mutagenic, no erythema or edema reactions, not a sensitizer and no systemic toxicity as complying (ISO 10993-1).", "source": "tds"}
+   ]},
+  {"id": "nextdent-try-in", "name": "Try-In", "type": "resin-dental",
+   "note": "From the maker's product page specifications table; its requirement column is the standard's limit and is not recorded, only the result column.",
+   "sources": {"tds": {"url": "https://nextdent.com/products/try-in/", "title": "NextDent Try-In | 3D Systems", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "flexural_modulus", "value": 1882, "test": "ISO 20795-1", "source": "tds"},
+    {"field": "skin", "text": "Maker lists non-cytotoxic, non-mutagenic and not a sensitizer as complying (ISO 10993-1).", "source": "tds"}
+   ]},
+  {"id": "nextdent-gingiva-mask", "name": "Gingiva Mask", "type": "resin-elastic",
+   "note": "From the maker's product page specifications table; its requirement column is the standard's limit and is not recorded, only the result column.",
+   "sources": {"tds": {"url": "https://nextdent.com/products/gingiva-mask/", "title": "NextDent Gingiva Mask | 3D Systems", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "shore_a", "value": 68, "test": "ISO 10139-2", "source": "tds"}
+   ]}
+]}

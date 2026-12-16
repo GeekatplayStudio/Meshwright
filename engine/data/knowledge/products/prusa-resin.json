@@ -1,0 +1,44 @@
+{"maker": "prusa", "products": [
+  {"id": "prusa-high-temperature", "name": "Prusament Resin High Temperature", "type": "resin-ht",
+   "note": "From the maker's product page; the maker's full technical sheet is a PDF over 10 MB that could not be read, so only the figures printed on the page are recorded.",
+   "sources": {"tds": {"url": "https://www.prusa3d.com/product/prusament-resin-high-temperature-amber-1kg/", "title": "Prusament Resin High Temperature Amber 1kg", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "hdt_180", "value": 217.2, "cond": "the page says at 1.8 MPa load; curing at elevated temperature is needed to reach it", "source": "tds"},
+    {"field": "shore_d", "value": 93, "as_given": "93D", "source": "tds"},
+    {"field": "wavelength", "value": 405, "cond": "the page lists 405 nm SLA printers as compatible", "source": "tds"},
+    {"field": "layer", "value": 50, "cond": "exposure time given for this layer height", "as_given": "0.05 mm", "source": "tds"},
+    {"field": "exposure", "value": 4, "cond": "0.05 mm layers on an Original Prusa SL1S at 2 mW/cm2", "source": "tds"},
+    {"field": "exposure_bottom", "value": 8, "cond": "first layer", "source": "tds"},
+    {"field": "postcure", "text": "60 minutes at 80 °C in a curing station at 4.8 mW/cm2.", "source": "tds"},
+    {"field": "wash", "text": "5 minutes in the maker's cleaner then 1-3 minutes in water, or 5 minutes in isopropyl alcohol then 1 minute in clean alcohol.", "source": "tds"}
+   ]},
+  {"id": "prusa-impact65", "name": "Prusament Resin Impact65", "type": "resin-tough",
+   "note": "From the maker's product page; the maker's full technical sheet is a PDF over 10 MB that could not be read, so only the figures printed on the page are recorded.",
+   "sources": {"tds": {"url": "https://www.prusa3d.com/product/prusament-resin-impact65/", "title": "Prusament Resin Impact65 Black 0,3kg", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "value": 25, "source": "tds", "note": "the page gives it in the text with no test named"},
+    {"field": "wash", "text": "The page suggests washing for 10 minutes.", "source": "tds"},
+    {"field": "postcure", "text": "The page suggests curing for 1 hour in the maker's CW1S curing station.", "source": "tds"}
+   ]},
+  {"id": "prusa-flex80", "name": "Prusament Resin Flex80", "type": "resin-flex",
+   "note": "From the maker's product page; the maker's full technical sheet is a PDF over 10 MB that could not be read, so only the figures printed on the page are recorded.",
+   "sources": {"tds": {"url": "https://www.prusa3d.com/product/prusament-resin-flex80/", "title": "Prusament Resin Flex80 Black 0,3kg", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "shore_a", "value": 80, "as_given": "around 80 Shore A", "source": "tds", "note": "the maker says around 80"},
+    {"field": "layer", "value": 50, "cond": "exposure times given for this layer height", "as_given": "0.05mm", "source": "tds"},
+    {"field": "exposure", "value": 3, "cond": "Black, Original Prusa SL1S SPEED, 0.05 mm layers", "source": "tds"},
+    {"field": "exposure", "value": 3, "cond": "White, Original Prusa SL1S SPEED, 0.05 mm layers", "source": "tds"},
+    {"field": "exposure", "value": 5, "cond": "Transparent Clear, Original Prusa SL1S SPEED, 0.05 mm layers", "source": "tds"}
+   ]},
+  {"id": "prusa-model-plus", "name": "Prusament Resin Model+", "type": "resin-model",
+   "note": "From the maker's product page; the maker's full technical sheet is a PDF over 10 MB that could not be read, so only the figures printed on the page are recorded.",
+   "sources": {"tds": {"url": "https://www.prusa3d.com/product/prusament-resin-model-plus-prusa-orange-1kg/", "title": "Prusament Resin Model+ Prusa Orange 1kg", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "wavelength", "value": 405, "cond": "the page lists 405 nm SLA printers as compatible", "source": "tds"},
+    {"field": "layer", "value": 50, "cond": "exposure time given for this layer height", "as_given": "0.05 mm", "source": "tds"},
+    {"field": "exposure", "min": 2, "max": 2.4, "cond": "0.05 mm layers on an Original Prusa SL1S at 2 mW/cm2", "as_given": "2-2.4 s", "source": "tds"},
+    {"field": "exposure_bottom", "min": 7, "max": 8, "cond": "first layer", "as_given": "7-8 s", "source": "tds"},
+    {"field": "postcure", "text": "Cure for 5 minutes or more in the maker's CW1S curing station.", "source": "tds"},
+    {"field": "wash", "text": "5 minutes in the maker's cleaner, or isopropyl alcohol.", "source": "tds"}
+   ]}
+]}

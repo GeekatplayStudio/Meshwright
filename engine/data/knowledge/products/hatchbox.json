@@ -1,0 +1,11 @@
+{"maker": "hatchbox", "products": [
+  {"id": "hatchbox-pla", "name": "PLA", "type": "pla", "note": "Only a safety data sheet could be read; the maker's site refused. The sheet names no test for its density or melting point.",
+   "sources": {"sds": {"url": "https://cdn.shopify.com/s/files/1/0008/2457/4018/files/HATCHBOX_PLA_3D_Printer_Filament_SDS.pdf?1561", "title": "HATCHBOX PLA 3D Printer Filament safety data sheet", "kind": "copy of maker sheet", "version": "1.0, issued 1/11/2016", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "density", "value": 1.27, "source": "sds"},
+    {"field": "melting", "value": 155, "source": "sds"},
+    {"field": "storage", "text": "Protect from moisture, keep cool, keep the packaging closed when not in use.", "source": "sds"},
+    {"field": "fumes", "text": "Sheet warns of hazardous vapours if it burns, and says it breaks down above 260 °C.", "source": "sds"},
+    {"field": "skin", "text": "Sheet warns of burns from hot polymer; cool the skin with cold water and get medical help if molten plastic sticks.", "source": "sds"}
+   ]}
+]}

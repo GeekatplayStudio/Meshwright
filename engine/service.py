@@ -6,7 +6,6 @@ import os
 import re
 import threading
 import time
-import weakref
 
 import numpy as np
 import trimesh
@@ -38,10 +37,12 @@ from engine.flow import FlowMixin
 from engine.orient_service import OrientMixin
 from engine.plinth_service import PlinthMixin
 from engine.hollow_service import HollowMixin
+from engine.material_service import MaterialMixin
 from engine.part_printers import PartPrinterMixin
 from engine.split_service import FigureSplitMixin
 from engine.draw_service import DrawCutMixin
 from engine.fit_strip_service import FitStripMixin
+from engine.filament_fit_service import FilamentFitMixin
 
 MAX_SHELLS = 200
 REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it well enough without a bake
@@ -455,7 +456,7 @@ class _State:
             yield from self._store.pending(tree)
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, PartPrinterMixin, FigureSplitMixin, DrawCutMixin, FitStripMixin, ParkMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, MaterialMixin, PartPrinterMixin, FigureSplitMixin, DrawCutMixin, FitStripMixin, FilamentFitMixin, ParkMixin):
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
@@ -1082,6 +1083,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         kept = getattr(self, "_draw_cache", None)
         if kept is not None and kept["state"] is not self.current:
             self._draw_cache = None              # drawn cuts are planned on the step on screen only
+        kept = getattr(self, "_material_cache", None)
+        if kept is not None and (self.current is None or kept[0] is not self.current.peek("mesh")):
+            self._material_cache = None          # so are a skin and an inside
         shown = self._preview_cache.get("mesh") if self._preview_cache else None
         if shown is not None and id(shown) not in meshes:
             self._preview_cache.clear()
@@ -1148,6 +1152,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         self._topo_cache = None
         self._orient_cache = None
         self._draw_cache = None
+        self._material_cache = None
 
     def resident_bytes(self) -> int:
         """
@@ -3426,7 +3431,6 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         used for printers with none of their own (one of My printers keeps its own). Changes nothing.
         """
         from engine import compare as CMP
-        from engine import printability as PA
         from engine import printers as P
 
         with self.lock:
@@ -3456,15 +3460,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 # Shared by every printer: the parts' sizes and one measurement of wall thickness.
                 _, lows, highs = self._parts(st)
                 sizes = (highs - lows) * mm
-                # Kept in the model's own units (the unit can change between compares), and
-                # without keeping the model alive once it is gone.
-                kept = getattr(self, "_compare_walls", None)
-                if kept is not None and kept[0]() is st.mesh:
-                    raw = kept[1]
-                else:
-                    found = PA._wall_thickness(st.mesh)
-                    raw = None if found is None else found["thickness"]
-                    self._compare_walls = (weakref.ref(st.mesh), raw)
+                raw = self._measured_walls(st)
                 walls = None if raw is None else raw * mm
                 rows = []
                 try:

@@ -1,0 +1,102 @@
+{
+  "maker": "3d-fuel",
+  "products": [
+    {
+      "id": "3d-fuel-workday-pla",
+      "name": "Workday PLA",
+      "type": "pla-ht",
+      "note": "Formerly Advanced PLA (APLA). The strength and heat figures are the resin maker's typical values for injection-moulded, crystalline bars, not for printed parts. The elongation (no type given) and the flexural modulus (its two printed values disagree) are left out.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0027/5339/6848/files/TDS-3DFuel-Workday-PLA.pdf", "title": "3D-Fuel Workday PLA technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.24, "test": "ASTM D792", "source": "tds"},
+        {"field": "melting", "min": 165, "max": 180, "test": "ASTM D3418", "as_given": "165-180 C peak melt", "source": "tds"},
+        {"field": "glass_transition", "min": 55, "max": 60, "test": "ASTM D3418", "as_given": "55-60 C", "source": "tds"},
+        {"field": "tensile_yield", "value": 65.5, "test": "ASTM D882", "specimen": "moulded", "state": "annealed", "cond": "crystalline", "as_given": "9,500 psi (65.5 MPa)", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 40, "test": "ASTM D256", "specimen": "moulded", "state": "annealed", "cond": "crystalline", "as_given": "0.75 ft-lb/in (40 J/m)", "source": "tds"},
+        {"field": "flexural_strength", "value": 126, "test": "ASTM D790", "specimen": "moulded", "state": "annealed", "cond": "crystalline", "as_given": "18,300 psi (126 MPa)", "source": "tds"},
+        {"field": "hdt_045", "value": 144, "test": "ASTM E2092", "specimen": "moulded", "state": "annealed", "cond": "crystalline", "as_given": "144 C at 66 psi (0.45 MPa)", "source": "tds"},
+        {"field": "nozzle_temp", "min": 190, "max": 230, "as_given": "190-230 C", "source": "tds"},
+        {"field": "bed_temp", "min": 50, "max": 70, "as_given": "None needed (50-70 C if required)", "source": "tds"},
+        {"field": "speed", "min": 30, "max": 60, "as_given": "30-60 mm/s for more stability", "source": "tds"},
+        {"field": "surface", "text": "Hair spray with high water content, or painter's tape", "source": "tds"}
+      ]
+    },
+    {
+      "id": "3d-fuel-petg",
+      "name": "PETG",
+      "type": "petg",
+      "note": "The figures are the resin maker's typical values, not for printed parts. Water absorption is printed as .13 % and is not entered.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0027/5339/6848/files/TDS-3DFuel-PETG.pdf", "title": "3D-Fuel PETG technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.28, "test": "ASTM D792", "source": "tds"},
+        {"field": "shrinkage", "value": 0.2, "test": "ASTM D955", "cond": "mould shrinkage parallel to flow, 3.2 mm thick", "as_given": "0.002 mm/mm", "source": "tds"},
+        {"field": "shrinkage", "value": 0.5, "test": "ASTM D955", "cond": "mould shrinkage parallel to flow, 1.6 mm thick", "as_given": "0.005 mm/mm", "source": "tds"},
+        {"field": "tensile_break", "value": 25, "test": "ASTM D638", "as_given": "25 MPa (3600 psi)", "source": "tds"},
+        {"field": "elongation_break", "value": 30, "test": "ASTM D638", "as_given": "30%", "source": "tds"},
+        {"field": "flexural_strength", "value": 75, "test": "ASTM D790", "as_given": "75 MPa (10900 psi)", "source": "tds"},
+        {"field": "flexural_modulus", "value": 2200, "test": "ASTM D790", "as_given": "2200 MPa (3.2 x 10^5 psi)", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 69, "test": "ASTM D256", "cond": "at 23 C", "as_given": "69 J/m (1.3 ft-lbf/in)", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 28, "test": "ASTM D256", "cond": "at -40 C", "as_given": "28 J/m", "source": "tds"},
+        {"field": "izod_unnotched_jm", "value": 2600, "test": "ASTM D4812", "cond": "at -40 C", "as_given": "2600 J/m (50 ft-lbf/in)", "source": "tds"},
+        {"field": "hdt_045", "value": 67, "test": "ASTM D648", "as_given": "67 C at 0.455 MPa (66 psi)", "source": "tds"},
+        {"field": "hdt_180", "value": 62, "test": "ASTM D648", "as_given": "62 C at 1.82 MPa (264 psi)", "source": "tds"},
+        {"field": "nozzle_temp", "min": 245, "max": 265, "as_given": "245 - 265 C", "source": "tds"},
+        {"field": "bed_temp", "min": 70, "max": 90, "as_given": "70 - 90 C", "source": "tds"},
+        {"field": "dry_temp", "value": 71, "as_given": "71 C (160 F)", "source": "tds"},
+        {"field": "dry_time", "min": 4, "max": 6, "as_given": "4-6 hrs", "source": "tds"}
+      ]
+    },
+    {
+      "id": "3d-fuel-pro-pla",
+      "name": "Pro PLA",
+      "type": "pla-tough",
+      "note": "Formerly Advanced PLA+ (APLA+). Printed bars at full infill, annealed in an oven unless the row says amorphous. One impact figure (YX direction, amorphous) has its two printed values at odds and is left out; the YX direction is not entered.",
+      "sources": {
+        "tds": {"url": "https://nexa3d.com/wp-content/uploads/2024/07/TDS-3DFuel-Pro-PLA.pdf", "title": "3D-Fuel Pro PLA technical data sheet, copy on the Nexa3D site", "kind": "copy of maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "density", "value": 1.22, "test": "ASTM D792", "source": "tds"},
+        {"field": "melting", "min": 165, "max": 180, "test": "ASTM D3418", "as_given": "165-180 C peak melt", "source": "tds"},
+        {"field": "glass_transition", "min": 55, "max": 60, "test": "ASTM D3418", "as_given": "55-60 C", "source": "tds"},
+        {"field": "tensile_max", "value": 40, "test": "ASTM D638", "specimen": "printed", "direction": "flat", "state": "annealed", "as_given": "5,802 psi (40 MPa)", "source": "tds"},
+        {"field": "tensile_max", "value": 24, "test": "ASTM D638", "specimen": "printed", "direction": "upright", "state": "annealed", "as_given": "3,481 psi (24 MPa)", "source": "tds"},
+        {"field": "tensile_modulus", "value": 2865, "test": "ASTM D638", "specimen": "printed", "direction": "flat", "state": "annealed", "as_given": "416 kpsi (2,865 MPa)", "source": "tds"},
+        {"field": "tensile_modulus", "value": 2477, "test": "ASTM D638", "specimen": "printed", "direction": "upright", "state": "annealed", "as_given": "359 kpsi (2,477 MPa)", "source": "tds"},
+        {"field": "flexural_strength", "value": 73, "test": "ASTM D790", "specimen": "printed", "direction": "flat", "state": "annealed", "as_given": "10,588 psi (73 MPa)", "source": "tds"},
+        {"field": "flexural_strength", "value": 46, "test": "ASTM D790", "specimen": "printed", "direction": "upright", "state": "annealed", "as_given": "6,672 psi (46 MPa)", "source": "tds"},
+        {"field": "flexural_modulus", "value": 2414, "test": "ASTM D790", "specimen": "printed", "direction": "flat", "state": "annealed", "as_given": "350 kpsi (2,414 MPa)", "source": "tds"},
+        {"field": "flexural_modulus", "value": 2352, "test": "ASTM D790", "specimen": "printed", "direction": "upright", "state": "annealed", "as_given": "341 kpsi (2,352 MPa)", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 160, "test": "ASTM D256", "specimen": "printed", "direction": "flat", "cond": "amorphous", "as_given": "2.99 ft-lb/in (160 J/m)", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 109, "test": "ASTM D256", "specimen": "printed", "direction": "upright", "cond": "amorphous", "as_given": "2.04 ft-lb/in (109 J/m)", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 233, "test": "ASTM D256", "specimen": "printed", "direction": "flat", "state": "annealed", "cond": "crystalline", "as_given": "4.37 ft-lb/in (233 J/m)", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 64, "test": "ASTM D256", "specimen": "printed", "direction": "upright", "state": "annealed", "cond": "crystalline", "as_given": "1.19 ft-lb/in (64 J/m)", "source": "tds"},
+        {"field": "hdt_045", "min": 75, "max": 85, "test": "ASTM E2092", "specimen": "printed", "state": "annealed", "as_given": "75-85 C at 66 psi (0.45 MPa)", "source": "tds"},
+        {"field": "nozzle_temp", "min": 190, "max": 230, "as_given": "190-230 C", "source": "tds"},
+        {"field": "bed_temp", "min": 50, "max": 70, "as_given": "None needed (or 50-70 C if applicable)", "source": "tds"},
+        {"field": "food", "text": "Not certified for food contact", "source": "tds"}
+      ]
+    },
+    {
+      "id": "3d-fuel-glass-filled-pla",
+      "name": "Glass Filled PLA",
+      "type": "pla-gf",
+      "note": "All specimens were 3D printed. The elongation (no type given) is left out.",
+      "sources": {
+        "tds": {"url": "https://cdn.shopify.com/s/files/1/0027/5339/6848/files/TDS-3DFuel-GlassFilled.pdf", "title": "3D-Fuel Glass Filled PLA technical data sheet", "kind": "maker sheet", "checked": "2026-12-16"}
+      },
+      "figures": [
+        {"field": "tensile_max", "value": 57, "test": "ASTM D638", "specimen": "printed", "source": "tds"},
+        {"field": "tensile_yield", "value": 46, "test": "ASTM D638", "specimen": "printed", "source": "tds"},
+        {"field": "tensile_modulus", "value": 4000, "test": "ASTM D638", "specimen": "printed", "as_given": "4.0 GPa", "source": "tds"},
+        {"field": "izod_notched_jm", "value": 29, "test": "ASTM D256", "specimen": "printed", "as_given": "29 J/m", "source": "tds"},
+        {"field": "nozzle_temp", "min": 190, "max": 220, "as_given": "190 to 220 C", "source": "tds"},
+        {"field": "speed", "min": 50, "max": 120, "as_given": "50 and 120 mm/s", "source": "tds"},
+        {"field": "storage", "text": "Keep in the resealable bag with the silica gel pack when not in use", "source": "tds"}
+      ]
+    }
+  ]
+}

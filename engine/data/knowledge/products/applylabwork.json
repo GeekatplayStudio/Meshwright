@@ -1,0 +1,101 @@
+{"maker": "applylabwork", "products": [
+  {"id": "applylabwork-msla-spring-black", "name": "MSLA Spring Black", "type": "resin-flex", "note": "Figures are ranges from the maker's product page, with no test standards named. The laser version (PT-SP001BK, discontinued) has other figures and is not included.",
+   "sources": {"page": {"url": "https://applylabwork.com/prototype-engineering-series-msla-spring-resin-black-for-lcd-masked-printers/", "title": "Prototype Engineering Series: MSLA Spring Resin Black, for LCD Masked Printers", "kind": "maker page", "checked": "2026-12-16"}, "tips": {"url": "https://cdn.shopify.com/s/files/1/0251/1283/8178/files/Printing_tips-MSLA_SpringBlack.pdf", "title": "ApplyLabWork printing instructions: MSLA Spring Black (MPT-SP001BK)", "kind": "maker sheet", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "shore_a", "min": 57, "max": 60, "as_given": "57-60A Shore", "source": "page", "note": "the page's property table gives 57 - 62 with no scale; its text says 57-60A"},
+    {"field": "tensile_max", "min": 1.2, "max": 1.8, "as_given": "1.2 - 1.8", "source": "page", "note": "the page labels it only Tensile"},
+    {"field": "elongation_break", "min": 45, "max": 65, "as_given": "45 - 65", "source": "page", "note": "the page labels it only Elongation"},
+    {"field": "tear_strength", "min": 3, "max": 5, "as_given": "3 - 5", "source": "page"},
+    {"field": "density", "min": 1.11, "max": 1.12, "as_given": "1.11 – 1.12", "source": "page"},
+    {"field": "viscosity", "min": 480, "max": 520, "as_given": "480 - 520 cP", "source": "page"},
+    {"field": "layer", "value": 100, "cond": "settings table, 0.1 mm", "as_given": "0.1", "source": "tips"},
+    {"field": "wash", "text": "Wipe off excess, then ultrasonic bath in 95 % IPA for 5 minutes, fresh IPA for 5 more; dry at least 2 hours in the shade before curing. A dry print feels tacky.", "source": "tips"},
+    {"field": "postcure", "text": "The sheet calls it mandatory: soak the parts in glycerol and run a FormCure at 60 °C for 30 minutes; rinse in water. Acetone for no more than 1 minute cuts the tackiness.", "source": "tips"},
+    {"field": "food", "text": "The sheet says not to use Spring resin with food or drink unless specifically indicated.", "source": "tips"},
+    {"field": "skin", "text": "The sheet says not to use Spring resin on or in the human body unless specifically indicated.", "source": "tips"},
+    {"field": "storage", "text": "Keep away from heat and light, and out of reach of children.", "source": "tips"}
+   ]},
+  {"id": "applylabwork-msla-heat-gray", "name": "MSLA Heat Gray", "type": "resin-ht", "note": "Figures are ranges from the maker's product page, in a table by post-cure. The impact row is left out because it does not say notched or unnotched.",
+   "sources": {"page": {"url": "https://applylabwork.com/prototype-engineering-series-msla-heat-resin-gray-for-lcd-masked-printers/", "title": "Prototype Engineering Series: MSLA Heat Resin Gray, for LCD Masked Printers", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "min": 55, "max": 75, "state": "post-cured", "cond": "FormCure 35 °C/60 min", "as_given": "55 - 75", "source": "page", "note": "the page labels it only Tensile"},
+    {"field": "tensile_max", "min": 60, "max": 80, "state": "annealed", "cond": "FormCure 60 °C/60 min + oven 160 °C/90 min", "as_given": "60 - 80", "source": "page"},
+    {"field": "elongation_break", "min": 1, "max": 2, "state": "post-cured", "cond": "FormCure 35 °C/60 min", "as_given": "1 - 2", "source": "page", "note": "the page labels it only Elongation"},
+    {"field": "elongation_break", "min": 1, "max": 3, "state": "annealed", "cond": "FormCure 60 °C/60 min + oven 160 °C/90 min", "as_given": "1 - 3", "source": "page"},
+    {"field": "shore_d", "min": 85, "max": 87, "state": "post-cured", "cond": "FormCure 35 °C/60 min", "as_given": "85 - 87 D", "source": "page"},
+    {"field": "shore_d", "min": 87, "max": 89, "state": "annealed", "cond": "FormCure 60 °C/60 min + oven 160 °C/90 min", "as_given": "87 - 89 D", "source": "page"},
+    {"field": "flexural_strength", "min": 130, "max": 145, "state": "post-cured", "cond": "FormCure 35 °C/60 min", "as_given": "130 - 145", "source": "page"},
+    {"field": "flexural_strength", "min": 135, "max": 185, "state": "annealed", "cond": "FormCure 60 °C/60 min + oven 160 °C/90 min", "as_given": "135 - 185", "source": "page"},
+    {"field": "flexural_modulus", "min": 2550, "max": 2650, "state": "post-cured", "cond": "FormCure 35 °C/60 min", "as_given": "2550 - 2650", "source": "page"},
+    {"field": "flexural_modulus", "min": 2850, "max": 3000, "state": "annealed", "cond": "FormCure 60 °C/60 min + oven 160 °C/90 min", "as_given": "2850 - 3000", "source": "page"},
+    {"field": "hdt_045", "value": 109, "state": "post-cured", "cond": "FormCure 35 °C/60 min", "as_given": "228.2/109", "source": "page", "note": "the page's text names 0.45 MPa for its HDT"},
+    {"field": "hdt_045", "value": 250, "state": "annealed", "cond": "FormCure 80 °C/120 min + oven 160 °C/180 min", "as_given": "482/250 *", "source": "page", "note": "the table marks this figure with an asterisk for the harsher heat cure"},
+    {"field": "viscosity", "min": 450, "max": 550, "as_given": "450 - 550 cP", "source": "page"},
+    {"field": "layer", "min": 50, "max": 100, "as_given": "100, 50 microns", "source": "page", "note": "print layer thickness named on the page"}
+   ]},
+  {"id": "applylabwork-msla-rigid", "name": "MSLA Rigid Dusty Olive", "type": "resin-tough", "note": "Ranges from the maker's product page. Left out because the page does not give what is needed: the hardness has no scale, the heat figure has no load, the impact figure is not marked notched or unnotched.",
+   "sources": {"page": {"url": "https://applylabwork.com/prototype-engineering-series-msla-rigid-dusty-olive-for-lcd-masked-printers/", "title": "Prototype Engineering Series: MSLA Rigid Dusty Olive, for LCD Masked Printers", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "min": 55, "max": 60, "as_given": "55 - 60", "source": "page", "note": "the page labels it only Tensile"},
+    {"field": "elongation_break", "min": 8, "max": 12, "as_given": "8 - 12", "source": "page", "note": "the page labels it only Elongation"},
+    {"field": "flexural_strength", "min": 85, "max": 100, "as_given": "85 - 100", "source": "page"},
+    {"field": "flexural_modulus", "min": 1600, "max": 1800, "as_given": "1600 - 1800", "source": "page"},
+    {"field": "viscosity", "min": 650, "max": 800, "as_given": "650 - 800 cP", "source": "page"}
+   ]},
+  {"id": "applylabwork-msla-expert-gray", "name": "MSLA Expert Gray", "type": "resin-standard", "note": "Ranges from the maker's product page. The heat figure has no load and the impact figure is not marked notched or unnotched, so both are left out.",
+   "sources": {"page": {"url": "https://applylabwork.com/prototype-engineering-series-msla-expert-gray-for-lcd-masked-printers/", "title": "Prototype Engineering Series: MSLA Expert Gray, for LCD Masked Printers", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "min": 65, "max": 74, "as_given": "65 -74", "source": "page", "note": "the page labels it only Tensile"},
+    {"field": "elongation_break", "min": 3, "max": 6, "as_given": "3 - 6", "source": "page", "note": "the page labels it only Elongation"},
+    {"field": "shore_d", "min": 91, "max": 93, "as_given": "91 - 93 D", "source": "page"},
+    {"field": "flexural_strength", "min": 110, "max": 130, "as_given": "110 -130", "source": "page"},
+    {"field": "flexural_modulus", "min": 2200, "max": 2400, "as_given": "2200 - 2400", "source": "page"},
+    {"field": "viscosity", "min": 600, "max": 700, "as_given": "600-700 cP", "source": "page"},
+    {"field": "layer", "value": 100, "cond": "layer thickness named in the page's table", "as_given": "0.1 mm", "source": "page"},
+    {"field": "postcure", "text": "The page's table names an Elegoo Mercury unit for 30 minutes.", "source": "page"}
+   ]},
+  {"id": "applylabwork-biomodeling-sand", "name": "BioModeling Sand", "type": "resin-model", "note": "Ranges from the maker's product page for the multi-printer resin (SKU B-MDL1SD). The heat figure has no load and the impact figure is not marked notched or unnotched, so both are left out.",
+   "sources": {"page": {"url": "https://applylabwork.com/design-concept-series-msla-modeling-gray-for-led-lcd-printers", "title": "BioModeling Sand (multi printers)", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "min": 55, "max": 65, "as_given": "55 - 65", "source": "page", "note": "the page labels it only Tensile"},
+    {"field": "elongation_break", "min": 4, "max": 6, "as_given": "4 - 6", "source": "page", "note": "the page labels it only Elongation"},
+    {"field": "shore_d", "min": 90, "max": 92, "as_given": "90 - 92D", "source": "page"},
+    {"field": "flexural_modulus", "min": 1800, "max": 2200, "as_given": "1800 - 2200", "source": "page"},
+    {"field": "viscosity", "min": 1000, "max": 1200, "load": "25 °C", "as_given": "1000 - 1200", "source": "page"},
+    {"field": "layer", "value": 100, "cond": "layer thickness named in the page's table", "as_given": "100", "source": "page"},
+    {"field": "skin", "text": "The page says non-cytotoxic by ISO 10993-5 (pass) and quotes MDEL#34883. It sells the resin for dental and biomedical models and states no skin-contact use.", "source": "page"}
+   ]},
+  {"id": "applylabwork-modeling-200-gray", "name": "Laser Modeling 200 Gray", "type": "resin-fast", "note": "For Formlabs laser printers. The maker says it prints up to 4 times faster than its Modeling resins and is like a draft resin. The heat figure has no load and the impact figure is not marked notched or unnotched, so both are left out.", "discontinued": true,
+   "sources": {"page": {"url": "https://applylabwork.com/design-concept-series-modeling-200-gray-formlabs-printers-compatible/", "title": "UV Polymer UV Resin for SLA Printers Design Concept Series Modeling 200 Gray Color", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "min": 57, "max": 59, "as_given": "57 - 59", "source": "page", "note": "the page labels it only Tensile"},
+    {"field": "elongation_break", "min": 3, "max": 7, "as_given": "3 - 7", "source": "page", "note": "the page labels it only Elongation"},
+    {"field": "shore_d", "min": 86, "max": 88, "as_given": "86 - 88D", "source": "page"},
+    {"field": "flexural_strength", "min": 92, "max": 104, "as_given": "92 - 104", "source": "page"},
+    {"field": "flexural_modulus", "min": 1700, "max": 2000, "as_given": "1700 - 2000", "source": "page"},
+    {"field": "viscosity", "min": 675, "max": 825, "load": "25 °C", "as_given": "675 - 825", "source": "page"},
+    {"field": "layer", "min": 100, "max": 200, "as_given": "200, 100 microns", "source": "page"},
+    {"field": "postcure", "text": "The page's table names a FormCure at 60 °C for 5 minutes.", "source": "page"}
+   ]},
+  {"id": "applylabwork-robust-champagne", "name": "Laser Robust Champagne", "type": "resin-tough", "note": "For Formlabs laser printers; the maker sells it as its tough resin. The heat figure has no load and the impact figure is not marked notched or unnotched, so both are left out.",
+   "sources": {"page": {"url": "https://applylabwork.com/prototype-engineering-series-robust-champagne-formlabs-printers-compatible/", "title": "Prototype Robust Champagne - FormLabs Tough Resins Compatible", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "min": 45, "max": 55, "as_given": "45-55", "source": "page", "note": "the page labels it only Tensile"},
+    {"field": "elongation_break", "min": 10, "max": 21, "as_given": "10-21", "source": "page", "note": "the page labels it only Elongation"},
+    {"field": "shore_d", "min": 83, "max": 86, "as_given": "83-86D", "source": "page"},
+    {"field": "flexural_strength", "min": 65, "max": 90, "as_given": "65-90", "source": "page"},
+    {"field": "flexural_modulus", "min": 1000, "max": 1500, "as_given": "1000-1500", "source": "page"},
+    {"field": "viscosity", "min": 1300, "max": 1500, "load": "25 °C", "as_given": "1300-1500", "source": "page"},
+    {"field": "layer", "min": 25, "max": 100, "as_given": "25 ~ 100 microns", "source": "page", "note": "the page calls it print resolution"}
+   ]},
+  {"id": "applylabwork-msla-castable-cyan", "name": "MSLA Castable Cyan", "type": "resin-cast", "note": "Ranges from the maker's product page. The maker says it burns out cleanly and works with most standard investment materials, and points to burnout schedules in its printing tips.",
+   "sources": {"page": {"url": "https://applylabwork.com/specialty-series-msla-castable-cyan-for-led-lcd-printers/", "title": "Specialty Series: MSLA Castable Cyan, for LED/LCD Printers, for Jewelry casting, for dental casting, wax like resin", "kind": "maker page", "checked": "2026-12-16"}},
+   "figures": [
+    {"field": "tensile_max", "min": 6, "max": 7, "as_given": "6-7", "source": "page", "note": "the page labels it only Tensile"},
+    {"field": "elongation_break", "min": 7, "max": 9, "as_given": "7-9", "source": "page", "note": "the page labels it only Elongation"},
+    {"field": "flexural_strength", "min": 6, "max": 8, "as_given": "6-8", "source": "page"},
+    {"field": "flexural_modulus", "min": 90, "max": 120, "as_given": "90-120", "source": "page"},
+    {"field": "viscosity", "min": 300, "max": 350, "load": "25 °C", "as_given": "300-350", "source": "page"},
+    {"field": "postcure", "text": "The page says no UV post-curing is needed.", "source": "page"}
+   ]}
+]}

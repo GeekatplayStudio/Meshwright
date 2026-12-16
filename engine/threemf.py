@@ -618,6 +618,17 @@ def _palette_entry() -> str:
     return PALETTE_ENTRY
 
 
+def _whole_model(archive, count: int):
+    """In skins Meshwright saved (material_areas.write_3mf), `count` meshes in all: (the part
+    whose first triangles are the model's own, how many). None for any other file."""
+    try:
+        said = json.loads((archive.read(_palette_entry()) or b"{}").decode("utf-8", "replace")).get("whole")
+        part, faces = int(said["part"]), int(said["faces"])
+        return (part, faces) if int(said["of"]) == count and 0 <= part < count else None
+    except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError):
+        return None
+
+
 def _meshwright_palette(archive) -> list:
     """The filament colours Meshwright kept in its own palette file, by number, or []."""
     text = archive.read(_palette_entry())
@@ -631,7 +642,7 @@ def _meshwright_palette(archive) -> list:
             if int(entry.get("slot", 0)) >= 1:
                 palette[int(entry["slot"]) - 1] = _colour(entry.get("hex"))
         return palette
-    except (ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
         return []
 
 
@@ -888,6 +899,15 @@ def read(path: str, log=None, keep=None) -> Read3mf:
             vertices.append(here)
             faces.append(corners + offset)
             offset += len(here)
+        own = _whole_model(archive, len(placed))
+        if own is not None and 0 < own[1] <= len(faces[own[0]]):
+            # Meshwright's own skins and inside: parts that share their surfaces. Opened as the
+            # model they came from, or each surface would be read once and the parts lost.
+            before = sum(len(x) for x in vertices[:own[0]])
+            return Read3mf(np.ascontiguousarray(vertices[own[0]], dtype=np.float64),
+                           np.ascontiguousarray(faces[own[0]][:own[1]] - before, dtype=np.int64), None,
+                           "This 3MF holds a model in skins for several filaments. It is opened as the one whole "
+                           "model they were made from; Skins and inside makes them again.")
         vertices = np.ascontiguousarray(np.concatenate(vertices), dtype=np.float64)
         faces = np.ascontiguousarray(np.concatenate(faces), dtype=np.int64)
 

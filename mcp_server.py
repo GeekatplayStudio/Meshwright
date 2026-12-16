@@ -33,6 +33,7 @@ except ImportError as missing:                       # pragma: no cover - depend
         f"({missing})\n")
     raise SystemExit(1)
 
+from engine import filament_fit, knowledge
 from engine.service import ServiceError
 from engine.validation import ValidationError
 from engine.version import __version__
@@ -63,6 +64,8 @@ A good order of work:
    To mix colours from a few filaments: cmyk_tools, mix_preview, then export_mixed_3mf (and tell the
    person its slicer_steps); make_mixing_card prints a card to check the colours on their printer, and
    read_mixing_card + fit_mixing_calibration fit the colours to that card once it is measured.
+   For one or more skins and the inside in filaments of their own, or a coat added on the outside (soft TPU over
+   hard PLA): material_preview, then export_materials (and tell the person its advice).
 6. Save: export_model (stl, 3mf, obj, obj_quads, glb, gltf, ply, off), export_textures, make_model_pack.
 A whole folder: batch_fix_folder starts it in the background; check batch_status every so often.
 Results are JSON with success, a state_id and a short log of what was done. Big models take
@@ -577,6 +580,52 @@ async def compare_printers(ctx: Context, printer_ids: list[str] | None = None, m
                       price_per_kg, price_per_litre)
 
 
+@mcp.tool(**_hints("Find filaments and resins", **LOOK))
+async def find_materials(ctx: Context, search: str = "", form: str = "", maker: str = "") -> str:
+    """Meshwright's own filament and resin guide, kept on this PC. With nothing given: the kinds of
+    material and the makers. With a search (a kind, a product or a use: 'tpu', 'outdoor', 'prusa petg'),
+    a form ('filament' or 'resin') or a maker: the matching kinds and products, each line starting with
+    the id material_details and compare_materials take. Needs no model."""
+    return await _run(ctx, knowledge.find, search, form, maker, about_model=False)
+
+
+@mcp.tool(**_hints("One filament or resin", **LOOK))
+async def material_details(ctx: Context, material_id: str) -> str:
+    """One material from find_materials. A kind: what it is good and not good for, benefits, drawbacks,
+    how to print it, safety, and the spread of the figures held. A product: every figure with its test,
+    how the test piece was made, and the source it was read from. A figure that is not there was not
+    published or not found: say so, and never fill it in."""
+    return await _run(ctx, knowledge.details, material_id, about_model=False)
+
+
+@mcp.tool(**_hints("Compare filaments and resins", **LOOK))
+async def compare_materials(ctx: Context, product_ids: list[str]) -> str:
+    """2 to 8 products from find_materials side by side, one row for each figure. Each cell has a state:
+    `ok` may be compared with the other `ok` cells of its row; `different` was tested another way and must
+    not be compared with them (say so); `unknown` has no figure. `highest` marks the largest of the `ok`
+    figures, which is not always the best one. Figures describe the maker's test pieces, not this print."""
+    return await _run(ctx, knowledge.compare, product_ids, about_model=False)
+
+
+@mcp.tool(**_hints("Filaments that fit a part", **LOOK))
+async def materials_for_model(ctx: Context, printer_id: str = "", needs: list[str] | None = None, feel: str = "any",
+                              hottest_c: float = 0.0, printer_limits: dict | None = None,
+                              scale_unit: str = "mm") -> str:
+    """Which kinds and products suit a part on one printer (ids from list_printers), by plain fixed rules:
+    the same answer as the guide's "For my model". Ask the person what the part is for; do not guess it.
+    `needs`, any of: outdoors, knocks, load (holds a weight all the time), water, easy, food. `feel`: any,
+    stiff or rubber. `hottest_c`: the hottest it gets, 0 = not warm. `printer_limits`: only what the person
+    says of their own printer, which goes before the figures held: nozzle_max, bed_max, chamber_max (°C),
+    enclosure (enclosed, open, optional), hardened_nozzle (fitted, optional, not fitted), extruder (direct
+    drive, bowden), wavelength (nm). The open model adds its size and thin walls; none is needed.
+    Three groups, `fits`, `care` and `no`, each A to Z with its reasons. It is not a ranking: give the groups
+    and reasons, name no best one, and let the person choose. Changes nothing."""
+    def ask():
+        return filament_fit.brief(service.filament_fit(printer_id, needs, feel, hottest_c or None, printer_limits,
+                                                       scale_unit))
+    return await _run(ctx, ask, about_model=False)
+
+
 @mcp.tool(**_hints("Measure wall thickness", **LOOK))
 async def check_walls(ctx: Context, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> str:
     """Measure wall thickness and report where it is thinner than min_wall_mm (or what nozzle_mm can print)."""
@@ -1068,6 +1117,34 @@ async def export_mixed_3mf(path: str, ctx: Context, printer_id: str = "", layer_
     the slicer, so tell them; notes say what will not print as asked (mixed colour on flat faces shows
     one filament; too few layers to mix). Changes nothing in the model."""
     return await _run(ctx, service.export_mixed, path, printer_id, layer_mm, first_layer_mm, backing, scale_unit)
+
+
+@mcp.tool(**_hints("Skins and inside in several filaments", **LOOK))
+async def material_preview(ctx: Context, skins: list[dict] | None = None, inside: dict | None = None,
+                           add_outside: bool = False, scale_unit: str = "mm") -> str:
+    """What printing the model in different filaments from its outside to its inside would give (a soft TPU skin
+    on a PLA inside, or several skins), without changing it. skins: a list from the outside in, 1 to 6 of
+    {mm (0.6 to 10, default 2), filament (the number in the slicer, 1 to 32), material (PLA, PETG, ABS, ASA, TPU,
+    PA, PC or Other), infill (%), nozzle_mm, colour "#RRGGBB"}; inside: the same without mm; only mm shapes
+    anything. Every skin has one thickness all round. add_outside true: the first skin is a coat added on the
+    outside, so the model grows by it on every side. materials.parts gives each part's cm3, share and
+    thinnest_mm; note says when the model is too thin for some of them; doubts what to look at before printing;
+    overlap_cm3 above 0 means pieces run into each other: offer merge_pieces first.
+    The model must be a closed solid (repair it first). Ask the person for thicknesses and filaments; do not
+    choose for them. export_materials saves it."""
+    return await _run(ctx, service.material_preview, skins, inside, add_outside, scale_unit, heavy="materials")
+
+
+@mcp.tool(**_hints("Save skins and inside for several filaments", **SAVE))
+async def export_materials(path: str, ctx: Context, skins: list[dict] | None = None, inside: dict | None = None,
+                           add_outside: bool = False, scale_unit: str = "mm", align_origin: bool = True) -> str:
+    """Save a 3MF of the model as one object in parts, its skins from the outside in and its inside, each already
+    given its filament number in Bambu Studio or Orca Slicer. skins, inside and add_outside as in
+    material_preview. The file does not hold infill, nozzle sizes, colours or interlocking for the slicer: tell
+    the person every line of advice in the result, and materials.doubts. Filament colours painted on the model
+    are not in this file. Changes nothing in the model."""
+    return await _run(ctx, service.export_materials, path, skins, inside, add_outside, scale_unit, align_origin,
+                      heavy="materials")
 
 
 @mcp.tool(**_hints("Make full colour by mixing", **EDIT))

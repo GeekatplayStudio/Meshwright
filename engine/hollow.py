@@ -71,6 +71,8 @@ WALL_TOLERANCE = 0.05
 # within this share of the wall (HOLLOW.md §3.6). 2.7.0 read the corners only, which reads
 # up to 0.03 mm thick where the wall curves round a re-entrant edge.
 WALL_SURE = 0.005
+# The search for it looks into this many triangles at a time.
+THIN_BATCH = 25_000
 # A hollow open towards the build plate smaller than this (mm³) is not worth a warning.
 CUP_MM3 = 20.0
 # A plug is the hole less this gap all round (engine/connectors.py CLEARANCE_MM resin).
@@ -99,7 +101,15 @@ SHELL_WALL_SHARE = 0.01
 
 
 class HollowError(Exception):
-    """The model cannot be hollowed (or drilled) as asked; the message says why, in words."""
+    """
+    The model cannot be hollowed (or drilled) as asked; the message says why, in words.
+    `why` names the reasons another user of `plan` has words of its own for (material_areas):
+    "open" (not a closed solid), "hollow" (hollow already), "inside-out", or "".
+    """
+
+    def __init__(self, message: str = "", why: str = ""):
+        super().__init__(message)
+        self.why = why
 
 
 # ---------------------------------------------------------------------- the shell
@@ -197,7 +207,10 @@ def _components(faces: np.ndarray, count: int):
 
 def _signed_volumes(vertices, faces, label, n) -> np.ndarray:
     """The signed volume of each piece (positive when its faces point outwards)."""
-    tri = np.asarray(vertices, dtype=np.float64)[np.asarray(faces, dtype=np.int64)]
+    v = np.asarray(vertices, dtype=np.float64)
+    if len(v):
+        v = v - (v.min(axis=0) + v.max(axis=0)) / 2.0      # far from the origin the sum loses its small end
+    tri = v[np.asarray(faces, dtype=np.int64)]
     each = np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])) / 6.0
     return np.bincount(label, weights=each, minlength=n)
 
@@ -205,7 +218,7 @@ def _signed_volumes(vertices, faces, label, n) -> np.ndarray:
 def _clean(verts: np.ndarray, faces: np.ndarray):
     """Marching cubes keeps degenerate triangles (so it closes, HOLLOW.md §2.3): merge the
     corners that coincide and drop the triangles that collapse to a line or a point."""
-    key = np.round(verts / max(1e-9, float(np.ptp(verts)) * 1e-9)).astype(np.int64)
+    key = np.round(verts / max(1e-9, float(np.ptp(verts, axis=0).max()) * 1e-9)).astype(np.int64)
     _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
     inverse = inverse.reshape(-1)
     f = inverse[faces]
@@ -313,7 +326,7 @@ def _crossings(vertices, faces) -> np.ndarray:
     edges, start, end, length = edges[ok], start[ok], end[ok], length[ok]
     way = (end - start) / length[:, None]
     mesh = trimesh.Trimesh(v, f, process=False)
-    slack = 1e-6 * float(np.ptp(v)) + 1e-9
+    slack = 1e-6 * float(np.ptp(v, axis=0).max()) + 1e-9
     hair = np.minimum(np.maximum(1e-4 * length, 1e-6 * float(np.abs(v).max())), 0.5 * length)
 
     def meets(rays, multiple):
@@ -396,21 +409,40 @@ def _thinnest(vertices, faces, tree, sure: float, enough: float = np.inf, corner
     f = np.asarray(faces, dtype=np.int64)
     if corner is None:
         corner = tree.query(v, workers=-1)[0]
-    best = float(corner.min())
+    best = least = float(corner.min())
+    # A batch at a time, those with the thinnest corners first: a flat wall has every
+    # triangle near the mark, and all of them cut up at once took 4 GB. What the first find
+    # spares the rest, and a batch settled against an earlier, thicker find still holds.
+    order = np.argsort(corner[f].min(axis=1), kind="stable") if len(f) > THIN_BATCH else None
+    for start in range(0, len(f), THIN_BATCH):
+        some = f if order is None else f[order[start:start + THIN_BATCH]]
+        used = _used(some, len(v))
+        remap = np.zeros(len(v), dtype=np.int64)
+        remap[used] = np.arange(len(used))
+        best, low = _thinnest_of(v[used], remap[some], tree, sure, enough, np.asarray(corner, dtype=np.float64)[used],
+                                 give_up, best)
+        least = min(least, low)
+        if give_up is not None and best < give_up:
+            break
+    return best, min(best, least), corner
+
+
+def _thinnest_of(point, f, tree, sure: float, enough: float, dist, give_up, best: float):
+    """_thinnest for one batch of triangles: (the thinnest found so far, the least any of
+    these can be). `dist`: the wall at each of `point`; `best`: the thinnest found before."""
     settled = np.inf
     # The triangles still asked, as corners into `point` (and `dist`, the wall there). A
     # midpoint is shared by the triangles either side of its edge: measured once. Each of
     # the four a triangle is cut into is the same shape at half the size, so its longest
     # edge and the circle round it are halved, not measured again.
-    point, dist = v, np.asarray(corner, dtype=np.float64)
-    edge, reach = _triangle_sizes(v[f[:, 0]], v[f[:, 1]], v[f[:, 2]])
+    edge, reach = _triangle_sizes(point[f[:, 0]], point[f[:, 1]], point[f[:, 2]])
     for _ in range(12):
         low = _least_on_triangle(dist[f].min(axis=1), edge, reach)
         ask = (low < best - sure) & (low < enough) & (low < give_up if give_up is not None else True)
         if (~ask).any():
             settled = min(settled, float(low[~ask].min()))
         if not ask.any() or (give_up is not None and best < give_up):
-            return best, min(best, settled, float(low.min())), corner
+            return best, min(settled, float(low.min()))
         f, edge, reach = f[ask], np.tile(edge[ask] / 2, 4), np.tile(reach[ask] / 2, 4)
         pair = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
         key, mid = np.unique(pair[:, 0] * np.int64(len(point)) + pair[:, 1], return_inverse=True)
@@ -424,8 +456,7 @@ def _thinnest(vertices, faces, tree, sure: float, enough: float = np.inf, corner
                             np.stack([m20, m12, f[:, 2]], 1), np.stack([m01, m12, m20], 1)])
     # Still asking after 12 halvings: something touches the outside. Say the least it can be.
     # (Within a four-thousandth of a triangle's edge of `best`, which is still a point found.)
-    least = min(settled, float(_least_on_triangle(dist[f].min(axis=1), edge, reach).min()))
-    return best, min(best, least), corner
+    return best, min(settled, float(_least_on_triangle(dist[f].min(axis=1), edge, reach).min()))
 
 
 def _triangle_sizes(a, b, c):
@@ -499,7 +530,7 @@ def _facing_into_hollow(verts, faces, made) -> bool:
     tri = verts[faces]
     normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
     size = np.linalg.norm(normal, axis=1)
-    big = size > 1e-12 * float(np.ptp(verts)) ** 2                    # a speck of a face has no direction to ask
+    big = size > 1e-12 * float(np.ptp(verts, axis=0).max()) ** 2                    # a speck of a face has no direction to ask
     _, near = made_tree.query(tri[big].mean(axis=1), k=min(6, len(made_normal)), workers=-1)
     near = near.reshape(len(near), -1)
     cos = np.einsum("ikj,ij->ik", made_normal[near], normal[big] / size[big][:, None])
@@ -517,28 +548,26 @@ def _made_faces(verts, faces):
     return cKDTree(tri.mean(axis=1), leafsize=48, balanced_tree=False, compact_nodes=False), normal
 
 
-def _lighter_shell(pieces, *, tree, solid, lo, h, wall_mm, progress=None):
+def _lighter_shell(pieces, *, tree, solid, lo, h, wall_mm, sure, progress=None):
     """
     Each cavity's shell simplified where that keeps it sound, else as it was made.
     `pieces`: [(verts, faces, wall at each corner, thinnest found, least it can be)] as
     marching cubes made them; the thinnest wall of a shell as made is only found to
-    within WALL_SURE when it is needed (when a simplified shell comes close, or when the
+    within `sure` when it is needed (when a simplified shell comes close, or when the
     shell is kept as made).
 
     A simplified shell is kept only if it is closed and wound one way (and manifold3d,
     which cuts the holes, agrees), faces into the hollow, lies within the model, holds
     the cavity to SHELL_VOLUME_SHARE, does not cross itself, and its thinnest wall,
-    found over its whole surface, is no more than SHELL_WALL_SHARE of `wall_mm` under the
+    found over its whole surface to within `sure`, is no more than SHELL_WALL_SHARE of `wall_mm` under the
     shell as made's and not under the PRD's floor (where the shell as made is under that
     already, no thinner than it). The shares in SHELL_KEEP are tried fewest first. Then no
     simplified shell may cross another; one that does is put back as made.
 
     Returns ([(verts, faces, wall at each corner, thinnest wall, simplified)], how many
-    simplified). Every thinnest wall returned is found to within WALL_SURE.
+    simplified). Every thinnest wall returned is found to within `sure`.
     """
     import trimesh.ray
-
-    sure = WALL_SURE * wall_mm
 
     def made(i):
         """Cavity i as made, its thinnest wall found to within `sure`."""
@@ -558,11 +587,11 @@ def _lighter_shell(pieces, *, tree, solid, lo, h, wall_mm, progress=None):
         # Where it is thin is most likely where its corners are: those triangles first.
         some = max(1000, len(faces) // 100)
         first = np.argpartition(corner[faces].min(axis=1), min(len(faces) - 1, some))[:some]
-        found = _thinnest(verts, faces[first], tree, 1e-4 * wall_mm, enough=mark, corner=corner, give_up=mark)[0]
+        found = _thinnest(verts, faces[first], tree, 0.02 * sure, enough=mark, corner=corner, give_up=mark)[0]
         if found <= mark:
             pieces[i] = (verts, faces, corner, found, least)
             return True
-        found, low, _ = _thinnest(verts, faces, tree, 1e-4 * wall_mm, enough=mark, corner=corner, give_up=mark)
+        found, low, _ = _thinnest(verts, faces, tree, 0.02 * sure, enough=mark, corner=corner, give_up=mark)
         if found <= mark:
             pieces[i] = (verts, faces, corner, found, least)
             return True
@@ -661,8 +690,116 @@ def _lighter_shell(pieces, *, tree, solid, lo, h, wall_mm, progress=None):
             out[i] = (*made(i), False)
 
 
+def _grid(v, f, h, say) -> dict:
+    """
+    The model (mm) on a grid of `h`: {lo, shell (the cells its surface runs through), solid
+    (those and all within), inside (solid less shell), pts (points on the surface a quarter of
+    a cell apart), faces (the model's, without the parts wholly inside another), buried (the
+    indices of those parts' faces), buried_parts}. A model that is not a solid, is hollow
+    already or is partly inside out is refused in words.
+    """
+    from scipy import ndimage
+
+    lo_mm, hi_mm = v.min(axis=0), v.max(axis=0)
+    lo = lo_mm - 2 * h
+    dims = np.ceil((hi_mm - lo_mm) / h).astype(np.int64) + 5
+    part, parts = _components(f, len(v))
+    buried, buried_parts = np.zeros(0, dtype=np.int64), 0
+    while True:
+        say("Finding the surface")
+        pts = surface_points(v, f, h * 0.25)
+        idx = np.floor((pts - lo) / h).astype(np.int32)
+        shell = np.zeros(dims, dtype=bool)
+        shell[idx[:, 0], idx[:, 1], idx[:, 2]] = True
+        del idx
+        solid = _filled(shell)
+        inside = solid & ~shell
+        if not inside.any():
+            raise HollowError("This model is not a closed solid, so it has no inside to hollow. Press Repair first.",
+                              why="open")
+        if parts > 1:
+            # A part with no corner near the outside is buried in another (an eye inside a
+            # head): left in, it would lie loose in the hollow. Planned without it.
+            near_out = ndimage.binary_dilation(~solid, iterations=2)
+            cell = np.clip(np.floor((v - lo) / h).astype(np.int64), 0, dims - 1)
+            open_vertex = near_out[cell[:, 0], cell[:, 1], cell[:, 2]]
+            seen = np.ones(parts, dtype=bool)              # loose vertices (no faces) are no part
+            seen[part] = False
+            seen[part[open_vertex[f].any(axis=1)]] = True
+            inward = _signed_volumes(v, f, part, parts) < -SPECK_MM3
+            if (inward & ~seen).any():
+                raise HollowError("This model is hollow inside already: it has a closed space within it. Rather than "
+                                  "hollowing it again, press Add a drain hole and click on the model to let the resin "
+                                  "out of that space.", why="hollow")
+            if (inward & seen).any():
+                raise HollowError("Part of this model is inside out (its faces point inwards), so its inside cannot be "
+                                  "found. Press Repair first, then hollow it.", why="inside-out")
+            if not seen.all():
+                buried, buried_parts = np.nonzero(~seen[part])[0], int(np.count_nonzero(~seen))
+                f, parts = np.delete(f, buried, axis=0), 1
+                del pts, shell, solid, inside, near_out
+                continue
+        return {"lo": lo, "shell": shell, "solid": solid, "inside": inside, "pts": pts, "faces": f,
+                "buried": buried, "buried_parts": buried_parts}
+
+
+def sample_spacing(h: float, deep: float) -> float:
+    """How far apart the points on a surface may be to measure `deep` from it, on a grid of
+    `h`: a quarter of a cell, or more where that reads under 0.002 mm too far (points s apart
+    read at most s * s / (4 * deep) too far). Every point nearer than the nearest by less
+    than that is looked at by a query, so points much closer than the depth needs make it
+    hundreds of times slower (0.06 mm apart and 10 mm deep: 341 us a query)."""
+    return max(h * 0.25, float(np.sqrt(0.008 * deep)))
+
+
+def thin_to(skin: float) -> float:
+    """How closely (mm) a skin's thinnest place is found: as a 2 mm wall's is. Finer than a
+    hundredth of a millimetre says nothing about a print, and costs a thin skin minutes."""
+    return max(WALL_SURE * skin, 0.01)
+
+
+def near_surface(field, known, shell, tree, lo, h, spacing) -> None:
+    """
+    `field` (the distance from the surface, right where `known`) made right in the cells the
+    surface runs through (`shell`) too, less than nought on the other side of it. Left at
+    nought, as a hollow's wall can afford, they push a surface less than two cells deep out
+    of place by up to a fifth.
+
+    How far such a cell's middle is comes from `tree` (points `spacing` apart, so to within
+    a little); which side it is on, and where within that little, from the two cells next
+    to it on the known side, carried on in a straight line.
+    """
+    cells = np.stack(np.nonzero(shell), 1)
+    far = tree.query(lo + (cells + 0.5) * h, workers=-1)[0]
+    near = np.sqrt(np.maximum(far ** 2 - spacing ** 2 / 2.0, 0.0))
+    known = known.copy()
+    size = np.asarray(field.shape)
+    for _ in range(3):                                  # a slanted surface runs through cells two or three deep
+        if not len(cells):
+            return
+        rise, value = np.full(len(cells), -np.inf), np.zeros(len(cells))
+        for axis in range(3):
+            for way in (-1, 1):
+                one, two = cells.copy(), cells.copy()
+                one[:, axis] += way
+                two[:, axis] += 2 * way
+                ok = (two[:, axis] >= 0) & (two[:, axis] < size[axis])
+                at = np.nonzero(ok)[0]
+                one, two = tuple(one[at].T), tuple(two[at].T)
+                both = known[one] & known[two]
+                d1, d2 = field[one].astype(np.float64), field[two].astype(np.float64)
+                better = both & (d2 - d1 > rise[at])    # the way that leads most directly away
+                at = at[better]
+                rise[at], value[at] = (d2 - d1)[better], (2 * d1 - d2)[better]
+        found = np.isfinite(rise)
+        done = tuple(cells[found].T)
+        field[done] = np.sign(value[found]) * np.clip(np.abs(value[found]), near[found], far[found])
+        known[done] = True
+        cells, far, near = cells[~found], far[~found], near[~found]
+
+
 def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, voxel_mm: float = 0.0,
-         progress=None, _buried=None) -> dict:
+         limits=(WALL_MIN_MM, WALL_MAX_MM), progress=None, grids: dict | None = None) -> dict:
     """
     The inner shell for a wall `wall_mm` thick, and what it saves, without changing
     anything. Returns {inner_vertices, inner_faces (numbered from 0), cavities: [{volume_mm3,
@@ -676,6 +813,12 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
     No cavity (the model is nowhere thicker than two walls) is an answer, not an error:
     cavities is empty. A model with a
     closed space inside it already (a part facing inwards) is refused in words.
+
+    For material_areas, whose skins are a thickness and not at least one: `limits`, the
+    walls taken (thinner and deeper than a resin wall), and `grids`, a dict to keep the grid
+    in from one depth of a model to the next. With it the wall is `wall_mm` everywhere, never
+    made deeper all round to keep its thinnest place (an edge, on a coarse grid) up to it,
+    and cups are not looked for.
     """
     from scipy import ndimage
     from scipy.spatial import cKDTree
@@ -685,64 +828,44 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
     say = progress or (lambda *_: None)
     unit = float(unit_mm)
     wall = float(wall_mm)
-    if not (WALL_MIN_MM <= wall <= WALL_MAX_MM):
-        raise HollowError(f"Choose a wall from {WALL_MIN_MM:g} to {WALL_MAX_MM:g} mm thick.")
+    skin = grids is not None
+    sure = thin_to(wall) if skin else WALL_SURE * wall
+    if not (limits[0] <= wall <= limits[1]):
+        raise HollowError(f"Choose a wall from {limits[0]:g} to {limits[1]:g} mm thick.")
     v = np.asarray(vertices, dtype=np.float64) * unit
     f = np.asarray(faces, dtype=np.int64)
     if not len(f):
         raise HollowError("There is no model to hollow.")
-    lo_mm, hi_mm = v.min(axis=0), v.max(axis=0)
-    h = float(voxel_mm) or voxel_for(hi_mm - lo_mm, wall)
-    part, parts = _components(f, len(v)) if _buried is None else (None, 1)
-
-    say("Finding the surface")
-    pts = surface_points(v, f, h * 0.25)
-    # Leaves of 48 points: queries a third faster than the default 16, and quicker to build.
-    tree = cKDTree(pts, leafsize=48, balanced_tree=False, compact_nodes=False)
-
-    lo = lo_mm - 2 * h
-    dims = np.ceil((hi_mm - lo_mm) / h).astype(np.int64) + 5
-    idx = np.floor((pts - lo) / h).astype(np.int32)
-    shell = np.zeros(dims, dtype=bool)
-    shell[idx[:, 0], idx[:, 1], idx[:, 2]] = True
-    del idx
-    solid = _filled(shell)
-    inside = solid & ~shell
-    if not inside.any():
-        raise HollowError("This model is not a closed solid, so it has no inside to hollow. Press Repair first.")
-    if parts > 1:
-        # A part with no corner near the outside is buried in another (an eye inside a
-        # head): left in, it would lie loose in the hollow. Planned without it.
-        near_out = ndimage.binary_dilation(~solid, iterations=2)
-        cell = np.clip(np.floor((v - lo) / h).astype(np.int64), 0, dims - 1)
-        open_vertex = near_out[cell[:, 0], cell[:, 1], cell[:, 2]]
-        seen = np.ones(parts, dtype=bool)              # loose vertices (no faces) are no part
-        seen[part] = False
-        seen[part[open_vertex[f].any(axis=1)]] = True
-        inward = _signed_volumes(v, f, part, parts) < -SPECK_MM3
-        if (inward & ~seen).any():
-            raise HollowError("This model is hollow inside already: it has a closed space within it. Rather than "
-                              "hollowing it again, press Add a drain hole and click on the model to let the resin "
-                              "out of that space.")
-        if (inward & seen).any():
-            raise HollowError("Part of this model is inside out (its faces point inwards), so its inside cannot be "
-                              "found. Press Repair first, then hollow it.")
-        if not seen.all():
-            buried = np.nonzero(~seen[part])[0]
-            del shell, solid, inside, near_out, tree, pts
-            out = plan(vertices, np.delete(f, buried, axis=0), wall_mm=wall, unit_mm=unit, voxel_mm=h,
-                       progress=progress, _buried=buried)
-            out["buried_parts"] = int(np.count_nonzero(~seen))
-            return out
+    h = float(voxel_mm) or voxel_for(v.max(axis=0) - v.min(axis=0), wall)
+    grid = grids.get(h) if skin else None
+    if grid is None:
+        if skin:
+            grids.clear()                                  # one at a time: they are large
+        grid = _grid(v, f, h, say)
+        if skin:
+            grids[h] = grid
+    lo, shell, solid, inside, f = (grid[k] for k in ("lo", "shell", "solid", "inside", "faces"))
+    spacing = sample_spacing(h, wall) if skin else h * 0.25
+    tree = grid.get("tree")
+    if tree is None or spacing > 1.5 * grid["spacing"]:
+        pts = grid.pop("pts", None)
+        if pts is None or spacing > h * 0.25:
+            pts = surface_points(v, f, spacing)
+        # Leaves of 48 points: queries a third faster than the default 16, and quicker to build.
+        tree = cKDTree(pts, leafsize=48, balanced_tree=False, compact_nodes=False)
+        grid["tree"], grid["spacing"] = tree, spacing
+        del pts
 
     # A hollow open towards the plate (the lowest layer of the model and below) that
     # the model closes in: it pulls like a suction cup on every peel.
-    floor_k = int(np.floor((lo_mm[2] - lo[2]) / h))
-    plate = np.zeros_like(solid)
-    plate[:, :, :floor_k + 1] = True
-    cupped = _filled(solid | plate) & ~solid & ~plate
     cups = []
-    if cupped.any():
+    cupped = plate = None
+    if not skin:
+        floor_k = int(np.floor((v[:, 2].min() - lo[2]) / h))
+        plate = np.zeros_like(solid)
+        plate[:, :, :floor_k + 1] = True
+        cupped = _filled(solid | plate) & ~solid & ~plate
+    if cupped is not None and cupped.any():
         lab, n = ndimage.label(cupped)
         sizes = ndimage.sum_labels(cupped, lab, index=np.arange(1, n + 1)) * h ** 3
         for k in np.nonzero(sizes >= CUP_MM3)[0]:
@@ -756,8 +879,9 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
     del plate, cupped
 
     say("Measuring the inside")
-    field = _distance_inside(inside, h)
-    del shell
+    field = grid.get("field")
+    if field is None:
+        field = grid["field"] = _distance_inside(inside, h)
     band = inside & (np.abs(field - wall) < 3 * h)
     bi = np.nonzero(band)
     del band
@@ -765,6 +889,9 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
     d, _ = tree.query(centres, workers=-1)
     field[bi] = d.astype(np.float32)
     del centres, d, bi
+    if skin and wall < 2 * h and "near" not in grid:
+        near_surface(field, inside, shell, tree, lo, h, grid["spacing"])
+        grid["near"] = True
 
     def shell_at(level):
         if float(field.max()) <= level:
@@ -793,7 +920,7 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
                 remap[used] = np.arange(len(used))
                 pv, pf = iv[used], remap[sel]
                 # Only "is it under the floor?" is asked here; how thin, when it is needed.
-                best, least, corner = _thinnest(pv, pf, tree, WALL_SURE * wall, enough=wall * (1 - WALL_TOLERANCE))
+                best, least, corner = _thinnest(pv, pf, tree, sure, enough=wall * (1 - WALL_TOLERANCE))
                 pieces.append((pv, pf, corner, best, least))
         return pieces
 
@@ -802,14 +929,14 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
     pieces = cavities_at(level)
     relevelled = False
     thinnest = min((p[3] for p in pieces), default=None)
-    if thinnest is not None and thinnest < wall * (1 - WALL_TOLERANCE):
+    if not skin and thinnest is not None and thinnest < wall * (1 - WALL_TOLERANCE):
         level = wall + 1.1 * (wall - thinnest)
         pieces = cavities_at(level)
         relevelled = True
-    solid_mm3 = float(np.einsum("ij,ij->i", v[f[:, 0]], np.cross(v[f[:, 1]], v[f[:, 2]])).sum() / 6.0)
+    solid_mm3 = float(_signed_volumes(v, f, np.zeros(len(f), dtype=np.int64), 1)[0])
 
     faces_made = int(sum(len(piece[1]) for piece in pieces))
-    shells, simplified = _lighter_shell(pieces, tree=tree, solid=solid, lo=lo, h=h, wall_mm=wall,
+    shells, simplified = _lighter_shell(pieces, tree=tree, solid=solid, lo=lo, h=h, wall_mm=wall, sure=sure,
                                         progress=progress)
     del pieces
 
@@ -847,8 +974,7 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
         "voxel_mm": round(h, 4), "relevelled": relevelled, "level_mm": round(level, 4),
         "shell": {"faces_made": faces_made, "faces": len(inner_f), "simplified": simplified,
                   "cavities": len(cavities)},
-        "cups": cups, "buried": np.zeros(0, dtype=np.int64) if _buried is None else np.asarray(_buried),
-        "buried_parts": 0,
+        "cups": cups, "buried": grid["buried"], "buried_parts": grid["buried_parts"],
         "seconds": round(time.perf_counter() - began, 2),
     }
 

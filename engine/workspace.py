@@ -245,7 +245,7 @@ _DOING = {
     "fit_strip": "Fit test strip",
     "lay_out": "Lay out", "weld_pieces": "Weld pieces",
     "overhang": "Show overhangs", "orient": "Stand for printing", "add_plinth": "Plinth",
-    "hollow": "Hollow", "add_drain": "Drain hole",
+    "hollow": "Hollow", "add_drain": "Drain hole", "materials": "Skins and inside",
 }
 
 

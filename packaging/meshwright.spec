@@ -68,6 +68,10 @@ datas += collect_data_files("trimesh")
 datas += [(os.path.join(ROOT, "engine", "data", "printers.json"), os.path.join("engine", "data"))]
 # The font part labels are cut in (engine.text_mesh), with its licence, which must travel with it.
 datas += tree(os.path.join(ROOT, "engine", "data", "fonts"), os.path.join("engine", "data", "fonts"))
+# What printers can do, for the guide's "For my model" (engine/filament_fit.py).
+datas += [(os.path.join(ROOT, "engine", "data", "printer_limits.json"), os.path.join("engine", "data"))]
+# The filament and resin guide (engine/knowledge.py).
+datas += tree(os.path.join(ROOT, "engine", "data", "knowledge"), os.path.join("engine", "data", "knowledge"))
 # The script that runs the next Meshwright-Setup once this program has closed (engine.updater).
 # It is a file on disk, not Python, so the analysis cannot find it.
 datas += [(os.path.join(ROOT, "scripts", "Run-SetupUpdate.ps1"), "scripts")]

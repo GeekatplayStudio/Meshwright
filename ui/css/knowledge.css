@@ -1,0 +1,138 @@
+/* The filament and resin guide (ui/js/knowledge.js): a wide window over the app. */
+.kn-card { width: min(1280px, 95vw); max-width: none; height: 88vh; max-height: none; padding: 0; display: flex; flex-direction: column; overflow: hidden; position: relative; user-select: text; color-scheme: dark; }
+.kn-head { padding: 14px 20px 0; border-bottom: 1px solid var(--line); flex: none; }
+.kn-head h2 { font-size: 17px; font-weight: 600; }
+.modal-card .kn-head p { margin: 2px 40px 0 0; font-size: 12px; }
+.kn-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-bottom: 10px; }
+.kn-tabs { display: flex; gap: 4px; margin-right: 8px; }
+.kn-tabs button { background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); font: inherit; padding: 5px 12px; cursor: pointer; }
+.kn-tabs button:hover { color: var(--text); }
+.kn-tabs button[aria-selected="true"] { background: var(--bg-3); border-color: var(--line); color: var(--text); }
+.kn-bar input[type=search], .kn-bar select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12.5px; min-width: 0; }
+.kn-bar input[type=search] { width: 220px; }
+.kn-bar select { max-width: 190px; }
+.kn-say { color: var(--warn); font-size: 12px; }
+.kn-card :focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+
+.kn-browse { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px minmax(0, 1fr); }
+.kn-list { overflow-y: auto; padding: 8px 10px 16px; border-right: 1px solid var(--line); }
+.kn-list h4 { font-size: 11.5px; font-weight: 600; color: var(--muted); margin: 12px 8px 4px; }
+.kn-list button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; color: var(--text); font: inherit; padding: 5px 8px; cursor: pointer; }
+.kn-list button:hover { background: var(--bg-3); }
+.kn-list button[aria-current] { background: var(--bg-3); box-shadow: inset 2px 0 0 var(--accent); }
+.kn-item { display: flex; align-items: center; gap: 4px; }
+.kn-item input { flex: none; margin-left: 4px; accent-color: var(--accent); }
+.kn-item button { flex: 1; min-width: 0; }
+.kn-item small { display: block; color: var(--muted); font-size: 11.5px; }
+.modal-card p.kn-count { font-size: 12px; margin: 6px 8px; }
+.modal-card p.kn-none { padding: 10px 8px; line-height: 1.5; }
+
+.kn-page { overflow-y: auto; padding: 16px 24px 28px; }
+.kn-page h3, .kn-empty h3 { font-size: 19px; font-weight: 600; margin: 0; }
+.kn-page h4 { font-size: 13px; font-weight: 600; margin: 18px 0 5px; }
+.kn-page p, .kn-page li { max-width: 74ch; line-height: 1.55; }
+.modal-card p.kn-also { margin: 2px 0 0; font-size: 12px; }
+.modal-card p.kn-lead { color: var(--text); font-size: 14px; margin: 10px 0 0; }
+.kn-page ul { padding-left: 18px; font-size: 13px; }
+.kn-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 0 28px; max-width: 900px; }
+.kn-plus li::marker { color: var(--good); content: "+  "; }
+.kn-minus li::marker { color: var(--bad); content: "\2212  "; }
+.kn-safety { margin-top: 18px; background: var(--bg); border-left: 3px solid var(--warn); border-radius: 6px; padding: 2px 14px 12px; max-width: 900px; }
+.kn-safety h4 { margin-top: 10px; }
+.kn-page .kn-products { list-style: none; padding: 0; max-width: 620px; }
+.kn-products li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); max-width: none; }
+.kn-link { background: none; border: 0; padding: 0; color: var(--accent-2); font: inherit; text-align: left; cursor: pointer; }
+.kn-link:hover { text-decoration: underline; }
+.kn-tick { flex: none; align-items: center; }
+.kn-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.modal-card p.kn-sources { margin-top: 20px; font-size: 12px; }
+.kn-sources a { color: var(--accent-2); text-decoration: none; }
+.kn-sources a:hover { text-decoration: underline; }
+
+.kn-sheet, .kn-spread { border-collapse: collapse; width: 100%; max-width: 900px; font-size: 13px; }
+.kn-sheet th, .kn-sheet td, .kn-spread th, .kn-spread td { text-align: left; vertical-align: top; padding: 5px 12px 5px 0; border-bottom: 1px solid var(--line); font-weight: 400; }
+.kn-sheet th, .kn-spread th { width: 34%; color: var(--muted); }
+.kn-val { font-variant-numeric: tabular-nums; }
+.kn-how { color: var(--muted); font-size: 11.5px; }
+.kn-fig .kn-how { margin-left: 8px; }
+.kn-fig + .kn-fig { margin-top: 3px; }
+.kn-label summary { cursor: help; list-style: none; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+.kn-label summary::-webkit-details-marker { display: none; }
+.kn-label span { display: block; margin-top: 3px; font-size: 11.5px; color: var(--muted); max-width: 40ch; }
+
+.kn-compare { flex: 1; min-height: 0; overflow: auto; }
+.kn-empty { padding: 48px 24px; max-width: 560px; }
+.modal-card .kn-empty p { margin: 8px 0 12px; color: var(--text); }
+.modal-card p.kn-keys { margin: 16px 0 6px; }
+.kn-table { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; table-layout: fixed; width: calc(230px + var(--kn-n, 2) * 190px); }
+.kn-table th, .kn-table td { text-align: left; vertical-align: top; padding: 7px 12px; border-bottom: 1px solid var(--line); font-weight: 400; background: var(--bg-2); }
+.kn-table thead th, .kn-table thead td { position: sticky; top: 0; z-index: 2; background: var(--bg-3); }
+.kn-table thead th { padding-right: 28px; }
+.kn-table thead .kn-link { display: block; font-weight: 600; }
+.kn-table tr > :first-child { position: sticky; left: 0; z-index: 1; }
+.kn-table thead tr > :first-child { width: 230px; }
+.kn-table thead tr > :first-child { z-index: 3; }
+.kn-table small { display: block; color: var(--muted); font-size: 11.5px; }
+.kn-table .kn-group th { background: var(--bg); font-weight: 600; }
+.kn-table .kn-how { display: block; }
+.kn-table .kn-note { margin-top: 3px; }
+.kn-table td.kn-different .kn-val { color: var(--muted); }
+.kn-table td.kn-unknown { color: var(--muted); font-size: 12px; }
+.kn-badge { display: block; font-size: 11.5px; color: var(--good); }
+.kn-badge.warn { color: var(--warn); }
+.kn-more summary { color: var(--muted); font-size: 11.5px; cursor: pointer; margin-top: 2px; }
+.kn-more div { margin-top: 4px; }
+.kn-x { position: absolute; top: 4px; right: 6px; background: none; border: 0; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
+.kn-x:hover { color: var(--bad); }
+@media (max-width: 800px) { .kn-browse { grid-template-columns: 200px minmax(0, 1fr); } }
+
+/* For my model (ui/js/filamentfit.js): the questions on the left, the three groups on the right. */
+.kn-browse.kf { grid-template-columns: 320px minmax(0, 1fr); }
+.kf-form { padding: 4px 18px 20px; font-size: 13px; }
+.kn-list.kf-form button { display: inline-block; width: auto; }
+.kn-list.kf-form .btn { border: 1px solid var(--line); background: var(--bg-3); }
+.kn-list.kf-form .kn-link { color: var(--accent-2); padding: 0; font-size: 11.5px; }
+.kn-list.kf-form h4, .kf-form legend { color: var(--text); font-size: 13px; font-weight: 600; margin: 16px 0 5px; padding: 0; }
+.kf-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.kf-form fieldset { margin-top: 16px; }
+.modal-card p.kf-printer { color: var(--text); margin: 0 0 6px; }
+.modal-card p.kf-hint { font-size: 11.5px; margin: 0 0 6px; }
+.kn-list.kf-form legend { margin-top: 0; }
+.kf-row { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; cursor: pointer; }
+.kf-row input { flex: none; margin-top: 2px; accent-color: var(--accent); }
+.kf-form small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.kf-form small a { color: var(--accent-2); }
+.kf-heat { justify-content: space-between; margin-top: 6px; }
+.kf-num { white-space: nowrap; color: var(--muted); }
+.kf-form input[type=text], .kf-form select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; font: inherit; font-size: 12.5px; }
+.kf-form input[type=text] { width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+.kf-form select { width: 158px; }
+.kf-limit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.kf-limit small { grid-column: 1 / -1; }
+.modal-card p.kf-facts { margin: 6px 0 0; color: var(--text); }
+.kf-group { margin-top: 20px; max-width: 900px; }
+.kf-group > summary { cursor: pointer; padding: 4px 0 6px; border-bottom: 1px solid var(--line); }
+.kf-group > summary h4 { display: inline; margin: 0; font-size: 15px; }
+.kf-group > summary h4 span { color: var(--muted); font-weight: 400; }
+.kf-group > summary small { color: var(--muted); font-size: 12px; margin-left: 8px; }
+.kf-fits { color: var(--good); } .kf-care { color: var(--warn); } .kf-no { color: var(--bad); }
+.kf-kind { border-bottom: 1px solid var(--line); }
+.kf-kind > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 14px; padding: 7px 4px; cursor: pointer; list-style: none; }
+.kf-kind > summary::-webkit-details-marker { display: none; }
+.kf-kind > summary:hover { background: var(--bg-3); }
+.kf-kind[open] > summary { background: var(--bg-3); }
+.kf-name { font-weight: 600; font-size: 13px; }
+.kf-count, .kf-short { color: var(--muted); font-size: 12px; }
+.kf-short { grid-column: 1 / -1; line-height: 1.45; }
+.kf-kind > ul, .kf-kind > .kn-link { margin: 6px 0 10px 12px; font-size: 12.5px; }
+.kn-page .kf-why { list-style: none; padding: 0; }
+.kf-why li { color: var(--text); }
+.kf-why li::before { display: inline-block; width: 16px; }
+.kf-why .kf-fits::before { content: "\2713"; color: var(--good); }
+.kf-why .kf-care::before { content: "!"; color: var(--warn); font-weight: 700; }
+.kf-why .kf-no::before { content: "\2212"; color: var(--bad); font-weight: 700; }
+.kn-page .kf-products { list-style: none; padding: 0; }
+.kf-products li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); max-width: none; }
+.kf-products small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.kf-tag { font-size: 11.5px; margin-left: 6px; }
+@media (max-width: 800px) { .kn-browse.kf { grid-template-columns: 240px minmax(0, 1fr); } }

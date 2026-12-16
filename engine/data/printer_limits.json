@@ -1,0 +1,370 @@
+{
+ "about": "What makers say their printers can do, for 'For my model' in the filament and resin guide (engine/filament_fit.py). One entry for each printer in printers.json, by its id. Only what the maker's own page says, with that page and the day it was read; what is not there is not known, and the person can fill it in. nozzle_max, bed_max and chamber_max in °C (chamber_max only for a chamber that is heated), wavelength in nm. Check with: python -m engine.filament_fit",
+ "printers": {
+  "anycubic|kobra 2": {
+   "sources": {"faq": {"url": "https://wiki.anycubic.com/en/fdm-3d-printer/kobra-2/faq", "title": "Kobra 2 FAQ (Anycubic wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 260, "source": "faq", "note": "Answer to 'maximum nozzle temperature and hot bed temperature': nozzle first"},
+   "bed_max": {"value": 110, "source": "faq", "note": "Answer to 'maximum nozzle temperature and hot bed temperature': bed second"}
+  },
+  "anycubic|kobra 3": {
+   "sources": {"spec": {"url": "https://wiki.anycubic.com/en/fdm-3d-printer/kobra-3-combo/quick-start-guide", "title": "Kobra 3 Combo quick start guide, printer specifications (Anycubic wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "spec"},
+   "bed_max": {"value": 110, "source": "spec"},
+   "extruder": {"text": "direct drive", "source": "spec"}
+  },
+  "anycubic|kobra 3 max": {
+   "sources": {"spec": {"url": "https://wiki.anycubic.com/en/fdm-3d-printer/kobra-3-max/quick-start-guide", "title": "Kobra 3 Max Combo quick start guide, printer specifications (Anycubic wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "spec"},
+   "bed_max": {"value": 90, "source": "spec"}
+  },
+  "anycubic|kobra s1": {
+   "sources": {"spec": {"url": "https://wiki.anycubic.com/en/fdm-3d-printer/kobra-s1-combo/quick-start-guide", "title": "Kobra S1 Combo quick start guide, printer specifications (Anycubic wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 320, "source": "spec"},
+   "bed_max": {"value": 120, "source": "spec"},
+   "enclosure": {"text": "enclosed", "source": "spec"}
+  },
+  "anycubic|kobra s1 max": {
+   "sources": {"faq": {"url": "https://wiki.anycubic.com/en/fdm-3d-printer/kobra-s1-max/faq", "title": "Kobra S1 Max FAQ (Anycubic wiki)", "kind": "maker page", "checked": "2026-12-16"}, "cavity": {"url": "https://wiki.anycubic.com/en/fdm-3d-printer/kobra-s1-max-combo/cavity-control-feature-introduction", "title": "Kobra S1 Max cavity temperature control (Anycubic wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 350, "source": "faq"},
+   "bed_max": {"value": 120, "source": "faq"},
+   "chamber_max": {"value": 65, "source": "cavity", "note": "Active heated chamber (PTC heater and air circulation)"},
+   "enclosure": {"text": "enclosed", "source": "faq"},
+   "hardened_nozzle": {"text": "fitted", "source": "faq"}
+  },
+  "bambu lab|a1": {
+   "sources": {"faq": {"url": "https://wiki.bambulab.com/en/a1/manual/faq", "title": "A1 FAQ (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "faq"},
+   "bed_max": {"value": 100, "source": "faq"},
+   "enclosure": {"text": "open", "source": "faq"},
+   "hardened_nozzle": {"text": "optional", "source": "faq", "note": "Ships with a 0.4 mm stainless steel nozzle; the store sells hardened ones."}
+  },
+  "bambu lab|a1 mini": {
+   "sources": {"faq": {"url": "https://wiki.bambulab.com/en/a1-mini/manual/faq", "title": "A1 mini FAQ (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "faq"},
+   "bed_max": {"value": 80, "source": "faq"},
+   "enclosure": {"text": "open", "source": "faq", "note": "Page never says open-frame; it only says enclosing is not recommended and that it prints materials needing no enclosure."},
+   "hardened_nozzle": {"text": "optional", "source": "faq", "note": "Ships with a 0.4 mm stainless steel nozzle; the store sells hardened ones."}
+  },
+  "bambu lab|a2l": {
+   "sources": {"faq": {"url": "https://wiki.bambulab.com/en/a2l/manual/a2l-faq", "title": "A2L FAQs (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}, "hotend": {"url": "https://us.store.bambulab.com/products/bambu-hotend-a1-series", "title": "Bambu Hotend - A1/A2 (US store)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "faq"},
+   "bed_max": {"value": 80, "source": "faq"},
+   "enclosure": {"text": "open", "source": "faq"},
+   "hardened_nozzle": {"text": "optional", "source": "hotend", "note": "Store hotend page lists A2L among the printers it fits; the A2L ships with a 0.4 mm stainless steel nozzle."}
+  },
+  "bambu lab|h2c": {
+   "sources": {"store": {"url": "https://us.store.bambulab.com/products/h2c", "title": "Bambu Lab H2C (US store)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 350, "source": "store"},
+   "bed_max": {"value": 120, "source": "store"},
+   "chamber_max": {"value": 65, "source": "store"},
+   "enclosure": {"text": "enclosed", "source": "store"},
+   "hardened_nozzle": {"text": "fitted", "source": "store"}
+  },
+  "bambu lab|h2d": {
+   "sources": {"store": {"url": "https://us.store.bambulab.com/products/h2d", "title": "Bambu Lab H2D (US store)", "kind": "maker page", "checked": "2026-12-16"}, "intro": {"url": "https://wiki.bambulab.com/en/h2/manual/h2d-intro", "title": "H2D introduction (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 350, "source": "store"},
+   "bed_max": {"value": 120, "source": "store"},
+   "chamber_max": {"value": 65, "source": "store"},
+   "enclosure": {"text": "enclosed", "source": "intro", "note": "Page describes a chamber with a front door, top cover and side panels; it does not use the word enclosed."},
+   "hardened_nozzle": {"text": "fitted", "source": "store"}
+  },
+  "bambu lab|h2s": {
+   "sources": {"store": {"url": "https://us.store.bambulab.com/products/h2s", "title": "Bambu Lab H2S (US store)", "kind": "maker page", "checked": "2026-12-16"}, "faq": {"url": "https://wiki.bambulab.com/en/h2/manual/h2s-faq", "title": "H2S FAQs (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}, "intro": {"url": "https://wiki.bambulab.com/en/h2s/manual/h2s-intro", "title": "H2S Introduction (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 350, "source": "faq"},
+   "bed_max": {"value": 120, "source": "faq"},
+   "chamber_max": {"value": 65, "source": "store"},
+   "enclosure": {"text": "enclosed", "source": "intro"},
+   "hardened_nozzle": {"text": "fitted", "source": "store"}
+  },
+  "bambu lab|h3c": {
+   "sources": {"store": {"url": "https://us.store.bambulab.com/products/h3c", "title": "Bambu Lab H3C (US store)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 350, "source": "store"},
+   "bed_max": {"value": 120, "source": "store"},
+   "chamber_max": {"value": 65, "source": "store"},
+   "enclosure": {"text": "enclosed", "source": "store"},
+   "hardened_nozzle": {"text": "fitted", "source": "store"}
+  },
+  "bambu lab|p1p": {
+   "sources": {"cmp": {"url": "https://us.store.bambulab.com/products/p1s", "title": "P1S page with P1P/P1S comparison (US store)", "kind": "maker page", "checked": "2026-12-16"}, "faq": {"url": "https://wiki.bambulab.com/en/p1/manual/faq", "title": "P1 Series FAQ (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}, "kit": {"url": "https://us.store.bambulab.com/products/p1p-enclosure-kit", "title": "P1P Enclosure Kit (US store)", "kind": "maker page", "checked": "2026-12-16"}, "hotend": {"url": "https://wiki.bambulab.com/en/x1/maintenance/replace-hotend", "title": "Replace the Hotend with Nozzle (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "cmp", "note": "Comparison table cell spans both the P1P and P1S columns."},
+   "bed_max": {"value": 100, "source": "faq", "note": "FAQ covers the P1 series (P1P and P1S)."},
+   "enclosure": {"text": "optional", "source": "kit", "note": "Comparison page lists the P1P shell as open frame; the store sells an enclosure kit."},
+   "hardened_nozzle": {"text": "optional", "source": "hotend", "note": "Stock nozzle is 0.4 mm stainless steel; hotend page says it fits X1 and P1 series."}
+  },
+  "bambu lab|p1s": {
+   "sources": {"cmp": {"url": "https://us.store.bambulab.com/products/p1s", "title": "Bambu Lab P1S (US store)", "kind": "maker page", "checked": "2026-12-16"}, "faq": {"url": "https://wiki.bambulab.com/en/p1/manual/faq", "title": "P1 Series FAQ (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}, "hotend": {"url": "https://wiki.bambulab.com/en/x1/maintenance/replace-hotend", "title": "Replace the Hotend with Nozzle (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "cmp", "note": "Comparison table cell spans both the P1P and P1S columns."},
+   "bed_max": {"value": 100, "source": "faq", "note": "FAQ covers the P1 series (P1P and P1S)."},
+   "enclosure": {"text": "enclosed", "source": "cmp"},
+   "hardened_nozzle": {"text": "optional", "source": "hotend", "note": "Stock nozzle is 0.4 mm stainless steel; hotend page says it fits X1 and P1 series."}
+  },
+  "bambu lab|p2s": {
+   "sources": {"store": {"url": "https://us.store.bambulab.com/products/p2s", "title": "Bambu Lab P2S (US store)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "store"},
+   "bed_max": {"value": 110, "source": "store"},
+   "enclosure": {"text": "enclosed", "source": "store"},
+   "hardened_nozzle": {"text": "fitted", "source": "store"}
+  },
+  "bambu lab|p3c": {
+   "sources": {"store": {"url": "https://us.store.bambulab.com/products/p3c", "title": "Bambu Lab P3C (US store)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "store"},
+   "bed_max": {"value": 110, "source": "store"},
+   "enclosure": {"text": "enclosed", "source": "store"},
+   "hardened_nozzle": {"text": "fitted", "source": "store"}
+  },
+  "bambu lab|x1 carbon": {
+   "sources": {"intro": {"url": "https://wiki.bambulab.com/en/x1/manual/intro-x1", "title": "Introduction to X1/X1C (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}, "hotend": {"url": "https://us.store.bambulab.com/products/bambu-hotend-x1c", "title": "Bambu Hotend - X1C (US store)", "kind": "maker page", "checked": "2026-12-16"}},
+   "bed_max": {"value": 110, "source": "intro", "note": "From the X1/X1C wiki intro. The X1 Carbon sales page could not be read, so any mains-voltage difference is not checked."},
+   "hardened_nozzle": {"text": "fitted", "source": "hotend", "note": "Taken from the X1C replacement-hotend page, which marks the 0.4 mm hardened one as the standard one included; the X1 Carbon sales page could not be read."}
+  },
+  "bambu lab|x2d": {
+   "sources": {"faq": {"url": "https://wiki.bambulab.com/en/x2d/manual/x2d-faq", "title": "X2D FAQs (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}, "store": {"url": "https://us.store.bambulab.com/products/x2d", "title": "Bambu Lab X2D (US store)", "kind": "maker page", "checked": "2026-12-16"}, "screen": {"url": "https://wiki.bambulab.com/en/x2d/manual/screen-operation", "title": "X2D Screen Operation (Bambu Lab Wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "faq"},
+   "bed_max": {"value": 120, "source": "faq"},
+   "chamber_max": {"value": 65, "source": "faq"},
+   "enclosure": {"text": "enclosed", "source": "screen", "note": "Page describes a front glass door and a chamber; it does not use the word enclosed."},
+   "hardened_nozzle": {"text": "fitted", "source": "store"}
+  },
+  "creality|cr-10 smart pro": {
+   "sources": {"table": {"url": "https://store.creality.com/ca/blogs/all/cr-series-3d-printers-parameter-comparison", "title": "Creality CR series parameter comparison", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "table", "note": "Max. Nozzle Temperature row, CR-10 Smart Pro column"},
+   "bed_max": {"value": 100, "source": "table", "note": "Max. Heatbed Temperature row, CR-10 Smart Pro column"},
+   "extruder": {"text": "direct drive", "source": "table", "note": "Extruder row, CR-10 Smart Pro column"}
+  },
+  "creality|ender 3 s1 pro": {
+   "sources": {"table": {"url": "https://store.creality.com/ca/blogs/all/ender-series-3d-printers-parameter-comparison", "title": "Creality Ender series parameter comparison", "kind": "maker page", "checked": "2026-12-16"}, "blog": {"url": "https://www.creality.com/blog/ender-3-s1-pro-excellent-in-high-temp-printing", "title": "Ender-3 S1 Pro high-temp printing (maker blog)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "table", "note": "Max. Nozzle Temperature row, Ender-3 S1 Pro column"},
+   "bed_max": {"value": 110, "source": "table", "note": "Max. Heatbed Temperature row, Ender-3 S1 Pro column"},
+   "extruder": {"text": "direct drive", "source": "blog"}
+  },
+  "creality|ender 3 v3": {
+   "sources": {"spec": {"url": "https://www.creality.com/products/creality-ender-3-v3", "title": "Ender-3 V3 product page", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "spec"},
+   "bed_max": {"value": 110, "source": "spec"},
+   "hardened_nozzle": {"text": "fitted", "source": "spec", "note": "Steel-tipped copper nozzle: the tip is hardened steel, the body copper alloy"},
+   "extruder": {"text": "direct drive", "source": "spec"}
+  },
+  "creality|ender 5 s1": {
+   "sources": {"table": {"url": "https://store.creality.com/ca/blogs/all/ender-series-3d-printers-parameter-comparison", "title": "Creality Ender series parameter comparison", "kind": "maker page", "checked": "2026-12-16"}, "spec": {"url": "https://www.creality.com/products/ender-5-s1-3d-printer", "title": "Ender-5 S1 product page", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "table", "note": "Max. Nozzle Temperature row, Ender-5 S1 column"},
+   "bed_max": {"value": 110, "source": "table", "note": "Max. Heatbed Temperature row, Ender-5 S1 column"},
+   "extruder": {"text": "direct drive", "source": "spec"}
+  },
+  "creality|k1": {
+   "sources": {"compare": {"url": "https://www.creality.com/compare/compare-k1-flagship-series", "title": "Compare K1 Flagship Series", "kind": "maker page", "checked": "2026-12-16"}, "support": {"url": "https://www.creality.com/support/creality-k1-3d-printer", "title": "K1 support page, parameters", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "compare", "note": "K1 column of the K1 series table"},
+   "bed_max": {"value": 100, "source": "compare", "note": "K1 column of the K1 series table"},
+   "enclosure": {"text": "enclosed", "source": "support", "note": "Frame row of the K1 parameters"},
+   "extruder": {"text": "direct drive", "source": "compare"}
+  },
+  "creality|k1 max": {
+   "sources": {"compare": {"url": "https://www.creality.com/compare/compare-k1-flagship-series", "title": "Compare K1 Flagship Series", "kind": "maker page", "checked": "2026-12-16"}, "spec": {"url": "https://www.creality.com/products/creality-k1-max-3d-printer", "title": "K1 Max product page", "kind": "maker page", "checked": "2026-12-16"}, "support": {"url": "https://www.creality.com/support/creality-k1-max-3d-printer", "title": "K1 Max support page, parameters", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "compare", "note": "K1 Max column of the K1 series table"},
+   "bed_max": {"value": 100, "source": "compare", "note": "K1 Max column of the K1 series table"},
+   "enclosure": {"text": "enclosed", "source": "support", "note": "Frame row of the K1 Max parameters"},
+   "extruder": {"text": "direct drive", "source": "spec"}
+  },
+  "creality|k2": {
+   "sources": {"series": {"url": "https://www.creality.com/products/k2-series", "title": "K2 Series: compare table", "kind": "maker page", "checked": "2026-12-16"}, "store": {"url": "https://store.creality.com/products/k2-combo-3d-printer", "title": "K2 / K2 Combo store page", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "series", "note": "K2 is the third column (K2 Plus, K2 Pro, K2)"},
+   "bed_max": {"value": 100, "source": "series", "note": "K2 is the third column (K2 Plus, K2 Pro, K2)"},
+   "enclosure": {"text": "enclosed", "source": "store", "note": "Maker wording is 'enclosed rigid frame'; the series table shows no heated chamber for the K2"},
+   "extruder": {"text": "direct drive", "source": "store"}
+  },
+  "creality|k2 plus": {
+   "sources": {"spec": {"url": "https://www.creality.com/products/creality-k2-plus-cfs-combo", "title": "K2 Plus Combo product page", "kind": "maker page", "checked": "2026-12-16"}, "wiki": {"url": "https://wiki.creality.com/en/k2-flagship-series/k2-plus/chamber-temp", "title": "K2 Plus chamber temperature guide (maker wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 350, "source": "spec"},
+   "bed_max": {"value": 120, "source": "spec"},
+   "chamber_max": {"value": 60, "source": "wiki"},
+   "enclosure": {"text": "enclosed", "source": "spec"},
+   "hardened_nozzle": {"text": "fitted", "source": "spec", "note": "High-temp tri-metal nozzle with hardened steel tip"},
+   "extruder": {"text": "direct drive", "source": "spec"}
+  },
+  "creality|k2 pro": {
+   "sources": {"store": {"url": "https://store.creality.com/products/k2-pro-combo-3d-printer", "title": "K2 Pro Combo store page", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "store"},
+   "bed_max": {"value": 110, "source": "store"},
+   "chamber_max": {"value": 60, "source": "store", "note": "Maker says up to 60 °C; the spec table lists Chamber Temperature ≤ 60 ℃"},
+   "enclosure": {"text": "enclosed", "source": "store", "note": "Creality's K2 Pro support page lists the Frame as 'Open Frame', which conflicts; the store text and the heated chamber point to enclosed"},
+   "extruder": {"text": "direct drive", "source": "store"}
+  },
+  "elegoo|centauri carbon": {
+   "sources": {"spec": {"url": "https://au.elegoo.com/pages/elegoo-centauri-carbon", "title": "ELEGOO Centauri Carbon product page (AU store)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 320, "source": "spec", "note": "Maker states the hotend as 320°C"},
+   "bed_max": {"value": 110, "source": "spec"},
+   "enclosure": {"text": "enclosed", "source": "spec"},
+   "hardened_nozzle": {"text": "fitted", "source": "spec"}
+  },
+  "flashforge|ad5x": {
+   "sources": {"intro": {"url": "https://wiki.flashforge.com/en/ad5x/manual/intro", "title": "Introduction to AD5X (Flashforge wiki)", "kind": "maker page", "checked": "2026-12-16"}, "encl": {"url": "https://wiki.flashforge.com/en/filaments_and_accessories/material_related_accessory_guide/E", "title": "Enclosure kits (Flashforge wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "bed_max": {"value": 110, "source": "intro"},
+   "enclosure": {"text": "optional", "source": "encl", "note": "Wiki lists an enclosure kit for the AD5X as an accessory; the shop page was not readable"}
+  },
+  "prusa|core one": {
+   "sources": {"cmp": {"url": "https://www.prusa3d.com/product/original-prusa-mk4s-3d-printer-7/", "title": "Original Prusa MK4S page, CORE One+ vs MK4S vs XL comparison table", "kind": "maker page", "checked": "2026-12-16"}, "blog": {"url": "https://blog.prusa3d.com/introducing-prusa-core-one-fully-enclosed-corexy-3d-printer-with-active-temperature-control_105477/", "title": "Introducing Prusa CORE One (Prusa blog)", "kind": "maker page", "checked": "2026-12-16"}, "hard": {"url": "https://www.prusa3d.com/product/prusa-hardened-nozzle-nickel-plated-0-4-mm-3/", "title": "Prusa Hardened Nozzle (Nickel plated) - 0.4 mm", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 290, "source": "cmp", "note": "Comparison-table column headed Prusa CORE One (same value in all three columns)."},
+   "bed_max": {"value": 120, "source": "cmp", "note": "Comparison-table column headed Prusa CORE One (same value in all three columns)."},
+   "enclosure": {"text": "enclosed", "source": "blog"},
+   "hardened_nozzle": {"text": "optional", "source": "hard", "note": "Product page lists CORE One/+ as compatible; the stock nozzle is brass (comparison table)."},
+   "extruder": {"text": "direct drive", "source": "cmp", "note": "Comparison-table column headed Prusa CORE One."}
+  },
+  "prusa|core one l+": {
+   "sources": {"page": {"url": "https://www.prusa3d.com/product/prusa-core-one-l-2/", "title": "Prusa CORE One L+ (product page)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 290, "source": "page", "note": "Up to 400 °C only with the optional HT Hotend upgrade; 290 is as sold."},
+   "bed_max": {"value": 120, "source": "page"},
+   "chamber_max": {"value": 60, "source": "page", "note": "Heated by the AC convection heatbed fans, which Prusa calls an active chamber."},
+   "enclosure": {"text": "enclosed", "source": "page"},
+   "hardened_nozzle": {"text": "optional", "source": "page", "note": "Pre-mounted nozzle is brass; a hardened 0.4 mm nozzle comes in the box."},
+   "extruder": {"text": "direct drive", "source": "page"}
+  },
+  "prusa|core one l+ indx": {
+   "sources": {"page": {"url": "https://www.prusa3d.com/product/prusa-core-one-l-indx-8-tool/", "title": "Prusa CORE One L+ INDX 8-Tool (product page)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "page"},
+   "bed_max": {"value": 120, "source": "page"},
+   "chamber_max": {"value": 60, "source": "page", "note": "Heated by the AC convection heatbed fans, which Prusa calls an active chamber."},
+   "enclosure": {"text": "enclosed", "source": "page"},
+   "hardened_nozzle": {"text": "fitted", "source": "page", "note": "Prusa says these nozzles are not meant for long-term abrasive printing (rated about 5 kg PC-CF)."}
+  },
+  "prusa|core one+ indx": {
+   "sources": {"kit": {"url": "https://www.prusa3d.com/product/indx-conversion-kit-for-core-one/", "title": "INDX Conversion Kit for CORE One/+", "kind": "maker page", "checked": "2026-12-16"}, "page": {"url": "https://www.prusa3d.com/en/product/prusa-core-one-gen-2-indx-8-tool/", "title": "Prusa CORE One+ (Gen 2) INDX 8-Tool (product page)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "kit", "note": "Kit page covers CORE One/+; the Gen 2 INDX page gives the same 300 °C."},
+   "bed_max": {"value": 120, "source": "page", "note": "Page is for the CORE One+ (Gen 2) with INDX."},
+   "enclosure": {"text": "enclosed", "source": "page", "note": "Page is for the CORE One+ (Gen 2) with INDX."},
+   "hardened_nozzle": {"text": "fitted", "source": "kit", "note": "Prusa says these nozzles are not meant for long-term abrasive printing (rated about 5 kg PC-CF)."}
+  },
+  "prusa|mini+": {
+   "sources": {"page": {"url": "https://www.prusa3d.com/product/original-prusa-mini-3/", "title": "Original Prusa MINI+ (product page)", "kind": "maker page", "checked": "2026-12-16"}, "help": {"url": "https://help.prusa3d.com/article/e3d-v6-nozzles_920168", "title": "E3D V6 Nozzles (Prusa Help)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 280, "source": "page"},
+   "bed_max": {"value": 100, "source": "page"},
+   "hardened_nozzle": {"text": "optional", "source": "help", "note": "Same help article says they fit the MINI/+ hotend; Prusa's shop sells a hardened steel E3D V6 nozzle. Stock nozzle is brass."},
+   "extruder": {"text": "bowden", "source": "page"}
+  },
+  "prusa|mk3s+": {
+   "sources": {"page": {"url": "https://www.prusa3d.com/product/original-prusa-i3-mk3s-10th-anniversary-edition-3d-printer/", "title": "Original Prusa i3 MK3S+ 10th Anniversary Edition (product page)", "kind": "maker page", "checked": "2026-12-16"}, "help": {"url": "https://help.prusa3d.com/article/e3d-v6-nozzles_920168", "title": "E3D V6 Nozzles (Prusa Help)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 290, "source": "page", "note": "Same page says 300 °C in its technical table and 290 °C in its MK3S+ vs MINI+ table; lower value kept. Page is the limited anniversary run, which Prusa says has the same functionality as the regular MK3S+."},
+   "bed_max": {"value": 120, "source": "page", "note": "Page is the limited anniversary run, which Prusa says has the same functionality as the regular MK3S+."},
+   "hardened_nozzle": {"text": "optional", "source": "help", "note": "Prusa's shop sells a hardened steel E3D V6 nozzle. Stock nozzle is brass."},
+   "extruder": {"text": "direct drive", "source": "page"}
+  },
+  "prusa|mk4s": {
+   "sources": {"page": {"url": "https://www.prusa3d.com/product/original-prusa-mk4s-3d-printer-7/", "title": "Original Prusa MK4S (product page)", "kind": "maker page", "checked": "2026-12-16"}, "help": {"url": "https://help.prusa3d.com/article/e3d-v6-nozzles_920168", "title": "E3D V6 Nozzles (Prusa Help)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 290, "source": "page"},
+   "bed_max": {"value": 120, "source": "page"},
+   "enclosure": {"text": "optional", "source": "page", "note": "Comparison-table column headed Original Prusa MK4S."},
+   "hardened_nozzle": {"text": "optional", "source": "help", "note": "Stock nozzle is brass (MK4S page). The help article is marked relevant for the MK4 family. Prusa's own nickel-plated hardened nozzle page lists the MK4S as not compatible."},
+   "extruder": {"text": "direct drive", "source": "page"}
+  },
+  "prusa|xl": {
+   "sources": {"page": {"url": "https://www.prusa3d.com/product/original-prusa-mk4s-3d-printer-7/", "title": "Original Prusa MK4S page, comparison table with Original Prusa XL column", "kind": "maker page", "checked": "2026-12-16"}, "shop": {"url": "https://shop.prusa3d.com/en/accessories-mk3s-mk25s-mini/90-hardened-steel-nozzle-e3d-v6.html", "title": "Hardened steel nozzle E3D V6 0.4 mm (Prusa shop)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 290, "source": "page", "note": "Third column (Original Prusa XL) of the comparison table; Prusa's own XL pages are now for the newer XL+."},
+   "bed_max": {"value": 120, "source": "page", "note": "Third column (Original Prusa XL) of the comparison table; Prusa's own XL pages are now for the newer XL+."},
+   "enclosure": {"text": "optional", "source": "page", "note": "Third column (Original Prusa XL) of the comparison table."},
+   "hardened_nozzle": {"text": "optional", "source": "shop", "note": "Needs the Nextruder V6 Nozzle Adapter, sold separately. Stock nozzle is brass (Prusa Nozzle brass 0.4 mm in the comparison table)."},
+   "extruder": {"text": "direct drive", "source": "page", "note": "Third column (Original Prusa XL) of the comparison table."}
+  },
+  "qidi|max4": {
+   "sources": {"spec": {"url": "https://us.qidi3d.com/pages/qidi-max4-techspecs", "title": "QIDI Max4 TechSpecs", "kind": "maker page", "checked": "2026-12-16"}, "wiki": {"url": "https://wiki.qidi3d.com/en/Max4/intro-X-Max4", "title": "X-Max 4 Introduction (QIDI Wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 370, "source": "spec"},
+   "bed_max": {"value": 110, "source": "wiki", "note": "QIDI's tech-spec page says 120℃ while its wiki says 110; the lower value is kept."},
+   "chamber_max": {"value": 65, "source": "spec"},
+   "extruder": {"text": "direct drive", "source": "spec"}
+  },
+  "qidi|plus4": {
+   "sources": {"spec": {"url": "https://qidi3d.com/pages/qidi-plus-4-techspecs", "title": "QIDI Plus 4 Tech Specs", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 370, "source": "spec"},
+   "bed_max": {"value": 120, "source": "spec"},
+   "chamber_max": {"value": 65, "source": "spec"},
+   "enclosure": {"text": "enclosed", "source": "spec", "note": "Only the page title says enclosed."},
+   "extruder": {"text": "direct drive", "source": "spec"}
+  },
+  "qidi|plus5": {
+   "sources": {"spec": {"url": "https://us.qidi3d.com/pages/qidi-plus5-techspecs", "title": "QIDI Plus5 TechSpecs", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 370, "source": "spec"},
+   "bed_max": {"value": 120, "source": "spec", "note": "QIDI wiki intro for the Plus5 also says up to 120°C."},
+   "chamber_max": {"value": 65, "source": "spec"},
+   "extruder": {"text": "direct drive", "source": "spec"}
+  },
+  "qidi|q2": {
+   "sources": {"wiki": {"url": "https://wiki.qidi3d.com/en/Q2/intro-Q2", "title": "Q2 Introduction (QIDI Wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "bed_max": {"value": 110, "source": "wiki", "note": "Wiki figure; QIDI's Q2 tech-spec page could not be read."}
+  },
+  "snapmaker|u1": {
+   "sources": {"faq": {"url": "https://wiki.snapmaker.com/en/FAQ/u1", "title": "Snapmaker U1 FAQ (Snapmaker wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 300, "source": "faq"},
+   "bed_max": {"value": 100, "source": "faq"},
+   "enclosure": {"text": "optional", "source": "faq", "note": "Maker says the U1 is not fully enclosed by default; side panels, door and rear cover are standard"},
+   "hardened_nozzle": {"text": "optional", "source": "faq", "note": "Ships with 0.4 mm stainless steel hotends"},
+   "extruder": {"text": "direct drive", "source": "faq"}
+  },
+  "sovol|sv06 plus": {
+   "sources": {"wiki": {"url": "https://wiki.sovol3d.com/en/SV06PLUS", "title": "SV06 Plus replacement part list (Sovol wiki)", "kind": "maker page", "checked": "2026-12-16"}},
+   "hardened_nozzle": {"text": "optional", "source": "wiki", "note": "Sold as a replacement part; the wiki does not say which nozzle ships with the printer"},
+   "extruder": {"text": "direct drive", "source": "wiki", "note": "From the maker's spare-part list; the part is named 'Original'"}
+  },
+  "ultimaker|s5": {
+   "sources": {"spec": {"url": "https://ultimaker.com/3d-printers/s-series/ultimaker-s5/", "title": "UltiMaker S5 product page, specs", "kind": "maker page", "checked": "2026-12-16"}},
+   "nozzle_max": {"value": 280, "source": "spec", "note": "Top of the stated nozzle temperature range"}
+  },
+  "voron|0.2": {
+   "sources": {"readme": {"url": "https://github.com/VoronDesign/Voron-0/blob/Voron0.2/README.md", "title": "Voron Zero V0.2 README (VoronDesign on GitHub)", "kind": "maker page", "checked": "2026-12-16"}},
+   "enclosure": {"text": "enclosed", "source": "readme"},
+   "extruder": {"text": "direct drive", "source": "readme", "note": "Mini Stealthburner toolhead of the V0.2 design"}
+  },
+  "voron|2.4 (350)": {
+   "sources": {"docs": {"url": "https://docs.vorondesign.com/hardware.html", "title": "Voron docs: Choosing a Printer / Toolhead", "kind": "maker page", "checked": "2026-12-16"}},
+   "enclosure": {"text": "enclosed", "source": "docs", "note": "Voron project text for the V2 design (250 to 350 mm sizes); owners build it, so temperatures and extruder are left out"}
+  },
+  "voron|trident 250": {
+   "sources": {"docs": {"url": "https://docs.vorondesign.com/hardware.html", "title": "Voron docs: Choosing a Printer / Toolhead", "kind": "maker page", "checked": "2026-12-16"}},
+   "enclosure": {"text": "enclosed", "source": "docs", "note": "Voron project text for the Trident design (all sizes); owners build it, so temperatures and extruder are left out"}
+  },
+  "voron|trident 300": {
+   "sources": {"docs": {"url": "https://docs.vorondesign.com/hardware.html", "title": "Voron docs: Choosing a Printer / Toolhead", "kind": "maker page", "checked": "2026-12-16"}},
+   "enclosure": {"text": "enclosed", "source": "docs", "note": "Voron project text for the Trident design (all sizes); owners build it, so temperatures and extruder are left out"}
+  },
+  "voron|trident 350": {
+   "sources": {"docs": {"url": "https://docs.vorondesign.com/hardware.html", "title": "Voron docs: Choosing a Printer / Toolhead", "kind": "maker page", "checked": "2026-12-16"}},
+   "enclosure": {"text": "enclosed", "source": "docs", "note": "Voron project text for the Trident design (all sizes); owners build it, so temperatures and extruder are left out"}
+  },
+  "creality|halot-lite": {
+   "sources": {"spec": {"url": "https://www.crealitycloud.com/product/resin-3d-printer/halot-lite-6178e9afff3289e43facce2b", "title": "Creality Cloud: HALOT-LITE specifications", "kind": "maker page", "checked": "2026-12-16"}},
+   "wavelength": {"value": 405, "source": "spec"}
+  },
+  "creality|halot-one": {
+   "sources": {"spec": {"url": "https://www.crealitycloud.com/product/resin-3d-printer/HALOT-ONE-6170dee6c984313abaf1fde0", "title": "Creality Cloud: HALOT-ONE specifications", "kind": "maker page", "checked": "2026-12-16"}},
+   "wavelength": {"value": 405, "source": "spec"}
+  },
+  "creality|halot-one plus": {
+   "sources": {"spec": {"url": "https://www.crealitycloud.com/product/resin-3d-printer/halot-one-plus-6253e4ccc8f92b598e09e3b8", "title": "Creality Cloud: HALOT-ONE PLUS specifications", "kind": "maker page", "checked": "2026-12-16"}},
+   "wavelength": {"value": 405, "source": "spec"}
+  },
+  "creality|halot-one pro": {
+   "sources": {"spec": {"url": "https://www.crealitycloud.com/product/resin-3d-printer/halot-one-pro-62554d10c8f92b598e0ab502", "title": "Creality Cloud: HALOT-ONE PRO specifications", "kind": "maker page", "checked": "2026-12-16"}},
+   "wavelength": {"value": 405, "source": "spec"}
+  },
+  "creality|halot-ray": {
+   "sources": {"spec": {"url": "https://www.crealitycloud.com/product/resin-3d-printer/HALOT-RAY-62ecfd0f78c9f43d90903e1e", "title": "Creality Cloud: HALOT-RAY specifications", "kind": "maker page", "checked": "2026-12-16"}},
+   "wavelength": {"value": 405, "source": "spec"}
+  },
+  "creality|ld-002r": {
+   "sources": {"blog": {"url": "https://www.creality.com/blog/ld-002r-7-upgrades-you-need-to-know", "title": "Creality blog: LD-002R: 7 upgrades you need to know (2020)", "kind": "maker page", "checked": "2026-12-16"}},
+   "wavelength": {"value": 405, "source": "blog", "note": "From the maker's own blog post about this model, not a spec table."}
+  },
+  "epax|e10 4k": {
+   "sources": {"spec": {"url": "https://epax3d.com/pages/e10-spec", "title": "EPAX E10 specifications", "kind": "maker page", "checked": "2026-12-16"}},
+   "wavelength": {"value": 405, "source": "spec", "note": "Page covers model E10 with the 8.9in 4K screen (E10) and the 10.1in 5K screen (E10-5K); it does not name the 8K or 14K versions."}
+  },
+  "epax|e10 5k": {
+   "sources": {"spec": {"url": "https://epax3d.com/pages/e10-spec", "title": "EPAX E10 specifications", "kind": "maker page", "checked": "2026-12-16"}},
+   "wavelength": {"value": 405, "source": "spec", "note": "Page covers model E10 with the 8.9in 4K screen (E10) and the 10.1in 5K screen (E10-5K); it does not name the 8K or 14K versions."}
+  },
+  "hifun|hf-l1-9k": {
+   "sources": {"spec": {"url": "https://www.hifun3d.com/en/product-23982-103489.html", "title": "HIFUN HF-L1 6.8 inch 9K product page", "kind": "maker page", "checked": "2026-12-16"}},
+   "wavelength": {"value": 405, "source": "spec", "note": "Page title is 'HF-L1 6.8 inch 9K'; matched to HF-L1-9K by name and 9K screen (8520 x 4320)."}
+  },
+  "zortrax|inkspire": {
+   "sources": {"spec": {"url": "https://zortrax.com/3d-printers/inkspire/", "title": "Zortrax Inkspire product page, specification table", "kind": "maker page", "checked": "2026-12-16"}},
+   "wavelength": {"value": 405, "source": "spec"}
+  }
+ }
+}

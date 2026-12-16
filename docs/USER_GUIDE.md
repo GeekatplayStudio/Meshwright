@@ -1221,6 +1221,58 @@ A calibration belongs to one printer and one set of filaments. Change a filament
 measured at the card's layer height; a different height may come out a little differently, and the
 line says so. **Stop using it** goes back to the published model.
 
+## Skins and inside — several materials in one model
+
+For a printer that holds **two or more filaments**. The **Skins and inside** card, under Colour printing,
+prints a model in different filaments from its outside to its inside: a ball with a soft TPU skin on a hard
+PLA inside, or three skins of different colours.
+
+1. Choose where the **first skin** goes. **Keep the size** takes every skin from the model itself.
+   **Add on the outside** puts the first skin round the model as a coat, so the model grows by it on every
+   side: a 2 mm coat makes it 4 mm wider, deeper and taller.
+2. Type each skin's **thickness**, from 0.6 to 10 mm. A skin is the same thickness all round. **Add a skin**
+   puts another one between the last skin and the inside, up to six. The **Inside** is all the rest.
+3. For each part, choose the **material** and the **filament number**, which is the filament's place in your
+   slicer's list. Two parts may use the same filament.
+4. If you like, note an **infill** and a **nozzle size** for each part. These cannot go in the file, so the
+   card lists them after saving for you to set in the slicer.
+5. Press **Show the parts**. The model is drawn cut open with each part in its colour, and the card says how
+   much of the model each one is. Nothing is changed. Press it again, or choose another view, to put it
+   away. The small colour box changes the colour shown here; the printed colour is the filament you load.
+6. Press **Save 3MF**. The file opens in Bambu Studio and Orca Slicer as one model in named parts, each with
+   its filament.
+
+Then, in your slicer:
+
+- **Check the filament of each part.** The parts are listed under the model in the Objects list.
+- **Infill.** Click each part in the Objects list and set its sparse infill density.
+- **Nozzle sizes**, such as 0.2 mm outside for detail and 0.6 mm inside to fill faster. This needs a printer
+  and a slicer version that can use two nozzle sizes in one print. The nozzle goes with the filament, so the
+  same plastic in two nozzles is two filament numbers.
+- **Two different plastics may not stick to each other**, and PLA and TPU stick badly. Turn on **Use beam
+  interlocking** for the model, which locks them together where they meet. A 3MF cannot turn it on for you
+  without also replacing your printer settings, so Meshwright tells you instead.
+- **TPU.** Use a 0.4 mm nozzle or bigger, and check in your printer's guide how to feed it. Soft TPU often
+  cannot go through a filament changer.
+
+Good to know:
+
+- Where the model is too thin for all its skins, the inner ones stop. If a part has no room anywhere, the card
+  says so and saves the parts that fit. If only one part is left, nothing is saved.
+- A coat closes openings narrower than twice its thickness. If that shuts air inside, the card says so.
+- Round a sharp edge a thin skin can come out a little thinner than you typed, more so on a big model. The card
+  gives the thinnest place when it is noticeably under. On a very big model the thinnest skins are refused, and
+  the card says how thick they must be: 0.6 mm works up to about 290 mm each way.
+- A big model with thin skins can take up to a minute and about 4 GB of memory.
+- A model in several pieces gets its skins round each piece. Pieces hidden wholly inside another are left out.
+- If pieces run into each other, the card asks you to make them one first: select them in **Separate pieces**,
+  right-click one and choose **Merge into one solid**.
+- The model must be a closed solid; if it is not, the card asks you to **Repair** it first. A model that is
+  already hollow is refused: use it as it was before hollowing.
+- Filament colours painted in Colour printing are not used in this file: each part is one filament.
+- Keep your original model. If you open the saved 3MF in Meshwright, it comes back as the whole model you
+  started from, without any added coat.
+
 ## Wall thickness
 
 In **Before you print**, for every model, coloured or not. A wall thinner than two lines of plastic
@@ -1688,6 +1740,70 @@ you have pieces ticked in **Separate pieces**, in which case it removes those in
 You are asked to confirm before anything with changes is thrown away. When the last tab closes,
 the workspace is empty again. **New** (<kbd>Ctrl</kbd>+<kbd>N</kbd>) now opens a model in a new
 tab rather than closing the one you have.
+
+## Filament and resin guide
+
+Press <kbd>?</kbd> (or the **?** button), then **Filament and resin guide** at the top. It needs no model and no
+internet.
+
+- **Guide** explains each kind of material: what it is good for, what to avoid it for, benefits,
+  drawbacks, how to print it and any safety advice. TPU is split by hardness, from softer than 70A
+  up to 64D. Search for a name or a use, such as *outdoor*.
+- **Products** lists real filaments and resins. Filter them by kind or maker. Each figure shows the
+  test behind it, and the links at the bottom open the pages it was read from in your web browser.
+- **Compare** puts up to eight products side by side. Tick **Compare** on each one first. Your
+  choice is kept for next time.
+
+In the comparison:
+
+| You see | It means |
+|---|---|
+| **highest** | The largest of the figures tested the same way. Larger is not always better |
+| **different test** | Tested another way, so it cannot be compared with the rest of the row |
+| **no figure** | The maker does not give it, or we did not find it. It does not mean zero |
+
+Tick **Only what can be compared** to hide the rows where fewer than two figures match. Click a
+row's name to read what it means.
+
+The figures come from the makers' own test pieces. Your print also depends on your printer, your
+settings and which way up the part is printed. The guide does not cover every product sold.
+
+### For my model
+
+**For my model** in the guide, or **Which filament or resin suits it?** in **Print check**, sorts every
+filament or resin for the part you have open and the printer you chose.
+
+1. Say what the part is for: stiff or bending like rubber, outdoors, knocks, a weight that never comes
+   off, water, food, or easy to print. If it gets warm, type the hottest it gets.
+2. Look at **What your printer can do**. Where its maker says so, it is filled in, with a link to the
+   page. Fill in what is not known, and change what is different on yours. It is kept on this PC for
+   each printer, and **Undo** goes back to the maker's figure.
+3. Read the three groups. They run from A to Z, not best first.
+
+| Group | It means |
+|---|---|
+| **Fits** | Every rule passes, and every fact it rests on is known |
+| **Fits with care** | There is something to do or to check first, or a fact is not known. It says which |
+| **Does not fit** | At least one rule says no. It says which |
+
+Click a kind to see its reasons and its products. A kind goes where its most suitable product goes, so
+look at the count on the right: *2 of 19 products fit* means the other 17 do not, or need care.
+
+With a model open, its size and thin walls are looked at too. With none, only your answers and the
+printer are used.
+
+The rules are fixed, and the same for everybody. They do not work out how strong your part is, and they
+are not a test of it: print a small piece first when it matters. Nothing is chosen for you, and no
+setting is changed.
+
+### Adding or correcting a product
+
+The data is in `engine/data/knowledge`, one file for each maker under `products`. Every figure needs
+a source with its address and the date it was read. Leave out what the maker does not say. Then run
+`python -m engine.knowledge`, which lists anything wrong.
+
+The rules of **For my model** are in `fit_rules.json` in the same folder, and what printers can do is in
+`engine/data/printer_limits.json`. Check both with `python -m engine.filament_fit`.
 
 ## Keyboard
 
