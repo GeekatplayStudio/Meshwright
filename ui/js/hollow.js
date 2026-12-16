@@ -659,7 +659,8 @@
         }
         clearError();
         picking = true;
-        v.setPointPicker(onPick);
+        // Something else placed with a click (a cut being drawn) takes over: placing stops.
+        v.setPointPicker(onPick, () => { picking = false; render(); });
         render();
         setStatus('Click on the model where you want the drain hole', 'ok', 5000);
     }

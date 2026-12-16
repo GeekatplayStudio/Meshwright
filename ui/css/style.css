@@ -1984,6 +1984,94 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 .fs-join select { flex: 1; min-width: 0; font-size: 12px; background-color: var(--bg-2); }
 .fs-join select:focus { border-color: var(--accent); }
 
+/* -------------------------------------------------------------- Draw cuts
+   In Cut: Split a figure's rows, each with its name to type over, what is wrong under it,
+   and the one being changed opened out with the joints on its face. */
+.card-fold .colour-sub > .dc-level { font-size: 12px; text-decoration: underline; padding: 2px 0; margin-top: 6px; }
+.dc-level:disabled { opacity: .5; cursor: default; }
+.dc-level:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.fs-list.dc-list { max-height: none; overflow: visible; }
+.dc-row.open { border-color: var(--accent); }
+.dc-row.off .dc-name, .dc-row.off .dc-what { color: var(--muted); }
+.dc-head { display: flex; align-items: center; gap: 8px; }
+.dc-row input[type=checkbox], .dc-row input[type=radio] { accent-color: var(--accent); width: 14px; height: 14px; flex-shrink: 0; }
+.dc-name { flex: 1; min-width: 0; font: inherit; font-weight: 600; font-size: 12.5px; color: var(--text); background: transparent;
+    border: 1px solid transparent; border-radius: 4px; padding: 2px 5px; outline: none; text-overflow: ellipsis; }
+.dc-name:hover { border-color: var(--line); }
+.dc-name:focus { border-color: var(--accent); background: var(--bg-2); }
+.dc-what { margin: 1px 0 0 28px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.dc-unticked { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.dc-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.card-fold .dc-acts .btn.small, .card-fold .dc-motion .btn.small { height: auto; min-height: 24px; padding: 2px 9px; line-height: 1.3; }
+.dc-acts .btn:focus-visible, .dc-motion .btn:focus-visible, .dc-save:focus-visible, .dc-joint-head:focus-visible { outline: 1px solid var(--accent-2); outline-offset: 1px; }
+.dc-row input[type=checkbox]:focus-visible, .dc-row input[type=radio]:focus-visible { outline: 1px solid var(--accent-2); outline-offset: 2px; }
+.dc-problems { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+.dc-problems:empty { display: none; }
+.dc-problems li { padding: 5px 8px; border-left: 3px solid var(--line); background: var(--bg-2); border-radius: 4px; color: var(--text); font-size: 12px; line-height: 1.45; }
+.dc-problems li.dc-stop { border-left-color: var(--bad); }
+.dc-problems li.dc-note strong { color: var(--muted); font-weight: 600; }
+.dc-problems.pending, .dc-joints.pending, .dc-parts.pending { opacity: .55; }
+.dc-edit { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); }
+.dc-edit .hint { margin: 0 0 8px; }
+.dc-edit .cut-inline { margin-bottom: 6px; }
+.dc-edit .cut-inline > span { min-width: 0; }
+.dc-edit .cut-inline input[type=number] { background: var(--bg-2); }
+.dc-edit .cut-inline input[aria-invalid] { border-color: var(--bad); }
+.dc-edit .cut-inline select { flex: 0 1 auto; max-width: 76%; min-width: 0; font-size: 12px; background-color: var(--bg-2); padding-top: 4px; padding-bottom: 4px; }
+.dc-edit .cut-inline select:focus { border-color: var(--accent); }
+.dc-scope { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 10px; }
+.dc-joints { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.dc-joint { border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); }
+.dc-joint.open { border-color: var(--muted); }
+.dc-joint .dc-problems { margin: 0 8px 8px; }
+.dc-joint .dc-problems li { background: var(--bg); }
+.dc-joint-head { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 8px; background: none; border: 0; border-radius: 5px;
+    color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.dc-joint-head::before { content: "\25B8"; color: var(--muted); }
+.dc-joint-head[aria-expanded="true"]::before { content: "\25BE"; }
+.dc-joint-head > span:first-of-type { flex: 1; }
+.dc-joint-size { color: var(--muted); font-variant-numeric: tabular-nums; }
+.dc-joint-edit { padding: 2px 8px 9px; }
+.dc-joint-edit .cut-inline input[type=number] { background: var(--bg); }
+.dc-joint-edit .check { margin: 8px 0; }
+.dc-joint-edit .hint.dc-side { margin: 8px 0 0; }
+.dc-fits { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.dc-motion { margin-top: 8px; }
+.dc-motion-out:not(:empty) { margin-top: 6px; }
+.dc-motion .cut-line.pending { opacity: .7; }
+.dc-stuck { color: var(--warn); }
+.dc-parts { color: var(--text); font-size: 12px; }
+.dc-parts:empty, .dc-ready:empty { display: none; }
+.dc-edit .dc-typed { margin: -2px 0 8px; }
+#drawSavings .cut-line.pending { opacity: .7; }
+.dc-strip { display: block; margin: -2px 0 8px; padding: 0; font-size: 12px; text-align: left; text-decoration: underline; }
+.dc-strip:focus-visible, .fit-strip .link:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+/* Fit test strip (fit_strip.js), in Cut: the numbers on the strip as buttons, each with its gap. */
+.fit-strip .cut-inline select { flex: 0 1 auto; min-width: 0; font-size: 12px; background-color: var(--bg); padding-top: 4px; padding-bottom: 4px; }
+.fit-strip .link { padding: 0; font-size: 12px; text-align: left; text-decoration: underline; }
+.ft-printer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; color: var(--text); font-size: 12px; line-height: 1.4; }
+.ft-printer > span { min-width: 0; overflow-wrap: anywhere; }
+.ft-print { margin-top: 8px; }
+.ft-print ul { margin: 6px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.ft-answer { padding-top: 9px; border-top: 1px solid var(--line); }
+.ft-answer h4 { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.ft-about { margin-top: 3px; color: var(--text); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.ft-answer .hint { margin-top: 5px; }
+.ft-answer .cut-line { margin-top: 7px; }
+.ft-numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; margin-top: 8px; }
+.card-fold .ft-numbers .btn { display: flex; flex-direction: column; align-items: center; gap: 1px; height: auto; padding: 5px 4px; line-height: 1.25; }
+.ft-numbers strong { font-size: 15px; font-weight: 600; }
+.ft-numbers span { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ft-numbers .btn[aria-pressed="true"], .ft-answer .dc-acts .btn[aria-pressed="true"] { border-color: var(--accent); }
+.fit-strip .btn:focus-visible { outline: 1px solid var(--accent-2); outline-offset: 1px; }
+.ft-answer #btnStripAgain { margin-top: 8px; }
+.ft-others { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.dc-said { margin-top: 5px; color: var(--muted); }
+.dc-old { margin-bottom: 5px; }
+.dc-ready { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.dc-ready.stop, .dc-ready.error { color: var(--text); padding: 6px 9px; border-left: 3px solid var(--bad); border-radius: 6px; background: var(--bg); }
+
 /* -------------------------------------------------------------- Make printable
    The steps to run, then one row per step with its outcome beside its name. */
 .flow-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 4px 0 10px; }

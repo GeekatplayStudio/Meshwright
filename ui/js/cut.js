@@ -1074,6 +1074,9 @@
         // hands the sheet back through `place` when that is cleared.
         const figure = window.meshwrightFigureSplit;
         if (figure && typeof figure.showing === 'function' && figure.showing()) return;
+        // So is Draw cuts with the cuts in its list (draw_cuts.js): one thing shown at a time.
+        const drawn = window.meshwrightDrawCuts;
+        if (drawn && typeof drawn.showing === 'function' && drawn.showing()) return;
         if (!isOpen() || !hasModel()) { v.hideCutPlane(); return; }
         const which = part === 'flat' ? 'across' : dir().key;
         const m = measures[which];

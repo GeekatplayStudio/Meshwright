@@ -350,3 +350,89 @@ test('Full colour is of its own tab\'s model: the paint and the full-colour 3MF 
     assert.ok(!logic.keeps('export_full_colour', { success: false, canceled: true }));
     assert.ok(!logic.keeps('full_colour', { success: true, state_id: 7 }), 'the paint is fetched with the tab, not kept');
 });
+
+/* ---------------------------------------------------------------- what one unit of each model is */
+test('each tab has its own unit; one without starts with what the box says', () => {
+    assert.equal(logic.unitOf('cm', 'mm'), 'cm');
+    assert.equal(logic.unitOf('mm', 'cm'), 'mm', 'never the last tab\'s');
+    assert.equal(logic.unitOf(undefined, 'in'), 'in');
+    assert.equal(logic.unitOf('furlong', ''), 'mm');
+});
+
+test('wherever another tab comes on screen its unit is put back before anything is asked, and the cards told after', () => {
+    const page = source.slice(source.indexOf('const views = new Map()'));
+    const between = (from, to) => page.slice(page.indexOf(from), page.indexOf(to, page.indexOf(from)));
+    for (const [from, to] of [['function switchTo(', 'async function resync('], ['async function resync(', '/* ---------- opening'],
+        ['async function doClose(', '/* ---------- new / open']]) {
+        const body = between(from, to);
+        const shown = body.lastIndexOf('active = '), put = body.indexOf('putUnit(', shown), fetched = body.indexOf('fetchTab(', shown);
+        assert.ok(shown > 0 && put > shown && put < fetched, from);
+    }
+    const fetchTab = between('async function fetchTab(', 'function switchTo(');
+    assert.ok(fetchTab.indexOf('await present(') < fetchTab.indexOf('tellUnit()'));
+    const adopt = between('function adopt(', '/* ---------- closing');
+    assert.match(adopt, /if \(!res\.focused_existing\) v\.unit = logic\.unitOf\(unit, unitShown\(\)\);\s*putUnit\(id\);/);
+    assert.equal(logic.unitOf('', 'cm'), 'cm', 'a file whose unit is not known takes what the box says');
+    assert.match(page, /\$\('selUnit'\)\.addEventListener\('change', unitChosen\)/);
+});
+
+test('the unit box is the tabs\' to set: no card sets it or keeps it for another model', () => {
+    const dir = path.join(__dirname, '../ui/js');
+    for (const name of fs.readdirSync(dir).filter(f => f.endsWith('.js') && f !== 'tabs.js')) {
+        assert.doesNotMatch(fs.readFileSync(path.join(dir, name), 'utf8'), /\$\('selUnit'\)\.value\s*=[^=]/, name);
+    }
+});
+
+/* ---------------------------------------------------------------- units, kept; and closing */
+test('a tab has its unit again after the page is loaded again, or the tabs come back numbered afresh', () => {
+    const kept = logic.keepUnits([], [{ id: 't1', file: '/m/a.stl', unit: 'cm' }, { id: 't2', file: '/m/b.stl', unit: 'in' }]);
+    const back = logic.readUnits(JSON.stringify(kept));
+    assert.equal(logic.recallUnit(back, { id: 't1', file_path: '/m/a.stl' }), 'cm');
+    assert.equal(logic.recallUnit(back, { id: 't1', file_path: '/m/b.stl' }), 'in', 'by its file when it has another number');
+    assert.equal(logic.recallUnit(back, { id: 't1', file_path: '/m/new.stl' }), '', 'another file in that tab has nothing kept');
+    assert.equal(logic.recallUnit(back, { id: 't9', name: 'Demo' }), '');
+    const later = logic.keepUnits(back, [{ id: 't1', file: '/m/a.stl', unit: 'mm' }]);
+    assert.equal(logic.recallUnit(later, { id: 't1', file_path: '/m/a.stl' }), 'mm', 'the last choice');
+    assert.equal(later.length, 2, 'another window\'s tabs stay');
+    assert.equal(JSON.stringify(logic.readUnits('{"x":1}')), '[]');
+    assert.equal(JSON.stringify(logic.readUnits('[{"id":"t1","file":"a","unit":"miles"},null]')), '[]');
+    assert.equal(JSON.stringify(logic.readUnits('not json')), '[]');
+    const many = Array.from({ length: 80 }, (_, i) => ({ id: `t${i}`, file: `/${i}`, unit: 'cm' }));
+    assert.equal(logic.keepUnits(many, []).length, 60);
+});
+
+test('the unit kept is put back before the model is asked for, kept when chosen, and a new file says when it is not millimetres', () => {
+    const page = fs.readFileSync(path.join(__dirname, '../ui/js/tabs.js'), 'utf8');
+    const part = (from, to) => page.slice(page.indexOf(from), page.indexOf(to, page.indexOf(from)));
+    assert.match(part('async function refreshList(', 'function onEvent('), /unit: logic\.recallUnit\(units, info\) \|\| unitShown\(\)/);
+    assert.match(part('const greet = ', 'greet();'), /active = res\.active;\s*putUnit\(active\);[\s\S]*fetchTab\(res\.active\)/);
+    assert.match(part('function unitChosen(', '/* Kept with'), /saveUnits\(\);/);
+    const adopt = part('function adopt(', '/* ---------- closing');
+    assert.match(adopt, /if \(!res\.focused_existing && !unit\) sayUnit\(\);/);
+    assert.match(adopt, /await refreshList\(\);\s*saveUnits\(\);/);
+    assert.match(part('function sayUnit(', '/* ---------- what the strip'), /box\.value === 'mm'\) return;[\s\S]*`Opened as \$\{label\.trim\(\)\.toLowerCase\(\)\}, like the last model`/);
+    const html = fs.readFileSync(path.join(__dirname, '../ui/index.html'), 'utf8');
+    assert.match(html, />Model made in\s*<select id="selUnit">/, 'the box is called what the message calls it');
+    assert.match(html, /<h2>Export file<\/h2>/);
+    const app = fs.readFileSync(path.join(__dirname, '../ui/js/app.js'), 'utf8');
+    const demo = app.slice(app.indexOf("$('btnDemo')"), app.indexOf("title: 'Built-in demo model'"));
+    assert.match(demo, /adopt\(res, \(\) => \{ showModel\(res\); \}, \{ unit: 'mm' \}\)/, 'the demo model is built in millimetres');
+});
+
+test('closing asks about cuts drawn and not made, and says how many', () => {
+    assert.equal(logic.closeLoses({ modified: false }, 0).length, 0);
+    assert.match(logic.closeLoses({ modified: false }, 1).join(), /^The cut you drew has not been made, and is lost\. To make it first, keep working/);
+    assert.match(logic.closeLoses({ modified: false }, 3).join(), /^The 3 cuts you drew have not been made, and are lost\./);
+    assert.equal(logic.closeLoses({ modified: true }, 2).length, 2, 'changes and cuts are both named');
+    assert.match(logic.closeLoses({ modified: true, undone: true }).join(), /Redo could bring back/);
+    const page = fs.readFileSync(path.join(__dirname, '../ui/js/tabs.js'), 'utf8');
+    const close = page.slice(page.indexOf('function close('), page.indexOf('async function doClose('));
+    assert.match(close, /logic\.closeLoses\(info, drawn && drawn\.unmade \? drawn\.unmade\(id, info\.state_id\) : 0\)/);
+    const doClose = page.slice(page.indexOf('async function doClose('), page.indexOf('/* ---------- new / open'));
+    assert.ok(doClose.indexOf('leave(id, { picture: false })') > 0 && doClose.indexOf('leave(id, { picture: false })') < doClose.indexOf('await a.tab_close(id)'),
+        'the tab is left before the engine is asked to close it');
+    assert.match(doClose, /if \(left && active === id\) await fetchTab\(id\);/, 'and shown again if it could not be closed');
+    const app = fs.readFileSync(path.join(__dirname, '../ui/js/app.js'), 'utf8');
+    assert.match(app, /target = keepingCuts\(target\);/, 'nor does another file take the place of a tab with cuts drawn on it');
+    assert.match(app, /load_demo_model\(keepingCuts\('new'\)\)/);
+});

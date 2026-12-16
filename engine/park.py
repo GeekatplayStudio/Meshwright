@@ -68,6 +68,8 @@ SCHEMA = 2
 BUNDLE = "tab.json"
 UI_PAYLOAD = "maps_ui.json"
 TEMP_PREFIX = "meshwright-park-"
+FIT_PREFIX = "meshwright-fit-"                         # the fit test strips' files (engine/fit_strip_service.py)
+SWEPT = (TEMP_PREFIX, FIT_PREFIX)                      # what a process that is gone may have left behind
 OWNER = "owner.pid"
 STALE_AGE_S = 24 * 3600
 
@@ -504,10 +506,11 @@ def sweep_once() -> None:
     if _swept:
         return
     _swept = True
-    try:
-        sweep_stale()
-    except Exception:                                  # noqa: BLE001 - tidying must never stop a model opening
-        pass
+    for prefix in SWEPT:
+        try:
+            sweep_stale(prefix=prefix)
+        except Exception:                              # noqa: BLE001 - tidying must never stop a model opening
+            pass
 
 
 def temporary_root(parent=None, prefix: str = TEMP_PREFIX) -> str:

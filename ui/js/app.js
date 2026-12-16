@@ -159,6 +159,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightRing) window.meshwrightRing.refresh();
         if (window.meshwrightScale) window.meshwrightScale.refresh(res);
         if (window.meshwrightCut) window.meshwrightCut.refresh(res);
+        // The cuts drawn on this model come with it (draw_cuts.js); `view` tells a tab shown from a file opened.
+        if (window.meshwrightDrawCuts) window.meshwrightDrawCuts.refresh(res, view);
         if (window.meshwrightStand) window.meshwrightStand.refresh(res);
         // A file just opened with problems for the slicer: the alert over the view (alert.js).
         if (window.meshwrightAlert) window.meshwrightAlert.opened(res, view);
@@ -1048,6 +1050,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightScale) window.meshwrightScale.refresh(res);
         // ...and which way is up, so the cut sheet is measured again...
         if (window.meshwrightCut) window.meshwrightCut.refresh(res);
+        // ...and the cuts drawn on it were for how it stood before...
+        if (window.meshwrightDrawCuts) window.meshwrightDrawCuts.refresh(res, { turned: true });
         // ...and what would need supports.
         if (window.meshwrightStand) window.meshwrightStand.refresh(res);
         // ...and a turned model is no longer the plinth step it may have been.
@@ -1296,7 +1300,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* `opts.unpacked`: `path` names a ZIP already unpacked (a download), and this is
-       unpack_zip's answer for it. */
+       unpack_zip's answer for it. `opts.unit`: what the file is made in, where that is known.
+       Resolves to {opened, error}; undefined when it was cancelled or could not start. */
+    /* A tab nothing was done to gives its place to the next file. One with cuts drawn on it that
+       are not made yet (draw_cuts.js) keeps it, and the file opens beside it. */
+    function keepingCuts(target) {
+        const cuts = window.meshwrightDrawCuts, tabsMod = window.meshwrightTabs;
+        const open = tabsMod && tabsMod.info ? tabsMod.info() : null;
+        return target === 'new' && open && cuts && cuts.unmade && cuts.unmade(tabsMod.active, open.state_id) ? 'new_tab' : target;
+    }
+
     async function loadFile(path, target = 'new', opts = {}) {
         if (!api()) { setStatus('Desktop bridge not available', 'error', 4000); return; }
         // A link dropped from a web browser can come with an Internet shortcut too
@@ -1306,6 +1319,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const tabsMod = window.meshwrightTabs;
         // Not while a model pack or a batch has the view (a dropped file included).
         if (tabsMod && tabsMod.explainLock()) return;
+        target = keepingCuts(target);
         const before = openTurn;
         let finished = () => {};
         openTurn = new Promise(resolve => { finished = resolve; });
@@ -1349,7 +1363,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 isModelLoading = false;
                 onProgress({ state: 'error', operation: 'load', label: `Failed loading ${name}`, error: res.error });
                 setStatus(res.error, 'error', 6000);
-                return;
+                return { opened: false, error: res.error };
             }
             if (res.focused_existing) {
                 // Already open: its tab comes to the front as it was left, nothing reloads.
@@ -1358,7 +1372,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 onProgress({ state: 'done', operation: 'load', label: `${name} was already open`,
                              elapsed: ((performance.now() - t0) / 1000).toFixed(2) });
                 setStatus(`${name} is already open — showing its tab`, 'ok', 4000);
-                return;
+                return { opened: true, error: '' };
             }
             onProgress({
                 state: 'progress',
@@ -1372,7 +1386,7 @@ document.addEventListener('DOMContentLoaded', () => {
             wantedFaces = 0;                   // a target chosen for the last model is not one for this
             $('reduceResult').textContent = '';
             $('report').classList.add('hidden');
-            if (tabsMod) await tabsMod.adopt(res, () => { showModel(res); });
+            if (tabsMod) await tabsMod.adopt(res, () => { showModel(res); }, { unit: opts && opts.unit });
             else showModel(res);
             isModelLoading = false;
             const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
@@ -1385,10 +1399,12 @@ document.addEventListener('DOMContentLoaded', () => {
             setStatus(`Analysed ${name}`, 'ok', 2500);
             // A picture of it for the Open dialog's history, once the view has settled.
             if (window.meshwrightBrowser) window.meshwrightBrowser.pictureOfOpened(path);
+            return { opened: true, error: '' };
         } catch (e) {
             isModelLoading = false;
             onProgress({ state: 'error', operation: 'load', label: `Failed loading ${name}`, error: e.message });
             setStatus(`Failed: ${e.message}`, 'error', 6000);
+            return { opened: false, error: e.message };
         } finally {
             if (tabsMod && placeholder) tabsMod.endOpen(placeholder);
             isModelLoading = false;
@@ -1433,6 +1449,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (window.viewer) window.viewer.reset();
         if (window.meshwrightCut) window.meshwrightCut.refresh(null);
+        if (window.meshwrightDrawCuts) window.meshwrightDrawCuts.refresh(null);
         if (window.meshwrightStand) window.meshwrightStand.refresh(null);
         if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(null);
         if (window.meshwrightHollow) window.meshwrightHollow.refresh(null);
@@ -1544,7 +1561,7 @@ document.addEventListener('DOMContentLoaded', () => {
             eta_text: 'a moment…'
         });
         try {
-            const res = await api().load_demo_model('new');
+            const res = await api().load_demo_model(keepingCuts('new'));
             if (!res.success) {
                 isModelLoading = false;
                 onProgress({ state: 'error', operation: 'load', label: 'Failed loading demo model', error: res.error });
@@ -1562,7 +1579,7 @@ document.addEventListener('DOMContentLoaded', () => {
             wantedFaces = 0;
             $('reduceResult').textContent = '';
             $('report').classList.add('hidden');
-            if (tabsMod) await tabsMod.adopt(res, () => { showModel(res); });
+            if (tabsMod) await tabsMod.adopt(res, () => { showModel(res); }, { unit: 'mm' });   // it is built in millimetres
             else showModel(res);
             isModelLoading = false;
             const elapsed = ((performance.now() - t0) / 1000).toFixed(2);

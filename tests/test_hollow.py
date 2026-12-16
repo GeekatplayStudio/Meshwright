@@ -585,3 +585,13 @@ def test_make_printable_hollows_for_resin_only_when_asked():
     assert flow["steps"][0]["status"] == "skipped" and "resin printers" in flow["steps"][0]["detail"]
     from engine import flow as FLOW
     assert "hollow" not in FLOW.DEFAULT_STEPS
+
+
+def test_a_shell_that_is_not_closed_is_answered_in_words_on_every_manifold3d():
+    """3 gives a status for such a shell and 4 raises its own error: neither reaches the person raw."""
+    box = trimesh.creation.box(extents=(20, 20, 20))
+    v, f = np.asarray(box.vertices), np.asarray(box.faces)
+    assert H._drillable(v, f)
+    assert not H._drillable(v, f[:-1])
+    with pytest.raises(H.HollowError, match="Press Repair"):
+        H.drill(v, f[:-1], [{"point": [0, 0, -10], "direction": [0, 0, -1]}], outer_faces=len(f) - 1)

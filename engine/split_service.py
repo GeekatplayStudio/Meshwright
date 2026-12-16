@@ -12,7 +12,7 @@ from engine.split_auto import MAX_CUTS
 from engine.validation import ValidationError
 
 
-JOINS = ("none", "pin", "dowel", "snap", "ball")
+JOINS = ("none", "pin", "dowel", "snap", "ball", "posable")
 
 
 class SplitServiceError(ValidationError):
@@ -58,16 +58,23 @@ class FigureSplitMixin:
                      + (", ".join(c["name"] for c in cuts) if cuts else "none"), "ok" if cuts else "warn")
             return {"success": True, "cuts": cuts, "parts": len(cuts) + 1, "note": note}
 
+    def _posable_spec(self, scale_unit) -> dict:
+        """A posable ball as Split a figure makes it: to hold a pose, for the chosen printer (see _joint_settings)."""
+        made_for = self._joint_settings()
+        return {"kind": "posable", "fit": "hold", "clearance": made_for.clearance["posable_hold"],
+                "wall": made_for.wall, "technology": made_for.technology, "unit": self._unit_mm(scale_unit)}
+
     def split_figure(self, cuts, gap_mm=None, scale_unit: str = "mm") -> dict:
         """
         Cut the figure at each of `cuts` ([{"normal", "at", "joint", "name"}], as
         figure_cuts gives them, or moved): each a flat cut through `at`, square to
         `normal`, through that limb only, the limb moved `gap_mm` (default 5) out along
-        `normal` so the parts stand apart, and joined by `joint` (none, pin, dowel, snap or
-        ball). One Undo takes the whole split back.
+        `normal` so the parts stand apart, and joined by `joint` (none, pin, dowel, snap,
+        ball, or posable: the ball that tilts a long way, engine/posable.py). One Undo takes the whole split back.
         """
         from engine import cut as CUT
         from engine import validation as V
+        from engine.posable import CannotShape
         from engine.service import ServiceError
 
         with self.lock:
@@ -93,8 +100,12 @@ class FigureSplitMixin:
                     raise SplitServiceError(f"{name}: the cut needs a point on the limb.")
                 joint = str(c.get("joint") or "none").lower()
                 if joint not in JOINS:
-                    raise SplitServiceError(f"{name}: choose no join, pins, dowels, snap pins or a ball joint.")
-                spec = self._connector_spec({"kind": joint, "scale_unit": scale_unit}) if joint != "none" else None
+                    raise SplitServiceError(f"{name}: choose no join, pins, dowels, snap pins, a ball joint or a "
+                                            "posable ball.")
+                if joint == "posable":
+                    spec = self._posable_spec(scale_unit)
+                else:
+                    spec = self._connector_spec({"kind": joint, "scale_unit": scale_unit}) if joint != "none" else None
                 planes.append((n, at, at, spec))
                 names.append(name)
             with self._job("split_figure", f"Splitting the figure into {len(planes) + 1} parts",
@@ -109,7 +120,7 @@ class FigureSplitMixin:
                                                 "hand on a hip, a foot on a base). Untick it and split the rest, or "
                                                 "cut it by hand with Cut into parts.") from why
                     text = str(why)
-                    if isinstance(cause, CUT.CutError) and "ball" in text and "socket" in text:
+                    if isinstance(cause, CUT.CutError) and not isinstance(cause, CannotShape) and "ball" in text and "socket" in text:
                         text = text.replace(" Nothing was changed.", " Or choose Pins for it. Nothing was changed.")
                     raise SplitServiceError(text) from why
                 made = []
@@ -117,11 +128,13 @@ class FigureSplitMixin:
                     row = {"name": name, "joint": spec["kind"] if spec else "none"}
                     if joined:
                         row.update({k: joined.get(k) for k in ("count", "diameter_mm", "depth_mm", "clearance_mm",
-                                                                "ball_diameter_mm", "tilt_deg", "apart_mm")
+                                                                "ball_diameter_mm", "tilt_deg", "tilt", "apart_mm",
+                                                                "gap_edge_mm")
                                     if joined.get(k) is not None})
                         row["notes"] = list(joined.get("notes") or [])
                     made.append(row)
-                    self.log(f"{name}: cut off" + (f", with a {row['joint']} join" if spec else ""), "ok")
+                    what = "posable ball" if row["joint"] == "posable" else f"{row['joint']} join"
+                    self.log(f"{name}: cut off" + (f", with a {what}" if spec else ""), "ok")
                 res = self._commit(trimesh.Trimesh(vertices, faces, process=False), "split_figure",
                                    {"cuts": names}, guard=False, uv=uv, rgb=rgb, paint=paint,
                                    part_of=info.get("part_of"))

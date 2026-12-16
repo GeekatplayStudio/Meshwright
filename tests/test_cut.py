@@ -179,3 +179,105 @@ def test_refusals_say_what_to_do(ball):
     inside_out.invert()
     with pytest.raises(CUT.CutError, match="faces inwards"):
         CUT.cut(inside_out.vertices, inside_out.faces, [0, 0, 0], [0, 0, 1])
+
+
+# ------------------------------------------------------------------ a plane flush with a flat face
+def _flush(limb_height=50):
+    """A body, a limb hanging from its flat underside (z = 0), and a wall beside them crossing the same plane."""
+    M = pytest.importorskip("manifold3d").Manifold
+    solid = (M.cube((80, 50, 30), True).translate((0, 0, 15)) + M.cylinder(limb_height + 10, 8, 8, 48).translate((0, 0, -limb_height))
+             + M.cube((8, 60, 80), True).translate((44, 0, 0)))
+    return solid
+
+
+def _as_mesh(solid):
+    got = solid.to_mesh64()
+    return trimesh.Trimesh(np.asarray(got.vert_properties)[:, :3], np.asarray(got.tri_verts, np.int64), process=False)
+
+
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize("normal", [1, -1])
+def test_the_limb_named_is_cut_where_the_plane_lies_on_the_face_it_hangs_from(turned, normal):
+    """Before: with the normal from the limb into the body, the wall was cut off instead."""
+    m = _as_mesh(_flush().rotate((180, 0, 0)) if turned else _flush())
+    out = CUT.cut(m.vertices, m.faces, (0, 0, 0), (0, 0, normal), near=(0, 0, 0))
+    parts = [trimesh.Trimesh(out["vertices"], out["faces"][out["part"] == k], process=False) for k in (0, 1)]
+    assert all(p.is_watertight and p.is_winding_consistent for p in parts)
+    limb = min(parts, key=lambda p: p.volume)
+    assert limb.volume == pytest.approx(48 / 2 * np.sin(2 * np.pi / 48) * 64 * 50, rel=1e-9)
+    assert np.abs(limb.bounds[:, :2]).max() == pytest.approx(8) and out["info"]["places"] == 2
+    assert sum(p.volume for p in parts) == pytest.approx(m.volume, rel=1e-9)
+
+
+@pytest.mark.parametrize("normal", [1, -1])
+def test_a_place_the_plane_only_touches_is_refused_rather_than_another_part_cut(normal):
+    """The plane lies on the end of one post and passes through the other: `near` on the first names nothing to cut."""
+    M = pytest.importorskip("manifold3d").Manifold
+    posts = M.cube((60, 20, 10)) + M.cube((20, 20, 40)) + M.cube((20, 20, 70)).translate((40, 0, 0))
+    m = _as_mesh(posts)
+    with pytest.raises(CUT.Misses, match="only touches the model here"):
+        CUT.cut(m.vertices, m.faces, (0, 0, 40), (0, 0, normal), near=(10, 10, 40))
+    out = CUT.cut(m.vertices, m.faces, (0, 0, 40), (0, 0, normal), near=(50, 10, 40))
+    off = trimesh.Trimesh(out["vertices"], out["faces"][out["part"] == (normal > 0)], process=False)
+    assert off.volume == pytest.approx(20 * 20 * 30)
+
+
+def test_flush_cuts_through_blocks_match_a_count_of_the_blocks():
+    """Random models of unit blocks, cut on and between their faces, against a flood fill over the blocks."""
+    M = pytest.importorskip("manifold3d").Manifold
+    from scipy import ndimage
+
+    rng = np.random.default_rng(4)
+    tried = 0
+    while tried < 60:
+        blocks = np.zeros((7, 7, 7), dtype=bool)
+        solid = M()
+        for _ in range(4):
+            lo = rng.integers(0, 6, 3)
+            hi = np.minimum(lo + rng.integers(1, 5, 3), 7)
+            blocks[tuple(slice(a, b) for a, b in zip(lo, hi))] = True
+            solid += M.cube(tuple((hi - lo).astype(float))).translate(tuple(lo.astype(float)))
+        level = int(rng.integers(1, 7))
+        through = blocks[:, :, level - 1] & blocks[:, :, level]
+        places, count = ndimage.label(through, structure=np.ones((3, 3)))     # meeting at a corner: one outline
+        if not count or len(solid.decompose()) != 1 or not _clean(blocks):
+            continue
+        x, y = np.argwhere(through)[rng.integers(through.sum())]
+        mine = places == places[x, y]
+        m, at = _as_mesh(solid), (x + 0.5, y + 0.5, float(level))
+        cut = np.full((7, 7, 15), False)                 # every second layer is the passage between two
+        cut[:, :, 1::2] = blocks
+        cut[:, :, 2:14:2] = blocks[:, :, :-1] & blocks[:, :, 1:]
+        cut[:, :, 2 * level][mine] = False
+        spread = np.zeros((13, 13, 15), dtype=bool)      # and between two columns only within a layer
+        spread[::2, ::2] = cut
+        spread[1::2, ::2, 1::2] = blocks[:-1] & blocks[1:]
+        spread[::2, 1::2, 1::2] = blocks[:, :-1] & blocks[:, 1:]
+        bits, _ = ndimage.label(spread)
+        low, up = bits[2 * x, 2 * y, 2 * level - 1], bits[2 * x, 2 * y, 2 * level + 1]
+        tried += 1
+        for normal in (1, -1):
+            if low == up:
+                with pytest.raises(CUT.CutError):
+                    CUT.cut(m.vertices, m.faces, at, (0, 0, normal), near=at)
+                continue
+            out = CUT.cut(m.vertices, m.faces, at, (0, 0, normal), near=at)
+            sizes = [trimesh.Trimesh(out["vertices"], out["faces"][out["part"] == k], process=False) for k in (0, 1)]
+            assert all(p.is_watertight for p in sizes)
+            cells = bits[::2, ::2, 1::2]
+            assert sorted(round(p.volume, 6) for p in sizes) == sorted([(cells == low).sum(), (cells == up).sum()])
+            assert out["info"]["cap_area"][0] == pytest.approx(mine.sum())
+
+
+def _clean(blocks) -> bool:
+    """No two blocks meet only along an edge or at a corner: which side they are joined on would be a guess."""
+    p = np.pad(blocks, 1)
+    for axis in range(3):
+        q = np.moveaxis(p, axis, 0)
+        a, b, c, d = q[:, :-1, :-1], q[:, 1:, 1:], q[:, 1:, :-1], q[:, :-1, 1:]
+        if ((a & b & ~c & ~d) | (c & d & ~a & ~b)).any():
+            return False
+    filled = sum(p[i:8 + i, j:8 + j, k:8 + k].astype(int) for i in (0, 1) for j in (0, 1) for k in (0, 1))
+    corners = [p[i:8 + i, j:8 + j, k:8 + k] & p[1 - i:9 - i, 1 - j:9 - j, 1 - k:9 - k]
+               for i, j, k in ((0, 0, 0), (0, 0, 1), (0, 1, 0), (1, 0, 0))]
+    return not any((c & (filled == 2)).any() for c in corners)

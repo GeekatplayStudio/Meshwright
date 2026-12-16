@@ -600,6 +600,28 @@ def test_stale_temporary_folders_are_swept_and_live_ones_left(tmp_path, monkeypa
     assert young.exists() and mine.exists() and alive.exists() and other.exists()
 
 
+def test_fit_test_strips_left_by_a_crash_are_swept_too(tmp_path, monkeypatch):
+    """Their folders are marked the same way; only the sweep did not know their name."""
+    from engine.fit_strip_service import FitStripMixin
+
+    monkeypatch.setattr(P.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(P.tempfile, "mkdtemp", lambda prefix, dir=None: str(_made(tmp_path / f"{prefix}new")))
+    old = time.time() - 2 * P.STALE_AGE_S
+    left = [_made(tmp_path / f"{prefix}{name}") for prefix in (P.FIT_PREFIX, P.TEMP_PREFIX) for name in ("dead", "live")]
+    for path in left:
+        (path / P.OWNER).write_text(str(os.getppid() if path.name.endswith("live") else 2_000_000_001), encoding="ascii")
+        (path / "strip.stl").write_bytes(b"x")
+        os.utime(path, (old, old))
+    monkeypatch.setattr(P, "_swept", False)
+    mine = FitStripMixin()._fit_folder()                 # the first thing this run makes
+    assert [p.exists() for p in left] == [False, True, False, True] and os.path.isdir(mine)
+
+
+def _made(path):
+    path.mkdir()
+    return path
+
+
 def test_with_autosave_the_folder_is_in_the_session_and_recovery_still_works(textured, tmp_path, monkeypatch):
     """The undo files are the tab's own folder, which is also its recovery copy (§5f)."""
     from engine.workspace import Workspace

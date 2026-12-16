@@ -121,6 +121,9 @@
             filaments: baseHolds(chosen),
             filaments_max: Number(chosen.filaments_max) || null,
             layer_mm: layer(),
+            // How fine it prints, for what is built to suit it: a filament nozzle, or a resin pixel.
+            nozzle_mm: chosen.technology === 'resin' ? null : Number(chosen.nozzle_mm) || null,
+            pixel_um: chosen.technology === 'resin' ? Number(chosen.pixel_um) || null : null,
             holds: holds(),
             guessed,
         };
@@ -425,7 +428,7 @@
         choose: id => choose(id),
         machines: () => machines.slice(),
         // The chosen machine and its tuning ({id, name, technology, colour_system,
-        // filaments, filaments_max, layer_mm, holds, guessed}), or null before the list
+        // filaments, filaments_max, layer_mm, nozzle_mm, pixel_um, holds, guessed}), or null before the list
         // arrives. `guessed`: shown to start with, but nobody has picked it.
         // 'meshwright:printer' on document says when any of it changes.
         current, setHolds, goTo: goToPrinter,

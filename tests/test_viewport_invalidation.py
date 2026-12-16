@@ -54,6 +54,14 @@ EXEMPT = {
     "initCutDrag",       # registers input handlers; every cut-plane method they call invalidates
     "cutPlaneAt",        # ray query for the cut plane, as hitAt
     "cutScreenAxis",     # projects two points to the screen; changes nothing drawn
+    "initDrawnCuts",     # registers input handlers; every drawn-cut method they call invalidates
+    "drawnPixel",        # measures: how long a pixel is at a point of the model
+    "drawnWorld",        # pure read: a model point in the scene
+    "drawnScreen",       # pure read: a model point on the screen
+    "drawnFacePoint",    # ray query in a plane, as cutPlaneAt
+    "lookAlong",         # pure read: from the camera to a model point
+    "lookAhead",         # pure read: the way the camera faces
+    "levelPoint",        # pure read: the pointer, level with a point
 }
 
 

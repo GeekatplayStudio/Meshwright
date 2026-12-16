@@ -105,6 +105,42 @@ def test_the_old_recent_list_still_works_where_it_did(folder):
         "an older Meshwright reading this file must still find its list"
 
 
+def test_a_file_meshwright_wrote_for_itself_is_not_in_the_history_nor_the_folder_to_start_in(folder, monkeypatch, tmp_path):
+    """A fit test strip is opened from a scratch folder, which is gone one day."""
+    temp = tmp_path / "temp"
+    scratch = temp / "meshwright-fit-ab12" / "1"
+    scratch.mkdir(parents=True)
+    (scratch / "Fit test - pin.stl").write_bytes(b"x")
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(temp))
+    browse.remember(str(folder / "a.stl"))
+    browse.remember(str(scratch / "Fit test - pin.stl"))
+    assert names("opened") == ["a.stl"]
+    assert [f["name"] for f in browse.recent_files()] == ["a.stl"]
+    assert browse.places()["start"] == str(folder)
+    # Their own file in the temporary folder is theirs, whatever it is called.
+    (temp / "meshwright-model.stl").write_bytes(b"x")
+    browse.remember(str(temp / "meshwright-model.stl"))
+    assert names("opened") == ["meshwright-model.stl", "a.stl"]
+
+
+def test_models_out_of_a_zip_or_from_a_link_are_still_remembered(folder):
+    """They are kept in Meshwright's own folders, which are not scratch: the ZIP, or the download itself."""
+    import zipfile
+
+    from engine import fetch
+    zipped = folder / "pack.zip"
+    with zipfile.ZipFile(zipped, "w") as z:
+        z.writestr("figure/bust.stl", b"solid x\nendsolid x\n" * 10)
+    inside = fetch.unpack(str(zipped))["models"][0]["path"]
+    browse.remember(*fetch.source_of(inside))
+    linked = os.path.join(fetch.downloads_folder(), "one", "robot.stl")
+    os.makedirs(os.path.dirname(linked))
+    with open(linked, "wb") as f:
+        f.write(b"x")
+    browse.remember(*fetch.source_of(linked))
+    assert names("opened") == ["robot.stl", "pack.zip"]
+
+
 # ------------------------------------------------------------------ upgrading
 def test_a_browser_json_from_before_the_history_is_read_as_the_history(folder):
     with open(browse.state_file(), "w", encoding="utf-8") as f:

@@ -40,6 +40,8 @@ from engine.plinth_service import PlinthMixin
 from engine.hollow_service import HollowMixin
 from engine.part_printers import PartPrinterMixin
 from engine.split_service import FigureSplitMixin
+from engine.draw_service import DrawCutMixin
+from engine.fit_strip_service import FitStripMixin
 
 MAX_SHELLS = 200
 REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it well enough without a bake
@@ -453,7 +455,7 @@ class _State:
             yield from self._store.pending(tree)
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, PartPrinterMixin, FigureSplitMixin, ParkMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, PartPrinterMixin, FigureSplitMixin, DrawCutMixin, FitStripMixin, ParkMixin):
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
@@ -1077,6 +1079,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         kept = getattr(self, "_snapshot_cache", None)
         if kept is not None and id(kept[0]) not in states:
             self._snapshot_cache = None
+        kept = getattr(self, "_draw_cache", None)
+        if kept is not None and kept["state"] is not self.current:
+            self._draw_cache = None              # drawn cuts are planned on the step on screen only
         shown = self._preview_cache.get("mesh") if self._preview_cache else None
         if shown is not None and id(shown) not in meshes:
             self._preview_cache.clear()
@@ -1142,6 +1147,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         self._snapshot_cache = None
         self._topo_cache = None
         self._orient_cache = None
+        self._draw_cache = None
 
     def resident_bytes(self) -> int:
         """
@@ -1839,10 +1845,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 used.update(entry.get("labels") or ())
         return used
 
-    def _label_spec(self, labels, count: int = 1):
+    def _label_spec(self, labels, count: int = 1, printer_id: str = ""):
         """
         What labels a cut is asked for, checked: the texts for `count` cuts in turn (the
-        next free letters when none is typed), sizes in mm; None for no labels.
+        next free letters when none is typed), sizes in mm; None for no labels. `printer_id`: whose
+        smallest readable letter; empty for the one last used with this model.
         """
         from engine import labels as LB
         from engine import printers as P
@@ -1854,7 +1861,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             labels = {}
         if not isinstance(labels, dict):
             raise ServiceError("Labels need a text, or none for the next letter.")
-        profile = P.profile(printer_id=getattr(self, "_panel_printer", "") or "")
+        profile = P.profile(printer_id=printer_id or getattr(self, "_panel_printer", "") or "")
         least = LB.MIN_HEIGHT_MM.get(profile["technology"], 5.0)
         try:
             height = float(labels.get("height_mm") or 0.0)
@@ -1975,6 +1982,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         part_of = None                                 # with cuts through one place: each face's part
         known = st.part_of if st.part_of is not None and len(st.part_of) == len(faces) else None
         first_new = None
+        balls, tilts = any(len(p) > 3 and p[3] and p[3]["kind"] == "posable" for p in planes), []
         for k, plane in enumerate(planes):
             n, origin = plane[0], plane[1]
             near = plane[2] if len(plane) > 2 else None
@@ -1989,8 +1997,14 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     first_new = int(part_of.max()) + 1
                 # Parts this call has already cut off stay put and are not cut again.
                 fixed = (part_of >= first_new) if near is not None else None
-                out = CUT.cut(vertices, faces, origin, n, keep=keep, gap=gap, corner_uv=uv,
-                              face_values=values or None, connectors=joins, labels=label, near=near, fixed=fixed)
+                ball = joins if joins and joins["kind"] == "posable" else None       # made on the flat cut, below
+                out = CUT.cut(vertices, faces, origin, n, keep=keep, gap=0.0 if ball else gap, corner_uv=uv,
+                              face_values=values or None, connectors=None if ball else joins, labels=label, near=near,
+                              fixed=fixed)
+                if ball:
+                    from engine import posable
+
+                    out = posable.split_off(out, origin, n, ball, gap, fixed, later=near is not None)
             except CUT.CutError as why:
                 where = f"{names[k]}: " if names else ""
                 raise ServiceError(f"{where}{why} Nothing was changed.") from why
@@ -1998,12 +2012,26 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 source, side = out["source"], out["part"]
                 kept = np.where(source >= 0, part_of[np.maximum(source, 0)], 0)
                 part_of = np.where(side == 1, int(part_of.max()) + 1, kept) if near is not None else kept
+                if balls and near is not None:           # for posable.tilts_of, once every limb is off
+                    for t in tilts:
+                        for what in ("under", "made", "loose", "dowels"):
+                            if what in t:
+                                t[what] = np.where(source >= 0, t[what][np.maximum(source, 0)], 0).astype(t[what].dtype)
+                    more = out.get("posable")
+                    moved = float((out["info"].get("connectors") or {}).get("gap_mm") or gap)     # in model units
+                    tilts.append({"up": int(part_of.max()), "under": (source < 0) & (side == 0), "dowels": side > 1,
+                                  **({**more, "said": out["info"]["connectors"]} if more else
+                                     {"shift": CUT._unit(n) * moved})})
             vertices, faces, uv, values = out["vertices"], out["faces"], out["corner_uv"], out["face_values"]
             info = out["info"]
             cut_faces += info["faces_cut"]
             if "labels" in info:
                 all_labels.append(info["labels"])
             all_connectors.append(info.get("connectors"))
+        if any("joint" in t for t in tilts):
+            from engine import posable
+
+            posable.tilts_of(vertices, faces, part_of, tilts)
         if info is not None:
             info["all_labels"] = all_labels
             info["all_connectors"] = all_connectors

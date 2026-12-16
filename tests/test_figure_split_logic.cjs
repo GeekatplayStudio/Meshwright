@@ -53,10 +53,10 @@ test('how thick a limb is reads "about 12 mm across"; small ones keep a decimal'
     assert.equal(logic.across('x'), '');
 });
 
-test('the join box lists None, Pins, Snap pins, Ball joint and Dowels; anything else is none', () => {
+test('the join box lists None, Pins, Snap pins, Ball joint, Posable ball and Dowels; anything else is none', () => {
     same(logic.joinOptions(), [
         { value: 'none', label: 'None' }, { value: 'pin', label: 'Pins' }, { value: 'snap', label: 'Snap pins' },
-        { value: 'ball', label: 'Ball joint' }, { value: 'dowel', label: 'Dowels' },
+        { value: 'ball', label: 'Ball joint' }, { value: 'posable', label: 'Posable ball' }, { value: 'dowel', label: 'Dowels' },
     ]);
     assert.equal(logic.joinOf('BALL'), 'ball');
     assert.equal(logic.joinOf('glue'), 'none');
@@ -153,6 +153,9 @@ test('Show puts the sheet through the cut\'s point, square to its direction', ()
 /* ---------------------------------------------------------------- after the split */
 test('the join made at each cut, with its size', () => {
     assert.equal(logic.joinMade(SPLIT.split.cuts[0]), '6 mm ball joint, tilts about 17°');
+    assert.equal(logic.joinMade({ joint: 'posable', ball_diameter_mm: 8, tilt: { smallest_deg: 21.6, largest_deg: 45.8 } }), '8 mm posable ball, tilts 22 to 46°');
+    assert.equal(logic.joinMade({ joint: 'posable', ball_diameter_mm: 8, tilt: { smallest_deg: 41.8, largest_deg: 42.2 } }), '8 mm posable ball, tilts 42° every way');
+    assert.equal(logic.joinMade({ joint: 'posable', diameter_mm: 8 }), '8 mm posable ball', 'no tilt said: none made up');
     assert.equal(logic.joinMade(SPLIT.split.cuts[1]), '2 pins, 5 mm across');
     assert.equal(logic.joinMade({ joint: 'snap', count: 1, diameter_mm: 4.5 }), '1 snap pin, 4.5 mm across');
     assert.equal(logic.joinMade({ joint: 'dowel', count: 2, diameter_mm: 5 }), '2 dowels, 5 mm across, printed beside the model');
@@ -226,7 +229,7 @@ test('the page: shut until wanted and remembered, in the Cut card under Cut into
     assert.match(card, /<p class="hint fs-state" id="figureState" role="status"><\/p>/);
     assert.match(card, /id="figureError" role="alert"/);
     assert.match(card, /class="cut-error print-doubt hidden" id="figureError"/, 'the card\'s own alert style');
-    assert.match(card, /id="figureHint">Each cut goes through that limb only, and the limb moves a little away so the parts stand apart\. A ball joint lets an arm or the head turn\. Pins suit legs, which carry the figure's weight\.</);
+    assert.match(card, /id="figureHint">Each cut goes through that limb only, and the limb moves a little away so the parts stand apart\. A ball joint lets an arm or the head turn\. A posable ball tilts further, for a limb you want to pose\. Pins suit legs, which carry the figure's weight\.</);
     assert.ok(/id="figureResult"(?![^>]*aria-live)/.test(card), 'the result box is not read out whole');
     assert.ok(html.indexOf('js/cut.js') < html.indexOf('js/figure_split.js'));
 });
@@ -546,4 +549,16 @@ test('Show puts the camera back only when it was not moved in between', () => {
     assert.ok(!logic.samePose(pose, { position: [10, 20, 31], target: [0, 0, 5] }), 'orbited: moved');
     assert.ok(!logic.samePose(pose, { position: [10, 20, 30], target: [0, 1, 5] }), 'panned: moved');
     assert.ok(!logic.samePose(pose, null) && !logic.samePose(null, pose), 'nothing to compare: not the same');
+});
+
+test('a posable ball: sent as chosen, never suggested here, and worded as something to try', () => {
+    const rows = logic.rows(FOUND);
+    assert.ok(rows.every(r => r.join !== 'posable'), 'what is suggested is the engine\'s, as before');
+    rows[0].join = 'posable';
+    assert.equal(logic.args(rows, 'mm')[0][0].joint, 'posable');
+    const said = logic.summary({ split: { parts: 2, gap_mm: 5, cuts: [{ name: 'Head', joint: 'posable', diameter_mm: 8, notes: [] }] } });
+    const how = said.lines.find(l => l.startsWith('Posable balls:'));
+    assert.match(how, /Press each ball straight into its socket/);
+    assert.match(how, /try it with a test print first/);
+    assert.doesNotMatch(how, /click/);
 });

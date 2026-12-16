@@ -1,6 +1,8 @@
 # Cutting a model into parts
 
-**Status: final design, not built yet.** December 2026, for a version after 2.17.0.
+**Status: partly built.** December 2026, after 2.17.1. Built: straight drawn cuts, the locking tab, the full-motion
+ball, the savings line and the fit test strip. Planned: curved cuts, suggested cuts and cut recipes. Where this page and
+the app differ, the app and the [guide](../USER_GUIDE.md) are right.
 
 Meshwright's own code and this design are open source under the [MIT licence](../../LICENSE). Anyone may use, change
 and share them. The libraries Meshwright uses keep their own licences, listed in [LICENSES.md](../LICENSES.md).
@@ -153,7 +155,8 @@ With today's joint, the flat cut faces meet before the ball has turned far. Thre
 | 32 mm | 16 mm | 18° | **51°** |
 
 - Sleeves, armour or an armpit can stop a limb earlier. The app measures the real tilt on the model and shows it.
-- A gap of 0.8 to 3.3 mm shows at the joint's edge, against 1.5 to 4.8 mm today.
+- A gap shows at the joint's edge: 0.4 to 1.4 mm on round limbs as built. On an oval limb it is much wider, 9 mm at
+  24 × 12 mm, and the app says so before the cut is made.
 
 ### Clearance and the fit test strip
 
@@ -194,6 +197,8 @@ This is the space under overhangs, not the material a slicer would use. It is on
 
 ## 6. What changes in the code
 
+This was the plan. The modules as built are listed in [ARCHITECTURE.md](../ARCHITECTURE.md).
+
 | File | Change |
 |---|---|
 | `engine/cut.py` | Accept a curved surface as well as a plane; inner grid in the cut face |
@@ -215,6 +220,9 @@ Keep the cutting modules free of any link to the window, so they can later be pu
 their own.
 
 ## 7. Stages
+
+Stages 1 and 2 are built, with no print tests yet. One thing in them differs: Split a figure has no single
+**Fixed pose** or **Posable** choice; each limb's joint is chosen on its own.
 
 | Stage | What people get | Finished when |
 |---|---|---|

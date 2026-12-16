@@ -241,6 +241,8 @@ _DOING = {
     "recover": "Recovery", "make_printable": "Make printable",
     "cut_plane": "Cut", "cut_flat_bottom": "Cut flat bottom", "cut_to_fit": "Cut to fit",
     "figure_cuts": "Find the parts", "split_figure": "Split the figure",
+    "make_cuts": "Make the cuts", "cuts_savings": "What the cuts save", "check_motion": "Check the motion",
+    "fit_strip": "Fit test strip",
     "lay_out": "Lay out", "weld_pieces": "Weld pieces",
     "overhang": "Show overhangs", "orient": "Stand for printing", "add_plinth": "Plinth",
     "hollow": "Hollow", "add_drain": "Drain hole",

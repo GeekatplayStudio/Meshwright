@@ -39,7 +39,7 @@ OPERATIONS = {
     "orient_for_print": "Stood for printing", "cut_plane": "Cut", "cut_flat_bottom": "Cut a flat base",
     "cut_to_fit": "Cut to fit the printer", "lay_out": "Laid out on the plate", "thicken_walls": "Thickened walls",
     "hollow": "Hollowed", "plinth": "Added a plinth", "weld_pieces": "Welded pieces", "reduce_colours": "Painted with filaments",
-    "full_colour": "Made full colour", "split_figure": "Split the figure", "revert": "Went back to the file as opened",
+    "full_colour": "Made full colour", "split_figure": "Split the figure", "make_cuts": "Made the drawn cuts", "revert": "Went back to the file as opened",
 }
 SEVERITY_WORD = {"critical": "Must fix", "warning": "Should fix", "info": "Note"}
 

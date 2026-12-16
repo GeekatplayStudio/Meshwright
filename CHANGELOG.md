@@ -2,6 +2,33 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+
+**Draw your own cuts, joints that lock or pose, and a strip to find the right gap.**
+
+### Added
+- **Draw cuts** on the Cut card: draw a line across a limb for each cut, choose a joint for it, see
+  what is wrong before anything is cut, then make all the cuts in one step. Joints can be placed by
+  hand, and **Work out the savings** says what the cuts save in supports.
+- **Locking tab**: a flat joint that goes in one way round only and cannot turn.
+- **Posable ball**: both faces are rounded so the limb tilts much further than with the ball joint,
+  as **Poseable** (a close fit) or **Free** (a loose one). Meshwright measures how far it tilts on the
+  parts themselves. In Draw cuts and in **Split a figure**.
+- **Fit test strip**: one small print with the same joint at five gaps. Say which number fits best,
+  and Meshwright uses that gap for that joint on that printer. How well a joint holds still depends
+  on your printer and material, so print a test first.
+- MCP: `preview_cuts`, `cuts_savings`, `check_motion`, `make_cuts`, `fit_strip`, `fit_strip_current`
+  and `fit_strip_answer`; `split_figure` takes `"posable"`.
+
+### Changed
+- Each open model keeps its own unit (mm, cm or inches), also after a restart. Before, one setting
+  served every tab, so a model could be measured in another one's unit.
+
+### Fixed
+- Cutting one limb could cut another part of the model where the cut's plane only touched the limb.
+- **Hollow** says in words when a model is not closed. With Manifold 4 it could stop with "Not
+  manifold".
+
 ## [2.17.1] - 2026-12-15
 
 **Letters and names on new installs, and Cut to fit for models in parts.**

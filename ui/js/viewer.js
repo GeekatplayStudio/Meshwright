@@ -371,10 +371,11 @@ class ModelViewer {
         this.controls.enableDamping = true;
         this.controls.dampingFactor = 0.08;
         this.needsRender = true;
-        this.controls.addEventListener('change', () => { this.needsRender = true; });
+        this.controls.addEventListener('change', () => { this.needsRender = true; this.turnDrawnHandles(); });
         // First of the capture-phase listeners: a press that takes the cut plane must
         // not also reach piece picking, so it is stopped before the others hear it.
         this.initCutDrag();
+        this.initDrawnCuts();   // the same, for the handles of a drawn cut
         this.initPiecePicking();
         this.initBrush();       // after piece picking: both listen in the capture phase
 
@@ -494,6 +495,7 @@ class ModelViewer {
         this.camera.aspect = w / h;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(w, h);
+        this.sizeDrawnHandles();
         this.requestRender();
     }
 
@@ -598,6 +600,7 @@ class ModelViewer {
             this.modelGroup.add(this.edgeLines);
         }
         if (opts.paintOnly && before && before.tree) this.carryPickTree(before.geometry, before.tree);
+        this.placeDrawnCuts();
         if (this.gizmoOn) this.attachGizmo(true);
         const keep = opts.keepView === true
             || (opts.keepView === 'same-shape' && ModelViewer.sameBox(beforeBox, this.shapeBox));
@@ -679,7 +682,8 @@ class ModelViewer {
                 Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
             if (this.gizmoOn && this.gizmo && (this.gizmo.axis || this.gizmo.dragging)) return;
             // Placing something with a click (a drain hole, hollow.js): the point, not the piece.
-            if (this.pointPicker) { this.pointPicker(this.modelPointAt(e.clientX, e.clientY)); return; }
+            // Where on the screen comes too, for a click that only just missed (draw_cuts.js).
+            if (this.pointPicker) { this.pointPicker(this.modelPointAt(e.clientX, e.clientY), [e.clientX, e.clientY]); return; }
             if (!this.onPiecePick || !this.mesh || !this.shellFaceCounts) return;
             this.onPiecePick(this.pieceAt(e.clientX, e.clientY), e.shiftKey);
         }, true);
@@ -688,11 +692,24 @@ class ModelViewer {
     /* While `fn` is set, a plain left click on the view hands it the point clicked on
        the model (modelPointAt), or null for a click that missed, in place of picking a
        piece. Drags still turn the view, and the colour brush, when on, still paints.
-       null puts piece picking back. */
-    setPointPicker(fn) {
+       null puts piece picking back. One thing at a time is placed with a click: `taken`
+       is called if something else asks for the clicks before this one gave them back. */
+    setPointPicker(fn, taken) {
+        const before = this.pointPickerTaken;
         this.pointPicker = typeof fn === 'function' ? fn : null;
+        this.pointPickerTaken = this.pointPicker && typeof taken === 'function' ? taken : null;
+        if (this.pointPicker && before) before();
         this.renderer.domElement.style.cursor = this.pointPicker ? 'crosshair' : '';
         this.requestRender();
+    }
+
+    /* Another tool is about to take the clicks on the model (the colour brush, moving a piece):
+       whatever had asked for them is told and lets go, so one click does one thing. */
+    releasePointPicker() {
+        if (!this.pointPicker) return;
+        const taken = this.pointPickerTaken;
+        this.setPointPicker(null);
+        if (taken) taken();
     }
 
     /* The point of the model under a screen position in the model's own coordinates
@@ -858,6 +875,7 @@ class ModelViewer {
             this.requestRender();
             return;
         }
+        if (!this.brush) this.releasePointPicker();
         this.brush = { mode: 'paint', radius: 1, colour: '#ffffff', ...(this.brush || {}), ...brush };
         if (this.brushRing && this.brushRing.visible) this.brushRing.scale.setScalar(this.brush.radius);
         this.requestRender();
@@ -1933,6 +1951,600 @@ class ModelViewer {
         if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('blur', () => abandon(null));
     }
 
+    /* ---------- cuts drawn on the model (draw_cuts.js) ----------
+       What the Draw cuts list shows in the view: for each cut the outline of its face,
+       its joints as see-through shapes, and for the one being changed a sheet over the
+       face with handles to drag. The card works out where everything goes, in the model's
+       own coordinates; this draws it, over the model, and says what was dragged.
+
+       `spec`:
+         cuts: [{id, stamp, loops: [[[x, y, z], ...]], normal, faint,
+                 sheet: {at, u, v, half: [a, b]} | null,
+                 shapes: [{id, vertices: [x, y, z, ...], faces: [a, b, c, ...], picked, bad}],
+                 fan: {at, rim: [[x, y, z], ...]} or left out: how far a posable limb tilts each way}]
+               A cut is built again only when its `stamp` changes.
+         handles: [{id, look: 'slide'|'tilt'|'joint'|'spin', kind: 'along'|'face', at,
+                    along (kind 'along': how far, in the model, one unit of it moves the handle),
+                    normal (kind 'face': the plane it is dragged in), from (a line to it), picked, title}]
+         line: {a, b} | null      the line being drawn; b may still be missing
+         onDrag(id, value, phase)  phase 'start', 'move', 'end' or 'cancel'; value the units
+               moved (kind 'along') or [x, y, z] moved in the model (kind 'face') since the start. */
+    showDrawnCuts(spec) {
+        if (!this.mesh || !spec) { this.hideDrawnCuts(); return false; }
+        let d = this.drawnCuts;
+        if (!d) {
+            const group = new THREE.Group();
+            group.matrixAutoUpdate = false;
+            d = this.drawnCuts = { group, cuts: new Map(), handles: [], handleNodes: new Map(), line: null,
+                onDrag: null, looks: ModelViewer.drawnLooks() };
+        }
+        d.onDrag = typeof spec.onDrag === 'function' ? spec.onDrag : null;
+        const size = this.modelSize() || 1;
+
+        const wanted = new Set();
+        for (const cut of spec.cuts || []) {
+            wanted.add(cut.id);
+            const had = d.cuts.get(cut.id);
+            if (had && had.stamp === cut.stamp) continue;
+            if (had) ModelViewer.dropDrawn(had.node);
+            const node = ModelViewer.drawnCutNode(cut, size, d.looks);
+            d.cuts.set(cut.id, { stamp: cut.stamp, node });
+            d.group.add(node);
+        }
+        for (const [id, had] of d.cuts) {
+            if (!wanted.has(id)) { ModelViewer.dropDrawn(had.node); d.cuts.delete(id); }
+        }
+
+        d.handles = (spec.handles || []).map(h => ({ ...h }));
+        this.showDrawnHandles();
+
+        if (d.line) { ModelViewer.dropDrawn(d.line); d.line = null; }
+        if (spec.line && spec.line.a) {
+            d.line = this.drawnLineNode(spec.line);
+            d.group.add(d.line);
+        }
+        d.shown = true;
+        // While pictures are being taken it stays out of them, and comes back after (endCapture).
+        d.group.visible = !this.capture;
+        if (this.capture && !this.capture.hidden.includes(d.group)) this.capture.hidden.push(d.group);
+        this.placeDrawnCuts();
+        this.requestRender();
+        return true;
+    }
+
+    /* Take them away (the card closed, another tab, no model). A drag under way is dropped. */
+    hideDrawnCuts() {
+        const d = this.drawnCuts;
+        if (this.drawnDrag) {
+            this.drawnDrag = null;
+            this.controls.enabled = true;
+            this.renderer.domElement.style.cursor = '';
+        }
+        if (!d) return;
+        for (const had of d.cuts.values()) ModelViewer.dropDrawn(had.node);
+        d.cuts.clear();
+        for (const node of d.handleNodes.values()) ModelViewer.dropDrawn(node);
+        d.handleNodes.clear();
+        d.handles = [];
+        if (d.line) ModelViewer.dropDrawn(d.line);
+        d.line = null;
+        d.onDrag = null;
+        d.shown = false;
+        d.group.visible = false;
+        if (this.capture) this.capture.hidden = this.capture.hidden.filter(o => o !== d.group);
+        if (d.group.parent) d.group.parent.remove(d.group);
+        this.requestRender();
+    }
+
+    /* The group hangs on the model, so it turns with it, and takes points as the engine
+       gives them: Z up turned to Y up, then the recentring (as toViewer). */
+    placeDrawnCuts() {
+        const d = this.drawnCuts;
+        if (!d || !d.shown || !this.modelGroup) return;
+        d.group.matrix.makeRotationX(-Math.PI / 2);
+        if (this.modelOffset) d.group.matrix.setPosition(this.modelOffset);
+        if (d.group.parent !== this.modelGroup) this.modelGroup.add(d.group);
+        d.group.updateMatrixWorld(true);
+        this.requestRender();
+    }
+
+    /* The colours and materials the drawn cuts share, in the page's own colours. */
+    static drawnLooks() {
+        const accent = ModelViewer.cssColour('--accent', 0xd9a441);
+        const light = ModelViewer.cssColour('--accent-2', 0xf0c364);
+        const bad = ModelViewer.cssColour('--bad', 0xe5534b);
+        const dark = ModelViewer.cssColour('--bg', 0x111315);
+        const over = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false };
+        const fill = (color, opacity) => new THREE.MeshBasicMaterial({ ...over, color, opacity, side: THREE.DoubleSide });
+        const edge = (color, opacity) => new THREE.LineBasicMaterial({ ...over, color, opacity });
+        return {
+            ribbon: fill(light, 0.95), ribbonFaint: fill(accent, 0.45),
+            fan: fill(light, 0.10), fanEdge: edge(light, 0.75),
+            sheet: fill(accent, 0.14), sheetEdge: edge(accent, 0.7),
+            joint: fill(accent, 0.30), jointEdge: edge(light, 0.9),
+            jointPicked: fill(accent, 0.62), jointPickedEdge: edge(dark, 1),
+            jointBad: fill(bad, 0.42), jointBadEdge: edge(bad, 1),
+            jointFaint: fill(accent, 0.14), jointFaintEdge: edge(accent, 0.4),
+            stem: edge(light, 0.9), line: fill(light, 1),
+            icons: new Map(),
+        };
+    }
+
+    /* Free a drawn node's geometry and take it out. The materials are shared. */
+    static dropDrawn(node) {
+        if (!node) return;
+        if (node.parent) node.parent.remove(node);
+        node.traverse(o => { if (o.geometry && !o.isSprite) o.geometry.dispose(); });
+    }
+
+    /* A closed loop as a narrow band: a thin line is one pixel whatever the screen, and
+       gets lost on a model. Two bands, one lying in the cut and one standing across it,
+       so that it shows from straight on and from the edge. Returns a geometry. */
+    static drawnBand(loops, normal, width) {
+        const positions = [], index = [];
+        const n = new THREE.Vector3(...normal).normalize();
+        const p = new THREE.Vector3(), q = new THREE.Vector3(), side = new THREE.Vector3(), w = width / 2;
+        for (const loop of loops || []) {
+            const count = loop.length;
+            if (count < 2) continue;
+            const base = positions.length / 3;
+            for (let i = 0; i < count; i++) {
+                p.fromArray(loop[(i + count - 1) % count]);
+                q.fromArray(loop[(i + 1) % count]);
+                side.subVectors(q, p).cross(n);
+                if (side.lengthSq() > 0) side.normalize(); else side.set(0, 0, 0);
+                const at = loop[i];
+                for (const [d, k] of [[side, -w], [side, w], [n, -w], [n, w]]) {
+                    positions.push(at[0] + d.x * k, at[1] + d.y * k, at[2] + d.z * k);
+                }
+                const a = base + i * 4, b = base + ((i + 1) % count) * 4;
+                index.push(a, a + 1, b, a + 1, b + 1, b, a + 2, a + 3, b + 2, a + 3, b + 3, b + 2);
+            }
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+        g.setIndex(index);
+        return g;
+    }
+
+    /* One cut: its outline, its joints, and the sheet when it is the one being changed. */
+    static drawnCutNode(cut, size, looks) {
+        const node = new THREE.Group();
+        const add = (object, order) => { object.renderOrder = order; object.frustumCulled = false; node.add(object); };
+        if (cut.sheet) {
+            const { at, u, v, half } = cut.sheet;
+            const corner = (a, b) => new THREE.Vector3(
+                at[0] + u[0] * a * half[0] + v[0] * b * half[1],
+                at[1] + u[1] * a * half[0] + v[1] * b * half[1],
+                at[2] + u[2] * a * half[0] + v[2] * b * half[1]);
+            const g = new THREE.BufferGeometry().setFromPoints([corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)]);
+            g.setIndex([0, 1, 2, 0, 2, 3]);
+            add(new THREE.Mesh(g, looks.sheet), 21);
+            add(new THREE.LineLoop(g.clone().setIndex(null), looks.sheetEdge), 22);
+        }
+        if (cut.loops && cut.loops.length) {
+            const band = ModelViewer.drawnBand(cut.loops, cut.normal, size * (cut.faint ? 0.003 : 0.0045));
+            add(new THREE.Mesh(band, cut.faint ? looks.ribbonFaint : looks.ribbon), 23);
+        }
+        if (cut.fan) {
+            // How far the limb can lean each way: a faint cup from the ball, and the line round its rim.
+            const rim = cut.fan.rim.map(p => new THREE.Vector3(...p));
+            const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...cut.fan.at), ...rim]);
+            g.setIndex(rim.flatMap((_, i) => [0, i + 1, (i + 1) % rim.length + 1]));
+            add(new THREE.Mesh(g, looks.fan), 20);
+            add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(rim), looks.fanEdge), 22);
+        }
+        for (const shape of cut.shapes || []) {
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shape.vertices), 3));
+            g.setIndex(Array.from(shape.faces));
+            const look = shape.bad ? 'jointBad' : cut.faint ? 'jointFaint' : shape.picked ? 'jointPicked' : 'joint';
+            add(new THREE.Mesh(g, looks[look]), 24);
+            add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 35), looks[`${look}Edge`]), 25);
+        }
+        return node;
+    }
+
+    /* The line being drawn: a dot at each end and a rod between, as thick on screen
+       however far away the model is. */
+    drawnLineNode(line) {
+        const node = new THREE.Group();
+        const looks = this.drawnCuts.looks;
+        const a = new THREE.Vector3(...line.a);
+        const b = line.b ? new THREE.Vector3(...line.b) : null;
+        const pixel = this.drawnPixel(line.a);
+        const dot = at => {
+            const m = new THREE.Mesh(new THREE.SphereGeometry(pixel * 5, 16, 12), looks.line);
+            m.position.copy(at);
+            m.renderOrder = 27;
+            node.add(m);
+        };
+        dot(a);
+        if (b) {
+            dot(b);
+            const along = new THREE.Vector3().subVectors(b, a), length = along.length();
+            if (length > 0) {
+                const rod = new THREE.Mesh(new THREE.CylinderGeometry(pixel * 1.5, pixel * 1.5, length, 8, 1, true), looks.line);
+                rod.position.copy(a).addScaledVector(along, 0.5);
+                rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize());
+                rod.renderOrder = 26;
+                node.add(rod);
+            }
+        }
+        this.requestRender();
+        return node;
+    }
+
+    /* How long one pixel of the screen is, in model units, at a point of the model. */
+    drawnPixel(point) {
+        const h = this.renderer.domElement.clientHeight || 600;
+        this.camera.updateMatrixWorld();
+        const depth = -this.drawnWorld(point).applyMatrix4(this.camera.matrixWorldInverse).z;
+        return Math.max(depth, 1e-6) * 2 * Math.tan(this.camera.fov * Math.PI / 360) / h;
+    }
+
+    /* A point of the model (engine coordinates) in the scene, turned as the model is. */
+    drawnWorld(point) {
+        const v = this.toViewer(point);
+        if (!this.modelGroup) return v;
+        this.modelGroup.updateWorldMatrix(true, false);
+        return v.applyMatrix4(this.modelGroup.matrixWorld);
+    }
+
+    /* Where a point of the model is on the screen: [x, y] in page pixels, or null behind. */
+    drawnScreen(point) {
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        this.camera.updateMatrixWorld();
+        const q = this.drawnWorld(point).project(this.camera);
+        if (!(q.z < 1)) return null;
+        return [rect.left + (q.x + 1) / 2 * rect.width, rect.top + (1 - q.y) / 2 * rect.height];
+    }
+
+    /* A handle's picture, the same size on screen at any zoom. Drawn here, so there is no
+       file to fetch; null where there is no page to draw on (the Node tests). */
+    static drawnIcon(look, picked, looks) {
+        const key = `${look}${picked ? '+' : ''}`;
+        if (looks.icons.has(key)) return looks.icons.get(key);
+        let map = null;
+        if (typeof document !== 'undefined' && document.createElement) {
+            const colour = name => `#${ModelViewer.cssColour(name, 0xe6e8eb).getHexString()}`;
+            const c = document.createElement('canvas');
+            c.width = c.height = 64;
+            const g = c.getContext('2d');
+            g.translate(32, 32);
+            g.beginPath();
+            g.arc(0, 0, 27, 0, Math.PI * 2);
+            g.fillStyle = picked ? colour('--accent') : colour('--bg');
+            g.fill();
+            g.lineWidth = 5;
+            g.strokeStyle = picked ? colour('--text') : colour('--accent-2');
+            g.stroke();
+            g.strokeStyle = g.fillStyle = picked ? colour('--bg') : colour('--text');
+            g.lineWidth = 5;
+            g.lineCap = 'round';
+            const tip = (x, y, turn) => {
+                g.save();
+                g.translate(x, y);
+                g.rotate(turn);
+                g.beginPath(); g.moveTo(0, -8); g.lineTo(8, 5); g.lineTo(-8, 5); g.closePath(); g.fill();
+                g.restore();
+            };
+            if (look === 'slide') {
+                g.beginPath(); g.moveTo(0, -8); g.lineTo(0, 8); g.stroke();
+                tip(0, -11, 0); tip(0, 11, Math.PI);
+            } else if (look === 'joint') {
+                g.beginPath(); g.moveTo(0, -8); g.lineTo(0, 8); g.moveTo(-8, 0); g.lineTo(8, 0); g.stroke();
+                for (const [x, y, t] of [[0, -14, 0], [14, 0, Math.PI / 2], [0, 14, Math.PI], [-14, 0, -Math.PI / 2]]) {
+                    g.save(); g.translate(x, y); g.rotate(t);
+                    g.beginPath(); g.moveTo(0, -4); g.lineTo(5, 3); g.lineTo(-5, 3); g.closePath(); g.fill(); g.restore();
+                }
+            } else {
+                // Tilt: part of a turn; spin: nearly a whole one.
+                const from = look === 'tilt' ? -2.5 : -2.2, to = look === 'tilt' ? -0.65 : 2.6, r = look === 'tilt' ? 16 : 13;
+                const dy = look === 'tilt' ? 8 : 0;
+                g.beginPath(); g.arc(0, dy, r, from, to); g.stroke();
+                tip(r * Math.cos(to), dy + r * Math.sin(to), to + Math.PI);
+                if (look === 'tilt') tip(r * Math.cos(from), dy + r * Math.sin(from), from);
+            }
+            map = new THREE.CanvasTexture(c);
+            map.colorSpace = THREE.SRGBColorSpace;
+        }
+        const material = new THREE.SpriteMaterial({ map, sizeAttenuation: false, depthTest: false, depthWrite: false,
+            transparent: true, toneMapped: false });
+        looks.icons.set(key, material);
+        return material;
+    }
+
+    /* The handles, kept by id so that the one under the pointer is never swapped mid-drag. */
+    showDrawnHandles() {
+        const d = this.drawnCuts;
+        const wanted = new Set();
+        for (const h of d.handles) {
+            wanted.add(h.id);
+            let node = d.handleNodes.get(h.id);
+            if (!node) {
+                node = new THREE.Group();
+                node.add(new THREE.Sprite(ModelViewer.drawnIcon(h.look, false, d.looks)));
+                const stem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), d.looks.stem);
+                stem.frustumCulled = false;
+                stem.renderOrder = 26;
+                node.add(stem);
+                d.handleNodes.set(h.id, node);
+                d.group.add(node);
+            }
+            const [sprite, stem] = node.children;
+            const lit = !!h.picked || (this.drawnDrag && this.drawnDrag.id === h.id) || this.drawnHover === h.id;
+            sprite.material = ModelViewer.drawnIcon(h.look, lit, d.looks);
+            sprite.position.set(...h.at);
+            sprite.renderOrder = lit ? 31 : 30;
+            stem.visible = !!h.from;
+            if (h.from) {
+                const pos = stem.geometry.getAttribute('position');
+                pos.setXYZ(0, ...h.from);
+                pos.setXYZ(1, ...h.at);
+                pos.needsUpdate = true;
+            }
+        }
+        for (const [id, node] of d.handleNodes) {
+            if (!wanted.has(id)) { ModelViewer.dropDrawn(node); d.handleNodes.delete(id); }
+        }
+        this.sizeDrawnHandles();
+        this.turnDrawnHandles();
+        this.requestRender();
+    }
+
+    /* A joint slides about on the cut face, so while the face is seen from its edge there is
+       nowhere to slide it: its handle is put away until the view is turned. */
+    turnDrawnHandles() {
+        const d = this.drawnCuts;
+        if (!d || !this.mesh || !d.handles.length) return;
+        this.camera.updateMatrixWorld();
+        for (const h of d.handles) {
+            const node = d.handleNodes.get(h.id);
+            if (!node || h.kind !== 'face') continue;
+            const look = this.lookAlong(h.at);
+            const on = Math.abs(h.normal[0] * look[0] + h.normal[1] * look[1] + h.normal[2] * look[2]) > 0.12
+                || !!(this.drawnDrag && this.drawnDrag.id === h.id);
+            if (node.visible !== on) { node.visible = on; this.requestRender(); }
+        }
+    }
+
+    /* A handle is 26 pixels across. Their size is a share of the view's height, so a view
+       made taller or shorter sizes them again. */
+    sizeDrawnHandles() {
+        const d = this.drawnCuts;
+        if (!d) return;
+        const h = this.renderer.domElement.clientHeight || 600;
+        const s = 26 * 2 * Math.tan(this.camera.fov * Math.PI / 360) / h;
+        for (const node of d.handleNodes.values()) node.children[0].scale.set(s, s, 1);
+        this.requestRender();
+    }
+
+    /* The handle under a screen position: the nearest within 16 pixels, or null. */
+    drawnHandleAt(clientX, clientY) {
+        const d = this.drawnCuts;
+        if (!d || !d.group.visible || !d.onDrag || !this.mesh) return null;
+        let best = null, most = 16;
+        for (const h of d.handles) {
+            const node = d.handleNodes.get(h.id);
+            if (node && !node.visible) continue;
+            const at = this.drawnScreen(h.at);
+            const far = at ? Math.hypot(at[0] - clientX, at[1] - clientY) : Infinity;
+            if (far <= most) { best = h; most = far; }
+        }
+        return best;
+    }
+
+    /* Pixels on screen for one unit of a handle that moves along a line. Where the line
+       runs nearly straight at the eye there is nothing on screen to follow: the drag
+       then goes up and down the screen instead, as far as it would seen from the side. */
+    drawnScreenAxis(handle) {
+        const along = handle.along || [0, 0, 1];
+        const length = Math.hypot(...along);
+        if (!(length > 0)) return [0, 0];
+        const pixel = this.drawnPixel(handle.at);
+        const step = pixel * 10 / length;       // about ten pixels, seen from the side
+        const a = this.drawnScreen(handle.at);
+        const b = this.drawnScreen(handle.at.map((v, i) => v + along[i] * step));
+        const plain = length / pixel;
+        const axis = a && b ? [(b[0] - a[0]) / step, (b[1] - a[1]) / step] : [0, 0];
+        return Math.hypot(...axis) < plain * 0.2 ? [0, -plain] : axis;
+    }
+
+    /* Where the pointer meets the plane a 'face' handle moves in, in the model's
+       coordinates; null when the plane is seen from its edge, or is behind. */
+    drawnFacePoint(handle, clientX, clientY) {
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        this.camera.updateMatrixWorld();
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(new THREE.Vector2((clientX - rect.left) / rect.width * 2 - 1,
+            -(clientY - rect.top) / rect.height * 2 + 1), this.camera);
+        const at = this.drawnWorld(handle.at);
+        const n = this.drawnWorld(handle.at.map((v, i) => v + handle.normal[i])).sub(at).normalize();
+        const facing = ray.ray.direction.dot(n);
+        if (Math.abs(facing) < 0.06) return null;
+        const t = at.sub(ray.ray.origin).dot(n) / facing;
+        if (!(t > 0)) return null;
+        return this.toModel(ray.ray.origin.clone().addScaledVector(ray.ray.direction, t));
+    }
+
+    beginDrawnDrag(e, handle) {
+        this.drawnDrag = {
+            id: handle.id, pointer: e.pointerId, x: e.clientX, y: e.clientY, handle, value: null,
+            axis: handle.kind === 'along' ? this.drawnScreenAxis(handle) : null,
+            from: handle.kind === 'face' ? this.drawnFacePoint(handle, e.clientX, e.clientY) : null,
+        };
+        this.controls.enabled = false;
+        this.renderer.domElement.style.cursor = 'grabbing';
+        if (this.drawnCuts.onDrag) this.drawnCuts.onDrag(handle.id, handle.kind === 'face' ? [0, 0, 0] : 0, 'start');
+        this.requestRender();
+    }
+
+    /* How far a drag has gone: units along the handle's line. Pure, for the Node tests. */
+    static drawnTravel(axis, dx, dy) {
+        const k = axis[0] * axis[0] + axis[1] * axis[1];
+        return k > 0 ? (dx * axis[0] + dy * axis[1]) / k : 0;
+    }
+
+    moveDrawnDrag(clientX, clientY) {
+        const drag = this.drawnDrag;
+        if (!drag || !this.drawnCuts) return;
+        let value;
+        if (drag.handle.kind === 'face') {
+            const now = this.drawnFacePoint(drag.handle, clientX, clientY);
+            if (!now) return;
+            if (!drag.from) drag.from = now;
+            value = now.map((v, i) => v - drag.from[i]);
+        } else value = ModelViewer.drawnTravel(drag.axis, clientX - drag.x, clientY - drag.y);
+        drag.value = value;
+        if (this.drawnCuts.onDrag) this.drawnCuts.onDrag(drag.id, value, 'move');
+        this.requestRender();
+    }
+
+    /* `keep` false: Esc, a cancelled pointer or the window losing focus; the card puts the
+       cut back as it was. Safe to call twice: the second finds nothing to end. */
+    endDrawnDrag(keep) {
+        const drag = this.drawnDrag;
+        if (!drag) return false;
+        this.drawnDrag = null;
+        this.controls.enabled = true;
+        this.renderer.domElement.style.cursor = '';
+        const value = drag.value === null ? (drag.handle.kind === 'face' ? [0, 0, 0] : 0) : drag.value;
+        if (this.drawnCuts && this.drawnCuts.onDrag) this.drawnCuts.onDrag(drag.id, value, keep ? 'end' : 'cancel');
+        this.requestRender();
+        return true;
+    }
+
+    /* While a line is being drawn, `fn` hears where the pointer is on the model: a point,
+       or the point level with the first click when it is off the model. Never while a
+       button is down: that is the view being turned. null stops it. */
+    setLineHover(fn) {
+        this.lineHover = typeof fn === 'function' ? fn : null;
+    }
+
+    /* The point of the model under a screen position or, for a click that only just
+       missed the edge of a limb, the nearest one within `reach` pixels; or null. */
+    nearModelPoint(clientX, clientY, reach = 24) {
+        const hit = this.modelPointAt(clientX, clientY);
+        if (hit) return hit.point;
+        for (let r = 4; r <= reach; r += 4) {
+            for (let k = 0; k < 12; k++) {
+                const a = k * Math.PI / 6;
+                const near = this.modelPointAt(clientX + r * Math.cos(a), clientY + r * Math.sin(a));
+                if (near) return near.point;
+            }
+        }
+        return null;
+    }
+
+    /* The point under the pointer that is as far away as `point` (model coordinates). */
+    levelPoint(clientX, clientY, point) {
+        const look = this.camera.getWorldDirection(new THREE.Vector3());
+        const eye = this.drawnWorld(point).add(look);
+        const ahead = this.toModel(eye);
+        return this.drawnFacePoint({ at: point, normal: ahead.map((v, i) => v - point[i]) }, clientX, clientY);
+    }
+
+    /* The direction the person looks along to see `point`, in the model's coordinates,
+       length 1. A plane through this and a line drawn on the screen lies under that line. */
+    lookAlong(point) {
+        const eye = this.toModel(this.camera.position);
+        const d = point.map((v, i) => v - eye[i]);
+        const length = Math.hypot(...d);
+        return length > 0 ? d.map(v => v / length) : [0, 0, -1];
+    }
+
+    /* The way the view faces, in the model's coordinates, length 1. A line drawn upright in
+       the Front view is then an upright cut wherever on the screen it is drawn; along the line
+       of sight to it (lookAlong) it would lean by how far from the middle it is. */
+    lookAhead() {
+        const eye = this.camera.position;
+        const from = this.toModel(eye), to = this.toModel(eye.clone().add(this.camera.getWorldDirection(new THREE.Vector3())));
+        const d = to.map((v, i) => v - from[i]);
+        const length = Math.hypot(...d);
+        return length > 0 ? d.map(v => v / length) : [0, 0, -1];
+    }
+
+    /* The handles take a plain left press; everything else is untouched. Listens in the
+       capture phase, before piece picking and the view's own controls, like initCutDrag. */
+    initDrawnCuts() {
+        const canvas = this.renderer.domElement;
+        this.drawnCuts = null;
+        this.drawnDrag = null;
+        this.drawnHover = null;
+        this.lineHover = null;
+        let frame = 0, latest = null;
+
+        const free = () => !this.brush && !this.capture && !this.pointPicker &&
+            !(this.gizmoOn && this.gizmo && (this.gizmo.axis || this.gizmo.dragging)) &&
+            !(this.mover && this.mover.object && (this.mover.axis || this.mover.dragging));
+
+        // Moves come faster than frames: only the last of each frame is worked out.
+        const perFrame = work => {
+            latest = work;
+            if (frame) return;
+            frame = requestAnimationFrame(() => {
+                frame = 0;
+                const todo = latest;
+                latest = null;
+                if (todo) todo();
+            });
+        };
+        const overHandle = handle => {
+            const id = handle ? handle.id : null;
+            if (id === this.drawnHover) return;
+            const was = this.drawnHover;
+            this.drawnHover = id;
+            canvas.style.cursor = id ? 'grab' : '';
+            canvas.title = handle && handle.title ? handle.title : '';
+            if (this.drawnCuts && (was || id)) this.showDrawnHandles();
+        };
+
+        canvas.addEventListener('pointerdown', e => {
+            if (this.drawnDrag || e.button !== 0 || e.isPrimary === false) return;
+            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !free()) return;
+            const handle = this.drawnHandleAt(e.clientX, e.clientY);
+            if (!handle) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            this.beginDrawnDrag(e, handle);
+            try { canvas.setPointerCapture(e.pointerId); } catch { /* not fatal */ }
+        }, true);
+
+        canvas.addEventListener('pointermove', e => {
+            const x = e.clientX, y = e.clientY;
+            if (this.drawnDrag) {
+                if (e.pointerId !== this.drawnDrag.pointer) return;
+                e.stopImmediatePropagation();
+                perFrame(() => this.moveDrawnDrag(x, y));
+                return;
+            }
+            if (e.buttons) return;
+            if (this.lineHover) perFrame(() => { if (this.lineHover) this.lineHover(x, y); });
+            else if (this.drawnCuts && this.drawnCuts.handles.length) {
+                perFrame(() => { if (!this.drawnDrag) overHandle(free() ? this.drawnHandleAt(x, y) : null); });
+            }
+        }, true);
+
+        canvas.addEventListener('pointerup', e => {
+            if (!this.drawnDrag || e.pointerId !== this.drawnDrag.pointer) return;
+            e.stopImmediatePropagation();
+            latest = null;
+            this.moveDrawnDrag(e.clientX, e.clientY);       // where it was let go, not a frame before
+            this.endDrawnDrag(true);
+            try { canvas.releasePointerCapture(e.pointerId); } catch { /* already gone */ }
+        }, true);
+
+        const abandon = e => {
+            if (this.drawnDrag && (!e || e.pointerId === this.drawnDrag.pointer)) { latest = null; this.endDrawnDrag(false); }
+        };
+        canvas.addEventListener('pointercancel', abandon, true);
+        canvas.addEventListener('lostpointercapture', abandon, true);
+        canvas.addEventListener('pointerleave', () => { if (!this.drawnDrag && this.drawnHover) overHandle(null); });
+        if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('blur', () => abandon(null));
+    }
+
     /* Preset camera views. */
     setView(name) {
         if (!this.mesh) return;
@@ -2186,6 +2798,7 @@ class ModelViewer {
         const vertices = this.verticesOfPieces(selected);
         const centre = this.centreOfPieces(selected, vertices);
         if (!centre) return false;
+        this.releasePointPicker();
 
         this.moveVerts = vertices;
         this.moveHandle = new THREE.Object3D();
@@ -2314,6 +2927,7 @@ class ModelViewer {
         this.dropPickTree();
         this.clearHighlight();
         this.clearOverhangIslands();       // where they were before the turn; the card asks again
+        this.hideDrawnCuts();              // drawn on the model as it stood before the turn
         this.drawn = null;                 // baked here: no longer a copy the engine sent
         this.modelGroup.quaternion.identity();
         this.modelGroup.updateMatrixWorld(true);
@@ -2402,6 +3016,7 @@ class ModelViewer {
         this.shapeBox = null;
         if (this.brush || this.brushStroke) this.setBrush(null);   // no model, nothing to paint
         this.hideCutPlane();                                        // nor anything to cut
+        this.hideDrawnCuts();
         this.setMode('shaded');
     }
 
@@ -2588,7 +3203,7 @@ class ModelViewer {
         const size = new THREE.Vector2();
         this.renderer.getSize(size);
         const hidden = [this.grid, this.edgeLines, this.wire, this.highlightGroup, this.overhangIslands,
-            this.brushRing, this.cutPlane && this.cutPlane.group,
+            this.brushRing, this.cutPlane && this.cutPlane.group, this.drawnCuts && this.drawnCuts.group,
             this.gizmo && this.gizmo.getHelper ? this.gizmo.getHelper() : this.gizmo]
             .filter(o => o && o.visible !== undefined && o.visible);
         this.capture = {
@@ -2809,9 +3424,11 @@ class ModelViewer {
         if (!sw || !sh) return null;
         const gridWas = this.grid ? this.grid.visible : false;
         const cutWas = this.cutPlane ? this.cutPlane.group.visible : false;
+        const drawnWas = this.drawnCuts ? this.drawnCuts.group.visible : false;
         try {
             if (this.grid) this.grid.visible = false;
             if (this.cutPlane) this.cutPlane.group.visible = false;
+            if (this.drawnCuts) this.drawnCuts.group.visible = false;
             this.renderer.render(this.scene, this.camera);
             const out = document.createElement('canvas');
             out.width = width; out.height = height;
@@ -2828,6 +3445,7 @@ class ModelViewer {
         } finally {
             if (this.grid) this.grid.visible = gridWas;
             if (this.cutPlane) this.cutPlane.group.visible = cutWas;
+            if (this.drawnCuts) this.drawnCuts.group.visible = drawnWas;
             this.requestRender();
         }
     }
@@ -2875,6 +3493,7 @@ class ModelViewer {
         if (this.gizmo) this.gizmo.detach();
         if (this.brushStroke || this.brush) this.clearBrushTrail();
         this.hideCutPlane();               // placed for this model; the card places it for the next
+        this.hideDrawnCuts();              // and so are the cuts drawn on it
         // A turn not yet sent to the engine belongs to this visit only, as before tabs.
         const turned = !this.modelGroup.quaternion.equals(new THREE.Quaternion());
         this.modelGroup.quaternion.identity();

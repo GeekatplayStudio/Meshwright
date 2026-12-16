@@ -46,7 +46,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Export | "Here is your STL" | Seven formats, and it **says when the file is not a solid** — the shell that slices with no infill |
 | AI-generated rings | An oval nobody can wear | **Measured and corrected to a real finger size**, comfort-fit bore, edges softened |
 | Multi-part models | One lump, one set of operations | **Right-click any piece** — move it, thin it, fuse it, **weld a loose detail on**, drop it, on its own |
-| Too tall, or wobbly | Cut it in another program, lose the colours | **Cut with a plane** into closed parts, with pins, dowels, snap pins or a posable ball joint so they fit back one way and matching letters on both faces, **split a figure** into head, arms, legs and body in one go, or **cut a flat bottom** with its contact area shown; texture and colours kept |
+| Too tall, or wobbly | Cut it in another program, lose the colours | **Cut with a plane** into closed parts, with pins, dowels, snap pins or a ball joint so they fit back one way and matching letters on both faces, **draw cuts** across limbs with a joint for each (a locking tab, pins, a posable ball that tilts, and more), see what they save in supports, and print a **fit test strip** to find the gap your printer needs, **split a figure** into head, arms, legs and body in one go, or **cut a flat bottom** with its contact area shown; texture and colours kept |
 | Too big for the printer | Work out the cuts by hand, arrange the parts yourself | **Cut to fit** your printer in the fewest parts, **lay them out on the plate**, save each part as its own object in the 3MF |
 | Scene files | Floor and walls welded to your model | **Lists what is in the file and lets you pick**, grouped by your own Blender collections |
 | A base and a name | Model one in another program and glue it on | **Plinth**: round, rectangle or the model's outline, with its **name raised or engraved** on its top or its front side, one solid with the model |
@@ -569,7 +569,7 @@ the installed program is its own server:
 } }
 ```
 
-94 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+103 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once, from a ZIP or a web link), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
 retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, printer check and your own printers, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and
@@ -661,7 +661,7 @@ Meshwright is a careful integration of the best open mesh libraries. Full credit
 | [docs/API.md](docs/API.md) | Python API reference |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the engine is put together |
 | [docs/design/MODEL_TABS.md](docs/design/MODEL_TABS.md) | Design of model tabs (several models open at once), with measurements and what each phase built |
-| [docs/design/PART_CUTTING.md](docs/design/PART_CUTTING.md) | Planned: drawing cuts, locking and posable joints. Open design, MIT |
+| [docs/design/PART_CUTTING.md](docs/design/PART_CUTTING.md) | Drawing cuts, locking and posable joints, the fit test strip: what is built and what is planned. Open design, MIT |
 | [docs/design/PART_PLACEMENT.md](docs/design/PART_PLACEMENT.md) | Planned: placing parts in 3D to fit more in one print. Open design, MIT |
 | [docs/LICENSES.md](docs/LICENSES.md) | Third-party licences in full |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, tests, style |

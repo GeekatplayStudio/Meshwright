@@ -227,3 +227,130 @@ def test_a_slicers_maker_spelling_does_not_make_a_second_maker(monkeypatch):
     assert "CREALITY" not in cat["makers"] and "Creality" in cat["makers"]
     m = next(m for m in cat["machines"] if m["model"] == "HALOT-ONE")
     assert m["maker"] == "Creality" and m["id"] == "creality|halot-one" and m.get("installed")
+
+
+# ---------------------------------------------------------------- remembered joint clearances
+def test_a_clearance_is_kept_for_a_printer_of_the_list_and_for_one_of_my_printers():
+    from engine import settings
+    k1 = _k1()["id"]
+    assert MY.joint_clearance(k1, "tab") is None
+    MY.remember_clearance(k1, "tab", 0.25)
+    MY.remember_clearance(k1, "Pin", 0.15)
+    mine = MY.save({"printer_id": k1, "nickname": "Bench K1"})["printer"]
+    MY.remember_clearance("my|" + mine["id"], "tab", 0.3)
+    MY.remember_clearance("Bench K1", "snap", 0.05)          # by nickname, kept under my|id
+    assert MY.joint_clearance(k1, "tab") == 0.25 and MY.joint_clearance(k1, "pin") == 0.15
+    assert MY.joint_clearance("my|" + mine["id"], "tab") == 0.3, "its own, not the list's"
+    assert MY.joint_clearance(mine["id"], "snap") == 0.05
+    assert MY.joint_clearance(k1, "dowel") is None
+    # with the other settings, in the file: a new process reads it back
+    assert settings.read()[MY.CLEARANCE_KEY][k1] == {kind: {"mm": mm, "technology": MY._technology(k1)}
+                                                      for kind, mm in (("tab", 0.25), ("pin", 0.15))}
+    MY.remember_clearance(k1, "tab", 0)                      # nothing is a real answer
+    assert MY.joint_clearance(k1, "tab") == 0.0
+    MY.remember_clearance(k1, "tab", None)                   # forgotten
+    MY.remember_clearance(k1, "pin", "")
+    assert MY.joint_clearance(k1, "tab") is None and k1 not in settings.read()[MY.CLEARANCE_KEY]
+
+
+def test_a_clearance_survives_the_printers_being_saved_again_and_goes_with_a_removed_printer():
+    from engine import settings
+    mine = MY.save({"printer_id": _k1()["id"], "nickname": "Bench K1"})["printer"]
+    MY.remember_clearance("my|" + mine["id"], "ball", 0.4)
+    MY.save({**mine, "nozzle_mm": 0.6})
+    assert MY.joint_clearance("my|" + mine["id"], "ball") == 0.4
+    assert [e["id"] for e in MY.listing()] == [mine["id"]] and "joint_clearances" not in MY.listing()[0]
+    MY.remove(mine["id"])
+    assert MY.joint_clearance("my|" + mine["id"], "ball") is None
+    assert settings.get(MY.CLEARANCE_KEY) is None
+
+
+def test_an_old_settings_file_without_clearances_loads_and_a_hand_edit_costs_only_itself():
+    from engine import settings
+    MY.save({"printer_id": _k1()["id"]})
+    assert settings.get(MY.CLEARANCE_KEY) is None and MY.joint_clearance(_k1()["id"], "tab") is None
+    assert len(MY.listing()) == 1
+    settings.put(MY.CLEARANCE_KEY, {_k1()["id"]: {"tab": 0.2, "pin": 9, "dowel": "x", "snap": True, "bolt": 0.1},
+                                    "bad": 5})
+    assert MY.joint_clearance(_k1()["id"], "tab") == 0.2
+    assert [MY.joint_clearance(_k1()["id"], k) for k in ("pin", "dowel", "snap", "ball")] == [None] * 4
+    settings.put(MY.CLEARANCE_KEY, ["not", "a", "dict"])
+    assert MY.joint_clearance(_k1()["id"], "tab") is None
+    MY.remember_clearance(_k1()["id"], "tab", 0.1)           # and a good value replaces the bad file
+    assert MY.joint_clearance(_k1()["id"], "tab") == 0.1
+
+
+@pytest.mark.parametrize("printer, kind, mm, words", [
+    ("creality|k1", "tab", 1.5, "clearance must be from 0 to 1 mm"),
+    ("creality|k1", "tab", -0.1, "clearance must be from 0 to 1 mm"),
+    ("creality|k1", "tab", float("nan"), "clearance must be from 0 to 1 mm"),
+    ("creality|k1", "tab", "wide", "must be a number"),
+    ("creality|k1", "tab", True, "must be a number"),
+    ("creality|k1", "bolt", 0.2, "tab, pin, dowel, snap, ball or posable ball: 'bolt' is not one"),
+    ("creality|k1", "", 0.2, "say which"),
+    ("nobody|nothing", "tab", 0.2, "not in the list or in My printers"),
+    ("my|gone", "tab", 0.2, "not in the list or in My printers"),
+    ("", "tab", 0.2, "not in the list or in My printers"),
+])
+def test_a_clearance_that_cannot_be_kept_is_refused_in_words_and_nothing_is_kept(printer, kind, mm, words):
+    from engine import settings
+    with pytest.raises(MY.MyPrinterError, match=words):
+        MY.remember_clearance(printer, kind, mm)
+    assert settings.get(MY.CLEARANCE_KEY) is None
+    assert MY.joint_clearance(printer, kind) is None             # asking never raises
+
+
+def test_the_two_posable_fits_are_remembered_apart_and_from_the_old_ball():
+    """Holding a pose and swinging free want different gaps: one test print must not set the other."""
+    k1 = _k1()["id"]
+    MY.remember_clearance(k1, "posable_hold", 0.12)
+    MY.remember_clearance(k1, "posable_free", 0.4)
+    assert [MY.joint_clearance(k1, k) for k in ("posable_hold", "posable_free", "ball")] == [0.12, 0.4, None]
+    MY.remember_clearance(k1, "posable_hold", None)
+    assert MY.joint_clearance(k1, "posable_hold") is None and MY.joint_clearance(k1, "posable_free") == 0.4
+
+
+@pytest.mark.parametrize("kind", ["posable_hold", "posable_free"])
+def test_a_posable_clearance_the_joint_could_not_be_made_with_is_not_kept(kind):
+    """The ball takes 0.6 mm at most: a wider one remembered would refuse every posable cut from then on."""
+    from engine import joint_ball, settings
+    assert MY.POSABLE_MOST_MM == joint_ball.CLEARANCE_MAX_MM
+    with pytest.raises(MY.MyPrinterError, match="from 0 to 0.6 mm"):
+        MY.remember_clearance(_k1()["id"], kind, 0.7)
+    MY.remember_clearance(_k1()["id"], kind, 0.6)
+    settings.put(MY.CLEARANCE_KEY, {_k1()["id"]: {kind: 0.7}})
+    assert MY.joint_clearance(_k1()["id"], kind) is None
+
+
+def test_a_clearance_is_not_used_after_the_printer_changes_from_filament_to_resin():
+    """0.45 mm settled on in filament is three times what resin wants."""
+    from engine import settings
+    machines = P.catalogue()["machines"]
+    fdm, resin = (next(m["id"] for m in machines if m["technology"] == t) for t in ("fdm", "resin"))
+    mine = MY.save({"printer_id": fdm, "nickname": "Bench"})["printer"]
+    ref = "my|" + mine["id"]
+    MY.remember_clearance(ref, "pin", 0.45)
+    assert MY.joint_clearance(ref, "pin") == 0.45 and MY.joint_clearance("bench", "pin") == 0.45
+    MY.save({"id": mine["id"], "printer_id": resin, "nickname": "Bench"})
+    assert MY.joint_clearance(ref, "pin") is None
+    MY.remember_clearance(ref, "tab", 0.1)               # keeping another leaves the first as it was
+    assert MY.joint_clearance(ref, "tab") == 0.1 and MY.joint_clearance(ref, "pin") is None
+    MY.save({"id": mine["id"], "printer_id": fdm, "nickname": "Bench"})
+    assert MY.joint_clearance(ref, "pin") == 0.45 and MY.joint_clearance(ref, "tab") is None
+    assert settings.get(MY.CLEARANCE_KEY)[ref]["pin"] == {"mm": 0.45, "technology": "fdm"}
+
+
+def test_clearances_an_older_version_kept_as_bare_numbers_are_still_read():
+    from engine import settings
+    machines = P.catalogue()["machines"]
+    fdm, resin = (next(m["id"] for m in machines if m["technology"] == t) for t in ("fdm", "resin"))
+    mine = MY.save({"printer_id": fdm, "nickname": "Bench"})["printer"]
+    ref = "my|" + mine["id"]
+    settings.put(MY.CLEARANCE_KEY, {ref: {"pin": 0.3, "tab": 0.25}, fdm: {"dowel": 0.1}})
+    assert MY.joint_clearance(ref, "pin") == 0.3 and MY.joint_clearance(fdm, "dowel") == 0.1
+    MY.remember_clearance(ref, "tab", 0.2)
+    assert MY.joint_clearance(ref, "pin") == 0.3 and settings.get(MY.CLEARANCE_KEY)[ref]["pin"] == 0.3
+    # The printer changes now: what was kept before was tried in filament, whatever was written with it.
+    MY.save({"id": mine["id"], "printer_id": resin, "nickname": "Bench"})
+    assert MY.joint_clearance(ref, "pin") is None and MY.joint_clearance(ref, "tab") is None
+    assert MY.joint_clearance(fdm, "dowel") == 0.1

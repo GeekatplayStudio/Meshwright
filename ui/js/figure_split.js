@@ -28,13 +28,15 @@
     'use strict';
 
     // The joins, in the order the box lists them, and what each is called there.
-    const JOINS = ['none', 'pin', 'snap', 'ball', 'dowel'];
-    const JOIN_LABEL = { none: 'None', pin: 'Pins', snap: 'Snap pins', ball: 'Ball joint', dowel: 'Dowels' };
+    const JOINS = ['none', 'pin', 'snap', 'ball', 'posable', 'dowel'];
+    const JOIN_LABEL = { none: 'None', pin: 'Pins', snap: 'Snap pins', ball: 'Ball joint', posable: 'Posable ball', dowel: 'Dowels' };
     // What one of each is called in a sentence.
-    const JOIN_WORD = { pin: 'pin', snap: 'snap pin', dowel: 'dowel', ball: 'ball joint' };
+    const JOIN_WORD = { pin: 'pin', snap: 'snap pin', dowel: 'dowel', ball: 'ball joint', posable: 'posable ball' };
     // How to put the parts together, once per kind of join made.
     const HOW = {
         ball: 'Ball joints: print one first to check the fit, then press each ball into its socket until it clicks.',
+        posable: 'Posable balls: the limb tilts and turns on the ball. Press each ball straight into its socket. How firmly it goes '
+            + 'in and stays in a pose depends on your printer, so try it with a test print first.',
         snap: 'Snap pins: press each limb onto its pins until it clicks. No glue.',
         pin: 'Pins: push each limb onto its pins, with a little glue if you like.',
         dowel: 'Dowels: they are printed beside the model. Print them standing up and push them into the holes in both parts.',
@@ -194,9 +196,14 @@
             const c = cut || {};
             const kind = logic.joinOf(c.joint);
             if (kind === 'none') return 'no join: glue it on';
-            if (kind === 'ball') {
+            if (kind === 'ball' || kind === 'posable') {
                 const size = Number(c.ball_diameter_mm) > 0 ? c.ball_diameter_mm : c.diameter_mm;
-                const ball = Number(size) > 0 ? `${logic.mm(size)} mm ball joint` : 'ball joint';
+                const ball = Number(size) > 0 ? `${logic.mm(size)} mm ${JOIN_WORD[kind]}` : JOIN_WORD[kind];
+                const least = Number(c.tilt && c.tilt.smallest_deg), most = Number(c.tilt && c.tilt.largest_deg);
+                if (most > 0) {
+                    const a = Math.round(least), b = Math.round(most);
+                    return `${ball}, tilts ${a === b ? `${a}° every way` : `${a} to ${b}°`}`;
+                }
                 const tilt = Number(c.tilt_deg);
                 return Number.isFinite(tilt) && tilt > 0 ? `${ball}, tilts about ${Math.round(tilt)}°` : ball;
             }
@@ -229,7 +236,7 @@
                     if (typeof note === 'string' && note.trim()) notes.push(`${name}: ${note.trim()}`);
                 }
             }
-            for (const kind of ['ball', 'snap', 'pin', 'dowel', 'none']) if (kinds.includes(kind)) lines.push(HOW[kind]);
+            for (const kind of ['ball', 'posable', 'snap', 'pin', 'dowel', 'none']) if (kinds.includes(kind)) lines.push(HOW[kind]);
             lines.push(UNDO);
             lines.push(PRINTERS);
             return { status, lines, notes, kind: notes.length ? 'warn' : 'ok' };
@@ -601,8 +608,8 @@
         $('figureFold').addEventListener('toggle', () => { if (!$('figureFold').open) clearShown(true); });
         // The Cut card shut: cut.js has taken the sheet away already.
         if ($('cutFold')) $('cutFold').addEventListener('toggle', () => { if (!$('cutFold').open) clearShown(false); });
-        // Working in Cut into parts or Flat bottom: their sheet is the one wanted now.
-        for (const id of ['cutSplitPart', 'cutFlatPart']) {
+        // Working in Cut into parts, Draw cuts or Flat bottom: what they show is wanted now.
+        for (const id of ['cutSplitPart', 'cutDrawPart', 'cutFlatPart']) {
             if (!$(id)) continue;
             $(id).addEventListener('focusin', () => clearShown(true));
             $(id).addEventListener('pointerdown', () => clearShown(true));

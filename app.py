@@ -778,6 +778,58 @@ class AppApi:
     def split_figure(self, cuts, gap_mm=None, scale_unit: str = "mm") -> dict:
         return self.svc.split_figure(cuts, gap_mm, scale_unit)
 
+    # Draw cuts (docs/design/PART_CUTTING.md): a line across a limb becomes a cut, the list
+    # is looked at as often as it changes, and all of it is made in one step.
+    @_guarded
+    def cut_from_line(self, a, b, view, scale_unit: str = "mm") -> dict:
+        return self.svc.cut_from_line(a, b, view, scale_unit)
+
+    @_guarded
+    def preview_cuts(self, cuts, scale_unit: str = "mm", printer_id: str = "") -> dict:
+        return self.svc.preview_cuts(cuts, scale_unit, printer_id)
+
+    @_guarded
+    @_heavy("cuts_savings")
+    def cuts_savings(self, cuts, scale_unit: str = "mm", printer_id: str = "") -> dict:
+        return self.svc.cuts_savings(cuts, scale_unit, printer_id)
+
+    @_guarded
+    @_heavy("check_motion")
+    def check_motion(self, cuts, cut_id, scale_unit: str = "mm", printer_id: str = "") -> dict:
+        return self.svc.check_motion(cuts, cut_id, scale_unit, printer_id)
+
+    @_guarded
+    @_heavy("make_cuts")
+    def make_cuts(self, cuts, gap_mm=None, labels=None, scale_unit: str = "mm", printer_id: str = "",
+                  tab_id: str = "", state_id=None) -> dict:
+        """
+        `tab_id` and `state_id`: the model the window showed these cuts on. A call is about the
+        tab that is active when it arrives, which a tab being switched or closed at that moment
+        changes; cuts drawn on one model are never made in another.
+        """
+        svc = self.svc
+        with svc.lock:                      # re-entrant: nothing changes the model between the look and the cut
+            step = svc._require().id
+            if (tab_id and str(tab_id) != str(_bound_tab())) or (state_id is not None and state_id != step):
+                raise ServiceError("Another model, or another step of this one, was open by the time the cuts were to be "
+                                   "made. Nothing was cut. Go back to the model you drew them on and press Make again.")
+            return svc.make_cuts(cuts, gap_mm, labels, scale_unit, printer_id)
+
+    # A fit test strip: one joint at several gaps, as a file of its own (the open model is never
+    # touched), and the number that fitted best, kept for that printer and joint.
+    @_guarded
+    @_heavy("fit_strip")
+    def fit_strip(self, kind, printer_id: str = "", centre=None) -> dict:
+        return self.svc.fit_strip(kind, printer_id, centre)
+
+    @_guarded
+    def fit_strip_current(self, printer_id: str = "") -> dict:
+        return self.svc.fit_strip_current(printer_id)
+
+    @_guarded
+    def fit_strip_answer(self, kind, printer_id, steps, answer) -> dict:
+        return self.svc.fit_strip_answer(kind, printer_id, steps, answer)
+
     @_guarded
     @_heavy("cut_flat_bottom")
     def cut_flat_bottom(self, height_mm=None) -> dict:

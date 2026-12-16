@@ -435,6 +435,12 @@
                 <button type="button" id="btnBrushStop" class="btn small">Stop painting</button>
             </div>
 
+            <!-- Shown while a cut is being drawn (draw_cuts.js): what to click next, where the eyes are -->
+            <div class="brush-banner hidden" id="drawBanner">
+                <span id="drawBannerText" aria-hidden="true">Click one side of the limb</span>
+                <button type="button" id="btnDrawStop" class="btn small" title="Stop drawing (Esc)">Cancel</button>
+            </div>
+
             <div class="nav">
                 <canvas id="compass" width="72" height="72"></canvas>
                 <div class="views">
@@ -751,6 +757,71 @@
                                         title="Cut the model where the sheet is. Undo puts it back.">Cut</button>
                             </div>
 
+                            <!-- Draw cuts: draw_cuts.js. Lines drawn across limbs (cut_from_line), each a row with its joints,
+                                 looked at as they change (preview_cuts) and made in one step (make_cuts); shut until wanted, then remembered. -->
+                            <div class="cut-part" id="cutDrawPart">
+                                <details class="colour-sub draw-cuts" id="drawFold" data-fold="draw-cuts">
+                                    <summary>Draw cuts <span class="card-sub">across a wrist, a neck or a waist</span></summary>
+                                    <p class="hint">Draw a line across a limb to cut it there. Each cut gets a joint, so the parts go back together. Draw as many as you like and change them first: nothing is cut until you press Make.</p>
+                                    <button type="button" id="btnDrawCut" class="btn wide" disabled aria-pressed="false"
+                                            title="Click one side of a limb, then the other">Draw a cut</button>
+                                    <button type="button" id="btnDrawLevel" class="link dc-level" disabled
+                                            title="Adds a level cut through the middle of the model, to move and tilt by typing. Handy without a mouse.">Or add a level cut without drawing</button>
+                                    <p class="hint fs-state" id="drawState" role="status"></p>
+                                    <div class="cut-error print-doubt hidden" id="drawError" role="alert"></div>
+                                    <div class="fs-body hidden" id="drawBody">
+                                        <ul class="fs-list dc-list" id="drawList" aria-label="Cuts drawn on the model"></ul>
+                                        <p class="dc-parts" id="drawParts"></p>
+                                        <button type="button" id="btnDrawSavings" class="btn small dc-save" disabled
+                                                title="Compares the model as it is with the parts these cuts make, each laid its best way up. Changes nothing.">Work out the savings</button>
+                                        <div id="drawSavings" aria-live="polite"></div>
+                                        <p class="dc-ready" id="drawReady" role="status"></p>
+                                        <button type="button" id="btnDrawAgain" class="btn small hidden">Check again</button>
+                                        <button type="button" id="btnDrawMake" class="btn btn-primary wide" disabled
+                                                title="Makes every ticked cut in one step. Undo puts the model back.">Make the cuts</button>
+                                    </div>
+                                    <div class="cut-result hidden" id="drawResult"></div>
+                                </details>
+                            </div>
+
+                            <!-- Fit test strip: fit_strip.js. One joint at several gaps, opened in a tab of its own (fit_strip), and
+                                 the number that fitted best (fit_strip_answer); shut until wanted, then remembered. -->
+                            <div class="cut-part" id="cutStripPart">
+                                <details class="colour-sub fit-strip" id="stripFold" data-fold="fit-strip">
+                                    <summary>Fit test strip <span class="card-sub">find the right gap</span></summary>
+                                    <p class="hint">How tight a joint turns out depends on your printer. Print one small strip that has the same joint at several gaps, try each one, and say which number fits best. Meshwright then uses that gap for that joint on that printer.</p>
+                                    <label class="cut-inline"><span>Joint</span><select id="stripKind"></select></label>
+                                    <div class="ft-printer"><span id="stripPrinter">No printer chosen yet.</span>
+                                        <button type="button" id="btnStripPrinter" class="link">Choose printer</button></div>
+                                    <p class="hint" id="stripGap"></p>
+                                    <button type="button" id="btnStripMake" class="btn btn-primary wide" disabled
+                                            title="Makes the strip and opens it in a tab of its own. The model on screen is not changed.">Make the strip</button>
+                                    <p class="hint fs-state" id="stripState" role="status"></p>
+                                    <div class="cut-error print-doubt hidden" id="stripError" role="alert"></div>
+                                    <div class="ft-print hidden" id="stripPrint"></div>
+                                    <div class="ft-answer hidden" id="stripAnswer">
+                                        <h4 id="stripAnswerTitle">I have printed it</h4>
+                                        <p class="ft-about" id="stripAbout"></p>
+                                        <div id="stripAsk">
+                                            <p class="hint" id="stripWhich"></p>
+                                            <div class="ft-numbers" id="stripNumbers" role="group" aria-labelledby="stripAnswerTitle"></div>
+                                            <div class="dc-acts">
+                                                <button type="button" class="btn small" data-answer="all loose">All too loose</button>
+                                                <button type="button" class="btn small" data-answer="all tight">All too tight</button>
+                                            </div>
+                                        </div>
+                                        <div class="hidden" id="stripSaid">
+                                            <p class="cut-line" id="stripMessage" role="status"></p>
+                                            <button type="button" id="btnStripNext" class="btn btn-primary wide hidden"
+                                                    title="Makes a strip with the next gaps to try, in a tab of its own.">Make the next strip</button>
+                                            <button type="button" id="btnStripAgain" class="link">Change my answer</button>
+                                        </div>
+                                    </div>
+                                    <p class="hint">The gap is for the material and print settings you print the strip with. Another filament or resin may need a strip of its own.</p>
+                                    <ul class="ft-others hidden" id="stripOthers" aria-label="Other strips waiting for an answer"></ul>
+                                </details>
+                            </div>
+
                             <!-- Split a figure: figure_split.js. The head, arms and legs found (figure_cuts) and
                                  cut off, each with its own join, in one step (split_figure); shut until wanted, then remembered. -->
                             <div class="cut-part" id="cutFigurePart">
@@ -762,7 +833,7 @@
                                     <p class="hint fs-state" id="figureState" role="status"></p>
                                     <div class="cut-error print-doubt hidden" id="figureError" role="alert"></div>
                                     <div class="fs-body hidden" id="figureBody">
-                                        <p class="hint" id="figureHint">Each cut goes through that limb only, and the limb moves a little away so the parts stand apart. A ball joint lets an arm or the head turn. Pins suit legs, which carry the figure's weight.</p>
+                                        <p class="hint" id="figureHint">Each cut goes through that limb only, and the limb moves a little away so the parts stand apart. A ball joint lets an arm or the head turn. A posable ball tilts further, for a limb you want to pose. Pins suit legs, which carry the figure's weight.</p>
                                         <ul class="fs-list" id="figureList" aria-label="Places to cut the figure" aria-describedby="figureHint"></ul>
                                         <button type="button" id="btnFigureSplit" class="btn btn-primary wide" disabled
                                                 title="Cut off every ticked part in one step. Undo puts the figure back together.">Split into parts</button>
@@ -1773,7 +1844,7 @@
                                         <option value="fbx" disabled>FBX (not available)</option>
                                     </select>
                                 </label>
-                                <label title="The unit the file was made in, so the model comes out the right size">Model made in
+                                <label title="The unit the file was made in, so the model comes out the right size. Each open model keeps its own.">Model made in
                                     <select id="selUnit">
                                         <option value="mm">Millimetres</option>
                                         <option value="cm">Centimetres</option>
@@ -2345,6 +2416,8 @@
 <script src="js/weld.js"></script>
 <script src="js/cut.js"></script>
 <script src="js/figure_split.js"></script>
+<script src="js/draw_cuts.js"></script>
+<script src="js/fit_strip.js"></script>
 <script src="js/plinth.js"></script>
 <script src="js/hollow.js"></script>
 <script src="js/stand.js"></script>

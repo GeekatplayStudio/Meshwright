@@ -165,7 +165,7 @@ def _push(items: list[dict], entry: dict, cap: int) -> list[dict]:
 def _is_scratch(path: str) -> bool:
     """
     True for a file Meshwright writes for its own use: a batch fix's working copy,
-    the self-test, a Blender conversion. They all live in a "meshwright-" folder in
+    the self-test, a Blender conversion, a fit test strip. They all live in a "meshwright-" folder in
     the temporary folder, and none of them is something the person saved.
     """
     try:
@@ -183,9 +183,11 @@ def remember(path: str, model: str | None = None):
     """
     Record a file that was actually opened, and the folder it came from. `model`: for a
     ZIP, the name inside it of the model opened, so History opens that one again.
+    A file Meshwright wrote for its own use (a fit test strip) is not remembered, and
+    its folder does not become the one the Open dialog starts in.
     """
     full = _full(path)
-    if not full:
+    if not full or _is_scratch(full):
         return
     with _lock:
         state = _read_state()

@@ -285,9 +285,12 @@ def _drillable(vertices, faces) -> bool:
     the drill's own judge, asked before the shell is kept rather than after."""
     import manifold3d as M
 
-    shell = M.Manifold(M.Mesh64(vert_properties=np.array(vertices, dtype=np.float64, order="C"),
-                                tri_verts=np.array(faces, dtype=np.uint64, order="C")))
-    return shell.status() == M.Error.NoError and shell.num_tri() > 0
+    try:
+        shell = M.Manifold(M.Mesh64(vert_properties=np.array(vertices, dtype=np.float64, order="C"),
+                                    tri_verts=np.array(faces, dtype=np.uint64, order="C")))
+        return shell.status() == M.Error.NoError and shell.num_tri() > 0
+    except Exception:                                    # noqa: BLE001 - its own error type only exists in 4.0
+        return False
 
 
 def _crossings(vertices, faces) -> np.ndarray:
@@ -889,10 +892,14 @@ def drill(vertices, faces, holes, *, unit_mm: float = 1.0, drain_mm: float = DRA
     # Fresh, writable copies: the binding refuses a read-only array (a committed mesh's).
     # Each face numbered as it comes in: the solid sorts its triangles when it is built, so
     # only these numbers lead back to the faces we were given.
-    solid = M.Manifold(M.Mesh64(vert_properties=np.array(v, dtype=np.float64, order="C"),
-                                tri_verts=np.array(f, dtype=np.uint64, order="C"),
-                                face_id=np.arange(len(f), dtype=np.uint64)))
-    if solid.status() != M.Error.NoError or solid.num_tri() == 0:
+    try:
+        solid = M.Manifold(M.Mesh64(vert_properties=np.array(v, dtype=np.float64, order="C"),
+                                    tri_verts=np.array(f, dtype=np.uint64, order="C"),
+                                    face_id=np.arange(len(f), dtype=np.uint64)))
+        clean = solid.status() == M.Error.NoError and solid.num_tri() > 0
+    except Exception:                                    # noqa: BLE001 - its own error type only exists in 4.0
+        clean = False
+    if not clean:
         raise HollowError("The hollowed model is not a clean closed solid, so the drain holes cannot be cut. "
                           "Press Repair, then hollow again.")
 
@@ -947,8 +954,12 @@ def drill(vertices, faces, holes, *, unit_mm: float = 1.0, drain_mm: float = DRA
                 "holes": []}
     tools = tools.as_original()
     tool_id = tools.original_id()
-    result = solid - tools
-    if result.status() != M.Error.NoError or result.num_tri() == 0:
+    try:
+        result = solid - tools
+        clean = result.status() == M.Error.NoError and result.num_tri() > 0
+    except Exception:                                    # noqa: BLE001 - its own error type only exists in 4.0
+        clean = False
+    if not clean:
         raise HollowError("The drain holes could not be cut. Try a smaller hole, or Repair the model first.")
     mesh = result.to_mesh64()
     nv = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3]

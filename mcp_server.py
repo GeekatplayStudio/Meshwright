@@ -1237,11 +1237,198 @@ async def figure_cuts(ctx: Context, scale_unit: str = "mm") -> str:
 @mcp.tool(**_hints("Split a figure", **EDIT))
 async def split_figure(cuts: list[dict], ctx: Context, gap_mm: float | None = None, scale_unit: str = "mm") -> str:
     """Cut a figure at each of `cuts` (from figure_cuts; each {"name", "normal", "at", "joint"}, the
-    joint "none", "pin", "dowel", "snap" or "ball"): every cut goes through its own limb only, the limb
-    moved gap_mm (default 5) out along its normal, and joined as chosen. All the cuts are one step:
+    joint "none", "pin", "dowel", "snap", "ball" or "posable"): every cut goes through its own limb only,
+    the limb moved gap_mm (default 5) out along its normal, and joined as chosen. "posable" is the ball
+    that tilts a long way, made for a close fit that holds a pose (Poseable) on the printer chosen in the
+    print check; its row in the result gives tilt_deg and gap_edge_mm, and a limb too thin or too wide
+    for it is refused by name. For other fits, or to place joints yourself, use preview_cuts and
+    make_cuts. All the cuts are one step:
     one undo takes the whole split back. A cut that cannot be made is refused by name, nothing
     changed. Afterwards list_parts and export_by_printer give each part its own printer."""
     return await _run(ctx, service.split_figure, cuts, gap_mm, scale_unit, heavy="split_figure")
+
+
+# ---------------------------------------------------------------- drawn cuts
+CUTS_FIELDS = """\
+cuts: a list of at most 24 cuts, each a dict {"id", "name", "normal", "at", "scope", "joint"}.
+  id: text, different for every cut (default "c1", "c2"...). name: up to 40 characters, used in messages.
+  normal: [x, y, z], the way the plane faces (model space, Z up; not all zero). The part on that side is
+  the one that moves away when the cuts are made. at: [x, y, z], a point the plane passes through, in
+  the model's own units (scale_unit). With scope "limb" (the default) the cut goes through the one limb
+  the plane crosses nearest `at` (put `at` in the middle of the limb); "all" cuts everywhere the plane
+  crosses the model. A cut with a ball or posable ball needs scope "limb".
+  joint: {"mode": "auto", "kind": K} lets Meshwright place the joints. K is "none" (flat faces, to glue),
+  "tab" (one locking tab on each separate outline of the cut), "pin", "dowel", "snap" (snap pin), "ball"
+  (a ball joint that clicks into a socket) or "posable" (the ball that tilts a long way; add "fit":
+  "hold" for Poseable, a close fit meant to hold a pose, or "free", a loose fit so the limb swings;
+  default "hold"). Or {"mode": "hand", "items": [...]} (up to 24; an empty list is no joint) places each
+  joint yourself. Each item is {"id", "kind", "u", "v", "angle_deg", "width_mm", "thick_mm",
+  "diameter_mm", "depth_mm", "clearance_mm", "ridge", "flip"}: kind is "tab", "pin", "dowel", "snap",
+  "ball" or "posable"; u and v are millimetres from `at` along the frame's u and v directions that
+  preview_cuts returns (cuts[].frame); angle_deg turns a tab on the face; width_mm and thick_mm are a
+  tab's size; diameter_mm is a round joint's (a posable ball's is the ball); depth_mm the peg's length
+  (not for a ball); a size left 0 is worked out for that place, and preview_cuts says how large each can
+  be (joints[].limits). clearance_mm is the room each side, 0 to 1 (a posable ball 0 to 0.6); leave it out
+  to use the one kept for the printer with a fit test strip, else the usual for its kind. ridge (a tab,
+  default true) is the click ridge; flip true puts the peg on the part that moves away, false (the
+  default) on the part that stays (a dowel has none). A posable item takes only u, v, diameter_mm,
+  clearance_mm, "fit", flip (leave it out or null and Meshwright picks the side that tilts further) and
+  "placed" (true to keep u and v where given; otherwise it places the ball). A ball or posable ball must
+  be the only joint on its cut.
+scale_unit: what one unit of the model is ("mm", "cm", "in"); every size in the result is in millimetres.
+printer_id: whose joints these are (from list_printers or list_my_printers): its kind (filament or
+  resin), its finest line and the clearances kept for it. Its size is never used; for cuts chosen by size
+  use cut_to_fit. Empty: the printer last used with check_printer, else a generic filament printer."""
+
+RULES = """\
+How to use cuts: the person decides where to cut and which joint each cut has; do not choose cuts from
+the printer's size (cut_to_fit does that, and has no joints). Show them preview_cuts and let them agree
+before make_cuts. No joint is promised to hold or to click: that depends on the printer and the material,
+and nothing here has been test-printed, so say so, and suggest a fit test strip (fit_strip) first."""
+
+
+def _with_cuts(fn):
+    def indented(text):
+        return text.replace("\n", "\n    ")
+    fn.__doc__ = fn.__doc__.replace("{CUTS}", indented(CUTS_FIELDS)).replace("{RULES}", indented(RULES))
+    return fn
+
+
+def _brief_preview(out: dict) -> dict:
+    """preview_cuts without the drawing data: each joint's shape and each cut's outline are the window's."""
+    out = dict(out)
+    shown = []
+    for c in out.get("cuts") or []:
+        c = dict(c)
+        c["outline_loops"] = len(c.pop("outline", None) or [])
+        c["joints"] = [{k: v for k, v in j.items() if k != "shape"} for j in c.get("joints") or []]
+        shown.append(c)
+    if "cuts" in out:
+        out["cuts"] = shown
+    return out
+
+
+@mcp.tool(**_hints("Preview drawn cuts", **LOOK))
+@_with_cuts
+async def preview_cuts(cuts: list[dict], ctx: Context, scale_unit: str = "mm", printer_id: str = "") -> str:
+    """What cuts would do, without cutting: for each, whether it can be made (ok), its area_mm2 and how
+    thick the model is there (thickness_mm), its frame (origin, u, v, n: the directions a hand-placed
+    joint's u and v follow), its joints with every size filled in (joints[]: kind, u, v, diameter_mm,
+    depth_mm, clearance_mm, ok, and limits, the range each size can take) and its problems in plain
+    words: level "stop" means it cannot be made as it is (what to change is in the message), "note" is
+    good to know. Also parts: how many parts the cuts make together (dowels not counted). Changes
+    nothing and writes nothing to the log. Each cut's own plane and joints are worked out against the
+    others, so cuts that cross inside the model, or leave nothing between them, are reported on both.
+
+    {CUTS}
+
+    {RULES}"""
+    out = await _run(ctx, service.preview_cuts, cuts, scale_unit, printer_id, raw=True)
+    return json.dumps(_strip(_brief_preview(out)), indent=1, default=str)
+
+
+@mcp.tool(**_hints("What the cuts save", **LOOK))
+@_with_cuts
+async def cuts_savings(cuts: list[dict], ctx: Context, scale_unit: str = "mm", printer_id: str = "") -> str:
+    """What making these cuts would save in supports: the space under overhangs and the height, for the
+    model whole against its parts, each laid its best way up. Returns before (support_cm3, height_mm),
+    after (support_cm3, tallest_mm), saved_percent (null where the model needed under 0.5 cm³; negative
+    where the parts need more), the number
+    of parts, and a note. It is not a slicer's figure and the note says so: use it to compare, never to
+    buy filament or resin by. Refused in words, with nothing changed, where preview_cuts reports a stop.
+    Changes nothing; may take several seconds.
+
+    {CUTS}"""
+    return await _run(ctx, service.cuts_savings, cuts, scale_unit, printer_id, heavy="cuts_savings")
+
+
+@mcp.tool(**_hints("Check how far a posable ball moves", **LOOK))
+@_with_cuts
+async def check_motion(cuts: list[dict], cut_id: str, ctx: Context, scale_unit: str = "mm",
+                       printer_id: str = "") -> str:
+    """How far the posable ball of one cut lets its limb move, measured on the parts as they would be made
+    with all of `cuts` (cut_id: that cut's id; it must have a posable ball). Returns tilt (smallest_deg
+    and largest_deg: the tilt each way before something touches, depending on which way it leans, and
+    rows, one per direction), whether it turns all the way round, pull (whether the limb pulls straight
+    off, with a message), gap_mm (the widest gap at the edge when it is straight: oval or leaning limbs
+    leave a wider one), a message and notes. This is geometry measured on the model, not a print:
+    whether a printed joint holds a pose is not known. Changes nothing; takes a few seconds on a big
+    model.
+
+    {CUTS}"""
+    return await _run(ctx, service.check_motion, cuts, cut_id, scale_unit, printer_id, heavy="check_motion")
+
+
+@mcp.tool(**_hints("Make the drawn cuts", **EDIT))
+@_with_cuts
+async def make_cuts(cuts: list[dict], ctx: Context, gap_mm: float | None = None, labels: bool = False,
+                    label_height_mm: float = 0.0, scale_unit: str = "mm", printer_id: str = "") -> str:
+    """Make every cut in `cuts` at once, each part closed, with its joints, the parts moved apart by
+    gap_mm (default 5; more where a peg needs the room to come clear, so each cut reports its own
+    gap_mm). All the cuts are planned on the model as it is, so their order does not matter. Anything
+    preview_cuts calls a "stop" refuses the whole call by cut name, and nothing is changed. All the cuts
+    are one step: one undo takes everything back. labels: the same letter cut into both faces of each cut
+    (A, B, C...; label_height_mm 0 = the largest that fits, else at least the printer's smallest readable
+    letter). Give make_cuts the same printer_id and cuts that preview_cuts was shown, so what is made is
+    what was shown. The result's made reports parts, gap_mm, dowels, notes and, for each cut, its id,
+    name, joint, how many joints, gap_mm and notes; a posable ball also gives tilt (smallest_deg,
+    largest_deg, measured on the parts, left out on a very large model: use check_motion) and
+    gap_edge_mm. Afterwards list_parts, lay_out_parts and export_by_printer work on the parts.
+
+    {CUTS}
+
+    {RULES}"""
+    spec = {"height_mm": label_height_mm} if labels else None
+    return await _run(ctx, service.make_cuts, cuts, gap_mm, spec, scale_unit, printer_id, heavy="make_cuts")
+
+
+# ---------------------------------------------------------------- fit test strip
+FIT_KINDS = ("tab", "pin", "dowel", "snap", "ball", "posable_hold", "posable_free")
+
+
+@mcp.tool(**_hints("Make a fit test strip"))
+async def fit_strip(kind: str, ctx: Context, printer_id: str = "", centre_mm: float | None = None) -> str:
+    """Make a small test print for one kind of joint on one printer and save it as an STL in a temporary
+    folder: a bar with five holes at rising clearances, numbered from 1, and the peg (or a numbered peg for
+    each hole) to try in them. kind: "tab", "pin", "dowel", "snap", "ball", "posable_hold" (the posable
+    ball, Poseable) or "posable_free" (Free). printer_id from list_printers or list_my_printers; empty: the
+    printer last used with check_printer. centre_mm: the clearance (each side) the five are spread round, for
+    a second strip; empty: the usual for this joint and kind of printer. Returns steps (the five clearances in
+    order, mm each side; hole 1 has the first), current_mm (the one in use now), file (the path of the saved
+    STL: this tool does not open it or print it, so tell the person where it is and have them open it in
+    their slicer), size_mm, notes, warnings (for example the strip is bigger than the plate) and message
+    (what the person does with it). Needs no open model and does not touch one. The gap the strip finds is
+    for the material and print settings it is printed with; another filament or resin may need a strip of its
+    own. Nothing here has been test-printed."""
+    return await _run(ctx, service.fit_strip, kind, printer_id, None if centre_mm is None else float(centre_mm),
+                      heavy="fit_strip", about_model=False)
+
+
+@mcp.tool(**_hints("Clearance kept for each joint", **LOOK))
+async def fit_strip_current(ctx: Context, printer_id: str = "") -> str:
+    """The clearance (mm each side) used now for each kind of joint on this printer: clearances is
+    {kind: {"mm", "remembered"}} for tab, pin, dowel, snap, ball, posable_hold and posable_free, where
+    remembered true means the person settled on it with a fit test strip, and false that mm is the usual one
+    for this kind of printer. printer_id as for fit_strip. Changes nothing."""
+    return await _run(ctx, service.fit_strip_current, printer_id, about_model=False)
+
+
+@mcp.tool(**_hints("Keep the answer to a fit test strip", idempotent=True))
+async def fit_strip_answer(kind: str, steps: list[float], answer: int | str, ctx: Context,
+                           printer_id: str = "") -> str:
+    """Keep what the person found after printing and trying a fit test strip. Only call this with what the
+    person says they felt: never guess an answer, never try one to see what happens, because a number kept is
+    used by every cut for that printer and that joint from then on. kind and printer_id as in the fit_strip
+    call; steps: that call's steps; answer: the number of the hole (1 to 5) that fitted best, or "all loose"
+    (every one was too slack) or "all tight" (none went in). A number is kept at once for this printer and
+    joint (a printer from list_printers or list_my_printers is needed; a kept one replaces the one before);
+    "all loose" and "all tight" keep nothing and leave what was kept as it was. Returns clearance_mm (null
+    for "all loose" and "all tight"), remembered, next_steps (the clearances of a further strip to print, or
+    null) with next_centre_mm (pass it to fit_strip as centre_mm), and a message to tell the person. A number
+    at the end of the strip is still kept, as the best so far, and a further strip is offered. How well a
+    joint holds depends on the printer and the material; the strip finds the gap that fits best, and does not
+    promise a click or a hold."""
+    return await _run(ctx, service.fit_strip_answer, kind, printer_id, steps, answer, about_model=False)
 
 
 @mcp.tool(**_hints("List the parts", **LOOK))

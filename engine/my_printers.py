@@ -18,6 +18,16 @@ import uuid
 from engine import printers, settings
 
 KEY = "my_printers"
+# The clearance a person settled on for each kind of joint, per printer, as {printer: {kind: {"mm":
+# mm, "technology": "fdm" or "resin"}}}: a printer of one's own can be changed from filament to resin,
+# and a gap tried in one says nothing about the other. Saved by an older version: just the mm.
+# A key of its own, not a field of each printer: a printer from the bundled list has no entry in
+# My printers to carry one. A settings file from before this has none, and reads as none.
+CLEARANCE_KEY = "joint_clearances"
+JOINT_KINDS = ("tab", "pin", "dowel", "snap", "ball", "posable_hold", "posable_free")
+CLEARANCE_MM = (0.0, 1.0)
+# A posable ball with more would leave its socket (joint_ball.CLEARANCE_MAX_MM), so one kept would stop every cut.
+POSABLE_MOST_MM = 0.6
 MAX_PRINTERS = 24
 MAX_SPOOLS = 32
 NAME_MAX = 40
@@ -182,6 +192,14 @@ def save(raw: dict, merge: bool = False) -> dict:
                 raise MyPrinterError(f"Up to {MAX_PRINTERS} printers. Remove one you no longer have first.")
             kept.append(entry)
         else:
+            if kept[at]["technology"] != entry["technology"]:
+                # Numbers from before the technology was kept with them were tried on the printer as it was.
+                remembered = _clearances()
+                row = remembered.get(printers.MINE_PREFIX + entry["id"], {})
+                if any(e["technology"] is None for e in row.values()):
+                    for e in row.values():
+                        e["technology"] = e["technology"] or kept[at]["technology"]
+                    _keep_clearances(remembered)
             kept[at] = entry
         settings.put(KEY, kept)
     return {"printer": entry, "printers": listing()}
@@ -197,6 +215,10 @@ def remove(printer_ref: str) -> dict:
         if len(left) == len(kept):
             raise MyPrinterError("There is no printer by that name in My printers.")
         settings.put(KEY, left)
+        gone = {printers.MINE_PREFIX + e["id"] for e in kept} - {printers.MINE_PREFIX + e["id"] for e in left}
+        remembered = _clearances()
+        if gone & set(remembered):
+            _keep_clearances({k: v for k, v in remembered.items() if k not in gone})
     return {"removed": len(kept) - len(left), "printers": listing()}
 
 
@@ -204,3 +226,100 @@ def get(printer_ref: str) -> dict | None:
     """One of my printers by id or nickname, or None."""
     ref = str(printer_ref or "").strip().lower()
     return next((e for e in listing() if ref in (e["id"], e["machine_id"], e["nickname"].lower())), None)
+
+
+# ---------------------------------------------------------------- joint clearances
+def _clearances() -> dict:
+    """
+    Every clearance kept, as {printer: {kind: {"mm", "technology"}}}, the technology None where an older
+    version kept only the number; a hand edit that is not one is not read.
+    """
+    kept = settings.get(CLEARANCE_KEY)
+    out = {}
+    for ref, row in (kept.items() if isinstance(kept, dict) else []):
+        if not isinstance(ref, str) or not isinstance(row, dict):
+            continue
+        good = {}
+        for kind, entry in row.items():
+            mm, tech = (entry.get("mm"), entry.get("technology")) if isinstance(entry, dict) else (entry, None)
+            if kind in JOINT_KINDS and isinstance(mm, (int, float)) and not isinstance(mm, bool) \
+                    and math.isfinite(mm) and CLEARANCE_MM[0] <= mm <= _most_clearance(kind) \
+                    and (tech in ("fdm", "resin") or not isinstance(entry, dict)):
+                good[kind] = {"mm": float(mm), "technology": tech}
+        if good:
+            out[ref] = good
+    return out
+
+
+def _keep_clearances(kept: dict) -> None:
+    """Write them back, each as it was kept: the number alone where its technology is not known."""
+    settings.put(CLEARANCE_KEY, {ref: {kind: e if e["technology"] else e["mm"] for kind, e in row.items()}
+                                 for ref, row in kept.items() if row} or None)
+
+
+def _technology(ref: str) -> str:
+    """Filament or resin, for a key `_clearance_ref` gave."""
+    return str((printers.find(ref) or {}).get("technology") or "fdm").lower()
+
+
+def _most_clearance(kind: str) -> float:
+    return POSABLE_MOST_MM if kind.startswith("posable") else CLEARANCE_MM[1]
+
+
+def _clearance_ref(printer_ref) -> str | None:
+    """The key a printer's clearances are kept under: its catalogue id for a printer of the list
+    (creality|k1), my|<id> for one of My printers (by that, its id or its nickname); None when
+    there is no such printer."""
+    ref = str(printer_ref or "").strip().lower()
+    if not ref:
+        return None
+    if ref.startswith(printers.MINE_PREFIX):
+        return ref if any(printers.MINE_PREFIX + e["id"] == ref for e in stored()) else None
+    if printers.find_base(ref) is not None:
+        return ref
+    mine = next((e for e in stored() if ref in (e["id"], e["nickname"].lower())), None)
+    return printers.MINE_PREFIX + mine["id"] if mine else None
+
+
+def _joint_kind(kind) -> str:
+    wanted = str(kind or "").strip().lower()
+    if wanted not in JOINT_KINDS:
+        shown = _text(kind, 20)
+        raise MyPrinterError("A joint is a tab, pin, dowel, snap, ball or posable ball: "
+                             + (f"'{shown}' is not one." if shown else "say which."))
+    return wanted
+
+
+def joint_clearance(printer_id: str, kind: str) -> float | None:
+    """The clearance (mm, each side) this person settled on for this kind of joint on this
+    printer (from the printer list, or one of My printers by its my|... id), or None when none is
+    kept, the printer is not known, or `kind` is not a joint (tab, pin, dowel, snap, ball, posable_hold, posable_free)."""
+    wanted = str(kind or "").strip().lower()
+    ref = _clearance_ref(printer_id)
+    if ref is None or wanted not in JOINT_KINDS:
+        return None
+    entry = _clearances().get(ref, {}).get(wanted)
+    if entry is None or entry["technology"] not in (None, _technology(ref)):
+        return None                                      # settled on when this printer was of the other kind
+    return entry["mm"]
+
+
+def remember_clearance(printer_id: str, kind: str, mm) -> None:
+    """Keep `mm` (0 to 1; a posable ball's to 0.6) as the clearance for this kind of joint on this printer, with the other
+    settings, so it is there after a restart and an update. `mm` None (or empty) forgets it.
+    Raises MyPrinterError in words for a printer or joint not known or a number out of range."""
+    with _lock:
+        ref = _clearance_ref(printer_id)
+        if ref is None:
+            raise MyPrinterError("That printer is not in the list or in My printers. Choose one from the printer "
+                                 "list, or add your own printer first.")
+        wanted = _joint_kind(kind)
+        value = _number(mm, "The clearance", CLEARANCE_MM[0], _most_clearance(wanted), None, " mm")
+        kept = _clearances()
+        row = dict(kept.get(ref, {}))
+        if value is None:
+            row.pop(wanted, None)
+        else:
+            row[wanted] = {"mm": value, "technology": _technology(ref)}
+        kept[ref] = row
+        _keep_clearances(kept)

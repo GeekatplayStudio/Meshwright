@@ -51,6 +51,8 @@
         'mixing_card',
         // Calibrating to that card: about the printer and its filaments, never one model.
         'read_mixing_card', 'fit_mixing_calibration', 'mixing_calibration', 'forget_mixing_calibration',
+        // A fit test strip is made from no model, and its answer is about the printer.
+        'fit_strip', 'fit_strip_current', 'fit_strip_answer',
     ]);
 
     // Quick looks that change nothing, which the card asks for again whenever its tab is
@@ -58,11 +60,13 @@
     // Fit your printer in Cut, the overhangs and the ways up in Stand for printing; the saving
     // worked out in Hollow and the printers in Compare printers are simply asked for again,
     // or shown from what that card keeps for the tab; the places Split a figure finds are
-    // dropped with their tab, so there is nothing to go back to). An answer that
+    // dropped with their tab, so there is nothing to go back to; the cuts drawn in Draw cuts
+    // are kept with it, and looked at again when it is shown). An answer that
     // comes back after its tab was left is dropped without a word: no toast, and the
     // tab is not marked as changed.
     const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options',
-        'hollow_preview', 'compare_printers', 'parts_overview', 'figure_cuts']);
+        'hollow_preview', 'compare_printers', 'parts_overview', 'figure_cuts',
+        'cut_from_line', 'preview_cuts', 'cuts_savings', 'check_motion']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.
@@ -73,6 +77,7 @@
         weld_pieces: 'Welding pieces', cut_plane: 'Cutting', cut_flat_bottom: 'Cutting a flat bottom',
         cut_to_fit: 'Cutting to fit the printer', lay_out: 'Laying out the parts',
         figure_cuts: 'Finding the head, arms and legs', split_figure: 'Splitting the figure',
+        make_cuts: 'Making the cuts', check_motion: 'Checking how far it moves',
         move_pieces: 'Moving pieces', unwrap_model_uvs: 'UV unwrap', generate_pbr_maps: 'Making texture maps',
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
@@ -92,8 +97,58 @@
         add_drain_hole: 'Drilling the drain hole',
     };
 
+    const UNITS = ['mm', 'cm', 'in'];
+    const REMEMBER_UNITS = 'meshwright.tab-units';
+    const UNITS_MAX = 60;        // tabs whose unit is remembered: the latest ones
+
     const logic = {
         GLOBAL, DOING, QUIET,
+
+        /* What one unit of a tab's model is: its own choice in Export's "Model made in", or,
+           while it has none, what the box says (a model just opened starts with that). */
+        unitOf(own, box) {
+            return UNITS.includes(own) ? own : UNITS.includes(box) ? box : 'mm';
+        },
+
+        /* The units kept for next time, as [{id, file, unit}]; whatever is not one is left out. */
+        readUnits(text) {
+            let raw = null;
+            try { raw = JSON.parse(text || 'null'); } catch { /* not ours: start afresh */ }
+            return (Array.isArray(raw) ? raw : []).filter(e => e && UNITS.includes(e.unit) && typeof e.file === 'string')
+                .map(e => ({ id: String(e.id), file: e.file, unit: e.unit }));
+        },
+
+        fileOf(info) { return String((info && (info.file_path || info.name)) || ''); },
+
+        /* The kept list with these open tabs ([{id, file, unit}]) first. */
+        keepUnits(kept, open) {
+            const mine = new Set(open.map(e => JSON.stringify([e.id, e.file])));
+            return [...open, ...kept.filter(e => !mine.has(JSON.stringify([e.id, e.file])))].slice(0, UNITS_MAX);
+        },
+
+        /* The unit a tab had before the page was loaded again, or before Meshwright was closed,
+           when the tabs come back numbered afresh: its own entry, else the latest for its file. */
+        recallUnit(kept, info) {
+            const file = logic.fileOf(info);
+            const of = kept.filter(e => file && e.file === file);
+            const found = of.find(e => e.id === String(info.id)) || of[0];
+            return found ? found.unit : '';
+        },
+
+        /* What closing a tab would lose, in words; '' when nothing. `cuts`: drawn in Draw cuts
+           and not made. */
+        closeLoses(info, cuts = 0) {
+            const out = [];
+            if (logic.needsConfirm(info)) {
+                out.push(info.undone ? 'Every change was undone, so it is as it was opened, but closing also discards the changes Redo could bring back.'
+                    : 'The changes made to it and its undo history are discarded. Export it first if you want to keep the result.');
+            }
+            if (cuts > 0) {
+                out.push(`${cuts === 1 ? 'The cut you drew has not been made, and is lost' : `The ${cuts} cuts you drew have not been made, and are lost`}. `
+                    + `To make ${cuts === 1 ? 'it' : 'them'} first, keep working and press Make in Draw cuts.`);
+            }
+            return out;
+        },
 
         isGlobal(name) {
             return GLOBAL.has(name) || GLOBAL_PREFIXES.some(p => String(name).startsWith(p));
@@ -385,6 +440,63 @@
         return run;
     }
 
+    /* ---------- what one unit of each model is ---------- */
+    /* Export's "Model made in" is one box on the page, and every size in millimetres is
+       worked out from it (the fit, the joins, the base, the cost, the saved file). It belongs
+       to the model, not to the window: it is kept with the tab, and put back with it. */
+    let unitMoved = false;       // the box says something else than the cards last worked with
+
+    const unitShown = () => ($('selUnit') ? $('selUnit').value : 'mm');
+
+    /* The tab on screen is `id` from here on: the box says its unit before anything about it
+       is asked or drawn. The cards are told once its model is there (tellUnit). */
+    function putUnit(id) {
+        const v = views.get(id), box = $('selUnit');
+        if (!v || !box) return;
+        v.unit = logic.unitOf(v.unit, box.value);
+        if (box.value === v.unit) return;
+        box.value = v.unit;
+        unitMoved = true;
+    }
+
+    /* As if it had been chosen by hand: whatever shows a size works it out again. */
+    function tellUnit() {
+        const box = $('selUnit');
+        if (!unitMoved || !box) return;
+        unitMoved = false;
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    /* Chosen by hand: it is the tab on screen's. */
+    function unitChosen() {
+        const v = active && views.get(active);
+        if (v) v.unit = logic.unitOf(unitShown(), v.unit);
+        saveUnits();
+    }
+
+    /* Kept with the page's other small things, so the tabs have them again after the page is
+       loaded again or Meshwright is started again. */
+    function keptUnits() {
+        try { return logic.readUnits(localStorage.getItem(REMEMBER_UNITS)); } catch { return []; }
+    }
+
+    function saveUnits() {
+        const open = order.map(id => views.get(id)).filter(v => v && !v.pending && v.info && UNITS.includes(v.unit) && logic.fileOf(v.info))
+            .map(v => ({ id: v.id, file: logic.fileOf(v.info), unit: v.unit }));
+        if (!open.length) return;
+        try { localStorage.setItem(REMEMBER_UNITS, JSON.stringify(logic.keepUnits(keptUnits(), open))); } catch { /* a convenience, not a requirement */ }
+    }
+
+    /* A file does not say what it is made in, so a new one takes what the box says. Said when
+       that is not the usual millimetres: nothing else on screen would show it. */
+    function sayUnit() {
+        const box = $('selUnit');
+        if (!box || box.value === 'mm') return;
+        const label = box.options && box.options[box.selectedIndex] ? box.options[box.selectedIndex].textContent : box.value;
+        toast('opened-unit', { kind: 'info', ms: 12000, title: `Opened as ${label.trim().toLowerCase()}, like the last model`,
+            body: 'If that is wrong, change Model made in, under Export file.' });
+    }
+
     /* ---------- what the strip can do right now ---------- */
     function lockReason() {
         const pack = $('btnPack');
@@ -569,10 +681,15 @@
         try { res = await a.tabs_list(); } catch { return null; }
         if (!res || !res.success || !Array.isArray(res.tabs)) return null;
         const seen = new Set();
+        let units = null;
         for (const info of res.tabs) {
             seen.add(info.id);
             let v = views.get(info.id);
-            if (!v) { v = { id: info.id, inflight: 0 }; views.set(info.id, v); }
+            if (!v) {
+                units = units || keptUnits();
+                v = { id: info.id, inflight: 0, unit: logic.recallUnit(units, info) || unitShown() };
+                views.set(info.id, v);
+            }
             v.info = info;
             v.name = info.name || v.name;
         }
@@ -647,6 +764,7 @@
         try { if (window.meshwrightMarquee) window.meshwrightMarquee.cancel(); } catch { /* go on */ }
         try { if (window.meshwrightCut) window.meshwrightCut.leave(); } catch { /* go on */ }
         try { if (window.meshwrightFigureSplit && window.meshwrightFigureSplit.leave) window.meshwrightFigureSplit.leave(); } catch { /* go on */ }
+        try { if (window.meshwrightDrawCuts && window.meshwrightDrawCuts.leave) window.meshwrightDrawCuts.leave(); } catch { /* go on */ }
         try { if (window.meshwrightStand) window.meshwrightStand.leave(); } catch { /* go on */ }
         if (!v || !vw || !vw.mesh || !app().hasModel) return;
         const snap = fn => { try { return fn(); } catch { return null; } };
@@ -831,6 +949,7 @@
         if (res.busy) { setWaiting(id); paint(id); return; }
         stopWaiting();
         await present(id, res, slot);
+        tellUnit();
         render();
         revealActive();
         scheduleList(400);
@@ -845,6 +964,7 @@
             if (active && active !== id && waiting !== active) leave(active);
             if (waiting && waiting !== id) stopWaiting();
             active = id;
+            putUnit(id);
             render();
             revealActive();
             await fetchTab(id);
@@ -865,6 +985,7 @@
         }
         if (res.active !== active) {
             active = res.active;
+            putUnit(active);
             render();
             await fetchTab(res.active);
         }
@@ -889,8 +1010,9 @@
 
     /* A model the engine has just opened (or switched to, for a file already open)
        becomes the tab on screen. `draw` puts it on screen. Runs after any switch
-       still under way, so two models are never drawn over each other. */
-    function adopt(res, draw) {
+       still under way, so two models are never drawn over each other. `unit`: what the
+       file is made in, where that is known (a fit test strip is always in millimetres). */
+    function adopt(res, draw, { unit = '' } = {}) {
         return serial(async () => {
             const id = res && res.tab_id ? String(res.tab_id) : null;
             if (!id) { if (draw) await draw(); return; }
@@ -903,8 +1025,13 @@
                 order.splice(at, 0, id);
             }
             active = id;
+            // A file just opened starts with what the box says; one already open has its own.
+            if (!res.focused_existing) v.unit = logic.unitOf(unit, unitShown());
+            putUnit(id);
+            if (!res.focused_existing && !unit) sayUnit();
             if (res.focused_existing) {
                 await present(id, res);
+                tellUnit();
             } else {
                 // A file opened into this tab: whatever view the tab had was of another model.
                 v.view = null;
@@ -922,10 +1049,12 @@
                 forget(id);                  // any copy kept for this tab is of the old file
                 if (draw) await draw();
                 onScreen = id;
+                tellUnit();
             }
             render();
             revealActive();
             await refreshList();
+            saveUnits();
         });
     }
 
@@ -942,14 +1071,13 @@
             return;
         }
         const name = v.name || 'this model';
-        const changed = logic.needsConfirm(info);
-        if (!changed && !force) { serial(() => doClose(id)); return; }
+        const drawn = window.meshwrightDrawCuts;
+        const loses = logic.closeLoses(info, drawn && drawn.unmade ? drawn.unmade(id, info.state_id) : 0);
+        if (!loses.length && !force) { serial(() => doClose(id)); return; }
         const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-        app().openModal(changed ? `Close ${name}?` : 'Close the model?',
+        app().openModal(loses.length ? `Close ${name}?` : 'Close the model?',
             `<p><strong>${esc(name)}</strong> will be closed.</p>
-             <p>${!changed ? 'Nothing has been changed, so nothing is lost.'
-                 : info && info.undone ? 'Every change was undone, so it is as it was opened, but closing also discards the changes Redo could bring back.'
-                 : 'The changes made to it and its undo history are discarded. Export it first if you want to keep the result.'}</p>`,
+             ${(loses.length ? loses : ['Nothing has been changed, so nothing is lost.']).map(t => `<p>${t}</p>`).join('')}`,
             [{ label: 'Keep working' }, { label: 'Close it', primary: true, action: () => serial(() => doClose(id)) }]);
     }
 
@@ -959,11 +1087,16 @@
         const wasActive = id === active;
         const real = order.filter(x => views.has(x) && !views.get(x).pending);
         const next = logic.nextActive(real, id, active);
+        // As when switching: from here on the engine may already have another model active, and
+        // nothing still on the page may act on that one.
+        const left = wasActive && waiting !== id;
+        if (left) leave(id, { picture: false });
         let res;
         try { res = await a.tab_close(id); } catch (e) { res = { success: false, error: e.message }; }
         if (!res || res.success === false) {
             toast('tab-close', { kind: 'error', title: `Could not close ${nameOf(id)}`, body: (res && res.error) || 'Try again.', ms: 9000 });
             await resync();
+            if (left && active === id) await fetchTab(id);      // still here after all: as it was
             return;
         }
         const name = nameOf(id);
@@ -985,6 +1118,7 @@
         if (wasActive) {
             if (waiting === id) stopWaiting();
             active = res.active && views.has(res.active) ? res.active : next;
+            putUnit(active);
             render();
             revealActive();
             await fetchTab(active);
@@ -1362,6 +1496,7 @@
     function start() {
         build();
         render();
+        if ($('selUnit')) $('selUnit').addEventListener('change', unitChosen);
         // Once the engine is there: its tabs, and if the page was reloaded with models
         // already open (F5), the one the engine has on screen is drawn again.
         let greeted = false;
@@ -1373,6 +1508,7 @@
             if (res && res.active && !active && views.has(res.active)
                 && !order.some(id => views.get(id) && views.get(id).pending)) {
                 active = res.active;
+                putUnit(active);
                 render();
                 serial(() => fetchTab(res.active));
             }

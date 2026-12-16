@@ -173,7 +173,8 @@ left out and a message names it, says which file is wrong and where its files ar
 tabs still come back. Its original file is untouched, so you can open it again.
 
 Closing a tab yourself always deletes its saved copy: only the tabs open when Meshwright closed come
-back. Models from Meshwright 2.2.0 left behind by a crash are still offered back as before.
+back. Cuts drawn in **Draw cuts** and not made yet are not kept: closing their tab asks first, but
+closing Meshwright does not, so press **Make** before you close it. Models from Meshwright 2.2.0 left behind by a crash are still offered back as before.
 
 ## The panel
 
@@ -318,6 +319,9 @@ export comes out turned.
 
 The **Cut** card cuts the model with a flat plane, and closes the cut so each part is a solid of
 its own. While the card is open, the plane shows in the viewport; drag it, or use the slider.
+Further down the card: **Draw cuts** (several cuts drawn across limbs, each with its own joint),
+**Fit test strip** (to find the gap your printer needs), **Split a figure**, **Flat bottom** and
+**Fit your printer**.
 
 **Cut into parts** is for a model too tall for your printer, or one that prints better in two
 halves:
@@ -351,7 +355,8 @@ halves:
     is 4 to 16 mm across, worked out from the cut face or typed in **Size across**, and the part
     behind the cut face must be deep enough for the socket; where it is not, the result says so.
     There is no dovetail: across a flat cut it has to slide in from the side, which a cut through
-    a figure rarely leaves room for.
+    a figure rarely leaves room for. For a limb that tilts much further, see **The posable ball**
+    below.
 
   Meshwright puts the pin where the cut face has the most room, and a second, smaller **key pin**
   as far from it as it can where the part behind is deep enough, so the parts cannot be put
@@ -361,7 +366,8 @@ halves:
   **Size across** is worked out from the cut face (leave it empty), or type one, 2 to 20 mm.
   **Clearance** is the gap on each side between a pin and its hole: 0.2 mm on a filament printer
   and 0.1 mm on a resin printer to start, which is the same as the gap in the file, exactly. If
-  your pins come out too tight, raise it by 0.05 mm and cut again.
+  your pins come out too tight, raise it by 0.05 mm and cut again, or find the right gap with the
+  **Fit test strip** below and type it in here: this box does not use the gap a strip kept.
   Where the cut face is too narrow, or the part behind it too thin, for a hole with a sturdy wall
   round it (three of your printer's finest lines, at least 1 mm), Meshwright says so and changes
   nothing: move the cut to a thicker place, or cut without pins. *Cut to fit* does not add pins yet.
@@ -389,6 +395,216 @@ below is thrown away. Undo puts it back.
 If the model has holes where the cut goes, the cut face cannot be closed, and Meshwright says so
 and changes nothing: run **Repair** first, then cut.
 
+### Draw cuts — a line across a limb
+
+For a wrist, a neck, a waist: draw the cut where you want it, choose a joint for it, look at what
+Meshwright makes of it, and only then press **Make**. Open **Draw cuts** on the **Cut** card. Nothing
+is cut until you press Make.
+
+1. Press **Draw a cut**. Click one side of the limb, then the other. A line follows the pointer
+   between the two clicks, and you can still turn and zoom the view. **Esc** stops. The cut goes
+   through the model along your line, straight in the direction you are looking, so turn the view
+   until the line lies across the limb. If the line runs straight away from you, Meshwright asks
+   you to turn the model and draw it again.
+   Without a mouse, **Or add a level cut without drawing** adds a level cut through the middle of
+   the model, which you move and tilt by typing.
+2. The cut appears on the model as it would be made: the outline of its face, a see-through sheet it
+   lies in, and its joints. It starts with a **Locking tab**. The list under the button has a row
+   for it: a tick, a name you can click to change (up to 40 characters), what its joint is, and the
+   buttons **Change**, **Show** and **Remove**. **Show** takes the view to the cut; press it again,
+   or **Esc**, to go back.
+3. Draw as many as you like, up to 24 for one **Make**. Under the list, Meshwright says how many
+   parts they give, for example *These 3 cuts give 4 parts.* Only ticked cuts are made.
+4. Press **Change** to adjust a cut. Drag the round handles on the model, or type the same thing:
+   - **Move from where it was drawn (mm)**, and two tilt boxes from -90 to 90 degrees (named for the
+     way the cut lies, such as *Tilt up or down (°)* and *Turn left or right (°)*).
+   - **Through this limb only** (to start with) cuts the one limb your line crossed: a hand hanging
+     beside the hip is left alone. **Through the whole model** cuts everywhere the plane crosses it,
+     as a waist cut through both legs.
+   - **Joint**: the choice below.
+5. Each cut is checked as you change it. What is wrong is written beside the cut, or beside the
+   joint it is about: **Needs a change.** means it cannot be made as it is; **Good to know.** is a
+   note.
+6. Press **Make** (it reads *Make 3 cuts*). Every ticked cut is made in one step. Each part is closed
+   flat, each joint is put in, and the parts are moved apart: 5 mm to start, more where a peg needs
+   room to come clear (the result says how far). Faces no cut touches keep their texture, colours
+   and filaments. **Undo** puts the model back as it was, and your list of cuts with it.
+
+The order of the list does not matter: every cut is planned on the model as it is now, so each plane
+goes where you drew it. To cut a part again, make the first cuts and draw the next ones on the parts.
+
+The joints are made for the printer chosen in **Print check**: filament or resin, how fine a line it
+can print (the wall round a hole is three of its finest lines, at least 1 mm), and any gap you have
+settled with a fit test strip (below). Its size does not matter here: to cut a model into parts that
+fit a printer, use **Cut to fit**. With no printer chosen, Meshwright works for a filament printer
+with 0.4 mm lines.
+
+### Choosing a joint
+
+The **Joint** box on a cut has **None**, **Auto: locking tab**, **Auto: pins**, **Auto: dowels**,
+**Auto: snap pins**, **Auto: ball joint** and **Auto: posable ball**. On Auto, Meshwright chooses the
+places and the sizes. A cut you place by hand reads **Placed by hand**.
+
+| Joint | What it is | What it is for |
+|---|---|---|
+| **None** | Flat faces with nothing between them | Parts you will glue |
+| **Locking tab** | A flat tab on one part and a slot in the other. It goes in one way round only and cannot turn. It has a small ridge on both wide sides, so it can hold without glue (**Click ridge**, which you can turn off). Auto puts one tab on each separate outline of the cut | A statue or a fixed pose |
+| **Pins** | Round pegs on one part, holes in the other | Parts that must line up; a little glue if you like |
+| **Dowels** | Holes in both parts, and loose dowels printed beside the model | A part that lies with its cut face down |
+| **Snap pins** | Pegs with a ridge that press into grooved holes | Parts you want to hold without glue |
+| **Ball joint** | A ball on a neck that presses into a socket, so the part turns. The flat cut faces meet after about 16 to 19 degrees | A limb that needs a little movement |
+| **Posable ball** | A ball whose two cut faces are rounded, so the limb tilts much further | An arm, a head or a leg you want to pose (see below) |
+
+A ball joint and a posable ball join one limb, so their cut goes through that limb only, and the ball
+is the only joint on its cut. A tab thinner than 3 mm gets a note that filament layers can part along
+it. How well any joint holds, or clicks, depends on your printer, your material and your print
+settings, and Meshwright cannot know them. Print one joint first, or a fit test strip (below).
+
+### Placing joints by hand
+
+Change a joint on a cut, or press **Add a joint**, and the cut's joints become yours: they stay where
+you put them, starting from where Auto had put them. **Back to Auto** gives them back to Meshwright.
+Press a joint's name to open it:
+
+- **Kind**, and for a posable ball its **Fit** (below).
+- Where it is: two boxes named for the way they move it (*Side to side (mm)*, *Front to back (mm)*,
+  *Up and down (mm)*), measured from the point where the cut was drawn. Or drag the joint's handle on
+  the model. A tab also has **Turn (°)**.
+- Its size: **Width** and **Thickness** for a tab, **Size across** for a pin, dowel, snap pin or ball
+  (**Ball size** for a posable ball), and **Depth**. Leave a box empty and Meshwright works it out for
+  that place; each box shows how large it can be there, for example *4 to 6.7 fits*. A tab may be 4 to
+  60 mm wide, 2 to 30 mm thick and 3 to 40 mm deep; a pin, dowel or snap pin 2 to 20 mm across; a ball
+  4 to 16 mm.
+- **Clearance, each side (mm)**, from 0 to 1 (0 to 0.6 for a posable ball). Empty uses the gap a fit
+  test strip gave for your printer, or else the usual one: 0.2 mm for filament and 0.1 mm for resin.
+  **Find your gap with a test strip** goes to the strip below.
+- **Swap which part has the pin** (or tab, snap pin, ball): the peg is on the part that stays to
+  start with. Dowels have none.
+- **Remove this pin**. One cut takes up to 24 joints.
+
+Two joints too close together, or too close to the edge of the face, are refused with the reason:
+the wall round a hole must stay three of your printer's finest lines, at least 1 mm.
+
+### What the cuts save
+
+**Work out the savings** (under the list, once every ticked cut can be made) compares the model as it
+stands with the parts the cuts would make, each laid the way up that needs the fewest supports, as
+**Stand for printing** finds it. It measures the space under overhangs: faces that face down at less
+than 45° from level on a filament printer (30° on resin), times how high they are above the plate.
+It says, for example:
+
+*Space to support: about 69% less (55.4 cm³, was 178.4 cm³).*
+*Tallest part: 170 mm (the model is 188 mm tall now).*
+
+(Those figures are for one test figure, to show the form.) It also says what turning the whole model its
+best way up, with no cut, would need, so the cuts are not given the credit for that. This is not what
+your slicer will use: supports in a slicer depend on its own settings, and a part may need more supports
+than the whole did, in which case it says so. A model that needs under 0.5 cm³ of support gets no
+percentage. If you change a cut afterwards, the answer is marked out of date: work it out again. It
+can take a few seconds.
+
+### The posable ball
+
+A posable ball is a ball on a thin neck, with both cut faces shaped round it: a rounded hollow in the
+body, and the limb's end rounded to sit in it, so the limb can tilt a long way and turn. The ball is
+pressed straight into a socket in the limb, and the parts pull straight apart past it. In **Fit**:
+
+- **Poseable**: a close fit, meant to hold a pose. The gap each side is 0.15 mm in filament and 0.1 mm
+  in resin.
+- **Free**: a loose fit, so the limb swings. 0.35 mm each side in both.
+
+Meshwright puts the ball where the cut face has most room, about half as wide as the limb, on the part
+that lets the limb tilt further (**The ball is on** says which, and lets you choose). Which limbs take it:
+
+- The ball is 4 to 16 mm across and has a wall round it (three of your printer's finest lines, at
+  least 1 mm). On a 0.4 mm filament printer the limb must be at least 6.7 mm thick for **Poseable** and
+  7.1 mm for **Free**; on a resin printer 6.2 and 6.7 mm. A thinner limb takes a pin, and the message
+  gives the exact thickness for your printer.
+- A plain round limb up to about 65 mm across took it in Meshwright's checks; past that the neck would be
+  very long, and Meshwright says to cut at a narrower place or use a locking tab or pins.
+- There must be enough material behind the cut on both parts for the hollow and the socket: where there
+  is not, it says how much it needs. A neck thinner than 3 mm in filament gets a note that it can snap
+  along its layers (a ball under about 7.5 mm).
+
+**How far it tilts.** Press **Check how far it moves** in the cut's row: Meshwright measures the parts,
+not the plan, and says how far the limb tilts each way before something touches (*Tilts 37 degrees
+every way and turns all the way round*, or a range where it depends on the way it leans), whether it
+turns all the way round, and whether the limb pulls straight off. A ring on the model shows how far the
+limb can reach. On plain round test limbs from 7 to 60 mm across it measured 32 to 53 degrees each way: more on a thicker limb, more for Poseable than for
+Free, more in resin than in filament. A sleeve, armour or an armpit on your own model can stop it sooner,
+and the measurement counts them. This is geometry measured on the model: whether a printed joint holds
+a pose is not something Meshwright can measure.
+
+**The gap at the edge.** Where the limb is round, the gap at the edge of the joint was 0.4 to 1.4 mm in
+the same checks. An **oval** limb, wider one way than the other, leaves a much wider gap on its narrow
+sides, because the rounded end has to clear the widest way: 9 mm for a 24 by 12 mm oval, 16 mm for 40 by
+20 mm. Meshwright says about how wide it will be, beside the cut, when it is over 1.5 mm. A cut at a rounder place gives a smaller gap.
+
+**Letters.** The body and the limb are both rounded where they meet, so a posable ball's cut gets no
+letters, and the note says so.
+
+Print one joint, or the fit test strip for the posable ball, before the whole figure. The gap that
+holds a pose on one printer and one filament may swing or jam on another.
+
+### Fit test strip — find the gap your printer needs
+
+How tight a joint is depends on your printer and your material. The fit test strip is one small print
+with the same joint at five gaps, numbered 1 to 5. Try each, say which number fits best, and Meshwright
+keeps that gap for that printer and that joint. Open **Fit test strip** on the **Cut** card.
+
+1. Choose your printer in **Print check** (**Choose printer** on the strip takes you there). The gap is
+   kept for that printer.
+2. Choose the **Joint**: locking tab, pin, dowel, snap pin, ball joint, **Posable ball: Poseable** or
+   **Posable ball: Free**. A line says the gap in use now: *the usual one*, or *from your test strip*.
+3. Press **Make the strip**. It opens in a tab of its own, in millimetres, and the model you were working
+   on is not changed. Save it, or open it in your slicer, like any model. The strips measured from 38 by 22 mm to 81 by 39 mm across (the locking tab's is
+   69 by 69 mm) and 12 to 23 mm tall; if one is bigger than your plate, Meshwright says so.
+4. Print it as it lies: a bar with five holes, and a peg (or one for each hole) to try in them. Nothing
+   needs supports.
+5. Back in Meshwright, under **I have printed it**, try each hole and press the number of the one that
+   fits best. What *fits best* means depends on the joint and is written there: for a locking tab, the
+   lowest number that goes in by hand, one way round only, and does not wobble; for the posable ball,
+   Poseable, the one that still turns by hand and stays best where you leave it. Your answer is kept at
+   once.
+6. If none suits, press **All too loose** or **All too tight**. Nothing is kept and what you kept before
+   stays as it was; Meshwright offers **Make the next strip**, with other gaps. If the best one is number
+   1 or number 5, the end of the strip, that number is kept as the best so far and a next strip is
+   offered to see whether a gap further on is better. **Change my answer** lets you answer again.
+
+The five gaps are 0.05 mm apart on each side for filament and 0.025 mm for resin, round the usual gap
+for the joint (0.1 to 0.3 mm for a filament pin, for example). A gap is never below 0, nor above 1 mm
+(0.6 mm for a posable ball). The gap is kept for the printer and the joint, and stays after you close
+Meshwright. It applies to **Draw cuts** and to the posable ball in **Split a figure**; it does not change
+the **Clearance** box of the plain **Cut into parts** above, or the pins of a split figure, which keep
+using the usual gap until you type one. The gap is for the material and print settings you print the
+strip with: another filament, or a resin, may need a strip of its own. A strip you made and did not
+answer waits for you: **Answer it**.
+
+### When a cut cannot be made
+
+Meshwright says so before you press Make, beside the cut, and the **Make** button waits with a line such
+as *Neck cannot be made yet*, then the reason. If a problem shows only when the parts are put together,
+every cut is refused by name and nothing changes. The usual reasons:
+
+- **The plane misses the model, or only touches it.** Move it so it passes through.
+- **The model is open, or inside out, where the cut goes.** Run **Repair** first.
+- **Two cuts cross inside the model, or are too close for anything to be left between them.** Move one,
+  or make one first and draw the other on the parts.
+- **A part is still joined somewhere else** (an arm resting on a hip). Add another cut there.
+- **Another piece of the model reaches across the cut.** Many figures are made of separate pieces that
+  overlap. They stay together when you cut, but a piece that lies on both sides of a cut holds the parts
+  together: move the cut, add another, or join the pieces first with **Make printable**.
+- **A part would be held between two cuts**, with no way to take it out, or held at both ends by
+  joints that face different ways. Turn one of the cuts a little, or choose **None** for one.
+- **A joint does not fit**: too close to the edge or to another joint, a locking tab in a face too narrow
+  for one, a peg too long for the material behind the cut, or two holes from different cuts that run into
+  each other. The message says what to move, shorten or choose instead, usually a pin or **None**.
+- **A ball or posable ball**: its cut must go through one limb only, and the ball must be the only joint.
+  A limb too thin or too wide for a posable ball is covered above.
+- **More than 24 cuts.** Make these first, then draw the rest on the parts.
+
+Untick a cut to leave it out of Make, and the rest are made.
+
 ### Split a figure — head, arms and legs
 
 A character is easier to print in parts: each lies on its flat cut face, needs fewer supports,
@@ -400,9 +616,13 @@ and an arm or a head on a ball joint can be posed. Open **Split a figure** on th
    front. Nothing is changed yet.
 2. **Show** puts the cut's plane on the model and marks the part it cuts off. The plane may pass
    through other parts too (a hand hanging beside the hip); only the marked part is cut.
-3. Untick any cut you do not want, and choose the join for each: a **Ball joint** for the head
-   and the arms (they click in and turn), **Pins** for the legs (they carry the figure's
-   weight), or none to glue.
+3. Untick any cut you do not want, and choose the join for each: **None** (to glue), **Pins**,
+   **Snap pins**, **Ball joint**, **Posable ball** or **Dowels**. Meshwright suggests a ball joint
+   for the head and the arms (the ball turns, and tilts until the cut faces meet) and pins for the
+   legs, which carry the figure's weight. A **Posable ball** tilts much further, for a limb you
+   want to pose: it is made as **Poseable** (a close fit, see **The posable ball**) for the
+   printer chosen in **Print check**, and the row says how far it tilts, measured on the parts. A
+   limb too thin or too wide for it is refused by name.
 4. Press **Split into parts**. Every ticked part is cut off, closed flat, joined as chosen and
    moved a little away so the parts stand apart. It is one step: **Undo** puts the figure back
    together.
@@ -1268,6 +1488,11 @@ Then ask in plain words: *"Use Meshwright to fix D:\models\dragon.fbx for printi
 so a Meshwright window you have open is not touched, and your original file is never changed. It can
 see the model through pictures it asks Meshwright for. The Model pack's pictures and turntable videos
 still come from this window. Everything it can do is listed in [MCP.md](MCP.md).
+
+For cuts, the assistant has no view to draw on, so it gives each cut as a point and a direction. You
+decide where to cut and which joint each cut has: it shows you what the cuts would do, as **Draw cuts**
+does, and makes them only when you agree. It can also make a **Fit test strip** and keep your answer to
+it, but only with what you tell it you found after printing.
 
 To show you what it made, the assistant can open a file it saved in **your** Meshwright window, in a
 tab of its own (`show_in_window`). That needs the window open and *Let ComfyUI and AI assistants send

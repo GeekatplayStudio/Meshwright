@@ -63,6 +63,26 @@ MeshService(log=None, autosave=True, progress=None)
 | `report()` / `export_report(path)` | The full JSON report |
 | `snapshot(view="iso", size=768)` | `png_base64`: a picture of the model from front, back, left, right, top, bottom, iso or iso-back, in the colours it would print in. Changes nothing |
 
+### Drawn cuts and the fit test strip
+
+Cuts are given as a list of dicts, `{"id", "name", "normal", "at", "scope", "joint"}`, in the model's own units
+(`scale_unit`), as described in [MCP.md](MCP.md#drawn-cuts-and-the-fit-test-strip). Every size that comes back is
+in millimetres. `printer_id` is whose joints these are (its kind, finest line and kept clearances, never its
+size); empty uses the printer last used with the model.
+
+| Method | Returns |
+|---|---|
+| `cut_from_line(a, b, view, scale_unit="mm")` | The plane of a cut drawn as a line: `a`, `b` the two points clicked on the model, `view` the direction looked along. `normal` (facing the smaller part) and `at` (in the middle of the limb). Changes nothing |
+| `preview_cuts(cuts, scale_unit="mm", printer_id="")` | `parts` and, per cut, `ok`, `problems`, `frame`, `outline`, `area_mm2`, `thickness_mm`, `joints` (every size filled in, with `limits` and `shape`). Changes nothing; what it works out is kept for the step on screen |
+| `cuts_savings(cuts, scale_unit="mm", printer_id="")` | `before`, `after`, `saved_percent`, `note`, `parts`: the space under overhangs, whole against parts each laid its best way up. Changes nothing |
+| `check_motion(cuts, cut_id, scale_unit="mm", printer_id="")` | `tilt`, `pull`, `gap_mm`, `message`, `notes` for the posable ball of one cut, measured on the parts all of `cuts` would make. Changes nothing |
+| `make_cuts(cuts, gap_mm=None, labels=None, scale_unit="mm", printer_id="")` | A result like any edit (`state_id`), plus `made`: `parts`, `gap_mm`, `dowels`, `notes`, and per cut what was made. One undo step for all the cuts; refused by cut name, nothing changed, where `preview_cuts` reports a stop |
+| `fit_strip(kind, printer_id="", centre=None)` | Builds the fit test strip for one joint on one printer and saves it as an STL in a temporary folder: `steps`, `current_mm`, `file`, `size_mm`, `notes`, `warnings`, `message`. Never reads or changes the open model |
+| `fit_strip_current(printer_id="")` | `clearances`: the clearance in use for each of the seven kinds of joint, and whether a strip settled it |
+| `fit_strip_answer(kind, printer_id, steps, answer)` | Keeps the number (1 to 5) that fitted best, for that printer and joint, in the settings; `"all loose"` and `"all tight"` keep nothing. `clearance_mm`, `remembered`, `next_steps`, `message` |
+
+`split_figure` also takes `"posable"` as a joint.
+
 ### What an export returns
 
 `result["result"]` describes the file that was written, and answers the question a slicer cannot ask:

@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-94 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+103 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -108,7 +108,14 @@ that `undo` takes back) or *saving* (writes a file).
 | `cut_preview` | `normal=[0,0,1]`, `offset_mm=null` | *Looking.* Where a cut would go: the plane faces `normal` (model space, Z up) at `offset_mm` along it from the model's lowest point that way (null = halfway). Returns `length_mm` (the model's reach along the normal, the offset's range) and `area_mm2` (the cut face; for a flat bottom, the contact area) |
 | `cut_plane` | `normal=[0,0,1]`, `offset_mm=null`, `keep="both"`, `gap_mm=null`, `connectors="none"`, `diameter_mm=0`, `depth_mm=0`, `clearance_mm=null`, `count=2`, `scale_unit="mm"`, `label=""`, `label_height_mm=0`, `at=null` | Cut the model in two with a flat plane and close both cuts, so each part is a solid. `keep` `"both"` (the part the normal points to moved `gap_mm`, default 5, at least 1, away: two pieces), `"above"` or `"below"`. Faces the plane misses keep texture, colours and paint exactly; the caps take the commonest of the faces round them. Refused, nothing changed, where the model is open or inside out at the cut. `connectors` (`keep="both"` only): `"pin"` (a peg on the lower part, a hole in the upper; the gap grows to clear the peg) or `"dowel"` (holes in both, the dowels as separate parts beside the model), `"snap"` (pins with a ridge near the tip that click into grooved holes) or `"ball"` (a ball on a neck that clicks into a socket and turns; one limb per cut, no key; reports `apart_mm`, `tilt_deg`, `socket_depth_mm`); `diameter_mm`/`depth_mm` 0 = worked out from the cut face; `clearance_mm` per side (default 0.2 filament, 0.1 resin, exact in the file); `count=2` adds a smaller key pin; each separate outline of the cut gets a pin. Refused, nothing changed, where the wall round a hole would be thinner than three of the print-check printer's finest lines (at least 1 mm). `label` (`keep="both"` only): `"auto"` for the next letter (A, then B…; undo gives it back) or up to 8 characters, engraved the same in both cut faces (0.6 mm deep in filament, 0.4 resin; never raised), clear of the pins; `label_height_mm` 0 = the largest that fits, at least 5 mm (filament) or 3 mm (resin). `at` ([x, y, z]): cut only where the plane crosses the model nearest that point (one arm, not the body and the other arm too), each part going with the side it is joined to; refused where the part is still joined to the rest elsewhere. `cut` reports `area_mm2`, `faces_cut`, `outlines`, `labels`, `places` (with `at`: how many places the plane crosses), and `connectors` (kind, count, sizes, depth, clearance, wall, `outlines_without`) |
 | `figure_cuts` | `scale_unit="mm"` | Where to cut a figure into its body, head, arms and legs: each cut's `name` ("Head", "Arm (left)"; left as seen from the front), `normal` (out along the limb), `offset_mm`, `at`, `diameter_mm` and a suggested `joint` (ball for the head and arms, pin for legs). Changes nothing; no cuts and a `note` when it is not a figure or not closed (run `repair`) |
-| `split_figure` | `cuts`, `gap_mm=null`, `scale_unit="mm"` | Cut at each of `cuts` (from `figure_cuts`; each `{name, normal, at, joint}`, joint `"none"`, `"pin"`, `"dowel"`, `"snap"` or `"ball"`): each through its own limb only, the limb moved `gap_mm` (default 5) out, joined as chosen. One step: one `undo` takes the whole split back. A cut that cannot be made is refused by name, nothing changed. `split` lists what each cut made |
+| `split_figure` | `cuts`, `gap_mm=null`, `scale_unit="mm"` | Cut at each of `cuts` (from `figure_cuts`; each `{name, normal, at, joint}`, joint `"none"`, `"pin"`, `"dowel"`, `"snap"`, `"ball"` or `"posable"`): each through its own limb only, the limb moved `gap_mm` (default 5) out, joined as chosen. `"posable"` is the ball that tilts a long way, with the close (Poseable) fit, for the printer chosen in the print check; its row gives `tilt_deg` and `gap_edge_mm`. One step: one `undo` takes the whole split back. A cut that cannot be made is refused by name, nothing changed. `split` lists what each cut made |
+| `preview_cuts` | `cuts`, `scale_unit="mm"`, `printer_id=""` | *Looking.* What drawn cuts would do, without cutting (see [Drawn cuts](#drawn-cuts-and-the-fit-test-strip)). Per cut: `ok`, `problems` (`level` `"stop"` or `"note"`, with `code`, `message` and `joint_id`), `frame` (`origin`, `u`, `v`, `n`: the directions a hand-placed joint's `u` and `v` follow), `area_mm2`, `thickness_mm`, and `joints` with every size filled in (`kind`, `u`, `v`, `diameter_mm`, `depth_mm`, `width_mm`, `thick_mm`, `clearance_mm`, `ok`, `limits`: the range each size can take; a posable ball also `fit`, `flip`). The drawing data (each joint's `shape`, each cut's `outline`) is left out; `outline_loops` counts the outlines. `parts`: how many parts all the cuts make together. Changes nothing |
+| `cuts_savings` | `cuts`, `scale_unit="mm"`, `printer_id=""` | *Looking.* What the cuts would save: the space under overhangs (`support_cm3`) and the height, for the whole model as it stands (`before`: also `height_mm`) against its parts each laid its best way up (`after`: also `tallest_mm`), `saved_percent` (null where the model needed under 0.5 cm³; negative where the parts need more) and a `note` that says it is not a slicer's figure. Refused in words where `preview_cuts` reports a stop. Several seconds on a big model |
+| `check_motion` | `cuts`, `cut_id`, `scale_unit="mm"`, `printer_id=""` | *Looking.* How far the posable ball of cut `cut_id` lets its limb move, on the parts as all of `cuts` would make them: `tilt` (`smallest_deg`, `largest_deg`, `turns_all_round`, `rows`: the tilt toward each of 12 directions), `pull` (`clear`: the limb pulls straight off; `needed_mm`, `squeeze_mm`, `message`), `gap_mm` (the widest gap at the edge when straight; an oval or leaning limb leaves a wider one), `message`, `notes`. Geometry measured on the model, not a print |
+| `make_cuts` | `cuts`, `gap_mm=null`, `labels=false`, `label_height_mm=0`, `scale_unit="mm"`, `printer_id=""` | Make every cut at once, each part closed, with its joints, the parts moved apart `gap_mm` (default 5, more where a peg needs the room). Planned on the model as it is, so the order of `cuts` changes nothing. Anything `preview_cuts` calls a stop refuses the whole call, by cut name, nothing changed. One step: one `undo` takes everything back. `labels`: the same letter cut into both faces of each cut (not on a posable ball's, whose faces are rounded). `made` reports `parts`, `gap_mm`, `dowels`, `notes` and per cut its `id`, `name`, `joint`, `joints`, `gap_mm`, `notes`, `labels`; a posable ball also `tilt` (`smallest_deg`, `largest_deg`; left out on a very large model, use `check_motion`) and `gap_edge_mm` |
+| `fit_strip` | `kind`, `printer_id=""`, `centre_mm=null` | Make a small test print for one joint on one printer and save it as an STL in a temporary folder: a bar with five holes at rising clearances, and the peg to try in them. `kind`: `"tab"`, `"pin"`, `"dowel"`, `"snap"`, `"ball"`, `"posable_hold"` or `"posable_free"`. `centre_mm`: the clearance the five are spread round (default the usual one for the joint and kind of printer). Returns `steps` (the five clearances in order, mm each side), `current_mm`, `file` (where it was saved; **nothing opens it**), `size_mm`, `notes`, `warnings`, `message`. Needs no open model and touches none; no undo step |
+| `fit_strip_current` | `printer_id=""` | *Looking.* The clearance in use now for each of the seven kinds on this printer: `clearances` is `{kind: {mm, remembered}}`, `remembered` true where a strip settled it |
+| `fit_strip_answer` | `kind`, `steps`, `answer`, `printer_id=""` | Keep what the person found after trying a strip: the number (1 to 5) of the hole that fitted best, or `"all loose"` or `"all tight"`. Only with what the person says they felt. A number is kept at once for this printer (from `list_printers` or `list_my_printers`) and joint, replacing the one before; the other two keep nothing. Returns `clearance_mm`, `remembered`, `next_steps` (a further strip to print, or null), `next_centre_mm` (for `fit_strip`'s `centre_mm`) and a `message` |
 | `cut_flat_bottom` | `height_mm=1` | Cut the bottom off flat `height_mm` above the lowest point and drop the part below, so the model stands on a flat face. `cut.area_mm2` is the contact area |
 | `check_base` | `scale_unit="mm"` | How the model stands on the bed as it is: `contact_mm2` (the area its first layer prints), `needed_mm2` (25 mm², or 30 % of its outline from above for a small model), `uneven`, and `flatten_mm`, the least to cut off the bottom so it stands flat (at most 2 mm and 5 % of its height; null when no such cut is enough). Changes nothing |
 | `fit_plan` | `printer_id=""`, `build_mm=null`, `margin_mm=5`, `scale_unit="mm"` | *Looking.* Whether the model fits a printer as it stands (`fits`), and if not the fewest straight cuts along its own axes that make every part fit: `counts` [x, y, z], `parts`, `cuts`, `planes` (axis and offsets from the lowest point), `part_mm`, `room_mm`, `turned` (footprint planned a quarter turned). A model already in several parts (`parts_now`) has `to_cut` instead of one set of counts and planes: for each part too big, its number (`part`), `size_mm` and its own plan, planes measured from that part's lowest point; `parts` and `cuts` are the totals. Empty `printer_id` = the printer last used in the print check; `build_mm` [w, d, h] for one not in the list. `scale_unit` (mm, cm, in): what one unit of the model is, as for `export_model`; every size is in millimetres |
@@ -168,6 +175,47 @@ that `undo` takes back) or *saving* (writes a file).
 | `batch_fix_folder` | `folder`, `subfolders=false`, `fix_small_triangles=true`, `strict_watertight=true`, `reduce="none"` / `"percent"` / `"faces"`, `reduce_value`, `quads=false`, `format="same"` | Starts fixing every model in the folder in the background, each in its own process, saved beside its original as `name-GS-date-time-fixed`. Returns at once; the open model is not touched |
 | `batch_status` | — | State, how many are done, the current model and step, each result, time left, and the CSV report's path at the end |
 | `batch_control` | `action` = pause / resume / stop | Pause suspends the current model mid-step; stop ends it at once without saving it |
+
+## Drawn cuts and the fit test strip
+
+`preview_cuts`, `cuts_savings`, `check_motion` and `make_cuts` take the same `cuts`: a list of at most 24,
+each a dict. The assistant is told these rules in the tools' own descriptions: **the person decides where to
+cut and which joint each cut has**; show them `preview_cuts` and let them agree before `make_cuts`; and do
+not choose cuts from the printer's size (that is `cut_to_fit`, which has no joints). The window's *Draw cuts*
+turns a line drawn across a limb into a cut with its view of the model; an assistant has no view, so it gives
+a cut as a point and a direction.
+
+| Field | Meaning |
+|---|---|
+| `id` | Text, different for every cut (default `"c1"`, `"c2"`…); `check_motion` names a cut by it |
+| `name` | Up to 40 characters, used in messages (default `"Cut 1"`…) |
+| `normal` | `[x, y, z]`, the way the plane faces (model space, Z up). The part on that side is the one that moves away |
+| `at` | `[x, y, z]`, a point on the plane, in the model's own units (`scale_unit`) |
+| `scope` | `"limb"` (default): only the limb the plane crosses nearest `at`. `"all"`: everywhere the plane crosses the model. A ball or posable ball needs `"limb"` |
+| `joint` | `{"mode": "auto", "kind": K}` with K `"none"`, `"tab"`, `"pin"`, `"dowel"`, `"snap"`, `"ball"` or `"posable"` (add `"fit": "hold"` (Poseable, the default) or `"free"`), joints placed by Meshwright; or `{"mode": "hand", "items": [...]}`, up to 24 joints placed one by one (an empty list is no joint) |
+
+A hand-placed joint is `{"id", "kind", "u", "v", "angle_deg", "width_mm", "thick_mm", "diameter_mm", "depth_mm",
+"clearance_mm", "ridge", "flip"}`. `u` and `v` are millimetres from `at` along the `frame` that `preview_cuts`
+returns. A size left at 0 is worked out for the place, and `preview_cuts` says how large each can be (`limits`).
+`clearance_mm` is the room each side (0 to 1; 0 to 0.6 for a posable ball); leave it out to use the one kept for
+the printer with a fit test strip, else the usual one. `flip` puts the peg on the part that moves away instead
+of the one that stays. A posable item takes only `u`, `v`, `diameter_mm`, `clearance_mm`, `fit`, `flip` (null or
+left out: the engine picks the side that tilts further) and `placed`. A ball or posable ball must be the only
+joint on its cut. `printer_id` gives the joints the printer's kind (filament or resin), finest line and
+remembered clearances; its size is never used.
+
+A usual run: `preview_cuts`, show the person what it says (the problems are in plain words, each with what to
+change), change the cuts until they agree, `cuts_savings` if they want to know what the cuts save,
+`check_motion` for each posable ball, then `make_cuts` with the same `cuts` and `printer_id`. One `undo` takes
+all of it back. Nothing has been test-printed, so how well a joint holds depends on the printer and the
+material, and the assistant is told not to promise a hold or a click.
+
+The **fit test strip** finds the gap a printer needs for a joint. `fit_strip` makes the STL and returns its
+path; it does not open it, so the assistant tells the person where the file is. After printing and trying it,
+the person says which number fitted best, and only then `fit_strip_answer` keeps it, for that printer and that
+kind of joint, in this PC's settings. `fit_strip_current` shows what is in use. Later drawn cuts for that
+printer (`preview_cuts`, `make_cuts`) use it unless a clearance is typed in, and so does the posable ball of
+`split_figure`; `cut_plane` and `split_figure`'s other joints keep using the usual clearance.
 
 ## Several models
 

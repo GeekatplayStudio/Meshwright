@@ -425,3 +425,94 @@ def test_a_fist_wider_than_the_arm_is_not_taken_for_the_shoulder(monkeypatch):
     for level, now in pairs:
         if _missed(level, 2.5):
             assert abs(now["normal"][2]) < 0.05 and now["at"][2] == pytest.approx(350.0, abs=3.0), now["name"]
+
+
+# ------------------------------------------------------------------ posable balls
+def test_a_figure_split_with_posable_balls(svc):
+    svc.file_path = "figure.stl"
+    fig = _figure("T")
+    svc._commit(fig, "load", guard=False)
+    found = svc.figure_cuts()["cuts"]
+    assert all(c["joint"] != "posable" for c in found), "what is suggested is what was suggested before"
+    cuts = [dict(c, joint="posable" if c["kind"] in ("head", "arm") else "pin") for c in found]
+    res = svc.split_figure(cuts)
+    assert res["split"]["parts"] == 6 == svc.parts_overview()["count"]
+    pieces = svc.current.mesh.split(only_watertight=False)
+    assert len(pieces) == 6 and all(p.is_watertight and p.is_winding_consistent and p.volume > 0 for p in pieces)
+    solids = [_solid(p) for p in pieces]
+    assert max((solids[i] ^ solids[k]).volume() for i in range(6) for k in range(i + 1, 6)) == 0
+    for row, asked in zip(res["split"]["cuts"], cuts):
+        assert row["joint"] == asked["joint"]
+        if row["joint"] == "posable":
+            assert 4 <= row["ball_diameter_mm"] <= 16 and row["clearance_mm"] == 0.15 and row["tilt_deg"] > 0
+    svc.undo()
+    assert np.array_equal(svc.current.mesh.vertices, fig.vertices)
+
+
+def _solid(p):
+    return M.Manifold(M.Mesh64(np.asarray(p.vertices, np.float64), np.asarray(p.faces, np.uint64)))
+
+
+def test_a_posable_split_is_the_joint_a_drawn_cut_makes(svc):
+    """Two ways to the same joint: the flat cut of cut.py, and the several-cuts-at-once of drawn_cut.py."""
+    svc.file_path = "figure.stl"
+    svc._commit(_figure("T"), "load", guard=False)
+    n, at = [1.0, 0.0, 0.0], [30.0, 0.0, 140.0]
+    svc.split_figure([{"name": "Arm", "normal": n, "at": at, "joint": "posable"}])
+    split = sorted(p.volume for p in svc.current.mesh.split(only_watertight=False))
+    svc.undo()
+    svc.make_cuts([{"id": "a", "name": "Arm", "normal": n, "at": at, "scope": "limb",
+                    "joint": {"mode": "auto", "kind": "posable", "fit": "hold"}}])
+    drawn = sorted(p.volume for p in svc.current.mesh.split(only_watertight=False))
+    np.testing.assert_allclose(split, drawn, rtol=1e-6)
+
+
+def test_a_posable_ball_that_does_not_fit_refuses_the_split_naming_the_limb(svc):
+    svc.file_path = "figure.stl"
+    thin = _figure("T")
+    thin.apply_scale(0.4)
+    svc._commit(thin, "load", guard=False)
+    before = svc.current
+    with pytest.raises(SplitServiceError, match=r"^Arm: This cut is too narrow for a posable ball.*Nothing was changed\.$"):
+        svc.split_figure([{"name": "Arm", "normal": [1, 0, 0], "at": [12.0, 0, 56.0], "joint": "posable"}])
+    assert svc.current is before
+
+
+def test_a_posable_split_keeps_texture_and_colour_where_they_were(svc):
+    svc.file_path = "figure.stl"
+    fig = _figure("T")
+    uv = ((fig.vertices[fig.faces][:, :, [0, 2]] + 100) / 300).astype(np.float32)
+    rgb = np.random.default_rng(0).integers(0, 255, (len(fig.faces), 3)).astype(np.uint8)
+    svc._commit(fig, "load", guard=False, uv=uv, rgb=rgb)
+    svc.split_figure([{"name": "Arm", "normal": [1, 0, 0], "at": [30.0, 0, 140.0], "joint": "posable"},
+                      {"name": "Head", "normal": [0, 0, 1], "at": [0, 0, 155.0], "joint": "posable"}])
+    st = svc.current
+    body = np.flatnonzero(st.part_of == 0)               # the one part that has not been moved
+    t = st.mesh.vertices[st.mesh.faces[body]]
+    # Only faces still on the figure's own surface can be judged: the hollow's and the ball's are
+    # new, many, and never had a place in the texture.
+    _, off, face = trimesh.proximity.closest_point(fig, t.mean(axis=1))
+    corners = trimesh.proximity.closest_point(fig, t.reshape(-1, 3))[1].reshape(-1, 3).max(axis=1)
+    normal = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    size = np.linalg.norm(normal, axis=1)
+    facing = (normal * fig.face_normals[face]).sum(axis=1) > 0.999 * size
+    old = (off < 1e-5) & (corners < 1e-5) & facing & (size > 1e-9)
+    assert old.sum() > 0.5 * len(fig.faces)
+    assert np.abs(st.uv[body][old] - (t[old][:, :, [0, 2]] + 100) / 300).max() < 1e-5
+    assert np.array_equal(st.rgb[body][old], rgb[face[old]])
+    assert len(st.rgb) == len(st.uv) == len(st.mesh.faces)
+
+
+def test_twin_legs_are_told_the_same_tilt_whichever_was_cut_off_first(svc):
+    """Measured with every limb off: the second leg used to be measured with the first already out of its way."""
+    svc.file_path = "figure.stl"
+    svc._commit(_figure("T"), "load", guard=False)
+    found = svc.figure_cuts()["cuts"]
+    split = svc.split_figure([dict(c, joint="posable") for c in found])["split"]["cuts"]
+    svc.undo()
+    made = svc.make_cuts([{"id": c["name"], "name": c["name"], "normal": c["normal"], "at": c["at"], "scope": "limb",
+                           "joint": {"mode": "auto", "kind": "posable", "fit": "hold"}} for c in found])["made"]["cuts"]
+    legs = [r["tilt"] for r in split if r["name"].startswith("Leg")]
+    assert len(legs) == 2 and legs[0] == legs[1] and legs[0]["smallest_deg"] < 10 < 40 < legs[0]["largest_deg"]
+    for a, b in zip(split, made):
+        assert a["tilt"] == b["tilt"] and a["tilt_deg"] == a["tilt"]["smallest_deg"], "and as Draw cuts measures it"

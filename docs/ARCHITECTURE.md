@@ -76,8 +76,19 @@ expectations, never to decide anything.
 | `engine/texture/material_manager.py` | The active PBR map set, Photoshop round-trip, GLB baking |
 | `engine/texture/pbr_generator.py` | Normal / roughness / metallic / AO / height derived from one image |
 | `engine/texture/seam_fixer.py` | UV mask rasterisation, gutter dilation, tileable edge blending |
+| `engine/drawn_cut.py` | Drawn cuts planned on the model as it is: each cut's section, its joints placed or checked, all the planes separated at once, the parts assembled and set apart |
+| `engine/draw_service.py` | The drawn-cuts calls on `MeshService` (`cut_from_line`, `preview_cuts`, `cuts_savings`, `check_motion`, `make_cuts`): what is sent is checked, what was worked out is kept between two previews, and the parts go into the history as one step (mixed into `MeshService`) |
+| `engine/drawn_shells.py` | Models made of several overlapping pieces: which pieces touch, so that the ones no cut separates stay together |
+| `engine/joint_tab.py` | The locking tab: its shape at each level, where one fits on a cut face |
+| `engine/joint_ball.py` | The posable ball: plan, the shaped faces on both parts, the tilt and the pull-out measured on the finished parts |
+| `engine/posable.py` | The posable ball among the other cuts: planned early, shaped late; the side it goes on; Split a figure's version |
+| `engine/cut_savings.py` | What cutting saves: the space under overhangs and the height, whole against parts each laid its best way up |
+| `engine/fit_strip.py` | The fit test strip's geometry: a bar of holes at rising clearances and the pegs to try, each joint the real one |
+| `engine/fit_strip_service.py` | The strip's calls on `MeshService` (`fit_strip`, `fit_strip_current`, `fit_strip_answer`); never touches the open model (mixed into `MeshService`) |
 | `engine/stl_exporter.py` | Thin STL-only wrapper kept for older scripts |
 | `engine/demo_model.py` | The built-in broken test object offered on an empty viewport |
+| `ui/js/draw_cuts.js` | Draw cuts: the line drawn across a limb, the list of cuts and their joints, what the cuts save, how far a posable ball moves |
+| `ui/js/fit_strip.js` | The fit test strip: make it, open it in a tab, take the number that fitted best |
 | `ui/js/viewer.js` | Three.js viewport: geometry, shading, highlights, compass, gizmo |
 | `ui/js/app.js` | Panels, console, shortcuts, state UI, dialogs |
 
