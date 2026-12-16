@@ -733,7 +733,7 @@
                                         <label class="cut-inline" for="cutJoinClear"><span>Clearance (mm)</span>
                                             <input type="number" id="cutJoinClear" min="0" max="1" step="0.05" placeholder="0.2" disabled
                                                    aria-describedby="cutJoinMoreHint"></label>
-                                        <p class="hint" id="cutJoinMoreHint">Leave Size empty and Meshwright picks one to suit the cut face (2 to 20 mm). Clearance is the room left round each one so it slides in: leave it empty for the usual for the printer chosen in Print check: 0.2 mm for filament, 0.1 mm for resin. Make it bigger if the parts came out too tight.</p>
+                                        <p class="hint" id="cutJoinMoreHint">Leave Size empty and Meshwright picks one to suit the cut face (2 to 20 mm). Clearance is the room left round each one so it slides in: leave it empty for the gap you kept from a Fit test strip (below), or the usual for the printer chosen in Print check: 0.2 mm for filament, 0.1 mm for resin. Make it bigger if the parts came out too tight.</p>
                                         <label class="check"><input type="checkbox" id="cutJoinKey" checked disabled><span id="cutJoinKeyText">Add a smaller key pin so they only fit one way</span></label>
                                     </div>
                                 </div>
@@ -794,6 +794,8 @@
                                     <div class="ft-printer"><span id="stripPrinter">No printer chosen yet.</span>
                                         <button type="button" id="btnStripPrinter" class="link">Choose printer</button></div>
                                     <p class="hint" id="stripGap"></p>
+                                    <button type="button" id="btnStripUsual" class="link hidden"
+                                            title="Forgets the gap kept from your test strip, for this joint on this printer.">Use the usual gap again</button>
                                     <button type="button" id="btnStripMake" class="btn btn-primary wide" disabled
                                             title="Makes the strip and opens it in a tab of its own. The model on screen is not changed.">Make the strip</button>
                                     <p class="hint fs-state" id="stripState" role="status"></p>
@@ -834,6 +836,7 @@
                                     <div class="cut-error print-doubt hidden" id="figureError" role="alert"></div>
                                     <div class="fs-body hidden" id="figureBody">
                                         <p class="hint" id="figureHint">Each cut goes through that limb only, and the limb moves a little away so the parts stand apart. A ball joint lets an arm or the head turn. A posable ball tilts further, for a limb you want to pose. Pins suit legs, which carry the figure's weight.</p>
+                                        <p class="cut-note hidden" id="figureNote"></p>
                                         <ul class="fs-list" id="figureList" aria-label="Places to cut the figure" aria-describedby="figureHint"></ul>
                                         <button type="button" id="btnFigureSplit" class="btn btn-primary wide" disabled
                                                 title="Cut off every ticked part in one step. Undo puts the figure back together.">Split into parts</button>

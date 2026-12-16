@@ -91,8 +91,14 @@ class JointError(ValueError):
 
     def __init__(self, message, code: str = "other"):
         super().__init__(message)
-        self.code = code                                 # posable_size, posable_room or other
+        self.code = code                                 # posable_size, posable_room, folded or other
         self.limits, self.flip = None, None
+
+
+# The outline of the cut crosses itself: each part's face is then closed with triangles of its own and some
+# of them lie over each other, which a flat joint never notices. Repair does not unfold a surface.
+FOLDED = ("The model's surface folds over itself where this cut goes, so a posable ball cannot be made here. Move the "
+          "cut a little along the limb, or use a locking tab or pins.")
 
 
 # ------------------------------------------------------------------ the plan
@@ -248,6 +254,16 @@ def _place(own, area, at):
         if f[i] < best_far:
             best, best_far = tried[i], float(f[i])
     return best, float(CON.room(own, best[None])[0]), best_far
+
+
+def middle(rings):
+    """Where `plan` puts the ball when it is not told: (u, v), or None where the outline takes none anyway."""
+    groups = CON.outline_groups([np.asarray(r, dtype=np.float64) for r in rings])
+    if len(groups) != 1 or len(groups[0][1]) > 1:
+        return None
+    area, own = groups[0]
+    point, near, _ = _place(own, area, None)
+    return tuple(point) if near > 0 else None
 
 
 def plan(rings, depth_room, technology: str = "fdm", fit: str = "hold", ball_mm=None, clearance_mm=None,
@@ -595,8 +611,7 @@ def _cut_faces(low, up, frame, mm):
 
     areas = size(lv, lf[a]), size(uv_, uf[b])
     if abs(areas[0] - areas[1]) > 1e-6 * max(areas):
-        raise JointError("The two cut faces do not match, so the joint cannot be made. Run Repair first, then cut "
-                         "again.")
+        raise JointError(FOLDED, "folded")
     return a, b
 
 
@@ -643,8 +658,8 @@ def _solid(v, f, first_id):
     except Exception:                                    # noqa: BLE001 - its own error type only exists in 4.0
         ok = False
     if not ok:
-        raise JointError("The model is not a clean closed solid near this cut, so the joint cannot be made. Run Repair "
-                         "first, then cut again.")
+        raise JointError("The model is not a clean closed solid near this cut, so a posable ball cannot be made here. "
+                         "Run Repair first, then cut again, or use a locking tab or pins.")
     return out
 
 
@@ -921,8 +936,8 @@ def shape(lower, upper, frame, joint, flip=None, mm: float = 1.0):
     limb = solids[S] + taken
     whole, sum_of = limb.volume(), solids[S].volume() + taken.volume()
     if abs(whole - sum_of) > 1e-6 * max(sum_of, 1.0):
-        raise JointError("The two parts overlap next to this cut, so the joint cannot be made. Run Repair first, then "
-                         "cut again.")
+        raise JointError("The model's surface runs through itself next to this cut, so a posable ball cannot be made "
+                         "here. Move the cut a little along the limb, or use a locking tab or pins.", "folded")
     body = _out(body + tools["peg"], ids)
     limb = _out(limb - tools["socket"], ids)
 
@@ -931,8 +946,7 @@ def shape(lower, upper, frame, joint, flip=None, mm: float = 1.0):
             mine = raw[2] == part
             raw[3][mine] = working[part][raw[3][mine]]
             if np.isin(raw[3][mine], caps[part]).any():
-                raise JointError("The cut face is not clean enough for this joint. Move the cut a little, then try "
-                                 "again.")
+                raise JointError(FOLDED, "folded")
     tags = dict(tag.values())
     context = (local[0], local[1], caps)
     done = [None, None]
@@ -972,8 +986,8 @@ def _verify(done, P, S, fr, joint):
     wall, ball_word, limb_word = joint["wall_mm"], ("upper" if P else "lower"), ("upper" if S else "lower")
     for k in (P, S):
         if not _closed(done[k]["faces"]):
-            raise JointError("The joint could not be closed here. Run Repair first, or move the cut a little, then "
-                             "try again.")
+            raise JointError("The joint could not be closed here. Move the cut a little along the limb, or use a "
+                             "locking tab or pins.", "folded")
         if len(np.unique(_pieces(done[k]["vertices"], done[k]["faces"]))) != 1:
             # Most often a limb that leans: the opening comes out through its side, and leaves a
             # crescent of its edge joined to nothing.

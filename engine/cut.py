@@ -299,6 +299,20 @@ def _place(vertices, faces, s, d, n, near, fixed=None):
         away = _from_segments(near, vertices[f_on[k, (off + 1) % 3]], vertices[f_on[k, (off + 2) % 3]])
         if away < _from_segments(near, p, q) * (1 - 1e-9) and not inside((near @ u, near @ w), best):
             raise Misses(ONLY_TOUCHES)
+
+    def around_of(which):
+        """The outlines round outline `which`, the nearest first."""
+        at = p2[np.flatnonzero(ring == which)[0]]
+        return sorted((k for k in range(rings) if k != which and inside(at, k)), key=lambda k: abs(area[k]))
+
+    def loose(which):
+        """Whether it is in the hollow of another piece, clear of its wall: the two do not touch, and cannot be joined."""
+        round_it = around_of(which)
+        if not round_it or np.sign(area[round_it[0]]) == np.sign(area[which]) or not around_of(round_it[0]):
+            return False
+        mine, wall = ring == which, ring == round_it[0]
+        return not _cross(p2[mine], q2[mine], p2[wall], q2[wall])
+
     chosen = [best]
     for other in range(rings):
         if other == best:
@@ -310,6 +324,8 @@ def _place(vertices, faces, s, d, n, near, fixed=None):
         # A piece round the one being cut counts whichever way it faces: one facing inwards is no hollow (the
         # wall of a hollow has its own outline round it, the same way as this one), and holds the limb's end.
         if around or (within and same_way):
+            if loose(best if around else other):
+                raise CutError(LOOSE_INSIDE)
             raise CutError("Two separate pieces of the model overlap where this cut goes, so it cannot cut just "
                            "one of them. Join the pieces into one first (Weld pieces, or Make printable), then "
                            "cut again.")
@@ -324,6 +340,9 @@ def _place(vertices, faces, s, d, n, near, fixed=None):
     corners[f[pick].ravel()] = True
     return only, corners, int(np.count_nonzero(np.sign(area) == outer)), raised
 
+
+LOOSE_INSIDE = ("One piece of the model lies loose inside the hollow of another where this cut goes, so it cannot cut just "
+                "one of them. Cut through the whole model here instead, which cuts both.")
 
 RUN_THROUGH = ("Two pieces of the model run through each other where this cut goes, one of them facing inwards, so the "
                "cut face cannot be closed. Move the cut clear of them, or join the pieces into one first (Make "

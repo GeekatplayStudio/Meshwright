@@ -68,6 +68,18 @@ class FitStripMixin:
         return folder
 
     @staticmethod
+    def _fit_free(folder, name: str) -> str:
+        """A path for `name` in the person's own folder; a file already there is never replaced."""
+        folder = os.path.abspath(os.path.expanduser(str(folder).strip()))
+        if not os.path.isdir(folder):
+            raise FitStripError(f"There is no folder {folder}. Choose one that is there, such as Documents.")
+        stem, ext = os.path.splitext(name)
+        path, n = os.path.join(folder, name), 2
+        while os.path.exists(path):
+            path, n = os.path.join(folder, f"{stem} ({n}){ext}"), n + 1
+        return path
+
+    @staticmethod
     def _fit_name(kind: str, values) -> str:
         """
         The file's name, which is also its tab's and what the slicer lists: with the gaps on the strip, so a
@@ -78,11 +90,12 @@ class FitStripMixin:
         return f"Fit test - {FILE_WORD[kind]} {FS._mm(min(values))} to {FS._mm(max(values))} mm.stl"
 
     # ------------------------------------------------------------------ the strip
-    def fit_strip(self, kind, printer_id: str = "", centre=None) -> dict:
+    def fit_strip(self, kind, printer_id: str = "", centre=None, folder: str = "") -> dict:
         """
         Build the fit test strip for one kind of joint (tab, pin, dowel, snap, ball, posable_hold or posable_free)
         on one printer, and save it as an STL to print. The clearances run evenly round the usual one for this
-        joint and this kind of printer, or round `centre` (mm each side) for a second strip.
+        joint and this kind of printer, or round `centre` (mm each side) for a second strip. `folder`: where to
+        keep the file; empty: a temporary folder, cleared when the app that made it closes ("temporary" says so).
 
         Returns {"success", "kind", "printer", "technology", "steps", "current_mm", "size_mm", "volume_cm3",
         "file"}: `steps` are the clearances in order (hole 1 has the first), `current_mm` the one in use now,
@@ -103,7 +116,8 @@ class FitStripMixin:
         import trimesh
 
         mesh = trimesh.util.concatenate([trimesh.Trimesh(p["vertices"], p["faces"], process=False) for p in strip])
-        path = os.path.join(self._fit_folder(), self._fit_name(kind, values))
+        path = os.path.join(self._fit_folder(), self._fit_name(kind, values)) if not folder \
+            else self._fit_free(folder, self._fit_name(kind, values))
         try:
             export_to_format(mesh, path, "stl", "mm", align_origin=False)
         except OSError as why:
@@ -122,7 +136,7 @@ class FitStripMixin:
             self.log(f"Fit test strip for a {word} saved: {path}", "ok")
         return {"success": True, "kind": kind, "printer": profile["name"], "printer_id": printer, "technology": tech,
                 "steps": values, "current_mm": self._fit_current(printer, kind, tech), "size_mm": found["size_mm"],
-                "volume_cm3": found["volume_cm3"], "file": path, "pieces": [p["name"] for p in strip],
+                "volume_cm3": found["volume_cm3"], "file": path, "temporary": not folder, "pieces": [p["name"] for p in strip],
                 "estimate": found["estimate"], "notes": list(strip.notes), "warnings": warnings, "message": message}
 
     @staticmethod
@@ -158,9 +172,26 @@ class FitStripMixin:
         return {"success": True, "printer": profile["name"], "printer_id": printer, "technology": tech,
                 "clearances": out}
 
+    def _fit_forget(self, kind: str, printer: str, profile: dict) -> dict:
+        """Back to the usual clearance for this joint on this printer: fit_strip_answer(answer="usual")."""
+        from engine import fit_strip as FS
+        from engine import my_printers as MY
+
+        if not printer:
+            raise FitStripError("Choose your printer first: the gap is kept for a printer.")
+        try:
+            MY.remember_clearance(printer, kind, None)
+        except MY.MyPrinterError as why:
+            raise FitStripError(str(why)) from why
+        mm = float(FS.usual_mm(kind, profile["technology"]))
+        return {"success": True, "kind": kind, "printer": profile["name"], "printer_id": printer, "clearance_mm": mm,
+                "remembered": False, "next_steps": None, "next_centre_mm": None,
+                "message": f"Meshwright uses the usual {FS._mm(mm)} mm for the {FILE_WORD[kind]} on {profile['name']} again."}
+
     def fit_strip_answer(self, kind, printer_id: str = "", steps=None, answer=None) -> dict:
         """
         Take the answer after trying a strip: the number (1 to N) that fits best, "all loose" or "all tight".
+        Or "usual", without a strip: forget the clearance kept and use the usual one for this printer again.
 
         What is kept:
           - An answer by number is kept at once for this printer and this kind of joint, and the cuts use it from
@@ -181,6 +212,8 @@ class FitStripMixin:
         kind = FS._kind(kind)
         printer, profile = self._fit_printer(printer_id)
         tech = profile["technology"]
+        if isinstance(answer, str) and answer.strip().lower() == "usual":
+            return self._fit_forget(kind, printer, profile)
         advice = FS.advice(kind, tech, steps, answer)
         mm, nxt, remembered, message = advice["clearance_mm"], advice["next_steps"], False, advice["message"]
         if mm is not None:

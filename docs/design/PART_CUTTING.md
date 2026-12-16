@@ -1,6 +1,6 @@
 # Cutting a model into parts
 
-**Status: partly built.** December 2026, after 2.17.1. Built: straight drawn cuts, the locking tab, the full-motion
+**Status: partly built.** December 2026, in 2.18.0. Built: straight drawn cuts, the locking tab, the full-motion
 ball, the savings line and the fit test strip. Planned: curved cuts, suggested cuts and cut recipes. Where this page and
 the app differ, the app and the [guide](../USER_GUIDE.md) are right.
 
@@ -250,7 +250,7 @@ We will publish the test models and results, so anyone can check them.
 | Do the new joints work in plastic and resin? **Nothing has been printed yet** | Print test pieces before fixing default sizes |
 | Do deep or uneven curves cut cleanly? | Real sculpts at the start of stage 3 |
 | Does texture stay right on a curved cut? | Its own tests |
-| Is the preview quick enough on large models? | Aim for one second at 1 million triangles |
+| Is the preview quick enough on large models? | Aim for one second at 1 million triangles. Measured at 1.27 million, five cuts, one a posable ball: 0.8 s after moving another cut, 1.2 to 1.6 s after moving the ball's own, longer where the surface folds over itself |
 | How thin can a ball's neck be? | Test prints |
 
 ## Background reading

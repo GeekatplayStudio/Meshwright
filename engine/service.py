@@ -1888,8 +1888,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
     def _connector_spec(self, connectors):
         """What the cut is asked to add across it, checked, in millimetres (`unit`: mm in one unit of
-        the model, from scale_unit); None for nothing."""
+        the model, from scale_unit); None for nothing. With no clearance typed it is the one kept for
+        this joint on the chosen printer (the fit test strip), or the usual."""
         from engine import connectors as CON
+        from engine import my_printers
         from engine import printers as P
 
         if not connectors:
@@ -1900,10 +1902,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         if kind in ("none", "off", ""):
             return None
         kind = V.choice(kind, "kind", CON.KINDS, "pin")
-        profile = P.profile(printer_id=getattr(self, "_panel_printer", "") or "")
+        printer = str(connectors.get("printer_id") or getattr(self, "_panel_printer", "") or "")[:120]
+        profile = P.profile(printer_id=printer)
+        kept = my_printers.joint_clearance(printer, kind) if printer else None
+        usual = CON.CLEARANCE_MM.get(profile["technology"], 0.2) if kept is None else kept
         unit = self._unit_mm(connectors.get("scale_unit"))
-        clearance = V.number(connectors.get("clearance_mm"), "clearance_mm", 0.0, 1.0,
-                             CON.CLEARANCE_MM.get(profile["technology"], 0.2))
+        clearance = V.number(connectors.get("clearance_mm"), "clearance_mm", 0.0, 1.0, usual)
         return {"kind": kind,
                 "diameter": V.number(connectors.get("diameter_mm"), "diameter_mm", 0.0, CON.MAX_DIAMETER_MM, 0.0),
                 "depth": V.number(connectors.get("depth_mm"), "depth_mm", 0.0, 100.0, 0.0),

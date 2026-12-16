@@ -77,7 +77,7 @@
         weld_pieces: 'Welding pieces', cut_plane: 'Cutting', cut_flat_bottom: 'Cutting a flat bottom',
         cut_to_fit: 'Cutting to fit the printer', lay_out: 'Laying out the parts',
         figure_cuts: 'Finding the head, arms and legs', split_figure: 'Splitting the figure',
-        make_cuts: 'Making the cuts', check_motion: 'Checking how far it moves',
+        make_cuts: 'Making the cuts',
         move_pieces: 'Moving pieces', unwrap_model_uvs: 'UV unwrap', generate_pbr_maps: 'Making texture maps',
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
@@ -1011,14 +1011,16 @@
     /* A model the engine has just opened (or switched to, for a file already open)
        becomes the tab on screen. `draw` puts it on screen. Runs after any switch
        still under way, so two models are never drawn over each other. `unit`: what the
-       file is made in, where that is known (a fit test strip is always in millimetres). */
-    function adopt(res, draw, { unit = '' } = {}) {
+       file is made in, where that is known (a fit test strip is always in millimetres).
+       `file`: where a model recovered after a crash came from; it takes the unit it had. */
+    function adopt(res, draw, { unit = '', file = '' } = {}) {
         return serial(async () => {
             const id = res && res.tab_id ? String(res.tab_id) : null;
             if (!id) { if (draw) await draw(); return; }
             if (active && active !== id && waiting !== active && views.has(active)) leave(active);
             if (waiting) stopWaiting();
             let v = views.get(id);
+            if (file && !unit) unit = logic.recallUnit(keptUnits(), { id, file_path: file });
             if (!v) { v = { id, inflight: 0, name: res.analysis && res.analysis.stats ? res.analysis.stats.filename : id }; views.set(id, v); }
             if (!order.includes(id)) {
                 const at = active && order.includes(active) ? order.indexOf(active) + 1 : order.length;

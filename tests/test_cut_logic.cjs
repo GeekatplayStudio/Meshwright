@@ -839,3 +839,13 @@ test('snap pins and a ball joint: chosen, sent and described', () => {
     assert.match(snapped.lines.join(' '), /key snap pin/);
     assert.match(snapped.lines.join(' '), /until they click/);
 });
+
+test('an empty Clearance box shows the gap kept for this joint on this printer, else the usual', () => {
+    const gaps = { printer: 'a', by: { pin: { mm: 0.275, remembered: true }, dowel: { mm: 0.2, remembered: false } } };
+    const fdm = { id: 'a', technology: 'fdm' };
+    assert.equal(logic.clearanceEmpty(fdm, 'pin', gaps), '0.275');
+    assert.equal(logic.clearanceEmpty(fdm, 'dowel', gaps), '0.2');
+    assert.equal(logic.clearanceEmpty(fdm, 'none', gaps), '0.2');
+    assert.equal(logic.clearanceEmpty({ id: 'b', technology: 'resin' }, 'pin', gaps), '0.1', 'kept for another printer');
+    assert.equal(logic.clearanceEmpty(null, 'pin', null), '0.2');
+});

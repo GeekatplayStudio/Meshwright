@@ -441,3 +441,22 @@ test('Draw cuts: a link by the Clearance box to this section, with that joint ch
     assert.match(cuts, /meshwrightFitStrip\.open\(j\.kind === 'posable' \? `posable_\$\{logic\.fitOf\(cut\)\}` : j\.kind\)/);
     assert.match(cuts, /function gapsChanged\(kind\)/);
 });
+
+test('a gap kept can be forgotten, and the button shows only when there is one', async () => {
+    let gap = { mm: 0.3, remembered: true };
+    const p = page({ api: {
+        fit_strip_current: async () => ({ success: true, clearances: { tab: gap } }),
+        fit_strip_answer: async (...a) => { p.env.calls.push(['fit_strip_answer', ...a]); gap = { mm: 0.2, remembered: false };
+            return { success: true, clearance_mm: 0.2, remembered: false, next_steps: null, message: 'The usual gap again.' }; },
+    } });
+    p.nodes.stripFold.open = true;
+    await p.start();
+    await p.kind('tab');
+    await p.to(p.env.printer);
+    assert.equal(p.nodes.btnStripUsual.hidden, false);
+    await p.press('btnStripUsual');
+    same(p.env.calls, [['fit_strip_answer', 'tab', A.id, [], 'usual']]);
+    same(p.env.changed, ['tab'], 'drawn cuts look again');
+    assert.equal(p.nodes.btnStripUsual.hidden, true);
+    assert.match(p.nodes.stripState.textContent, /usual gap again/);
+});

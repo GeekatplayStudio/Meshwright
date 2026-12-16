@@ -2,7 +2,7 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
-## [Unreleased]
+## [2.18.0] - 2026-12-15
 
 **Draw your own cuts, joints that lock or pose, and a strip to find the right gap.**
 
@@ -23,8 +23,15 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 ### Changed
 - Each open model keeps its own unit (mm, cm or inches), also after a restart. Before, one setting
   served every tab, so a model could be measured in another one's unit.
+- **Sharp edges look sharp** in the 3D view. Light was smoothed across every edge, so raised letters
+  and cut faces looked melted; now only rounded surfaces are smooth. Files are not changed by this.
+- The gap you keep from a fit test strip is used by the plain **Cut into parts** and by **Split a
+  figure** too, on that printer, unless you type a clearance. **Use the usual gap again** forgets it.
 
 ### Fixed
+- **Split a figure** tries every cut on the model before it lists it. Before, some could not be made,
+  and on a figure with wide hips an "arm" could be the whole body. A limb that one cut cannot take
+  off is named above the list, with what to do.
 - Cutting one limb could cut another part of the model where the cut's plane only touched the limb.
 - **Hollow** says in words when a model is not closed. With Manifold 4 it could stop with "Not
   manifold".

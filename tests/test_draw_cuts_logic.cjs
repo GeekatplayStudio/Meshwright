@@ -436,6 +436,20 @@ test('one question is out at a time, and an answer no longer wanted is dropped',
     same(t.done, [['b', 'new', 'B']]);
 });
 
+test('a list that goes away and comes back while the first check is out is asked about again', async () => {
+    const t = asking();
+    t.asker.want('a', 'A', 0);
+    t.tick();
+    t.asker.want('', null);                     // the only cut unticked
+    await t.answer(0, 'old');
+    same(t.done, []);
+    t.asker.want('a', 'A', 0);                  // and ticked again: it waited for an answer for ever
+    t.tick();
+    assert.equal(t.asked.length, 2);
+    await t.answer(1, 'new');
+    same(t.done, [['a', 'new', 'A']]);
+});
+
 test('nothing is asked while a handle is dragged; letting go asks once', async () => {
     const t = asking();
     t.asker.want('a', 'A');

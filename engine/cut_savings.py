@@ -5,7 +5,8 @@ part laid its own best way up.
 Both sides are measured by the code that already answers "what needs supports, standing
 this way" (engine/overhang.py) and "which way up" (engine/orient_print.py), so the figure
 here agrees with the Stand for printing card. The whole is measured standing as it is now
-(+Z up). Each part is stood the way Stand for printing puts first, the fewest supports.
+(+Z up). Each part is stood the way Stand for printing puts first, which weighs more
+than supports, so a part may have a way up that needs still less.
 
 The number is the **space under overhangs**: the area that overhangs, seen from above,
 times how high it is above the plate (overhang.measure's support_volume_mm3). It over-counts

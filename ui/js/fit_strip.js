@@ -275,6 +275,10 @@
         putText($('btnStripPrinter'), printer ? 'Change printer' : 'Choose printer');
         putText($('stripGap'), printer ? logic.gapLine(strip, kept.kind, inUse.printer === printer.id ? inUse.gaps[kept.kind] : null) : 'Choose your printer in Print check first: the gap is kept for that printer.');
 
+        const used = printer && inUse.printer === printer.id ? inUse.gaps[kept.kind] : null;
+        $('btnStripUsual').classList.toggle('hidden', !used || !used.remembered || !ready);
+        $('btnStripUsual').disabled = !!busy;
+
         const next = !!strip && strip.answer !== null && !!strip.next && !asking;
         const make = $('btnStripMake');
         make.disabled = !printer || !ready || !!busy;
@@ -393,6 +397,45 @@
         }
     }
 
+    /* The cuts use the gap kept: what they show of it is looked at again. */
+    function gapsChanged(kind) {
+        for (const card of [window.meshwrightDrawCuts, window.meshwrightCut]) if (card && card.gapsChanged) card.gapsChanged(kind);
+    }
+
+    /* ---------- the usual gap again ---------- */
+    /* Forgets the gap kept for this joint on this printer. The strip keeps its answer, so the
+       number can be pressed again. */
+    async function usual() {
+        const fn = bridge('fit_strip_answer'), printer = printerNow(), kind = kept.kind;
+        if (!fn || !printer || busy) return;
+        busy = 'answer';
+        say('');
+        render();
+        const key = logic.key(printer.id, kind);
+        let text = '', wrong = '';
+        try {
+            const res = await fn(kind, printer.id, [], 'usual');
+            if (res && res.success) {
+                text = words(res.message);
+                if (kept.strips[key]) {
+                    kept.strips[key].gap = length(res.clearance_mm) ? res.clearance_mm : null;
+                    if (here() === key) asking = true;
+                    save(key);
+                }
+                inUse = { printer: '', gaps: {} };
+                askInUse();
+                gapsChanged(kind);
+            } else wrong = words(res && res.error) || 'The gap could not be changed. Try again.';
+        } catch (e) {
+            wrong = `The gap could not be changed: ${e && e.message ? e.message : e}. Try again.`;
+        } finally {
+            busy = '';
+            if (here() === key) say(wrong || text, !!wrong);
+            render();
+        }
+        if (document.activeElement === document.body) $('stripKind').focus({ preventScroll: true });
+    }
+
     /* ---------- which one fitted ---------- */
     async function answer(said) {
         const fn = bridge('fit_strip_answer'), strip = current();
@@ -410,9 +453,7 @@
                 save(key);
                 inUse = { printer: '', gaps: {} };
                 askInUse();
-                if (length(res.clearance_mm) && window.meshwrightDrawCuts && window.meshwrightDrawCuts.gapsChanged) {
-                    window.meshwrightDrawCuts.gapsChanged(strip.kind);
-                }
+                if (length(res.clearance_mm)) gapsChanged(strip.kind);
             } else wrong = words(res && res.error) || 'Your answer could not be kept. Press the number again.';
         } catch (e) {
             wrong = `Your answer could not be kept: ${e && e.message ? e.message : e}. Press the number again.`;
@@ -456,6 +497,7 @@
         });
         $('btnStripMake').addEventListener('click', make);
         $('btnStripNext').addEventListener('click', make);
+        $('btnStripUsual').addEventListener('click', usual);
         $('btnStripAgain').addEventListener('click', () => {
             asking = true;
             say('');

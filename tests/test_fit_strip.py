@@ -726,6 +726,31 @@ def test_the_same_kind_saved_twice_does_not_replace_a_file_a_slicer_may_have_ope
     assert a != b and os.path.isfile(a) and os.path.isfile(b) and os.path.basename(a) == os.path.basename(b)
 
 
+def test_a_strip_kept_in_the_persons_own_folder_stays_there_and_replaces_nothing(host, tmp_path):
+    first = host.fit_strip("pin", FILAMENT_PRINTER, folder=str(tmp_path))
+    second = host.fit_strip("pin", FILAMENT_PRINTER, folder=str(tmp_path))
+    assert os.path.dirname(first["file"]) == str(tmp_path) and first["temporary"] is False
+    assert second["file"] != first["file"] and os.path.isfile(first["file"]) and os.path.isfile(second["file"])
+    assert host.fit_strip("pin", FILAMENT_PRINTER)["temporary"] is True
+    with pytest.raises(FS.FitStripError, match="There is no folder"):
+        host.fit_strip("pin", FILAMENT_PRINTER, folder=str(tmp_path / "gone"))
+
+
+def test_the_usual_clearance_can_be_gone_back_to(host):
+    steps = host.fit_strip("tab", FILAMENT_PRINTER)["steps"]
+    host.fit_strip_answer("tab", FILAMENT_PRINTER, steps, 4)
+    assert MY.joint_clearance(FILAMENT_PRINTER, "tab") == steps[3]
+    out = host.fit_strip_answer("tab", FILAMENT_PRINTER, [], "usual")
+    assert out["success"] and out["remembered"] is False and out["clearance_mm"] == 0.2
+    assert MY.joint_clearance(FILAMENT_PRINTER, "tab") is None and "usual 0.2 mm" in out["message"]
+
+
+@pytest.mark.parametrize("centre", [True, False])
+def test_a_yes_or_no_is_not_a_clearance(centre):
+    with pytest.raises(FS.FitStripError, match="number"):
+        FS.steps("pin", "fdm", centre)
+
+
 def test_the_last_chosen_printer_is_used_when_none_is_given(host):
     host._panel_printer = RESIN_PRINTER
     assert host.fit_strip("pin")["technology"] == "resin"
@@ -913,3 +938,9 @@ def test_the_open_model_is_not_touched(tmp_path):
         assert np.array_equal(before[1], after[1]) and np.array_equal(before[2], after[2])
     finally:
         svc.close()
+
+
+@pytest.mark.parametrize("kind", ["tab", "snap"])
+def test_all_tight_says_the_ridge_may_be_what_stops_it(kind):
+    assert "ridge and no further" in FS.advice(kind, "fdm", FS.steps(kind, "fdm"), "all tight")["message"]
+    assert "ridge and no further" not in FS.advice("pin", "fdm", FS.steps("pin", "fdm"), "all tight")["message"]

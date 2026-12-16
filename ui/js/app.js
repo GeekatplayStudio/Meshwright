@@ -532,7 +532,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         continue;
                     }
                     back++;
-                    if (tabsMod) await tabsMod.adopt(res, () => { showModel(res); });
+                    if (tabsMod) await tabsMod.adopt(res, () => { showModel(res); }, { file: s.source_file || '' });
                     else showModel(res);
                 }
                 if (back) setStatus(back > 1 ? `${back} models recovered` : 'Session recovered', 'ok', 3000);

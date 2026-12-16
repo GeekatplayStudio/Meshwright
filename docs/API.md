@@ -76,10 +76,10 @@ size); empty uses the printer last used with the model.
 | `preview_cuts(cuts, scale_unit="mm", printer_id="")` | `parts` and, per cut, `ok`, `problems`, `frame`, `outline`, `area_mm2`, `thickness_mm`, `joints` (every size filled in, with `limits` and `shape`). Changes nothing; what it works out is kept for the step on screen |
 | `cuts_savings(cuts, scale_unit="mm", printer_id="")` | `before`, `after`, `saved_percent`, `note`, `parts`: the space under overhangs, whole against parts each laid its best way up. Changes nothing |
 | `check_motion(cuts, cut_id, scale_unit="mm", printer_id="")` | `tilt`, `pull`, `gap_mm`, `message`, `notes` for the posable ball of one cut, measured on the parts all of `cuts` would make. Changes nothing |
-| `make_cuts(cuts, gap_mm=None, labels=None, scale_unit="mm", printer_id="")` | A result like any edit (`state_id`), plus `made`: `parts`, `gap_mm`, `dowels`, `notes`, and per cut what was made. One undo step for all the cuts; refused by cut name, nothing changed, where `preview_cuts` reports a stop |
+| `make_cuts(cuts, gap_mm=None, labels=None, scale_unit="mm", printer_id="", tab_id="", state_id=None)` | A result like any edit (`state_id`), plus `made`: `parts`, `gap_mm`, `dowels`, `notes`, and per cut what was made. One undo step for all the cuts; refused by cut name, nothing changed, where `preview_cuts` reports a stop. `gap_mm` from 1 to 200. `tab_id` and `state_id`: the model and step the cuts were drawn on; another one open by then is refused |
 | `fit_strip(kind, printer_id="", centre=None)` | Builds the fit test strip for one joint on one printer and saves it as an STL in a temporary folder: `steps`, `current_mm`, `file`, `size_mm`, `notes`, `warnings`, `message`. Never reads or changes the open model |
 | `fit_strip_current(printer_id="")` | `clearances`: the clearance in use for each of the seven kinds of joint, and whether a strip settled it |
-| `fit_strip_answer(kind, printer_id, steps, answer)` | Keeps the number (1 to 5) that fitted best, for that printer and joint, in the settings; `"all loose"` and `"all tight"` keep nothing. `clearance_mm`, `remembered`, `next_steps`, `message` |
+| `fit_strip_answer(kind, printer_id, steps, answer)` | Keeps the number (1 to 5) that fitted best, for that printer and joint, in the settings; `"all loose"` and `"all tight"` keep nothing; `"usual"` (with `steps` `[]`) forgets the one kept. `clearance_mm`, `remembered`, `next_steps`, `message` |
 
 `split_figure` also takes `"posable"` as a joint.
 

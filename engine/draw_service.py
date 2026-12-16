@@ -57,6 +57,9 @@ class DrawCutMixin:
             if not isinstance(c, dict):
                 raise DrawCutError("Each cut needs a normal and a point.")
             name = " ".join(str(c.get("name") or f"Cut {k + 1}").split())[:40] or f"Cut {k + 1}"
+            for key in ("normal", "at"):
+                if isinstance(c.get(key), (list, tuple)) and any(isinstance(x, bool) for x in c[key]):
+                    raise DrawCutError(f"{name}: {key} needs to be three numbers.")
             try:
                 n = CUT._unit(c.get("normal"))
             except (CUT.CutError, TypeError, ValueError):
@@ -442,6 +445,7 @@ class DrawCutMixin:
                 made = self._assembled(st, planned, CUT.GAP_MM, apart=False, carry=False)
             except CUT.CutError as why:
                 raise DrawCutError(f"{why} Put that right first, then see what the cuts save.") from why
+            state_id = st.id
             whole = (np.array(st.mesh.vertices, dtype=np.float64), np.array(st.mesh.faces, dtype=np.int64))
             technology = planned["settings"].technology
         # Measured without the lock: it can take seconds, and the model may be looked at meanwhile.
@@ -451,7 +455,7 @@ class DrawCutMixin:
         if not all(e[2] for e in each):
             found["note"] += (" Some pieces of this model overlap and could not be joined to measure them, so the "
                               "figures count surfaces inside it too.")
-        return {"success": True, **found, "parts": made["parts"]}
+        return {"success": True, "state_id": state_id, **found, "parts": made["parts"]}
 
     def check_motion(self, cuts, cut_id, scale_unit: str = "mm", printer_id: str = "") -> dict:
         """
@@ -502,7 +506,9 @@ class DrawCutMixin:
         with self.lock:
             st = self._require()
             unit = self._unit_mm(scale_unit)
-            gap = float(V.number(gap_mm, "gap_mm", 1.0, 200.0, CUT.GAP_MM))
+            gap = float(V.number(gap_mm, "gap_mm", -np.inf, np.inf, CUT.GAP_MM))
+            if isinstance(gap_mm, bool) or not 1.0 <= gap <= 200.0:
+                raise DrawCutError("The parts can be moved from 1 to 200 mm apart. Nothing was changed.")
             asked = self._drawn(cuts)
             planned = self._ready(st, asked, unit, "Nothing was changed.", printer_id)
             spec = None

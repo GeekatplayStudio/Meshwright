@@ -633,3 +633,14 @@ def test_the_module_stands_alone():
             "bad = [m for m in sys.modules if m.split('.')[0] in ('app', 'webview') or m == 'engine.service']; "
             "sys.exit(str(bad) if bad else 0)")
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+@pytest.mark.parametrize("a, b", [(16, 16), (26, 16), (40, 18)])
+def test_the_place_kept_for_the_ball_gives_the_very_joint_plan_finds(a, b):
+    """`middle` is worked out once for a cut and handed back as `at`: nothing may change by it."""
+    for count in (60, 700):                              # past 400 corners only the hull is looked at
+        t = np.linspace(0, 2 * np.pi, count, endpoint=False)
+        ring = np.column_stack([a / 2 * np.cos(t) + 0.8 * np.cos(2 * t), b / 2 * np.sin(t)])
+        at = J.middle([ring])
+        assert J.plan([ring], lambda p, r: 60.0, at=at) == J.plan([ring], lambda p, r: 60.0)
+    assert J.middle([ring, ring + 100]) is None

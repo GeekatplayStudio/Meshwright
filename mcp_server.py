@@ -696,7 +696,7 @@ async def cut_plane(ctx: Context, normal: list[float] = [0.0, 0.0, 1.0], offset_
     grooved holes and hold without glue) or "ball" (a ball on a neck on the lower part that clicks
     into a socket in the upper one, so the part turns and tilts: one limb per cut; no key; the
     result says how far apart the parts sit and how far it tilts). diameter_mm and depth_mm 0 = worked out from the cut
-    face; clearance_mm per side (default 0.2 for filament, 0.1 for resin); count 2 adds a smaller
+    face; clearance_mm per side (default the one kept after a fit test strip, else 0.2 for filament, 0.1 for resin); count 2 adds a smaller
     key pin where there is room and depth for it; scale_unit: what one unit of the model is ("mm",
     "cm", "in"), so the sizes are true millimetres. Each separate outline of the cut gets a pin
     sized to it. Refused where the wall round a hole would be thinner than three of the print-check
@@ -1364,7 +1364,7 @@ async def check_motion(cuts: list[dict], cut_id: str, ctx: Context, scale_unit: 
 async def make_cuts(cuts: list[dict], ctx: Context, gap_mm: float | None = None, labels: bool = False,
                     label_height_mm: float = 0.0, scale_unit: str = "mm", printer_id: str = "") -> str:
     """Make every cut in `cuts` at once, each part closed, with its joints, the parts moved apart by
-    gap_mm (default 5; more where a peg needs the room to come clear, so each cut reports its own
+    gap_mm (1 to 200, default 5; more where a peg needs the room to come clear, so each cut reports its own
     gap_mm). All the cuts are planned on the model as it is, so their order does not matter. Anything
     preview_cuts calls a "stop" refuses the whole call by cut name, and nothing is changed. All the cuts
     are one step: one undo takes everything back. labels: the same letter cut into both faces of each cut
@@ -1387,21 +1387,27 @@ FIT_KINDS = ("tab", "pin", "dowel", "snap", "ball", "posable_hold", "posable_fre
 
 
 @mcp.tool(**_hints("Make a fit test strip"))
-async def fit_strip(kind: str, ctx: Context, printer_id: str = "", centre_mm: float | None = None) -> str:
-    """Make a small test print for one kind of joint on one printer and save it as an STL in a temporary
-    folder: a bar with five holes at rising clearances, numbered from 1, and the peg (or a numbered peg for
+async def fit_strip(kind: str, ctx: Context, printer_id: str = "", centre_mm: float | None = None,
+                    folder: str = "") -> str:
+    """Make a small test print for one kind of joint on one printer and save it as an STL. folder: where to
+    save it, a folder that is there (ask the person, for example their Documents; nothing in it is replaced);
+    empty: a temporary folder that is deleted when this assistant closes, so say that. The strip is a bar with five holes at rising clearances, numbered from 1, and the peg (or a numbered peg for
     each hole) to try in them. kind: "tab", "pin", "dowel", "snap", "ball", "posable_hold" (the posable
     ball, Poseable) or "posable_free" (Free). printer_id from list_printers or list_my_printers; empty: the
     printer last used with check_printer. centre_mm: the clearance (each side) the five are spread round, for
     a second strip; empty: the usual for this joint and kind of printer. Returns steps (the five clearances in
     order, mm each side; hole 1 has the first), current_mm (the one in use now), file (the path of the saved
     STL: this tool does not open it or print it, so tell the person where it is and have them open it in
-    their slicer), size_mm, notes, warnings (for example the strip is bigger than the plate) and message
+    their slicer), temporary, size_mm, notes, warnings (for example the strip is bigger than the plate) and message
     (what the person does with it). Needs no open model and does not touch one. The gap the strip finds is
     for the material and print settings it is printed with; another filament or resin may need a strip of its
     own. Nothing here has been test-printed."""
-    return await _run(ctx, service.fit_strip, kind, printer_id, None if centre_mm is None else float(centre_mm),
-                      heavy="fit_strip", about_model=False)
+    out = await _run(ctx, service.fit_strip, kind, printer_id, None if centre_mm is None else float(centre_mm), folder,
+                     heavy="fit_strip", about_model=False, raw=True)
+    if out.get("success") and out.get("temporary"):
+        out["message"] += (" This file is in a temporary folder, deleted when the assistant is closed: open it in the "
+                           "slicer or copy it somewhere else first.")
+    return json.dumps(_strip(out), indent=1, default=str)
 
 
 @mcp.tool(**_hints("Clearance kept for each joint", **LOOK))
@@ -1420,7 +1426,8 @@ async def fit_strip_answer(kind: str, steps: list[float], answer: int | str, ctx
     person says they felt: never guess an answer, never try one to see what happens, because a number kept is
     used by every cut for that printer and that joint from then on. kind and printer_id as in the fit_strip
     call; steps: that call's steps; answer: the number of the hole (1 to 5) that fitted best, or "all loose"
-    (every one was too slack) or "all tight" (none went in). A number is kept at once for this printer and
+    (every one was too slack) or "all tight" (none went in), or "usual" (steps []) to forget the one kept
+    and use the usual clearance again. A number is kept at once for this printer and
     joint (a printer from list_printers or list_my_printers is needed; a kept one replaces the one before);
     "all loose" and "all tight" keep nothing and leave what was kept as it was. Returns clearance_mm (null
     for "all loose" and "all tight"), remembered, next_steps (the clearances of a further strip to print, or

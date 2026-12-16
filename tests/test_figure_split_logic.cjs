@@ -208,7 +208,7 @@ test('the Cut card leaves its sheet to a cut shown here, and takes it back throu
     const place = cut.slice(cut.indexOf('function placePlane()'), cut.indexOf('function dragged('));
     assert.match(place, /meshwrightFigureSplit/);
     assert.ok(place.indexOf('figure.showing()') < place.indexOf('v.showCutPlane('), 'asked before the sheet is placed');
-    assert.match(cut, /window\.meshwrightCut = \{ logic, refresh, leave, place: placePlane, restart \};/);
+    assert.match(cut, /window\.meshwrightCut = \{ logic, refresh, leave, place: placePlane, restart, gapsChanged \};/);
 });
 
 test('the page: shut until wanted and remembered, in the Cut card under Cut into parts, every id there', () => {
@@ -430,6 +430,20 @@ test('the section: a refusal is said as an alert and the list stays to put it ri
     t.split();
     await settle();
     assert.equal(t.$('figureError').textContent, 'Splitting stopped: bridge gone. Nothing was changed.');
+});
+
+test('the section: a limb left out of the list is said above it', async () => {
+    const note = 'Arm (left) is joined to the figure in more than one place.';
+    const d = drive({ found: () => ({ ...FOUND, note }) });
+    d.find();
+    await settle();
+    assert.equal(d.$('figureNote').textContent, note);
+    assert.equal(d.$('figureNote').classList.contains('hidden'), false);
+    assert.equal(d.$('figureBody').classList.contains('hidden'), false, 'with the cuts that were found');
+    const none = drive({ found: () => FOUND });
+    none.find();
+    await settle();
+    assert.equal(none.$('figureNote').classList.contains('hidden'), true);
 });
 
 test('the section: nothing found says the engine\'s note in the alert; an error the same', async () => {

@@ -51,6 +51,7 @@ CLEARANCE_MOST_MM = 1.0
 # Two cut faces nearer than this leave a sheet no printer makes, and one that touches another
 # at a corner cannot be told from one that crosses it.
 APART_MM = 0.5
+FAR_SPARE_MM = 10.0              # beyond the deepest joint: more than its clearance and the widest nozzle's wall (6 mm)
 PEG_SPARE_MM = 2.0               # beyond a peg's end when the parts are shown apart, as cut.py
 COLLIDE_MM3 = 0.01               # two parts overlapping by less than this only touch
 COLLIDE_FACES = 6_000_000        # past this the check that parts stand clear is not run
@@ -135,15 +136,20 @@ class Model:
 class _Behind:
     """
     connectors.Behind, quick where a limb has half a million faces behind it. What is asked is always
-    the lowest point over a small region, so a few thousand of the lowest faces there give a figure
+    the lowest point over a small region, so a few hundred of the lowest faces there give a figure
     that only a face reaching lower still can beat: the rest need not be measured. The answer is the
     same, to the last bit, as measuring them all.
+
+    Planning one posable ball asks some 250 times about the same centre, and looking through the box
+    of every face for each was most of a preview of a million faces. So the faces near the last
+    centre are kept, and the answers given there (`key`), until another centre is asked about.
     """
-    FIRST = 2000
+    FIRST = 250
 
     def __init__(self, flat, height, faces, eps):
         self.all = CON.Behind(flat, height, faces, eps)
         self.low = height[self.all.faces].min(axis=1)
+        self._centre, self._out, self._rows, self._said = None, 0.0, None, {}
 
     def _some(self, rows):
         few = CON.Behind.__new__(CON.Behind)
@@ -151,16 +157,40 @@ class _Behind:
         few.faces, few.lo, few.hi = self.all.faces[rows], self.all.lo[rows], self.all.hi[rows]
         return few
 
-    def least(self, centre, reach: float, measure) -> float:
-        """The least that `measure` (of a connectors.Behind) finds among the faces within `reach` of `centre`."""
-        x, y = float(centre[0]), float(centre[1])
-        lo, hi = self.all.lo, self.all.hi
-        near = np.flatnonzero((hi[:, 0] >= x - reach) & (lo[:, 0] <= x + reach) & (hi[:, 1] >= y - reach)
-                              & (lo[:, 1] <= y + reach))
-        best = np.inf
-        if len(near) > 2 * self.FIRST:
-            best = measure(self._some(near[np.argpartition(self.low[near], self.FIRST)[:self.FIRST]]))
+    def _touching(self, x, y, reach, rows=None):
+        """The faces (of `rows`, or of all) whose boxes reach the square `reach` round a point."""
+        lo, hi = (self.all.lo, self.all.hi) if rows is None else (self.all.lo[rows], self.all.hi[rows])
+        hit = np.flatnonzero((hi[:, 0] >= x - reach) & (lo[:, 0] <= x + reach) & (hi[:, 1] >= y - reach)
+                             & (lo[:, 1] <= y + reach))
+        return hit if rows is None else rows[hit]
+
+    def least(self, centre, reach: float, measure, key=None) -> float:
+        """
+        The least that `measure` (of a connectors.Behind) finds among the faces within `reach` of `centre`.
+        `key`: what tells this question from any other about the same centre, where it may be asked again.
+        """
+        x, y, reach = float(centre[0]), float(centre[1]), float(reach)
+        if self._centre != (x, y):
+            self._centre, self._out, self._rows, self._said = (x, y), -1.0, None, {}
+        if key is not None and key in self._said:
+            return self._said[key]
+        if reach > self._out:
+            # Twice as far as asked: the questions come in rings that grow.
+            self._out = 2 * reach
+            self._rows = self._touching(x, y, self._out)
+        best = self._least_of(self._touching(x, y, reach, self._rows), measure)
+        if key is not None:
+            self._said[key] = best
+        return best
+
+    def _least_of(self, near, measure) -> float:
+        best, few = np.inf, self.FIRST
+        while len(near) > 2 * few:
+            order = np.argpartition(self.low[near], few)
+            best = min(best, measure(self._some(near[order[:few]])))
+            near = near[order[few:]]
             near = near[self.low[near] < best]
+            few *= 4                                     # the lowest can all lie just outside the region
         return min(best, measure(self._some(near))) if len(near) else best
 
 
@@ -170,11 +200,11 @@ class _Behinds:
     def __init__(self, parts):
         self.parts = parts
 
-    def _least(self, centre, reach, measure):
-        return float(min(p.least(centre, reach, measure) for p in self.parts))
+    def _least(self, centre, reach, measure, key=None):
+        return float(min(p.least(centre, reach, measure, key) for p in self.parts))
 
     def within(self, centre, radius: float):
-        return self._least(centre, radius, lambda b: b.within(centre, radius))
+        return self._least(centre, radius, lambda b: b.within(centre, radius), key=float(radius))
 
     def within_box(self, centre, half_w: float, half_h: float, angle: float):
         return self._least(centre, float(np.hypot(half_w, half_h)),
@@ -216,6 +246,7 @@ class Section:
         self.u, self.v = CUT._basis(self.n)
         self.h0 = float(np.dot(self.at, self.n))
         self.grids, self._behind = {}, {}
+        self._folded, self._last = None, {}
         V, F, n = model.V, model.F, self.n
         d = self.distances(V)
         s = np.sign(d).astype(np.int8)
@@ -316,12 +347,73 @@ class Section:
         return self._behind[which]
 
     def over(self, cap) -> bool:
-        """Whether another cut's face lies over this one's, so that it could limit its joints."""
-        flat = self.flat(cap.reshape(-1, 3))
+        """Whether another cut's face lies over this one's, near enough that it could limit its joints."""
+        points = cap.reshape(-1, 3)
+        flat, high = self.flat(points), self.height(points)
+        if max(float(high.min()), -float(high.max())) > self._deepest():
+            return False
         return bool(np.all(flat.min(axis=0) <= self.box[1]) and np.all(flat.max(axis=0) >= self.box[0]))
+
+    def _deepest(self) -> float:
+        """
+        Further from the cut (mm) than any joint on it looks: the deepest pin that may be asked for, with its
+        clearance and its wall; or a posable ball's hollow, whose radius goes by how far across the face is
+        (joint_ball.plan: at most 1.25 times the way from the ball to the face's furthest edge).
+        """
+        return max(DEPTH_MOST_MM, 1.5 * float(np.linalg.norm(self.box[1] - self.box[0]))) + FAR_SPARE_MM
 
     def region(self, flat) -> int | None:
         return _region(self.groups, flat)
+
+    def once(self, what: str, key, work):
+        """
+        `work()`, or the answer it gave last time for the same `key`. For what a joint asks of this cut alone:
+        its plan is made again whenever a cut near it moves, and this part of it comes out the same.
+        """
+        if what not in self._last or self._last[what][0] != key:
+            self._last[what] = key, work()
+        return self._last[what][1]
+
+    @property
+    def folded(self) -> bool:
+        """
+        Whether an outline of the cut crosses itself: the skin folds over itself there, often by a hundredth
+        of a millimetre. A flat joint is none the worse for it; a posable ball sometimes cannot be made.
+        """
+        if self._folded is None:
+            from shapely import LinearRing
+
+            self._folded = not all(LinearRing(ring).is_simple for ring in self.rings)
+        return self._folded
+
+    def refused(self, ball) -> str | None:
+        """
+        Why this posable ball (posable.Posable, planned) cannot be made on this cut, "" where it can: found
+        by making it, with no other cut. That is a few seconds' work on a model of a million faces, so it is
+        asked only where the skin is folded: how far it is folded does not tell which joints fail, as folds a
+        thousand times smaller failed than others that did not. None where this cut alone cannot tell.
+        """
+        return self.once("refused", (ball.u, ball.v, ball.diameter, ball.clearance, ball.fit, ball.flip,
+                                     *ball.settings.key()), lambda: self._try(ball))
+
+    def _try(self, ball) -> str | None:
+        alone, section = Plan(), self
+        alone.joints.append(ball)
+        if self.model.shells()[0] > 1:                   # only what the cut goes through: eyes and buttons stay whole
+            shell = self.model.shells()[1]
+            section = Section(Model(self.model.V, self.model.F[np.isin(shell, shell[self.crossed])]), self.n, self.at,
+                              self.scope, self.unit)
+        try:
+            made = Separated(section.model, [section])
+            if made.still_joined():
+                return None
+            assemble(made, [alone], 0.0, apart=False)
+        except POSE.CannotShape as why:
+            # However the fold shows itself, what to do about it is the same.
+            return POSE.J.FOLDED if getattr(why.__cause__, "code", "") == "folded" else str(why)
+        except CUT.CutError:                             # not about the ball: whoever cuts it says what it is
+            return None
+        return ""
 
 
 def _clipped(triangles, height) -> np.ndarray:
@@ -814,9 +906,10 @@ def plan(section: Section, joint: dict, others, settings: Settings, wider=None) 
         tabs = [j for j in out.joints if j.kind == "tab" and j.region is not None
                 and any(p["code"] == "pin_edge" for p in j.problems)]
         if tabs and not _tab_fits(section, settings, tabs[0].clearance):
+            why = _thin_wall(section, rooms, settings) or TAB_NARROW
             for j in tabs:
                 j.problems = [p for p in j.problems if p["code"] != "pin_edge"]
-                j.stop("tab_narrow", TAB_NARROW)
+                j.stop("tab_narrow", why)
     elif joint["kind"] == POSE.KIND:
         if section.scope != "limb":
             out.problems.append(problem("ball_alone", ONE_LIMB.format(_a_ball(POSE.KIND))))
@@ -826,10 +919,12 @@ def plan(section: Section, joint: dict, others, settings: Settings, wider=None) 
             out.problems += [dict(p, joint_id=None) for p in made.problems]
         else:
             out.joints.append(made)
-    elif joint["kind"] == "tab":
-        _auto_tabs(section, rooms, settings, out)
     elif joint["kind"] != "none":
-        _auto_round(section, joint["kind"], rooms, settings, out)
+        out = _either_way(section, joint["kind"], rooms, settings)
+        if any(p["code"] in ("tab_narrow", "pin_deep", "pin_edge") for p in out.problems):
+            why = _thin_wall(section, rooms, settings)
+            if why:
+                out.problems = [dict(p, message=why) if p["level"] == "stop" else p for p in out.problems]
     _overlaps(out, settings.wall)
     return out
 
@@ -845,7 +940,17 @@ def _a_ball(kind) -> str:
 def _posable(section, item, rooms, others, settings, wider):
     made = POSE.Posable(section, item, settings)
     made.settle(rooms, wider, [o.cap for o in others if section.over(o.cap)])
+    if made.ok and section.folded:
+        why = section.refused(made)
+        if why:
+            made.stop("other", why)
+        elif why is None:                                # other cuts are needed to free this part
+            made.problems.append(problem("other", MAY_BE_FOLDED, made.id, "note"))
     return made
+
+
+MAY_BE_FOLDED = ("The model's surface folds over itself where this cut goes, so this ball may be refused when the cuts are "
+                 "made. If it is, move the cut a little along the limb, or use a locking tab or pins.")
 
 
 TAB_NARROW = ("This cut is too narrow for a locking tab. Use a pin, or move the cut to a thicker place.")
@@ -858,14 +963,56 @@ def _tab_fits(section, settings, clearance) -> bool:
                for k, (area, own) in enumerate(section.groups))
 
 
+def _either_way(section, kind, rooms, settings) -> Plan:
+    """
+    The joints of a cut on Auto: the holes go into the upper part, and where that is too thin for them into
+    the lower one instead (`flip`). Where neither takes them, what is wrong is said of the first.
+    """
+    def made(flip):
+        out = Plan()
+        if kind == "tab":
+            _auto_tabs(section, rooms, settings, out, flip)
+        else:
+            _auto_round(section, kind, rooms, settings, out, flip)
+        return out
+
+    def stops(plan):
+        return [p["code"] for p in plan.said if p["level"] == "stop"]
+
+    first = made(False)
+    if kind == "dowel" or "pin_deep" not in stops(first):        # a dowel has a hole in both
+        return first
+    other = made(True)
+    return first if stops(other) else other
+
+
+def _thin_wall(section, rooms, settings) -> str | None:
+    """
+    What to say where the cut goes through the wall of a hollow that takes neither a tab nor a pin, so that
+    neither is refused with the advice to use the other. None anywhere else.
+    """
+    if not section.groups or len(section.groups[0][1]) < 2:
+        return None
+    area, own = section.groups[0]
+    thick = 2 * float(CON.grid_for(section.grids, 0, own, area, sum(a for a, _ in section.groups))[1].max(initial=0.0))
+    if thick > 4 * (CON.MIN_DIAMETER_MM / 2 + settings.clearance["pin"] + settings.wall):
+        return None                                      # twice what the least pin takes: something else is in the way
+    if any(j.ok for kind in ("pin", "tab") for j in _either_way(section, kind, rooms, settings).joints):
+        return None
+    return (f"The model is hollow where this cut goes, and its wall, about {thick:.1f} mm thick here, has no room for a "
+            "tab or a pin. Choose No join and glue the parts, move the cut to where the wall is thicker, or cut the "
+            "model before you hollow it.")
+
+
 def _given(section, spot, name) -> dict:
     """A place in the flat view as a joint of the contract: u, v from the point the cut was drawn at."""
     start = section.flat(section.at[None])[0]
     return {"id": name, "u": float(spot["x"] - start[0]), "v": float(spot["y"] - start[1])}
 
 
-def _auto_tabs(section, rooms, settings, out: Plan):
+def _auto_tabs(section, rooms, settings, out: Plan, flip: bool = False):
     """One tab on each separate outline of the cut: the largest first, where there is most room."""
+    slot = -1 if flip else 1                             # the side the slots go into
     clearance, total = settings.clearance["tab"], sum(area for area, _ in section.groups)
     without, shallow = 0, None
     for k, (area, own) in enumerate(section.groups):
@@ -873,7 +1020,7 @@ def _auto_tabs(section, rooms, settings, out: Plan):
             without += 1
             continue
         spot = TAB.place(own, CON.grid_for(section.grids, k, own, area, total), clearance=clearance,
-                         wall=settings.wall, depth_room=lambda *where: rooms[1].round_slot(*where, settings.wall),
+                         wall=settings.wall, depth_room=lambda *where: rooms[slot].round_slot(*where, settings.wall),
                          technology=settings.technology)
         if spot is None or "shallow" in spot:
             shallow = spot or shallow
@@ -881,7 +1028,7 @@ def _auto_tabs(section, rooms, settings, out: Plan):
             continue
         item = dict(_given(section, spot, f"auto{len(out.joints) + 1}"), kind="tab",
                     angle_deg=float(np.degrees(spot["angle"])), width_mm=spot["width"], thick_mm=spot["thick"],
-                    depth_mm=spot["depth"], clearance_mm=clearance, ridge=True, flip=False)
+                    depth_mm=spot["depth"], clearance_mm=clearance, ridge=True, flip=flip)
         made = Joint(section, item, settings)
         made.settle(rooms)
         out.joints.append(made)
@@ -905,7 +1052,7 @@ def _without(out, count, word):
                                              f"{'them' if many else 'it'} there.", level="note"))
 
 
-def _auto_round(section, kind, rooms, settings, out: Plan):
+def _auto_round(section, kind, rooms, settings, out: Plan, flip: bool = False):
     """Pins, dowels, snap pins or a ball, placed as cut_plane places them (connectors.plan)."""
     if kind == "ball" and section.scope != "limb":
         out.problems.append(problem("ball_alone", ONE_LIMB.format(_a_ball("ball"))))
@@ -913,7 +1060,7 @@ def _auto_round(section, kind, rooms, settings, out: Plan):
     c, wall, tech = settings.clearance[kind], settings.wall, settings.technology
     wide = 2 * c + CON.SNAP_PROUD_MM.get(tech, 0.3) if kind == "snap" else c
     name = {"snap": "snap pin", "ball": "ball joint"}.get(kind, kind)
-    sides = (-1, 1) if kind == "dowel" else (1,)
+    sides = (-1, 1) if kind == "dowel" else (-1,) if flip else (1,)
     tried = []
 
     def depth_room(point, radius):
@@ -928,7 +1075,7 @@ def _auto_round(section, kind, rooms, settings, out: Plan):
         return
     for k, p in enumerate(pins):
         made = Joint(section, dict(_given(section, p, f"auto{k + 1}"), kind=kind, diameter_mm=p["d"],
-                                   depth_mm=p["depth"], clearance_mm=c), settings)
+                                   depth_mm=p["depth"], clearance_mm=c, flip=flip), settings)
         made.settle(rooms)
         out.joints.append(made)
     # What each joint says about itself (a thin pin) is not said again for the cut.

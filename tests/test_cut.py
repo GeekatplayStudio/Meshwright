@@ -281,3 +281,26 @@ def _clean(blocks) -> bool:
     corners = [p[i:8 + i, j:8 + j, k:8 + k] & p[1 - i:9 - i, 1 - j:9 - j, 1 - k:9 - k]
                for i, j, k in ((0, 0, 0), (0, 0, 1), (0, 1, 0), (1, 0, 0))]
     return not any((c & (filled == 2)).any() for c in corners)
+
+
+def test_a_piece_loose_in_a_hollow_is_not_called_an_overlap():
+    """It touches nothing, so joining the pieces is no way out; cutting both is."""
+    pytest.importorskip("manifold3d")
+    box, hollow, loose = (trimesh.creation.icosphere(subdivisions=3, radius=r) for r in (20, 14, 6))
+    hollow.invert()
+
+    def said(*pieces, near):
+        m = trimesh.util.concatenate(pieces)
+        with pytest.raises(CUT.CutError) as why:
+            CUT.cut(m.vertices, m.faces, (0, 0, 1), (0, 0, 1), near=near)
+        return str(why.value)
+    for near in ((0, 0, 1), (6, 0, 1), (14, 0, 1), (20, 0, 1)):
+        assert "loose inside the hollow" in said(box, hollow, loose, near=near), near
+        assert "through the whole model" in said(box, hollow, loose, near=near)
+        assert "pieces of the model overlap" in said(box, loose, near=near), "one solid in another"
+    # One that comes through the hollow's wall does overlap.
+    loose.apply_translation((10, 0, 0))
+    assert "pieces of the model overlap" in said(box, hollow, loose, near=(20, 0, 1))
+    m = trimesh.util.concatenate([box, hollow, trimesh.creation.icosphere(subdivisions=3, radius=6)])
+    out = CUT.cut(m.vertices, m.faces, (0, 0, 1), (0, 0, 1))
+    assert all(p.is_watertight for p in _parts(out)), "the way out the message gives"

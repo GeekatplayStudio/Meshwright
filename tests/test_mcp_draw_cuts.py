@@ -62,7 +62,7 @@ def test_the_new_tools_are_offered_and_marked_for_what_they_do():
     assert set(tools["check_motion"].input_schema["properties"]) == {"cuts", "cut_id", "scale_unit", "printer_id"}
     assert set(tools["make_cuts"].input_schema["properties"]) == {
         "cuts", "gap_mm", "labels", "label_height_mm", "scale_unit", "printer_id"}
-    assert set(tools["fit_strip"].input_schema["properties"]) == {"kind", "printer_id", "centre_mm"}
+    assert set(tools["fit_strip"].input_schema["properties"]) == {"kind", "printer_id", "centre_mm", "folder"}
     assert set(tools["fit_strip_answer"].input_schema["properties"]) == {"kind", "steps", "answer", "printer_id"}
     # What an assistant reads: the cut's fields, the rules of the app, and that nothing is promised.
     for name in ("preview_cuts", "cuts_savings", "check_motion", "make_cuts"):
@@ -112,7 +112,7 @@ def test_each_tool_passes_its_arguments_through_and_the_long_ones_are_held(monke
     assert seen["cuts_savings"][0] == ([NECK, WRIST], "mm", PRINTER)
     assert seen["check_motion"][0] == ([NECK], "neck", "in", "")
     assert seen["make_cuts"][0] == ([WRIST], None, None, "mm", "")          # the second call; defaults
-    assert seen["fit_strip"][0] == ("pin", PRINTER, 0.25)
+    assert seen["fit_strip"][0] == ("pin", PRINTER, 0.25, "")
     assert seen["fit_strip_current"][0] == (PRINTER,)
     assert seen["fit_strip_answer"][0] == ("pin", PRINTER, [0.1, 0.15, 0.2, 0.25, 0.3], "all loose")
     # The drawing data is the window's: an assistant gets sizes and problems, not corners.
@@ -215,6 +215,10 @@ def test_an_assistant_can_make_a_fit_strip_and_keep_the_answer_without_a_model_o
         assert strip["file"].endswith(".stl") and os.path.isfile(strip["file"])
         assert "model_id" not in strip                                       # about the printer, not a model
         assert "tell Meshwright which number fits best" in strip["message"]
+
+        assert strip["temporary"] is True and "deleted when the assistant is closed" in strip["message"]
+        mine = await _json(client, "fit_strip", {"kind": "tab", "printer_id": PRINTER, "folder": str(tmp_path)})
+        assert os.path.dirname(mine["file"]) == str(tmp_path) and "temporary" not in mine["message"]
 
         # Not an answer the strip allows: nothing is kept.
         bad = await _json(client, "fit_strip_answer", {"kind": "tab", "printer_id": PRINTER, "steps": strip["steps"],

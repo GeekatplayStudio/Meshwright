@@ -1508,3 +1508,201 @@ def test_a_part_in_the_way_goes_no_further_than_it_takes(svc):
     res = svc.make_cuts([cut("Arm", (n / np.linalg.norm(n)).tolist(), [-28.5, 0, 95])], gap_mm=15)
     a, b = [M.Manifold(M.Mesh64(np.array(p.vertices), np.array(p.faces, np.uint64))) for p in parts_of(svc)]
     assert (a ^ b).volume() == 0 and res["made"]["notes"] == [] and res["made"]["cuts"][0]["gap_mm"] < 60
+
+
+# ------------------------------------------------------------------ skin that folds over itself
+def rough(levels, noise, seed):
+    """The figure with finer faces, each corner moved at random: slivers at its seams then fold over."""
+    m = _figure("T")
+    for _ in range(levels):
+        m = m.subdivide()
+    m.vertices += np.random.default_rng(seed).normal(0, noise, m.vertices.shape)
+    return m
+
+
+ROUGH_NECK = cut("Neck", [0, 0, 1], [0, 0, 155.03], "tab")
+
+
+@pytest.mark.parametrize("seed", [1, 3], ids=["the two faces do not match", "triangles are left over"])
+def test_a_posable_ball_that_folded_skin_does_not_allow_is_refused_in_the_preview(svc, seed):
+    load(svc, rough(2, 0.01, seed))
+    ball = posable(ROUGH_NECK)
+    shown = svc.preview_cuts([ball])["cuts"][0]
+    (said,) = [p["message"] for p in shown["problems"] if p["level"] == "stop"]
+    assert not shown["ok"] and said == J.FOLDED and shown["joints"], "the ball is still drawn, to see where it was"
+    assert "Move the cut a little along the limb, or use a locking tab or pins" in said and "Repair" not in said
+    with pytest.raises(DrawCutError, match="^Neck: The model's surface folds over itself"):
+        svc.make_cuts([ball])
+    # It is what making it would have said, and both ways out of it work.
+    with pytest.raises(CUT.CutError, match="folds over itself"):
+        svc._assembled(svc.current, planned(svc, [ball]), 5.0)
+    assert svc.preview_cuts([posable(cut("Neck", [0, 0, 1], [0, 0, 151]))])["cuts"][0]["ok"]
+    assert svc.make_cuts([ROUGH_NECK])["made"]["parts"] == 2
+
+
+def test_a_fold_that_does_not_stop_the_ball_is_not_refused(svc):
+    """An outline that crosses itself is only where to look closer: some of these joints can be made."""
+    load(svc, rough(0, 0.03, 1))
+    ball = posable(ROUGH_NECK)
+    assert svc.preview_cuts([ball])["cuts"][0]["ok"]
+    assert next(iter(svc._draw_cache["sections"].values())).folded
+    assert svc.make_cuts([ball])["made"]["parts"] == 2
+
+
+def test_a_folded_cut_is_tried_once_and_a_clean_one_never(svc, monkeypatch):
+    tried = []
+    real = J.shape
+    monkeypatch.setattr(J, "shape", lambda *a, **k: tried.append(1) or real(*a, **k))
+    load(svc, rough(1, 0.001, 1))
+    svc.preview_cuts([posable(ROUGH_NECK)])
+    assert not next(iter(svc._draw_cache["sections"].values())).folded and tried == []
+    svc.clear()
+    load(svc, rough(2, 0.01, 1))
+    for x in (60, 61, 62):
+        svc.preview_cuts([posable(ROUGH_NECK), cut("Wrist", [1, 0, 0], [x, 0, 140], "tab")])
+    assert len(tried) == 1, "another cut moved: this one is as it was"
+
+
+def test_a_folded_cut_that_frees_nothing_alone_says_the_ball_may_be_refused(svc, monkeypatch):
+    load(svc, arch())
+    monkeypatch.setattr(D.Section, "folded", property(lambda self: True))
+    one = svc.preview_cuts([posable(cut("Upper", [1, 0, 0], [12, 0, 85]))])["cuts"][0]
+    assert any(p["message"] == D.MAY_BE_FOLDED and p["level"] == "note" for p in one["problems"])
+
+
+# ------------------------------------------------------------------ what a preview does again
+def test_what_lies_near_one_centre_is_looked_up_once(svc, monkeypatch):
+    """The answers are those of every face measured (connectors.Behind), whatever was asked before."""
+    blob = trimesh.creation.icosphere(subdivisions=6, radius=20)
+    blob.vertices *= 1 + 0.2 * np.sin(blob.vertices[:, :1] / 2) * np.cos(blob.vertices[:, 1:2] / 2)
+    s = D.Section(D.Model(blob.vertices, blob.faces), [0.2, 0.1, 1], [0, 0, 1], "all", 1.0)
+    whole = []
+    real = D._Behind._touching
+    monkeypatch.setattr(D._Behind, "_touching",
+                        lambda self, *a: (whole.append(1) if len(a) < 4 else None) or real(self, *a))
+    rng = np.random.default_rng(5)
+    quick = D._Behinds([s.behind(1)])
+    every = s.behind(1).all
+    for centre in (*rng.uniform(-9, 9, (6, 2)), np.zeros(2)):
+        whole.clear()
+        for r in np.concatenate([np.linspace(0.3, 9, 30), rng.uniform(0.3, 9, 10), [4.0, 4.0]]):
+            assert quick.within(centre, r) == every.within(centre, r)
+            assert quick.within_box(centre, r, 2, 0.3) == every.within_box(centre, r, 2, 0.3)
+        assert len(whole) <= 7, "the faces of the whole part, only where the reach doubles"
+
+
+def test_a_posable_ball_is_not_measured_again_when_another_cut_moves(svc, monkeypatch):
+    load(svc, _figure("T"))
+    asked = {"within": 0, "place": 0, "gap": 0}
+
+    def counted(where, name, what):
+        real = getattr(where, name)
+
+        def wrapped(*a, **k):
+            asked[what] += 1
+            return real(*a, **k)
+        monkeypatch.setattr(where, name, wrapped)
+    counted(CON.Behind, "within", "within")
+    counted(J, "middle", "place")
+    counted(J, "rim_gap", "gap")
+    first = svc.preview_cuts([posable(SHOULDER), WRIST])["cuts"][0]
+    assert asked["place"] == asked["gap"] == 1 and asked["within"] > 20
+    asked["within"] = 0
+    second = svc.preview_cuts([posable(SHOULDER), dict(WRIST, at=[61, 0, 140])])["cuts"][0]
+    assert second == first and asked["place"] == asked["gap"] == 1
+    few = asked["within"]
+    svc._draw_cache = None
+    asked["within"] = 0
+    assert svc.preview_cuts([posable(SHOULDER), dict(WRIST, at=[61, 0, 140])])["cuts"][0] == first
+    assert few < asked["within"], "only the other cut's face is new; the model's own was kept"
+
+
+def test_a_cut_too_far_along_to_matter_is_not_looked_behind(svc):
+    """Past the deepest joint there can be; and up to there it counts, so no pin reaches into it."""
+    rod = cylinder(r=10.0, h=400.0)
+    model = D.Model(rod.vertices, rod.faces)
+
+    def at(z, normal=(0, 0, 1)):
+        return D.Section(model, normal, [0, 0, z], "limb", 1.0)
+    here = at(-150)
+    assert here.over(at(-120).cap) and here.over(at(-150 + D.DEPTH_MOST_MM).cap)
+    assert not here.over(at(0).cap) and not at(0).over(here.cap)
+    load(svc, rod)
+    deep = cut("Deep", [0, 0, 1], [0, 0, -150], items=[joint("pin", diameter_mm=6, depth_mm=100)])
+    for gap, ok in ((100.5, False), (101.0, False), (102, True), (130, True)):
+        shown = svc.preview_cuts([deep, cut("Next", [0, 0, 1], [0, 0, -150 + gap])])["cuts"][0]
+        assert shown["ok"] is ok, (gap, shown["problems"])
+
+
+# ------------------------------------------------------------------ on Auto, the other way round
+@pytest.mark.parametrize("kind", ["tab", "snap", "ball"])
+def test_where_the_upper_part_is_too_thin_the_hole_goes_into_the_lower_one(svc, kind):
+    """The top of a ball, cut with the normal facing out: 5 mm on one side of the cut and 15 on the other."""
+    load(svc, trimesh.creation.icosphere(subdivisions=4, radius=10))
+    out, back = (cut("Top", [0, 0, way], [0, 0, 5], kind) for way in (1, -1))
+    shown = svc.preview_cuts([out])["cuts"][0]
+    (j,) = shown["joints"]
+    assert shown["ok"] and j["ok"] and j["flip"] is True, shown["problems"]
+    (other,) = svc.preview_cuts([back])["cuts"][0]["joints"]
+    size = ("width_mm", "thick_mm", "diameter_mm", "depth_mm")
+    assert other["flip"] is False and [j[k] for k in size] == [other[k] for k in size], "the same joint, the cut turned round"
+    pegs = np.reshape(j["shape"]["vertices"], (-1, 3))
+    assert pegs[:, 2].max() == pytest.approx(5) and pegs[:, 2].min() < 2, "it stands on the thin part, down into the thick one"
+    (low, up), (low2, up2) = seated(svc, [out]), seated(svc, [back])
+    assert low.is_watertight and up.is_watertight
+    # (A ball's socket grips it, so those two overlap a little however they are cut.)
+    assert overlap(solid(low), solid(up)) == pytest.approx(overlap(solid(low2), solid(up2)), abs=1e-3)
+    assert kind == "ball" or overlap(solid(low), solid(up)) == pytest.approx(0, abs=1e-6)
+    # Sent back as it was shown, it is the same joint.
+    again = svc.preview_cuts([dict(out, joint={"mode": "hand", "items": [j]})])["cuts"][0]["joints"][0]
+    assert again["flip"] is True and again["ok"]
+
+
+def test_where_the_upper_part_has_room_the_hole_stays_there(svc):
+    load(svc, _figure("T"))
+    for kind in ("tab", "pin", "snap", "ball"):
+        for c in (WRIST, SHOULDER, NECK):
+            joints = svc.preview_cuts([dict(c, joint={"mode": "auto", "kind": kind})])["cuts"][0]["joints"]
+            assert joints and not any(j["flip"] for j in joints), (kind, c["name"])
+    # A short pin that fits is a pin that fits, though a longer one would go the other way.
+    svc.clear()
+    load(svc, trimesh.creation.icosphere(subdivisions=4, radius=10))
+    (pin,) = svc.preview_cuts([cut("Top", [0, 0, 1], [0, 0, 5], "pin")])["cuts"][0]["joints"]
+    assert pin["flip"] is False and pin["depth_mm"] == 2.5
+
+
+def test_where_neither_part_has_room_the_refusal_is_the_upper_parts(svc):
+    plate = trimesh.creation.box([40, 40, 6])
+    load(svc, plate)
+    shown = svc.preview_cuts([cut("Thin", [0, 0, 1], [0, 0, 0.5], "tab")])["cuts"][0]
+    assert shown["joints"] == [] and codes(svc, [cut("Thin", [0, 0, 1], [0, 0, 0.5], "tab")]) == ["pin_deep"]
+    assert "it needs 3 mm or more" in shown["problems"][0]["message"]
+
+
+def test_a_hollow_wall_with_room_for_neither_is_named_once(svc):
+    """A wall that curves away: the tab said to use a pin, and the pin was then refused too."""
+    ball = M.Manifold.sphere(30, 128) - M.Manifold.sphere(25.5, 128)
+    load(svc, from_manifold(ball))
+    said = set()
+    for kind in ("tab", "pin", "dowel"):
+        (one,) = [p for p in svc.preview_cuts([cut("Dome", [0, 0, 1], [0, 0, 18], kind)])["cuts"][0]["problems"]
+                  if p["level"] == "stop"]
+        said.add(one["message"])
+    (words,) = said
+    assert "hollow where this cut goes" in words and "no room for a tab or a pin" in words and "No join" in words
+    by_hand_ = svc.preview_cuts([cut("Dome", [0, 0, 1], [0, 0, 18], items=[joint("tab", 27, 0)])])["cuts"][0]
+    assert all("Use a pin" not in p["message"] for p in by_hand_["problems"])
+
+
+def test_a_hollow_wall_with_room_for_a_pin_still_says_to_use_one(svc):
+    load(svc, from_manifold(M.Manifold.cylinder(80, 15, 15, 96, True) - M.Manifold.cylinder(90, 9.8, 9.8, 96, True)))
+    assert svc.preview_cuts([cut("Tube", [0, 0, 1], [0, 0, 0], "pin")])["cuts"][0]["ok"]
+    shown = svc.preview_cuts([cut("Tube", [0, 0, 1], [0, 0, 0], "tab")])["cuts"][0]
+    assert [p["message"] for p in shown["problems"]] == [D.TAB_NARROW]
+
+
+def test_a_thick_hollow_wall_is_not_blamed_for_what_lies_behind_it(svc):
+    """A ring 20 mm wide and 4 mm high: there is wall enough, and nothing behind the cut either way."""
+    load(svc, from_manifold(M.Manifold.cylinder(4, 30, 30, 96, True) - M.Manifold.cylinder(10, 10, 10, 96, True)))
+    (said,) = svc.preview_cuts([cut("Ring", [0, 0, 1], [0, 0, 0], "tab")])["cuts"][0]["problems"]
+    assert said["code"] == "pin_deep" and said["message"].startswith("There is not enough material behind this cut")

@@ -367,7 +367,7 @@ halves:
   **Clearance** is the gap on each side between a pin and its hole: 0.2 mm on a filament printer
   and 0.1 mm on a resin printer to start, which is the same as the gap in the file, exactly. If
   your pins come out too tight, raise it by 0.05 mm and cut again, or find the right gap with the
-  **Fit test strip** below and type it in here: this box does not use the gap a strip kept.
+  **Fit test strip** below: left empty, this box uses the gap you kept for that joint on your printer.
   Where the cut face is too narrow, or the part behind it too thin, for a hole with a sturdy wall
   round it (three of your printer's finest lines, at least 1 mm), Meshwright says so and changes
   nothing: move the cut to a thicker place, or cut without pins. *Cut to fit* does not add pins yet.
@@ -441,8 +441,8 @@ with 0.4 mm lines.
 
 ### Choosing a joint
 
-The **Joint** box on a cut has **None**, **Auto: locking tab**, **Auto: pins**, **Auto: dowels**,
-**Auto: snap pins**, **Auto: ball joint** and **Auto: posable ball**. On Auto, Meshwright chooses the
+The **Joint** box on a cut has **Auto: locking tab**, **Auto: pins**, **Auto: dowels**,
+**Auto: snap pins**, **Auto: ball joint**, **Auto: posable ball** and **None**. On Auto, Meshwright chooses the
 places and the sizes. A cut you place by hand reads **Placed by hand**.
 
 | Joint | What it is | What it is for |
@@ -478,8 +478,8 @@ Press a joint's name to open it:
 - **Clearance, each side (mm)**, from 0 to 1 (0 to 0.6 for a posable ball). Empty uses the gap a fit
   test strip gave for your printer, or else the usual one: 0.2 mm for filament and 0.1 mm for resin.
   **Find your gap with a test strip** goes to the strip below.
-- **Swap which part has the pin** (or tab, snap pin, ball): the peg is on the part that stays to
-  start with. Dowels have none.
+- **Swap which part has the pin** (or tab, snap pin, ball): on Auto the peg is on the part that stays,
+  unless only that part is thick enough for the hole; then it is on the part that moves. Dowels have none.
 - **Remove this pin**. One cut takes up to 24 joints.
 
 Two joints too close together, or too close to the edge of the face, are refused with the reason:
@@ -540,8 +540,8 @@ the same checks. An **oval** limb, wider one way than the other, leaves a much w
 sides, because the rounded end has to clear the widest way: 9 mm for a 24 by 12 mm oval, 16 mm for 40 by
 20 mm. Meshwright says about how wide it will be, beside the cut, when it is over 1.5 mm. A cut at a rounder place gives a smaller gap.
 
-**Letters.** The body and the limb are both rounded where they meet, so a posable ball's cut gets no
-letters, and the note says so.
+**Letters.** An AI assistant can ask for matching letters on drawn cuts (**Connect an AI assistant**); the
+window has no box for it. A posable ball's cut gets none, because both sides are rounded where they meet.
 
 Print one joint, or the fit test strip for the posable ball, before the whole figure. The gap that
 holds a pose on one printer and one filament may swing or jam on another.
@@ -569,14 +569,14 @@ keeps that gap for that printer and that joint. Open **Fit test strip** on the *
 6. If none suits, press **All too loose** or **All too tight**. Nothing is kept and what you kept before
    stays as it was; Meshwright offers **Make the next strip**, with other gaps. If the best one is number
    1 or number 5, the end of the strip, that number is kept as the best so far and a next strip is
-   offered to see whether a gap further on is better. **Change my answer** lets you answer again.
+   offered to see whether a gap further on is better. **Change my answer** lets you answer again, and
+   **Use the usual gap again** forgets what you kept for that joint on that printer.
 
 The five gaps are 0.05 mm apart on each side for filament and 0.025 mm for resin, round the usual gap
 for the joint (0.1 to 0.3 mm for a filament pin, for example). A gap is never below 0, nor above 1 mm
 (0.6 mm for a posable ball). The gap is kept for the printer and the joint, and stays after you close
-Meshwright. It applies to **Draw cuts** and to the posable ball in **Split a figure**; it does not change
-the **Clearance** box of the plain **Cut into parts** above, or the pins of a split figure, which keep
-using the usual gap until you type one. The gap is for the material and print settings you print the
+Meshwright. Every cut on that printer uses it: **Draw cuts**, **Split a figure** and the plain
+**Cut into parts**, unless you type a clearance of your own there. The gap is for the material and print settings you print the
 strip with: another filament, or a resin, may need a strip of its own. A strip you made and did not
 answer waits for you: **Answer it**.
 
@@ -593,14 +593,17 @@ every cut is refused by name and nothing changes. The usual reasons:
 - **A part is still joined somewhere else** (an arm resting on a hip). Add another cut there.
 - **Another piece of the model reaches across the cut.** Many figures are made of separate pieces that
   overlap. They stay together when you cut, but a piece that lies on both sides of a cut holds the parts
-  together: move the cut, add another, or join the pieces first with **Make printable**.
+  together: move the cut, add another, or join the pieces first with **Make printable**. A piece loose
+  inside a hollow needs a cut through the whole model.
 - **A part would be held between two cuts**, with no way to take it out, or held at both ends by
   joints that face different ways. Turn one of the cuts a little, or choose **None** for one.
 - **A joint does not fit**: too close to the edge or to another joint, a locking tab in a face too narrow
   for one, a peg too long for the material behind the cut, or two holes from different cuts that run into
   each other. The message says what to move, shorten or choose instead, usually a pin or **None**.
 - **A ball or posable ball**: its cut must go through one limb only, and the ball must be the only joint.
-  A limb too thin or too wide for a posable ball is covered above.
+  A limb too thin or too wide for a posable ball is covered above. Where the model's surface folds over
+  itself at the cut, a posable ball may not be possible: move the cut a little along the limb, or use a
+  locking tab or pins.
 - **More than 24 cuts.** Make these first, then draw the rest on the parts.
 
 Untick a cut to leave it out of Make, and the rest are made.
@@ -629,8 +632,10 @@ and an arm or a head on a ball joint can be posed. Open **Split a figure** on th
 
 Then **A printer for each part** on the **Export file** card can send each part to its own
 printer. Splitting works best on a figure that is one closed shape. A model with holes is told
-to run **Repair** first. A model whose limbs touch its body, or that is not a figure, gets no
-suggestions: cut it by hand with the plane above. A cut through a limb too thin for its join is
+to run **Repair** first. Every cut is tried on the model before it is listed. A limb joined to the
+body in a second place (a hand on a hip) is left out of the list, and a line above the list names it
+and says what to do: usually **Draw cuts**, with one cut at each place it is joined. A model that is
+not a figure gets no suggestions: cut it by hand with the plane above. A cut through a limb too thin for its join is
 refused by name, with nothing changed: untick it or choose another join. An arm hanging so close
 to the body that a level cut would fall well below the shoulder is cut at the shoulder instead,
 by a slanted cut that runs in the gap beside the body. An arm that touches the body along its
@@ -1199,6 +1204,12 @@ the model was **made in** (millimetres, centimetres or inches) so it is scaled c
 it in X/Y and drop it to Z = 0. **Export** (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes the file; STL is
 binary. Files are named `<original>-GS-<timestamp>-fixed.<ext>` by default, so an export never
 overwrites the model you started from.
+
+A model file does not say what it was made in, so **Model made in** is yours to set, and each open model
+keeps its own: the box changes as you change tabs, and it is remembered after you close Meshwright. A file
+you open starts with the unit of the model you were looking at. When that is not millimetres a notice says
+so (*Opened as inches, like the last model*); if it is wrong, change the box, or the print comes out 25
+times too big or too small. A fit test strip is always in millimetres.
 
 OBJ, GLB and glTF carry your texture coordinates and maps out with the model. STL, PLY, OFF
 and 3MF have no way to store them, so those are written as geometry only — which is what a

@@ -530,10 +530,12 @@ class ModelViewer {
         const verts = typed(Float32Array, preview.vertices);
         const faces = typed(Uint32Array, preview.faces);
         const bEdges = typed(Uint32Array, preview.boundary_edges);
+        const lit = ModelViewer.creased(verts, faces);
 
         const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-        geometry.setIndex(new THREE.BufferAttribute(faces, 1));
+        geometry.setAttribute('position', new THREE.BufferAttribute(ModelViewer.grown(verts, lit.from, 3), 3));
+        geometry.setAttribute('normal', new THREE.BufferAttribute(lit.normals, 3));
+        geometry.setIndex(new THREE.BufferAttribute(lit.faces, 1));
         // Z-up model -> Y-up viewer
         geometry.rotateX(-Math.PI / 2);
         geometry.computeBoundingBox();
@@ -544,7 +546,6 @@ class ModelViewer {
         // Capture the offset first: translate() recomputes boundingBox in place.
         this.modelOffset = new THREE.Vector3(-center.x, -bb.min.y, -center.z);
         geometry.translate(this.modelOffset.x, this.modelOffset.y, this.modelOffset.z);
-        geometry.computeVertexNormals();
         geometry.computeBoundingSphere();
 
         if (preview.uvs) {
@@ -555,7 +556,7 @@ class ModelViewer {
                     : new Float32Array(Uint8Array.from(atob(preview.uvs), c => c.charCodeAt(0)).buffer);
             // Since r151 the AO map reads the same 'uv' channel as every other map
             // (texture.channel 0), so the 'uv2' copy r128 needed is gone.
-            geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+            geometry.setAttribute('uv', new THREE.BufferAttribute(ModelViewer.grown(uvs, lit.from, 2), 2));
         }
 
         // The filament of each display vertex, when the model has been painted. A
@@ -563,7 +564,7 @@ class ModelViewer {
         // this preview or not at all.
         const slots = preview.paint_slots;
         this.paintSlots = (slots && ArrayBuffer.isView(slots) && slots.length === verts.length / 3)
-            ? slots : null;
+            ? ModelViewer.grown(slots, lit.from, 1) : null;
         if (slots && !this.paintSlots) {
             console.warn('Filament colours were left off the view: they do not match this geometry.');
         }
@@ -614,6 +615,109 @@ class ModelViewer {
         // Painting touches the model again within a second; have the tree ready by then.
         if (this.brush && typeof setTimeout === 'function') setTimeout(() => this.pickTree(), 30);
         return bEdges.length / 2;
+    }
+
+    /* The light on the model: smooth over a rounded surface, hard at a sharp edge.
+
+       One normal per corner of the model, averaged over every face that meets there,
+       smears light round a sharp edge: raised letters and cut faces look melted. So
+       where the faces at a corner turn by more than CREASE degrees, each takes the
+       average of only the faces that lie within that angle of it, and the corner is
+       written again for each different answer.
+
+       The new corners go after the old ones, so the numbers of the old corners still
+       stand; the faces keep their order and places. Returns { faces, normals, from }:
+       `from` is the old corner each new one copies (empty when no edge is sharp, and
+       `faces` is then the array given). */
+    static creased(verts, faces, crease) {
+        const limit = Math.cos((crease || ModelViewer.CREASE) * Math.PI / 180);
+        const half = Math.cos((crease || ModelViewer.CREASE) * Math.PI / 360);
+        const nV = verts.length / 3, nF = faces.length / 3;
+        const area = new Float32Array(nF * 3);      // each face's normal, as long as twice its area
+        const sums = new Float32Array(nV * 3);
+        for (let f = 0; f < nF; f++) {
+            const a = faces[f * 3] * 3, b = faces[f * 3 + 1] * 3, c = faces[f * 3 + 2] * 3;
+            const ux = verts[b] - verts[a], uy = verts[b + 1] - verts[a + 1], uz = verts[b + 2] - verts[a + 2];
+            const vx = verts[c] - verts[a], vy = verts[c + 1] - verts[a + 1], vz = verts[c + 2] - verts[a + 2];
+            const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+            area[f * 3] = x; area[f * 3 + 1] = y; area[f * 3 + 2] = z;
+            sums[a] += x; sums[a + 1] += y; sums[a + 2] += z;
+            sums[b] += x; sums[b + 1] += y; sums[b + 2] += z;
+            sums[c] += x; sums[c + 1] += y; sums[c + 2] += z;
+        }
+        const size = new Float32Array(nF);
+        for (let f = 0; f < nF; f++) size[f] = Math.hypot(area[f * 3], area[f * 3 + 1], area[f * 3 + 2]);
+        for (let v = 0; v < nV * 3; v += 3) {
+            const s = Math.hypot(sums[v], sums[v + 1], sums[v + 2]) || 1;
+            sums[v] /= s; sums[v + 1] /= s; sums[v + 2] /= s;
+        }
+        // Faces all within half the angle of their average are within the angle of one
+        // another: only the corners where some face is further off are looked at closely.
+        const held = new Uint32Array(nV);           // faces at each sharp corner
+        let corners = 0;
+        for (let f = 0; f < nF; f++) {
+            if (!(size[f] > 0)) continue;
+            const x = area[f * 3], y = area[f * 3 + 1], z = area[f * 3 + 2], least = half * size[f];
+            for (let k = 0; k < 3; k++) {
+                const v = faces[f * 3 + k];
+                if (!held[v] && x * sums[v * 3] + y * sums[v * 3 + 1] + z * sums[v * 3 + 2] < least) {
+                    held[v] = 1;
+                    corners++;
+                }
+            }
+        }
+        if (!corners) return { faces, normals: sums, from: new Uint32Array(0) };
+        const marked = new Uint32Array(corners), start = new Uint32Array(corners + 1);
+        const place = held;                         // from here on: 1 + the corner's place in `marked`
+        for (let v = 0, i = 0; v < nV; v++) if (held[v]) { marked[i] = v; place[v] = ++i; }
+        for (let c = 0; c < faces.length; c++) { const i = place[faces[c]]; if (i) start[i]++; }
+        for (let i = 0; i < corners; i++) start[i + 1] += start[i];
+        const list = new Uint32Array(start[corners]), next = start.slice(0, corners);
+        for (let c = 0; c < faces.length; c++) { const i = place[faces[c]]; if (i) list[next[i - 1]++] = c; }
+
+        const out = faces.slice(), from = [], extra = [];
+        for (let i = 0; i < corners; i++) {
+            const v = marked[i], lo = start[i], hi = start[i + 1];
+            if (hi - lo > 1000) continue;           // a fan this big has no one answer worth the wait
+            const made = [];                        // [corner number, x, y, z] of each answer here
+            for (let p = lo; p < hi; p++) {
+                const f = (list[p] / 3) | 0;
+                if (!(size[f] > 0)) continue;       // no area, no side to light: stays with the old corner
+                const x = area[f * 3], y = area[f * 3 + 1], z = area[f * 3 + 2];
+                let sx = 0, sy = 0, sz = 0;
+                for (let q = lo; q < hi; q++) {
+                    const g = (list[q] / 3) | 0;
+                    const gx = area[g * 3], gy = area[g * 3 + 1], gz = area[g * 3 + 2];
+                    if (x * gx + y * gy + z * gz >= limit * size[f] * size[g]) { sx += gx; sy += gy; sz += gz; }
+                }
+                const s = Math.hypot(sx, sy, sz) || 1;
+                sx /= s; sy /= s; sz /= s;
+                let one = made.find(m => m[1] * sx + m[2] * sy + m[3] * sz > 0.9999);
+                if (!one) {
+                    one = [made.length ? nV + from.length : v, sx, sy, sz];
+                    if (made.length) { from.push(v); extra.push(sx, sy, sz); }
+                    else { sums[v * 3] = sx; sums[v * 3 + 1] = sy; sums[v * 3 + 2] = sz; }
+                    made.push(one);
+                }
+                out[list[p]] = one[0];
+            }
+        }
+        if (!from.length) return { faces, normals: sums, from: new Uint32Array(0) };
+        const normals = new Float32Array((nV + from.length) * 3);
+        normals.set(sums);
+        normals.set(extra, nV * 3);
+        return { faces: out, normals, from: Uint32Array.from(from) };
+    }
+
+    /* A per-corner array with the corners creased() added copied onto its end. */
+    static grown(array, from, width) {
+        if (!from.length) return array;
+        const out = new array.constructor(array.length + from.length * width);
+        out.set(array);
+        for (let i = 0, o = array.length; i < from.length; i++) {
+            for (let k = 0; k < width; k++) out[o++] = array[from[i] * width + k];
+        }
+        return out;
     }
 
     /* Two boxes the same to within a hair of their size. */
@@ -2015,11 +2119,7 @@ class ModelViewer {
     /* Take them away (the card closed, another tab, no model). A drag under way is dropped. */
     hideDrawnCuts() {
         const d = this.drawnCuts;
-        if (this.drawnDrag) {
-            this.drawnDrag = null;
-            this.controls.enabled = true;
-            this.renderer.domElement.style.cursor = '';
-        }
+        this.endDrawnDrag(false);          // the card puts the cut back as it was
         if (!d) return;
         for (const had of d.cuts.values()) ModelViewer.dropDrawn(had.node);
         d.cuts.clear();
@@ -2949,8 +3049,7 @@ class ModelViewer {
         for (const o of [this.mesh, this.wire, this.edgeLines]) {
             if (o) o.geometry.translate(shift.x, shift.y, shift.z);
         }
-        g.computeVertexNormals();
-        g.computeBoundingBox();
+        g.computeBoundingBox();            // the light turned with the model above
         g.computeBoundingSphere();
         this.requestRender();
     }
@@ -3484,6 +3583,7 @@ class ModelViewer {
        camera is the caller's (tabs.js puts the tab's own back). disposeSlot() frees
        one for good. The shared materials never hold a kept slot's textures, so the
        viewer's own clearTextures() can never free them by accident. */
+    static CREASE = 40;         // degrees: faces turning more than this meet at a sharp edge (see creased)
     static MAP_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'displacementMap'];
 
     detachModel() {

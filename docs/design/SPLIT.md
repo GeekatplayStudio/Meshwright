@@ -41,7 +41,7 @@ What we use instead is a Reeb-graph-like sweep over a filled grid:
    if it is at most half of both. The cut goes at the lower end of the narrow stretch, so
    the neck stays on the head.
 5. **Keep each limb once.** A limb found by two sweeps (an arm held out at an angle) is
-   kept once: the larger find, which is cut nearer the body.
+   kept once: the larger find whose cut works, which is cut nearer the body.
 6. **Names.**
    - A downward limb that reaches the floor is a leg.
    - A limb pointing sideways, or one hanging down that does not reach the floor, is an arm.
@@ -91,7 +91,7 @@ So for each arm that hangs (its level cut faces down and it does not reach the f
    to the cut's code, and only the triangles a ray hit have their normals worked out, so on
    1.35 million faces a slanted arm costs about 0.1 s, and a figure with none costs nothing.
 
-Any doubt, and the level cut stays, so a figure is never cut worse than before. An arm that
+Any doubt, and the level cut is tried instead (proved as below). An arm that
 touches or presses into the body has no gap for a plane, and is cut level as before.
 
 The plane runs along the arm, so the arm piece lies on its side on the plate, on the cut face.
@@ -105,6 +105,44 @@ of its cubes) along this arm is left out: within two of its radii of its line, f
 the shoulder. The first version left out any find beyond the plane and joined to the arm in the
 grid. The plane runs the model's whole height, and a hanging hand joins the thigh in the grid, so
 in a wide stance it took a leg out of the list.
+
+## Every cut is proved before it is offered
+
+The grid can be wrong about a limb. An arm with a lump joining it to the waist looks free above
+the lump. With hips wider than the hands, the biggest "arm" found can be everything but the hand.
+With arms straight out and a base under the feet, an ankle passes for the neck. So each cut that
+is not slanted (those have their own check, above) is asked of the model: heads, arms hanging or
+sideways, legs and parts. `_Proof` in `engine/split_auto.py` works out what the cut would do
+without making it:
+
+1. **The place.** `cut._place` picks the outline, as in the cut itself. Overlapping pieces there:
+   no cut.
+2. **The size.** The cut may be at most 1.8 times the area the grid saw of the limb there. Cuts
+   that work are at 0.6 to 1.3 times. A plane running along a strut takes arm, strut and body in
+   one outline (10 times the arm, and 46% of the figure in one test). One just too high on a leg
+   can take both legs (2.6 times).
+3. **Is it free?** With the cut faces taken out, no connected piece may touch both sides of the
+   cut. Pieces are joined at corners first, which is quick and never says free when it is not. Only
+   when that says joined are the shared edges asked, as the cut does.
+4. **Is it the limb?** The volume on the limb's side. Less than half left of what the grid saw
+   outside the limb means the cut takes the body off. Large separate pieces go with the nearer
+   side, as in the cut.
+
+What happens to a cut that fails:
+
+- **It does not push out one that works.** Finds are proved before finds of the same limb are
+  dropped. With wide hips, the arm's right cut had been found all along, and dropped for the
+  wrong one.
+- **Still joined:** a place lower down the same limb is looked for. If a cut frees the limb's end,
+  so does any cut nearer the end, so the lowest place is tried first. If that fails nothing can
+  work; if not, the highest that works is found by halving.
+- **The head:** if the neck find takes the body, the next biggest one is tried.
+- **Otherwise it is left out,** and `note` names the limb and says what to do: cut an arm by hand
+  with Draw cuts at every place where it is joined; cut a base off first, then find the legs; join
+  overlapping pieces first. Each of the first two was tried and works.
+
+At most 40 proofs are made for one model. The order of finds, and so the cuts, are unchanged on
+every figure where all cuts worked before.
 
 ## Cutting one place only
 
@@ -153,6 +191,17 @@ in a wide stance it took a leg out of the list.
 - Finding the parts on 1.35 million faces: 0.77 s in 2.16.0, 0.88 s now with one arm slanted;
   0.78 s against 0.76 s, and 0.72 s against 0.72 s, on figures where no arm is slanted. The split
   itself is unchanged.
+- Every cut offered on 90 figures (arms down, out and up; on a base; separate pieces; lumps from
+  arm to waist; hands on thighs; wide hips; wide stances) was made for real. Before the proof, 46
+  could not be made or took the body off; now none, and no cut that worked was lost. All the cuts
+  offered for a figure can also be made together.
+- The proof against the cut itself, on 1,080 planes through random places on those figures: the
+  same answer every time.
+- The proof takes 0.11-0.2 s a cut on 1.3-1.5 million faces, depending on what else the machine
+  is doing. Finding the parts of a figure whose cuts all work went from 0.9 to about 1.7 s. A limb that
+  is joined elsewhere costs two or more proofs of 0.2-0.4 s each, and large separate pieces about
+  0.4 s a cut: the slowest figure (wide hips holding both hands, 1.7 million faces) went from 0.9
+  to 4.2 s, or 1.3 to 6.7 s on a busy machine.
 - The three.js RobotExpressive (CC0, a game model of about 2,000 open shells): nothing is
   found, even after Repair. Its forearms are separate shells, so its arms are already
   separate parts. Game models like it are not what the finder is for.
@@ -166,8 +215,6 @@ in a wide stance it took a leg out of the list.
 - An arm that touches the body along its length is still cut level, where the grid sees it
   join. An arm the grid joins to the body all the way down to the hand is not found at all,
   as before.
-- Some level arm cuts cannot be made, or cut off the wrong side (both as in 2.16.0, seen in the
-  2.17.0 review). An arm with a lump joining it to the waist: the cut above the lump is refused
-  ("does not free this part"). Hips wider than the hanging hands: an arm cut whose "limb" side
-  is the body. The check slanted cuts get on the model (`_frees`) could be run on level arm cuts
-  too, leaving out the ones that fail; about 0.1 s per arm on a million faces.
+- A limb joined to the body in two places (a hand on a hip) is left out and named in the note.
+  Offering the two cuts together, at the shoulder and between hand and hip, would take it off.
+- The finder offers the thin edges of a base as parts. They can be cut, but nobody wants them.

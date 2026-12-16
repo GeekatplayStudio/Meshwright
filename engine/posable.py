@@ -106,8 +106,10 @@ class Posable:
         rings = [r - start for r in s.rings]
         behind = tuple(lambda p, radius, side=side: rooms[side].within(np.asarray(p) + start, radius)
                        for side in (-1, 1))
+        # Where the ball goes when nobody has placed it: the outline alone says, so it is looked for once.
+        at = (self.u, self.v) if self.placed else s.once("middle", None, lambda: J.middle(rings))
         asked = dict(technology=self.settings.technology, fit=self.fit, clearance=self.clearance,
-                     wall=self.settings.wall, flip=self.flip, wider=wider, at=(self.u, self.v) if self.placed else None)
+                     wall=self.settings.wall, flip=self.flip, wider=wider, at=at)
         try:
             self.joint = planned(rings, behind, ball=self.diameter or None, **asked)
         except J.JointError as why:
@@ -155,7 +157,9 @@ class Posable:
         s = self.section
         start = np.zeros(len(s.model.F), dtype=bool)
         start[s.rows] = True
-        gap = J.rim_gap(s.model.V, s.model.F, frame_of(s), j, start, s.unit)
+        key = tuple(j[k] for k in ("u", "v", "flip", "height_mm", "neck_mm", "end_radius_mm", "hollow_radius_mm",
+                                   "opening_deg"))
+        gap = s.once("rim gap", key, lambda: J.rim_gap(s.model.V, s.model.F, frame_of(s), j, start, s.unit))
         if gap is None:
             return
         was = J._gap_words(j["edge_gap_mm"][1], j)
@@ -266,8 +270,12 @@ def wider_above(sep, k: int) -> bool:
         found = []
         for points, faces in ((model.V, model.F[far[sep.run_cell[sep.run[far]] == cell]]),
                               (sep.V, sep.F[sep.piece_cell == cell])):
-            t = points[faces]
-            found.append(t[((t.max(axis=1) >= lo) & (t.min(axis=1) <= hi)).all(axis=1)])
+            # A bit for each side of the box a corner is beyond: a face clear of the box has one in all its corners.
+            side = np.zeros(len(points), dtype=np.uint8)
+            for axis in range(3):
+                side |= ((points[:, axis] < lo[axis]) * (1 << 2 * axis)).astype(np.uint8)
+                side |= ((points[:, axis] > hi[axis]) * (2 << 2 * axis)).astype(np.uint8)
+            found.append(points[faces[(side[faces[:, 0]] & side[faces[:, 1]] & side[faces[:, 2]]) == 0]])
         faces_up = s.cap if cell == low else s.cap[:, ::-1]
         t = np.concatenate([*found, faces_up])
         parts.append({"vertices": np.vstack([t.reshape(-1, 3), box]), "faces": np.arange(3 * len(t)).reshape(-1, 3)})

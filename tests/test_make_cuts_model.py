@@ -44,6 +44,19 @@ def test_cuts_of_another_step_of_the_model_are_refused(api):
     assert len(api.ws.tabs["t2"].svc._states) == 1
 
 
+@pytest.mark.parametrize("gap", [0, 0.5, -3, 500, True])
+def test_a_gap_out_of_range_is_refused_not_changed_without_a_word(api, gap):
+    cuts, step = middle(api)
+    out = api.make_cuts(cuts, gap)
+    assert not out["success"] and "1 to 200 mm" in out["error"]
+    assert api.make_cuts(cuts, 8)["success"]
+
+
+def test_what_the_cuts_save_says_which_step_it_was_measured_on(api):
+    cuts, step = middle(api)
+    assert api.cuts_savings(cuts)["state_id"] == step
+
+
 def test_cuts_of_the_model_on_screen_are_made_with_or_without_naming_it(api):
     cuts, step = middle(api)
     made = api.make_cuts(cuts, None, None, "mm", "", "t2", step)

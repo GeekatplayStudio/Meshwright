@@ -32,7 +32,7 @@
  * on the sheet, placePlane leaves the sheet to it, and `place` puts this card's own
  * sheet back afterwards.
  *
- * Exposes window.meshwrightCut = { logic, refresh, leave, place, restart }.
+ * Exposes window.meshwrightCut = { logic, refresh, leave, place, restart, gapsChanged }.
  */
 (function () {
     'use strict';
@@ -241,6 +241,14 @@
         /* What an empty Clearance box means for the printer chosen in Print check. */
         clearanceUsual(technology) {
             return technology === 'resin' ? CLEARANCE.resin : CLEARANCE.fdm;
+        },
+
+        /* The same, or the gap kept from a fit test strip for this joint on this printer.
+           `gaps`: {printer, by: {kind: {mm, remembered}}}, from fit_strip_current. */
+        clearanceEmpty(printer, join, gaps) {
+            const p = printer || {}, kept = gaps && p.id && gaps.printer === p.id ? (gaps.by || {})[join] : null;
+            const mm = kept && kept.remembered && Number.isFinite(kept.mm) ? kept.mm : logic.clearanceUsual(p.technology);
+            return String(Math.round(mm * 1000) / 1000);
         },
 
         /* The line under "Join the parts with": what the choice does, or why it cannot. */
@@ -825,6 +833,7 @@
 
     const $ = id => document.getElementById(id);
     const api = () => (window.pywebview && window.pywebview.api) || null;
+    let keptGaps = null;        // see gapsChanged
     const app = () => window.meshwright || {};
     const setStatus = (...a) => (app().setStatus || (() => {}))(...a);
     const REMEMBER = 'meshwright.cut';
@@ -1178,7 +1187,7 @@
         $('cutJoinKeyText').textContent = `Add a smaller key ${JOIN_WORD[prefs.join] || 'pin'} so they only fit one way`;
         // A ball turns anyway: there is nothing to key.
         $('cutJoinKey').closest('label').classList.toggle('hidden', prefs.join === 'ball');
-        $('cutJoinClear').placeholder = logic.fine(logic.clearanceUsual(printerNow().technology));
+        $('cutJoinClear').placeholder = logic.clearanceEmpty(printerNow(), prefs.join, keptGaps);
         renderLabel();
     }
 
@@ -1470,7 +1479,8 @@
         });
         if (!v.ok) { showError('cut', v.error); return; }
         // Pins and letters are sized in millimetres: say what one unit of the model is.
-        if (v.args[4]) v.args[4].scale_unit = unitNow();
+        // And for which printer: its lines, and the gap kept for it.
+        if (v.args[4]) Object.assign(v.args[4], { scale_unit: unitNow(), printer_id: printerNow().id || '' });
         if (v.args[5]) v.args[5].scale_unit = unitNow();
         run('cut', 'cut_plane', v.args);
     }
@@ -1806,6 +1816,7 @@
         // also comes for a new layer height; the same printer is not asked about twice.)
         document.addEventListener('meshwright:printer', () => {
             renderJoin();                     // filament or resin: the usual clearance, the smallest letters
+            gapsChanged();
             if (isOpen() && hasModel()) askFit();
             else renderFit();
         });
@@ -1820,5 +1831,17 @@
         render();
     });
 
-    window.meshwrightCut = { logic, refresh, leave, place: placePlane, restart };
+    /* The gaps kept from fit test strips for the chosen printer: what an empty Clearance box means. */
+    async function gapsChanged() {
+        const p = printerNow(), a = api();
+        if (!p.id || !a || typeof a.fit_strip_current !== 'function') return;
+        try {
+            const res = await a.fit_strip_current(p.id);
+            if (!res || !res.success || printerNow().id !== p.id) return;
+            keptGaps = { printer: p.id, by: res.clearances || {} };
+            renderJoin();
+        } catch { /* the box shows the usual; the cut says what it used */ }
+    }
+
+    window.meshwrightCut = { logic, refresh, leave, place: placePlane, restart, gapsChanged };
 })();

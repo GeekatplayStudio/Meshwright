@@ -109,13 +109,14 @@
         },
 
         /* What a figure_cuts answer means for the card: {rows, message, kind}. `kind` is
-           'error' (it did not work), 'note' (nothing found) or '' (a list to show). */
+           'error' (it did not work), 'note' (nothing found) or '' (a list to show; `message` then
+           says what was left out of it, or is empty). */
         found(res) {
             if (!res || typeof res !== 'object') return { rows: [], message: FAILED_FIND, kind: 'error' };
             if (!res.success) return { rows: [], message: String(res.error || '').trim() || FAILED_FIND, kind: 'error' };
             const rows = logic.rows(res);
             if (!rows.length) return { rows: [], message: String(res.note || '').trim() || NOTHING, kind: 'note' };
-            return { rows, message: '', kind: '' };
+            return { rows, message: String(res.note || '').trim(), kind: '' };
         },
 
         /* The status line once the places are found. */
@@ -496,6 +497,8 @@
         }
         rows = said.rows;
         listKey = forModel;
+        $('figureNote').textContent = said.message;
+        $('figureNote').classList.toggle('hidden', !said.message);
         renderList();
         setStatus(logic.foundLine(rows.length), 'ok', 5000);
         renderPicks();

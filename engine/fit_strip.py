@@ -147,6 +147,8 @@ def steps(kind, technology, centre=None, count: int = COUNT) -> list:
     if centre is None:
         centre = usual_mm(kind, tech)
     try:
+        if isinstance(centre, bool):
+            raise TypeError
         centre = float(centre)
     except (TypeError, ValueError):
         raise FitStripError("The clearance to centre the strip on must be a number of millimetres.") from None
@@ -192,6 +194,16 @@ FITS_BEST = {
 def fits_best(kind) -> str:
     """What 'fits best' means for this joint, as a phrase to finish 'Choose ...'."""
     return FITS_BEST[_kind(kind)]
+
+
+# The ridge that clicks stands as far past the hole's wall at every clearance, so a looser strip does not help
+# a peg that only its ridge keeps out.
+RIDGE = {
+    "tab": " If a tab goes in until its ridge and no further, whatever the number, the click is too strong for this "
+           "printer and material: untick Click ridge on the cut, and try the strip for a pin for the gap.",
+    "snap": " If a pin goes in until its ridge and no further, whatever the number, the click is too strong for this "
+            "printer and material: use plain pins, with a little glue.",
+}
 
 
 def advice(kind, technology, steps, answer) -> dict:
@@ -248,11 +260,11 @@ def advice(kind, technology, steps, answer) -> dict:
             return {"clearance_mm": None, "next_steps": None, "message": (
                 f"No {word} on this strip went in, and the loosest one is already {_mm(top)} mm each side, the most "
                 "Meshwright makes. Check the printer is making sizes true (print a small cube and measure it) and that "
-                "the strip is printed as it lies in the file, then print it again.")}
+                f"the strip is printed as it lies in the file, then print it again.{RIDGE.get(kind, '')}")}
         nxt = another(values[-1])
         return {"clearance_mm": None, "next_steps": nxt, "message": (
             f"All tight means the best clearance is higher than {_mm(values[-1])} mm. Print another strip with "
-            f"{_mm(nxt[0])} to {_mm(nxt[-1])} mm and choose {what}.{again(nxt)}")}
+            f"{_mm(nxt[0])} to {_mm(nxt[-1])} mm and choose {what}.{again(nxt)}{RIDGE.get(kind, '')}")}
     try:
         k = int(said) if not isinstance(said, bool) and float(said) == int(float(said)) else 0
     except (TypeError, ValueError):

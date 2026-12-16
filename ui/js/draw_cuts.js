@@ -476,8 +476,9 @@
                 const res = await ask(what);
                 if (mine !== run) return;
                 out = false;
-                if (key === wanted) done(key, res, what);
-                else if (!timer) send();
+                if (key === wanted) { done(key, res, what); return; }
+                asked = '';                 // dropped: if the list goes back to this, it has to be asked again
+                if (!timer) send();
             };
             return {
                 want(key, what, ms = ASK_MS) {
@@ -949,6 +950,9 @@
     const showing = () => front && !away && hasModel() && isOpen() && !!(drawing || (list && list.cuts.length));
 
     /* ---------- asking the engine ---------- */
+    const ofAnotherStep = (res, key = listKey) => !!res && !!res.success && res.state_id != null
+        && logic.modelOf(key).step !== null && Number(res.state_id) !== logic.modelOf(key).step;
+
     const asker = logic.asker({
         later: (fn, ms) => setTimeout(fn, ms),
         cancel: t => clearTimeout(t),
@@ -963,6 +967,12 @@
         },
         done: (key, res, asked) => {
             if (!list || (res && res.stale)) return;
+            // Worked out on another step (an Undo got in first): not about what is on screen.
+            if (ofAnotherStep(res)) {
+                const mine = list;
+                setTimeout(() => { if (list === mine && !isFresh()) asker.again(); }, 1000);
+                return;
+            }
             if (res && res.success) {
                 list.answers = logic.take(list.answers, asked.cuts, res);
                 list.parts = Number(res.parts) || 0;
@@ -1596,7 +1606,7 @@
         const fn = bridge('cuts_savings');
         const mine = list;
         if (!fn || !mine || !usable() || mine.working || busy() || !ticked().length) return;
-        const key = workedKey(mine), failed = failedKey(mine);
+        const key = workedKey(mine), failed = failedKey(mine), model = listKey;
         mine.working = true;
         render();
         let res;
@@ -1606,6 +1616,7 @@
             res = { success: false, error: `The savings could not be worked out: ${e && e.message ? e.message : e}. Try again.` };
         }
         mine.working = false;
+        if (ofAnotherStep(res, model)) res = { success: false, error: 'The model changed while the savings were being worked out. Work them out again.' };
         // Kept with the list it was asked for, whichever is on screen by now.
         if (res && !res.stale) {
             mine.savings = res.success ? { key, said: logic.savings(res) }
@@ -1871,6 +1882,8 @@
             unpick();
             render();
             paint();
+        } else if (act === 'remove' && e.detail > 1) {
+            // The second click of a double click: the next cut's Remove is under the pointer by now.
         } else if (act === 'show') toggleShown(cut);
         else if (act === 'motion') checkMotion(cut);
         else if (act === 'remove') {
@@ -1936,7 +1949,11 @@
         root.addEventListener('focusout', e => { if (e.target.dataset.f) delete e.target.dataset.typing; });
         root.addEventListener('keydown', e => {
             // Enter in a box takes what was typed, as leaving it does.
-            if (e.key === 'Enter' && e.target.matches('input[type="text"], input[type="number"]')) { e.preventDefault(); onChange(e); }
+            if (e.key === 'Enter' && e.target.matches('input[type="text"], input[type="number"]')) {
+                e.preventDefault();
+                // Nothing typed, nothing to take: the joints Meshwright placed stay its own.
+                if (e.target.dataset.typing) onChange(e);
+            }
         });
         root.addEventListener('pointerdown', () => { pressing = true; });
         for (const type of ['pointerup', 'pointercancel']) {

@@ -191,8 +191,9 @@ def test_overlapping_shells_are_refused_in_words(svc):
     _load(svc, _figure("T", shells=True))
     cuts = svc.figure_cuts()["cuts"]
     assert cuts, "the shells fill as one figure"
+    neck = {"name": "Neck", "normal": [0, 0, 1], "at": [0, 0, 150], "joint": "none"}      # where neck and body overlap
     with pytest.raises(SplitServiceError, match="overlap"):
-        svc.split_figure(cuts)
+        svc.split_figure([neck])
 
 
 @pytest.mark.parametrize("segments", [8, 12])
@@ -239,7 +240,7 @@ def test_a_figure_lying_down_is_told_to_stand_up():
 
 
 # ------------------------------------------------------------------ arms hanging close to the body
-def _hugging(gap, angle=0.0, turn=0.0, bridge=None, k=2.0, n=32, fist=None, feet=12, hip=10, leg=9):
+def _hugging(gap, angle=0.0, turn=0.0, bridge=None, k=2.0, n=32, fist=None, feet=12, hip=10, leg=9, hips=None):
     """
     A figure 372 mm tall (at k=2) whose arms hang `gap` mm from the torso where it is
     widest, from a bar across the shoulders. Its grid cubes are about 3.3 mm, so the grid
@@ -248,7 +249,7 @@ def _hugging(gap, angle=0.0, turn=0.0, bridge=None, k=2.0, n=32, fist=None, feet
     joining arm and torso at that height (as at k=1), like an elbow resting on the waist;
     `fist`: a ball that wide (radius, as at k=1) for a hand, its inner side in line with the arm's;
     `feet`, `hip`: how far out from the middle the feet and the tops of the legs are, and `leg`
-    how thick the legs are (radius), all as at k=1.
+    how thick the legs are (radius); `hips`: a wide pelvis, that far out to each side; all as at k=1.
     Returns (mesh, the torso's half sizes and centre).
     """
     x = 27 * k + gap                  # the arm's centre: the torso's side (22k), the gap, its radius (5k)
@@ -257,6 +258,8 @@ def _hugging(gap, angle=0.0, turn=0.0, bridge=None, k=2.0, n=32, fist=None, feet
              _capsule((0, 0, 145 * k), (0, 0, 160 * k), 6 * k, n),
              _capsule((-hip * k, 0, 90 * k), (-feet * k, 0, 8 * k), leg * k, n),
              _capsule((hip * k, 0, 90 * k), (feet * k, 0, 8 * k), leg * k, n)]
+    if hips is not None:
+        parts.append(M.Manifold.sphere(1, n * 3 // 2).scale((hips * k, 14 * k, 14 * k)).translate((0, 0, 70 * k)))
     tilt = np.radians(angle)
     for sx in (-1, 1):
         top = np.array([sx * x, 0.0, 140 * k])
@@ -516,3 +519,191 @@ def test_twin_legs_are_told_the_same_tilt_whichever_was_cut_off_first(svc):
     assert len(legs) == 2 and legs[0] == legs[1] and legs[0]["smallest_deg"] < 10 < 40 < legs[0]["largest_deg"]
     for a, b in zip(split, made):
         assert a["tilt"] == b["tilt"] and a["tilt_deg"] == a["tilt"]["smallest_deg"], "and as Draw cuts measures it"
+
+
+def test_a_gap_kept_from_a_test_strip_is_used_by_the_cut_card_and_a_split_figure(svc, monkeypatch):
+    from engine import my_printers
+
+    monkeypatch.setattr(my_printers, "joint_clearance", lambda printer, kind:
+                        {"pin": 0.4, "ball": 0.35}.get(kind) if printer == "creality|k1" else None)
+    svc._panel_printer = "creality|k1"
+
+    def clearance(**given):
+        return svc._connector_spec(given)["clearance"]
+    assert clearance(kind="pin") == 0.4
+    assert clearance(kind="dowel") == 0.2, "none kept: the usual"
+    assert clearance(kind="pin", clearance_mm=0.1) == 0.1 and clearance(kind="pin", clearance_mm=0) == 0.0
+    svc._panel_printer = ""
+    assert clearance(kind="pin") == 0.2
+    assert clearance(kind="pin", printer_id="creality|k1") == 0.4, "the printer chosen in the window"
+
+
+# ------------------------------------------------------------------ every cut offered works
+def _share(fig, c):
+    """How much of the figure the cut `c` takes off, made for real; None when it is refused."""
+    at = np.array(c["at"])
+    try:
+        out = CUT.cut(fig.vertices, fig.faces, at, c["normal"], keep="both", gap=0.0, near=at)
+    except CUT.CutError:
+        return None
+    t = out["vertices"][out["faces"]] - at
+    each = np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2]))
+    return float(each[out["part"] == 1].sum() / each.sum())
+
+
+def _with_strut(z, r, k=1.0):
+    """Arms 8 mm clear of the body, the left one held to it by a strut thinner than the grid can see."""
+    fig = _hugging(8.0, k=k)[0]
+    m = _capsule((-(27 * k + 8), 0, z), (0, 0, z), r, 12).to_mesh()
+    rod = trimesh.Trimesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts), process=False)
+    return trimesh.boolean.union([fig, rod])
+
+
+WORKS = {
+    "a lump from arm to waist": lambda: _hugging(3.0, k=2.0, bridge=100)[0],
+    "a lump, the gap too narrow to see": lambda: _hugging(1.0, k=2.5, bridge=100)[0],
+    "hands resting on the thighs": lambda: _hugging(3.0, k=2.5, bridge=85)[0],
+    "hips as wide as the hands": lambda: _wide_hips(),
+    "hips wider than the hands": lambda: _wide_hips(33),
+    "arms out, on a base": lambda: _figure("T", base=True),
+    "arms down, on a base": lambda: _figure("down", base=True),
+    "arms up, on a base": lambda: _figure("up", base=True),
+    "separate pieces, arms out": lambda: _figure("T", shells=True),
+    "separate pieces, arms down": lambda: _figure("down", shells=True),
+    "a strut": lambda: _with_strut(110.37, 0.7),
+    "a strut the cut would run along": lambda: _with_strut(100.37, 0.7),
+}
+
+
+@pytest.mark.parametrize("which", WORKS)
+def test_every_cut_offered_works_and_takes_off_a_limb_not_the_body(which):
+    fig = WORKS[which]()
+    found = S.suggest(fig.vertices, fig.faces)
+    assert found["cuts"]
+    shares = {c["name"]: _share(fig, c) for c in found["cuts"]}
+    assert all(v is not None and 0 < v < 0.2 for v in shares.values()), shares
+
+
+@pytest.mark.parametrize("which", WORKS)
+def test_the_cuts_offered_can_all_be_made_together(svc, which):
+    fig = WORKS[which]()
+    _load(svc, fig)
+    before = len(fig.split(only_watertight=False))
+    cuts = [dict(c, joint="none") for c in svc.figure_cuts()["cuts"]]
+    svc.split_figure(cuts)
+    assert len(svc.current.mesh.split(only_watertight=False)) == before + len(cuts)
+
+
+def _wide_hips(hips=27):
+    """Hips that reach out under the hanging hands (27), or past them, holding them (33)."""
+    return _hugging(2.0, k=2.0, hip=8, hips=hips)[0]
+
+
+def _names(found):
+    return [c["name"] for c in found["cuts"]]
+
+
+def test_an_arm_joined_to_the_waist_by_a_lump_is_cut_below_the_lump():
+    fig = _hugging(3.0, k=2.0, bridge=100)[0]
+    found = S.suggest(fig.vertices, fig.faces)
+    arms = [c for c in found["cuts"] if c["kind"] == "Arm"]
+    assert [c["name"] for c in arms] == ["Arm (left)", "Arm (right)"] and found["note"] == ""
+    assert all(c["at"][2] < 200 for c in arms), "the lump is at 200"
+
+
+@pytest.mark.parametrize("z", [90.37, 110.37])
+def test_an_arm_held_by_a_strut_is_cut_just_below_the_strut(z):
+    fig = _with_strut(z, 0.4)
+    by = {c["name"]: c for c in S.suggest(fig.vertices, fig.faces)["cuts"]}
+    assert z - 5 < by["Arm (left)"]["at"][2] < z, "as much of the arm as one cut can free"
+    assert by["Arm (right)"]["at"][2] > 125, "the free arm is still cut at the shoulder"
+
+
+def test_a_cut_that_takes_the_body_does_not_push_out_the_one_that_works():
+    """With hips this wide the biggest 'arm' found is everything but the hand; the arm's own cut came second."""
+    fig = _wide_hips()
+    by = {c["name"]: c for c in S.suggest(fig.vertices, fig.faces)["cuts"]}
+    assert {"Arm (left)", "Arm (right)"} <= set(by)
+    for arm in ("Arm (left)", "Arm (right)"):
+        assert _share(fig, by[arm]) < 0.05, arm
+
+
+def test_a_figure_with_arms_out_on_a_base_has_its_head_cut_at_the_neck_not_the_ankle():
+    fig = _figure("T", base=True)
+    by = {c["name"]: c for c in S.suggest(fig.vertices, fig.faces)["cuts"]}
+    assert 145 < by["Head"]["at"][2] < 165
+    assert by["Arm (left)"]["at"][0] < 0 < by["Arm (right)"]["at"][0]
+
+
+def test_each_leg_is_cut_off_alone_where_the_legs_run_together_higher_up():
+    """With a hole in the head the grid's finds shift, and the 'left leg' cut took both legs off."""
+    fig = _hugging(1.0, k=2.5)[0]
+    v = np.asarray(fig.vertices)
+    f = np.asarray(fig.faces)
+    f = f[v[f][:, :, 2].max(axis=1) < v[:, 2].max() - 6]
+    legs = [c for c in S.suggest(v, f)["cuts"] if c["kind"] == "Leg"]
+    assert len(legs) == 2
+    for c in legs:
+        out = CUT.cut(v, f, c["at"], c["normal"], keep="both", near=c["at"])
+        part = trimesh.Trimesh(out["vertices"], out["faces"][out["part"] == 1], process=True)
+        assert part.bounds[0][0] * part.bounds[1][0] > 0, "all of it on one side of the middle"
+
+
+def test_a_limb_no_cut_can_free_is_left_out_and_named():
+    fig = _hugging(3.0, k=2.5, bridge=85)[0]               # each hand rests on its thigh
+    found = S.suggest(fig.vertices, fig.faces)
+    assert _names(found) == ["Head", "Leg (left)", "Leg (right)"]
+    assert "left arm" in found["note"] and "right arm" in found["note"] and "Draw cuts" in found["note"]
+
+
+def test_a_hand_on_the_hip_comes_off_by_hand_as_the_note_says(svc):
+    """Draw cuts, a cut at every place where it is joined: at the shoulder, and between hand and thigh."""
+    fig = _hugging(3.0, k=2.5, bridge=85)[0]
+    _load(svc, fig)
+    svc.make_cuts([{"name": "shoulder", "normal": [0, 0, -1], "at": [-70, 0, 329]},
+                   {"name": "hand", "normal": [-1, 0, 0], "at": [-56.5, 0, 212.5]}])
+    assert len(svc.current.mesh.split(only_watertight=False)) == 2
+
+
+def test_legs_on_a_base_are_found_once_the_base_is_cut_off_as_the_note_says():
+    fig = _figure("down", base=True)
+    note = S.suggest(fig.vertices, fig.faces)["note"]
+    assert "left leg" in note and "cut the base off first" in note
+    out = CUT.cut(fig.vertices, fig.faces, [0, 0, 8], [0, 0, 1], keep="above")
+    assert {"Leg (left)", "Leg (right)"} <= set(_names(S.suggest(out["vertices"], out["faces"])))
+
+
+def test_overlapping_pieces_are_said_to_need_joining_first():
+    fig = _figure("down", shells=True)
+    found = S.suggest(fig.vertices, fig.faces)
+    assert "Head" not in _names(found)
+    assert "The head is left on" in found["note"] and "Weld pieces" in found["note"]
+
+
+def test_the_proof_gives_the_answer_the_cut_gives():
+    """Planes through random places on figures that fail in every way: the proof, then the cut itself."""
+    rng = np.random.default_rng(5)
+    seen = set()
+    for fig in (_hugging(3.0, k=2.0, bridge=100, n=16)[0], _figure("up", segments=12, base=True),
+                _figure("up", segments=12, shells=True)):
+        V, F = np.asarray(fig.vertices, dtype=np.float64), np.asarray(fig.faces, dtype=np.int64)
+        inside, _, pitch, _ = S._grid(V, F)
+        for _ in range(60):
+            n = rng.normal(size=3)
+            n = np.round(n / np.linalg.norm(n), 6)
+            at = np.round(rng.dirichlet([1, 1, 1]) @ V[F[rng.integers(len(F))]], 6)
+            got = S._Proof(V, F, inside.sum() * pitch ** 3)(n, at, 0.05, np.inf)     # any width
+            try:
+                out = CUT.cut(V, F, at, n, near=at)
+                t = out["vertices"][out["faces"]] - at
+                each = np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2]))
+                want = "body" if 1 - each[out["part"] == 1].sum() / each.sum() < 0.5 * 0.95 else ""
+            except CUT.StillJoined:
+                want = "joined"
+            except CUT.Misses:
+                want = "misses"
+            except CUT.CutError:
+                want = "overlap"
+            assert got == want, (n, at)
+            seen.add(got)
+    assert {"", "joined", "body", "overlap"} <= seen, "every answer was asked for"
