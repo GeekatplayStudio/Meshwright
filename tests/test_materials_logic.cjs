@@ -11,7 +11,8 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+// Git on Windows may check files out with CRLF.
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8').replace(/\r\n/g, '\n');
 const source = read('ui/js/materials.js');
 const context = vm.createContext({ window: {}, console });
 vm.runInContext(source, context);
