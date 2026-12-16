@@ -1240,6 +1240,7 @@ class ModelViewer {
        is turned off (hideOverhangs shows them again with the selection kept here). */
     showShells(selected) {
         if (!this.mesh || !this.shellFaceCounts) return;
+        this.hideParts();
         this.shellSelected = selected || null;
         const geometry = this.mesh.geometry;
         const index = geometry.getIndex().array;
@@ -1263,6 +1264,7 @@ class ModelViewer {
     }
 
     hideShells() {
+        this.hideParts();
         this.shellMode = false;
         this.shellSelected = null;
         if (this.mesh) {
@@ -1311,6 +1313,7 @@ class ModelViewer {
     }
 
     hidePaint() {
+        this.hideParts();
         this.paintMode = false;
         // The Printed view is a way of drawing the paint: it goes with it, and is asked
         // for again by whoever shows the paint next.
@@ -1329,6 +1332,7 @@ class ModelViewer {
        Skipped when this geometry already holds exactly these colours. */
     applyPaint() {
         if (!this.paintActive()) return;
+        this.hideParts();
         const geometry = this.mesh.geometry;
         const existing = geometry.getAttribute('color');
         if (!existing || geometry.userData.paintKey !== this.paintKey) {
@@ -1605,6 +1609,7 @@ class ModelViewer {
        an undo, a turn and another tab all show it again on whatever model is on screen.
        Returns whether it is on screen now. */
     showOverhangs(opts) {
+        this.hideParts();
         const o = opts && typeof opts === 'object' ? opts : {};
         const limits = ModelViewer.overhangLimits(o.threshold_deg);
         const unit = Number(o.mm_per_unit);
@@ -1620,6 +1625,7 @@ class ModelViewer {
        Printed view), or the shading mode. */
     hideOverhangs() {
         const was = !!this.overhang;
+        if (was) this.hideParts();               // else the model would turn solid over them
         this.overhang = null;
         this.clearOverhangIslands();
         if (was && this.mesh) {
@@ -1807,6 +1813,62 @@ class ModelViewer {
             this.highlightGroup = null;
             this.requestRender();
         }
+    }
+
+    /* ---------- a model in parts, cut open (materials.js) ----------
+       The model as a ghost, with its parts solid inside it, each half of itself so that every
+       skin shows on the cut. `shapes`: [{vertices, faces (engine coordinates, base64),
+       colour}], material_areas.shape. Anything that gives the model another look (a shading
+       mode, the pieces, paint, overhangs) or another shape puts them away first, and
+       `onHidden` hears of it. Returns whether they are on screen. */
+    showParts(shapes, onHidden) {
+        this.hideParts();
+        if (!this.mesh || !this.modelGroup || this.capture || !Array.isArray(shapes) || !shapes.length) return false;
+        const bytes = text => {                  // a plain loop: Uint8Array.from with a function takes fifteen times as long
+            const raw = atob(text), out = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+            return out.buffer;
+        };
+        const group = new THREE.Group();
+        for (const shape of shapes) {
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bytes(shape.vertices)), 3));
+            geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(bytes(shape.faces)), 1));
+            geometry.rotateX(-Math.PI / 2);
+            if (this.modelOffset) geometry.translate(this.modelOffset.x, this.modelOffset.y, this.modelOffset.z);
+            // Flat: the cut face meets the rest at a sharp edge, and the two share their corners.
+            group.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0,
+                color: new THREE.Color().setStyle(shape.colour || '#B9BEC6'), flatShading: true, side: THREE.DoubleSide })));
+        }
+        const ghost = new THREE.MeshBasicMaterial({ color: linear(0x9fc4ff), transparent: true, opacity: 0.07,
+            side: THREE.FrontSide, depthWrite: false });
+        this.parts = { group, ghost, onHidden };
+        this.modelGroup.add(group);
+        this.mesh.material = ghost;
+        this.requestRender();
+        return true;
+    }
+
+    /* The parts on screen in other colours, in the order they were given. Whether there were any. */
+    colourParts(colours) {
+        if (!this.parts) return false;
+        this.parts.group.children.forEach((mesh, n) => { if (colours[n]) mesh.material.color.setStyle(colours[n]); });
+        this.requestRender();
+        return true;
+    }
+
+    hideParts() {
+        const was = this.parts;
+        if (!was) return;
+        this.parts = null;
+        if (was.group.parent) was.group.parent.remove(was.group);
+        was.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+        if (this.mesh && this.mesh.material === was.ghost) {
+            this.mesh.material = this.overhang ? this.overhangMaterial() : this.underOverhang();
+        }
+        was.ghost.dispose();
+        this.requestRender();
+        if (was.onHidden) was.onHidden();
     }
 
     /* ---------- the cut plane (cut.js) ----------
@@ -3190,6 +3252,7 @@ class ModelViewer {
         }
         this.dropPickTree();
         this.clearHighlight();
+        this.hideParts();
         this.clearOverhangIslands();       // where they were before the turn; the card asks again
         this.hideDrawnCuts();              // drawn on the model as it stood before the turn
         this.drawn = null;                 // baked here: no longer a copy the engine sent
@@ -3244,6 +3307,7 @@ class ModelViewer {
     }
 
     clear() {
+        this.hideParts();
         this.clearHighlight();
         this.clearOverhangIslands();
         if (this.gizmo) this.gizmo.detach();
@@ -3345,6 +3409,7 @@ class ModelViewer {
 
     setMode(mode) {
         if (!this.materials[mode]) return;
+        this.hideParts();
         this.mode = mode;
         // The mode is remembered either way; it shows once pieces, paint and overhangs are put away.
         if (this.mesh && !this.shellMode && !this.paintActive() && !this.overhang) this.mesh.material = this.materials[mode];
@@ -3437,6 +3502,7 @@ class ModelViewer {
         if (this.mode === 'shaded') {
             this.setMode('pbr');
         } else if (this.mesh && this.materials[this.mode] && !this.paintActive()) {
+            this.hideParts();
             this.mesh.material = this.materials[this.mode];
         }
         this.requestRender();
@@ -3463,6 +3529,7 @@ class ModelViewer {
        side is lit the same. Everything is put back by endCapture(). */
     beginCapture() {
         if (!this.mesh || this.capture) return false;
+        this.hideParts();                 // pictures show the model itself
         const size = new THREE.Vector2();
         this.renderer.getSize(size);
         const hidden = [this.grid, this.edgeLines, this.wire, this.highlightGroup, this.overhangIslands,
@@ -3752,6 +3819,7 @@ class ModelViewer {
 
     detachModel() {
         if (!this.mesh || !this.modelGroup || this.capture) return null;
+        this.hideParts();
         this.clearHighlight();
         this.clearOverhangIslands();       // the card puts them up again when this model is back
         if (this.gizmo) this.gizmo.detach();

@@ -60,14 +60,14 @@
     // Quick looks that change nothing, which the card asks for again whenever its tab is
     // shown (Cost and time, the Full colour preview in Colour printing, the cut sheet and
     // Fit your printer in Cut, the overhangs and the ways up in Stand for printing; the saving
-    // worked out in Hollow and the printers in Compare printers are simply asked for again,
+    // worked out in Hollow, the parts shown in Skins and inside and the printers in Compare printers are simply asked for again,
     // or shown from what that card keeps for the tab; the places Split a figure finds are
     // dropped with their tab, so there is nothing to go back to; the cuts drawn in Draw cuts
     // are kept with it, and looked at again when it is shown). An answer that
     // comes back after its tab was left is dropped without a word: no toast, and the
     // tab is not marked as changed.
     const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options',
-        'hollow_preview', 'compare_printers', 'parts_overview', 'figure_cuts',
+        'hollow_preview', 'material_preview', 'compare_printers', 'parts_overview', 'figure_cuts',
         'cut_from_line', 'cut_from_loop', 'open_cuts', 'preview_cuts', 'cuts_savings', 'check_motion']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
@@ -86,6 +86,7 @@
         export_texture_folder: 'Saving the textures', export_report: 'Saving the report',
         export_full_colour: 'Saving the full-colour 3MF',
         export_by_printer: 'Saving one file per printer',
+        export_materials: 'Saving the skins and the inside',
         full_colour: 'Full colour',
         open_in_slicer: 'Opening in the slicer', calibrate_cost: 'Matching your slicer',
         reduce_colours: 'Colour reduction', thicken_walls: 'Thickening the walls', wall_check: 'Wall check',

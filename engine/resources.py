@@ -572,7 +572,8 @@ def held_bytes(service) -> int:
         total += mesh_bytes(getattr(service, "original", None))
         for name in ("_original_uv", "_original_rgb", "_original_maps"):
             total += loose_bytes(getattr(service, name, None))
-    for name in ("_preview_cache", "_own_cache", "_hsv_cache", "_centre_cache", "_snapshot_cache", "_topo_cache"):
+    for name in ("_preview_cache", "_own_cache", "_hsv_cache", "_centre_cache", "_snapshot_cache", "_topo_cache",
+                 "_material_cache"):
         total += loose_bytes(getattr(service, name, None))
     drawn = getattr(service, "_draw_arrays", None)
     if callable(drawn):

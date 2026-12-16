@@ -924,6 +924,31 @@ class AppApi:
         return self.svc.hollow_model(wall_mm, drain_mm, holes_per_cavity, plugs, scale_unit, price_per_litre)
 
     @_guarded
+    @_heavy("materials")
+    def material_preview(self, skins=None, inside=None, add_outside: bool = False, scale_unit: str = "mm",
+                         shape: bool = True) -> dict:
+        return self.svc.material_preview(skins, inside, add_outside, scale_unit, shape)
+
+    @_guarded
+    def export_materials(self, skins=None, inside=None, add_outside: bool = False, scale_unit: str = "mm",
+                         align_origin: bool = True) -> dict:
+        """
+        The model as a 3MF of parts, its skins and its inside, a filament each
+        (engine/material_service.py): asks where to save. What would be refused is refused
+        before the dialog opens.
+        """
+        chosen = (skins, inside, add_outside, scale_unit, align_origin)
+        svc = self.svc                          # the model asked about, whatever tab is shown by the time it is saved
+        # The gate is held for the work only, not while the Save dialog waits for the person.
+        with self.ws.heavy_op("materials", _bound_tab()):
+            svc.export_materials("", *chosen, check=True)
+        path = self._save_dialog(svc.default_fixed_export_name(".3mf"), ("3MF (*.3mf)", "All files (*.*)"))
+        if not path:
+            return {"success": False, "canceled": True}
+        with self.ws.heavy_op("materials", _bound_tab()):
+            return svc.export_materials(path, *chosen)
+
+    @_guarded
     @_heavy("add_drain")
     def add_drain_hole(self, x: float = 0.0, y: float = 0.0, z: float = 0.0, nx: float = 0.0, ny: float = 0.0,
                        nz: float = 0.0, drain_mm=None, plug: bool = False, scale_unit: str = "mm") -> dict:

@@ -15,6 +15,19 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
   model's size and thin walls, the makers' own figures, and what your printer's maker says it can do; you can
   fill in or change what your printer can do. The rules are fixed, nothing is ranked, and you choose.
 - MCP: `find_materials`, `material_details`, `compare_materials` and `materials_for_model`.
+- **Skins and inside**, under Colour printing: a model in several filaments from its outside to its inside,
+  such as a soft TPU skin on a hard PLA inside. Give it one to six skins, each as thick as you type, and
+  choose whether the first is taken from the model or added on the outside as a coat. Each part has its own
+  material, filament, infill, nozzle size and colour. Look at the parts cut open, then save a 3MF that Bambu
+  Studio and Orca Slicer open as one model in named parts, each with its filament. The card then lists what
+  to set in the slicer, because a 3MF cannot carry the infill or the nozzle sizes.
+- MCP: `material_preview` and `export_materials`.
+
+### Changed
+- **Hollow for resin** needs less memory on big flat models.
+
+### Fixed
+- Hollowing a model that sits very far from the origin (a kilometre) no longer fails or gives a wrong saving.
 
 ## [2.20.0] - 2026-12-16
 
