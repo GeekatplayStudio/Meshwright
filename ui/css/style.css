@@ -415,6 +415,27 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .card p.hint.hollow-size-hint { margin: 2px 0 10px; }
 .card p.hint.hollow-printer { margin: 0 0 10px; padding: 6px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--warn); }
 .hollow-plugs { margin: 10px 0; }
+
+/* Skins and inside (materials.js): a box for each part, from the outside in, with the
+   colour the view shows it in. */
+.materials-part { margin-bottom: 8px; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.materials-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--text); }
+.materials-colour { flex: none; width: 22px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+.materials-colour::-webkit-color-swatch-wrapper { padding: 0; }
+.materials-colour::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.materials-colour:disabled { opacity: .5; cursor: default; }
+.materials-rest { color: var(--muted); }
+.materials-remove { margin-left: auto; }
+.materials-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.materials-field { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; min-width: 0; margin: 0; color: var(--muted); font-size: 11px; }
+.materials-field input, .materials-field select {
+    width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 12px; color: var(--text);
+    background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; outline: none;
+}
+.materials-field input:focus, .materials-field select:focus { border-color: var(--accent); }
+.materials-field input:disabled, .materials-field select:disabled { opacity: .5; }
+.materials-steps { margin: 4px 0 0; padding-left: 16px; }
+.materials-steps li + li { margin-top: 4px; }
 .row.three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .row.two { gap: 6px; }
 /* Two columns stay two halves however narrow the panel: a select shrinks to fit

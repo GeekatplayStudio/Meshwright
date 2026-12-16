@@ -1221,6 +1221,58 @@ A calibration belongs to one printer and one set of filaments. Change a filament
 measured at the card's layer height; a different height may come out a little differently, and the
 line says so. **Stop using it** goes back to the published model.
 
+## Skins and inside — several materials in one model
+
+For a printer that holds **two or more filaments**. The **Skins and inside** card, under Colour printing,
+prints a model in different filaments from its outside to its inside: a ball with a soft TPU skin on a hard
+PLA inside, or three skins of different colours.
+
+1. Choose where the **first skin** goes. **Keep the size** takes every skin from the model itself.
+   **Add on the outside** puts the first skin round the model as a coat, so the model grows by it on every
+   side: a 2 mm coat makes it 4 mm wider, deeper and taller.
+2. Type each skin's **thickness**, from 0.6 to 10 mm. A skin is the same thickness all round. **Add a skin**
+   puts another one between the last skin and the inside, up to six. The **Inside** is all the rest.
+3. For each part, choose the **material** and the **filament number**, which is the filament's place in your
+   slicer's list. Two parts may use the same filament.
+4. If you like, note an **infill** and a **nozzle size** for each part. These cannot go in the file, so the
+   card lists them after saving for you to set in the slicer.
+5. Press **Show the parts**. The model is drawn cut open with each part in its colour, and the card says how
+   much of the model each one is. Nothing is changed. Press it again, or choose another view, to put it
+   away. The small colour box changes the colour shown here; the printed colour is the filament you load.
+6. Press **Save 3MF**. The file opens in Bambu Studio and Orca Slicer as one model in named parts, each with
+   its filament.
+
+Then, in your slicer:
+
+- **Check the filament of each part.** The parts are listed under the model in the Objects list.
+- **Infill.** Click each part in the Objects list and set its sparse infill density.
+- **Nozzle sizes**, such as 0.2 mm outside for detail and 0.6 mm inside to fill faster. This needs a printer
+  and a slicer version that can use two nozzle sizes in one print. The nozzle goes with the filament, so the
+  same plastic in two nozzles is two filament numbers.
+- **Two different plastics may not stick to each other**, and PLA and TPU stick badly. Turn on **Use beam
+  interlocking** for the model, which locks them together where they meet. A 3MF cannot turn it on for you
+  without also replacing your printer settings, so Meshwright tells you instead.
+- **TPU.** Use a 0.4 mm nozzle or bigger, and check in your printer's guide how to feed it. Soft TPU often
+  cannot go through a filament changer.
+
+Good to know:
+
+- Where the model is too thin for all its skins, the inner ones stop. If a part has no room anywhere, the card
+  says so and saves the parts that fit. If only one part is left, nothing is saved.
+- A coat closes openings narrower than twice its thickness. If that shuts air inside, the card says so.
+- Round a sharp edge a thin skin can come out a little thinner than you typed, more so on a big model. The card
+  gives the thinnest place when it is noticeably under. On a very big model the thinnest skins are refused, and
+  the card says how thick they must be: 0.6 mm works up to about 290 mm each way.
+- A big model with thin skins can take up to a minute and about 4 GB of memory.
+- A model in several pieces gets its skins round each piece. Pieces hidden wholly inside another are left out.
+- If pieces run into each other, the card asks you to make them one first: select them in **Separate pieces**,
+  right-click one and choose **Merge into one solid**.
+- The model must be a closed solid; if it is not, the card asks you to **Repair** it first. A model that is
+  already hollow is refused: use it as it was before hollowing.
+- Filament colours painted in Colour printing are not used in this file: each part is one filament.
+- Keep your original model. If you open the saved 3MF in Meshwright, it comes back as the whole model you
+  started from, without any added coat.
+
 ## Wall thickness
 
 In **Before you print**, for every model, coloured or not. A wall thinner than two lines of plastic

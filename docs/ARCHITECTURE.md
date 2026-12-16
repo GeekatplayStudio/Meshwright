@@ -88,10 +88,13 @@ expectations, never to decide anything.
 | `engine/cut_savings.py` | What cutting saves: the space under overhangs and the height, whole against parts each laid its best way up |
 | `engine/fit_strip.py` | The fit test strip's geometry: a bar of holes at rising clearances and the pegs to try, each joint the real one |
 | `engine/fit_strip_service.py` | The strip's calls on `MeshService` (`fit_strip`, `fit_strip_current`, `fit_strip_answer`); never touches the open model (mixed into `MeshService`) |
+| `engine/material_areas.py` | Skins and inside: each skin found from the surface outside it (`hollow.plan`), a coat grown round the model, neighbours sharing one surface; their names and advice, the parts cut open to draw, and the 3MF of one object in parts with a filament each |
+| `engine/material_service.py` | Its calls on `MeshService` (`material_preview`, `export_materials`); never changes the open model (mixed into `MeshService`) |
 | `engine/stl_exporter.py` | Thin STL-only wrapper kept for older scripts |
 | `engine/demo_model.py` | The built-in broken test object offered on an empty viewport |
 | `ui/js/draw_cuts.js` | Draw cuts: the line drawn across a limb, the list of cuts and their joints, what the cuts save, how far a posable ball moves |
 | `ui/js/fit_strip.js` | The fit test strip: make it, open it in a tab, take the number that fitted best |
+| `ui/js/materials.js` | Skins and inside: a row of settings for each skin and the inside, the parts shown cut open, the 3MF saved |
 | `ui/js/viewer.js` | Three.js viewport: geometry, shading, highlights, compass, gizmo |
 | `ui/js/app.js` | Panels, console, shortcuts, state UI, dialogs |
 

@@ -1552,6 +1552,38 @@
                     </details>
                 </section>
 
+                <!-- Skins and inside: materials.js. A filament for each skin, from the outside in, and the inside -->
+                <section class="card card-fold" id="cardMaterials">
+                    <details id="materialsFold" data-fold="materials">
+                        <summary><h2>Skins and inside <span class="card-sub">several materials in one model</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">For a printer that holds two or more filaments. Print the outside of a model in one filament and the inside in another, such as a soft TPU skin on a hard PLA inside. Meshwright saves a 3MF with each as a part of its own, its filament already chosen.</p>
+                            <p class="hint hollow-printer hidden" id="materialsPrinterNote" role="status"></p>
+
+                            <div class="cut-field">
+                                <span id="materialsWhereLabel">First skin</span>
+                                <div class="seg full cut-seg plinth-two" id="materialsWhere" role="radiogroup" aria-labelledby="materialsWhereLabel" aria-describedby="materialsWhereHint">
+                                    <button type="button" id="btnMaterialsWithin" role="radio" aria-checked="true" class="active" disabled>Keep the size</button>
+                                    <button type="button" id="btnMaterialsOutside" role="radio" aria-checked="false" tabindex="-1" disabled>Add on the outside</button>
+                                </div>
+                            </div>
+                            <p class="hint hollow-size-hint" id="materialsWhereHint"></p>
+
+                            <div id="materialsParts"></div>
+                            <button type="button" id="btnMaterialsAdd" class="btn wide" disabled
+                                    title="Another skin, between the last one and the inside.">Add a skin</button>
+                            <p class="hint hollow-size-hint">Each skin is as thick as you type all round, from 0.6 to 10 mm. The filament number is its place in your slicer's list. Infill and nozzle size cannot go in the file: after saving, the card lists them for you to set in the slicer.</p>
+
+                            <p class="hint plinth-state hidden" id="materialsState" role="status"></p>
+                            <div class="cut-error print-doubt hidden" id="materialsError" role="alert"></div>
+                            <button type="button" id="btnMaterialsShow" class="btn wide" disabled aria-pressed="false"
+                                    title="Shows the model cut open, each part in its colour. Changes nothing.">Show the parts</button>
+                            <button type="button" id="btnMaterialsSave" class="btn btn-primary wide" disabled>Save 3MF&hellip;</button>
+                            <div class="cut-result hidden" id="materialsResult" aria-live="polite"></div>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- ============================== Before you print ============================== -->
                 <div class="panel-group" role="heading" aria-level="2">Before you print</div>
 
@@ -2443,6 +2475,7 @@
 <script src="js/fit_strip.js"></script>
 <script src="js/plinth.js"></script>
 <script src="js/hollow.js"></script>
+<script src="js/materials.js"></script>
 <script src="js/stand.js"></script>
 <script src="js/context.js"></script>
 <script src="js/marquee.js"></script>

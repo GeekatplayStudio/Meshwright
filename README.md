@@ -57,6 +57,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Will it print? | You find out after six hours | **Checked against your actual printer** — over 230 machines, resin and filament, plus your own — before you slice |
 | Getting it ready | A dozen buttons in the right order | **Make printable**: repair, size, walls, which way up, a flat base, cut to fit, hollow (each if you tick it), colours, print check, cost and open in your slicer (if you tick it) in one go, each step reported and undoable |
 | Colour from few spools | One filament per colour | **Full colour**: every colour of the model mixed from C, M, Y, white and black, exported as Bambu Studio mixed filaments, layer bands or dithered patches (flat tops mixed too) |
+| Several materials in one part | Cut a core out in another program | **Skins and inside**: a soft skin on a hard inside, several skins, or a coat added on the outside, saved as one 3MF with a filament for each |
 | Cost and time | Slice it to find out | **Grams, money and hours before you slice**, honest about how far off they may be |
 | Opening a file | A row of identical Windows icons | Meshwright's **own browser, with a picture of every model** and its triangle count |
 | From ComfyUI | Save, find the file, open it | **Send to Meshwright 📤** node opens the model here, or **watch a folder** and every new model opens by itself |
@@ -299,6 +300,8 @@ Right-clicking a piece that is not selected selects it first. Shift-right-click 
 **Plinth** stands the model on a base, round, rectangular or following its outline, and puts its **name** on it, raised or engraved, on the top in front of the model or round its front side, in a filament of its own if you like. The model sinks half a millimetre into the plinth, cut flat where it touched, so the two are one solid that prints in one go; its texture and colours stay as they were. **Update plinth** tries another size in place of the last one.
 
 **Hollow** (for resin) turns a solid figure into a shell with a wall as thick as you choose, 2 mm unless you change it, and tells you first how much resin that saves, in millilitres and money. Every hollow gets **drain holes**, one at its lowest point near the plate and one at its highest to let air in, and you can click to add more. **Plugs** to glue in after curing can be printed beside the model. The wall is measured after hollowing, the outside stays as it was except at the holes, and it warns when the model would sit on the plate like a suction cup.
+
+**Skins and inside** prints a model in several filaments from its outside to its inside: a soft TPU skin on a hard PLA ball, for example. Add up to six skins and type how thick each is, or have the first added on the outside as a coat. Look at the parts cut open, choose a filament for each, and save a 3MF that Bambu Studio or Orca Slicer opens as one model in named parts. Note an infill and a nozzle size for each part too, and the card lists them for you to set in the slicer. For a printer that holds two or more filaments.
 
 **Stand for printing** shows what will need supports and finds the way up that needs the fewest. Tick **Show overhangs** and every surface that faces down too flatly to print on thin air is coloured on the model (flatter than 45° from level on a filament printer, 30° on resin), with the area to support, the print's height, and **islands**, points that start in mid-air such as the tip of a spike pointing down. **Find the best ways up** tries about 160 ways of standing it and offers up to three, **Fewest supports**, **Balanced** (a shorter, quicker print) and **Steadiest** (or **Gentlest layers** on resin), each beside how it stands now. A way that would balance on an edge, or not fit your printer's height, is never offered, and the card warns when the model barely touches the plate as it stands. **Use this** turns it; texture and colours turn with it, and one Undo takes it back.
 
@@ -569,9 +572,9 @@ the installed program is its own server:
 } }
 ```
 
-105 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+107 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once, from a ZIP or a web link), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
-retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, printer check and your own printers, colour painting and mixing, textures, rings, undo, and saving in every
+retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, skins and an inside in filaments of their own, printer check and your own printers, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and
 making a pack; a `meshwright://report` resource holds the diagnostics.
 

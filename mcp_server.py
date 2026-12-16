@@ -63,6 +63,8 @@ A good order of work:
    To mix colours from a few filaments: cmyk_tools, mix_preview, then export_mixed_3mf (and tell the
    person its slicer_steps); make_mixing_card prints a card to check the colours on their printer, and
    read_mixing_card + fit_mixing_calibration fit the colours to that card once it is measured.
+   For one or more skins and the inside in filaments of their own, or a coat added on the outside (soft TPU over
+   hard PLA): material_preview, then export_materials (and tell the person its advice).
 6. Save: export_model (stl, 3mf, obj, obj_quads, glb, gltf, ply, off), export_textures, make_model_pack.
 A whole folder: batch_fix_folder starts it in the background; check batch_status every so often.
 Results are JSON with success, a state_id and a short log of what was done. Big models take
@@ -1068,6 +1070,34 @@ async def export_mixed_3mf(path: str, ctx: Context, printer_id: str = "", layer_
     the slicer, so tell them; notes say what will not print as asked (mixed colour on flat faces shows
     one filament; too few layers to mix). Changes nothing in the model."""
     return await _run(ctx, service.export_mixed, path, printer_id, layer_mm, first_layer_mm, backing, scale_unit)
+
+
+@mcp.tool(**_hints("Skins and inside in several filaments", **LOOK))
+async def material_preview(ctx: Context, skins: list[dict] | None = None, inside: dict | None = None,
+                           add_outside: bool = False, scale_unit: str = "mm") -> str:
+    """What printing the model in different filaments from its outside to its inside would give (a soft TPU skin
+    on a PLA inside, or several skins), without changing it. skins: a list from the outside in, 1 to 6 of
+    {mm (0.6 to 10, default 2), filament (the number in the slicer, 1 to 32), material (PLA, PETG, ABS, ASA, TPU,
+    PA, PC or Other), infill (%), nozzle_mm, colour "#RRGGBB"}; inside: the same without mm; only mm shapes
+    anything. Every skin has one thickness all round. add_outside true: the first skin is a coat added on the
+    outside, so the model grows by it on every side. materials.parts gives each part's cm3, share and
+    thinnest_mm; note says when the model is too thin for some of them; doubts what to look at before printing;
+    overlap_cm3 above 0 means pieces run into each other: offer merge_pieces first.
+    The model must be a closed solid (repair it first). Ask the person for thicknesses and filaments; do not
+    choose for them. export_materials saves it."""
+    return await _run(ctx, service.material_preview, skins, inside, add_outside, scale_unit, heavy="materials")
+
+
+@mcp.tool(**_hints("Save skins and inside for several filaments", **SAVE))
+async def export_materials(path: str, ctx: Context, skins: list[dict] | None = None, inside: dict | None = None,
+                           add_outside: bool = False, scale_unit: str = "mm", align_origin: bool = True) -> str:
+    """Save a 3MF of the model as one object in parts, its skins from the outside in and its inside, each already
+    given its filament number in Bambu Studio or Orca Slicer. skins, inside and add_outside as in
+    material_preview. The file does not hold infill, nozzle sizes, colours or interlocking for the slicer: tell
+    the person every line of advice in the result, and materials.doubts. Filament colours painted on the model
+    are not in this file. Changes nothing in the model."""
+    return await _run(ctx, service.export_materials, path, skins, inside, add_outside, scale_unit, align_origin,
+                      heavy="materials")
 
 
 @mcp.tool(**_hints("Make full colour by mixing", **EDIT))

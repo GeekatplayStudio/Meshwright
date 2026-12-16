@@ -38,6 +38,7 @@ from engine.flow import FlowMixin
 from engine.orient_service import OrientMixin
 from engine.plinth_service import PlinthMixin
 from engine.hollow_service import HollowMixin
+from engine.material_service import MaterialMixin
 from engine.part_printers import PartPrinterMixin
 from engine.split_service import FigureSplitMixin
 from engine.draw_service import DrawCutMixin
@@ -455,7 +456,7 @@ class _State:
             yield from self._store.pending(tree)
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, PartPrinterMixin, FigureSplitMixin, DrawCutMixin, FitStripMixin, ParkMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, MaterialMixin, PartPrinterMixin, FigureSplitMixin, DrawCutMixin, FitStripMixin, ParkMixin):
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
@@ -1082,6 +1083,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         kept = getattr(self, "_draw_cache", None)
         if kept is not None and kept["state"] is not self.current:
             self._draw_cache = None              # drawn cuts are planned on the step on screen only
+        kept = getattr(self, "_material_cache", None)
+        if kept is not None and (self.current is None or kept[0] is not self.current.peek("mesh")):
+            self._material_cache = None          # so are a skin and an inside
         shown = self._preview_cache.get("mesh") if self._preview_cache else None
         if shown is not None and id(shown) not in meshes:
             self._preview_cache.clear()
@@ -1148,6 +1152,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         self._topo_cache = None
         self._orient_cache = None
         self._draw_cache = None
+        self._material_cache = None
 
     def resident_bytes(self) -> int:
         """
