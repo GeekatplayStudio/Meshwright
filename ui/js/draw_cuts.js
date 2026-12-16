@@ -91,6 +91,7 @@
     };
     const ASK_MS = 250;         // a box or a tick changed: a breath before asking again
     const LOOP_MIN = 4, LOOP_MAX = 60;      // the points of a curved cut, as the engine takes them
+    const CUTS_MAX = 24;                    // made together, as the engine takes them (draw_service.MAX_DRAWN)
     const RAD = Math.PI / 180;
 
     const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -231,6 +232,49 @@
         newLoop(id, number, found, clicked, crease) {
             return { ...logic.newCut(id, number, found), loop: found.loop.map(p => p.slice()), clicked: clicked.map(p => p.slice()),
                 crease: !!crease, notes: logic.notesOf(found), draft: null, anchors: null };
+        },
+
+        /* ---------------- cuts saved in a file (save_cuts, open_cuts) ---------------- */
+        /* Every cut of the list, the unticked ones marked as such. */
+        stored(cuts) { return cuts.map(c => ({ ...logic.payload(c), use: !!c.ticked })); },
+
+        /* A cut from a file as one of the list, as it was. */
+        opened(id, number, c) {
+            const cut = c.loop ? logic.newLoop(id, number, c, c.loop, false) : logic.newCut(id, number, c);
+            const j = c.joint || {}, items = (Array.isArray(j.items) ? j.items : []).map(x => ({ ...x }));
+            cut.name = logic.name(c.name, cut.name);
+            cut.ticked = c.use !== false;
+            cut.scope = c.scope === 'all' ? 'all' : 'limb';
+            cut.joint = j.mode === 'hand' ? { mode: 'hand', kind: items.length ? items[0].kind : 'none', items }
+                : { mode: 'auto', kind: j.kind || 'none', items: [], ...(j.kind === 'posable' ? { fit: j.fit === 'free' ? 'free' : 'hold' } : {}) };
+            return cut;
+        },
+
+        /* Whether a cut from a file is in the list already: opened twice, or saved from it. */
+        sameFace(a, b, size) {
+            const near = (p, q) => Math.hypot(...p.map((v, i) => v - q[i])) <= size * 1e-4;
+            return (a.loop ? a.loop.length : 0) === (b.loop ? b.loop.length : 0) && a.scope === b.scope && near(a.at, b.at)
+                && logic.basis(a).n.every((v, i) => Math.abs(v - logic.basis(b).n[i]) < 1e-4)
+                && (!a.loop || a.loop.every((p, i) => near(p, b.loop[i])));
+        },
+
+        /* No more ticked than can be made at once (`max`): the rest of what is opened comes unticked.
+           How many that left unticked. */
+        tickNoMore(had, fresh, max) {
+            let room = max - had.filter(c => c.ticked).length, left = 0;
+            for (const c of fresh) {
+                if (c.use === false) continue;
+                c.use = room-- > 0;
+                if (!c.use) left++;
+            }
+            return left;
+        },
+
+        openedLine(added, had, res, left = 0) {
+            const from = res.filename ? ` from ${res.filename}` : '';
+            const again = !had ? '' : had === 1 ? ' One is in the list already.' : ` ${had} are in the list already.`;
+            const spare = left ? [`Only ${CUTS_MAX} cuts can be made at once, so ${left === 1 ? '1 was' : `${left} were`} left unticked.`] : [];
+            return [`${added === 1 ? '1 cut' : `${added} cuts`} opened${from}.${again}`, ...spare, ...logic.notesOf(res), 'Nothing is cut yet.'].join(' ');
         },
 
         notesOf(res) { return (Array.isArray(res.notes) ? res.notes : []).map(words).filter(Boolean); },
@@ -1118,6 +1162,7 @@
     let painted = false;        // the view has something of this section's on it
     let resultKey = '';         // the model the result box is about
     let message = '';           // the state line, until the model or the list changes
+    let filing = false;         // a file of cuts is being chosen, saved or read
     let checking = false;       // the "Checking the model" toast is up
     let pressing = false, again = false;   // a press under way: nothing it is on is rebuilt
 
@@ -1548,13 +1593,18 @@
         settle(list);
     }
 
-    function addCut(found, loop) {
+    /* The list of the model on screen, begun with its first cut. */
+    function begin() {
         if (!list) {
             list = { cuts: [], open: '', picked: '', point: -1, settling: false, last: 0, answers: {}, parts: 0, freshKey: '', error: '', savings: null, motion: {}, unit: unitNow(),
                 typed: {}, folded: false, making: false, working: false, moving: '' };
             lists.set(listKey, list);
             for (const k of [...lists.keys()].slice(0, Math.max(0, lists.size - 40))) if (k !== listKey) lists.delete(k);
         }
+    }
+
+    function addCut(found, loop) {
+        begin();
         const n = ++list.last;
         const cut = loop ? logic.newLoop(`c${n}`, n, found, loop.clicked, loop.crease) : logic.newCut(`c${n}`, n, found);
         list.cuts.push(cut);
@@ -1568,6 +1618,80 @@
         // under the pointer of someone drawing one cut after another.
         const head = $('drawList').querySelector(`li[data-id="${cut.id}"] .dc-name`);
         if (head && head.scrollIntoView) head.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+    }
+
+    /* ---------- cuts kept in a file ---------- */
+    /* `made`: the cuts just made, which the engine still has; else the whole list as it is. */
+    async function storeCuts(made) {
+        const fn = bridge('save_cuts');
+        if (!fn || !usable() || busy() || drag || filing || (!made && !(list && list.cuts.length))) return;
+        const mine = listKey;
+        clearError();
+        filing = true;
+        render();
+        let res;
+        try {
+            res = await fn(made ? null : logic.stored(list.cuts), unitNow());
+        } catch (e) {
+            res = { success: false, error: `The cuts could not be saved: ${e && e.message ? e.message : e}. Try again.` };
+        }
+        filing = false;
+        if (!res || res.canceled || res.stale) { render(); return; }
+        // Said even if the model changed meanwhile: that is why they were not saved.
+        if (!res.success) showError(words(res.error) || 'The cuts could not be saved. Try again.');
+        else if (mine !== listKey) setStatus(`Saved ${res.filename}.`, 'ok', 5000);
+        else {
+            message = `${res.cuts === 1 ? '1 cut' : `${res.cuts} cuts`} saved to ${res.filename}. Open saved cuts puts ${res.cuts === 1 ? 'it' : 'them'} on a model again.`;
+            setStatus(`Saved ${res.filename}.`, 'ok', 5000);
+        }
+        render();
+    }
+
+    async function openCuts() {
+        const fn = bridge('open_cuts');
+        if (!fn || !usable() || busy() || drag || filing) return;
+        stopDrawing();
+        const mine = listKey;
+        clearError();
+        filing = true;
+        render();
+        let res;
+        try {
+            res = await fn(unitNow());
+        } catch (e) {
+            res = { success: false, error: `The saved cuts could not be opened: ${e && e.message ? e.message : e}. Try again.` };
+        }
+        filing = false;
+        if (!res || res.canceled || res.stale || mine !== listKey || !usable()) { render(); return; }
+        const found = res.success && Array.isArray(res.cuts) ? res.cuts.filter(c => point3(c.normal) && point3(c.at)) : [];
+        if (!found.length) {
+            message = '';
+            showError(words(res.error) || 'The saved cuts could not be opened. Try another file.');
+            render();
+            return;
+        }
+        const had = list ? list.cuts : [];
+        const fresh = found.map(c => logic.opened('', 0, c)).map((c, i) => [c, found[i]])
+            .filter(([c]) => !had.some(h => logic.sameFace(h, c, modelSize()))).map(([, c]) => c);
+        if (!fresh.length) {
+            message = 'These cuts are in the list already.';
+            render();
+            return;
+        }
+        const left = logic.tickNoMore(had, fresh, CUTS_MAX);
+        clearResult();
+        front = true;
+        begin();
+        for (const c of fresh) {
+            const n = ++list.last;
+            list.cuts.push({ ...logic.opened(`c${n}`, n, c), ticked: c.use });
+        }
+        list.open = '';
+        unpick();
+        changed(0);
+        message = logic.openedLine(fresh.length, found.length - fresh.length, res, left);
+        setStatus(message, res.fit === 'same' ? 'ok' : 'rejected', res.fit === 'same' ? 5000 : 9000);
+        render();
     }
 
     /* No joint is open and no point chosen; the only joint of a cut opens by itself (renderJoints). */
@@ -1992,6 +2116,12 @@
         curve.setAttribute('aria-pressed', loop ? 'true' : 'false');
         curve.classList.toggle('active', loop);
         $('btnDrawLevel').disabled = !ready || busy() || loop;
+        $('btnDrawOpen').classList.toggle('hidden', !able || !bridge('open_cuts'));
+        $('btnDrawOpen').disabled = !ready || busy() || loop || filing;
+        $('btnDrawStore').classList.toggle('hidden', !able || !bridge('save_cuts') || !(list && list.cuts.length));
+        $('btnDrawStore').disabled = !ready || busy() || loop || filing;
+        $('btnDrawStoreMade').classList.toggle('hidden', !bridge('save_cuts') || !resultKey || resultKey !== listKey);
+        $('btnDrawStoreMade').disabled = !ready || busy() || loop || filing;
         renderTools(loop);
         putText($('drawState'), message || (!hasModel() ? 'Open a model, then draw a cut on it.'
             : api() && !able ? MISSING : ''));
@@ -2433,6 +2563,9 @@
         $('btnDrawBack').addEventListener('click', takeBack);
         $('drawCrease').addEventListener('change', () => { crease = $('drawCrease').checked; });
         $('btnDrawLevel').addEventListener('click', addLevel);
+        $('btnDrawOpen').addEventListener('click', openCuts);
+        $('btnDrawStore').addEventListener('click', () => storeCuts(false));
+        $('btnDrawStoreMade').addEventListener('click', () => storeCuts(true));
         $('btnDrawStop').addEventListener('click', stopDrawing);
         $('btnDrawAgain').addEventListener('click', () => { if (!list || !usable()) return; list.error = ''; list.freshKey = ''; render(); ask(0); asker.again(); });
         $('btnDrawSavings').addEventListener('click', workOutSavings);

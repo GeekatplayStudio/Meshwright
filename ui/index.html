@@ -770,6 +770,12 @@
                                             title="Click points round a limb, turning the model as you go. The cut follows them, so it can curve round a shoulder or a collar.">Draw a curved cut</button>
                                     <button type="button" id="btnDrawLevel" class="link dc-level" disabled
                                             title="Adds a level cut through the middle of the model, to move and tilt by typing. Handy without a mouse.">Or add a level cut without drawing</button>
+                                    <div class="dc-files">
+                                        <button type="button" id="btnDrawOpen" class="link dc-level hidden" disabled
+                                                title="Adds cuts from a file you saved here, placed on this model. Nothing is cut until you press Make.">Open saved cuts…</button>
+                                        <button type="button" id="btnDrawStore" class="link dc-level hidden" disabled
+                                                title="Saves the cuts in this list and their joints as a small file, without the model, to use again on this model or one like it.">Save these cuts…</button>
+                                    </div>
                                     <p class="hint fs-state" id="drawState" role="status"></p>
                                     <div class="cut-error print-doubt hidden" id="drawError" role="alert"></div>
                                     <!-- While the points of a curved cut are being clicked -->
@@ -793,6 +799,8 @@
                                                 title="Makes every ticked cut in one step. Undo puts the model back.">Make the cuts</button>
                                     </div>
                                     <div class="cut-result hidden" id="drawResult"></div>
+                                    <button type="button" id="btnDrawStoreMade" class="link dc-level hidden"
+                                            title="Saves the cuts you have just made and their joints as a small file, without the model, to use again on a model like this one.">Save these cuts…</button>
                                 </details>
                             </div>
 

@@ -1833,3 +1833,102 @@ test('another tab in the middle of dragging a point: the point is back where it 
     same(s.drawn(), before);
     assert.equal(s.called('cut_from_loop').length, asked, 'nothing to work out');
 });
+
+/* ---------------- cuts kept in a file ---------------- */
+const FILED = { success: true, filename: 'arm_cuts.json', fit: 'same', notes: [], cuts: [
+    { id: 'c1', name: 'Wrist', normal: [1, 0, 0], at: [60, 0, 120], scope: 'limb', use: true, joint: { mode: 'auto', kind: 'pin' } },
+    { id: 'c2', name: 'Waist', normal: [0, 0, 1], at: [0, 0, 80], scope: 'all', use: false,
+        joint: { mode: 'hand', kind: 'none', items: [{ id: 'j1', kind: 'dowel', u: 2, v: 0, diameter_mm: 5, depth_mm: 8, clearance_mm: 0.3, flip: false, ridge: true, angle_deg: 0, width_mm: 0, thick_mm: 0 }] } },
+    { id: 'c3', name: 'Collar', normal: [0, 0, 1], at: [0, 0, 140], scope: 'limb', use: true, loop: [[5, 0, 140], [0, 5, 141], [-5, 0, 140], [0, -5, 139]], joint: { mode: 'auto', kind: 'tab' } },
+] };
+
+function filing(answer = FILED) {
+    const s = section();
+    const api = s.win.pywebview.api;
+    api.open_cuts = async (...args) => { s.env.calls.push(['open_cuts', ...plain(args)]); return typeof answer === 'function' ? answer() : JSON.parse(JSON.stringify(answer)); };
+    api.save_cuts = async (...args) => { s.env.calls.push(['save_cuts', ...plain(args)]); return { success: true, filename: 'arm_cuts.json', path: 'C:/arm_cuts.json', cuts: args[0] ? args[0].length : 1 }; };
+    api.cut_from_loop = async () => ({ success: false });
+    s.draw.refresh({ operation: 'x', state_id: 1 }, {});
+    return s;
+}
+
+test('cuts opened from a file go into the list as they were saved, unticked ones too', async () => {
+    const s = filing();
+    s.nodes.btnDrawOpen.fire('click');
+    await s.run();
+    same(s.called('open_cuts'), [['open_cuts', 'mm']]);
+    const sent = s.called('preview_cuts').at(-1)[1];
+    same(sent.map(c => [c.name, c.scope, c.at]), [['Wrist', 'limb', [60, 0, 120]], ['Collar', 'limb', [0, 0, 140]]]);
+    same(sent[1].loop, FILED.cuts[2].loop);
+    assert.match(s.nodes.drawState.textContent, /^3 cuts opened from arm_cuts\.json\. Nothing is cut yet\.$/);
+    s.nodes.btnDrawStore.fire('click');
+    await s.run();
+    const kept = s.called('save_cuts').at(-1);
+    same(kept[1].map(c => [c.name, c.use]), [['Wrist', true], ['Waist', false], ['Collar', true]]);
+    same(kept[1][1].joint.items[0], FILED.cuts[1].joint.items[0]);
+    assert.equal(kept[2], 'mm');
+    assert.match(s.nodes.drawState.textContent, /^3 cuts saved to arm_cuts\.json\./);
+});
+
+test('opening the same file twice adds nothing, and no more than 24 cuts come ticked', async () => {
+    const s = filing();
+    s.nodes.btnDrawOpen.fire('click');
+    await s.run();
+    s.nodes.btnDrawOpen.fire('click');
+    await s.run();
+    assert.equal(s.nodes.drawState.textContent, 'These cuts are in the list already.');
+    const many = filing({ ...FILED, cuts: Array.from({ length: 24 }, (_, i) => ({ ...FILED.cuts[0], id: `c${i}`, at: [i, 0, 0] })) });
+    await many.cut();
+    many.nodes.btnDrawOpen.fire('click');
+    await many.run();
+    assert.match(many.nodes.drawState.textContent, /^24 cuts opened.*Only 24 cuts can be made at once, so 1 was left unticked\./);
+    assert.equal(many.called('preview_cuts').at(-1)[1].length, 24);
+});
+
+test('what the engine says of a file is shown: a warning, a refusal; a dialog closed says nothing', async () => {
+    const s = filing({ ...FILED, fit: 'other', notes: ['This model has another shape. Look at every one.'] });
+    s.nodes.btnDrawOpen.fire('click');
+    await s.run();
+    assert.match(s.nodes.drawState.textContent, /another shape\. Look at every one\. Nothing is cut yet\.$/);
+    const bad = filing({ success: false, error: 'This file does not hold saved cuts.' });
+    bad.nodes.btnDrawOpen.fire('click');
+    await bad.run();
+    assert.equal(bad.nodes.drawError.textContent, 'This file does not hold saved cuts.');
+    const none = filing({ success: false, canceled: true });
+    none.nodes.btnDrawOpen.fire('click');
+    await none.run();
+    assert.equal(none.nodes.drawError.textContent, '');
+    assert.equal(none.nodes.btnDrawOpen.disabled, false);
+});
+
+test('a file answered for after its model was left does not reach the next one', async () => {
+    let go;
+    const s = filing(() => new Promise(r => { go = () => r(FILED); }));
+    s.nodes.btnDrawOpen.fire('click');
+    await settled();
+    s.to('b');
+    go();
+    await s.run();
+    assert.equal(s.called('preview_cuts').length, 0);
+    assert.equal(s.nodes.btnDrawOpen.disabled, false);
+});
+
+test('the cuts just made can be saved from the result, and are the engine\'s to give', async () => {
+    const s = filing();
+    await s.cut();
+    assert.ok(s.nodes.btnDrawStoreMade.classList.contains('hidden'));
+    await s.pressMake();
+    await s.run();
+    assert.ok(!s.nodes.btnDrawStoreMade.classList.contains('hidden'));
+    s.nodes.btnDrawStoreMade.fire('click');
+    await s.run();
+    same(s.called('save_cuts'), [['save_cuts', null, 'mm']]);
+});
+
+test('the window and the desktop part agree on the calls for files of cuts', () => {
+    const app = read('app.py'), tabs = read('ui/js/tabs.js');
+    assert.match(app, /def save_cuts\(self, cuts=None, scale_unit: str = "mm", path: str = ""\)/);
+    assert.match(app, /def open_cuts\(self, scale_unit: str = "mm", path: str = ""\)/);
+    assert.match(tabs, /save_cuts: 'Saving the cuts'/);
+    assert.match(read('engine/draw_service.py'), /^MAX_DRAWN = 24 /m);
+});

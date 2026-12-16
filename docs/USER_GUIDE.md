@@ -174,7 +174,7 @@ tabs still come back. Its original file is untouched, so you can open it again.
 
 Closing a tab yourself always deletes its saved copy: only the tabs open when Meshwright closed come
 back. Cuts drawn in **Draw cuts** and not made yet are not kept: closing their tab asks first, but
-closing Meshwright does not, so press **Make** before you close it. Models from Meshwright 2.2.0 left behind by a crash are still offered back as before.
+closing Meshwright does not, so press **Make**, or **Save these cuts…**, before you close it. Models from Meshwright 2.2.0 left behind by a crash are still offered back as before.
 
 ## The panel
 
@@ -466,6 +466,26 @@ shows the points by number:
 - Choose a point, on the model or by its number, to **Add a point after it**, **Remove it**, or move it by
   1 mm towards one part or the other. With the keyboard, **Delete** on a number removes that point.
 - If a change cannot be used, the row says why. Change the points again, or press **Put the points back**.
+
+#### Keep your cuts, and use them again
+
+**Save these cuts…**, under the Draw buttons, writes your cuts and their joints to a small file, without the model. It is
+there after **Make** too, for the cuts you have just made. Use it to cut the same model again after a repair or a
+new export, to make it at another size, or to cut a set of figures the same way.
+
+**Open saved cuts…**, beside it, puts them in the list for the model on screen. Nothing is cut until
+you press **Make**. What happens depends on the model:
+
+- **The same model**, even moved or repaired: every cut is exactly where it was.
+- **The same model at another size:** the cuts are moved to match, and joints you placed by hand are resized with it.
+  The gap round them stays as it was, because your printer is the same.
+- **Another model:** each cut goes to the same share of its width, depth and height, and Meshwright says so. Two
+  figures are never quite alike, so look at every cut, and move what is in the wrong place.
+
+Turn a model to stand the way the first one stood before you open the cuts. Cuts already in the list are not added
+twice, even if their joints differ. If a file brings more than the 24 cuts that can be made at once, the rest come
+unticked. The gap between the parts, the letters and the printer are not in the file: they stay as you set them. The file is plain text (JSON, usually named after the model with *_cuts* at the end), so
+you can share it with the model.
 
 ### Choosing a joint
 

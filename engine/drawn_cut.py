@@ -93,7 +93,7 @@ class Model:
         self.V = np.asarray(vertices, dtype=np.float64)
         self.F = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
         self.size = float(np.ptp(self.V, axis=0).max()) if len(self.V) else 0.0
-        self._pairs = self._shells = None
+        self._pairs = self._shells = self._longest = None
         self._contacts = {}
 
     def shells(self):
@@ -108,6 +108,16 @@ class Model:
                                                 directed=False)
             self._shells = count, shell.astype(np.int32)
         return self._shells
+
+    def longest(self):
+        """The longest edge of each face, in mm."""
+        if self._longest is None:
+            best = np.zeros(len(self.F))
+            for i, j in ((0, 1), (1, 2), (2, 0)):
+                d = self.V[self.F[:, i]] - self.V[self.F[:, j]]
+                np.maximum(best, np.einsum("ij,ij->i", d, d), out=best)
+            self._longest = np.sqrt(best).astype(np.float32)
+        return self._longest
 
     def contacts(self, shells):
         """Where `shells` (their numbers) touch or cross: drawn_shells.contacts, its faces those of the model."""
@@ -1767,12 +1777,18 @@ class Separated:
             return []
         keep = np.isin(self.groups[self.source], [g])
         far = np.flatnonzero(~self.near & (self.groups == g))
-        tri = np.concatenate([self.model.V[self.model.F[far]], self.V[self.F[keep]]])
-        of = np.concatenate([self.run_fragment[self.run[far]], self.piece_fragment[keep]])
-        size = float(np.ptp(tri.reshape(-1, 3), axis=0).max())
-        p, at = DS.samples(tri, size / 150)
-        p, of = np.vstack([p, tri.reshape(-1, 3)]), np.concatenate([of[at], np.repeat(of, 3)])
+        of_far, of_keep = self.run_fragment[self.run[far]], self.piece_fragment[keep]
+        # Every corner, once for each fragment it is on, and points over the faces that are large.
+        points = [_corners(self.model.V, self.model.F[far], of_far), _corners(self.V, self.F[keep], of_keep)]
+        apart = float(np.ptp(np.concatenate([p for p, _ in points]), axis=0).max()) / 150
+        large = self.model.longest()[far] > apart
+        tri = np.concatenate([self.model.V[self.model.F[far[large]]], self.V[self.F[keep]]])
+        p, at = DS.samples(tri, apart)
+        points.append((p, np.concatenate([of_far[large], of_keep])[at]))
+        p, of = (np.concatenate(x) for x in zip(*points))
         runs_of = run[of]
+        order = np.argsort(runs_of, kind="stable")
+        starts = np.searchsorted(runs_of[order], np.arange(total + 1))
         held = np.zeros(total, dtype=bool)
         held[run[self.node_fragment]] = True
         start = mine[held[mine]][0]
@@ -1785,9 +1801,9 @@ class Separated:
             while todo:
                 if tree is None:
                     rows = np.flatnonzero(inside)
-                    tree = cKDTree(p[rows])
+                    tree = cKDTree(p[rows], compact_nodes=False, balanced_tree=False)
                 for r in todo:
-                    q = np.flatnonzero(runs_of == r)
+                    q = order[starts[r]:starts[r + 1]]
                     q = q[:: max(1, len(q) // 4000)]
                     d, i = tree.query(p[q])
                     b = int(np.argmin(d))
@@ -1885,6 +1901,15 @@ class Separated:
         """How many parts the model is in afterwards."""
         hit = np.unique(self._group[self.node_fragment])
         return int(self.groups.max()) + 1 - len(hit) + sum(len(lumps) for lumps in self.lumps)
+
+
+def _corners(points, faces, label):
+    """The corners of these faces, each once for every label it has a face of: (points, labels)."""
+    own = np.full(len(points), -1, dtype=np.int64)
+    own[faces] = label[:, None]
+    used = np.flatnonzero(own >= 0)
+    more, which = np.nonzero(own[faces] != label[:, None])           # a corner two labels meet at
+    return points[np.concatenate([used, faces[more, which]])], np.concatenate([own[used], label[more]])
 
 
 def _merged(label, links) -> np.ndarray:

@@ -1987,12 +1987,14 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 /* -------------------------------------------------------------- Draw cuts
    In Cut: Split a figure's rows, each with its name to type over, what is wrong under it,
    and the one being changed opened out with the joints on its face. */
-.card-fold .colour-sub > .dc-level { font-size: 12px; text-decoration: underline; padding: 2px 0; margin-top: 6px; }
+.card-fold .colour-sub > .dc-level, .dc-files .link { font-size: 12px; text-decoration: underline; padding: 2px 0; margin-top: 6px; }
 #btnDrawCurve { margin-top: 6px; }
 .dc-drawing { margin-bottom: 8px; }
 .dc-drawing .dc-acts { margin: 0 0 8px; }
 .dc-drawing .check { margin: 0 0 4px; }
+.dc-files { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .dc-level:disabled { opacity: .5; cursor: default; }
+.dc-level:disabled:hover { color: var(--muted); }
 .dc-level:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .fs-list.dc-list { max-height: none; overflow: visible; }
 .dc-row.open { border-color: var(--accent); }

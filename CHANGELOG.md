@@ -2,6 +2,21 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.20.0] - 2026-12-16
+
+**Save your cuts and use them again.**
+
+### Added
+- **Save these cuts** and **Open saved cuts** in Draw cuts: your cuts and their joints in a small file,
+  without the model. They go back exactly on the same model, moved or repaired; they are resized for the
+  same model at another size; on another figure each goes to the same share of its height and width, and
+  Meshwright asks you to look at each one. Cuts you have just made can be saved too.
+- MCP: `save_cuts` and `open_cuts`.
+
+### Changed
+- Draw cuts is quicker on very large models made of several pieces. On a figure of 5 million triangles, the
+  slowest step of every preview went from about 10 seconds to 2.
+
 ## [2.19.0] - 2026-12-16
 
 **Curved cuts, and clean meshes on every cut face.**

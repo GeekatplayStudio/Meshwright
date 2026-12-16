@@ -104,6 +104,7 @@ _MIXED_3MF = ('3MF (*.3mf)', 'All files (*.*)')
 # (it takes only *.ext patterns), so the dialog shows JSON files and read_card refuses
 # any that is not a card, in words.
 _CARD_JSON = ('Calibration card data (*.json)', 'All files (*.*)')
+_CUTS_JSON = ('Saved cuts (*.json)', 'All files (*.*)')
 
 
 def _bound_tab():
@@ -822,6 +823,33 @@ class AppApi:
                 raise ServiceError("Another model, or another step of this one, was open by the time the cuts were to be "
                                    "made. Nothing was cut. Go back to the model you drew them on and press Make again.")
             return svc.make_cuts(cuts, gap_mm, labels, scale_unit, printer_id)
+
+    # Drawn cuts kept as a small file without the model, for this model again or another like it. The
+    # window sends no path and is asked which file; a test gives one.
+    @_guarded
+    def save_cuts(self, cuts=None, scale_unit: str = "mm", path: str = "") -> dict:
+        """`cuts` left out: the ones just made on this model."""
+        svc = self.svc
+        step = svc._require().id
+        if not path:
+            path = self._save_dialog(svc.default_export_name("_cuts", ".json"), _CUTS_JSON)
+            if not path:
+                return {"success": False, "canceled": True}
+        with svc.lock:                      # the dialog can stay open a while: the cuts are of the model as it was
+            if svc._require().id != step:
+                raise ServiceError("The model changed while you chose where to save, so the cuts were not saved. Save them "
+                                   "again.")
+            return svc.save_cut_recipe(path, cuts, scale_unit)
+
+    @_guarded
+    def open_cuts(self, scale_unit: str = "mm", path: str = "") -> dict:
+        svc = self.svc
+        svc._require()
+        if not path:
+            path = self._dialog("open saved cuts", webview.FileDialog.OPEN, allow_multiple=False, file_types=_CUTS_JSON)
+            if not path:
+                return {"success": False, "canceled": True}
+        return svc.open_cut_recipe(path, scale_unit)
 
     # A fit test strip: one joint at several gaps, as a file of its own (the open model is never
     # touched), and the number that fitted best, kept for that printer and joint.

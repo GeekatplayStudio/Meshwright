@@ -1,7 +1,7 @@
 # Cutting a model into parts
 
-**Status: partly built.** December 2026, in 2.19.0. Built: straight and curved drawn cuts, the locking tab, the full-motion
-ball, the savings line and the fit test strip. Planned: Follow the crease, suggested cuts and cut recipes. Where this page and
+**Status: partly built.** December 2026, in 2.20.0. Built: straight and curved drawn cuts, the locking tab, the full-motion
+ball, the savings line, the fit test strip and cut recipes. Planned: Follow the crease and suggested cuts. Where this page and
 the app differ, the app and the [guide](../USER_GUIDE.md) are right.
 
 Meshwright's own code and this design are open source under the [MIT licence](../../LICENSE). Anyone may use, change
@@ -221,7 +221,7 @@ their own.
 
 ## 7. Stages
 
-Stages 1 and 2 are built, and the loop tool of stage 3, with no print tests yet. One thing in them differs: Split a figure has no single
+Stages 1 and 2 are built, and the loop tool and the cut recipes of stage 3, with no print tests yet. One thing in them differs: Split a figure has no single
 **Fixed pose** or **Posable** choice; each limb's joint is chosen on its own.
 
 | Stage | What people get | Finished when |

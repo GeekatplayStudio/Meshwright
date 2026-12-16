@@ -12,6 +12,8 @@ kept is for the step on screen only, and goes when the model changes.
 from __future__ import annotations
 
 import json
+import os
+import weakref
 
 import numpy as np
 import trimesh
@@ -19,6 +21,7 @@ import trimesh
 from engine.validation import ValidationError
 
 MAX_DRAWN = 24                   # cuts made together; more can be drawn on the parts afterwards
+MAX_KEPT = 200                   # cuts in a file: those of a whole list, ticked or not
 MAX_JOINTS = 24                  # placed by hand on one cut
 MODES = ("auto", "hand")
 SCOPES = ("limb", "all")
@@ -45,15 +48,18 @@ class DrawCutMixin:
     """MeshService: cuts drawn on the model, shown first, then made together."""
 
     _draw_cache = None
+    _made_recipe = None          # (a weak reference to the step make_cuts left, its cuts as a recipe)
 
     # ------------------------------------------------------------------ what is asked for
-    def _drawn(self, cuts) -> list:
+    def _drawn(self, cuts, most: int = MAX_DRAWN) -> list:
         """The cuts as sent, checked: each with an id, a name, a unit normal, a point, a scope and its joint."""
         from engine import cut as CUT
 
         if not isinstance(cuts, (list, tuple)):
             raise DrawCutError("The cuts need to be a list.")
-        if len(cuts) > MAX_DRAWN:
+        if len(cuts) > most > MAX_DRAWN:
+            raise DrawCutError(f"A file holds at most {most} cuts, and this is {len(cuts)}.")
+        if len(cuts) > most:
             raise DrawCutError(f"Make at most {MAX_DRAWN} cuts at once: make these first, then draw the rest on the "
                                "parts.")
         out = []
@@ -137,7 +143,7 @@ class DrawCutMixin:
                     continue
                 try:
                     value = float(value)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     value = float("nan")
                 if not np.isfinite(value) or abs(value) > 1e6 or isinstance(raw.get(key), bool):
                     raise DrawCutError(f"{name}: a joint's place and sizes need to be numbers, in millimetres.")
@@ -756,9 +762,105 @@ class DrawCutMixin:
                 for note in made["notes"]:
                     self.log(note, "warn")
                 self._draw_cache = None                  # the model is about to change
+                recipe = self._recipe_of(st, asked, unit)
                 res = self._commit(trimesh.Trimesh(made["vertices"], made["faces"], process=False), "make_cuts",
                                    detail, guard=False, uv=made["corner_uv"], rgb=values.get("rgb"), paint=paint,
                                    part_of=made["part"])
+            self._made_recipe = weakref.ref(self.current), recipe
             res["made"] = {"parts": made["parts"], "gap_mm": gap, "cuts": told, "dowels": made["dowels"],
                            "notes": made["notes"]}
             return res
+
+    # ------------------------------------------------------------------ saved, and used again
+    def _recipe_of(self, st, cuts, unit) -> dict:
+        from engine import cut_recipe as R
+        from engine.version import __version__
+
+        name = os.path.basename(self.file_path) if self.file_path else ""
+        return R.written(cuts, R.box_of(st.mesh.vertices, unit), unit, name=name, app=__version__)
+
+    def save_cut_recipe(self, path: str, cuts=None, scale_unit: str = "mm") -> dict:
+        """
+        Save `cuts` (as preview_cuts takes them; "use": False on one that is only in the list) to a small JSON
+        file, joints and all, without the model: open_cut_recipe puts them on this model again, or on another like
+        it. `cuts` left out: the ones make_cuts has just made on this model. Changes nothing in the model.
+        """
+        from engine import validation as V
+        from engine.atomic_file import replacing
+        from engine.service import _cannot_write
+
+        with self.lock:
+            st = self._require()
+            p = V.output_path(path, ".json")
+            if cuts is None:
+                if self._made_recipe is None or self._made_recipe[0]() is not st:
+                    raise DrawCutError("There are no cuts to save: draw one first. Cuts that were made can be saved until "
+                                       "something else is done to the model; after that, Undo back to them.")
+                doc = self._made_recipe[1]
+            else:
+                asked = self._drawn(cuts, MAX_KEPT)
+                if not asked:
+                    raise DrawCutError("There are no cuts to save: draw one first.")
+                for c, given in zip(asked, cuts):
+                    c["use"] = given.get("use") is not False
+                doc = self._recipe_of(st, asked, self._unit_mm(scale_unit))
+            # Half of a character (a name cut short by a program) cannot be written: a question mark in its place.
+            text = json.dumps(doc, indent=1, ensure_ascii=False).encode("utf-8", "replace")
+            try:
+                with replacing(p) as part, open(part, "wb") as fh:
+                    fh.write(text)
+            except OSError as why:
+                raise DrawCutError(_cannot_write(p, why)) from why
+            count = len(doc["cuts"])
+            self.log(f"Saved {count} cut{'' if count == 1 else 's'} to {p}", "ok")
+            return {"success": True, "path": p, "filename": os.path.basename(p), "cuts": count}
+
+    def open_cut_recipe(self, path: str, scale_unit: str = "mm") -> dict:
+        """
+        Cuts saved by save_cut_recipe, placed on the model open now and ready for preview_cuts: `cuts` (each also
+        with "use", whether it was ticked), `fit` ("same", "scaled" for the same shape at another size, or "other"
+        for a different one), `scale`, `saved_on` (the name of the model they were drawn on) and `notes` in plain
+        words. Cuts nothing and changes nothing.
+        """
+        from engine import cut_recipe as R
+        from engine import validation as V
+
+        with self.lock:
+            st = self._require()
+            unit = self._unit_mm(scale_unit)
+            p = V.input_path(path, {".json"})
+            try:
+                if os.path.getsize(p) > R.MAX_BYTES:
+                    raise R.RecipeError("This file is too large to be saved cuts. Choose a file that Draw cuts saved.")
+                with open(p, encoding="utf-8-sig") as fh:
+                    recipe = R.read(fh.read())
+                found = R.fitted(recipe, R.box_of(st.mesh.vertices, unit), unit)
+                try:
+                    cuts = self._drawn(found["cuts"], MAX_KEPT)
+                except ValidationError as why:
+                    raise DrawCutError("A cut in this file is damaged. Save the cuts again from the model they were drawn "
+                                       f"on. What is wrong: {why}") from why
+            except UnicodeDecodeError:
+                raise DrawCutError("This file does not hold saved cuts. Choose a file that Draw cuts saved.") from None
+            except OSError as why:
+                raise DrawCutError(f"The file could not be read: {why.strerror or why}. Check that it is still there, then "
+                                   "try again.") from why
+            except R.RecipeError as why:
+                raise DrawCutError(str(why)) from why
+            for c, given in zip(cuts, found["cuts"]):
+                c["use"] = given["use"]
+                if c.get("loop") and (found["fit"] != "same" or c["normal"] is None or c["at"] is None):
+                    # Onto this model's own surface, and the way its parts pull apart worked out there.
+                    was = c["normal"]
+                    try:
+                        c.update({key: value for key, value in self.cut_from_loop(c["loop"], False, scale_unit).items()
+                                  if key in ("loop", "normal", "at")})
+                        if was is not None and np.dot(was, c["normal"]) < 0:      # the same part stays as before
+                            c["normal"] = -np.asarray(c["normal"])
+                    except DrawCutError:
+                        c["normal"], c["at"] = self._up(c["normal"]), self._middle(c)      # preview_cuts says what is wrong
+                c["normal"], c["at"] = np.asarray(c["normal"]).tolist(), np.asarray(c["at"]).tolist()
+            notes = R.said(found, any(c["joint"].get("items") for c in cuts))
+            self.log(f"Opened {len(cuts)} cut{'' if len(cuts) == 1 else 's'} from {p}", "warn" if found["fit"] == "other" else "ok")
+            return {"success": True, "path": p, "filename": os.path.basename(p), "cuts": cuts, "fit": found["fit"],
+                    "scale": round(found["scale"], 4), "saved_on": recipe["name"], "notes": notes}

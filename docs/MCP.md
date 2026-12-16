@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-103 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+105 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -113,6 +113,8 @@ that `undo` takes back) or *saving* (writes a file).
 | `cuts_savings` | `cuts`, `scale_unit="mm"`, `printer_id=""` | *Looking.* What the cuts would save: the space under overhangs (`support_cm3`) and the height, for the whole model as it stands (`before`: also `height_mm`) against its parts each laid its best way up (`after`: also `tallest_mm`), `saved_percent` (null where the model needed under 0.5 cm³; negative where the parts need more) and a `note` that says it is not a slicer's figure. Refused in words where `preview_cuts` reports a stop. Several seconds on a big model |
 | `check_motion` | `cuts`, `cut_id`, `scale_unit="mm"`, `printer_id=""` | *Looking.* How far the posable ball of cut `cut_id` lets its limb move, on the parts as all of `cuts` would make them: `tilt` (`smallest_deg`, `largest_deg`, `turns_all_round`, `rows`: the tilt toward each of 12 directions), `pull` (`clear`: the limb pulls straight off; `needed_mm`, `squeeze_mm`, `message`), `gap_mm` (the widest gap at the edge when straight; an oval or leaning limb leaves a wider one), `message`, `notes`. Geometry measured on the model, not a print |
 | `make_cuts` | `cuts`, `gap_mm=null`, `labels=false`, `label_height_mm=0`, `scale_unit="mm"`, `printer_id=""` | Make every cut at once, each part closed, with its joints, the parts moved apart `gap_mm` (default 5, more where a peg needs the room). Planned on the model as it is, so the order of `cuts` changes nothing. Anything `preview_cuts` calls a stop refuses the whole call, by cut name, nothing changed. One step: one `undo` takes everything back. `labels`: the same letter cut into both faces of each cut (not on a posable ball's or a curved cut's, whose faces are not flat). `made` reports `parts`, `gap_mm`, `dowels`, `notes` and per cut its `id`, `name`, `joint`, `joints`, `gap_mm`, `notes`, `labels`; a posable ball also `tilt` (`smallest_deg`, `largest_deg`; left out on a very large model, use `check_motion`) and `gap_edge_mm` |
+| `save_cuts` | `path`, `cuts=null`, `scale_unit="mm"` | Save cuts and their joints to a small JSON file, without the model (replaces a file of that name). Without `cuts`: the ones `make_cuts` has just made |
+| `open_cuts` | `path`, `scale_unit="mm"` | *Looking.* Those cuts placed on the model open now, ready for `preview_cuts` (see [Saved cuts](#saved-cuts)) |
 | `fit_strip` | `kind`, `printer_id=""`, `centre_mm=null`, `folder=""` | Make a small test print for one joint on one printer and save it as an STL in `folder` (nothing there is replaced). Without `folder` it goes in a temporary one, **deleted when the assistant closes**, and `message` says so: a bar with five holes at rising clearances, and the peg to try in them. `kind`: `"tab"`, `"pin"`, `"dowel"`, `"snap"`, `"ball"`, `"posable_hold"` or `"posable_free"`. `centre_mm`: the clearance the five are spread round (default the usual one for the joint and kind of printer). Returns `steps` (the five clearances in order, mm each side), `current_mm`, `file` (where it was saved; **nothing opens it**), `size_mm`, `notes`, `warnings`, `message`. Needs no open model and touches none; no undo step |
 | `fit_strip_current` | `printer_id=""` | *Looking.* The clearance in use now for each of the seven kinds on this printer: `clearances` is `{kind: {mm, remembered}}`, `remembered` true where a strip settled it |
 | `fit_strip_answer` | `kind`, `steps`, `answer`, `printer_id=""` | Keep what the person found after trying a strip: the number (1 to 5) of the hole that fitted best, or `"all loose"` or `"all tight"`, or `"usual"` (with `steps` `[]`) to forget the one kept. Only with what the person says they felt. A number is kept at once for this printer (from `list_printers` or `list_my_printers`) and joint, replacing the one before; the other two keep nothing. Returns `clearance_mm`, `remembered`, `next_steps` (a further strip to print, or null), `next_centre_mm` (for `fit_strip`'s `centre_mm`) and a `message` |
@@ -219,6 +221,16 @@ from. Joints stand along `frame.n`, each on a small flat pad in the curved face 
   or does not go round anything; a part still joined elsewhere or that cannot be pulled straight out; a model that is
   open at the cut; two cuts that cross.
 - Letters (`labels`) are left off curved cuts.
+
+### Saved cuts
+
+`save_cuts` keeps cuts for another day or another model, and `open_cuts` places them on the model open now. It returns
+`cuts` to pass to `preview_cuts`, `notes` in plain words, `saved_on` (the model they were drawn on) and `fit`: `"same"`
+(exactly where they were, also on a model that was moved or repaired), `"scaled"` (the same shape, `scale` times as
+large: cuts and hand-placed joints are resized, clearances are not) or `"other"` (another shape: each cut is at the
+same share of the width, depth and height, so show the person every one). `use` is false on a cut the person had left
+unticked. The file is open: `{"format": "meshwright-cuts", "version": 1, "unit": "mm", "model": {"name", "min", "max"},
+"cuts": [...]}`, with the fields above, every length in millimetres.
 
 ### Making them
 

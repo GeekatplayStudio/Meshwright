@@ -313,3 +313,28 @@ def test_an_assistant_can_make_a_curved_cut_from_its_loop_alone(tmp_path):
     assert "face" not in row and "outline" not in row and len(row["joints"][0]["at"]) == 3
     assert made["made"]["parts"] == 3
     assert "at least 4 points" in json.dumps(refused)
+
+
+def test_cuts_saved_on_one_model_are_opened_on_one_twice_as_large(tmp_path):
+    figure = _figure("T")
+    figure.export(str(tmp_path / "figure.stl"))
+    figure.apply_scale(2)
+    figure.export(str(tmp_path / "large.stl"))
+    keep = str(tmp_path / "keep.json")
+
+    async def work(client):
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert tools["open_cuts"].annotations.read_only_hint and tools["save_cuts"].annotations.destructive_hint
+        await _json(client, "load_model", {"path": str(tmp_path / "figure.stl")})
+        nothing = await _json(client, "save_cuts", {"path": keep})
+        wrote = await _json(client, "save_cuts", {"path": keep, "cuts": [WRIST, NECK]})
+        await _json(client, "load_model", {"path": str(tmp_path / "large.stl")})
+        got = await _json(client, "open_cuts", {"path": keep})
+        made = await _json(client, "make_cuts", {"cuts": got["cuts"], "printer_id": PRINTER})
+        return nothing, wrote, got, made
+
+    nothing, wrote, got, made = _session(work)
+    assert "no cuts to save" in json.dumps(nothing)
+    assert wrote["cuts"] == 2 and got["fit"] == "scaled" and abs(got["scale"] - 2) < 0.01 and got["saved_on"] == "figure.stl"
+    assert abs(got["cuts"][1]["at"][2] - 310) < 0.5
+    assert made["made"]["parts"] == 3

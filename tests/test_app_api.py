@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 
@@ -175,6 +176,36 @@ def test_export_and_report_through_adapter(tmp_path):
     rep = str(tmp_path / "r.json")
     api.set_window(Win(rep))
     assert api.export_report()["success"] and os.path.exists(rep)
+    api.set_window(None)
+
+
+def test_cuts_are_saved_and_opened_through_the_dialogs(tmp_path):
+    api = _api()
+
+    class Win:
+        def __init__(self, ret, then=lambda: None): self.ret, self.then, self.asked = ret, then, None
+        def create_file_dialog(self, mode, **k):
+            self.asked = k
+            self.then()
+            return self.ret
+
+    _load_mesh(api, trimesh.creation.box(extents=[10, 10, 30]), tmp_path, "post.stl")
+    cuts = [{"name": "Half", "normal": [0, 0, 1], "at": [0, 0, 1], "joint": {"mode": "auto", "kind": "none"}}]
+    api.set_window(Win(None))
+    assert api.save_cuts(cuts)["canceled"] and api.open_cuts()["canceled"]
+    out = str(tmp_path / "post_cuts.json")
+    win = Win([out])
+    api.set_window(win)
+    assert api.save_cuts(cuts)["success"] and os.path.exists(out)
+    assert win.asked["save_filename"] == "post_cuts.json"
+    opened = api.open_cuts()
+    assert opened["success"] and opened["fit"] == "same" and opened["cuts"][0]["name"] == "Half"
+    json.dumps(opened)                                   # it crosses to the page as JSON
+    # The model was changed while the dialog was open: those cuts are of the model before.
+    os.remove(out)
+    api.set_window(Win([out], then=lambda: api.svc.scale(2.0) if hasattr(api.svc, "scale") else api.svc.make_cuts(cuts)))
+    res = api.save_cuts(cuts)
+    assert not res["success"] and "model changed" in res["error"] and not os.path.exists(out)
     api.set_window(None)
 
 

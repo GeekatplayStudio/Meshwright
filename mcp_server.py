@@ -1392,6 +1392,27 @@ async def make_cuts(cuts: list[dict], ctx: Context, gap_mm: float | None = None,
     return await _run(ctx, service.make_cuts, cuts, gap_mm, spec, scale_unit, printer_id, heavy="make_cuts")
 
 
+@mcp.tool(**_hints("Save drawn cuts", **SAVE))
+async def save_cuts(path: str, ctx: Context, cuts: list[dict] | None = None, scale_unit: str = "mm") -> str:
+    """Save drawn cuts and their joints to a small JSON file (path, .json is added), without the model, so they can
+    be used again: on this model after a repair, or on another like it. cuts: as for preview_cuts; leave them
+    out to save the ones make_cuts has just made here. scale_unit as for preview_cuts. Changes nothing in the
+    model. Ask the person where to save it. Returns path and cuts, how many were saved."""
+    return await _run(ctx, service.save_cut_recipe, path, cuts, scale_unit)
+
+
+@mcp.tool(**_hints("Open saved cuts", **LOOK))
+async def open_cuts(path: str, ctx: Context, scale_unit: str = "mm") -> str:
+    """Read a file save_cuts (or Draw cuts in the window) made and place its cuts on the model open now. Returns
+    cuts, ready to give to preview_cuts and then make_cuts ("use" false: the person had left that one out, so
+    ask before making it), saved_on (the model they were drawn on), fit and scale, and notes in plain words.
+    fit: "same" (exactly where they were), "scaled" (the same shape at another size: moved and resized to
+    match, scale times as large) or "other" (a different shape: each cut is at the same share of the width,
+    depth and height, so it may be in the wrong place: show the person preview_cuts for every one). Cuts
+    nothing and changes nothing."""
+    return await _run(ctx, service.open_cut_recipe, path, scale_unit)
+
+
 # ---------------------------------------------------------------- fit test strip
 FIT_KINDS = ("tab", "pin", "dowel", "snap", "ball", "posable_hold", "posable_free")
 

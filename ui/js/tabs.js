@@ -68,7 +68,7 @@
     // tab is not marked as changed.
     const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options',
         'hollow_preview', 'compare_printers', 'parts_overview', 'figure_cuts',
-        'cut_from_line', 'cut_from_loop', 'preview_cuts', 'cuts_savings', 'check_motion']);
+        'cut_from_line', 'cut_from_loop', 'open_cuts', 'preview_cuts', 'cuts_savings', 'check_motion']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.
@@ -79,7 +79,7 @@
         weld_pieces: 'Welding pieces', cut_plane: 'Cutting', cut_flat_bottom: 'Cutting a flat bottom',
         cut_to_fit: 'Cutting to fit the printer', lay_out: 'Laying out the parts',
         figure_cuts: 'Finding the head, arms and legs', split_figure: 'Splitting the figure',
-        make_cuts: 'Making the cuts',
+        make_cuts: 'Making the cuts', save_cuts: 'Saving the cuts',
         move_pieces: 'Moving pieces', unwrap_model_uvs: 'UV unwrap', generate_pbr_maps: 'Making texture maps',
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
@@ -147,7 +147,7 @@
             }
             if (cuts > 0) {
                 out.push(`${cuts === 1 ? 'The cut you drew has not been made, and is lost' : `The ${cuts} cuts you drew have not been made, and are lost`}. `
-                    + `To make ${cuts === 1 ? 'it' : 'them'} first, keep working and press Make in Draw cuts.`);
+                    + `To make ${cuts === 1 ? 'it' : 'them'} first, keep working and press Make in Draw cuts, or Save these cuts to use ${cuts === 1 ? 'it' : 'them'} later.`);
             }
             return out;
         },
