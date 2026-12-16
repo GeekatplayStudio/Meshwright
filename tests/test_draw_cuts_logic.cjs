@@ -866,7 +866,7 @@ test('the page: shut until wanted and remembered, in the Cut card, every id ther
     assert.ok(html.indexOf('js/cut.js') < html.indexOf('js/draw_cuts.js'));
     const section = card.slice(card.indexOf('id="cutDrawPart"'), card.indexOf('id="cutFigurePart"'));
     for (const text of [section, source.slice(source.indexOf('*/'))]) {
-        assert.doesNotMatch(text, /Loop|Suggest|Follow the crease|cut_to_fit|build_mm/, 'nothing of a later stage, nor of a plate');
+        assert.doesNotMatch(text, /Suggest|cut_to_fit|build_mm/, 'nothing of a later stage, nor of a plate');
     }
 });
 
@@ -1233,4 +1233,603 @@ test('cuts changed while the movement is checked: that answer is dropped, and it
     s.env.hold.preview_cuts();
     await s.run();
     assert.match(out(), /Something changed while this was being checked/);
+});
+
+/* ================================================================ curved cuts */
+/* Eight points round the arm, rising and falling a little: what cut_from_loop settles, and the
+   face, the outline and the joint preview_cuts gives for them. */
+const ring = (n = 8, wave = 1) => Array.from({ length: n }, (_, i) => {
+    const a = i * 2 * Math.PI / n;
+    return [30 + wave * Math.cos(2 * a), 10 * Math.cos(a), 120 + 10 * Math.sin(a)];
+});
+const FACE = { vertices: [[31, 0, 120], [31, 10, 120], [29, 0, 130], [31, -10, 120]], faces: [[0, 1, 2], [0, 2, 3]] };
+const settledAs = (points, extra = {}) => ({ success: true, normal: [1, 0, 0], at: [30, 0, 120], loop: points.map(p => p.slice()), notes: [], ...extra });
+const curved = (id = 'c1', n = 1, extra = {}) => logic.newLoop(id, n, settledAs(ring(), extra), ring(), false);
+const curveSaid = (extra = {}) => ({ outline: [ring(64)], face: FACE, joints: [jointSaid({ at: [31, 0, 120] })], ...extra });
+
+test('a curved cut is sent with its loop, and its loop is part of every question about it; a straight one is sent as before', () => {
+    const cut = curved();
+    same(logic.payload(cut), { id: 'c1', name: 'Cut 1', normal: [1, 0, 0], at: [30, 0, 120], scope: 'limb', loop: ring(),
+        joint: { mode: 'auto', kind: 'tab', items: [] } });
+    assert.ok(!('loop' in logic.payload(arm())), 'nothing new on a straight one');
+    assert.equal(logic.planeKey(arm()), '[[1,0,0],[30,0,120],"limb"]');
+    same(logic.sent([cut])[0].loop, ring());
+    const other = curved();
+    other.loop[3] = other.loop[3].map(v => v + 0.5);
+    for (const key of [logic.cutKey, logic.planeKey]) assert.notEqual(key(cut), key(other));
+    assert.notEqual(logic.askKey('a#1', [cut], 'mm', 'p'), logic.askKey('a#1', [other], 'mm', 'p'));
+    assert.notEqual(logic.savingsKey([cut], 'mm', 'p'), logic.savingsKey([other], 'mm', 'p'));
+    const answer = answered(cut, curveSaid());
+    assert.equal(logic.isFresh(cut, answer), true);
+    assert.equal(logic.isFresh(other, answer), false, 'an answer about the points as they were');
+    assert.equal(logic.samePlane(other, answer), false);
+    assert.equal(logic.describe(cut, answer), 'Locking tab, 10 × 6 mm, curved cut');
+});
+
+test('an answer is only a loop with the same number of points, each one a place', () => {
+    assert.equal(logic.isLoop(settledAs(ring()), 8), true);
+    for (const bad of [null, { success: false, error: 'x' }, settledAs(ring(7)), settledAs(ring(), { at: null }), settledAs(ring(), { loop: undefined }),
+        settledAs(ring().map((p, i) => (i ? p : [0, NaN, 0])))]) assert.equal(logic.isLoop(bad, 8), false);
+});
+
+test('until the engine has drawn a curved cut its loop is shown; then its face, its outline and its joints where they stand on it', () => {
+    const cut = curved();
+    let shown = sceneOf([cut], {}, { open: 'c1', point: 2 });
+    same(shown.cuts[0].loops, [ring()]);
+    same([shown.cuts[0].face, shown.cuts[0].sheet, shown.cuts[0].shapes], [null, null, []]);
+    same(shown.handles.map(h => h.id), ring().map((_, i) => `point:${i}`), 'no move and no tilt');
+    same(shown.handles.map(h => h.label), ['1', '2', '3', '4', '5', '6', '7', '8']);
+    same(shown.handles.filter(h => h.picked).map(h => h.id), ['point:2']);
+    assert.ok(shown.handles.every(h => h.kind === 'surface' && !h.live && /^Point \d: drag/.test(h.title)));
+
+    const answers = { c1: answered(cut, curveSaid()) };
+    shown = sceneOf([cut], answers, { open: 'c1', picked: 'j1' });
+    same(shown.cuts[0].loops, [ring(64)]);
+    same(shown.cuts[0].face, { ...FACE, old: false });
+    assert.equal(shown.cuts[0].shapes.length, 1);
+    near(shown.handles.find(h => h.id === 'joint:j1').at, [31, 0, 120], 'at its place on the curve, not on the flat');
+    assert.ok(shown.handles.some(h => h.id === 'spin:j1'));
+    near(logic.jointAt(answers.c1, { id: 'j1', u: 2, v: -1 }, 10), [31, 0.2, 119.9], 'and from there as it is slid');
+    assert.ok(sceneOf([cut], answers).cuts[0].middle.every(Number.isFinite), 'where Show goes');
+});
+
+test('while a point is dragged its line follows, the last face stays faintly, and the joints cannot be taken hold of', () => {
+    const cut = curved(), answers = { c1: answered(cut, curveSaid()) };
+    const before = sceneOf([cut], answers, { open: 'c1' }).cuts[0].stamp;
+    const start = plain(cut);
+    assert.equal(logic.drag(cut, start, answers.c1, 'point:3', null, 1), false, 'pressed, not dragged');
+    assert.equal(cut.draft, null);
+    for (const x of [31, 32, 33]) logic.drag(cut, start, answers.c1, 'point:3', [x, -7, 127], 1);
+    same(logic.loopPoints(cut).map((p, i) => (i === 3 ? p : 0)), [0, 0, 0, [33, -7, 127], 0, 0, 0, 0]);
+    same(cut.loop, ring(), 'not settled yet');
+    const shown = sceneOf([cut], answers, { open: 'c1' });
+    same(shown.cuts[0].loops, [logic.loopPoints(cut)]);
+    assert.equal(shown.cuts[0].face.old, true);
+    assert.notEqual(shown.cuts[0].stamp, before, 'so it is drawn again');
+    same(shown.handles.filter(h => h.id.startsWith('joint')), []);
+});
+
+test('points are moved, added after one and taken away, always from the points as they were put there', () => {
+    const cut = curved();
+    cut.clicked = ring().map(p => [p[0], p[1] * 1.01, p[2]]);               // the engine moved them onto the full model
+    cut.draft = logic.editLoop(cut, { insert: 7, to: [30, 9, 121] });
+    same([cut.draft.shown.length, cut.draft.shown[8], cut.draft.clicked[8]], [9, [30, 9, 121], [30, 9, 121]], 'after the last: between it and the first');
+    same(cut.draft.clicked[1], cut.clicked[1], 'the others are sent as they were clicked');
+    cut.draft = logic.editLoop(cut, { remove: 0 });
+    same(cut.draft.shown, [...ring().slice(1), [30, 9, 121]], 'and one change builds on another');
+    assert.equal(logic.editLoop(cut, { crease: true }).crease, true);
+    assert.equal(cut.crease, false);
+});
+
+test('a point added between two lies on the edge of the cut, half way along it, or straight between while that is not known', () => {
+    const cut = curved(), answer = answered(cut, curveSaid());
+    for (const i of [0, 7]) {
+        const p = logic.between(cut, answer, i), a = (i + 0.5) * Math.PI / 4;
+        near(p, [30 + Math.cos(2 * a), 10 * Math.cos(a), 120 + 10 * Math.sin(a)], `after point ${i + 1}`, 0.06);
+    }
+    const [a, b] = ring();
+    near(logic.between(cut, null, 0), a.map((v, i) => (v + b[i]) / 2));
+});
+
+test('when the points are settled the cut lies where the engine says, and a joint placed by hand stays where it stood', () => {
+    const cut = curved(), answer = answered(cut, curveSaid());
+    logic.edit(cut, answer, 'j1', { u: 3, v: 1 });
+    cut.draft = logic.editLoop(cut, { move: 2, to: [33, 0, 131] });
+    const points = cut.draft.shown;
+    const was = { ...answer, planeKey: logic.planeKey(cut) };
+    logic.settled(cut, was, settledAs(points, { at: [30.5, -1, 120.5], notes: ['No clear crease near 2 points.'] }), 1);
+    same([cut.draft, cut.at, cut.loop, cut.notes], [null, [30.5, -1, 120.5], points, ['No clear crease near 2 points.']]);
+    // The face is described: its middle is elsewhere, and its directions a quarter turn round.
+    const next = answered(cut, curveSaid({ frame: { origin: [30.5, -1, 120.5], u: [0, 0, 1], v: [0, -1, 0], n: [1, 0, 0] } }));
+    assert.equal(logic.rehome(cut, next, 1), true, 'so it is looked at again');
+    const j = cut.joint.items[0];
+    same([j.u, j.v, j.angle_deg], [0.5, -4, -90]);
+    assert.equal(logic.rehome(cut, next, 1), false, 'once');
+});
+
+test('the line says how many points there are and what to do next; notes are shown; refused points hold Make back', () => {
+    assert.match(logic.loopLine(0), /^Click on the limb where the cut should start/);
+    assert.match(logic.loopLine(1), /^1 point\. .*at least 3 more/);
+    assert.match(logic.loopLine(4), /^4 points\. .*click point 1 or press Done/);
+    assert.match(logic.loopLine(60), /the most a curved cut can have/);
+    const cut = curved('c1', 1, { notes: ['There is no clear crease near 2 of the points.'] }), answers = { c1: answered(cut, curveSaid()) };
+    same(logic.saidOf(cut, answers.c1), [{ level: 'note', message: 'There is no clear crease near 2 of the points.', joint: null }]);
+    const ready = () => logic.ready({ cuts: [cut], answers, fresh: true });
+    assert.equal(ready().ok, true, 'a note stops nothing');
+    cut.draft = logic.editLoop(cut, { remove: 1 });
+    same([ready().ok, ready().kind], [false, 'wait']);
+    cut.draft.error = 'This loop folds back on itself.';
+    same([ready().ok, ready().line], [false, 'Cut 1 cannot be made yet. This loop folds back on itself.']);
+    same(logic.saidOf(cut, answers.c1).map(p => p.level), ['stop']);
+    cut.ticked = false;
+    assert.doesNotMatch(ready().line, /folds back/, 'an unticked cut holds nothing back');
+});
+
+/* ---------------------------------------------------------------- the view's own part */
+const DOT = (i, at, extra = {}) => ({ id: `point:${i}`, look: 'point', kind: 'surface', at, label: String(i + 1), ...extra });
+
+test('the view: points behind the model are faint and cannot be taken hold of, until the view is turned to them', () => {
+    const viewer = viewerWithModel();
+    const front = [0, -10, 0], back = [0, 10, 0];
+    viewer.showDrawnCuts({ cuts: [], handles: [DOT(0, front), DOT(1, back), DOT(2, [5, -10, 0])], loop: { points: [front, back, [5, -10, 0]] }, onDrag() {} });
+    const d = viewer.drawnCuts;
+    same(d.handles.map(h => !!h.hidden), [false, true, false]);
+    assert.ok(d.handleNodes.get('point:1').children[0].material.opacity < d.handleNodes.get('point:0').children[0].material.opacity);
+    assert.equal(viewer.drawnHandleAt(...viewer.drawnScreen(back)), null);
+    assert.equal(viewer.drawnHandleAt(...viewer.drawnScreen(front)).id, 'point:0');
+    const rods = d.loop.children;
+    same(rods.map(m => [m.userData.point, m.userData.closing]), [[0, false], [1, false], [1, false], [2, false], [2, true], [0, true]]);
+    same([rods[0].material === d.looks.line, rods[1].material === d.looks.lineHidden, rods[4].material === d.looks.closing], [true, true, true]);
+    assert.ok(d.looks.closing.opacity < d.looks.line.opacity, 'the closing side is lighter');
+    viewer.camera.position.set(0, 40, -150);
+    viewer.camera.lookAt(0, 10, 0);
+    viewer.turnDrawnHandles();
+    same(d.handles.map(h => !!h.hidden), [true, false, true]);
+    same([rods[0].material === d.looks.lineHidden, rods[1].material === d.looks.line], [true, true]);
+    viewer.hideDrawnCuts();
+    assert.equal(d.loop, null);
+});
+
+test('the view: a point is dragged over the model, waits at its edge, and only pressed has not moved', () => {
+    const viewer = viewerWithModel();
+    viewerContext.requestAnimationFrame = fn => fn();
+    viewer.initDrawnCuts();
+    const heard = [];
+    const from = [0, -10, 0];
+    const show = live => viewer.showDrawnCuts({ cuts: [], handles: [DOT(0, from, { live })], onDrag: (...a) => heard.push(a) });
+    let stopped = 0;
+    const send = (type, [x, y], extra = {}) => viewer.handlers[type]({ button: 0, buttons: 0, pointerId: 1, clientX: x, clientY: y,
+        preventDefault() {}, stopImmediatePropagation() { stopped++; }, ...extra });
+    show(false);
+    const at = viewer.drawnScreen(from), press = [at[0] + 3, at[1] - 2];
+    send('pointerdown', press);
+    send('pointermove', [press[0] + 2, press[1]], { buttons: 1 });
+    send('pointerup', [press[0] + 2, press[1]]);
+    same(heard.map(h => h.slice(1)), [[null, 'start'], [null, 'end']], 'a hand is never quite still');
+
+    heard.length = 0;
+    const to = viewer.drawnScreen([12, -10, 4]);
+    send('pointerdown', press);
+    send('pointermove', [to[0] + 3, to[1] - 2], { buttons: 1 });
+    near(heard.at(-1)[1], [12, -10, 4], 'on the model, under where it was taken hold of', 1e-3);
+    send('pointermove', [5, 5], { buttons: 1 });
+    send('pointerup', [5, 5]);
+    near(heard.at(-1)[1], [12, -10, 4], 'off the model it stays where it last was on it', 1e-3);
+    assert.equal(heard.at(-1)[2], 'end');
+
+    // While clicks are lent, only a point of the loop being drawn is live.
+    viewer.setPointPicker(() => {});
+    stopped = 0;
+    send('pointerdown', press);
+    assert.equal(stopped, 0);
+    show(true);
+    send('pointerdown', press);
+    assert.equal(stopped, 1);
+    viewer.endDrawnDrag(false);
+    assert.equal(viewer.renderer.domElement.style.cursor, 'crosshair', 'clicks are still lent');
+});
+
+test('the view: a curved cut is drawn with its face, fainter while that is from before its last change', () => {
+    const viewer = viewerWithModel();
+    const cut = (stamp, old) => ({ id: 'c1', stamp, loops: [ring()], normal: [1, 0, 0], faint: false, sheet: null, face: { ...FACE, old }, shapes: [] });
+    const face = () => viewer.drawnCuts.cuts.get('c1').node.children.find(m => m.geometry.index && m.geometry.index.count === 6);
+    viewer.showDrawnCuts({ cuts: [cut('a', false)] });
+    assert.equal(face().geometry.getAttribute('position').count, 4);
+    assert.equal(face().material, viewer.drawnCuts.looks.face);
+    viewer.showDrawnCuts({ cuts: [cut('b', true)] });
+    assert.equal(face().material, viewer.drawnCuts.looks.faceFaint);
+});
+
+/* ---------------------------------------------------------------- the page */
+/* A section whose engine knows curved cuts. `s.env.settle(points, crease)` is its answer. */
+function curving({ crease = true, features = true } = {}) {
+    const s = section();
+    const { env, win, doc, nodes } = s;
+    env.settle = points => settledAs(points);
+    const held = name => async (args, answer) => {
+        env.calls.push([name, ...plain(args)]);
+        const on = env.tab;
+        if (env.hold[name]) await new Promise(r => { (env.waiting = env.waiting || []).push(r); });
+        return env.tab === on ? answer() : { success: false, stale: true };
+    };
+    const loop = held('cut_from_loop');
+    win.pywebview.api.cut_from_loop = (...args) => loop(args, () => env.settle(...args));
+    if (features) win.pywebview.api.loop_features = () => held('loop_features')([], () => ({ success: true, follow_crease: crease }));
+    win.pywebview.api.preview_cuts = async cuts => {
+        env.calls.push(['preview_cuts', plain(cuts)]);
+        return { success: true, parts: 2, cuts: cuts.map(c => said(c.id, c.loop ? curveSaid() : {})) };
+    };
+    win.viewer.showDrawnCuts = spec => { env.view = spec; env.shown++; };
+    win.viewer.nearModelPoint = () => null;
+    s.draw.refresh({ operation: 'load' });
+    return Object.assign(s, {
+        click: (p, at) => env.picker(p && { point: p }, at || [p[1] * 20, p[2] * 20]),
+        points: (n = 5) => { nodes.btnDrawCurve.fire('click'); ring(n).forEach(p => s.click(p)); },
+        key(key, target = { tagName: 'BODY' }, held = {}) {
+            let kept = 0;
+            doc.fire('keydown', { key, target, ...held, preventDefault() { kept++; }, stopPropagation() {} });
+            return kept > 0;
+        },
+        async curve(n = 5) { s.points(n); nodes.btnDrawDone.fire('click'); await s.run(); },
+        drag(handle, value, end = 'end') {
+            env.view.onDrag(handle, null, 'start');
+            if (value) env.view.onDrag(handle, value, 'move');
+            env.view.onDrag(handle, value, end);
+        },
+        press(act, extra = {}) {
+            const b = new Node({ act, ...extra });
+            b.near = { 'button[data-act]': b, 'li[data-id]': new Node({ id: 'c1' }) };
+            nodes.drawList.fire('click', { target: b, detail: 1 });
+        },
+        row: () => nodes.drawList.querySelector('li[data-id="c1"]'),
+        drawn: () => env.view.handles.map(h => h.at),
+        hidden: id => nodes[id].set.has('hidden'),
+    });
+}
+
+test('an engine without curved cuts: the button is not there, and everything else is as it was', async () => {
+    const s = section();
+    assert.ok(s.nodes.btnDrawCurve.set.has('hidden'));
+    s.nodes.btnDrawCurve.fire('click');
+    assert.equal(s.env.picker, null);
+    await s.cut();
+    assert.equal(s.nodes.btnDrawMake.disabled, false);
+    assert.equal(curving().hidden('btnDrawCurve'), false);
+});
+
+test('points are clicked round the limb, Done settles them, and the cut is a row like any other, with nothing cut', async () => {
+    const s = curving();
+    s.env.settle = points => settledAs(points, { notes: ['No clear crease near 1 point.'] });
+    s.nodes.btnDrawCurve.fire('click');
+    assert.equal(s.nodes.btnDrawCurve.textContent, 'Stop drawing');
+    same([s.nodes.btnDrawCut.disabled, s.nodes.btnDrawLevel.disabled], [true, true], 'the points clicked are not lost by pressing another');
+    assert.equal(s.hidden('drawLoopTools'), false);
+    const points = ring(5);
+    points.forEach((p, i) => {
+        s.click(p);
+        assert.equal(s.nodes.drawState.textContent, logic.loopLine(i + 1));
+        assert.equal(s.nodes.btnDrawDone.disabled, i + 1 < 4);
+        same(s.env.view.loop.points, points.slice(0, i + 1));
+    });
+    same(s.env.view.handles.map(h => [h.label, h.live, h.picked]), [['1', true, true], ['2', true, false], ['3', true, false], ['4', true, false], ['5', true, false]],
+        'the first stands out: it closes the loop');
+    s.click(null, [400, 300]);
+    assert.match(s.nodes.drawState.textContent, /missed the model/);
+    assert.equal(s.env.view.loop.points.length, 5);
+    s.nodes.btnDrawDone.fire('click');
+    await s.run();
+    same(s.called('cut_from_loop'), [['cut_from_loop', points, false, 'mm']], 'as agreed with the engine');
+    const [sent] = s.called('preview_cuts').at(-1)[1];
+    same([sent.loop, sent.normal, sent.at, sent.scope], [points, [1, 0, 0], [30, 0, 120], 'limb']);
+    assert.equal(s.env.picker, null, 'clicks are given back');
+    assert.equal(s.env.view.loop, null);
+    assert.match(s.nodes.drawList.innerHTML, /dc-points/);
+    assert.doesNotMatch(s.nodes.drawList.innerHTML, /data-f="moved"|data-f="tilt-a"|data-f="scope"/, 'no move, tilt or scope');
+    assert.match(s.row().querySelector('[data-problems=""]').innerHTML, /Good to know\. <\/strong>No clear crease near 1 point\./);
+    assert.match(s.row().querySelector('.dc-points').innerHTML, /aria-label="Point 5 of 5">5</);
+    assert.match(s.joints(), /data-joint="j1"/);
+    same(s.called('make_cuts'), []);
+    await s.pressMake();
+    same(s.called('make_cuts')[0][1][0].loop, points);
+});
+
+test('a double click adds one point; two clicks in different places add two', () => {
+    const s = curving();
+    s.nodes.btnDrawCurve.fire('click');
+    const [a, b] = ring();
+    s.click(a, [100, 100]);
+    s.click(a, [101, 100]);
+    assert.equal(s.env.view.loop.points.length, 1);
+    s.click(b, [140, 100]);
+    assert.equal(s.env.view.loop.points.length, 2);
+});
+
+test('the loop is closed by clicking point 1, or with Enter; with too few points it says how many more', async () => {
+    let s = curving();
+    s.points(3);
+    s.drag('point:0', null);
+    assert.equal(s.key('Enter'), true);
+    assert.equal(s.nodes.drawState.textContent, 'A curved cut needs at least 4 points round the limb. Click 1 more.');
+    same(s.called('cut_from_loop'), []);
+    s.click(ring(5)[4]);
+    s.drag('point:2', null);
+    same(s.called('cut_from_loop'), [], 'only the first one closes it');
+    s.drag('point:0', null);
+    await s.run();
+    assert.equal(s.called('cut_from_loop').length, 1);
+    assert.equal(s.draw.unmade('a', 1), 1);
+
+    s = curving();
+    s.points(4);
+    assert.equal(s.key('Enter', { tagName: 'BUTTON' }), false, 'on another button, Enter is that button\'s');
+    assert.equal(s.key('Enter', { tagName: 'INPUT', type: 'number' }), false);
+    same(s.called('cut_from_loop'), []);
+    assert.equal(s.key('Enter', s.nodes.btnDrawCurve), true, 'the button that began it would only stop it');
+    await s.run();
+    assert.equal(s.draw.unmade('a', 1), 1);
+});
+
+test('Backspace takes back the last point and never reaches the window, which would offer to close the model; Esc leaves', () => {
+    const s = curving();
+    s.points(2);
+    for (const left of [1, 0, 0]) {
+        assert.equal(s.key('Backspace'), true);
+        assert.equal(s.env.view.loop.points.length, left);
+    }
+    assert.equal(s.key('Backspace', { tagName: 'INPUT', type: 'text' }), false, 'a name being typed keeps its keys');
+    s.click(ring()[0]);
+    s.nodes.btnDrawBack.fire('click');
+    assert.equal(s.env.view.loop.points.length, 0);
+    assert.equal(s.nodes.btnDrawBack.disabled, true);
+    assert.equal(s.key('Escape'), true);
+    assert.equal(s.env.picker, null);
+    assert.equal(s.hidden('drawLoopTools'), true);
+    assert.equal(s.key('Backspace'), false, 'not drawing: not ours');
+});
+
+test('60 points is the most: another click adds nothing and says so', () => {
+    const s = curving();
+    s.points(60);
+    s.click([30, 0, 130], [9999, 0]);
+    assert.equal(s.env.view.loop.points.length, 60);
+    assert.match(s.nodes.drawState.textContent, /the most a curved cut can have/);
+});
+
+test('points the engine refuses stay on the model, with why and what to do, and can be put right and sent again', async () => {
+    const s = curving();
+    s.env.settle = () => ({ success: false, error: 'This loop folds back on itself.' });
+    await s.curve(5);
+    assert.equal(s.nodes.drawError.textContent, 'This loop folds back on itself.');
+    assert.match(s.nodes.drawState.textContent, /^Your points are still there\. Drag one to move it/);
+    same(s.drawn(), ring(5));
+    assert.ok(s.env.view.handles.every(h => h.live));
+    s.drag('point:2', [30, -8, 126], 'cancel');
+    same(s.drawn(), ring(5), 'a drag given up puts it back');
+    s.drag('point:2', [30, -8, 126]);
+    same(s.drawn()[2], [30, -8, 126]);
+    assert.equal(s.nodes.drawError.textContent, '');
+    assert.equal(s.draw.unmade('a', 1), 0);
+    s.env.settle = points => settledAs(points);
+    s.nodes.btnDrawDone.fire('click');
+    await s.run();
+    same(s.called('cut_from_loop').at(-1)[1][2], [30, -8, 126]);
+    assert.equal(s.draw.unmade('a', 1), 1);
+});
+
+test('another tab, Undo or Esc leaves the drawing, and an answer still on its way makes no cut', async () => {
+    for (const leave of [s => s.to('b'), s => { s.nodes.stateBadge.textContent = 'state #0'; s.draw.refresh({ operation: 'undo' }, {}); }, s => s.key('Escape')]) {
+        const s = curving();
+        s.env.hold.cut_from_loop = true;
+        s.points(5);
+        s.nodes.btnDrawDone.fire('click');
+        await settled();
+        s.drag('point:1', [0, 0, 0]);
+        s.click([30, 0, 130]);
+        same(s.drawn(), ring(5), 'nothing moves while it is worked out');
+        leave(s);
+        assert.equal(s.env.picker, null, String(leave));
+        assert.ok(s.nodes.drawBanner.set.has('hidden'));
+        s.env.waiting.forEach(go => go());
+        await s.run();
+        assert.equal(s.draw.unmade(s.env.tab, 1), 0);
+        assert.equal(s.nodes.btnDrawCurve.disabled, false);
+    }
+});
+
+test('Follow the crease: offered only if the engine has it, off to start with, and sent when ticked', async () => {
+    for (const none of [curving({ crease: false }), curving({ features: false })]) {
+        await none.curve();
+        none.nodes.btnDrawCurve.fire('click');
+        await none.run();
+        assert.equal(none.hidden('drawCreaseBox'), true);
+        assert.ok(none.row().querySelector('.dc-crease').set.has('hidden'));
+    }
+    const s = curving();
+    s.points(5);
+    await settled();
+    assert.equal(s.hidden('drawCreaseBox'), false);
+    assert.equal(s.nodes.drawCrease.checked, false);
+    s.nodes.drawCrease.checked = true;
+    s.nodes.drawCrease.fire('change');
+    s.env.settle = points => settledAs(points.map(p => [p[0] + 1, p[1], p[2]]));
+    s.nodes.btnDrawDone.fire('click');
+    await s.run();
+    assert.equal(s.called('cut_from_loop').at(-1)[2], true);
+    assert.equal(s.called('loop_features').length, 1);
+    // Taken off again on the cut: the points go back to where they were clicked.
+    const n = new Node({ f: 'crease' });
+    n.near = { 'li[data-id]': new Node({ id: 'c1' }) };
+    s.nodes.drawList.fire('change', { target: n });
+    await s.run();
+    same(s.called('cut_from_loop').at(-1).slice(1), [ring(5), false, 'mm']);
+});
+
+test('a point of a cut dragged: settled once on letting go, then looked at; a press chooses it; a drag given up changes nothing', async () => {
+    const s = curving();
+    await s.curve(5);
+    const looks = s.called('preview_cuts').length;
+    s.drag('point:1', null);
+    await s.run();
+    assert.equal(s.env.view.handles[1].picked, true);
+    s.drag('point:1', [31, 5, 128], 'cancel');
+    await s.run();
+    same(s.drawn().slice(0, 5), ring(5));
+    same([s.called('cut_from_loop').length, s.called('preview_cuts').length], [1, looks], 'nothing to ask about');
+
+    s.env.view.onDrag('point:1', null, 'start');
+    s.env.view.onDrag('point:1', [31, 5, 128], 'move');
+    s.env.view.onDrag('point:1', [32, 5, 128], 'move');
+    await s.run();
+    assert.equal(s.called('cut_from_loop').length, 1, 'not while it is held');
+    s.env.view.onDrag('point:1', [32, 5, 128], 'end');
+    assert.equal(s.nodes.btnDrawMake.disabled, true, 'Make waits');
+    await s.run();
+    const points = ring(5);
+    points[1] = [32, 5, 128];
+    same(s.called('cut_from_loop').at(-1), ['cut_from_loop', points, false, 'mm'], 'all the points, with that one changed');
+    same(s.called('preview_cuts').at(-1)[1][0].loop, points);
+    assert.equal(s.nodes.btnDrawMake.disabled, false);
+});
+
+test('without the mouse: choose a point, add one after it, move it along the limb, remove it', async () => {
+    const s = curving();
+    await s.curve(4);
+    s.press('point', { point: '1' });
+    assert.equal(s.row().querySelector('.dc-point-acts').set.has('hidden'), false);
+    assert.equal(s.row().querySelector('[data-act="point-remove"]').disabled, true, '4 is the least');
+    assert.match(s.row().querySelector('.dc-point-what').textContent, /at least 4, so none can be removed/);
+    s.press('point-add');
+    await s.run();
+    const added = s.called('cut_from_loop').at(-1)[1];
+    assert.equal(added.length, 5);
+    same([added[1], added[3]], [ring(4)[1], ring(4)[2]], 'between the two');
+    assert.equal(s.row().querySelector('[data-act="point-remove"]').attrs['aria-label'], 'Remove it: point 3', 'the new one is chosen');
+    s.press('point-out');
+    await s.run();
+    near(s.called('cut_from_loop').at(-1)[1][2], [added[2][0] + 1, added[2][1], added[2][2]], '1 mm along the limb', 1e-9);
+    s.press('point-remove');
+    await s.run();
+    same(s.called('cut_from_loop').at(-1)[1], ring(4));
+    same(s.called('make_cuts'), []);
+});
+
+test('a change the engine refuses stays in view, holds Make back and says why; the points can be put back', async () => {
+    const s = curving();
+    await s.curve(5);
+    const good = s.env.settle;
+    s.env.settle = () => ({ success: false, error: 'The points do not go round one limb.' });
+    s.drag('point:1', [40, 5, 128]);
+    await s.run();
+    same(s.drawn()[1], [40, 5, 128], 'still where it was put');
+    assert.match(s.row().querySelector('[data-problems=""]').innerHTML, /Needs a change\. <\/strong>The points do not go round one limb\./);
+    assert.equal(s.nodes.btnDrawMake.disabled, true);
+    assert.equal(s.row().querySelector('.dc-back').set.has('hidden'), false);
+    assert.equal(s.called('cut_from_loop').length, 2, 'asked once, not over and over');
+    s.press('points-back');
+    await s.run();
+    same(s.drawn().slice(0, 5), ring(5));
+    assert.equal(s.nodes.btnDrawMake.disabled, false);
+    s.env.settle = good;
+});
+
+test('points changed again, or a tab left, while they are being settled: only the latest counts, and it is asked about on coming back', async () => {
+    const s = curving();
+    await s.curve(5);
+    s.env.hold.cut_from_loop = true;
+    s.drag('point:1', [31, 5, 128]);
+    s.drag('point:1', [32, 5, 128]);
+    await settled();
+    assert.equal(s.called('cut_from_loop').length, 2, 'one at a time');
+    s.env.waiting.pop()();
+    await settled();
+    same(s.called('cut_from_loop').at(-1)[1][1], [32, 5, 128]);
+    assert.ok(s.called('preview_cuts').every(c => c[1][0].loop[1][0] !== 31), 'the first answer is dropped');
+    s.to('b');
+    s.env.waiting.pop()();
+    await s.run();
+    s.env.hold.cut_from_loop = false;
+    s.to('a');
+    await s.run();
+    assert.equal(s.called('cut_from_loop').length, 4, 'asked again');
+    same(s.called('preview_cuts').at(-1)[1][0].loop[1], [32, 5, 128]);
+    assert.equal(s.nodes.btnDrawMake.disabled, false);
+});
+
+test('the curved cut is kept with its tab and its step, and is back with its points after Undo', async () => {
+    const s = curving();
+    await s.curve(5);
+    await s.pressMake();
+    await s.run();
+    assert.equal(s.draw.unmade('a', 2), 0);
+    s.nodes.stateBadge.textContent = 'state #1';
+    s.draw.refresh({ operation: 'undo' }, {});
+    await s.run();
+    assert.equal(s.draw.unmade('a', 1), 1);
+    same(s.called('preview_cuts').at(-1)[1][0].loop, ring(5));
+});
+
+test('the two new calls: named as agreed, dropped quietly for a tab left behind, and every control has a name', () => {
+    const tabs = read('ui/js/tabs.js');
+    const list = name => tabs.slice(tabs.indexOf(`const ${name}`), tabs.indexOf(']);', tabs.indexOf(`const ${name}`)));
+    assert.ok(list('QUIET').includes("'cut_from_loop'"));
+    assert.ok(list('GLOBAL').includes("'loop_features'"), 'about the engine, not about a model');
+    const app = read('app.py');
+    assert.match(app, /def cut_from_loop\(self, points, follow_crease: bool = False, scale_unit: str = "mm"\)/);
+    assert.match(app, /def loop_features\(self\)/);
+    const page = read('ui/index.html');
+    for (const id of ['btnDrawCurve', 'btnDrawDone', 'btnDrawBannerDone', 'btnDrawBack']) assert.match(page, new RegExp(`id="${id}"[^>]*>[A-Z]`), id);
+    assert.match(page, /id="btnDrawCurve" class="btn wide hidden"/, 'hidden until the engine is known to have it');
+    assert.doesNotMatch(page.match(/<input[^>]*id="drawCrease"[^>]*>/)[0], /checked/);
+});
+
+test('while points are clicked, Undo and Delete take back a point and never reach the model', () => {
+    const s = curving();
+    s.points(5);
+    assert.equal(s.key('z', undefined, { ctrlKey: true }), true);
+    assert.equal(s.env.view.loop.points.length, 4);
+    assert.equal(s.key('Delete'), true);
+    assert.equal(s.env.view.loop.points.length, 3);
+    assert.equal(s.key('y', undefined, { ctrlKey: true }), true, 'Redo would change the model, and lose the points');
+    assert.equal(s.key('Z', undefined, { ctrlKey: true, shiftKey: true }), true);
+    assert.equal(s.env.view.loop.points.length, 3);
+    assert.equal(s.key('Backspace', { tagName: 'INPUT', type: 'range' }), true, 'a slider takes no typing');
+    for (let i = 0; i < 4; i++) assert.equal(s.key('z', undefined, { ctrlKey: true }), true, 'also with nothing left');
+    assert.equal(s.key('z', { tagName: 'INPUT', type: 'text' }, { ctrlKey: true }), false, 'a box undoes its own typing');
+    s.key('Escape');
+    assert.equal(s.key('z', undefined, { ctrlKey: true }), false, 'not drawing: the model\'s own Undo');
+});
+
+test('Make waits while points are being clicked: pressed for Done, it would throw them away', async () => {
+    const s = curving();
+    await s.curve();
+    assert.equal(s.nodes.btnDrawMake.disabled, false);
+    s.points(5);
+    assert.equal(s.nodes.btnDrawMake.disabled, true);
+    assert.match(s.nodes.drawReady.textContent, /Finish the curved cut first/);
+    s.nodes.btnDrawMake.fire('click');
+    await s.run();
+    same([s.called('make_cuts').length, s.env.view.loop.points.length], [0, 5]);
+    s.key('Escape');
+    assert.equal(s.nodes.btnDrawMake.disabled, false);
+});
+
+test('a ball is not offered on a curved cut, which has no flat face for it', async () => {
+    const s = curving();
+    await s.curve();
+    assert.doesNotMatch(s.nodes.drawList.innerHTML, /value="(ball|posable)"/);
+    assert.match(s.nodes.drawList.innerHTML, /value="tab"/);
+    assert.doesNotMatch(s.joints(), /value="(ball|posable)"/);
+});
+
+test('another tab in the middle of dragging a point: the point is back where it was', async () => {
+    const s = curving();
+    await s.curve();
+    const asked = s.called('cut_from_loop').length, before = plain(s.drawn());
+    s.env.view.onDrag('point:2', null, 'start');
+    s.env.view.onDrag('point:2', [99, 99, 99], 'move');
+    s.to('b');
+    s.to('a');
+    await s.run();
+    same(s.drawn(), before);
+    assert.equal(s.called('cut_from_loop').length, asked, 'nothing to work out');
 });

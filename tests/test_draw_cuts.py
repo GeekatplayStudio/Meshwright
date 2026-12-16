@@ -1536,7 +1536,9 @@ def test_a_posable_ball_that_folded_skin_does_not_allow_is_refused_in_the_previe
     # It is what making it would have said, and both ways out of it work.
     with pytest.raises(CUT.CutError, match="folds over itself"):
         svc._assembled(svc.current, planned(svc, [ball]), 5.0)
-    assert svc.preview_cuts([posable(cut("Neck", [0, 0, 1], [0, 0, 151]))])["cuts"][0]["ok"]
+    # Which heights are folded depends on how the neck was divided into triangles, so several are tried.
+    near = [posable(cut("Neck", [0, 0, 1], [0, 0, z])) for z in np.arange(147.0, 156.5, 0.5)]
+    assert any(svc.preview_cuts([moved])["cuts"][0]["ok"] for moved in near), "moved a little, it can be made"
     assert svc.make_cuts([ROUGH_NECK])["made"]["parts"] == 2
 
 
@@ -1706,3 +1708,56 @@ def test_a_thick_hollow_wall_is_not_blamed_for_what_lies_behind_it(svc):
     load(svc, from_manifold(M.Manifold.cylinder(4, 30, 30, 96, True) - M.Manifold.cylinder(10, 10, 10, 96, True)))
     (said,) = svc.preview_cuts([cut("Ring", [0, 0, 1], [0, 0, 0], "tab")])["cuts"][0]["problems"]
     assert said["code"] == "pin_deep" and said["message"].startswith("There is not enough material behind this cut")
+
+
+# ------------------------------------------------------------------ pieces inside one another
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("kind", ["tab", "pin", "dowel"])
+def test_a_joint_through_two_overlapping_pieces_goes_through_both(svc, kind, flip):
+    """Clothes over a body: the slot was cut in one of them only, which left that part open and the slot filled."""
+    def capsule(radius, height, at):
+        c = trimesh.creation.capsule(radius=radius, height=height, count=[48, 48])
+        c.apply_translation(at)
+        return c
+
+    load(svc, trimesh.util.concatenate([capsule(9, 60, (0, 0, 0)), capsule(5, 50, (1, 0, 15))]))
+    size = {"width_mm": 4, "thick_mm": 2} if kind == "tab" else {"diameter_mm": 2}
+    c = cut("Cut", [0, 0, 1], [0, 0, 10.3], items=[joint(kind, 0.0, 0.0, flip=flip, **size)], scope="all")
+    shown = svc.preview_cuts([c])["cuts"][0]
+    assert shown["ok"], shown["problems"]
+    bare = svc.make_cuts([dict(c, joint={"mode": "auto", "kind": "none"})]) and sorted(p.volume for p in parts_of(svc))
+    svc.undo()
+    svc.make_cuts([c])
+    pieces = sorted(p.volume for p in parts_of(svc))
+    if kind == "dowel":
+        pieces = pieces[1:]                              # the dowel itself, the smallest
+    assert len(pieces) == len(bare) == 4
+    smaller = [a < b - 1 for a, b in zip(pieces, bare)]
+    assert sum(smaller) == (4 if kind == "dowel" else 2), "a hole in both pieces on its side"
+    # Saved as an STL its corners are welded by place: no wall of one piece may lie on another's.
+    tri = np.asarray(svc.current.mesh.vertices, np.float32)[svc.current.mesh.faces].reshape(-1, 3)
+    f = np.unique(tri, axis=0, return_inverse=True)[1].reshape(-1, 3)
+    edges = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+    assert (np.unique(edges, axis=0, return_counts=True)[1] == 2).all()
+
+
+@pytest.mark.parametrize("kind", ["tab", "pin", "dowel", "snap"])
+def test_one_joint_serves_the_pieces_it_goes_through(svc, kind):
+    """A pin in the middle of the inner piece was refused as too close to the edge, wherever it was put."""
+    load(svc, trimesh.util.concatenate([cylinder(9, 60), cylinder(5, 50)]))
+    c = cut("Cut", [0, 0, 1], [0, 0, 3.3], kind, scope="all")
+    shown = svc.preview_cuts([c])["cuts"][0]
+    assert shown["ok"] and len(shown["joints"]) == 1, shown["problems"]
+    assert not any("glue" in p["message"] for p in shown["problems"])
+    svc.make_cuts([c])
+    assert len(parts_of(svc)) == 4 + (kind == "dowel")
+
+
+def test_pieces_side_by_side_that_overlap_get_a_pin_where_there_is_room(svc):
+    beside = cylinder(5, 50)
+    beside.apply_translation([8, 0, 0])
+    load(svc, trimesh.util.concatenate([cylinder(9, 60), beside]))
+    shown = svc.preview_cuts([cut("Cut", [0, 0, 1], [0, 0, 3.3], "pin", scope="all")])["cuts"][0]
+    assert shown["ok"] and shown["joints"], shown["problems"]
+    svc.make_cuts([cut("Cut", [0, 0, 1], [0, 0, 3.3], "pin", scope="all")])
+    parts_of(svc)

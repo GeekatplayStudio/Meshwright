@@ -1250,13 +1250,20 @@ async def split_figure(cuts: list[dict], ctx: Context, gap_mm: float | None = No
 
 # ---------------------------------------------------------------- drawn cuts
 CUTS_FIELDS = """\
-cuts: a list of at most 24 cuts, each a dict {"id", "name", "normal", "at", "scope", "joint"}.
+cuts: a list of at most 24 cuts, each a dict {"id", "name", "normal", "at", "scope", "joint"},
+  and "loop" for a curved one.
   id: text, different for every cut (default "c1", "c2"...). name: up to 40 characters, used in messages.
   normal: [x, y, z], the way the plane faces (model space, Z up; not all zero). The part on that side is
   the one that moves away when the cuts are made. at: [x, y, z], a point the plane passes through, in
   the model's own units (scale_unit). With scope "limb" (the default) the cut goes through the one limb
   the plane crosses nearest `at` (put `at` in the middle of the limb); "all" cuts everywhere the plane
   crosses the model. A cut with a ball or posable ball needs scope "limb".
+  loop (optional): a curved cut instead of a flat one, to follow a shoulder or a collar: 4 to 60 points
+  [x, y, z] on the model's surface, in order once round the limb, the first not repeated. Each is moved
+  onto the surface, and a smooth face goes through them all. Put them closer together where the line
+  bends. Leave out normal, at and scope: they are worked out from the loop and preview_cuts returns them as
+  frame.n (the way the parts pull apart) and frame.origin. A curved cut takes "none", "tab", "pin", "dowel"
+  or "snap", each on a small flat pad in the curved face; a ball or posable ball needs a flat cut.
   joint: {"mode": "auto", "kind": K} lets Meshwright place the joints. K is "none" (flat faces, to glue),
   "tab" (one locking tab on each separate outline of the cut), "pin", "dowel", "snap" (snap pin), "ball"
   (a ball joint that clicks into a socket) or "posable" (the ball that tilts a long way; add "fit":
@@ -1295,12 +1302,14 @@ def _with_cuts(fn):
 
 
 def _brief_preview(out: dict) -> dict:
-    """preview_cuts without the drawing data: each joint's shape and each cut's outline are the window's."""
+    """preview_cuts without the drawing data: each joint's shape, each cut's outline and a curved cut's face are
+    the window's."""
     out = dict(out)
     shown = []
     for c in out.get("cuts") or []:
         c = dict(c)
         c["outline_loops"] = len(c.pop("outline", None) or [])
+        c.pop("face", None)
         c["joints"] = [{k: v for k, v in j.items() if k != "shape"} for j in c.get("joints") or []]
         shown.append(c)
     if "cuts" in out:
@@ -1318,7 +1327,8 @@ async def preview_cuts(cuts: list[dict], ctx: Context, scale_unit: str = "mm", p
     words: level "stop" means it cannot be made as it is (what to change is in the message), "note" is
     good to know. Also parts: how many parts the cuts make together (dowels not counted). Changes
     nothing and writes nothing to the log. Each cut's own plane and joints are worked out against the
-    others, so cuts that cross inside the model, or leave nothing between them, are reported on both.
+    others, so cuts that cross inside the model, or leave nothing between them, are reported on both. A
+    joint on a curved cut also has at, the middle of its flat pad.
 
     {CUTS}
 
@@ -1368,8 +1378,8 @@ async def make_cuts(cuts: list[dict], ctx: Context, gap_mm: float | None = None,
     gap_mm). All the cuts are planned on the model as it is, so their order does not matter. Anything
     preview_cuts calls a "stop" refuses the whole call by cut name, and nothing is changed. All the cuts
     are one step: one undo takes everything back. labels: the same letter cut into both faces of each cut
-    (A, B, C...; label_height_mm 0 = the largest that fits, else at least the printer's smallest readable
-    letter). Give make_cuts the same printer_id and cuts that preview_cuts was shown, so what is made is
+    (A, B, C...; left off a curved cut and a posable ball's; label_height_mm 0 = the largest that fits,
+    else at least the printer's smallest readable letter). Give make_cuts the same printer_id and cuts that preview_cuts was shown, so what is made is
     what was shown. The result's made reports parts, gap_mm, dowels, notes and, for each cut, its id,
     name, joint, how many joints, gap_mm and notes; a posable ball also gives tilt (smallest_deg,
     largest_deg, measured on the parts, left out on a very large model: use check_motion) and

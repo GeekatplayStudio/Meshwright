@@ -16,8 +16,8 @@ How it cuts, so nothing else moves:
      texture coordinates, its colour and its filament.
   4. The cut leaves each side with holes along the plane. Their edges are chained
      into closed loops and each side's loops are filled with a flat cap
-     (manifold3d's triangulate: it adds no corners, so the cap meets the side
-     exactly). A loop that does not close means the model was already open where
+     (engine/cap_mesh.py: no corner is added on the outline, so the cap meets the side
+     exactly, and the new ones inside keep the triangles near even-sided). A loop that does not close means the model was already open where
      the cut goes; that is refused rather than left open.
   5. The two parts get their own corners and, when both are kept, the upper one is
      moved `gap` along the normal so they are separate pieces.
@@ -643,16 +643,63 @@ def _cap(vertices, loops, outward, holes=(), islands=()):
     `outward`. `holes`: rings of corner ids on the plane left open (a pin's hole or
     its foot, a letter of a label), whatever way round they were given; `islands`:
     rings closed again inside a hole (the middle of an engraved O).
+
+    In as few triangles as there can be, without a corner of their own: for measuring and
+    for previews. The faces a model is given come from `_cap_meshed`.
     """
+    if not loops:
+        return np.zeros((0, 3), dtype=np.int64)
+    rings, flat, _, _ = _cap_rings(vertices, loops, outward, holes, islands)
+    import manifold3d
+
+    tris = np.asarray(manifold3d.triangulate(flat), dtype=np.int64).reshape(-1, 3)
+    return np.concatenate(rings)[tris]
+
+
+def _cap_meshed(vertices, loops, outward, holes=(), islands=()):
+    """
+    The same area in even triangles (engine/cap_mesh.py). Returns (faces, corners added, the
+    corner on the outline each of those belongs with); the first one added is number len(vertices).
+    """
+    from engine import cap_mesh
+
+    if not loops:
+        return np.zeros((0, 3), dtype=np.int64), np.zeros((0, 3)), np.zeros(0, dtype=np.int64)
+    rings, flat, u, v = _cap_rings(vertices, loops, outward, holes, islands)
+    ids = np.concatenate(rings)
+    added, beside, tris = cap_mesh.fill(flat)
+    level = float(np.median(vertices[ids] @ outward))
+    corners = added[:, :1] * u + added[:, 1:] * v + level * outward
+    return np.concatenate([ids, np.arange(len(added)) + len(vertices)])[tris], corners, ids[beside]
+
+
+def _mirrored(lower, upper, twin=None) -> bool:
+    """
+    Whether the loops of the two sides run along the same edges, so that one side's faces turned
+    over close the other. `twin`: the upper side's number of each lower corner, where they differ.
+    """
+    def edges(loops):
+        a = np.concatenate([np.asarray(lp, dtype=np.int64) for lp in loops])
+        return a, np.concatenate([np.roll(np.asarray(lp, dtype=np.int64), -1) for lp in loops])
+
+    if not lower or not upper:
+        return False
+    (a, b), (c, d) = edges(lower), edges(upper)
+    if twin is not None:
+        a, b = twin[a], twin[b]
+    big = int(max(a.max(), c.max())) + 1
+    return len(a) == len(c) and np.array_equal(np.sort(b * big + a), np.sort(c * big + d))
+
+
+def _cap_rings(vertices, loops, outward, holes, islands):
+    """The outline of a cut face seen from outside: (the corners of each ring, their places, the view's two directions)."""
     try:
-        import manifold3d
+        import manifold3d  # noqa: F401
     except ImportError as why:
         # Optional (requirements-optional.txt); the full installer carries it.
         raise CutError("Closing the cut face needs Manifold (manifold3d), which is not part of this copy of "
                        "Meshwright. Install Meshwright with the full installer (Meshwright-Setup) to get it.") from why
 
-    if not loops:
-        return np.zeros((0, 3), dtype=np.int64)
     # A 2D view with `outward` toward the viewer: the side's edges, reversed, then go
     # round an outline anticlockwise and round a hole clockwise, as triangulate wants.
     u, v = _basis(outward)
@@ -669,9 +716,7 @@ def _cap(vertices, loops, outward, holes=(), islands=()):
     if area <= 0:
         raise OpenAtCut("The model's surface faces inwards where the cut goes, so the cut face cannot be "
                         "closed the right way round. Run Repair first, then cut again.")
-    tris = np.asarray(manifold3d.triangulate(flat), dtype=np.int64).reshape(-1, 3)
-    ids = np.concatenate(rings)
-    return ids[tris]
+    return rings, flat, u, v
 
 
 class _FaceView:
@@ -1119,6 +1164,7 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
     cap_area = [0.0, 0.0]
     loops_total, offset = 0, 0
     fills = {}                                       # the lower cap's colour, for the dowels
+    lower = [], None                                 # the lower side's loops and cap
     for which in (-1, 1):
         rows = np.flatnonzero(side == which)
         if not len(rows):
@@ -1126,7 +1172,14 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
         f = Fo[rows]
         loops = _loops(f, on_plane)
         outward = n if which < 0 else -n
-        cap = _cap(V, loops, outward, holes[which], islands[which])
+        bare = not (holes[-1] or holes[1] or islands[-1] or islands[1])
+        if which > 0 and bare and _mirrored(lower[0], loops):
+            cap = lower[1][:, ::-1]                      # the same corners on both sides, as a ball joint needs them
+        else:
+            cap, corners, _ = _cap_meshed(V, loops, outward, holes[which], islands[which])
+            V = np.vstack([V, corners])
+        if which < 0:
+            lower = loops, cap
         loops_total += len(loops) if which < 0 else 0
         # The faces along the cut decide the cap's colour, filament and texture point.
         along_mask = np.zeros(len(V), dtype=bool)

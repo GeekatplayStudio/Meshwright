@@ -255,9 +255,13 @@ def _neck_from(labels, succ, start, limit):
             break
     if best is None:
         return None
-    # The narrowest stretch can be several slices long: cut at its lower end, on the body side.
+    # The narrowest stretch can be several slices long: cut at its lower end, on the body side,
+    # but a slice clear of where it widens, or the head takes a thin rim of shoulder with it.
+    first = best
     while best + 1 < len(areas) - 1 and areas[best + 1] <= areas[best] * 1.08:
         best += 1
+    if best > first:
+        best -= 1
     return float(areas[:best].sum()), (chain[:best], chain[best])
 
 
@@ -587,7 +591,7 @@ class _Proof:
                 return "joined"
         taken = np.zeros(int(piece.max()) + 1, dtype=bool)
         taken[above] = True
-        self._loose(piece[:f], taken, above, below, ring, beside, s)
+        self._loose(piece[:f], taken, above, below, ring, beside, on, s, d)
         limb = taken[piece[:f]]
         limb[ring] = False
         volume = self._volume(F[limb], at) + self._volume(F[ring], at, d)
@@ -607,41 +611,62 @@ class _Proof:
         p, q = p[mine[rows]] - at, q[mine[rows]] - at
         return abs(float((np.cross(p, q) @ n).sum())) / 2
 
-    def _loose(self, piece, taken, above, below, ring, beside, s):
+    def _loose(self, piece, taken, above, below, ring, beside, on, s, d):
         """
         Pieces the cut does not touch go with the side nearest them, as in the cut: a body
         that is a separate piece can go with the arm. Marks in `taken` those that go with
-        the limb; small ones (eyes, buttons) cannot turn a limb into the body, so only
-        pieces of at least a fiftieth of the model are looked at.
+        the limb. The smallest (eyes, buttons) are left out while all of them together are
+        under a fiftieth of the model: they cannot turn a limb into the body.
+
+        The cut's own outline belongs to both sides. A piece nearest to it is as near to one
+        side as to the other, and the cut then leaves it below: without the outline here such
+        a piece (a whole body, on a figure of separate pieces) went with the limb.
         """
         sides = np.zeros(len(taken), dtype=np.int8)
         sides[below], sides[above] = -1, 1
-        loose = sides[piece] == 0
+        side = sides[piece]
+        loose = side == 0
         loose[ring] = loose[beside] = False
-        if np.count_nonzero(loose) < 4:
+        rows = np.flatnonzero(loose)
+        if len(rows) < 4:
             return
         if self.each is None:
             t = self.V[self.F] - self.V.mean(axis=0)
             self.each = np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])) / 6
-        size = np.abs(np.bincount(piece[loose], weights=self.each[loose], minlength=len(taken)))
-        big = np.flatnonzero(size > 0.02 * self.volume)
-        if not len(big):
+        size = np.abs(np.bincount(piece[rows], weights=self.each[rows], minlength=len(taken)))
+        order = np.argsort(size)
+        big = np.zeros(len(taken), dtype=bool)
+        big[order[np.cumsum(size[order]) > 0.02 * self.volume]] = True
+        rows = rows[big[piece[rows]]]
+        if not len(rows):
             return
         from scipy.spatial import cKDTree
 
         trees = []
         own = self.F[ring].ravel()
+        outline = self._outline(ring, s, d)
         for way in (1, -1):
-            mine = np.zeros(len(self.V), dtype=bool)           # marked, not sorted: there can be millions
-            mine[self.F[sides[piece] == way]] = True
+            mine = on.copy()                                   # marked, not sorted: there can be millions
+            mine[self.F[side == way]] = True
             mine[own[s[own] == way]] = True
-            corners = np.flatnonzero(mine)
-            trees.append(cKDTree(self.V[corners[:: len(corners) // 200_000 + 1]]))
-        for one in big:
-            corners = np.unique(self.F[loose & (piece == one)])
+            corners = np.concatenate([self.V[mine], outline])
+            # Thinned as the cut thins them, past 200,000.
+            trees.append(cKDTree(corners[:: len(corners) // 200_000 + 1] if len(corners) > 200_000 else corners))
+        rows = rows[np.argsort(piece[rows], kind="stable")]
+        for part in np.split(rows, np.flatnonzero(np.diff(piece[rows])) + 1):
+            corners = np.unique(self.F[part])
             sample = self.V[corners[:: max(1, len(corners) // 200)]]
             up, down = (tree.query(sample)[0].min() for tree in trees)
-            taken[one] = up < down
+            taken[piece[part[0]]] = up < down
+
+    def _outline(self, ring, s, d):
+        """The new points the cut puts on the edges of the faces `ring`, in the cut's own order."""
+        f = self.F[ring]
+        ends = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+        ends = np.sort(ends[s[ends[:, 0]] * s[ends[:, 1]] < 0], axis=1)
+        key = np.unique(ends[:, 0] * len(self.V) + ends[:, 1])
+        lo, hi = key // len(self.V), key % len(self.V)
+        return self.V[lo] + (d[lo] / (d[lo] - d[hi]))[:, None] * (self.V[hi] - self.V[lo])
 
     def _pieces(self, ring, beside, on):
         """Which piece each face, then each corner, is in once the faces `ring` are cut."""
@@ -864,6 +889,10 @@ def suggest(vertices, faces) -> dict:
     head = None
     for f in heads:
         f["why"] = why_not(f)
+        if f["why"]:                                     # a slice lower, where pieces of the neck may not overlap
+            below = {**f, "at": f["at"] - [0, 0, pitch]}
+            if not why_not(below):
+                f = {**below, "why": ""}
         if not f["why"] or (f["why"] != "body" and len(f["cubes"]) < 0.5 * total):
             head = f
             break

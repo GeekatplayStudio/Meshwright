@@ -438,6 +438,7 @@
             <!-- Shown while a cut is being drawn (draw_cuts.js): what to click next, where the eyes are -->
             <div class="brush-banner hidden" id="drawBanner">
                 <span id="drawBannerText" aria-hidden="true">Click one side of the limb</span>
+                <button type="button" id="btnDrawBannerDone" class="btn small hidden" disabled title="Close the loop and make a cut of it (Enter)">Done</button>
                 <button type="button" id="btnDrawStop" class="btn small" title="Stop drawing (Esc)">Cancel</button>
             </div>
 
@@ -757,7 +758,7 @@
                                         title="Cut the model where the sheet is. Undo puts it back.">Cut</button>
                             </div>
 
-                            <!-- Draw cuts: draw_cuts.js. Lines drawn across limbs (cut_from_line), each a row with its joints,
+                            <!-- Draw cuts: draw_cuts.js. Lines drawn across limbs (cut_from_line) and loops clicked round them (cut_from_loop), each a row with its joints,
                                  looked at as they change (preview_cuts) and made in one step (make_cuts); shut until wanted, then remembered. -->
                             <div class="cut-part" id="cutDrawPart">
                                 <details class="colour-sub draw-cuts" id="drawFold" data-fold="draw-cuts">
@@ -765,10 +766,21 @@
                                     <p class="hint">Draw a line across a limb to cut it there. Each cut gets a joint, so the parts go back together. Draw as many as you like and change them first: nothing is cut until you press Make.</p>
                                     <button type="button" id="btnDrawCut" class="btn wide" disabled aria-pressed="false"
                                             title="Click one side of a limb, then the other">Draw a cut</button>
+                                    <button type="button" id="btnDrawCurve" class="btn wide hidden" disabled aria-pressed="false"
+                                            title="Click points round a limb, turning the model as you go. The cut follows them, so it can curve round a shoulder or a collar.">Draw a curved cut</button>
                                     <button type="button" id="btnDrawLevel" class="link dc-level" disabled
                                             title="Adds a level cut through the middle of the model, to move and tilt by typing. Handy without a mouse.">Or add a level cut without drawing</button>
                                     <p class="hint fs-state" id="drawState" role="status"></p>
                                     <div class="cut-error print-doubt hidden" id="drawError" role="alert"></div>
+                                    <!-- While the points of a curved cut are being clicked -->
+                                    <div class="dc-drawing hidden" id="drawLoopTools" role="group" aria-label="The curved cut being drawn">
+                                        <div class="dc-acts">
+                                            <button type="button" id="btnDrawDone" class="btn small" disabled title="Close the loop and make a cut of it (Enter)">Done</button>
+                                            <button type="button" id="btnDrawBack" class="btn small" disabled title="Take back the last point (Backspace)">Take back the last point</button>
+                                        </div>
+                                        <label class="check hidden" id="drawCreaseBox"><input type="checkbox" id="drawCrease"><span>Follow the crease</span></label>
+                                        <p class="hint hidden" id="drawCreaseHint">Moves your points into the nearest crease, such as the edge of a collar. Works best on a sharp crease.</p>
+                                    </div>
                                     <div class="fs-body hidden" id="drawBody">
                                         <ul class="fs-list dc-list" id="drawList" aria-label="Cuts drawn on the model"></ul>
                                         <p class="dc-parts" id="drawParts"></p>

@@ -2,6 +2,36 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.19.0] - 2026-12-16
+
+**Curved cuts, and clean meshes on every cut face.**
+
+### Added
+- **Draw a curved cut** in Draw cuts: click points round a limb, along a shoulder or the edge of a
+  collar, and one smooth face goes through them all. Drag, add or remove points afterwards. It takes
+  a locking tab, pins, dowels, snap pins or no joint, and goes in the same list, the same step and
+  the same Undo as straight cuts.
+- MCP: `preview_cuts` and `make_cuts` take a curved cut as a `loop` of points.
+
+### Changed
+- **Cut faces have a clean mesh.** A cut face was closed with thousands of long, thin triangles
+  running from its edge to the pin. It now gets even triangles, fine at the edge and larger inside,
+  so it shades evenly and is easy to paint, sculpt or cut again. The edge of the cut, the joints and
+  the rest of the model are exactly as before.
+- Large models are shown through a lighter copy on screen. Its flat faces now have even triangles too.
+- **Split a figure** cuts the head off a little higher on the neck. On some figures it took a thin,
+  fragile rim of the shoulders with it.
+
+### Fixed
+- Streaks of light across a cut face where a very large number of triangles met at one corner.
+- **Split a figure** could leave out a good cut on a figure made of separate pieces.
+- A locking tab where two pieces of a model overlap (clothes over a body, say) could leave a part
+  open. The slot now goes through every piece it meets, and every part is closed.
+- Pins, dowels and snap pins were refused as "too close to the edge" where two pieces overlap, even in
+  the middle of the cut. They now go through every piece they meet, like a tab.
+- An STL of posable parts could hold flat specks with no volume, which other programs counted as
+  extra bodies. They are left out when the file is saved.
+
 ## [2.18.0] - 2026-12-15
 
 **Draw your own cuts, joints that lock or pose, and a strip to find the right gap.**

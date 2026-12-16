@@ -785,6 +785,14 @@ class AppApi:
         return self.svc.cut_from_line(a, b, view, scale_unit)
 
     @_guarded
+    def cut_from_loop(self, points, follow_crease: bool = False, scale_unit: str = "mm") -> dict:
+        return self.svc.cut_from_loop(points, bool(follow_crease), scale_unit)
+
+    @_guarded
+    def loop_features(self) -> dict:
+        return self.svc.loop_features()
+
+    @_guarded
     def preview_cuts(self, cuts, scale_unit: str = "mm", printer_id: str = "") -> dict:
         return self.svc.preview_cuts(cuts, scale_unit, printer_id)
 

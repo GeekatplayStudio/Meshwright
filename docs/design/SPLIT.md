@@ -195,8 +195,10 @@ every figure where all cuts worked before.
   arm to waist; hands on thighs; wide hips; wide stances) was made for real. Before the proof, 46
   could not be made or took the body off; now none, and no cut that worked was lost. All the cuts
   offered for a figure can also be made together.
-- The proof against the cut itself, on 1,080 planes through random places on those figures: the
-  same answer every time.
+- The proof against the cut itself, on 24,000 planes through random places on six figures, built
+  with Manifold 3.5.5 and again with 4.0.0: the same answer every time. (In 2.18.0 about 1 in 90
+  differed, all on figures of separate pieces: a piece nearest to the cut's own outline is as near
+  to one side as the other, and the cut leaves it below. The proof had left the outline out.)
 - The proof takes 0.11-0.2 s a cut on 1.3-1.5 million faces, depending on what else the machine
   is doing. Finding the parts of a figure whose cuts all work went from 0.9 to about 1.7 s. A limb that
   is joined elsewhere costs two or more proofs of 0.2-0.4 s each, and large separate pieces about

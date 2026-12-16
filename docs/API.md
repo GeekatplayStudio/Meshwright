@@ -65,15 +65,17 @@ MeshService(log=None, autosave=True, progress=None)
 
 ### Drawn cuts and the fit test strip
 
-Cuts are given as a list of dicts, `{"id", "name", "normal", "at", "scope", "joint"}`, in the model's own units
-(`scale_unit`), as described in [MCP.md](MCP.md#drawn-cuts-and-the-fit-test-strip). Every size that comes back is
+Cuts are given as a list of dicts, `{"id", "name", "normal", "at", "scope", "joint"}` (and `"loop"` for a curved
+one), in the model's own units (`scale_unit`), as described in [MCP.md](MCP.md#drawn-cuts-and-the-fit-test-strip). Every size that comes back is
 in millimetres. `printer_id` is whose joints these are (its kind, finest line and kept clearances, never its
 size); empty uses the printer last used with the model.
 
 | Method | Returns |
 |---|---|
 | `cut_from_line(a, b, view, scale_unit="mm")` | The plane of a cut drawn as a line: `a`, `b` the two points clicked on the model, `view` the direction looked along. `normal` (facing the smaller part) and `at` (in the middle of the limb). Changes nothing |
-| `preview_cuts(cuts, scale_unit="mm", printer_id="")` | `parts` and, per cut, `ok`, `problems`, `frame`, `outline`, `area_mm2`, `thickness_mm`, `joints` (every size filled in, with `limits` and `shape`). Changes nothing; what it works out is kept for the step on screen |
+| `cut_from_loop(points, follow_crease=False, scale_unit="mm")` | The curved cut through a loop of points clicked round a limb: 4 to 60, in order, the first not repeated. `loop` (as many points, in the same order, each moved onto the full model), `normal` (the way the parts pull apart, facing the smaller part), `at` (the middle of the face) and `notes` (plain sentences, usually empty). Refused, saying what to change, where no smooth cut goes through it. Changes nothing |
+| `loop_features()` | `follow_crease`: whether this engine can move a loop into a crease. It is `false`: with it asked for, `cut_from_loop` uses the points as clicked and says so in `notes` |
+| `preview_cuts(cuts, scale_unit="mm", printer_id="")` | `parts` and, per cut, `ok`, `problems`, `frame`, `outline`, `area_mm2`, `thickness_mm`, `joints` (every size filled in, with `limits` and `shape`). A cut with a `loop` also has `face` (`vertices`, `faces`: the curved face as it will be, at most 4000 triangles), its `outline` follows the curve, and each of its joints has `at`, the middle of its flat pad. Changes nothing; what it works out is kept for the step on screen |
 | `cuts_savings(cuts, scale_unit="mm", printer_id="")` | `before`, `after`, `saved_percent`, `note`, `parts`: the space under overhangs, whole against parts each laid its best way up. Changes nothing |
 | `check_motion(cuts, cut_id, scale_unit="mm", printer_id="")` | `tilt`, `pull`, `gap_mm`, `message`, `notes` for the posable ball of one cut, measured on the parts all of `cuts` would make. Changes nothing |
 | `make_cuts(cuts, gap_mm=None, labels=None, scale_unit="mm", printer_id="", tab_id="", state_id=None)` | A result like any edit (`state_id`), plus `made`: `parts`, `gap_mm`, `dowels`, `notes`, and per cut what was made. One undo step for all the cuts; refused by cut name, nothing changed, where `preview_cuts` reports a stop. `gap_mm` from 1 to 200. `tab_id` and `state_id`: the model and step the cuts were drawn on; another one open by then is refused |

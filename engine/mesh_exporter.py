@@ -223,6 +223,7 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
     out_dir = os.path.dirname(output_path)
     if out_dir and not os.path.isdir(out_dir):
         os.makedirs(out_dir, exist_ok=True)
+    left_out = 0
     try:
         if export_format == "gltf":
             # A glTF is several files written by name beside each other; it cannot be
@@ -233,14 +234,25 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
                 if objects is not None and export_format == "3mf":
                     _parts_scene(export_mesh, objects, output_path).export(part, file_type=file_type)
                 else:
-                    export_mesh.export(part, file_type=file_type, **extra)
+                    written = export_mesh
+                    if file_type == "stl":
+                        from engine.colour_export import lost_in_stl
+
+                        lost = lost_in_stl(export_mesh.triangles)
+                        left_out = int(lost.sum())
+                        if left_out:
+                            written = trimesh.Trimesh(export_mesh.vertices, export_mesh.faces[~lost], process=False)
+                    written.export(part, file_type=file_type, **extra)
     finally:
         if laid_down:
             # Everything reported below is what the person sees on screen, not how the
             # file happens to store it, so stand it back up before measuring.
             axes.to_z_up(export_mesh)
 
-    return _summary(export_mesh, output_path, label, textured, material, facts)
+    out = _summary(export_mesh, output_path, label, textured, material, facts)
+    if left_out:
+        out["face_count"] -= left_out
+    return out
 
 
 def _parts_scene(mesh: trimesh.Trimesh, objects, output_path: str) -> trimesh.Scene:

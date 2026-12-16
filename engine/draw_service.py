@@ -33,6 +33,10 @@ NUMBERS = ("u", "v", "angle_deg", "width_mm", "thick_mm", "diameter_mm", "depth_
 CHOOSE = "choose no join, a locking tab, pins, dowels, snap pins, a ball joint or a posable ball"
 
 
+NO_CREASE = ("Follow the crease is not available: it was not reliable enough. The cut goes through the points where you "
+             "clicked them.")
+
+
 class DrawCutError(ValidationError):
     """The cuts cannot be made as asked; the message says what to change."""
 
@@ -57,24 +61,46 @@ class DrawCutMixin:
             if not isinstance(c, dict):
                 raise DrawCutError("Each cut needs a normal and a point.")
             name = " ".join(str(c.get("name") or f"Cut {k + 1}").split())[:40] or f"Cut {k + 1}"
+            loop = self._loop_points(c["loop"], f"{name}: ") if c.get("loop") is not None else None
             for key in ("normal", "at"):
                 if isinstance(c.get(key), (list, tuple)) and any(isinstance(x, bool) for x in c[key]):
                     raise DrawCutError(f"{name}: {key} needs to be three numbers.")
+            # A loop says both itself, so an assistant can leave them out (_curved works them out).
             try:
-                n = CUT._unit(c.get("normal"))
+                n = None if loop and c.get("normal") is None else CUT._unit(c.get("normal"))
             except (CUT.CutError, TypeError, ValueError):
                 raise DrawCutError(f"{name}: the cut needs a direction, three numbers.")
             at = self._point(c.get("at"), f"{name}: at")
-            if at is None:
+            if at is None and not loop:
                 raise DrawCutError(f"{name}: the cut needs a point on the model.")
             scope = str(c.get("scope") or "limb").lower()
             if scope not in SCOPES:
                 raise DrawCutError(f"{name}: choose whether it cuts this limb only, or the whole model.")
+            if loop and scope != "limb":
+                raise DrawCutError(f"{name}: a loop cuts the one limb it goes round. Draw a line to cut the whole model.")
             out.append({"id": str(c.get("id") if c.get("id") is not None else f"c{k + 1}"), "name": name, "normal": n,
-                        "at": at, "scope": scope, "joint": self._drawn_joint(name, c.get("joint"))})
+                        "at": at, "scope": scope, "joint": self._drawn_joint(name, c.get("joint")),
+                        **({"loop": loop} if loop else {})})
         ids = [c["id"] for c in out]
         if len(set(ids)) != len(ids):
             raise DrawCutError("Two cuts have the same id.")
+        return out
+
+    def _loop_points(self, points, where: str = "") -> list:
+        """A loop's points as sent, checked: lists of three numbers."""
+        from engine.curved_face import POINTS
+
+        if not isinstance(points, (list, tuple)):
+            raise DrawCutError(f"{where}The loop needs to be a list of points.")
+        if len(points) < POINTS[0]:
+            raise DrawCutError(f"{where}A loop needs at least {POINTS[0]} points round the limb. Click a few more.")
+        if len(points) > POINTS[1]:
+            raise DrawCutError(f"{where}A loop takes at most {POINTS[1]} points. Remove some.")
+        out = []
+        for k, p in enumerate(points):
+            if p is None or (isinstance(p, (list, tuple)) and (not len(p) or any(isinstance(x, bool) for x in p))):
+                raise DrawCutError(f"{where}Point {k + 1} of the loop needs to be three numbers.")
+            out.append(self._point(p, f"{where}Point {k + 1} of the loop").tolist())
         return out
 
     @staticmethod
@@ -179,7 +205,8 @@ class DrawCutMixin:
             for i, mine in enumerate(rows):
                 groups[mine] = i
             kept = {"state": st, "model": D.Model(st.mesh.vertices, st.mesh.faces), "groups": groups, "sections": {},
-                    "plans": {}, "meets": {}, "separated": None, "wider": {}}
+                    "plans": {}, "meets": {}, "separated": None, "wider": {}, "curves": {}, "fine": None, "smooth": set(),
+                    "ways": {}}
             self._draw_cache = kept
         return kept
 
@@ -195,21 +222,33 @@ class DrawCutMixin:
         from engine import posable as POSE
 
         kept, settings = self._draw_kept(st), self._joint_settings(printer_id)
-        model, sections, plans, meets = kept["model"], {}, {}, {}
+        sections, plans, meets = {}, {}, {}
+        curves = [self._curved(kept, c, unit) if c.get("loop") else None for c in cuts]
+        model, uv, groups, which = self._fine_model(st, kept, curves)
         rows = []
-        for c in cuts:
-            key = (tuple(c["normal"].tolist()), tuple(c["at"].tolist()), c["scope"], unit)
+        for c, curve in zip(cuts, curves):
+            if isinstance(curve, dict):                  # no cut can be made of this loop: its problem says why
+                rows.append({"cut": dict(c, normal=self._up(c["normal"]), at=self._middle(c)), "key": ("loop", c["id"]),
+                             "section": None, "plan": D.Plan(), "problems": [curve]})
+                continue
+            if curve is not None:
+                c = dict(c, normal=curve.n, at=curve.at)
+            key = (tuple(c["normal"].tolist()), tuple(c["at"].tolist()), c["scope"], unit, *which)
+            if curve is not None:
+                key = (*key, tuple(map(tuple, curve.loop.tolist())))
             if key not in kept["sections"]:
                 try:
-                    kept["sections"][key] = D.Section(model, c["normal"], c["at"], c["scope"], unit)
+                    kept["sections"][key] = D.Section(model, c["normal"], c["at"], c["scope"], unit, curve)
                 except CUT.CutError as why:
                     code = "misses" if isinstance(why, CUT.Misses) else "open" if isinstance(why, CUT.OpenAtCut) \
-                        else "other"
+                        else getattr(why, "code", "other")
                     kept["sections"][key] = D.problem(code, str(why))
             found = sections[key] = kept["sections"][key]
             ok = isinstance(found, D.Section)
             rows.append({"cut": c, "key": key, "section": found if ok else None, "plan": D.Plan(),
                          "problems": [] if ok else [found]})
+            if curve is not None and ok:
+                rows[-1]["problems"] += [D.problem("loop", note, level="note") for note in found.notes]
 
         # Cuts that meet inside the model: said on both, and neither is counted on.
         usable = [i for i, r in enumerate(rows) if r["section"] is not None]
@@ -241,9 +280,9 @@ class DrawCutMixin:
         if good:
             key = tuple(rows[i]["key"] for i in good)
             if kept["separated"] is None or kept["separated"][0] != key:
-                kept["separated"] = (key, D.Separated(model, [rows[i]["section"] for i in good], st.uv,
-                                                        kept["groups"]))
-                kept["wider"] = {}
+                kept["separated"] = (key, D.Separated(model, [rows[i]["section"] for i in good], uv,
+                                                        groups))
+                kept["wider"], kept["ways"] = {}, {}
             separated = kept["separated"][1]
 
         # The joints of each, with the faces the others will leave behind it.
@@ -253,7 +292,7 @@ class DrawCutMixin:
             key = (r["key"], json.dumps(joint, sort_keys=True), settings.key(),
                    frozenset(rows[j]["key"] for j in others))
             wider = None
-            if self._side_open(joint) and i in good:
+            if self._side_open(joint) and i in good and r["section"].surface is None:
                 # Which part is the wider beside the cut depends on what the other cuts take away.
                 side = kept["wider"].get(r["key"])
                 if side is None:
@@ -273,6 +312,11 @@ class DrawCutMixin:
                             "choose a smaller ball."), joint.id) if joint.kind == POSE.KIND else D.problem(
                             "joint_overlap", f"The hole for this {joint.word} runs into a hole of {name} inside the "
                             "model. Make one of them shorter, or move it.", joint.id))
+                for mine, other in ((i, j), (j, i)):
+                    for joint in D.through_pads(rows[mine]["plan"], rows[other], settings.wall):
+                        rows[mine]["problems"].append(D.problem("pin_deep", (
+                            f"There is not enough material between this {joint.word} and {rows[other]['cut']['name']}. Make "
+                            "it shorter, or move one of the cuts."), joint.id))
 
         if good:
             parts = separated.count()
@@ -286,6 +330,17 @@ class DrawCutMixin:
                 rows[good[k]]["problems"].append(D.problem("still_joined", "This part is still joined somewhere else. "
                                                                            "Add another cut there."))
             edges = separated.edges()
+            loose = [k for k in range(len(good)) if k not in separated.still_joined()]
+            for k in loose:
+                r = rows[good[k]]
+                if r["section"].surface is not None:
+                    reach = max((j.reach() for j in r["plan"].joints if j.ok), default=0.0)
+                    if (k, reach) not in kept["ways"]:
+                        kept["ways"][k, reach] = D.way_out(separated, k, reach)
+                    if not kept["ways"][k, reach]:
+                        r["problems"].append(D.problem("no_way_out", (
+                            "Something on the model is in the way of pulling this part straight out of its cut. Move the "
+                            "points of the loop clear of it, or try two cuts.")))
             try:
                 D.arrange(len(separated.cells), edges, [rows[i]["section"].n for i in good],
                           D.gaps_for([rows[i]["plan"] for i in good], CUT.GAP_MM) / unit,
@@ -296,7 +351,101 @@ class DrawCutMixin:
                     rows[good[k]]["problems"].append(D.problem("other", str(why)))
         # Only what this call used is kept: a plane being dragged would fill the memory.
         kept.update(sections=sections, plans=plans, meets=meets)
-        return {"rows": rows, "order": good, "separated": separated, "parts": parts, "settings": settings}
+        kept["curves"] = {k: kept["curves"][k] for k in {(id_, unit) for id_ in self._loop_keys(cuts)} if k in kept["curves"]}
+        return {"rows": rows, "order": good, "separated": separated, "parts": parts, "settings": settings, "model": model,
+                "uv": uv, "groups": groups}
+
+    # ------------------------------------------------------------------ curved cuts
+    @staticmethod
+    def _loop_key(loop, normal, at):
+        return (tuple(map(tuple, loop)), None if normal is None else tuple(np.asarray(normal).tolist()),
+                None if at is None else tuple(np.asarray(at).tolist()))
+
+    def _loop_keys(self, cuts):
+        return [self._loop_key(c["loop"], c["normal"], c["at"]) for c in cuts if c.get("loop")]
+
+    @staticmethod
+    def _up(normal):
+        return np.array([0.0, 0.0, 1.0]) if normal is None else normal
+
+    @staticmethod
+    def _middle(c):
+        return np.mean(c["loop"], axis=0) if c["at"] is None else c["at"]
+
+    def _curved(self, kept, c, unit):
+        """The curve of a cut with a loop (curved_face.Surface), or its problem where the loop gives none."""
+        from engine import cut as CUT
+        from engine import drawn_cut as D
+
+        key = (self._loop_key(c["loop"], c["normal"], c["at"]), unit)
+        if key not in kept["curves"]:
+            try:
+                points = self._settled(kept["model"], c["loop"])
+                curve = D.FACE.Surface(points, unit, c["normal"], c["at"])
+                if c["normal"] is None:                  # an assistant's loop: facing the smaller part, as a drawn one
+                    curve = self._facing_smaller(kept, curve, c["at"])[0]
+                kept["curves"][key] = curve
+            except CUT.CutError as why:
+                kept["curves"][key] = D.problem(getattr(why, "code", "other"), str(why))
+        return kept["curves"][key]
+
+    @staticmethod
+    def _settled(model, points):
+        from engine import drawn_loop as LOOP
+
+        return LOOP.settled(model.V, model.F, points, model.size)
+
+    def _fine_model(self, st, kept, curves):
+        """
+        The model the cuts are worked out on: as it is, or where a curve crosses faces too large to follow it, with
+        those divided (curved_face.refined). Returns (model, texture, part of each face, what to know it by).
+        """
+        from engine import drawn_cut as D
+
+        curves = sorted((c for c in curves if c is not None and not isinstance(c, dict)), key=lambda c: c.loop.tolist())
+        base = (kept["model"], st.uv, kept["groups"], ())
+        key = tuple((c.loop.tobytes(), c.unit) for c in curves)
+        if kept["smooth"].issuperset(key):               # each known to need nothing divided, as on most sculpts
+            return base
+        if kept["fine"] is None or kept["fine"][0] != key:
+            model, uv, groups, origin = kept["model"], st.uv, kept["groups"], None
+            for c in curves:
+                got = D.FACE.refined(model.V, model.F, c)
+                if got is None:
+                    if origin is None:
+                        kept["smooth"].add((c.loop.tobytes(), c.unit))
+                    continue
+                V, F, of, share = got
+                model, groups, origin = D.Model(V, F), groups[of], of if origin is None else origin[of]
+                uv = None if uv is None else D.FACE.carried(uv, of, share)
+            kept["fine"] = key, None if origin is None else (model, uv, groups, (key,)), origin
+        return kept["fine"][1] or base
+
+    def _facing_smaller(self, kept, curve, at=None):
+        """The curve turned to face the smaller part, its section, and what to say; LoopError where it is no cut."""
+        from engine import cut as CUT
+        from engine import drawn_cut as D
+
+        st = kept["state"]
+        for _ in range(2):
+            model, _, groups, which = self._fine_model(st, kept, [curve])
+            try:
+                section = D.Section(model, curve.n, curve.at, "limb", curve.unit, curve)
+                key = (tuple(curve.n.tolist()), tuple(curve.at.tolist()), "limb", curve.unit, *which,
+                       tuple(map(tuple, curve.loop.tolist())))
+                kept["sections"][key] = section          # the preview that follows asks for this very one
+                below, above = D.Separated(model, [section], groups=groups).volumes()
+            except D.FACE.LoopError:
+                raise
+            except CUT.CutError:
+                # The preview says what is wrong with it; the loop itself is sound.
+                off = (model.V - curve.at) @ curve.n
+                return curve if (off > 0).sum() <= (off < 0).sum() else D.FACE.Surface(
+                    curve.loop, curve.unit, -curve.n, at), []
+            if above <= below:
+                return curve, section.notes
+            curve = D.FACE.Surface(curve.loop, curve.unit, -curve.n, at)
+        return curve, section.notes
 
     @staticmethod
     def _side_open(joint) -> bool:
@@ -320,6 +469,8 @@ class DrawCutMixin:
         from engine import drawn_cut as D
 
         rows = [planned["rows"][i] for i in planned["order"]]
+        kept = self._draw_kept(st)
+        origin = kept["fine"][2] if planned["model"] is not kept["model"] else None     # faces divided for a curve
         values = {}
         if carry:
             if st.rgb is not None and len(st.rgb) == len(st.mesh.faces):
@@ -328,11 +479,16 @@ class DrawCutMixin:
             if layers is not None:
                 values["paint"] = layers
         known = st.part_of if st.part_of is not None and len(st.part_of) == len(st.mesh.faces) else None
+        if origin is not None:
+            values, known = {name: np.asarray(v)[origin] for name, v in values.items()}, None if known is None else known[origin]
         sections = [r["section"] for r in rows]
         rooms = [D.rooms_behind(s, [o for o in sections if o is not s]) for s in sections] if labels else None
-        return D.assemble(planned["separated"], [r["plan"] for r in rows], gap, values=values,
-                          uv=st.uv if carry else None, known=known, labels=labels,
+        made = D.assemble(planned["separated"], [r["plan"] for r in rows], gap, values=values,
+                          uv=planned["uv"] if carry else None, known=known, labels=labels,
                           names=[r["cut"]["name"] for r in rows], rooms=rooms, apart=apart)
+        if origin is not None:                           # the face of the model as it is, not as it was divided
+            made["source"] = np.where(made["source"] >= 0, origin[np.maximum(made["source"], 0)], -1)
+        return made
 
     def _draw_arrays(self) -> list:
         """The arrays the preview keeps, for the memory figure (engine/resources.held_bytes)."""
@@ -344,6 +500,8 @@ class DrawCutMixin:
                    for b in (kept_behind, kept_behind.all)]
         if kept["separated"] is not None:
             things.append(kept["separated"][1])
+        if kept["fine"] is not None and kept["fine"][1] is not None:
+            things.append(kept["fine"][1][0])
         return [kept["groups"]] + [list(vars(thing).values()) for thing in things]
 
     # ------------------------------------------------------------------ the calls
@@ -396,6 +554,35 @@ class DrawCutMixin:
                 normal = -normal
             return {"success": True, "normal": [float(x) for x in normal], "at": [float(x) for x in at]}
 
+    def cut_from_loop(self, points, follow_crease: bool = False, scale_unit: str = "mm") -> dict:
+        """
+        The curved cut through a loop of points clicked round a limb (4 to 60, in order, the last joining the
+        first). Returns the `loop` settled onto the full model (as many points, in the same order), `normal`, the way
+        the parts pull apart, facing the smaller part, `at`, the middle of the face, and `notes` in plain words.
+        Refused, saying what to change, where no smooth cut goes through it. Changes nothing.
+        """
+        from engine import cut as CUT
+        from engine import drawn_cut as D
+
+        with self.lock:
+            st = self._require()
+            unit = self._unit_mm(scale_unit)
+            points, kept, notes = self._loop_points(points), self._draw_kept(st), []
+            try:
+                loop = self._settled(kept["model"], points)
+                if follow_crease:
+                    notes.append(NO_CREASE)
+                curve, said = self._facing_smaller(kept, D.FACE.Surface(loop, unit))
+            except CUT.CutError as why:
+                raise DrawCutError(str(why)) from why
+            return {"success": True, "normal": curve.n.tolist(), "at": curve.at.tolist(), "loop": curve.loop.tolist(),
+                    "notes": notes + said}
+
+    @staticmethod
+    def loop_features() -> dict:
+        """What this engine can do with a loop, for the window to show only that."""
+        return {"success": True, "follow_crease": False}
+
     def preview_cuts(self, cuts, scale_unit: str = "mm", printer_id: str = "") -> dict:
         """
         What `cuts` would do, without doing it: for each, the outline it leaves, its area and how thick
@@ -417,12 +604,18 @@ class DrawCutMixin:
                 u, v = CUT._basis(c["normal"])
                 stopped = {p["joint_id"] for p in r["problems"] if p["level"] == "stop"}
                 joints = [dict(j.shown(), ok=j.id not in stopped) for j in r["plan"].joints]
+                curved = {}
+                if c.get("loop"):
+                    for j, said in zip(r["plan"].joints, joints):
+                        said["at"] = s.point((j.x, j.y), s.lift((j.x, j.y))).tolist()
+                    points, faces = s.sheet(r["plan"].pads or ()) if s else (np.zeros((0, 3)), np.zeros((0, 3), int))
+                    curved["face"] = {"vertices": np.round(points, 5).tolist(), "faces": faces.tolist()}
                 out.append({"id": c["id"], "ok": not stopped, "problems": [dict(p) for p in r["problems"]],
                             "frame": {"origin": c["at"].tolist(), "u": u.tolist(), "v": v.tolist(),
                                       "n": c["normal"].tolist()},
                             "outline": [np.round(loop, 5).tolist() for loop in s.loops] if s else [],
                             "area_mm2": round(s.area, 3) if s else 0.0,
-                            "thickness_mm": round(s.thickness, 2) if s else 0.0, "joints": joints})
+                            "thickness_mm": round(s.thickness, 2) if s else 0.0, "joints": joints, **curved})
             return {"success": True, "state_id": st.id, "parts": planned["parts"], "cuts": out}
 
     def cuts_savings(self, cuts, scale_unit: str = "mm", printer_id: str = "") -> dict:
@@ -515,8 +708,10 @@ class DrawCutMixin:
             if labels:
                 labels = dict(labels, text="", scale_unit=scale_unit) if isinstance(labels, dict) \
                     else {"scale_unit": scale_unit}
-                # A posable ball's cut gets none, both its faces being rounded, so it uses up no letter.
-                plain = [planned["rows"][i]["plan"].kind() != POSE.KIND for i in planned["order"]]
+                # A posable ball's cut gets none, both its faces being rounded, so it uses up no letter. Nor does a
+                # curved one.
+                plain = [planned["rows"][i]["plan"].kind() != POSE.KIND and not planned["rows"][i]["cut"].get("loop")
+                         for i in planned["order"]]
                 spec = self._label_spec(labels, count=max(sum(plain), 1), printer_id=str(printer_id or "")[:120])
             with self._job("make_cuts", f"Making {len(asked)} cut{'' if len(asked) == 1 else 's'}",
                            faces=len(st.mesh.faces)):

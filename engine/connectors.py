@@ -80,6 +80,10 @@ class ConnectorError(ValueError):
 
 
 # ------------------------------------------------------------------ the flat view
+NO_KEY = ("There is no room for a second, smaller key pin on this cut face, so the parts could go "
+          "together turned round: mark them before you take them apart.")
+
+
 def _segment_distance(points, a, b):
     """Distance from each point to the nearest of the segments a[i]-b[i] (all 2D)."""
     best = np.full(len(points), np.inf)
@@ -228,8 +232,7 @@ def _key_for(own, points, r, centre, d, depth, clearance, wall, depth_room):
             if room_for >= least and (best is None or room_for > best[1]):
                 best = (k, float(room_for))
     if best is None:
-        return None, ("There is no room for a second, smaller key pin on this cut face, so the parts could go "
-                      "together turned round: mark them before you take them apart.")
+        return None, NO_KEY
     k, key_depth = best
     return {"x": float(points[k][0]), "y": float(points[k][1]), "d": dk, "depth": key_depth, "role": "key"}, None
 

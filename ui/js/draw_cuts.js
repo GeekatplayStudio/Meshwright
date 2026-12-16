@@ -1,14 +1,20 @@
 /*
- * Draw cuts, in the Cut card: a line drawn across a limb becomes a cut, each cut is a row
- * in a list, and all the ticked ones are made together in one step
- * (docs/design/PART_CUTTING.md; the engine's cut_from_line, preview_cuts, cuts_savings
- * and make_cuts; check_motion for how far a posable ball tilts).
+ * Draw cuts, in the Cut card: a line drawn across a limb, or points clicked round it, become
+ * a cut, each cut is a row in a list, and all the ticked ones are made together in one step
+ * (docs/design/PART_CUTTING.md; the engine's cut_from_line, cut_from_loop, preview_cuts,
+ * cuts_savings and make_cuts; check_motion for how far a posable ball tilts).
  *
  * Draw a cut: click one side of a limb, then the other; a line follows the pointer in
  * between, and a drag still turns the view. The cut appears on the model as it would be
  * made: the outline of its face, the sheet it lies in and its joints, see-through and in
  * place. Handles move and tilt the cut and slide a joint across the face, and every
  * handle has a box to type the same thing in.
+ *
+ * Draw a curved cut: click points round the limb, turning the model between clicks, and
+ * close the loop on the first. The engine settles the points on the full model (cut.loop);
+ * from then on it is a cut like any other, with its points to drag, add and take away in
+ * place of the move and tilt. Points changed and not settled yet, or refused, are the cut's
+ * `draft`: shown, and nothing is made until they are settled or put back.
  *
  * Joints start on Auto (the engine places them). Changing one makes that cut's joints
  * by hand, starting from what Auto placed; Back to Auto gives them back.
@@ -47,6 +53,7 @@
     // A posable ball's two fits: made to stay where it is put, or to swing.
     const FITS = { hold: 'Poseable', free: 'Free' };
     const FIT_WHAT = { hold: 'A close fit, meant to hold a pose.', free: 'A loose fit, so the limb swings.' };
+    const TURNS = ['ball', 'posable'];       // what turns needs a flat cut: not offered on a curved one
     const AUTO = [...KINDS, 'none'];
     const WHAT = {
         tab: 'A flat tab that fits a slot in the other part. It goes in one way only and cannot turn.',
@@ -83,6 +90,7 @@
         clearance_mm: { min: 0, max: CLEARANCE_MAX, empty: null, name: 'a clearance' },
     };
     const ASK_MS = 250;         // a box or a tick changed: a breath before asking again
+    const LOOP_MIN = 4, LOOP_MAX = 60;      // the points of a curved cut, as the engine takes them
     const RAD = Math.PI / 180;
 
     const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -95,7 +103,7 @@
     const words = s => (typeof s === 'string' ? s.trim() : '');
 
     const logic = {
-        KINDS, JOINT, AUTO, FITS, NAME_MAX, TILT_MAX, ASK_MS,
+        KINDS, JOINT, AUTO, FITS, NAME_MAX, TILT_MAX, ASK_MS, LOOP_MIN, LOOP_MAX,
 
         /* ---------------- numbers and words ---------------- */
 
@@ -208,6 +216,143 @@
             cut.tilt = { ...cut.tilt, [which]: clamp(degrees, -TILT_MAX, TILT_MAX) };
         },
 
+        /* ---------------- a curved cut: the points round the limb ----------------
+           cut.loop: the points as the engine settled them; cut.clicked: the same ones as they were
+           put there, which is what it is sent again, so that settling twice never drifts and Follow
+           the crease can be taken off. cut.draft: {shown, clicked, crease, error} while a change is
+           not settled; error: why it was refused. */
+
+        /* cut_from_loop gave an answer that can be used, for as many points as it was sent. */
+        isLoop(res, n) {
+            return !!res && !!res.success && point3(res.normal) && point3(res.at) && Array.isArray(res.loop)
+                && res.loop.length === n && res.loop.every(point3);
+        },
+
+        newLoop(id, number, found, clicked, crease) {
+            return { ...logic.newCut(id, number, found), loop: found.loop.map(p => p.slice()), clicked: clicked.map(p => p.slice()),
+                crease: !!crease, notes: logic.notesOf(found), draft: null, anchors: null };
+        },
+
+        notesOf(res) { return (Array.isArray(res.notes) ? res.notes : []).map(words).filter(Boolean); },
+
+        /* The points to show, and whether they follow the crease: changed ones before they are settled. */
+        loopPoints(cut) { return cut.draft ? cut.draft.shown : cut.loop; },
+        creaseOf(cut) { return !!(cut.draft || cut).crease; },
+
+        /* The draft a change gives: {move: i, to}, {insert: i, to} (after point i), {remove: i} or {crease}. */
+        editLoop(cut, change) {
+            const from = cut.draft || { shown: cut.loop, clicked: cut.clicked, crease: cut.crease };
+            const points = list => {
+                const out = list.map(p => p.slice());
+                if ('move' in change) out[change.move] = change.to.slice();
+                else if ('insert' in change) out.splice(change.insert + 1, 0, change.to.slice());
+                else if ('remove' in change) out.splice(change.remove, 1);
+                return out;
+            };
+            return { shown: points(from.shown), clicked: points(from.clicked), crease: 'crease' in change ? !!change.crease : !!from.crease, error: '' };
+        },
+
+        /* The draft was settled: the cut lies where the engine says. Its middle and its directions
+           have moved a little, and a joint placed by hand is measured from them, so where each one
+           stands on the model is kept (`anchors`) until the new face is described (rehome). */
+        settled(cut, answer, res, per) {
+            const f = logic.samePlane(cut, answer) && answer.res.frame;
+            if (f && cut.joint.mode === 'hand') {
+                cut.anchors = cut.joint.items.filter(j => j.placed !== false).map(j => {
+                    const a = (j.angle_deg || 0) * RAD;
+                    return { id: j.id, at: add(add(f.origin, f.u, j.u / per), f.v, j.v / per), along: add(f.u.map(v => v * Math.cos(a)), f.v, Math.sin(a)) };
+                });
+            }
+            const normal = unit(res.normal.map(Number));
+            // The other part is the one that moves now: the pegs stay on the part they were on.
+            if (dot(normal, cut.drawn.normal) < 0 && cut.joint.mode === 'hand') {
+                cut.joint.items = cut.joint.items.map(j => (j.flip == null ? j : { ...j, flip: !j.flip }));
+            }
+            cut.drawn = { normal, at: res.at.map(Number) };
+            cut.at = cut.drawn.at.slice();
+            cut.loop = res.loop.map(p => p.slice());
+            cut.clicked = cut.draft.clicked;
+            cut.crease = cut.draft.crease;
+            cut.notes = logic.notesOf(res);
+            cut.draft = null;
+        },
+
+        /* The face of a changed curved cut has been described: its joints placed by hand go back to
+           where they stood. True if that changed any, so the cut has to be looked at again. */
+        rehome(cut, answer, per) {
+            const kept = cut.anchors, f = logic.samePlane(cut, answer) && answer.res.frame;
+            if (!kept || !f) return false;
+            cut.anchors = null;
+            if (cut.joint.mode !== 'hand') return false;
+            let moved = false;
+            cut.joint.items = cut.joint.items.map(j => {
+                const was = kept.find(a => a.id === j.id);
+                if (!was) return j;
+                const d = sub(was.at, f.origin), tenth = v => Math.round(v * 10) / 10 || 0;
+                const u = tenth(dot(d, f.u) * per), v = tenth(dot(d, f.v) * per);
+                const angle = j.kind === 'tab' ? Math.round(Math.atan2(dot(was.along, f.v), dot(was.along, f.u)) / RAD) || 0 : j.angle_deg;
+                // No more than the rounding: left as it was typed.
+                if (Math.abs(u - j.u) < 0.06 && Math.abs(v - j.v) < 0.06 && (angle === j.angle_deg || Math.abs(angle - j.angle_deg) <= 1)) return j;
+                moved = true;
+                return { ...j, u, v, ...(j.kind === 'tab' ? { angle_deg: angle } : {}) };
+            });
+            return moved;
+        },
+
+        /* Where a new point goes between point i and the next: half way along the edge of the cut
+           as it was drawn, or straight between them while that is not known. */
+        between(cut, answer, i) {
+            const points = logic.loopPoints(cut), a = points[i], b = points[(i + 1) % points.length];
+            const far = (p, q) => Math.hypot(...sub(p, q));
+            const straight = add(a, sub(b, a), 0.5);
+            if (cut.draft || !logic.samePlane(cut, answer)) return straight;
+            let best = null;
+            for (const edge of answer.res.outline || []) {
+                const near = p => edge.reduce((k, q, n) => (far(q, p) < far(edge[k], p) ? n : k), 0);
+                const from = near(a), to = near(b), off = far(edge[from], a) + far(edge[to], b);
+                if (from !== to && (!best || off < best.off)) best = { edge, from, to, off };
+            }
+            if (!best || best.off > far(a, b)) return straight;
+            const way = step => {
+                const line = [];
+                for (let k = best.from; ; k = (k + step + best.edge.length) % best.edge.length) {
+                    line.push(best.edge[k]);
+                    if (k === best.to) return { line, length: line.slice(1).reduce((sum, p, n) => sum + far(p, line[n]), 0) };
+                }
+            };
+            const one = way(1), other = way(-1), { line, length } = one.length <= other.length ? one : other;
+            let left = length / 2;
+            for (let k = 1; k < line.length; k++) {
+                const step = far(line[k], line[k - 1]);
+                if (step >= left && step > 0) return add(line[k - 1], sub(line[k], line[k - 1]), left / step);
+                left -= step;
+            }
+            return straight;
+        },
+
+        /* What to do next while the points are being clicked, under the button and over the model. */
+        loopLine(n) {
+            if (!n) return 'Click on the limb where the cut should start, then go on round it. Drag to turn the model between clicks. Esc stops.';
+            if (n < LOOP_MIN) return `${logic.count(n, 'point')}. Go on round the limb, turning the model as you go: at least ${LOOP_MIN - n} more.`;
+            if (n >= LOOP_MAX) return `${n} points, the most a curved cut can have. Click point 1 or press Done.`;
+            return `${n} points. Go on round the limb until you are back at the start, then click point 1 or press Done.`;
+        },
+        loopBanner(n) {
+            return !n ? 'Click where the cut should start' : n < LOOP_MIN ? `${logic.count(n, 'point')}: go on round the limb`
+                : n >= LOOP_MAX ? `${n} points: click point 1 to finish` : `${n} points: go on, or click point 1 to finish`;
+        },
+
+        /* The numbered points on the model. While drawing they can be dragged too, and the first
+           closes the loop once there are enough. */
+        pointHandles(points, { picked = -1, drawing = false, live = false } = {}) {
+            return points.map((p, i) => {
+                const closes = drawing && i === 0 && points.length >= LOOP_MIN;
+                return { id: `point:${i}`, look: 'point', kind: 'surface', at: p.slice(), label: String(i + 1), picked: closes || i === picked, live,
+                    title: closes ? 'Click to close the loop. Drag to move this point.' : drawing ? 'Drag to move this point'
+                        : `Point ${i + 1}: drag to move it, click to choose it` };
+            });
+        },
+
         /* ---------------- joints ---------------- */
 
         /* A joint as the engine takes it, from one it placed: what it measured and drew is left
@@ -287,6 +432,8 @@
                     now = { ...logic.itemOf({ id: was.id, kind: change.kind, u: was.u, v: was.v }), angle_deg: was.angle_deg || 0, flip: !!was.flip };
                 }
             } else if (was.kind === 'posable' && ('u' in change || 'v' in change)) now.placed = true;
+            // Placed again by hand: where it stood before the loop was changed no longer counts.
+            if (cut.anchors && ['u', 'v', 'angle_deg'].some(k => k in change)) cut.anchors = cut.anchors.filter(a => a.id !== jointId);
             cut.joint.items = cut.joint.items.map((j, i) => (i === at ? now : j));
             return true;
         },
@@ -371,6 +518,15 @@
             }
         },
 
+        /* Where a joint stands in the model: on a curved face, where the engine said, and from there as
+           it is slid; on a flat one, its place on the plane. */
+        jointAt(answer, j, per) {
+            const f = answer.res.frame;
+            const said = (answer.res.joints || []).find(x => x.id === j.id);
+            if (said && point3(said.at)) return add(add(said.at, f.u, (j.u - (Number(said.u) || 0)) / per), f.v, (j.v - (Number(said.v) || 0)) / per);
+            return add(add(f.origin, f.u, j.u / per), f.v, j.v / per);
+        },
+
         /* Which way a joint's two place boxes move it, in words, from the face's own frame. */
         placeWords(frame) {
             const NAMES = ['Side to side', 'Front to back', 'Up and down'];
@@ -401,6 +557,7 @@
             const auto = !hand && cut.joint.kind === 'posable' ? { fit: logic.fitOf(cut) } : {};
             return {
                 id: cut.id, name: cut.name, normal: logic.basis(cut).n, at: cut.at.slice(), scope: cut.scope,
+                ...(cut.loop ? { loop: cut.loop.map(p => p.slice()) } : {}),
                 joint: { mode: cut.joint.mode, kind: cut.joint.kind, ...auto,
                     items: hand ? cut.joint.items.map(j => (j.placed === false ? { ...j, u: 0, v: 0 } : { ...j })) : [] },
             };
@@ -411,7 +568,7 @@
         /* What a question is about. An answer counts only while this has not changed. The name
            is left out of `cutKey`: it changes nothing about the cut. */
         cutKey(cut) { return JSON.stringify({ ...logic.payload(cut), name: '' }); },
-        planeKey(cut) { return JSON.stringify([logic.basis(cut).n, cut.at, cut.scope]); },
+        planeKey(cut) { return JSON.stringify([logic.basis(cut).n, cut.at, cut.scope, ...(cut.loop ? [cut.loop] : [])]); },
         /* The joints of the ticked cuts whose clearance is left to the engine, as the fit test
            strip names them (a posable ball by its fit). A clearance typed in is not among them. */
         usualKinds(cuts) {
@@ -520,6 +677,14 @@
             return list;
         },
 
+        /* What a row says is wrong, or good to know: for points that were refused, why; for a curved
+           cut, what the engine noted when it settled them as well. */
+        saidOf(cut, answer) {
+            if (cut.draft && cut.draft.error) return [{ level: 'stop', message: cut.draft.error, joint: null }];
+            const list = logic.problems(answer);
+            return [...list, ...(cut.notes || []).filter(n => !list.some(p => p.message === n)).map(message => ({ level: 'note', message, joint: null }))];
+        },
+
         jointTitle(items, i) {
             const kind = items[i].kind;
             const same = items.filter(j => j.kind === kind);
@@ -533,7 +698,7 @@
 
         /* The line under a cut's name: its joint, and whether it goes through everything. */
         describe(cut, answer) {
-            const all = cut.scope === 'all' ? ', through the whole model' : '';
+            const all = cut.loop ? ', curved cut' : cut.scope === 'all' ? ', through the whole model' : '';
             const hand = cut.joint.mode === 'hand';
             const items = logic.items(cut, answer);
             if (!hand && cut.joint.kind === 'none') return `No joint${all}`;
@@ -559,6 +724,9 @@
             if (!ticked.length) return { ok: false, line: cuts.length ? 'Tick at least one cut to make it.' : '', kind: '' };
             const wrong = Object.values(typed).find(t => ticked.some(c => c.id === t.cut));
             if (wrong) return { ok: false, line: `${ticked.find(c => c.id === wrong.cut).name} cannot be made yet. ${wrong.error}`, kind: 'stop' };
+            const refused = ticked.find(c => c.draft && c.draft.error);
+            if (refused) return { ok: false, line: `${refused.name} cannot be made yet. ${refused.draft.error}`, kind: 'stop' };
+            if (ticked.some(c => c.draft)) return { ok: false, line: 'Working out the cut from its points…', kind: 'wait' };
             if (error) return { ok: false, line: error, kind: 'error' };
             if (!fresh) return { ok: false, line: pressed ? 'Checking the cuts. They are made as soon as that is done.' : 'Checking the cuts…', kind: 'wait' };
             const stopped = ticked.filter(c => !answers[c.id] || logic.problems(answers[c.id]).some(p => p.level === 'stop'));
@@ -698,7 +866,8 @@
         /* What was drawn for a cut, carried to where the cut is now: the face turned and moved
            with its sheet, until the engine has looked again. null when it has not moved. */
         carry(cut, answer) {
-            if (logic.samePlane(cut, answer)) return null;
+            // A curved cut is not moved as a whole: what was drawn stays until it is drawn again.
+            if (cut.loop || logic.samePlane(cut, answer)) return null;
             const a = logic.basis(answer.cut), b = logic.basis(cut);
             return p => {
                 const d = sub(p, answer.cut.at);
@@ -746,19 +915,20 @@
         /* The joints of the open cut that can be dragged now: their place is measured on the
            face the engine described, so only while the cut is still on that plane. */
         movable(cut, answer) {
-            return logic.samePlane(cut, answer) && answer.res.frame ? logic.items(cut, answer) || [] : [];
+            return logic.samePlane(cut, answer) && !cut.draft && answer.res.frame ? logic.items(cut, answer) || [] : [];
         },
 
         /* The handles of the open cut, at the edges of its sheet. `pixel` is one pixel of the
            screen in model units there: on a thin limb seen from far away the handles stand
            further out, on a line, so they are never on top of one another. */
-        handles(cut, answer, sheet, picked, per, modelSize, pixel = 0) {
+        handles(cut, answer, sheet, picked, per, modelSize, pixel = 0, point = -1) {
             const b = logic.basis(cut);
             const clear = half => Math.max(half, pixel * 52);
             const reach = Math.max(modelSize * 0.09, Math.max(...sheet.half) * 0.5, pixel * 56);
             const low = add(sheet.at, b.k, -clear(sheet.half[1]));
             const high = add(sheet.at, b.k, clear(sheet.half[1])), side = add(sheet.at, b.h, clear(sheet.half[0]));
-            const out = [
+            // A curved cut has its points in place of the move and the tilts.
+            const out = cut.loop ? logic.pointHandles(logic.loopPoints(cut), { picked: point }) : [
                 { id: 'move', look: 'slide', kind: 'along', at: add(low, b.n, reach), from: low, along: b.n.map(v => v / per),
                   title: 'Drag to move the cut' },
                 { id: 'tilt-a', look: 'tilt', kind: 'along', at: high, from: add(sheet.at, b.k, sheet.half[1]),
@@ -768,7 +938,7 @@
             ];
             const f = answer && answer.res.frame;
             for (const j of logic.movable(cut, answer)) {
-                const at = add(add(f.origin, f.u, j.u / per), f.v, j.v / per);
+                const at = logic.jointAt(answer, j, per);
                 out.push({ id: `joint:${j.id}`, look: 'joint', kind: 'face', at, normal: f.n, picked: j.id === picked,
                     title: `Drag to move the ${JOINT[j.kind].one}` });
                 if (j.kind === 'tab' && j.id === picked) {
@@ -784,7 +954,7 @@
 
         /* Everything the view shows for a list: what viewer.showDrawnCuts takes. An unticked
            cut is shown only while its row is open. */
-        scene({ cuts, open, picked, answers, per, modelSize, pixel = 0, handles = true, motion = null }) {
+        scene({ cuts, open, picked, point = -1, answers, per, modelSize, pixel = 0, handles = true, motion = null }) {
             const out = { cuts: [], handles: [], line: null };
             for (const cut of cuts) {
                 const isOpen = cut.id === open;
@@ -792,7 +962,12 @@
                 const answer = answers[cut.id] || null;
                 const res = answer && answer.res;
                 const carry = answer ? logic.carry(cut, answer) : null;
-                const loops = res && Array.isArray(res.outline) ? res.outline.map(l => (carry ? l.map(carry) : l)) : [];
+                let loops = res && Array.isArray(res.outline) ? res.outline.map(l => (carry ? l.map(carry) : l)) : [];
+                // Of a curved cut the engine has not drawn as it is now: the line through its points.
+                const old = !!cut.loop && (!!cut.draft || !logic.samePlane(cut, answer));
+                if (cut.loop && (old || !loops.length)) loops = [logic.loopPoints(cut)];
+                const face = cut.loop && res && res.face && Array.isArray(res.face.vertices) && Array.isArray(res.face.faces)
+                    ? { vertices: res.face.vertices, faces: res.face.faces, old } : null;
                 const items = logic.items(cut, answer);
                 const bad = new Set(logic.isFresh(cut, answer)
                     ? logic.problems(answer).filter(p => p.level === 'stop' && p.joint).map(p => p.joint) : []);
@@ -812,15 +987,15 @@
                 const sheet = logic.sheet(cut, loops, modelSize);
                 const normal = logic.basis(cut).n;
                 // How far it moves, while that holds for the cut as it is: from the ball's place.
-                const ball = isOpen && motion && res && res.frame && logic.samePlane(cut, answer) ? (items || [])[0] : null;
+                const ball = isOpen && motion && res && res.frame && logic.samePlane(cut, answer) && !cut.draft ? (items || [])[0] : null;
                 const joint = ball && (res.joints || []).find(j => j.id === ball.id);
-                const fan = joint ? logic.reach(motion, logic.ballCentre(add(add(res.frame.origin, res.frame.u, ball.u / per),
-                    res.frame.v, ball.v / per), normal, joint, per), normal, Math.max(...sheet.half) * 2.2) : null;
+                const fan = joint ? logic.reach(motion, logic.ballCentre(logic.jointAt(answer, ball, per), normal, joint, per), normal, Math.max(...sheet.half) * 2.2) : null;
                 out.cuts.push({
-                    id: cut.id, loops, normal, faint: !isOpen && !!open, sheet: isOpen ? sheet : null, shapes, fan,
-                    stamp: JSON.stringify([logic.cutKey(cut), answer && answer.cutKey, isOpen, !!open, isOpen && picked, per, [...bad], fan && fan.rim]),
+                    id: cut.id, loops, normal, faint: !isOpen && !!open, sheet: isOpen && !cut.loop ? sheet : null, middle: sheet.at, face, shapes, fan,
+                    stamp: JSON.stringify([logic.cutKey(cut), answer && answer.cutKey, isOpen, !!open, isOpen && picked, per, [...bad], fan && fan.rim,
+                        ...(old ? loops : [])]),
                 });
-                if (isOpen && handles) out.handles = logic.handles(cut, answer, sheet, picked, per, modelSize, pixel);
+                if (isOpen && handles) out.handles = logic.handles(cut, answer, sheet, picked, per, modelSize, pixel, point);
             }
             return out;
         },
@@ -844,6 +1019,11 @@
                 return true;
             }
             const [what, id] = handle.split(/:(.*)/);
+            if (what === 'point') {
+                if (!cut.loop || !value) return false;       // pressed, not dragged
+                cut.draft = logic.editLoop(start, { move: Number(id), to: value });
+                return true;
+            }
             const was = (logic.items(start, answer) || []).find(j => j.id === id);
             const f = answer && answer.res.frame;
             if (!was || !f) return false;
@@ -881,6 +1061,7 @@
         + 'Close Meshwright and run install.bat again to bring both up to date.';
     const FIRST = 'Click one side of the limb you want to cut. You can still turn and zoom the view. Esc stops.';
     const SECOND = 'Now click the other side. The cut goes through where the line is. Esc stops.';
+    const REFUSED = 'Your points are still there. Drag one to move it, or take back the last one, then press Done. Esc stops.';
 
     const html = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -920,7 +1101,11 @@
     let list = null;            // that list, or null while nothing is drawn on it
     let front = true;           // this section's cuts are what the view shows, not the Cut card's sheet
     let away = false;           // a tab is being left: nothing is shown until the next model is
-    let drawing = null;         // {a, b, asked} while a line is being drawn; asked: it is being worked out
+    let drawing = null;         // {a, b, asked} while a line is being drawn; asked: it is being worked out.
+                                // {loop: [points], asked, last} while the points of a curved cut are clicked
+    let crease = false;         // Follow the crease, for the next curved cut drawn
+    let features = null;        // {crease}: what this engine can do with a curved cut, once asked
+    let visit = 0;              // goes up as the model on screen changes: an answer from before is dropped
     let drag = null;            // a handle being dragged: the cut, as it was, and the engine's word then
     let handlesNow = [];        // the handles the view has now
     let paintedPixel = 0;       // how big a pixel was, in the model, when they were set out
@@ -944,10 +1129,14 @@
     const usable = () => !away && hasModel() && listKey === modelKey();
     const making = () => !!list && list.making;
     const busy = () => making() || (!!drawing && drawing.asked);
+    const looping = () => !!drawing && !!drawing.loop;
+    const canCrease = () => !!features && features.crease;
     const per = () => logic.mmPer(unitNow());
     const askKeyNow = () => logic.askKey(listKey, list.cuts, unitNow(), printerNow(list.cuts), printerTurn);
     const isFresh = () => !!list && list.freshKey === askKeyNow();
-    const showing = () => front && !away && hasModel() && isOpen() && !!(drawing || (list && list.cuts.length));
+    /* Also while it says what it has just made: the Cut card's sheet across the new parts would look like one more cut. */
+    const showing = () => front && !away && hasModel() && isOpen()
+        && !!(drawing || (list && list.cuts.length) || (resultKey && resultKey === listKey));
 
     /* ---------- asking the engine ---------- */
     const ofAnotherStep = (res, key = listKey) => !!res && !!res.success && res.state_id != null
@@ -979,8 +1168,10 @@
                 list.error = '';
             } else list.error = words(res && res.error) || 'The cuts could not be checked. Press Check again.';
             list.freshKey = key;
+            const rehomed = list.cuts.filter(c => logic.rehome(c, list.answers[c.id], per())).length;
             render();
             paint();
+            if (rehomed) ask(0);
             goOn();
         },
     });
@@ -1035,10 +1226,12 @@
             watching = v.controls;
             watching.addEventListener('change', zoomed);
         }
-        const scene = list ? logic.scene({ cuts: list.cuts, open: list.open, picked: list.picked, answers: list.answers,
+        const scene = list ? logic.scene({ cuts: list.cuts, open: list.open, picked: list.picked, point: list.point, answers: list.answers,
             per: per(), modelSize: modelSize(), pixel: pixelNow(), handles: !drawing && !making(), motion: motionRows() }) : { cuts: [], handles: [] };
+        if (looping()) scene.handles = logic.pointHandles(drawing.loop, { drawing: true, live: !drawing.asked });
         handlesNow = scene.handles;
-        v.showDrawnCuts({ ...scene, line: drawing && drawing.a ? { a: drawing.a, b: drawing.b } : null, onDrag });
+        v.showDrawnCuts({ ...scene, line: drawing && drawing.a ? { a: drawing.a, b: drawing.b } : null,
+            loop: looping() ? { points: drawing.loop } : null, onDrag });
     }
 
     function comeForward() {
@@ -1055,26 +1248,33 @@
         paint();
     }
 
+    /* A drag given up: the cut is as it was when it began. */
+    function putBack(was) {
+        const before = { ...was.start };
+        delete before.reach;
+        Object.assign(was.cut, before);
+    }
+
     function onDrag(handle, value, phase) {
+        if (looping() || (drag && drag.drawing)) { onLoopDrag(handle, value, phase); return; }
         const cut = openCut();
         if (phase === 'start') {
             if (!cut || !usable() || making()) return;
             pressed = null;
             const joint = /^(?:joint|spin):(.*)/.exec(handle);
+            const point = /^point:(\d+)/.exec(handle);
             const turner = /^spin:/.test(handle) ? handlesNow.find(h => h.id === handle) : null;
             drag = { cut, start: { ...copy(cut), reach: turner ? Math.hypot(...sub(turner.at, turner.from)) : 0 },
                 answer: list.answers[cut.id] || null };
             asker.hold(true);
             if (joint && list.picked !== joint[1]) { list.picked = joint[1]; render(); paint(); }
+            if (point && list.point !== Number(point[1])) { list.point = Number(point[1]); render(); paint(); }
             return;
         }
         if (!drag) return;
         const was = drag;
-        if (phase === 'cancel') {
-            const before = { ...was.start };
-            delete before.reach;
-            Object.assign(was.cut, before);
-        } else logic.drag(was.cut, was.start, was.answer, handle, value, per());
+        if (phase === 'cancel') putBack(was);
+        else logic.drag(was.cut, was.start, was.answer, handle, value, per());
         if (phase !== 'move') {
             drag = null;
             asker.hold(false);
@@ -1082,6 +1282,7 @@
             list.typed = Object.fromEntries(Object.entries(list.typed)
                 .filter(([, t]) => t.cut !== was.cut.id || !['moved', 'tilt-a', 'tilt-b', 'u', 'v', 'angle_deg'].includes(t.f)));
             changed(0);
+            settle(list);
             return;
         }
         renderValues();
@@ -1089,11 +1290,11 @@
     }
 
     /* ---------- drawing a line ---------- */
-    function startDrawing() {
+    function startDrawing(curved) {
         const v = viewer();
-        if (!usable() || busy() || !v || !v.setPointPicker || !bridge('cut_from_line')) return;
+        if (!usable() || busy() || !v || !v.setPointPicker || !bridge(curved ? 'cut_from_loop' : 'cut_from_line')) return;
         if (v.brushActive && v.brushActive()) {
-            showError('The colour brush is on, so a click would paint. Turn the brush off in Colour printing, then press Draw a cut again.');
+            showError(`The colour brush is on, so a click would paint. Turn the brush off in Colour printing, then press ${curved ? 'Draw a curved cut' : 'Draw a cut'} again.`);
             return;
         }
         clearError();
@@ -1101,10 +1302,11 @@
         clearShown(true);
         front = true;
         pressed = null;
-        drawing = { a: null, b: null, asked: false };
-        message = FIRST;
-        v.setPointPicker(onClick, () => { drawing = null; message = ''; hideBanner(); render(); paint(); });
-        v.setLineHover(onHover);
+        drawing = curved ? { loop: [], asked: false, last: null } : { a: null, b: null, asked: false };
+        message = curved ? logic.loopLine(0) : FIRST;
+        v.setPointPicker(curved ? onLoopClick : onClick, () => { drawing = null; message = ''; hideBanner(); render(); paint(); });
+        v.setLineHover(curved ? null : onHover);
+        if (curved) askFeatures();
         if (v.pickTree) setTimeout(() => { if (drawing && v.mesh) v.pickTree(); }, 30);
         render();
         paint();
@@ -1113,6 +1315,7 @@
     function stopDrawing() {
         if (!drawing) return;
         drawing = null;
+        if (drag && drag.drawing) drag = null;
         message = '';
         const v = viewer();
         if (v && v.setPointPicker) { v.setPointPicker(null); v.setLineHover(null); }
@@ -1180,15 +1383,180 @@
         addCut(res);
     }
 
-    function addCut(found) {
+    /* ---------- clicking points round a limb ---------- */
+
+    /* What this engine can do with a curved cut. Asked once, when the first one is drawn. */
+    async function askFeatures() {
+        const fn = bridge('loop_features');
+        if (!fn || features) return;
+        features = { crease: false };
+        let res = null;
+        try { res = await fn(); } catch { /* not offered, then */ }
+        features = res && res.success ? { crease: res.follow_crease === true } : null;      // null: asked again next time
+        render();
+    }
+
+    /* The points changed: what was wrong with them no longer holds. */
+    function loopChanged() {
+        clearError();
+        message = logic.loopLine(drawing.loop.length);
+        render();
+        paint();
+    }
+
+    function onLoopClick(pick, at) {
+        if (!looping() || drawing.asked || !usable()) return;
+        // The second click of a double click is not another point.
+        const last = drawing.last, now = Date.now();
+        drawing.last = at ? { x: at[0], y: at[1], t: now } : null;
+        if (last && at && now - last.t < 500 && Math.hypot(at[0] - last.x, at[1] - last.y) < 8) return;
+        const p = pick ? pick.point : at && viewer().nearModelPoint(at[0], at[1]);
+        if (!p) {
+            message = 'That click missed the model. Click on the limb itself. Drag to turn the model.';
+            render();
+            return;
+        }
+        if (drawing.loop.length < LOOP_MAX) drawing.loop.push(p.slice());
+        loopChanged();
+    }
+
+    function takeBack() {
+        if (!looping() || drawing.asked || drag || !drawing.loop.length) return;
+        const on = document.activeElement === $('btnDrawBack');
+        drawing.loop.pop();
+        drawing.last = null;
+        loopChanged();
+        if (on && !drawing.loop.length) $('btnDrawCurve').focus({ preventScroll: true });   // it is off now
+    }
+
+    /* A point moved before the loop is closed; pressed and let go, the first one closes it. */
+    function onLoopDrag(handle, value, phase) {
+        if (phase === 'start') {
+            const i = Number(handle.split(':')[1]);
+            if (!drawing.asked && usable() && drawing.loop[i]) drag = { drawing, i, was: drawing.loop[i] };
+            return;
+        }
+        if (!drag) return;
+        const { drawing: mine, i, was } = drag;
+        if (phase !== 'move') drag = null;
+        if (mine !== drawing) return;
+        if (phase === 'cancel') mine.loop[i] = was;
+        else if (value) mine.loop[i] = value.slice();
+        if (phase === 'move') { paint(); return; }
+        if (phase === 'end' && value) loopChanged();
+        else if (phase === 'end' && i === 0) finishLoop();
+        else paint();
+        ask(0);                 // nothing was asked while it was held
+    }
+
+    async function finishLoop() {
+        const mine = drawing;
+        if (!looping() || mine.asked || drag || !usable()) return;
+        const n = mine.loop.length;
+        if (n < LOOP_MIN) {
+            message = `A curved cut needs at least ${LOOP_MIN} points round the limb. Click ${LOOP_MIN - n} more.`;
+            render();
+            return;
+        }
+        mine.asked = true;
+        clearError();
+        message = 'Working out the cut…';
+        render();
+        paint();
+        const forModel = modelKey(), points = copy(mine.loop), follow = canCrease() && crease;
+        let res;
+        try {
+            res = await bridge('cut_from_loop')(points, follow, unitNow());
+        } catch (e) {
+            res = { success: false, error: `The cut could not be worked out: ${e && e.message ? e.message : e}.` };
+        }
+        mine.asked = false;
+        if (drawing !== mine || forModel !== modelKey() || (res && res.stale)) { render(); paint(); return; }
+        if (!logic.isLoop(res, n)) {
+            message = REFUSED;
+            showError((res && !res.success && words(res.error)) || 'The cut could not be worked out from these points. Click them closer together, all the way round the limb.');
+            render();
+            paint();
+            return;
+        }
+        const on = document.activeElement === $('btnDrawDone');
+        stopDrawing();
+        addCut(res, { clicked: points, crease: follow });
+        // Done is hidden now: for the keyboard, go on from the new cut.
+        const next = on && $('drawList').querySelector(`li[data-id="${list.open}"] [data-act="open"]`);
+        if (next) next.focus({ preventScroll: true });
+    }
+
+    /* Enter, and the keys that take back a point (Backspace, Delete, Ctrl+Z): while the points are
+       being clicked, wherever the keyboard is but in a box that takes typing. They are kept here
+       even with nothing to take back: elsewhere they offer to close the model, or undo its last
+       step and lose the points with it (app.js). Redo is kept too. True if it was ours. */
+    const LOOP_KEYS = ['Enter', 'Backspace', 'Delete'];
+    const undoKey = e => (e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y'].includes(String(e.key).toLowerCase());
+    function loopKey(e) {
+        const on = e.target, tag = String((on && on.tagName) || '').toLowerCase();
+        const typing = tag === 'select' || tag === 'textarea' || (tag === 'input' && !['checkbox', 'radio', 'range', 'button'].includes(on.type));
+        if (typing) return false;
+        if (undoKey(e)) {
+            if (!e.shiftKey && String(e.key).toLowerCase() === 'z') takeBack();
+            return true;
+        }
+        if (e.ctrlKey || e.altKey || e.metaKey) return false;
+        if (e.key !== 'Enter') { takeBack(); return true; }
+        // On another button Enter presses that one. The button that began this would only stop it.
+        if (!drawing.loop.length || (['button', 'summary', 'a'].includes(tag) && on !== $('btnDrawCurve'))) return false;
+        if (!e.repeat) finishLoop();
+        return true;
+    }
+
+    /* ---------- changing the points of a curved cut ---------- */
+    function changeLoop(cut, change) {
+        cut.draft = logic.editLoop(cut, change);
+        changed(0);
+        settle(list);
+    }
+
+    /* Have the engine settle changed points, one cut at a time and always the latest of them. What
+       comes back about another model, or about points changed or put back since, is dropped, and
+       what is still waiting is asked about next. */
+    async function settle(mine) {
+        const waits = c => !!c.draft && !c.draft.error && !(drag && drag.cut === c);
+        const cut = mine && mine === list && !mine.settling && usable() && !making() ? mine.cuts.find(waits) : null;
+        const fn = cut && bridge('cut_from_loop');
+        if (!fn) return;
+        const draft = cut.draft, then = visit;
+        mine.settling = true;
+        render();
+        let res;
+        try {
+            res = await fn(copy(draft.clicked), draft.crease, unitNow());
+        } catch (e) {
+            res = { success: false, error: `The cut could not be worked out: ${e && e.message ? e.message : e}.` };
+        }
+        mine.settling = false;
+        if (mine === list && then === visit && usable() && !(res && res.stale) && mine.cuts.includes(cut) && cut.draft === draft && waits(cut)) {
+            if (logic.isLoop(res, draft.clicked.length)) {
+                logic.settled(cut, mine.answers[cut.id], res, per());
+                changed(0);
+            } else {
+                draft.error = (res && !res.success && words(res.error)) || 'The cut could not be worked out from these points.';
+                setStatus(draft.error, 'error', 9000);
+                render();
+                paint();
+            }
+        }
+        settle(list);
+    }
+
+    function addCut(found, loop) {
         if (!list) {
-            list = { cuts: [], open: '', picked: '', last: 0, answers: {}, parts: 0, freshKey: '', error: '', savings: null, motion: {}, unit: unitNow(),
+            list = { cuts: [], open: '', picked: '', point: -1, settling: false, last: 0, answers: {}, parts: 0, freshKey: '', error: '', savings: null, motion: {}, unit: unitNow(),
                 typed: {}, folded: false, making: false, working: false, moving: '' };
             lists.set(listKey, list);
             for (const k of [...lists.keys()].slice(0, Math.max(0, lists.size - 40))) if (k !== listKey) lists.delete(k);
         }
         const n = ++list.last;
-        const cut = logic.newCut(`c${n}`, n, found);
+        const cut = loop ? logic.newLoop(`c${n}`, n, found, loop.clicked, loop.crease) : logic.newCut(`c${n}`, n, found);
         list.cuts.push(cut);
         list.open = cut.id;
         unpick();
@@ -1202,9 +1570,10 @@
         if (head && head.scrollIntoView) head.scrollIntoView({ behavior: 'instant', block: 'nearest' });
     }
 
-    /* No joint is open; the only one of a cut opens by itself (renderJoints). */
+    /* No joint is open and no point chosen; the only joint of a cut opens by itself (renderJoints). */
     function unpick() {
         list.picked = '';
+        list.point = -1;
         list.folded = false;
     }
 
@@ -1241,7 +1610,7 @@
         clearShown(false);
         const scene = logic.scene({ cuts: [{ ...cut, ticked: true }], open: cut.id, picked: '', answers: list.answers, per: per(), modelSize: modelSize() });
         // Framed as any finding is; its own outline marks it, so the marker would only hide the joint.
-        v.highlight({ points: [scene.cuts[0].sheet.at] });
+        v.highlight({ points: [scene.cuts[0].middle] });
         v.clearHighlight();
         shownId = cut.id;
         poseBefore = pose;
@@ -1299,17 +1668,34 @@
             + `</div><p class="dc-unticked hidden">Not ticked, so it will not be made.</p><ul class="dc-problems" data-problems=""></ul>${open ? editorHtml(cut) : ''}</li>`;
     }
 
+    /* In place of the move and tilt boxes of a straight cut: its points, as numbered on the model. */
+    function loopHtml() {
+        const act = (name, label, title) => `<button type="button" class="btn small" data-act="${name}" title="${title}">${label}</button>`;
+        return '<div class="dc-loop"><p class="hint">Drag a numbered point on the model, or choose it here.</p>'
+            + '<div class="dc-points" role="group" aria-label="Points of this cut, in order round the limb"></div>'
+            + '<p class="hint dc-point-what" aria-live="polite"></p>'
+            + '<div class="dc-point-acts hidden"><div class="dc-acts">'
+            + act('point-add', 'Add a point after it', 'Puts a new point half way to the next one')
+            + act('point-remove', 'Remove it', 'Takes this point away. A curved cut needs at least 4.')
+            + '</div><div class="dc-acts">'
+            + act('point-out', '1 mm towards the part that moves', 'Moves this point 1 mm along the limb')
+            + act('point-in', '1 mm towards the part that stays', 'Moves this point 1 mm back along the limb')
+            + '</div></div>'
+            + `<div class="dc-acts dc-back hidden">${act('points-back', 'Put the points back', 'Back to the points as they were when the cut last worked')}</div>`
+            + '<label class="check dc-crease hidden"><input type="checkbox" data-f="crease"><span>Follow the crease</span></label></div>';
+    }
+
     function editorHtml(cut) {
         const t = logic.tiltWords(cut);
         const radio = (value, label) => `<label class="check"><input type="radio" name="dcScope" data-f="scope" value="${value}"><span>${label}</span></label>`;
         return `<div class="dc-edit" role="group" aria-label="Change this cut">`
-            + '<p class="hint">Drag the round handles on the model, or type here.</p>'
-            + box('moved', 'Move from where it was drawn (mm)') + box('tilt-a', t.a, 'min="-90" max="90" ') + box('tilt-b', t.b, 'min="-90" max="90" ')
-            + `<div class="dc-scope" role="radiogroup" aria-label="How far the cut goes">${radio('limb', 'Through this limb only')}${radio('all', 'Through the whole model')}</div>`
-            + '<p class="hint dc-limb-only hidden">A posable ball joins one limb, so its cut goes through this limb only.</p>'
+            + (cut.loop ? loopHtml() : '<p class="hint">Drag the round handles on the model, or type here.</p>'
+                + box('moved', 'Move from where it was drawn (mm)') + box('tilt-a', t.a, 'min="-90" max="90" ') + box('tilt-b', t.b, 'min="-90" max="90" ')
+                + `<div class="dc-scope" role="radiogroup" aria-label="How far the cut goes">${radio('limb', 'Through this limb only')}${radio('all', 'Through the whole model')}</div>`
+                + '<p class="hint dc-limb-only hidden">A posable ball joins one limb, so its cut goes through this limb only.</p>')
             + '<label class="cut-inline"><span>Joint</span><select data-f="kind">'
             + '<option value="hand" hidden>Placed by hand</option>'
-            + AUTO.map(k => `<option value="${k}">${k === 'none' ? 'None' : `Auto: ${JOINT[k].auto.toLowerCase()}`}</option>`).join('')
+            + AUTO.filter(k => !cut.loop || !TURNS.includes(k)).map(k => `<option value="${k}">${k === 'none' ? 'None' : `Auto: ${JOINT[k].auto.toLowerCase()}`}</option>`).join('')
             + '</select></label>'
             + '<p class="hint dc-kind"></p>'
             + '<ul class="dc-joints" aria-label="Joints on this cut"></ul>'
@@ -1320,7 +1706,7 @@
             + '<p class="hint dc-add-why hidden"></p></div>';
     }
 
-    function jointHtml(items, i, frame) {
+    function jointHtml(items, i, frame, curved) {
         const j = items[i];
         const open = list.picked === j.id;
         const p = logic.placeWords(frame);
@@ -1331,7 +1717,7 @@
             + `<button type="button" class="dc-joint-head" data-act="pick" aria-expanded="${open}"><span>${html(logic.jointTitle(items, i))}</span><span class="dc-joint-size"></span></button>`
             + `<ul class="dc-problems" data-problems="${html(j.id)}"></ul>`
             + (open ? '<div class="dc-joint-edit">'
-                + `<label class="cut-inline"><span>Kind</span><select data-f="j-kind">${KINDS.map(k => `<option value="${k}">${JOINT[k].label}</option>`).join('')}</select></label>`
+                + `<label class="cut-inline"><span>Kind</span><select data-f="j-kind">${KINDS.filter(k => !curved || !TURNS.includes(k)).map(k => `<option value="${k}">${JOINT[k].label}</option>`).join('')}</select></label>`
                 + (j.kind === 'posable' ? `<label class="cut-inline"><span>Fit</span><select data-f="fit">${Object.entries(FITS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><p class="hint dc-fit"></p>` : '')
                 + box('u', p.u) + box('v', p.v)
                 + (j.kind === 'tab' ? box('angle_deg', 'Turn (°)', 'min="-180" max="180" ') + size('width_mm', 'Width') + size('thick_mm', 'Thickness')
@@ -1353,7 +1739,7 @@
         const on = document.activeElement;
         const mark = on && root.contains(on) ? {
             row: (on.closest('li[data-id]') || { dataset: {} }).dataset.id, joint: (on.closest('li[data-joint]') || { dataset: {} }).dataset.joint,
-            what: on.dataset.f ? `[data-f="${on.dataset.f}"]` : `[data-act="${on.dataset.act}"]`, value: on.type === 'radio' ? on.value : '',
+            what: on.dataset.f ? `[data-f="${on.dataset.f}"]` : `[data-act="${on.dataset.act}"]${on.dataset.point ? `[data-point="${on.dataset.point}"]` : ''}`, value: on.type === 'radio' ? on.value : '',
         } : null;
         rebuild();
         if (!mark) return;
@@ -1412,7 +1798,7 @@
         if (sign === jointsDrawn) return;
         if (pressing) { again = true; return; }
         jointsDrawn = sign;
-        keepFocus(row, () => { row.querySelector('.dc-joints').innerHTML = items.map((_, i) => jointHtml(items, i, frame)).join(''); });
+        keepFocus(row, () => { row.querySelector('.dc-joints').innerHTML = items.map((_, i) => jointHtml(items, i, frame, !!cut.loop)).join(''); });
     }
 
     /* A box is never written over while it is being typed in. */
@@ -1432,6 +1818,43 @@
         node.classList.toggle('pending', waiting);
     }
 
+    /* The points of the open curved cut. Built again only when their number changes. */
+    function renderLoop(row, cut) {
+        const points = logic.loopPoints(cut), n = points.length, holder = row.querySelector('.dc-points');
+        if (list.point >= n) list.point = -1;
+        if (holder.dataset.n !== String(n)) {
+            if (pressing) again = true;
+            else {
+                holder.dataset.n = String(n);
+                keepFocus(row, () => {
+                    holder.innerHTML = points.map((_, i) => `<button type="button" class="btn small" data-act="point" data-point="${i}" aria-pressed="false" `
+                        + `aria-label="Point ${i + 1} of ${n}">${i + 1}</button>`).join('');
+                });
+            }
+        }
+        const at = list.point, chosen = at >= 0, draft = cut.draft;
+        holder.querySelectorAll('[data-point]').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.point) === at ? 'true' : 'false'));
+        const what = row.querySelector('.dc-point-what');
+        what.classList.toggle('pending', !!draft && !draft.error);
+        putText(what, draft && draft.error ? 'Move, add or remove a point, or put them back as they were.'
+            : !chosen ? `${n} points. Choose one to move it, remove it, or add another after it.`
+            : n <= LOOP_MIN ? `Point ${at + 1} of ${n}. A curved cut needs at least ${LOOP_MIN}, so none can be removed.`
+            : n >= LOOP_MAX ? `Point ${at + 1} of ${n}, the most a curved cut can have.` : `Point ${at + 1} of ${n}.`);
+        row.querySelector('.dc-point-acts').classList.toggle('hidden', !chosen);
+        const label = (act, text, off) => {
+            const b = row.querySelector(`[data-act="${act}"]`);
+            b.setAttribute('aria-label', text);
+            b.disabled = off;
+        };
+        label('point-add', `Add a point after it: point ${at + 1}`, !chosen || n >= LOOP_MAX);
+        label('point-remove', `Remove it: point ${at + 1}`, !chosen || n <= LOOP_MIN);
+        label('point-out', `1 mm towards the part that moves: point ${at + 1}`, !chosen);
+        label('point-in', `1 mm towards the part that stays: point ${at + 1}`, !chosen);
+        row.querySelector('.dc-back').classList.toggle('hidden', !draft || !draft.error);
+        row.querySelector('.dc-crease').classList.toggle('hidden', !canCrease());
+        put(row.querySelector('[data-f="crease"]'), logic.creaseOf(cut));
+    }
+
     function renderValues() {
         for (const cut of list ? list.cuts : []) {
             const row = $('drawList').querySelector(`li[data-id="${cut.id}"]`);
@@ -1441,7 +1864,7 @@
             const fresh = logic.isFresh(cut, answer);
             const open = list.open === cut.id;
             const items = logic.items(cut, answer);
-            const problems = cut.ticked || open ? logic.problems(answer) : [];
+            const problems = cut.ticked || open || (cut.draft && cut.draft.error) ? logic.saidOf(cut, answer) : [];
             const title = id => { const i = (items || []).findIndex(j => j.id === id); return i >= 0 ? logic.jointTitle(items, i) : ''; };
 
             // A box with a number that cannot be used keeps it, and says why, until it is put right.
@@ -1462,15 +1885,18 @@
             // A joint's problem is said beside the joint; with the row shut, here, with its name.
             const listed = new Set(open ? [...row.querySelectorAll('li[data-joint]')].map(n => n.dataset.joint) : []);
             putProblems(row.querySelector('[data-problems=""]'), problems.filter(p => !listed.has(p.joint))
-                .map(p => (p.joint && title(p.joint) ? { ...p, message: `${title(p.joint)}: ${p.message}` } : p)), !fresh);
+                .map(p => (p.joint && title(p.joint) ? { ...p, message: `${title(p.joint)}: ${p.message}` } : p)), !fresh && !(cut.draft && cut.draft.error));
             if (!open) continue;
 
             const posable = logic.isPosable(cut);
-            putNumber(f('moved'), '', logic.num(cut.moved));
-            putNumber(f('tilt-a'), '', logic.num(cut.tilt.a));
-            putNumber(f('tilt-b'), '', logic.num(cut.tilt.b));
-            row.querySelectorAll('[data-f="scope"]').forEach(r => { r.checked = r.value === cut.scope; r.disabled = posable && r.value === 'all'; });
-            row.querySelector('.dc-limb-only').classList.toggle('hidden', !posable);
+            if (cut.loop) renderLoop(row, cut);
+            else {
+                putNumber(f('moved'), '', logic.num(cut.moved));
+                putNumber(f('tilt-a'), '', logic.num(cut.tilt.a));
+                putNumber(f('tilt-b'), '', logic.num(cut.tilt.b));
+                row.querySelectorAll('[data-f="scope"]').forEach(r => { r.checked = r.value === cut.scope; r.disabled = posable && r.value === 'all'; });
+                row.querySelector('.dc-limb-only').classList.toggle('hidden', !posable);
+            }
             const hand = cut.joint.mode === 'hand';
             put(f('kind'), hand ? 'hand' : cut.joint.kind);
             const waiting = !items && cut.ticked;
@@ -1554,16 +1980,23 @@
         if (holding) { again = true; return; }
         const able = CALLS.every(bridge), here = usable(), ready = here && able;
         if (list) list.typed = logic.typedLeft(list.typed, list.cuts, list.answers);
-        const button = $('btnDrawCut');
-        button.disabled = !ready || busy();
-        putText(button, drawing ? 'Stop drawing' : list && list.cuts.length ? 'Draw another cut' : 'Draw a cut');
-        button.setAttribute('aria-pressed', drawing ? 'true' : 'false');
-        button.classList.toggle('active', !!drawing);
-        $('btnDrawLevel').disabled = !ready || busy();
+        const button = $('btnDrawCut'), curve = $('btnDrawCurve'), loop = looping();
+        button.disabled = !ready || busy() || loop;
+        putText(button, drawing && !loop ? 'Stop drawing' : list && list.cuts.length ? 'Draw another cut' : 'Draw a cut');
+        button.setAttribute('aria-pressed', drawing && !loop ? 'true' : 'false');
+        button.classList.toggle('active', !!drawing && !loop);
+        // Not offered by an engine older than this window.
+        curve.classList.toggle('hidden', !able || !bridge('cut_from_loop'));
+        curve.disabled = !ready || busy() || (!!drawing && !loop);
+        putText(curve, loop ? 'Stop drawing' : 'Draw a curved cut');
+        curve.setAttribute('aria-pressed', loop ? 'true' : 'false');
+        curve.classList.toggle('active', loop);
+        $('btnDrawLevel').disabled = !ready || busy() || loop;
+        renderTools(loop);
         putText($('drawState'), message || (!hasModel() ? 'Open a model, then draw a cut on it.'
             : api() && !able ? MISSING : ''));
         $('drawBanner').classList.toggle('hidden', !drawing);
-        putText($('drawBannerText'), drawing && drawing.asked ? 'Working out the cut…' : drawing && drawing.a ? 'Now click the other side' : 'Click one side of the limb');
+        putText($('drawBannerText'), drawing && drawing.asked ? 'Working out the cut…' : loop ? logic.loopBanner(drawing.loop.length) : drawing && drawing.a ? 'Now click the other side' : 'Click one side of the limb');
 
         const some = !!list && list.cuts.length > 0;
         $('drawBody').classList.toggle('hidden', !some);
@@ -1576,12 +2009,26 @@
         const now = verdict(fresh);
         putText($('drawParts'), n ? logic.partsLine(n, list.parts) : '');
         $('drawParts').classList.toggle('pending', !fresh);
-        putText($('drawReady'), now.line);
-        $('drawReady').className = `dc-ready${now.kind ? ` ${now.kind}` : ''}`;
-        $('btnDrawAgain').classList.toggle('hidden', now.kind !== 'error');
-        $('btnDrawMake').disabled = !here || !now.ok || !bridge('make_cuts');
+        // Pressed for Done, Make would drop the points being clicked.
+        putText($('drawReady'), loop ? 'Finish the curved cut first: press Done, or Stop drawing.' : now.line);
+        $('drawReady').className = `dc-ready${now.kind && !loop ? ` ${now.kind}` : ''}`;
+        $('btnDrawAgain').classList.toggle('hidden', now.kind !== 'error' || loop);
+        $('btnDrawMake').disabled = loop || !here || !now.ok || !bridge('make_cuts');
         putText($('btnDrawMake'), making() ? 'Making the cuts…' : logic.makeLabel(n));
         renderSavings(n, now);
+    }
+
+    /* Done, Take back and Follow the crease, while the points of a curved cut are being clicked. */
+    function renderTools(loop) {
+        const n = loop && !drawing.asked ? drawing.loop.length : 0;
+        $('drawLoopTools').classList.toggle('hidden', !loop);
+        $('btnDrawDone').disabled = $('btnDrawBannerDone').disabled = n < LOOP_MIN;
+        $('btnDrawBannerDone').classList.toggle('hidden', !loop);
+        $('btnDrawBack').disabled = !n;
+        $('drawCreaseBox').classList.toggle('hidden', !canCrease());
+        $('drawCreaseHint').classList.toggle('hidden', !canCrease());
+        $('drawCrease').checked = crease;
+        $('drawCrease').disabled = !!drawing && drawing.asked;
     }
 
     function renderSavings(n, now) {
@@ -1640,7 +2087,7 @@
         const m = list.motion[cut.id];
         const mine = list.moving === cut.id;
         const button = box.querySelector('[data-act="motion"]');
-        button.disabled = !usable() || !!list.moving || busy() || Object.values(list.typed).some(t => t.cut === cut.id) || !cut.ticked || !fresh || !bridge('check_motion')
+        button.disabled = !usable() || !!list.moving || busy() || !!cut.draft || Object.values(list.typed).some(t => t.cut === cut.id) || !cut.ticked || !fresh || !bridge('check_motion')
             || logic.problems(answer).some(p => p.level === 'stop');
         putText(button, mine ? 'Checking how far it moves…' : m && m.said ? 'Check again how far it moves' : 'Check how far it moves');
         const old = outOfDate(list, m);
@@ -1705,12 +2152,12 @@
 
     async function make() {
         const fn = bridge('make_cuts');
-        if (!fn || !list || !usable() || busy() || drag) return;
+        if (!fn || !list || !usable() || busy() || drag || looping()) return;
         stopDrawing();
         const mine = list;
         const now = verdict(isFresh());
         if (!now.ok) {
-            if (now.kind === 'wait') { pressed = { of: mine, key: listNow() }; ask(0); }
+            if (now.kind === 'wait' && !ticked().some(c => c.draft)) { pressed = { of: mine, key: listNow() }; ask(0); }
             render();
             return;
         }
@@ -1769,6 +2216,7 @@
         if (key !== listKey) {
             const before = listKey, had = list;
             stopDrawing();
+            visit++;
             drag = null;
             pressed = null;
             shownId = '';
@@ -1790,6 +2238,7 @@
         render();
         paint();
         ask(0);
+        settle(list);           // points changed before the model was left are still to be settled
     }
 
     /* Every model result, and a model closed (null). `view` is how it is being shown: a file
@@ -1809,6 +2258,8 @@
     function leave() {
         stopDrawing();
         clearShown(true);
+        visit++;
+        if (drag && drag.cut) putBack(drag);
         drag = null;
         pressed = null;
         holding = false;
@@ -1841,6 +2292,7 @@
         if (f === 'ticked') { cut.ticked = node.checked; changed(0); return; }
         if (f === 'name') { cut.name = logic.name(node.value, cut.name); node.value = cut.name; changed(); return; }
         if (f === 'scope') { cut.scope = node.value === 'all' ? 'all' : 'limb'; changed(0); return; }
+        if (f === 'crease') { if (cut.loop) changeLoop(cut, { crease: node.checked }); return; }
         if (f === 'kind') { logic.toAuto(cut, node.value); unpick(); changed(0); return; }
         let ok = true;
         if (f === 'fit') ok = logic.edit(cut, answer, jointId, { fit: node.value === 'free' ? 'free' : 'hold' });
@@ -1899,7 +2351,8 @@
             const next = list.cuts[Math.min(at, list.cuts.length - 1)];
             const to = next ? $('drawList').querySelector(`li[data-id="${next.id}"] [data-act="remove"]`) : $('btnDrawCut');
             if (to) to.focus({ preventScroll: true });
-        } else if (act === 'pick') {
+        } else if (act.startsWith('point')) actOnPoint(cut, act, b, e);
+        else if (act === 'pick') {
             list.folded = list.picked === jointId;
             list.picked = list.folded ? '' : jointId;
             render();
@@ -1928,10 +2381,57 @@
         }
     }
 
+    function actOnPoint(cut, act, b, e) {
+        if (!cut.loop || drag) return;
+        const i = list.point, n = logic.loopPoints(cut).length;
+        if (act === 'points-back') {
+            cut.draft = null;
+            list.point = -1;
+            changed(0);
+            focusPoint(cut, 0);
+            return;
+        }
+        if (act === 'point') {
+            const to = Number(b.dataset.point);
+            list.point = i === to ? -1 : to;
+            render();
+            paint();
+            return;
+        }
+        if (i < 0 || i >= n) return;
+        // The second click of a double click does not add, or remove, another.
+        const twice = e.detail > 1;
+        if (act === 'point-remove') { if (!twice) removePoint(cut, i); }
+        else if (act === 'point-add') {
+            if (n >= LOOP_MAX || twice) return;
+            const to = logic.between(cut, list.answers[cut.id], i);
+            list.point = i + 1;
+            changeLoop(cut, { insert: i, to });
+        } else changeLoop(cut, { move: i, to: add(logic.loopPoints(cut)[i], cut.drawn.normal, (act === 'point-out' ? 1 : -1) / per()) });
+    }
+
+    function removePoint(cut, i) {
+        const n = logic.loopPoints(cut).length;
+        if (!(i >= 0 && i < n) || n <= LOOP_MIN) return;
+        list.point = -1;
+        changeLoop(cut, { remove: i });
+        focusPoint(cut, Math.min(i, n - 2));
+    }
+
+    function focusPoint(cut, i) {
+        const to = $('drawList').querySelector(`li[data-id="${cut.id}"] [data-act="point"][data-point="${i}"]`);
+        if (to) to.focus({ preventScroll: true });
+    }
+
     /* ---------- wiring ---------- */
     document.addEventListener('DOMContentLoaded', () => {
         if (!$('drawFold')) return;
-        $('btnDrawCut').addEventListener('click', () => { if (drawing) stopDrawing(); else startDrawing(); });
+        $('btnDrawCut').addEventListener('click', () => { if (drawing) stopDrawing(); else startDrawing(false); });
+        $('btnDrawCurve').addEventListener('click', () => { if (looping()) stopDrawing(); else if (!drawing) startDrawing(true); });
+        $('btnDrawDone').addEventListener('click', finishLoop);
+        $('btnDrawBannerDone').addEventListener('click', finishLoop);
+        $('btnDrawBack').addEventListener('click', takeBack);
+        $('drawCrease').addEventListener('change', () => { crease = $('drawCrease').checked; });
         $('btnDrawLevel').addEventListener('click', addLevel);
         $('btnDrawStop').addEventListener('click', stopDrawing);
         $('btnDrawAgain').addEventListener('click', () => { if (!list || !usable()) return; list.error = ''; list.freshKey = ''; render(); ask(0); asker.again(); });
@@ -1953,6 +2453,13 @@
                 e.preventDefault();
                 // Nothing typed, nothing to take: the joints Meshwright placed stay its own.
                 if (e.target.dataset.typing) onChange(e);
+            }
+            // On a numbered point these take that point away; elsewhere they offer to close the model.
+            if ((e.key === 'Delete' || e.key === 'Backspace') && e.target.dataset.act === 'point') {
+                e.preventDefault();
+                e.stopPropagation();
+                const cut = openCut();
+                if (cut && cut.loop && usable() && !making() && !drag && !e.repeat) removePoint(cut, Number(e.target.dataset.point));
             }
         });
         root.addEventListener('pointerdown', () => { pressing = true; });
@@ -1976,8 +2483,15 @@
             });
         }
         document.addEventListener('keydown', e => {
-            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            const ours = e.key === 'Escape' || (looping() && (LOOP_KEYS.includes(e.key) || undoKey(e)));
+            if (!ours || e.defaultPrevented) return;
             if (document.querySelector('.modal:not(.hidden), .ctx-menu')) return;
+            if (e.key !== 'Escape') {
+                if (!loopKey(e)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
             const v = viewer();
             if (drag && v) v.endDrawnDrag(false);
             else if (drawing) stopDrawing();

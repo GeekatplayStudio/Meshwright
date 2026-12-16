@@ -383,8 +383,9 @@ halves:
   where there is no room, the result says so.
 
 Press **Cut**. Everything the plane does not touch keeps its texture, colours and filaments
-exactly; the new flat faces, holes and pins take the colour of the surface around them. Undo puts
-the model back together.
+exactly; the new flat faces, holes and pins take the colour of the surface around them. A new face is
+filled with even triangles, fine at its edge and larger inside, so it is easy to paint or sculpt
+afterwards. Undo puts the model back together.
 
 **Flat bottom** is for a model that wobbles on the bed or stands on a point or a curve (a ball, a
 statue's round base). Choose how much to cut off (**Cut off the bottom**, 1 mm to start). The card says how big the flat
@@ -438,6 +439,33 @@ can print (the wall round a hole is three of its finest lines, at least 1 mm), a
 settled with a fit test strip (below). Its size does not matter here: to cut a model into parts that
 fit a printer, use **Cut to fit**. With no printer chosen, Meshwright works for a filament printer
 with 0.4 mm lines.
+
+#### Draw a curved cut
+
+A straight cut does not suit every place. Round a shoulder, or along the edge of a collar, a curved cut
+follows the line you choose.
+
+1. Press **Draw a curved cut** and click on the limb where the cut should start. Go on round the limb, one
+   click after another. A drag turns the model between clicks, as always. Each click leaves a numbered
+   dot, and a line joins them; the side that will close the loop is lighter. Dots behind the model are
+   faint. The line under the button says how many points there are and what to do next.
+2. You need at least 4 points, and can have up to 60. Put them closer together where the line bends. Drag a
+   dot to move it. **Take back the last point**, **Backspace** or **Ctrl+Z** removes the last one. **Esc** stops.
+3. Close the loop: click dot 1 again, press **Done**, or press **Enter**. Meshwright moves your points onto
+   the full model and works out the cut. If it cannot use them, it says why and leaves them where they are,
+   so you can move or take back a point and press **Done** again.
+
+The curved cut is then a row in the list like any other, with its curved face, its edge and its joints shown
+on the model. The joints work as they do on a straight cut, but a ball joint and a
+posable ball need a flat face, so they are for straight cuts only. Points are placed with the mouse; with the
+keyboard alone, use **Or add a level cut**. In place of the move and tilt boxes, **Change**
+shows the points by number:
+
+- Drag a dot on the model to move it. If it is faint, turn the model to it first. The cut is worked out again
+  when you let go.
+- Choose a point, on the model or by its number, to **Add a point after it**, **Remove it**, or move it by
+  1 mm towards one part or the other. With the keyboard, **Delete** on a number removes that point.
+- If a change cannot be used, the row says why. Change the points again, or press **Put the points back**.
 
 ### Choosing a joint
 

@@ -62,6 +62,7 @@ EXEMPT = {
     "lookAlong",         # pure read: from the camera to a model point
     "lookAhead",         # pure read: the way the camera faces
     "levelPoint",        # pure read: the pointer, level with a point
+    "drawnSeen",         # ray query: whether the model hides a point of a drawn loop
 }
 
 

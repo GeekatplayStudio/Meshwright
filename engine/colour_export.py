@@ -489,6 +489,19 @@ def _stl_header(palette_rgb) -> bytes:
     return text.encode("ascii")[:80].ljust(80, b" ")
 
 
+def lost_in_stl(triangles) -> np.ndarray:
+    """
+    Which triangles have no width left once an STL's shorter numbers have rounded them: two
+    corners land on one place. Left in, the two either side of such an edge close up into a speck of
+    their own, which other programs count as a separate body. Left out, the rest still meets.
+    """
+    t = np.asarray(triangles, dtype=np.float32)
+    lost = np.zeros(len(t), dtype=bool)
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        lost |= (t[:, i] == t[:, j]).all(axis=1)
+    return lost if not lost.all() else np.zeros(len(t), dtype=bool)
+
+
 def write_stl(mesh, face_rgb, path: str, palette_rgb=None) -> dict:
     """
     Write `mesh` as a binary STL with one colour per triangle (`face_rgb`, (F, 3) uint8).
@@ -503,6 +516,8 @@ def write_stl(mesh, face_rgb, path: str, palette_rgb=None) -> dict:
     records["corners"] = np.asarray(mesh.triangles, dtype=np.float32)
     records["normal"] = np.asarray(mesh.face_normals, dtype=np.float32)
     records["colour"] = 0x8000 | ((rgb[:, 0] >> 3) << 10) | ((rgb[:, 1] >> 3) << 5) | (rgb[:, 2] >> 3)
+
+    records = records[~lost_in_stl(records["corners"])]
 
     folder = os.path.dirname(path)
     if folder and not os.path.isdir(folder):

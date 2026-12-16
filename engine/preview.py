@@ -117,6 +117,87 @@ def binary_layout(preview: dict) -> tuple[list, dict]:
     return arrays, {"bytes": offset, "arrays": entries, "fields": fields}
 
 
+# Flat places with fewer corners inside than this are left as the reduction made them.
+FLAT_CORNERS = 200
+MOST_FLATS = 24
+
+
+def _normals(vertices, faces):
+    """Each face's normal, as long as twice its area."""
+    a = vertices[faces[:, 0]]
+    u, v = vertices[faces[:, 1]] - a, vertices[faces[:, 2]] - a
+    return np.column_stack([u[:, 1] * v[:, 2] - u[:, 2] * v[:, 1], u[:, 2] * v[:, 0] - u[:, 0] * v[:, 2],
+                            u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]])
+
+
+def _flat_places(vertices, faces) -> list:
+    """The planes a good many corners lie in with every face round them, such as a cut face: [(normal, height)]."""
+    vertices = np.asarray(vertices, dtype=np.float64)
+    size = float(np.ptp(vertices, axis=0).max())
+    normal = _normals(vertices, faces)
+    area = np.linalg.norm(normal, axis=1)
+    at = faces.ravel()
+    total = np.bincount(at, np.repeat(area, 3), len(vertices))
+    mean = np.column_stack([np.bincount(at, np.repeat(normal[:, k], 3), len(vertices)) for k in range(3)])
+    long = np.linalg.norm(mean, axis=1)
+    flat = np.flatnonzero((total > 0) & (long >= total * (1 - 1e-6)))
+    out = []
+    if len(flat) < FLAT_CORNERS:
+        return out
+    n = mean[flat] / long[flat, None]
+    middle = vertices.mean(axis=0)
+    high = np.einsum("ij,ij->i", vertices[flat] - middle, n)
+    while len(n) >= FLAT_CORNERS and len(out) < MOST_FLATS:
+        cell = np.column_stack([np.round(n * 500), np.round(high / (size * 2e-4))]).astype(np.int64)
+        _, first, count = np.unique(cell, axis=0, return_index=True, return_counts=True)
+        k = int(np.argmax(count))
+        one, level = n[first[k]], high[first[k]]
+        near = (n @ one > 1 - 1e-5) & (np.abs(high - level) < size * 3e-4)
+        if near.sum() < FLAT_CORNERS:
+            break
+        one = n[near].mean(axis=0)
+        one /= np.linalg.norm(one)
+        out.append((one, float(np.median((vertices[flat[near]] @ one)))))
+        n, high, flat = n[~near], high[~near], flat[~near]
+    return out
+
+
+def _even_flats(vertices, faces, flats):
+    """
+    The reduced copy with its flat places in even triangles again. Corners inside a flat place cost
+    nothing to take away, so they go first, and a cut face comes out as long slivers the model does
+    not have. Its outline stays as reduced; a place this cannot be done for stays as it is.
+    """
+    from engine import cut as CUT
+
+    size = float(np.ptp(vertices, axis=0).max())
+    near = size * 2e-5
+    for normal, level in flats:
+        v = np.asarray(vertices, dtype=np.float64)
+        on = np.abs(v @ normal - level) < near
+        rows = np.flatnonzero(on[faces].all(axis=1))
+        if len(rows) < 8:
+            continue
+        n = _normals(v, faces[rows])
+        t = v[faces[rows]]
+        long = np.linalg.norm(t - np.roll(t, -1, axis=1), axis=2).max(axis=1)
+        rows = rows[(n @ normal > 0.9 * np.linalg.norm(n, axis=1)) | (np.linalg.norm(n, axis=1) < near * long)]
+        if len(rows) < 8:
+            continue
+        was = float((_normals(v, faces[rows]) @ normal).sum())
+        try:
+            loops = CUT._loops(faces[rows], on)
+            made, corners, _ = CUT._cap_meshed(v, [loop[::-1] for loop in loops], normal)
+        except (CUT.CutError, ValueError, IndexError):
+            continue
+        now = _normals(np.vstack([v, corners]), made) @ normal
+        if abs(float(now.sum()) - was) > 1e-4 * abs(was) or len(made) > 8 * len(rows) + 4000:
+            continue
+        vertices = np.vstack([vertices, corners.astype(np.float32)])
+        faces = np.vstack([np.delete(faces, rows, axis=0), made])
+    return vertices, faces
+
+
 def _decimate_block(vertices, faces, uvs, keep):
     """
     One connected block of welded geometry at reduced detail.
@@ -132,6 +213,10 @@ def _decimate_block(vertices, faces, uvs, keep):
     new_v, new_f = fs.simplify(verts32, faces32, target_reduction=reduction)
     new_v = np.asarray(new_v, dtype=np.float32)
     new_f = np.asarray(new_f, dtype=np.int64)
+    if len(faces) >= 20 * FLAT_CORNERS:
+        flats = _flat_places(vertices, faces)
+        if flats:
+            new_v, new_f = _even_flats(new_v, new_f, flats)
 
     return new_v, new_f, uvs
 

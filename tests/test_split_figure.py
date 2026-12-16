@@ -680,15 +680,30 @@ def test_overlapping_pieces_are_said_to_need_joining_first():
     assert "The head is left on" in found["note"] and "Weld pieces" in found["note"]
 
 
+def test_a_separate_body_nearest_the_cut_itself_stays_with_the_rest():
+    """
+    The cut's outline belongs to both sides, so a separate piece nearest to it is a tie, and the
+    cut leaves it below. The proof looked past the outline to the limb's ends, and said "body".
+    """
+    limb = trimesh.creation.box((10, 10, 100))
+    limb.apply_translation((0, 0, 50))
+    body = trimesh.creation.icosphere(subdivisions=3, radius=25)
+    body.apply_translation((32, 0, 58))                    # beside the cut at 50, and nearer the limb's top than its foot
+    fig = trimesh.util.concatenate([limb, body])
+    V, F = np.asarray(fig.vertices, dtype=np.float64), np.asarray(fig.faces, dtype=np.int64)
+    assert _share(fig, {"at": [0, 0, 50], "normal": [0, 0, 1]}) < 0.1, "the cut takes the limb's top half only"
+    assert S._Proof(V, F, fig.volume)(np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, 50.0]), 0.06, np.inf) == ""
+
+
 def test_the_proof_gives_the_answer_the_cut_gives():
     """Planes through random places on figures that fail in every way: the proof, then the cut itself."""
-    rng = np.random.default_rng(5)
     seen = set()
     for fig in (_hugging(3.0, k=2.0, bridge=100, n=16)[0], _figure("up", segments=12, base=True),
-                _figure("up", segments=12, shells=True)):
+                _figure("up", segments=12, shells=True), _figure("T", segments=8, shells=True)):
+        rng = np.random.default_rng(5)
         V, F = np.asarray(fig.vertices, dtype=np.float64), np.asarray(fig.faces, dtype=np.int64)
         inside, _, pitch, _ = S._grid(V, F)
-        for _ in range(60):
+        for _ in range(300):
             n = rng.normal(size=3)
             n = np.round(n / np.linalg.norm(n), 6)
             at = np.round(rng.dirichlet([1, 1, 1]) @ V[F[rng.integers(len(F))]], 6)
@@ -707,3 +722,19 @@ def test_the_proof_gives_the_answer_the_cut_gives():
             assert got == want, (n, at)
             seen.add(got)
     assert {"", "joined", "body", "overlap"} <= seen, "every answer was asked for"
+
+
+@pytest.mark.parametrize("pose", ["down", "T", "up"])
+@pytest.mark.parametrize("extra", [{}, {"base": True}])
+def test_the_head_is_cut_clear_of_the_shoulders(pose, extra):
+    """A slice too low and the head took a thin rim of shoulder with it, too thin to print."""
+    fig = _figure(pose, segments=48, **extra)
+    head = next(c for c in S.suggest(fig.vertices, fig.faces)["cuts"] if c["name"] == "Head")
+    section = fig.section([0, 0, 1], head["at"])
+    loops = sorted((np.ptp(loop, axis=0).max() for loop in section.discrete), reverse=True)
+    assert loops[0] < 12.6                               # the neck is 12 mm across
+
+
+def test_the_head_is_still_found_where_only_the_lower_cut_works():
+    fig = _figure("up", segments=48, shells=True)
+    assert "Head" in [c["name"] for c in S.suggest(fig.vertices, fig.faces)["cuts"]]

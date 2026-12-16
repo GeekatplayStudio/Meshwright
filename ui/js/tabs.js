@@ -53,6 +53,8 @@
         'read_mixing_card', 'fit_mixing_calibration', 'mixing_calibration', 'forget_mixing_calibration',
         // A fit test strip is made from no model, and its answer is about the printer.
         'fit_strip', 'fit_strip_current', 'fit_strip_answer',
+        // What this engine can do with a curved cut: the same for every model.
+        'loop_features',
     ]);
 
     // Quick looks that change nothing, which the card asks for again whenever its tab is
@@ -66,7 +68,7 @@
     // tab is not marked as changed.
     const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options',
         'hollow_preview', 'compare_printers', 'parts_overview', 'figure_cuts',
-        'cut_from_line', 'preview_cuts', 'cuts_savings', 'check_motion']);
+        'cut_from_line', 'cut_from_loop', 'preview_cuts', 'cuts_savings', 'check_motion']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.

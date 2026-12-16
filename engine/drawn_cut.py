@@ -29,6 +29,10 @@ hole. A hand cut off a moving arm therefore moves with the arm and then by its o
 each other and a joint could lie across the crossing. One can be made first and the other
 drawn on the parts.
 
+**A cut can be curved** (engine/curved_face.py): its face is then a height over the plane instead of
+the plane itself. A corner's distance from the cut is all that changes for the steps above; a joint
+stands on a level pad at its own height (`Joint.lift`), and what lies behind it is measured from there.
+
 Nothing here knows about the window, a printer or a file: it takes corners and faces and
 gives corners and faces back.
 """
@@ -39,7 +43,9 @@ import json
 import numpy as np
 
 from engine import connectors as CON
+from engine import curved_face as FACE
 from engine import cut as CUT
+from engine import drawn_loop as LOOP
 from engine import drawn_shells as DS
 from engine import joint_tab as TAB
 from engine import posable as POSE
@@ -76,7 +82,7 @@ def canonical(cut: dict):
                    for item in joint.get("items") or ())
     at, n = cut["at"], cut["normal"]
     return (-float(at[2]), float(at[0]), float(at[1]), *(float(x) for x in n), cut["scope"], joint["mode"],
-            str(joint.get("kind")), items, str(joint.get("fit")))
+            str(joint.get("kind")), items, str(joint.get("fit")), json.dumps(cut.get("loop") or []))
 
 
 # ------------------------------------------------------------------ the model, once
@@ -238,19 +244,27 @@ class Section:
     the model's own zero, as cut._FaceView has them); `cap`: the closed face as triangles in
     the model's own units; `rows`: the faces at the plane; `crossed`: those it cuts;
     `corners`: corners of the model that lie on it.
+
+    `surface` (curved_face.Surface): the face curves by it, over the plane, which is then only what
+    heights are measured from. The limb cut is the one its loop goes round.
     """
 
-    def __init__(self, model: Model, normal, at, scope: str, unit: float):
+    def __init__(self, model: Model, normal, at, scope: str, unit: float, surface=None):
         self.n, self.at = CUT._unit(normal), np.asarray(at, dtype=np.float64).reshape(3)
         self.unit, self.scope, self.model = float(unit), scope, model
+        self.surface = surface
+        if surface is not None:
+            self.n = surface.n
         self.u, self.v = CUT._basis(self.n)
         self.h0 = float(np.dot(self.at, self.n))
-        self.grids, self._behind = {}, {}
+        self.grids, self._behind = {}, {}                # (places tried for joints, what lies behind either side)
         self._folded, self._last = None, {}
         V, F, n = model.V, model.F, self.n
         d = self.distances(V)
         s = np.sign(d).astype(np.int8)
         if not (s > 0).any() or not (s < 0).any():
+            if surface is not None:
+                raise FACE.LoopError(FACE.NOT_ROUND)
             raise CUT.Misses("The cut plane misses the model: move it so it passes through the model, then cut "
                              "again.")
         # One byte a corner, so a million faces are sorted into above, below and at the plane at once.
@@ -261,7 +275,10 @@ class Section:
         sub = F[at_plane]
         self.places, raised = None, np.zeros(len(sub), dtype=bool)
         if scope == "limb":
-            place = CUT._place(V, sub, s, d, n, self.at)
+            try:
+                place = CUT._place(V, sub, s, d, n, self.at if surface is None else surface.loop[0])
+            except CUT.Misses as why:
+                raise (why if surface is None else FACE.LoopError(FACE.NOT_ROUND)) from why
             if place is None:
                 raise CUT.Misses("The cut plane only touches the model: move it so it passes through, then cut "
                                  "again.")
@@ -285,6 +302,7 @@ class Section:
         self._pieces = (V2, F2[on[F2].any(axis=1)], side[on[F2].any(axis=1)])
         self.loops = [V2[lp] for lp in loops]
         self.rings = [self.flat(V2[lp[::-1]]) for lp in loops]
+        self.notes = [] if surface is None else self._goes_round()
         # A hole in the cut face has to be inside an outline of it, all of it, or it is a piece facing inwards
         # that runs through the skin there, and its edge would be closed by neither part.
         outlines = [r for r in self.rings if CON._area(r) > 0]
@@ -293,17 +311,29 @@ class Section:
                                         or any(CUT._cross(hole, np.roll(hole, -1, axis=0), r, np.roll(r, -1, axis=0))
                                                for r in outlines)):
                 raise CUT.CutError(CUT.RUN_THROUGH)
-        tris = CUT._cap(V2, loops, n)
-        self.cap = V2[tris]
+        self.groups = CON.outline_groups(self.rings)
+        self.cap = V2[CUT._cap(V2, loops, n)] if surface is None else self._sheet_cap()
+        if surface is not None:
+            # Where to try a joint is found on an outline of fewer corners; whether it fits there, on all of them.
+            total = sum(area for area, _ in self.groups)
+            for k, (area, own) in enumerate(self.groups):
+                CON.grid_for(self.grids, k, [r[FACE.thinned(r, 600)] for r in own], area, total)
         e = np.cross(self.cap[:, 1] - self.cap[:, 0], self.cap[:, 2] - self.cap[:, 0])
         self.area = float(np.linalg.norm(e, axis=1).sum() / 2) * self.unit ** 2
-        self.groups = CON.outline_groups(self.rings)
         self.thickness = TAB.facing([self.groups[0][1][0]])[1] if self.groups else 0.0
         self.box = (np.min([r.min(axis=0) for r in self.rings], axis=0),
                     np.max([r.max(axis=0) for r in self.rings], axis=0))
 
     def distances(self, points) -> np.ndarray:
-        return CUT._distances(points, self.at, self.n, self.model.size)
+        if self.surface is None:
+            return CUT._distances(points, self.at, self.n, self.model.size)
+        d = self.offset(np.asarray(points, dtype=np.float64)) / self.unit
+        d[np.abs(d) <= CUT.SNAP * max(self.model.size, 1.0)] = 0.0
+        return d
+
+    def offset(self, points) -> np.ndarray:
+        """How far over the cut face points are, along its direction, mm."""
+        return self.height(points) if self.surface is None else self.height(points) - self.surface.lift(self.flat(points))
 
     def flat(self, points) -> np.ndarray:
         """Points of the model in this cut's flat view, mm."""
@@ -312,9 +342,80 @@ class Section:
     def height(self, points) -> np.ndarray:
         return (points @ self.n - self.h0) * self.unit
 
-    def point(self, flat) -> np.ndarray:
-        """A point of the flat view, on the plane in the model."""
-        return (flat[0] * self.u + flat[1] * self.v) / self.unit + self.h0 * self.n
+    def point(self, flat, lift: float = 0.0) -> np.ndarray:
+        """A point of the flat view, on the plane in the model, or `lift` mm over it."""
+        on = (flat[0] * self.u + flat[1] * self.v) / self.unit + self.h0 * self.n
+        return on if not lift else on + lift / self.unit * self.n
+
+    def lift(self, flat) -> float:
+        """How high the cut face is over its plane at a place of the flat view (mm): nought on a flat cut."""
+        return 0.0 if self.surface is None else float(self.surface.lift(np.asarray(flat, dtype=np.float64)[None])[0])
+
+    # ------------------------------------------------------------ only where the face is curved
+    def _goes_round(self) -> list:
+        """
+        Whether the cut is the one the loop was drawn for: its edge passes every point of the loop, and goes
+        through the skin there rather than along it. Raises LoopError; else what to say about it.
+        """
+        surface = self.surface
+        ring = max(self.loops, key=lambda r: abs(CON._area(self.flat(r))))
+        nxt = np.roll(ring, -1, axis=0)
+        off = np.array([CUT._from_segments(p, ring, nxt) for p in surface.loop]) * self.unit
+        k = int(np.argmax(off))
+        if off[k] > max(0.1, 0.004 * surface.size):
+            # One point off the limb bends the face all round, so the furthest off can be another one.
+            raise FACE.LoopError(f"This loop does not follow one part of the model all the way. Look at point {k + 1}, "
+                                 "and at any point you have just moved: each has to be on the same limb, in order "
+                                 "round it.")
+        # Along the skin instead of through it: a patch on one side, with no limb inside.
+        t = self.model.V[self.model.F[self.crossed]]
+        skin = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        size = np.linalg.norm(skin, axis=1)
+        grazes = np.abs(skin @ self.n) > 0.95 * size     # under 18 degrees between the two
+        if size[grazes].sum() > 0.5 * size.sum():
+            raise FACE.LoopError("This loop lies on one side of the model, so the cut would only shave the surface. Turn "
+                                 "the model as you click, so the points go right round the limb.")
+        far = FACE.outside(surface.ring, self.flat(ring))
+        if far.max() > 0.3 * surface.size:
+            return ["The cut goes on round a side where no point was clicked. Look at it there, and add a point to "
+                    "move it."]
+        return []
+
+    def _sheet_cap(self) -> np.ndarray:
+        points, faces = self.sheet()
+        return points[faces]
+
+    def sheet(self, pads=()) -> tuple:
+        """
+        The cut face to look at and to measure by: (corners in the model, faces), with the pads of its joints.
+        An outline of thousands of corners is drawn with some of them; the cut itself is made with all.
+        """
+        whole = [self.flat(r[::-1]) for r in self.loops]
+        if sum(CON._area(r) for r in whole) <= 0:
+            raise CUT.OpenAtCut("The model's surface faces inwards where the cut goes, so the cut face cannot be "
+                                "closed the right way round. Run Repair first, then cut again.")
+        area = sum(max(CON._area(r), 0.0) for r in whole)
+        spacing = FACE.spacing_for(self.surface.size, area, 2000)
+        for room in (400, 200, 100):                     # corners of the outlines, and again as many round the pads
+            most = [max(24, int(room * len(r) / sum(len(q) for q in self.loops))) for r in self.loops]
+            rings = [r[::-1][FACE.thinned(r[::-1], m)] for r, m in zip(self.loops, most)]
+            flat = [self.flat(r) for r in rings]
+            places, faces, corners = FACE.graded(flat, pads, spacing, FACE.SHEET_MOST,
+                                                 lambda p: FACE.padded(self.surface, pads, p), 0.05,
+                                                 max(16, room // max(len(pads), 1)))
+            if len(faces) + sum(corners) <= FACE.SHEET_MOST + 500:
+                break
+        high = FACE.padded(self.surface, pads, places)
+        start = sum(len(r) for r in flat)
+        extra = [faces]
+        for pad, count in zip(pads, corners):            # the pads closed, level
+            ids = np.arange(start, start + count)[::-1]
+            high[ids] = pad.lift
+            extra.append(np.column_stack([np.full(count - 2, ids[0]), ids[1:-1], ids[2:]]))
+            start += count
+        points = (places[:, :1] * self.u + places[:, 1:] * self.v + high[:, None] * self.n) / self.unit + self.h0 * self.n
+        points[:sum(len(r) for r in rings)] = np.vstack(rings)
+        return points, np.vstack(extra)
 
     def behind(self, which: int):
         """
@@ -338,13 +439,23 @@ class Section:
             past = ((self._codes & 3) == 3) & (beside == 0)
             past[self.crossed] = False
             extra = V[F[past]].reshape(-1, 3)
-            extra = _clipped(extra.reshape(-1, 3, 3), self.height(extra) * which)
+            extra = _clipped(extra.reshape(-1, 3, 3), self.offset(extra) * which)
             points = np.vstack([V[used], V2, extra])
             faces = np.vstack([local.reshape(-1, 3), F2[side == which] + len(used),
                                np.arange(len(extra)).reshape(-1, 3) + len(used) + len(V2)])
             eps = 1e-6 * float(max(np.ptp(flat[:, 0]), np.ptp(flat[:, 1])) or 1.0)
-            self._behind[which] = _Behind(self.flat(points), self.height(points) * which, faces, eps)
+            self._behind[which] = _Behind(self.flat(points), self.depths(points, which), faces, eps)
         return self._behind[which]
+
+    def depths(self, points, which: int) -> np.ndarray:
+        """
+        How far points are into the side `which` (mm): from the plane, or on a curved cut from a level that all of
+        that side is past, so that nothing behind a hollow of the face is taken for being in front of it.
+        """
+        return self.height(points) * which if self.surface is None else self.height(points) * which + self._past(which)
+
+    def _past(self, which: int) -> float:
+        return 1.0 - self.surface.span[0] if which > 0 else 1.0 + self.surface.span[1]
 
     def over(self, cap) -> bool:
         """Whether another cut's face lies over this one's, near enough that it could limit its joints."""
@@ -360,7 +471,8 @@ class Section:
         clearance and its wall; or a posable ball's hollow, whose radius goes by how far across the face is
         (joint_ball.plan: at most 1.25 times the way from the ball to the face's furthest edge).
         """
-        return max(DEPTH_MOST_MM, 1.5 * float(np.linalg.norm(self.box[1] - self.box[0]))) + FAR_SPARE_MM
+        most = max(DEPTH_MOST_MM, 1.5 * float(np.linalg.norm(self.box[1] - self.box[0]))) + FAR_SPARE_MM
+        return most if self.surface is None else most + float(max(np.abs(self.surface.span)))
 
     def region(self, flat) -> int | None:
         return _region(self.groups, flat)
@@ -442,6 +554,18 @@ def _region(groups, flat) -> int | None:
     return None
 
 
+HOLES_APART_MM = 0.01    # between the walls of one hole in two pieces that overlap: nothing to a printer
+
+
+def _regions(groups, flat) -> list:
+    """
+    Every separate outline of a cut face a point is on, the largest first: more than one where pieces of the
+    model lie inside one another or overlap.
+    """
+    at = np.asarray(flat, dtype=np.float64).reshape(1, 2)
+    return [k for k, (_, own) in enumerate(groups) if CON._inside(at, *CON._edges(own))[0]]
+
+
 def middle_of(ring) -> np.ndarray:
     """The middle of an outline's area (flat view), or of its corners where that is outside it."""
     x, y = ring[:, 0], ring[:, 1]
@@ -492,6 +616,8 @@ def _nearer(section: Section, other: Section, limit: float) -> bool:
 
 def meet(one: Section, two: Section) -> str | None:
     """"cross" where two cut faces pass through each other, "close" where they all but touch; else None."""
+    if one.surface is not None or two.surface is not None:
+        return _meet_curved(one, two)
     along = np.cross(one.n, two.n)
     size = float(np.linalg.norm(along))
     if size > 1e-9:
@@ -501,6 +627,38 @@ def meet(one: Section, two: Section) -> str | None:
             if (np.minimum(a[:, None, 1], b[None, :, 1]) - np.maximum(a[:, None, 0], b[None, :, 0]) > 0).any():
                 return "cross"
     return "close" if _nearer(one, two, APART_MM) or _nearer(two, one, APART_MM) else None
+
+
+def _meet_curved(one: Section, two: Section) -> str | None:
+    """As `meet`, where a face is curved: each one's small triangles against the other's height."""
+    close = False
+    for a, b in ((one, two), (two, one)):
+        if a.surface is None:                            # a flat face has few triangles, and they are long
+            t = DS.samples(a.cap, max(a.thickness, 1.0) / 40 / a.unit, most=200)[0]
+            points = np.vstack([a.cap.reshape(-1, 3), t])
+            edges = None
+        else:
+            points = a.cap.reshape(-1, 3)
+            k = np.arange(len(points)).reshape(-1, 3)
+            edges = np.vstack([k[:, [0, 1]], k[:, [1, 2]], k[:, [2, 0]]])
+        flat = b.flat(points)
+        off = b.offset(points)
+        if edges is not None:
+            p, q = edges.T
+            go = (off[p] > 0) != (off[q] > 0)
+            p, q = p[go], q[go]
+            if len(p):
+                t = (off[p] / (off[p] - off[q]))[:, None]
+                if CON._inside(flat[p] + t * (flat[q] - flat[p]), *CON._edges(b.rings)).any():
+                    return "cross"
+        # Straight up is further than square to a face that slopes: the slope is allowed for.
+        slope = 1.0 if b.surface is None else np.cos(np.radians(b.surface.steepest_deg))
+        near = (np.abs(off) * slope < APART_MM) & ((flat > b.box[0] - APART_MM) & (flat < b.box[1] + APART_MM)).all(axis=1)
+        if near.any():
+            c, d = CON._edges(b.rings)
+            beside = np.where(CON._inside(flat[near], c, d), 0.0, CON._segment_distance(flat[near], c, d))
+            close = close or bool((np.hypot(off[near] * slope, beside) < APART_MM).any())
+    return "close" if close else None
 
 
 # ------------------------------------------------------------------ 2. the joints
@@ -553,6 +711,10 @@ class Joint:
         self.flip = bool(given.get("flip")) and self.kind != "dowel"
         self.problems, self.limits = [], {}
         self.region = section.region((self.x, self.y))
+        # The curve it stands on and how high its pad is over the cut's plane. A flat cut has neither, nor has the
+        # flat place the fit strip settles its joints on (fit_strip._Flat), which is not a Section.
+        self.surface = getattr(section, "surface", None)
+        self.lift = section.lift((self.x, self.y)) if self.surface is not None else 0.0
 
     # what it is made of
     @property
@@ -596,8 +758,8 @@ class Joint:
     def ok(self) -> bool:
         return not any(p["level"] == "stop" for p in self.problems)
 
-    def _profiles(self):
-        c, depth = self.clearance, self.depth
+    def _profiles(self, looser: float = 0.0):
+        c, depth = self.clearance + looser, self.depth
         r = self.diameter / 2
         if self.kind == "snap":
             return CON.snap_profiles(self.diameter, depth, c, self.settings.technology)[:2]
@@ -605,23 +767,28 @@ class Joint:
             return CON.ball_profiles(self.diameter, c, self.settings.technology)[:2]
         return [(r, 0.0), (r, depth), (0.0, depth)], [(r + c, 0.0), (r + c, depth + c), (0.0, depth + c)]
 
-    def built(self, which: int, start: int):
+    def built(self, which: int, start: int, looser: float = 0.0):
         """
         What this joint puts on the cut face of side `which`: (corners, faces, the ring on the
-        cut face), corners numbered from `start`, in the model's units.
+        cut face), corners numbered from `start`, in the model's units. `looser`: mm more gap round a hole.
         """
         s = self.section
         peg = self.kind != "dowel" and (which > 0) == self.flip
         # A peg and its hole both go into the part that has the hole.
         into = s.n * (which if not peg else -which)
         if self.kind == "tab":
-            tab, slot, _ = TAB.levels(self.width, self.thick, self.depth, self.clearance, self.ridge,
+            tab, slot, _ = TAB.levels(self.width, self.thick, self.depth, self.clearance + looser, self.ridge,
                                       self.settings.technology)
-            return TAB.lofted(tab if peg else slot, (self.x, self.y), self.angle, s.h0 * s.n, s.u, s.v, into, s.unit,
+            return TAB.lofted(tab if peg else slot, (self.x, self.y), self.angle,
+                              s.h0 * s.n if not self.lift else (s.h0 + self.lift / s.unit) * s.n, s.u, s.v, into, s.unit,
                               start, cavity=not peg)
-        male, female = self._profiles()
+        male, female = self._profiles(looser)
         profile = [(a / s.unit, b / s.unit) for a, b in (male if peg else female)]
-        return CON.revolved(profile, s.point((self.x, self.y)), into, s.u, s.v, start, cavity=not peg)
+        return CON.revolved(profile, self.middle(), into, s.u, s.v, start, cavity=not peg)
+
+    def middle(self) -> np.ndarray:
+        """Where it stands on the cut face, in the model."""
+        return self.section.point((self.x, self.y)) if not self.lift else self.section.point((self.x, self.y), self.lift)
 
     def solid(self, hole: int = 0):
         """
@@ -636,7 +803,7 @@ class Joint:
         elif self.kind == "dowel":
             r, depth = self.diameter / 2 / s.unit, self.depth / s.unit
             points, faces, ring = CON.revolved([(r, 0.0), (r, 2 * depth), (0.0, 2 * depth)],
-                                               s.point((self.x, self.y)) - s.n * depth, s.n, s.u, s.v, 0, False)
+                                               self.middle() - s.n * depth, s.n, s.u, s.v, 0, False)
             into = s.n
         else:
             points, faces, ring = self.built(1 if self.flip else -1, 0)
@@ -659,6 +826,17 @@ class Joint:
                 "clearance_mm": round(self.clearance, 4), "ridge": self.ridge, "flip": self.flip,
                 "ok": self.ok, "limits": self.limits, "shape": shape}
 
+    # room for its pad, on a curved cut
+    def _level(self, outline, gap: float) -> bool:
+        """Whether a level pad has room under `outline`, which is `gap` mm from the cut's edge (curved_face.Pad)."""
+        return FACE.Pad(self.surface, outline, (self.x, self.y), self.settings.wall, gap).ok
+
+    def _edge_words(self, gap: float, smaller: str) -> str:
+        if self.surface is None or gap < self.settings.wall + FACE.PAD_SPARE_MM:
+            return f"This {self.word} is too close to the edge. Move it in, or make it {smaller}."
+        return (f"The cut curves too much round this {self.word} to give it a level place to stand. Make it smaller, or move "
+                "it to where the cut is flatter.")
+
     # does it fit
     def settle(self, rooms):
         """
@@ -674,6 +852,10 @@ class Joint:
     def _outside(self) -> bool:
         if self.region is None:
             self.stop("pin_edge", f"This {self.word} is not on the cut face. Move it in.")
+            return True
+        if self.surface is not None and len(_regions(self.section.groups, (self.x, self.y))) > 1:
+            self.stop("pin_edge", f"Two pieces of the model overlap under this {self.word}, so it cannot be made on a "
+                                  "curved cut. Join the pieces first (Weld pieces), or choose No join.")
             return True
         return False
 
@@ -714,11 +896,14 @@ class Joint:
                        for side in self.sides()) - TAB.roof(c) - wall
 
         def edge(width, thick):
-            return _between(TAB.mouth(width, thick, c, here, self.angle), s.rings)
+            outline = TAB.mouth(width, thick, c, here, self.angle)
+            gap = _between(outline, s.rings)
+            return gap if self.surface is None or gap < wall or self._level(outline, gap) else -1.0
 
         # A slot that breaks out of the side has nothing behind it there either: one thing to say, not two.
         if not outside and good and edge(self.width, self.thick) < wall - 1e-6:
-            self.stop("pin_edge", "This tab is too close to the edge. Move it in, or make it narrower.")
+            gap = _between(TAB.mouth(self.width, self.thick, c, here, self.angle), s.rings)
+            self.stop("pin_edge", self._edge_words(gap, "narrower"))
         at_edge = any(p["code"] == "pin_edge" for p in self.problems)
 
         least = TAB.least_depth(self.thick, c, self.ridge, tech)
@@ -769,21 +954,28 @@ class Joint:
         outside = self._outside()
         name = "ball joint" if self.kind == "ball" else self.word
         least_d, most_d = CON._limits(name)[:2]
-        room = -1.0 if outside else float(CON.room(s.rings, here[None])[0])
+        # To the nearest edge of any outline: where pieces overlap, the middle of the inner one is on the cut
+        # face too, and CON.room's even-odd test calls it outside.
+        edge = float(CON._segment_distance(here[None], *CON._edges(s.rings))[0])
+        room = -1.0 if outside else edge
         fits = 2.0 * ((room - wall) * np.cos(np.pi / CON.SEGMENTS) - self.wide)
+        if self.surface is not None:
+            fits = self._widest_level(room, fits, least_d, most_d)
         typed_depth = self.depth if self.kind != "ball" else 0.0
         if not self.diameter:
             try:
                 self.diameter = CON.sizes(room, self.wide, wall, None, name)
             except CON.ConnectorError:
                 self.diameter = least_d
+            if self.surface is not None:
+                self.diameter = max(least_d, min(self.diameter, float(np.floor(fits * 2 + 1e-6) / 2)))
         good = self._between_limits(self.diameter, (least_d, most_d), "across")
         # Where none fits, the size it has (see _settle_tab).
         self.limits = {"diameter_mm": [least_d, float(max(least_d, min(most_d, np.floor(fits * 10 + 1e-6) / 10
                                                                        if fits >= least_d else self.diameter)))]}
         if good and not outside and self.diameter > fits + 1e-6:
-            self.stop("pin_edge", f"This {self.word} is too close to the edge. Move it in, or make it "
-                                  f"{'smaller' if self.kind == 'ball' else 'narrower'}.")
+            self.stop("pin_edge", self._edge_words(room - CON.hole_radius(self.diameter / 2 + self.wide),
+                                                   "smaller" if self.kind == "ball" else "narrower"))
         d = self.diameter
         need = CON.hole_radius(d / 2 + self.wide) + wall - 1e-4     # a side exactly that far off is not behind it
         at_edge = any(p["code"] == "pin_edge" for p in self.problems)
@@ -798,7 +990,6 @@ class Joint:
                                       "or move the cut to a thicker place.")
             if self.ok:
                 # The flat faces meet at the edge nearest the ball, long before its neck stops it.
-                edge = float(CON.room(s.rings, here[None])[0])
                 tilt = min(facts["tilt"], float(np.degrees(np.arcsin(min(1.0, facts["gap"] / max(edge, 1e-9))))))
                 self.note("other", f"This joint will tilt about {tilt:.0f} degrees before the parts touch.")
             return
@@ -826,11 +1017,30 @@ class Joint:
                                "A dowel under 3 mm across is easy to snap: handle it gently.")
 
 
+    def _widest_level(self, room, fits, least, most) -> float:
+        """The widest that also has room for its level pad, to a tenth of a millimetre; -1 where none does."""
+        def good(d):
+            r = CON.hole_radius(d / 2 + self.wide)
+            a = np.arange(CON.SEGMENTS) * (2 * np.pi / CON.SEGMENTS)
+            return self._level(np.column_stack([self.x + r * np.cos(a), self.y + r * np.sin(a)]), room - r)
+
+        lo, hi = int(round(least * 10)), int(np.floor(min(fits, most) * 10 + 1e-6))
+        if hi < lo or not good(lo / 10):
+            return -1.0
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            lo, hi = (mid, hi) if good(mid / 10) else (lo, mid - 1)
+        return lo / 10
+
+
 class Plan:
-    """A cut's joints: `joints`, and what to say about the cut as a whole (`problems`)."""
+    """
+    A cut's joints: `joints`, and what to say about the cut as a whole (`problems`). `pads`: on a curved cut,
+    the level place under each joint that can be made (curved_face.Pad), else None.
+    """
 
     def __init__(self):
-        self.joints, self.problems = [], []
+        self.joints, self.problems, self.pads, self.checked = [], [], None, False
 
     @property
     def said(self) -> list:
@@ -854,8 +1064,10 @@ def rooms_behind(section: Section, others) -> dict:
     for which in (-1, 1):
         parts = []
         for cap in caps:
+            if section.surface is not None:              # only what is on this side of the curve
+                cap = cap[(section.offset(cap.reshape(-1, 3)).reshape(-1, 3) * which > 0).any(axis=1)]
             points = cap.reshape(-1, 3)
-            parts.append(_Behind(section.flat(points), section.height(points) * which,
+            parts.append(_Behind(section.flat(points), section.depths(points, which),
                                  np.arange(len(points)).reshape(-1, 3), 1e-9))
         out[which] = _Lazy(section, which, parts)
     return out
@@ -870,14 +1082,19 @@ class _Lazy:
     def _all(self):
         return _Behinds([self.section.behind(self.which)] + self.parts)
 
+    def _from(self, centre, depth):
+        """A depth as the joint standing at `centre` has it: from its own pad."""
+        s = self.section
+        return depth if s.surface is None else depth - s._past(self.which) - self.which * s.lift(centre)
+
     def within(self, *where):
-        return self._all().within(*where)
+        return self._from(where[0], self._all().within(*where))
 
     def within_box(self, *where):
-        return self._all().within_box(*where)
+        return self._from(where[0], self._all().within_box(*where))
 
     def round_slot(self, *where):
-        return self._all().round_slot(*where)
+        return self._from(where[0], self._all().round_slot(*where))
 
 
 def plan(section: Section, joint: dict, others, settings: Settings, wider=None) -> Plan:
@@ -887,16 +1104,26 @@ def plan(section: Section, joint: dict, others, settings: Settings, wider=None) 
     """
     out = Plan()
     rooms = rooms_behind(section, others)
+    curved = section.surface is not None
+    if curved and joint["mode"] == "auto" and joint["kind"] in ("ball", POSE.KIND):
+        out.problems.append(problem("ball_curved", NEEDS_FLAT.format(_a_ball(joint["kind"]))))
+        return out
     if joint["mode"] == "hand":
         items = joint["items"]
         for item in items:
-            if item["kind"] == POSE.KIND:
+            if item["kind"] == POSE.KIND and curved:
+                out.joints.append(POSE.Posable(section, item, settings))      # drawn, so it can be seen and changed
+            elif item["kind"] == POSE.KIND:
                 out.joints.append(_posable(section, item, rooms, others, settings, wider))
             else:
                 out.joints.append(Joint(section, item, settings))
                 out.joints[-1].settle(rooms)
         balls = [j for j in out.joints if j.kind in ("ball", POSE.KIND)]
-        if balls and section.scope != "limb":
+        if balls and curved:
+            for j in balls:
+                j.problems = []
+                j.stop("ball_curved", NEEDS_FLAT.format(_a_ball(j.kind)))
+        elif balls and section.scope != "limb":
             for j in balls:
                 j.stop("ball_alone", ONE_LIMB.format(_a_ball(j.kind)))
         elif balls and len(out.joints) > 1:
@@ -925,10 +1152,37 @@ def plan(section: Section, joint: dict, others, settings: Settings, wider=None) 
             why = _thin_wall(section, rooms, settings)
             if why:
                 out.problems = [dict(p, message=why) if p["level"] == "stop" else p for p in out.problems]
-    _overlaps(out, settings.wall)
+    _side_by_side(section, out, settings.wall)
     return out
 
 
+def _side_by_side(section, out: Plan, wall: float):
+    """The joints against each other, once: and on a curved cut the pads they stand on."""
+    if out.checked:
+        return
+    out.checked = True
+    _overlaps(out, wall)
+    if section.surface is None:
+        return
+    out.pads = []
+    good = [j for j in out.joints if j.ok and j.kind != POSE.KIND]
+    outlines = [j.outline() for j in good]
+    for i, (j, outline) in enumerate(zip(good, outlines)):
+        # Half the way to the next joint is this one's.
+        edge = _between(outline, section.rings)
+        next_ = min((_between(outline, [other]) / 2 for k, other in enumerate(outlines) if k != i), default=np.inf)
+        pad = FACE.Pad(section.surface, outline, (j.x, j.y), wall, min(edge, next_))
+        if pad.ok:
+            out.pads.append(pad)
+        elif next_ < edge:
+            j.stop("joint_overlap", f"This {j.word} is too close to another joint for a curved cut, where each needs a level "
+                                    "place to stand. Move them apart, or make one smaller.")
+        else:
+            j.stop("pin_edge", j._edge_words(edge, "narrower"))
+
+
+NEEDS_FLAT = ("{} turns, so it needs a flat cut. Draw a line across the limb here instead of a loop, or choose a locking tab "
+              "or pins.")
 ONE_LIMB = "{} joins one limb. Set this cut to go through one limb only, or use pins or a tab."
 
 
@@ -968,22 +1222,58 @@ def _either_way(section, kind, rooms, settings) -> Plan:
     The joints of a cut on Auto: the holes go into the upper part, and where that is too thin for them into
     the lower one instead (`flip`). Where neither takes them, what is wrong is said of the first.
     """
-    def made(flip):
+    def placed(flip, spare=0.0, keyed=True):
         out = Plan()
         if kind == "tab":
-            _auto_tabs(section, rooms, settings, out, flip)
+            _auto_tabs(section, rooms, settings, out, flip, spare)
         else:
-            _auto_round(section, kind, rooms, settings, out, flip)
+            _auto_round(section, kind, rooms, settings, out, flip, spare, keyed)
         return out
 
     def stops(plan):
         return [p["code"] for p in plan.said if p["level"] == "stop"]
+
+    def made(flip):
+        if section.surface is None:
+            return placed(flip)
+        # A pad needs a slope round it as well as its wall, and how wide depends on how the face curves there: the
+        # least first, for the largest joint.
+        first, spares = None, [FACE.PAD_SPARE_MM + 0.05]
+        while spares[-1] * 1.7 < 0.45 * section.thickness:
+            spares.append(spares[-1] * 1.7)
+        for keyed in (True,) if kind == "tab" else (True, False):
+            for spare in spares:
+                if kind != "tab" and keyed and spare != spares[-1] and spare < settings.wall + 2 * FACE.PAD_SPARE_MM:
+                    continue                             # two pads side by side need more than that between the holes
+                out = placed(flip, spare, keyed)
+                _side_by_side(section, out, settings.wall)
+                if out.joints and not stops(out):
+                    if kind != "tab" and not keyed:
+                        out.problems.append(problem("other", ONE_PIN, level="note"))
+                    return out
+                first = first or out
+        narrow = "tab_narrow" if kind == "tab" else "pin_edge"
+        if narrow in stops(first) or "pin_edge" in stops(first):
+            # Too narrow even where no pad is needed: said with the wall as it is, not with the room for the pad.
+            plain = placed(flip, 0.0, False)
+            if not plain.joints and narrow in stops(plain):
+                first = plain
+            else:                                        # nobody placed these, so how to move one is no help
+                first.joints = []
+                first.problems = [problem(narrow, TOO_CURVED.format(
+                    "a locking tab. Use a pin, or make" if kind == "tab" else f"a {WORD[kind]}. Make"))]
+        return first
 
     first = made(False)
     if kind == "dowel" or "pin_deep" not in stops(first):        # a dowel has a hole in both
         return first
     other = made(True)
     return first if stops(other) else other
+
+
+TOO_CURVED = "This cut curves too much to give a level place to {} the loop flatter."
+ONE_PIN = ("There is room for one joint only on this curved cut. The shape of the cut shows which way round the parts go; on "
+           "a nearly flat one, mark them.")
 
 
 def _thin_wall(section, rooms, settings) -> str | None:
@@ -1010,8 +1300,11 @@ def _given(section, spot, name) -> dict:
     return {"id": name, "u": float(spot["x"] - start[0]), "v": float(spot["y"] - start[1])}
 
 
-def _auto_tabs(section, rooms, settings, out: Plan, flip: bool = False):
-    """One tab on each separate outline of the cut: the largest first, where there is most room."""
+def _auto_tabs(section, rooms, settings, out: Plan, flip: bool = False, spare: float = 0.0):
+    """
+    One tab on each separate outline of the cut: the largest first, where there is most room. `spare`: room
+    round it beyond the wall, for the slope of its pad on a curved cut.
+    """
     slot = -1 if flip else 1                             # the side the slots go into
     clearance, total = settings.clearance["tab"], sum(area for area, _ in section.groups)
     without, shallow = 0, None
@@ -1019,8 +1312,11 @@ def _auto_tabs(section, rooms, settings, out: Plan, flip: bool = False):
         if len(out.joints) >= CON.MAX_PINS:
             without += 1
             continue
+        if any(k in _regions(section.groups, (j.x, j.y)) for j in out.joints):
+            continue                                     # a tab goes through this piece already
         spot = TAB.place(own, CON.grid_for(section.grids, k, own, area, total), clearance=clearance,
-                         wall=settings.wall, depth_room=lambda *where: rooms[slot].round_slot(*where, settings.wall),
+                         wall=settings.wall + spare,
+                         depth_room=lambda *where: rooms[slot].round_slot(*where, settings.wall) + spare,
                          technology=settings.technology)
         if spot is None or "shallow" in spot:
             shallow = spot or shallow
@@ -1041,7 +1337,8 @@ def _auto_tabs(section, rooms, settings, out: Plan, flip: bool = False):
                                                     f"{max(shallow['shallow'], 0):.1f} mm is free. Move the cut to a "
                                                     "thicker place, or choose No join."))
     else:
-        _without(out, without, "tab")
+        served = {k for j in out.joints for k in _regions(section.groups, (j.x, j.y))}
+        _without(out, min(without, len(section.groups) - len(served)), "tab")
 
 
 def _without(out, count, word):
@@ -1052,16 +1349,18 @@ def _without(out, count, word):
                                              f"{'them' if many else 'it'} there.", level="note"))
 
 
-def _auto_round(section, kind, rooms, settings, out: Plan, flip: bool = False):
-    """Pins, dowels, snap pins or a ball, placed as cut_plane places them (connectors.plan)."""
+def _auto_round(section, kind, rooms, settings, out: Plan, flip: bool = False, spare: float = 0.0, keyed: bool = True):
+    """Pins, dowels, snap pins or a ball, placed as cut_plane places them (connectors.plan). `spare`: see _auto_tabs."""
     if kind == "ball" and section.scope != "limb":
         out.problems.append(problem("ball_alone", ONE_LIMB.format(_a_ball("ball"))))
         return
-    c, wall, tech = settings.clearance[kind], settings.wall, settings.technology
+    c, wall, tech = settings.clearance[kind], settings.wall + spare, settings.technology
     wide = 2 * c + CON.SNAP_PROUD_MM.get(tech, 0.3) if kind == "snap" else c
     name = {"snap": "snap pin", "ball": "ball joint"}.get(kind, kind)
     sides = (-1, 1) if kind == "dowel" else (-1,) if flip else (1,)
     tried = []
+    if _over_each_other(section):
+        return _round_shared(section, kind, rooms, settings, out, c, flip, name)
 
     def depth_room(point, radius):
         tried.append(True)                               # the face was wide enough to ask
@@ -1069,7 +1368,7 @@ def _auto_round(section, kind, rooms, settings, out: Plan, flip: bool = False):
 
     try:
         pins, without, notes = CON.plan(section.rings, clearance=wide, wall=wall, depth_room=depth_room,
-                                        keyed=kind != "ball", technology=tech, word=name, grids=section.grids)
+                                        keyed=kind != "ball" and keyed, technology=tech, word=name, grids=section.grids)
     except CON.ConnectorError as why:
         out.problems.append(problem("pin_deep" if tried else "pin_edge", str(why)))
         return
@@ -1081,6 +1380,52 @@ def _auto_round(section, kind, rooms, settings, out: Plan, flip: bool = False):
     # What each joint says about itself (a thin pin) is not said again for the cut.
     out.problems += [problem("other", note, level="note") for note in notes if "under 3 mm" not in note]
     _without(out, without, name)
+
+
+def _over_each_other(section) -> bool:
+    """Whether two pieces of the model share some of this cut face: clothes over a body, an arm into a torso."""
+    total = sum(area for area, _ in section.groups)
+    for k, (area, own) in enumerate(section.groups):
+        lo, hi = own[0].min(axis=0), own[0].max(axis=0)
+        for other, (_, rings) in enumerate(section.groups):
+            if other == k or np.any(rings[0].max(axis=0) < lo) or np.any(rings[0].min(axis=0) > hi):
+                continue
+            if CON._inside(CON.grid_for(section.grids, k, own, area, total)[0], *CON._edges(rings)).any():
+                return True
+    return False
+
+
+def _round_shared(section, kind, rooms, settings, out: Plan, clearance: float, flip: bool,
+                  name: str):
+    """
+    Round joints where pieces of the model overlap: the smallest outline first, as a pin in it goes through
+    every piece round it, and each where it is farthest from the edges of them all.
+    """
+    total = sum(area for area, _ in section.groups)
+    edges, served, refused = CON._edges(section.rings), set(), None
+    for k in reversed(range(len(section.groups))):
+        area, own = section.groups[k]
+        points = CON.grid_for(section.grids, k, own, area, total)[0]
+        if k in served or not len(points) or len(out.joints) >= CON.MAX_PINS:
+            continue
+        x, y = points[int(np.argmax(CON._segment_distance(points, *edges)))]
+        made = Joint(section, dict(_given(section, {"x": x, "y": y}, f"auto{len(out.joints) + 1}"), kind=kind,
+                                   clearance_mm=clearance, flip=flip), settings)
+        made.settle(rooms)
+        if made.ok:
+            out.joints.append(made)
+            served |= set(_regions(section.groups, (x, y)))
+        else:
+            refused = refused or made
+    if not out.joints:
+        if refused is None:
+            out.problems.append(problem("pin_edge", CON.too_narrow(settings.wall, name)))
+        else:
+            out.joints.append(refused)                   # it says why
+        return
+    if kind != "ball" and len(out.joints) == 1:
+        out.problems.append(problem("other", CON.NO_KEY, level="note"))
+    _without(out, len(section.groups) - len(served), name)
 
 
 def _overlaps(out: Plan, wall: float):
@@ -1135,6 +1480,79 @@ def holes_meet(one: Plan, two: Plan, wall: float) -> list:
             if np.all(lo - wall < hi2) and np.all(lo2 - wall < hi) and near(m, m2):
                 out.append((a, b))
     return out
+
+
+def through_pads(plan: Plan, other: dict, wall: float) -> list:
+    """
+    The joints of a cut whose holes come within `wall` of the pads of another, curved cut (its row: "section" and
+    "plan"). What lies behind a joint was measured to that cut's face before its own joints stood on it.
+    """
+    section, pads = other["section"], other["plan"].pads
+    if not pads:
+        return []
+    slope = np.cos(np.radians(max(section.surface.steepest_deg, FACE.PAD_STEEP_DEG)))
+    out = []
+    for j in plan.joints:
+        if not j.ok or j.kind == POSE.KIND:
+            continue
+        for side in j.sides():
+            points = j.solid(hole=side)[0]
+            flat = section.flat(points)
+            near = np.any([FACE.outside(pad.outline, flat) < pad.wall + pad.slope for pad in pads], axis=0)
+            off = section.height(points) - FACE.padded(section.surface, pads, flat)
+            smooth = section.offset(points)
+            # Past a face that slopes, straight up is further than square to it.
+            if (near & ((np.abs(off) * slope < wall / 2) | (np.sign(off) != np.sign(smooth)))).any():
+                out.append(j)
+                break
+    return out
+
+
+def way_out(sep, k: int, reach: float) -> bool:
+    """
+    Whether the part over curved cut `k` can be pulled straight off along the cut's direction until the two faces
+    and the longest peg (`reach`, mm) are clear of each other: what the rest of the model has in the way. Only the
+    two parts that meet there: another cut takes its own part out of the way first.
+    """
+    s, cut = sep.sections[k], sep.cuts[k]
+    rim = np.concatenate([s.surface.lift(r) for r in s.rings])
+    travel = float(np.ptp(rim)) + reach + 1.0
+    far = ~sep.near
+    cell_of, piece_of = sep.run_cell[sep.run], sep.piece_cell
+    meshes, masks = [], []                               # both parts' corners, seen along the cut, and whose faces are whose
+    for points, faces, cell, rows in ((sep.model.V, sep.model.F, cell_of, far),
+                                      (sep.V, sep.F, piece_of, np.ones(len(sep.F), dtype=bool))):
+        meshes.append((np.column_stack([s.flat(points), s.height(points)]), faces))
+        mine = []
+        for which in (1, 0):
+            nodes = [int(sep.node_cell[cut["first"] + 2 * g + which]) for g in range(len(cut["groups"]))]
+            mine.append(rows & np.isin(cell, nodes))
+        masks.append(mine)
+    boxes = []
+    for i in (0, 1):
+        ends = []
+        for (p, faces), mine in zip(meshes, masks):
+            on = np.zeros(len(p), dtype=bool)
+            on[faces[mine[i]]] = True
+            if on.any():
+                ends += [p[on].min(axis=0), p[on].max(axis=0)]
+        boxes.append((np.min(ends, axis=0), np.max(ends, axis=0)))
+    # Only where one can come to be over the other: on a big model that is a band round the cut.
+    lift = np.array([0.0, 0.0, travel])
+    low, high = np.maximum(boxes[0][0], boxes[1][0] - lift), np.minimum(boxes[0][1], boxes[1][1])
+    if (low > high).any():
+        return True
+    parts = []
+    for i, most in ((0, high), (1, high + lift)):
+        found = []
+        for (p, faces), mine in zip(meshes, masks):
+            side = np.zeros(len(p), dtype=np.uint8)
+            for axis in range(3):
+                side |= ((p[:, axis] < low[axis]) * (1 << 2 * axis)).astype(np.uint8)
+                side |= ((p[:, axis] > most[axis]) * (2 << 2 * axis)).astype(np.uint8)
+            found.append(p[faces[mine[i] & ((side[faces[:, 0]] & side[faces[:, 1]] & side[faces[:, 2]]) == 0)]])
+        parts.append(np.concatenate(found))
+    return LOOP.in_the_way(*parts, travel) <= LOOP.NARROW_MM
 
 
 # ------------------------------------------------------------------ 3. all the cuts at once
@@ -1221,7 +1639,9 @@ class Separated:
                     loop = np.asarray(lower[where[id(ring)]])
                     node[loop] = nodes + 2 * g
                     node[new_id[loop]] = nodes + 2 * g + 1
-            self.cuts.append({"lower": lower, "upper": upper, "groups": groups, "first": nodes, "rings": rings})
+            # `twin`: which corner above is which below, so both faces can get the same triangles.
+            self.cuts.append({"lower": lower, "upper": upper, "groups": groups, "first": nodes, "rings": rings,
+                              "twin": new_id})
             nodes += 2 * len(groups)
         self.V, self.F, self.source, self.uv, self.used, self.node = V, f, source, uv, used, node
 
@@ -1390,7 +1810,7 @@ class Separated:
         """
         best = (1.0, int(fragment))
         for s, cut in zip(self.sections, self.cuts):
-            a, b = float(s.height(point[None])[0]), float(s.height(near[None])[0])
+            a, b = float(s.offset(point[None])[0]), float(s.offset(near[None])[0])
             if (a > 0) == (b > 0) or a == b:
                 continue
             t = a / (a - b)
@@ -1455,6 +1875,10 @@ class Separated:
                 t = points[faces[cell == self.node_cell[which]]] - at
                 out[which] = out.get(which, 0.0) + float(np.einsum("ij,ij->", t[:, 0],
                                                                     np.cross(t[:, 1], t[:, 2]))) / 6.0
+        if self.sections[0].surface is not None:         # a curved face is not all in one plane with the point
+            t = self.sections[0].cap - at
+            under = float(np.einsum("ij,ij->", t[:, 0], np.cross(t[:, 1], t[:, 2]))) / 6.0
+            out = {0: out[0] + under, 1: out[1] - under}
         return out[0], out[1]
 
     def count(self) -> int:
@@ -1736,6 +2160,49 @@ def _fills(sep: Separated, values, uv):
     return out
 
 
+def _curved_faces(section, cut, pads, joints, holes, points, add) -> list:
+    """
+    Both faces of a curved cut, joints and all: the same triangles for either side outside the pads, and each
+    pad closed round its own side's hole. `points`: every corner so far; `add(corners, node)` takes more.
+    """
+    first = len(points)
+    ids = [np.asarray(loop[::-1], dtype=np.int64) for loop in cut["lower"]]
+    rings = [section.flat(points[i]) for i in ids]
+    area = sum(CON._area(r) for r in rings)
+    if area <= 0:
+        raise CUT.OpenAtCut("The model's surface faces inwards where the cut goes, so the cut face cannot be closed the "
+                            "right way round. Run Repair first, then cut again.")
+    places, faces, edges = FACE.graded(rings, pads, FACE.spacing_for(section.surface.size, area, FACE.FACE_MOST),
+                                       2 * FACE.FACE_MOST + 2 * sum(len(r) for r in rings),
+                                       lambda p: FACE.padded(section.surface, pads, p))
+    outline = sum(len(r) for r in rings)
+    inner = places[outline:]
+    high = FACE.padded(section.surface, pads, inner)
+    at, groups = 0, np.zeros(len(inner), dtype=np.int64)
+    if len(cut["groups"]) > 1:
+        groups = np.array([_region(cut["groups"], p) or 0 for p in inner])
+    for pad, count in zip(pads, edges):                  # level to the last bit, so the joint is closed flat
+        high[at:at + count] = pad.lift
+        at += count
+    corners = (inner[:, :1] * section.u + inner[:, 1:] * section.v + high[:, None] * section.n) / section.unit \
+        + section.h0 * section.n
+    out = []
+    for which in (-1, 1):
+        start = first + (len(inner) if which > 0 else 0)
+        add(corners, cut["first"] + 2 * groups + (which > 0))
+        mine = np.concatenate([i if which < 0 else cut["twin"][i] for i in ids] + [np.arange(len(inner)) + start])
+        out.append(mine[faces] if which < 0 else mine[faces][:, ::-1])
+    every = np.vstack([points, corners, corners])
+    for which in (-1, 1):
+        start = first + (len(inner) if which > 0 else 0)
+        for pad, j, hole, count in zip(pads, joints, holes[which], edges):
+            # `graded` runs a pad's edge clockwise, as a hole; _cap wants it as the faces round it run it.
+            ring = np.arange(start, start + count)
+            out.append(CUT._cap(every, [ring if which < 0 else ring[::-1]], section.n * -which, [hole]))
+            start += count
+    return out
+
+
 LUMP = " lump"                     # carried among a face's values while the balls are made; no value has a space first
 
 
@@ -1797,16 +2264,25 @@ def assemble(sep: Separated, plans, gap: float, *, values=None, uv=None, known=N
         if labels and k in balls:                        # both its faces are reshaped: no flat place is left
             marked.append({"text": "", "labels": [],
                            "notes": ["No label: both faces of a posable ball's cut are rounded."]})
+        elif labels and s.surface is not None:
+            marked.append({"text": "", "labels": [],
+                           "notes": ["No label: the faces of this cut are curved. Write one on by hand."]})
         for j in joints.joints if k not in balls else ():
-            g = _region(cut["groups"], (j.x, j.y))
+            through = _regions(cut["groups"], (j.x, j.y))
+            g = through[0]
             for which in (-1, 1):
-                corners, faces, ring = j.built(which, count)
-                add(corners, cut["first"] + 2 * g + (which > 0))
-                holes[which].append(ring)
-                new_faces.append(faces)
+                # One peg; but a hole in every piece it goes through, or the inner one would fill it.
+                peg = j.kind != "dowel" and (which > 0) == j.flip
+                # Each a hair wider than the last: two walls in one place are one wall to a program that
+                # welds an STL's corners, and the part is no longer closed there.
+                for i, at in enumerate(through[:1] if peg else through):
+                    corners, faces, ring = j.built(which, count, i * HOLES_APART_MM)
+                    add(corners, cut["first"] + 2 * at + (which > 0))
+                    holes[which].append(ring)
+                    new_faces.append(faces)
             if j.kind == "dowel":
                 pins.append((j, cut["first"] + 2 * g))
-        if labels and k not in balls:
+        if labels and k not in balls and s.surface is None:
             from types import SimpleNamespace
 
             clear = [(j.x, j.y, float(np.linalg.norm(j.outline() - (j.x, j.y), axis=1).max())) for j in joints.joints]
@@ -1832,9 +2308,35 @@ def assemble(sep: Separated, plans, gap: float, *, values=None, uv=None, known=N
             # One with no room is used all the same: its note says to write that letter on by hand.
             letters += 1
             marked.append(made)
-        every = np.vstack(points)
-        for which, loops in ((-1, cut["lower"]), (1, cut["upper"])):
-            new_faces.append(CUT._cap(every, loops, s.n * -which, holes[which], islands[which]))
+        if s.surface is not None:
+            new_faces += _curved_faces(s, cut, joints.pads or [], joints.joints, holes, np.vstack(points), add)
+            continue
+        if k in balls:                                   # nothing of these faces is left once the ball is made
+            every = np.vstack(points)
+            new_faces += [CUT._cap(every, cut["lower"], s.n), CUT._cap(every, cut["upper"], -s.n)]
+            continue
+        for g in range(len(cut["groups"])):              # each outline on its own: pieces can overlap
+            of = np.concatenate(nodes)
+
+            def own(rings, which):
+                home = cut["first"] + 2 * g + (which > 0)
+                return [r for r in rings if 2 * np.count_nonzero(of[np.asarray(r)] == home) > len(r)]
+
+            low, up = own(cut["lower"], -1), own(cut["upper"], 1)
+            gaps_in = {which: (own(holes[which], which), own(islands[which], which)) for which in (-1, 1)}
+            first = count
+            faces, corners, beside = CUT._cap_meshed(np.vstack(points), low, s.n, *gaps_in[-1])
+            new_faces.append(faces)
+            add(corners, of[beside])
+            if not any(gaps_in[-1] + gaps_in[1]) and CUT._mirrored(low, up, cut["twin"]):
+                # The same triangles on both sides: less work, and two faces that match.
+                ids = np.concatenate([np.arange(first), np.arange(len(corners)) + count])
+                ids[:len(cut["twin"])] = cut["twin"]
+                new_faces.append(ids[faces][:, ::-1])
+            else:
+                faces, corners, beside = CUT._cap_meshed(np.vstack(points), up, -s.n, *gaps_in[1])
+                new_faces.append(faces)
+            add(corners, np.full(len(corners), cut["first"] + 2 * g + 1))
     local = np.vstack(points)
     node = np.concatenate(nodes)
     new_faces = np.vstack(new_faces)

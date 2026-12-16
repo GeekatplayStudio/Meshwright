@@ -116,3 +116,26 @@ test('a model opened in the viewer has its sharp edges and all its own data', ()
         assert.ok(new THREE.Vector3().fromArray(nor, index[f * 3] * 3).dot(n) > 0.9999);
     }
 });
+
+test('a corner thousands of flat faces share with a wall is not smeared', () => {
+    // A cut face closed as one fan from corner 0, and a wall standing on two of its edges there.
+    const sides = 3000, verts = [0, 0, 0], faces = [];
+    for (let i = 0; i <= sides; i++) {
+        const t = i / sides * Math.PI / 2;
+        verts.push(Math.cos(t), Math.sin(t), 0);
+    }
+    for (let i = 1; i <= sides; i++) faces.push(0, i, i + 1);
+    const up = verts.length / 3;
+    verts.push(0, 0, 1, 1, 0, 1);
+    faces.push(0, up + 1, 1, 0, up, up + 1);        // faces -y or +y, square to the fan
+    const v = new Float32Array(verts), f = new Uint32Array(faces);
+    const lit = Viewer.creased(v, f), grown = Viewer.grown(v, lit.from, 3);
+    assert.equal(lit.normals.length, grown.length);
+    for (let face = 0; face < f.length / 3; face++) {
+        const n = faceNormal(grown, lit.faces, face);
+        for (let k = 0; k < 3; k++) {
+            const at = new THREE.Vector3().fromArray(lit.normals, lit.faces[face * 3 + k] * 3);
+            assert.ok(at.dot(n) > 0.999, `face ${face}, corner ${k}`);
+        }
+    }
+});

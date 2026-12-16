@@ -67,7 +67,7 @@ def test_the_new_tools_are_offered_and_marked_for_what_they_do():
     # What an assistant reads: the cut's fields, the rules of the app, and that nothing is promised.
     for name in ("preview_cuts", "cuts_savings", "check_motion", "make_cuts"):
         text = tools[name].description
-        for word in ('"normal"', '"scope"', '"mode": "hand"', '"posable"', "clearance_mm", "printer_id"):
+        for word in ('"normal"', '"scope"', "loop (optional)", '"mode": "hand"', '"posable"', "clearance_mm", "printer_id"):
             assert word in text, (name, word)
         assert "{CUTS}" not in text and "{RULES}" not in text
     for name in ("preview_cuts", "make_cuts"):
@@ -285,3 +285,31 @@ def test_split_figure_takes_a_posable_ball_through_the_assistant_too(tmp_path):
         assert wrong["success"] is False and "posable ball" in wrong["error"]
 
     _session(work)
+
+
+def test_an_assistant_can_make_a_curved_cut_from_its_loop_alone(tmp_path):
+    """No normal and no point: both come from the loop, and are told. The drawing data stays with the window."""
+    import numpy as np
+
+    figure = _figure("T")
+    path = tmp_path / "figure.stl"
+    figure.export(str(path))
+    turn = np.arange(12) * np.pi / 6
+    out = np.column_stack([np.cos(turn), np.sin(turn), np.zeros(12)])
+    start = np.column_stack([np.zeros((12, 2)), 155 + 2 * np.cos(2 * turn)])
+    place, ray, _ = figure.ray.intersects_location(start, out, multiple_hits=False)
+    collar = {"name": "Collar", "loop": np.round(place[np.argsort(ray)], 3).tolist(), "joint": {"mode": "auto", "kind": "pin"}}
+
+    async def work(client):
+        assert (await _json(client, "load_model", {"path": str(path)}))["success"]
+        shown = await _json(client, "preview_cuts", {"cuts": [collar, WRIST], "printer_id": PRINTER})
+        made = await _json(client, "make_cuts", {"cuts": [collar, WRIST], "printer_id": PRINTER})
+        refused = await _json(client, "preview_cuts", {"cuts": [dict(collar, loop=collar["loop"][:3])]})
+        return shown, made, refused
+
+    shown, made, refused = _session(work)
+    row = shown["cuts"][0]
+    assert row["ok"] and row["frame"]["n"][2] > 0.9 and abs(row["frame"]["origin"][2] - 155) < 3
+    assert "face" not in row and "outline" not in row and len(row["joints"][0]["at"]) == 3
+    assert made["made"]["parts"] == 3
+    assert "at least 4 points" in json.dumps(refused)
