@@ -938,7 +938,7 @@ document.addEventListener('DOMContentLoaded', () => {
             `<button type="button" class="btn" id="btnGuide">Filament and resin guide…</button>
              <p class="kn-keys">Keyboard shortcuts</p><div class="keys">${SHORTCUTS.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')}</div>`,
             [{ label: 'Close', primary: true }]);
-        $('btnGuide').addEventListener('click', () => { closeModal(); window.meshwrightKnowledge.open(); });
+        $('btnGuide').addEventListener('click', () => { closeModal(); window.meshwrightKnowledge.open({ from: $('btnHelp') }); });
     }
     $('btnHelp').addEventListener('click', showHelp);
     const VIEWS = ['top', 'front', 'right', 'iso', 'bottom', 'back', 'left'];

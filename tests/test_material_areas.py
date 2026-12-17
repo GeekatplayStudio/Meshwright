@@ -221,6 +221,54 @@ def test_pieces_that_run_into_each_other_are_counted_once():
     assert M.split(_ball().vertices, _ball().faces, [2.0])["overlap_mm3"] == 0
 
 
+@pytest.mark.parametrize("coat", [False, True])
+def test_where_pieces_run_into_each_other_no_place_is_in_two_parts(coat):
+    import manifold3d as m3
+
+    boxes = [trimesh.creation.box((40, 30, 20)), trimesh.creation.box((40, 30, 20))]
+    boxes[1].apply_translation((22, 5, 3))
+    both = trimesh.util.concatenate(boxes)
+    both.apply_translation((500, 0, 0))
+    out = M.split(both.vertices, both.faces, [2.0, 2.0], add_outside=coat)
+    solids = [m3.Manifold(m3.Mesh64(np.ascontiguousarray(v, np.float64), np.ascontiguousarray(f, np.uint64)))
+              for v, f in out["parts"]]
+    assert all(_solid(p).is_watertight for p in out["parts"]) and all(s.volume() > 0 for s in solids)
+    for i, a in enumerate(solids):
+        for b in solids[i + 1:]:
+            assert (a ^ b).volume() < 1e-3 * min(a.volume(), b.volume())
+    assert sum(out["mm3"]) == pytest.approx(m3.Manifold.batch_boolean(solids, m3.OpType.Add).volume(), rel=1e-4)
+    assert out["pieces"] == 1 and out["buried_parts"] == 0, "the skins go round them both, not between them"
+    low, high = np.vstack([out["parts"][0][0].min(0), out["parts"][0][0].max(0)])
+    assert np.allclose(low + (2 if coat else 0), both.bounds[0], atol=0.2), "where it stood"
+
+
+def test_a_piece_hidden_in_two_that_run_into_each_other_is_left_out_and_counted():
+    three = trimesh.util.concatenate([_ball(), _ball(at=(20, 0, 0)), _ball(3.0)])
+    out = M.split(three.vertices, three.faces, [2.0])
+    assert out["buried_parts"] == 1 and out["overlap_mm3"] > 0 and out["pieces"] == 1
+    assert sum(out["mm3"]) == pytest.approx(_union(_ball(), _ball(at=(20, 0, 0))).volume, rel=1e-6)
+
+
+@pytest.mark.parametrize("pair", [False, True])
+def test_a_speck_inside_out_does_not_stop_the_pieces_being_told_apart(pair):
+    speck = _ball(0.5, at=(3, 0, 0))
+    speck.invert()
+    rest = [_ball()] + ([_ball(at=(20, 0, 0))] if pair else [])
+    both = trimesh.util.concatenate(rest + [speck])
+    out = M.split(both.vertices, both.faces, [2.0])
+    whole = _union(*rest).volume if pair else rest[0].volume
+    assert out["buried_parts"] == 1 and (out["overlap_mm3"] > 0) == pair
+    assert sum(out["mm3"]) == pytest.approx(whole, rel=1e-4) and all(_solid(p).is_watertight for p in out["parts"])
+
+
+def test_pieces_that_cannot_be_made_one_are_said_to_be_unknown(monkeypatch):
+    import manifold3d as m3
+
+    both = trimesh.util.concatenate([_ball(), _ball(at=(20, 0, 0))])
+    monkeypatch.setattr(m3.Manifold, "batch_boolean", lambda *a: (_ for _ in ()).throw(RuntimeError("no")), raising=False)
+    assert M.split(both.vertices, both.faces, [2.0])["overlap_mm3"] is None
+
+
 # ------------------------------------------------------------------ what was asked
 def test_parts_are_named_from_the_outside_in_and_nothing_is_made_up():
     one = M.asked([{"mm": 2, "material": "tpu"}], {"material": "wood"})

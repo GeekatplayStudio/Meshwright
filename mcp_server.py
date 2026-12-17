@@ -1129,7 +1129,7 @@ async def material_preview(ctx: Context, skins: list[dict] | None = None, inside
     anything. Every skin has one thickness all round. add_outside true: the first skin is a coat added on the
     outside, so the model grows by it on every side. materials.parts gives each part's cm3, share and
     thinnest_mm; note says when the model is too thin for some of them; doubts what to look at before printing;
-    overlap_cm3 above 0 means pieces run into each other: offer merge_pieces first.
+    overlap_cm3 above 0: pieces ran into each other and are made one in the file; overlap_unknown: that could not be told, so offer merge_pieces first.
     The model must be a closed solid (repair it first). Ask the person for thicknesses and filaments; do not
     choose for them. export_materials saves it."""
     return await _run(ctx, service.material_preview, skins, inside, add_outside, scale_unit, heavy="materials")

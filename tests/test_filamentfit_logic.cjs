@@ -37,6 +37,13 @@ test('a number may have a comma, and an empty box is no number', () => {
     assert.equal(logic.number('warm'), null);
 });
 
+test('a limit the rules would refuse is not kept, and the reason has its unit', () => {
+    assert.match(logic.refused('wavelength', '99999', [340, 470]), /from 340 to 470 nm, or leave it empty/);
+    for (const typed of ['-300', '0', 'blue']) assert.ok(logic.refused('wavelength', typed, [340, 470]));
+    for (const typed of ['405', '405,5', '', ' ']) assert.equal(logic.refused('wavelength', typed, [340, 470]), '');
+    assert.equal(logic.refused('enclosure', 'open', ['open']), '');
+});
+
 const KIND = {
     id: 'petg', name: 'PETG', varies: ['heat'], counts: { fits: 1, care: 2, no: 1 },
     reasons: [{ level: 'fits', why: 'Takes knocks well.' }, { level: 'care', why: 'Yours is open.' }],
@@ -65,7 +72,9 @@ test('the model is told in plain facts, with what could not be measured', () => 
     assert.match(logic.model(null)[0], /No model is open/);
     const m = { size_mm: [160, 80, 40], parts: 1, fits_plate: true, thin: false };
     same(logic.model(m), ['Your model is 160 × 80 × 40 mm.', 'It fits the plate.']);
-    assert.match(logic.model({ ...m, fits_plate: false, build_mm: [100, 100, 100] }).join(' '), /does not fit the plate \(100 × 100 × 100 mm\)/);
+    const big = { ...m, fits_plate: false, build_mm: [100, 100, 100] };
+    assert.match(logic.tooBig(big), /too big for your printer \(100 × 100 × 100 mm\)\. Cut it into parts or make it smaller first/);
+    assert.equal(logic.tooBig(m) + logic.tooBig(null), '');
     assert.match(logic.model({ ...m, thin: null }).join(' '), /could not be measured/);
     assert.match(logic.model({ ...m, thin: true, thin_share: 0.034, thin_below_mm: 0.8 }).join(' '), /Walls under 0\.8 mm cover 3 %/);
     assert.equal(logic.unknown([]), '');

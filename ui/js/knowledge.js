@@ -343,14 +343,18 @@
         $('knType').innerHTML = option('', 'Every kind') + data.types.filter(t => kinds.has(t.id)).map(t => option(t.id, t.name)).join('');
         $('knMaker').innerHTML = option('', 'Every maker') + data.makers.filter(m => used.has(m.id)).map(m => option(m.id, m.name)).join('');
         $('knCoverage').textContent = logic.coverage(data.coverage);
-        chosen = logic.kept(localStorage.getItem(KEPT), data.products);
+        let raw = null;
+        try { raw = localStorage.getItem(KEPT); } catch { /* nothing kept */ }
+        chosen = logic.kept(raw, data.products);
         return true;
     }
 
     async function open(where = {}) {
-        if (!isOpen()) cameFrom = document.activeElement;
+        if (!isOpen()) cameFrom = where.from || document.activeElement;
         $('knowledge').classList.remove('hidden');
-        if (!await load()) { $('knPage').innerHTML = '<p class="kn-none">The guide could not be opened. Please restart Meshwright.</p>'; return; }
+        let ready = false;
+        try { ready = await load(); } catch { /* said below */ }
+        if (!ready) { $('knPage').innerHTML = '<p class="kn-none">The guide could not be opened. Please restart Meshwright.</p>'; return; }
         if (where.view) view = where.view;
         if (where.kind && types[where.kind]) kind = where.kind;
         draw();

@@ -1263,12 +1263,14 @@ Good to know:
 - Round a sharp edge a thin skin can come out a little thinner than you typed, more so on a big model. The card
   gives the thinnest place when it is noticeably under. On a very big model the thinnest skins are refused, and
   the card says how thick they must be: 0.6 mm works up to about 290 mm each way.
-- A big model with thin skins can take up to a minute and about 4 GB of memory.
+- A big model with thin skins can take a few minutes and about 4 GB of memory. Thicker or fewer skins are quicker.
 - A model in several pieces gets its skins round each piece. Pieces hidden wholly inside another are left out.
-- If pieces run into each other, the card asks you to make them one first: select them in **Separate pieces**,
-  right-click one and choose **Merge into one solid**.
-- The model must be a closed solid; if it is not, the card asks you to **Repair** it first. A model that is
-  already hollow is refused: use it as it was before hollowing.
+- If pieces run into each other, such as an arm pushed into a body, they are made one in the file, so the skins go
+  round them together. Your model is not changed. When Meshwright cannot tell, the card asks you to make them one first: select them in
+  **Separate pieces**, right-click one and choose **Merge into one solid**.
+- The model must be a closed solid; if it is not, the card asks you to **Repair** it first. A model with
+  a closed space inside it is refused. One hollowed with drain holes is only its wall, so there is no inside left
+  to fill: use it as it was before hollowing.
 - Filament colours painted in Colour printing are not used in this file: each part is one filament.
 - Keep your original model. If you open the saved 3MF in Meshwright, it comes back as the whole model you
   started from, without any added coat.
@@ -1789,8 +1791,8 @@ filament or resin for the part you have open and the printer you chose.
 Click a kind to see its reasons and its products. A kind goes where its most suitable product goes, so
 look at the count on the right: *2 of 19 products fit* means the other 17 do not, or need care.
 
-With a model open, its size and thin walls are looked at too. With none, only your answers and the
-printer are used.
+With a model open, its size and thin walls are looked at too. If it is too big for your printer, that is said
+above the groups, which are then only about the material. With none, only your answers and the printer are used.
 
 The rules are fixed, and the same for everybody. They do not work out how strong your part is, and they
 are not a test of it: print a small piece first when it matters. Nothing is chosen for you, and no

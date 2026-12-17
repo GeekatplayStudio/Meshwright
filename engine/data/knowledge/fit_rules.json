@@ -119,9 +119,10 @@
  "food": {
   "label": "Touches food",
   "hint": "Short contact only. Layer lines hold germs.",
-  "no_phrases": ["not FDA conform", "does not recommend", "non-suitable use", "not food-contact", "compliant: no"],
+  "no_phrases": ["not FDA conform", "does not recommend", "non-suitable use", "not food-contact", "compliant: no", "not certified", "not meant for", "not to use"],
+  "yes_phrases": ["FDA 21 CFR", "EU 10/2011", "food safe", "approved to FDA", "certified to FDA", "FDA approved", "approved by FDA", "names FDA among", "compliant: yes", "meet FDA and EU food rules", "meets food-contact requirements", "meant to touch food", "approved for food contact", "safe for food contact", "food contact compliant", "food-contact directives", "guarantees a food-contact certificate", "food contact as yes"],
   "said_no": "The maker says it is not for food.",
-  "said_yes": "Only for short contact: layer lines hold germs, and the nozzle and colour count too. What we hold:",
+  "said_yes": "Only for short contact: layer lines hold germs, and the colour and anything left in the printer count too. What we hold:",
   "silent": "The maker does not say it may touch food."
  },
  "model": {
@@ -130,7 +131,7 @@
  },
  "rules": {
   "use": "what it is made for", "feel": "stiff or bendy", "outdoors": "outdoors", "knocks": "knocks", "load": "weight", "water": "water", "easy": "easy to print", "heat": "heat", "food": "food",
-  "thin": "thin walls", "large": "size", "nozzle": "nozzle heat", "bed": "bed heat", "chamber": "heated chamber", "closed": "closed printer", "wear": "nozzle wear", "feed": "direct drive", "nozzle size": "nozzle size", "width": "filament width", "light": "light", "sold": "no longer sold", "held": "products held"
+  "thin": "thin walls", "large": "size", "nozzle": "nozzle heat", "bed": "bed heat", "chamber": "heated chamber", "closed": "closed printer", "wear": "nozzle wear", "feed": "direct drive", "nozzle size": "nozzle size", "width": "filament width", "light": "the printer's UV light", "sold": "no longer sold", "held": "products held"
  },
  "printer": {
   "closed": ["abs", "abs-fibre", "asa", "asa-fibre", "asa-foam", "hips", "pa6", "pa12", "pc", "pc-blend", "pc-fibre", "pmma", "metal-sinter"],

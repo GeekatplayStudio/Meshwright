@@ -133,7 +133,7 @@
         summary(m) {
             const r = m || {};
             const parts = Array.isArray(r.parts) ? r.parts : [];
-            const lines = parts.filter(p => p.made).map(p => `${p.name}: ${group(p.cm3, 1)} cm³ (${Math.round(p.share * 100)} %)`);
+            const lines = parts.filter(p => p.made).map(p => `${p.name}: ${p.cm3 < 0.05 ? 'under 0.1' : group(p.cm3, 1)} cm³ (${p.share < 0.005 ? 'under 1' : p.share > 0.995 && p.share < 1 ? 'over 99' : Math.round(p.share * 100)} %)`);
             if (r.add_outside && parts.length) lines.push(`The coat makes the model ${logic.mm(parts[0].mm * 2)} mm bigger in every direction.`);
             if (Number(r.pieces) > 1) lines.push(`The inside is in ${r.pieces} separate places. They all print in the same filament.`);
             if (Number(r.buried) > 0) {
@@ -149,8 +149,9 @@
                     warnings.push(`In its thinnest place ${inSentence(p.name)} is ${logic.mm(p.thinnest_mm)} mm, not ${logic.mm(p.mm)} mm.`);
                 }
             }
-            if (Number(r.overlap_cm3) > 0) {
-                warnings.push('Pieces of this model run into each other. Where they do, two parts claim the same place. Make them one first: select them in Separate pieces, right-click one and choose Merge into one solid.');
+            if (Number(r.overlap_cm3) > 0) lines.push('Pieces of this model run into each other, so they are made one in the file. Your model is not changed.');
+            if (r.overlap_unknown) {
+                warnings.push('Meshwright could not tell whether pieces of this model run into each other. If they do, two parts would claim the same place. Make them one first: select them in Separate pieces, right-click one and choose Merge into one solid.');
             }
             for (const d of r.doubts || []) warnings.push(String(d));
             return { lines, warnings, nothing: r.can_save === false ? r.note || 'There is nothing to save.' : '',
@@ -277,6 +278,15 @@
         return n;
     }
 
+    /* A number box drops a comma ("3,5" becomes 35), so this one takes text; logic.parse reads both. */
+    function decimal(hint) {
+        const n = el('input');
+        n.type = 'text';
+        n.inputMode = 'decimal';
+        n.placeholder = hint;
+        return n;
+    }
+
     function select(options) {
         const n = el('select');
         for (const [value, text] of options) {
@@ -316,7 +326,7 @@
         }
         box.appendChild(head);
         const grid = el('div', 'materials-grid');
-        if (name !== 'Inside') grid.appendChild(field(row, 'mm', 'Thickness (mm)', name, number(SKIN.min, SKIN.max, 0.2)));
+        if (name !== 'Inside') grid.appendChild(field(row, 'mm', 'Thickness (mm)', name, decimal(String(SKIN.fallback))));
         grid.appendChild(field(row, 'material', 'Material', name, select([['', 'Not said'], ...MATERIALS.map(m => [m, m])])));
         grid.appendChild(field(row, 'filament', 'Filament no.', name, number(FILAMENT.min, FILAMENT.max, 1)));
         grid.appendChild(field(row, 'infill', 'Infill (%)', name, number(0, 100, 5, 'slicer')));

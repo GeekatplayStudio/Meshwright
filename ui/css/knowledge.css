@@ -109,6 +109,8 @@
 .kf-form select { width: 158px; }
 .kf-limit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .kf-limit small { grid-column: 1 / -1; }
+.modal-card .kf-limit small .kf-no { color: var(--bad); }
+.modal-card p.kf-big { margin: 6px 0 0; padding: 6px 9px; border-left: 3px solid var(--bad); border-radius: 6px; background: var(--bg); color: var(--text); }
 .modal-card p.kf-facts { margin: 6px 0 0; color: var(--text); }
 .kf-group { margin-top: 20px; max-width: 900px; }
 .kf-group > summary { cursor: pointer; padding: 4px 0 6px; border-bottom: 1px solid var(--line); }

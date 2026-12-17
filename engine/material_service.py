@@ -73,9 +73,10 @@ class MaterialMixin:
             names = ["the inside" if n == "Inside" else n for n in missing]
             listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
             note = (f"This model is nowhere thick enough for {listed}: its skins go {deep:g} mm deep from every side. "
-                    "Choose thinner or fewer skins.")
+                    "Choose thinner or fewer skins. If you have hollowed this model, use it as it was before.")
         return {"parts": parts, "add_outside": outside, "pieces": out["pieces"], "closed": out["closed"],
-                "buried": out["buried_parts"], "overlap_cm3": round(out["overlap_mm3"] / 1000.0, 2), "painted": st.paint is not None, "note": note,
+                "buried": out["buried_parts"], "overlap_cm3": round((out["overlap_mm3"] or 0.0) / 1000.0, 2),
+                "overlap_unknown": out["overlap_mm3"] is None, "painted": st.paint is not None, "note": note,
                 "can_save": len(parts) - len(missing) > 1, "doubts": M.doubts(asked), "seconds": out["seconds"]}
 
     def material_preview(self, skins=None, inside=None, add_outside: bool = False, scale_unit: str = "mm",

@@ -411,7 +411,7 @@ def find(text: str = "", form: str = "", maker: str = "", most: int = 60, data: 
     if not words and not form and not maker_id:
         used = {p["maker"] for p in data["products"]}
         out["makers"] = [name for i, name in makers.items() if i in used]
-        out["hint"] = "Search for a kind, a product or a use, such as 'tpu', 'outdoor' or 'prusa petg', to get product ids."
+        out["hint"] = "Search for a kind or a product, such as 'tpu' or 'prusa petg', to get product ids, or for a use, such as 'outdoor', to get kinds."
     if len(found) > most:
         out["more"] = f"{len(found) - most} more; search more narrowly"
     return out

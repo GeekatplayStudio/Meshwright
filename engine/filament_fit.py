@@ -31,6 +31,9 @@ LIMITS = {
     "enclosure": ("enclosed", "open", "optional"), "hardened_nozzle": ("fitted", "optional", "not fitted"),
     "extruder": ("direct drive", "bowden"),
 }
+# What each is called when a number cannot be used, and its unit.
+CALLED = {"nozzle_max": ("the hottest the nozzle gets", " °C"), "bed_max": ("the hottest the bed gets", " °C"),
+          "chamber_max": ("the heated chamber", " °C"), "wavelength": ("the printer's UV light", " nm")}
 LIMIT_KEYS = {"value", "text", "source", "note"}
 FOR = {"fdm": ("nozzle_max", "bed_max", "chamber_max", "enclosure", "hardened_nozzle", "extruder"),
        "resin": ("wavelength",)}
@@ -68,14 +71,13 @@ def _limit(key: str, raw):
         if word not in allowed:
             raise FitError(f"{key} is one of: {', '.join(allowed)}.")
         return word
-    if isinstance(raw, bool):
-        raise FitError(f"{key} must be a number.")
+    name, unit = CALLED[key]
     try:
-        x = float(raw)
-    except (TypeError, ValueError):
-        raise FitError(f"{key} must be a number.") from None
-    if not math.isfinite(x) or not allowed[0] <= x <= allowed[1]:
-        raise FitError(f"{key} must be from {allowed[0]:g} to {allowed[1]:g}.")
+        x = float("nan") if isinstance(raw, bool) else float(raw)
+    except (TypeError, ValueError, OverflowError):
+        x = float("nan")
+    if not allowed[0] <= x <= allowed[1]:
+        raise FitError(f"For {name} ({key}), give a number from {allowed[0]:g} to {allowed[1]:g}{unit}, or leave it empty.")
     return x
 
 
@@ -105,6 +107,8 @@ def problems(known_printers: set[str] | None = None) -> list[str]:
     out += [f"rules: no words for {x}" for x in sorted(used ^ set(r["rules"]))]
     for where, names in [("heat", r["heat"]["soft"]), *r["printer"].items(), *((k, v["kinds"]) for k, v in r["model"].items())]:
         out += [f"{where}: no kind called {k}" for k in names if k not in kinds]
+    out += sorted({f"food: no phrase says whether this is a yes or a no: {f['text']}" for p in knowledge.load()["products"]
+                   for f in p["figures"] if f["field"] == "food" and not _food_word(f["text"])})
     known = known_printers if known_printers is not None else {printers.machine_id(m) for m in printers._embedded()}
     for pid, facts in printer_facts().items():
         if pid not in known:
@@ -201,14 +205,16 @@ def _ends(fig: dict) -> tuple:
 
 
 def _wanted_range(figs: list) -> tuple | None:
-    """The gentlest setting the maker names: the range that starts lowest."""
-    found = [(lo if lo is not None else hi, hi if hi is not None else lo) for lo, hi in map(_ends, figs)]
+    """The gentlest setting the maker names: the range that starts lowest. A highest by itself asks for nothing."""
+    found = [(lo, hi if hi is not None else lo) for lo, hi in map(_ends, figs) if lo is not None]
     return min(found) if found else None
 
 
 def _hot_enough(what: str, figs: list, fact: dict | None) -> dict | None:
     """Can the printer's `what` (nozzle or bed) get as hot as the maker asks?"""
     ask = _wanted_range(figs)
+    if ask is None and figs and what == "bed":
+        return None                                          # "up to 50 °C": a cold bed will do
     if ask is None:
         return _reason(what, "care", f"The maker's {what} temperature is not known to us. Look on the spool.")
     low, high = ask
@@ -344,9 +350,15 @@ def _food(figs: dict) -> dict:
     said = [f["text"] for f in figs.get("food", [])]
     if not said:
         return _reason("food", "no", r["silent"])
-    if any(p in s for p in r["no_phrases"] for s in said):
+    if any(_food_word(s) != "yes" for s in said):                # a no, or words nobody has read yet
         return _reason("food", "no", r["said_no"])
     return _reason("food", "care", f"{r['said_yes']} {said[0].rstrip('.')}.")
+
+
+def _food_word(text: str) -> str:
+    """What a maker's sentence about food comes to: "no", "yes", or "" when none of the phrases held is in it."""
+    r, low = rules()["food"], text.lower()
+    return "no" if any(p.lower() in low for p in r["no_phrases"]) else "yes" if any(p.lower() in low for p in r["yes_phrases"]) else ""
 
 
 def _part_reasons(kind: str, figs: dict, wanted: list, feel: str, hottest, kin: list, model: dict | None) -> list:
@@ -467,6 +479,9 @@ def brief(result: dict, most: int = 12) -> dict:
 
 
 if __name__ == "__main__":
+    import sys
+
+    sys.stdout.reconfigure(encoding="utf-8")
     found = problems()
     print("\n".join(found) or f"No problems. {len(printer_facts())} printers with facts.")
     raise SystemExit(1 if found else 0)

@@ -73,7 +73,11 @@ test('the answer in words', () => {
     const coat = logic.summary({ ...FOUND, add_outside: true, closed: 1, doubts: ['Look here.'] });
     assert.ok(coat.lines.some(l => /4 mm bigger/.test(l)));
     assert.equal(coat.warnings.length, 2);
-    assert.match(logic.summary({ ...FOUND, overlap_cm3: 1.2 }).warnings[0], /Merge into one solid/);
+    const run = logic.summary({ ...FOUND, overlap_cm3: 1.2 });
+    assert.match(run.lines.join(' '), /made one in the file/);
+    assert.equal(run.warnings.length, 0);
+    assert.match(logic.summary({ ...FOUND, overlap_unknown: true }).warnings[0], /Merge into one solid/);
+    assert.match(logic.summary({ ...FOUND, parts: [{ ...PART, share: 0.999 }, { ...INSIDE, cm3: 0.01, share: 0.001 }] }).lines[1], /under 0\.1 cm³ \(under 1 %\)/);
     const none = logic.summary({ ...FOUND, note: 'Too thin.', can_save: false, parts: [PART, { ...INSIDE, made: false }] });
     assert.equal(none.nothing, 'Too thin.');
     assert.equal(none.lines.length, 1, 'a part that is not there has no size');

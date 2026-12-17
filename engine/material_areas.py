@@ -189,38 +189,60 @@ def _voxels(extents_mm, skins, add_outside: bool) -> list[float]:
 
 def expected_seconds(extents_mm, faces: int, skins_mm, add_outside: bool = False) -> float:
     """About how long `split` takes: it follows the grid (the model's size and the thinnest
-    skin) and how many surfaces are made, hardly the triangles. 7 s for each surface on a full
-    grid, three times that where a skin is under two cells thick (measured on 50 to 280 mm
-    models, 4 to 47 s)."""
+    skin) and how many surfaces are made, hardly the triangles. 12 s for each surface on a full
+    grid, three times that where a skin is under two cells thick (measured on 50 to 400 mm
+    models, 4 to 108 s; large flat faces are the slowest, rounded models take about half)."""
     extents = np.asarray(extents_mm, dtype=np.float64)
     skins = [float(s) for s in skins_mm]
     made = list(zip(_voxels(extents, skins, add_outside), skins[1:] if add_outside else skins))
     if add_outside:
         extents = extents + 2 * skins[0]
         made.append((H.voxel_for(extents, skins[0]), skins[0]))
-    return 0.5 + 3e-6 * faces + sum(7.0 * min(1.0, float(np.prod(extents / h)) / H.MAX_CELLS) * (3 if s < 2 * h else 1)
+    return 0.5 + 3e-6 * faces + sum(12.0 * min(1.0, float(np.prod(extents / h)) / H.MAX_CELLS) * (3 if s < 2 * h else 1)
                                     for h, s in made)
 
 
-def _overlap(vertices, faces) -> float:
-    """How much of the model is counted more than once, because pieces of it run into each
-    other: the pieces' volumes added up, less the volume of all of them made one."""
+def _made_one(vertices, faces) -> tuple:
+    """
+    The pieces of a model that run into each other made one, so that skins go round them all
+    and no place is in two parts: (vertices, faces, how much was counted more than once, pieces
+    hidden in others and so gone). As it was, with 0 and 0, where no pieces do: one wholly inside
+    another is `split`'s own to leave out. As it was, with None, when that cannot be told.
+    """
     label, n = H._components(faces, len(vertices))
     if n < 2:
-        return 0.0
+        return vertices, faces, 0.0, 0
     import manifold3d as m3
 
-    v = vertices - (vertices.min(axis=0) + vertices.max(axis=0)) / 2.0
     try:
         solids = []
         for k in range(n):
-            pv, pf = _used_only(v, faces[label == k])
+            pv, pf = _used_only(vertices, faces[label == k])
             solids.append(m3.Manifold(m3.Mesh64(np.ascontiguousarray(pv, dtype=np.float64),
-                                                np.ascontiguousarray(pf, dtype=np.uint64))))
-        one = m3.Manifold.batch_boolean(solids, m3.OpType.Add).volume()
-        return max(0.0, sum(s.volume() for s in solids) - one)
+                                                np.ascontiguousarray(pf, dtype=np.uint64))).as_original())
+        if any(s.status() != m3.Error.NoError for s in solids):
+            return vertices, faces, None, 0
+        # Facing inwards (the wall of a closed space, a speck inside out): kept as it is, for `split` to judge.
+        inwards = np.isin(label, [k for k, s in enumerate(solids) if s.volume() <= 0])
+        solids = [s for s in solids if s.volume() > 0]
+        if not solids:
+            return vertices, faces, None, 0
+        one = m3.Manifold.batch_boolean(solids, m3.OpType.Add)
+        mesh = one.to_mesh64()
+        seen = {int(i) for i, many in zip(mesh.run_original_id, np.diff(mesh.run_index)) if many}
+        hidden = [s for s in solids if s.original_id() not in seen]
+        twice = sum(s.volume() for s in solids) - one.volume()
+        if twice - sum(s.volume() for s in hidden) <= 1e-6 * one.volume():
+            return vertices, faces, 0.0, 0
+        v, f = np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts).astype(np.int64)
+        if not len(f) or not H._closed(f):
+            return vertices, faces, None, 0
+        if inwards.any():
+            iv, i = _used_only(vertices, faces[inwards])
+            v, f = np.vstack([v, iv]), np.vstack([f, i + len(v)])
+        return v, f, twice, len(hidden)
     except Exception:                                   # noqa: BLE001 - either manifold3d may refuse a piece
-        return 0.0
+        return vertices, faces, None, 0
 
 
 def grown(vertices, faces, coat_mm: float, *, unit_mm: float = 1.0) -> dict:
@@ -297,7 +319,8 @@ def split(vertices, faces, skins_mm, *, add_outside: bool = False, unit_mm: floa
     each part (None for the inside); whole: (the part whose first faces are the model's own,
     how many), pieces (separate insides), closed (air spaces a coat shuts in), buried_parts
     (pieces wholly inside another, left out: the parts around them fill their place),
-    overlap_mm3 (what pieces running into each other share; mm3 counts it once), seconds}. `add_outside`: the first skin is added on the outside.
+    overlap_mm3 (what pieces running into each other shared: they are made one here; None when that
+    could not be told), seconds}. `add_outside`: the first skin is added on the outside.
     """
     began = time.perf_counter()
     skins = [float(s) for s in skins_mm]
@@ -310,6 +333,9 @@ def split(vertices, faces, skins_mm, *, add_outside: bool = False, unit_mm: floa
     # Worked out about the model's middle, and put back: far from the origin digits are lost.
     middle = (v.min(axis=0) + v.max(axis=0)) / 2.0 if len(v) else np.zeros(3)
     v = v - middle
+    v, f, overlap, hidden = _made_one(v, f)
+    if overlap:
+        own_v = v + middle
     inner = skins[1:] if add_outside else skins
     depths = np.cumsum(inner)
     extents = (v.max(axis=0) - v.min(axis=0)) * unit if len(v) else np.zeros(3)
@@ -371,8 +397,6 @@ def split(vertices, faces, skins_mm, *, add_outside: bool = False, unit_mm: floa
         else:
             parts.append((rv, rf))
     size = [_volume(*r) * unit ** 3 for r in rounds] + [0.0]
-    overlap = _overlap(v, f) * unit ** 3
-    size[own] -= overlap                                # counted once, as it is printed
     volumes = [a - b for a, b in zip(size, size[1:])]
     # Too few surfaces: the deepest one made is the last skin there is, and what lies within
     # it is that skin, so the skins after it and the inside are not there.
@@ -380,7 +404,7 @@ def split(vertices, faces, skins_mm, *, add_outside: bool = False, unit_mm: floa
     return {"parts": parts + [None] * missing, "mm3": volumes + [0.0] * missing,
             "thinnest_mm": thinnest + [None] * (len(skins) + 1 - len(thinnest)),
             "whole": (own, len(f)), "pieces": pieces, "closed": closed,
-            "buried_parts": buried_parts, "overlap_mm3": round(overlap, 3),
+            "buried_parts": buried_parts + hidden, "overlap_mm3": None if overlap is None else round(overlap * unit ** 3, 3),
             "seconds": round(time.perf_counter() - began, 2)}
 
 

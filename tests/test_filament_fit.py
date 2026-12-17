@@ -49,7 +49,7 @@ def test_a_wrong_fact_is_reported(monkeypatch):
         ENDER: {"sources": src, "nozzle_max": {"value": 3000, "source": "spec"}, "bed_max": {"value": 100, "source": "?"},
                 "enclosure": {"text": "maybe", "source": "spec"}, "speed": {"value": 1, "source": "spec"}}})
     said = "\n".join(FF.problems())
-    for words in ("not in printers.json", "nozzle_max must be from", "names no source", "enclosure is one of", "no fact called speed"):
+    for words in ("not in printers.json", "(nozzle_max), give a number from 150 to 600 °C", "names no source", "enclosure is one of", "no fact called speed"):
         assert words in said
 
 
@@ -83,10 +83,24 @@ def test_every_food_statement_held_has_been_read():
         for f in p["figures"]:
             if f["field"] == "food":
                 (no if FF._food({"food": [f]})["level"] == "no" else care).add(f["text"])
-    says_no = re.compile(r"not recommend|non-?suitable|not suitable|unsuitable|not food|not for food|not FDA|: no\b|must not|never", re.IGNORECASE)
+    says_no = re.compile(r"not recommend|non-?suitable|not suitable|unsuitable|not food|not for food|not FDA|: no\b|must not|never|not certified|not meant|not to use", re.IGNORECASE)
     assert no and care
     assert not [t for t in care if says_no.search(t)], "The maker says no: add its words to no_phrases"
     assert all(says_no.search(t) for t in no)
+    assert FF._food({"food": [{"text": "Maker says: ask us."}]})["level"] == "no", "words nobody has read are no yes"
+
+
+def test_a_highest_bed_alone_asks_for_no_heat():
+    assert FF._hot_enough("bed", [{"max": 50}], {"value": 45}) is None
+    assert FF._hot_enough("bed", [{"max": 50}], None) is None
+    assert FF._hot_enough("bed", [{"min": 60, "max": 80}], {"value": 45})["level"] == "no"
+    assert FF._hot_enough("nozzle", [], {"value": 250})["level"] == "care"
+
+
+def test_a_limit_that_cannot_be_is_refused_in_words():
+    for raw in (9999, -5, "hot", True, float("nan"), 10 ** 400):
+        with pytest.raises(FF.FitError, match="the hottest the nozzle gets .* from 150 to 600 °C, or leave it empty"):
+            FF._limit("nozzle_max", raw)
 
 
 # ------------------------------------------------------------------ the groups
@@ -193,7 +207,7 @@ def test_the_persons_own_figure_goes_before_the_makers(monkeypatch):
     ({"feel": "soft"}, "feel is one of"),
     ({"hottest_c": "warm"}, "must be a number"),
     ({"hottest_c": 9000}, "must be from"),
-    ({"limits": {"nozzle_max": 9000}}, "must be from"),
+    ({"limits": {"nozzle_max": 9000}}, "give a number from 150 to 600 °C"),
     ({"limits": {"speed": 3}}, "no limit called"),
     ({"limits": {"enclosure": "ajar"}}, "is one of"),
 ])

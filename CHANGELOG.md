@@ -2,7 +2,9 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
-## [Unreleased]
+## [2.21.0] - 2026-12-16
+
+**A filament and resin guide, and models printed in several materials from outside to inside.**
 
 ### Added
 - **Filament and resin guide**, under **?** (Help): what each kind of material is good for, its drawbacks,
