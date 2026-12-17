@@ -121,7 +121,7 @@ def test_a_part_joined_to_both_sides_is_refused():
 def test_a_ball_with_nothing_to_split_says_so():
     ball = trimesh.creation.icosphere(subdivisions=3, radius=30)
     found = S.suggest(ball.vertices, ball.faces)
-    assert found["cuts"] == [] and "Cut it by hand" in found["note"]
+    assert found["cuts"] == [] and "Suggest cuts" in found["note"]
 
 
 def test_the_service_splits_the_figure_with_joints_in_one_undo(svc):

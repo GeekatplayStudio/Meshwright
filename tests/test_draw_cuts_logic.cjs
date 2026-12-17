@@ -496,6 +496,9 @@ test('a row says its joint in a line', () => {
     assert.equal(logic.describe(cut, answered(cut)), 'Locking tab, 10 × 6 mm');
     cut.scope = 'all';
     assert.equal(logic.describe(cut, answered(cut)), 'Locking tab, 10 × 6 mm, through the whole model');
+    cut.scope = 'main';
+    assert.equal(logic.describe(cut, answered(cut)), 'Locking tab, 10 × 6 mm, through the whole model, small bits left on');
+    same(['all', 'main', 'limb', 'else', undefined].map(logic.scopeOf), ['all', 'main', 'limb', 'limb', 'limb']);
     const pins = arm();
     logic.toAuto(pins, 'pin');
     const two = answered(pins, { joints: ['j1', 'j2'].map(id => jointSaid({ id, kind: 'pin', diameter_mm: 5 })) });
@@ -866,7 +869,7 @@ test('the page: shut until wanted and remembered, in the Cut card, every id ther
     assert.ok(html.indexOf('js/cut.js') < html.indexOf('js/draw_cuts.js'));
     const section = card.slice(card.indexOf('id="cutDrawPart"'), card.indexOf('id="cutFigurePart"'));
     for (const text of [section, source.slice(source.indexOf('*/'))]) {
-        assert.doesNotMatch(text, /Suggest|cut_to_fit|build_mm/, 'nothing of a later stage, nor of a plate');
+        assert.doesNotMatch(text, /cut_to_fit|build_mm/, 'nothing of a plate: cuts come from the shape alone');
     }
 });
 
@@ -1911,6 +1914,92 @@ test('a file answered for after its model was left does not reach the next one',
     await s.run();
     assert.equal(s.called('preview_cuts').length, 0);
     assert.equal(s.nodes.btnDrawOpen.disabled, false);
+});
+
+/* ---------------- cuts Meshwright suggests ---------------- */
+const SUGGESTED = { success: true, parts: 3, notes: ['Tail: no joint fits there, so it is for gluing. A larger model leaves room for one.'], cuts: [
+    { id: 's1', name: 'Base', normal: [0, 0, -1], at: [0, 0, 4], scope: 'main', joint: { mode: 'auto', kind: 'tab' } },
+    { id: 's2', name: 'Tail', normal: [0, 1, 0], at: [0, 30, 60], scope: 'limb', joint: { mode: 'auto', kind: 'none' } },
+] };
+
+function suggesting(answer = SUGGESTED) {
+    const s = filing();
+    s.win.pywebview.api.suggest_cuts = async (...args) => { s.env.calls.push(['suggest_cuts', ...plain(args)]); return typeof answer === 'function' ? answer() : JSON.parse(JSON.stringify(answer)); };
+    s.draw.refresh({ operation: 'x', state_id: 1 }, {});
+    s.press = async () => { s.nodes.btnDrawSuggest.fire('click'); await s.run(); };
+    return s;
+}
+
+test('suggested cuts go into the list, ticked and looked at, and nothing is cut', async () => {
+    const s = suggesting();
+    assert.ok(!s.nodes.btnDrawSuggest.classList.contains('hidden'));
+    await s.press();
+    same(s.called('suggest_cuts').map(c => c.slice(0, 3)), [['suggest_cuts', false, 'mm']]);
+    same(s.called('preview_cuts').at(-1)[1].map(c => [c.name, c.scope, c.joint.kind]), [['Base', 'main', 'tab'], ['Tail', 'limb', 'none']]);
+    assert.match(s.nodes.drawState.textContent, /^2 cuts suggested\. Tail: no joint fits there.*Keep, change or remove each one below\. Nothing is cut yet\.$/);
+    assert.equal(s.called('make_cuts').length, 0);
+    assert.equal(s.nodes.btnDrawSuggest.disabled, false);
+});
+
+test('asked again, the suggestions nobody touched are replaced and the others stay', async () => {
+    let posable = false;
+    const s = suggesting(() => JSON.parse(JSON.stringify(posable ? { ...SUGGESTED, cuts: SUGGESTED.cuts.map(c => c.name === 'Tail' ? { ...c, joint: { mode: 'auto', kind: 'posable', fit: 'hold' } } : c) } : SUGGESTED)));
+    await s.cut();
+    const own = s.called('preview_cuts').at(-1)[1][0].name;
+    await s.press();
+    posable = true;
+    s.nodes.drawPosable.checked = true;
+    await s.press();
+    assert.equal(s.called('suggest_cuts').at(-1)[1], true);
+    same(s.called('preview_cuts').at(-1)[1].map(c => [c.name, c.joint.kind]), [[own, 'tab'], ['Base', 'tab'], ['Tail', 'posable']]);
+});
+
+test('a suggestion that was changed is the person\'s own, and is not taken away or given twice', () => {
+    const [base, tail] = SUGGESTED.cuts.map((c, i) => { const cut = logic.opened(`c${i + 1}`, i + 1, { ...c, use: true }); cut.suggested = logic.asCame(cut); return cut; });
+    tail.name = 'Tail of the cat';
+    same(logic.touched([base, tail]).map(c => c.name), ['Tail of the cat']);
+    base.ticked = false;
+    same(logic.touched([base, tail]).length, 2);
+    assert.ok(logic.sameFace(tail, logic.opened('', 0, SUGGESTED.cuts[1]), 100));
+});
+
+test('a suggestion that was moved is not suggested beside itself', async () => {
+    const s = suggesting();
+    await s.press();
+    const size = 100, [base, tail] = SUGGESTED.cuts;
+    const cut = { ...logic.opened('c1', 1, { ...tail, use: true }), place: { at: tail.at, normal: tail.normal } };
+    logic.move(cut, -4, 1);
+    assert.ok(!logic.sameFace(cut, logic.opened('', 0, tail), size) && logic.stillThere([cut], tail, size));
+    assert.ok(!logic.stillThere([cut], base, size) && !logic.stillThere([logic.opened('c2', 2, tail)], tail, size));
+    await s.press();
+    assert.equal(s.called('preview_cuts').at(-1)[1].length, 2);
+});
+
+test('no place to cut, a refusal and a model left meanwhile are each said or dropped', async () => {
+    const none = suggesting({ success: true, cuts: [], parts: 1, notes: ['No natural place to cut was found: nothing narrow parts this model. Draw a line or a loop where you want the cut.'] });
+    await none.press();
+    assert.match(none.nodes.drawState.textContent, /^No natural place to cut was found/);
+    assert.ok(none.nodes.drawBody.classList.contains('hidden'));
+    const bad = suggesting({ success: false, error: 'This model is too thin or too open to find places to cut.' });
+    await bad.press();
+    assert.match(bad.nodes.drawError.textContent, /too thin or too open/);
+    let go;
+    const left = suggesting(() => new Promise(r => { go = () => r(SUGGESTED); }));
+    left.nodes.btnDrawSuggest.fire('click');
+    await settled();
+    assert.equal(left.nodes.btnDrawSuggest.disabled, true);
+    assert.match(left.nodes.btnDrawSuggest.textContent, /Looking/);
+    left.to('b');
+    go();
+    await left.run();
+    assert.equal(left.called('preview_cuts').length, 0);
+});
+
+test('an engine that cannot suggest cuts is not asked to', () => {
+    const s = filing();
+    assert.ok(s.nodes.btnDrawSuggest.classList.contains('hidden') && s.nodes.drawPosableBox.classList.contains('hidden'));
+    assert.match(read('app.py'), /def suggest_cuts\(self, posable: bool = False, scale_unit: str = "mm", printer_id: str = ""\)/);
+    assert.match(read('ui/js/tabs.js'), /suggest_cuts: 'Suggesting cuts'/);
 });
 
 test('the cuts just made can be saved from the result, and are the engine\'s to give', async () => {

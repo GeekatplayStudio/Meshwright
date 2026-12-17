@@ -315,6 +315,9 @@ def test_the_queued_notice_names_both_jobs_and_both_models_in_plain_words(two):
         assert q["title"] == "Queued: Repair on b.stl"
         assert q["body"] == "It starts by itself as soon as Simplify on a.stl has finished."
         assert "retopology" not in q["label"].lower()
+        after = events[events.index(q) + 1:]
+        assert [(e["operation"], e["tab_id"]) for e in after if e.get("state") == "begun"] == [("repair", "t2")], \
+            "a job that says nothing more must still take its notice away"
     finally:
         ws.close()
     assert queued_words("Simplify", None, "another job", None) == (

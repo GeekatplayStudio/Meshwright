@@ -11,6 +11,7 @@ kept is for the step on screen only, and goes when the model changes.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import weakref
@@ -24,7 +25,7 @@ MAX_DRAWN = 24                   # cuts made together; more can be drawn on the 
 MAX_KEPT = 200                   # cuts in a file: those of a whole list, ticked or not
 MAX_JOINTS = 24                  # placed by hand on one cut
 MODES = ("auto", "hand")
-SCOPES = ("limb", "all")
+SCOPES = ("limb", "main", "all")        # one limb; everything but small bits (engine/cut_main.py); everything
 JOINTS = ("none", "tab", "pin", "dowel", "snap", "ball", "posable")
 FITS = ("hold", "free")          # Poseable, Free
 # make_cuts measures how far its posable balls tilt up to this many faces to look at (faces times
@@ -81,7 +82,8 @@ class DrawCutMixin:
                 raise DrawCutError(f"{name}: the cut needs a point on the model.")
             scope = str(c.get("scope") or "limb").lower()
             if scope not in SCOPES:
-                raise DrawCutError(f"{name}: choose whether it cuts this limb only, or the whole model.")
+                raise DrawCutError(f"{name}: choose whether it cuts this limb only (limb), the whole model but not small bits "
+                                   "(main), or the whole model (all).")
             if loop and scope != "limb":
                 raise DrawCutError(f"{name}: a loop cuts the one limb it goes round. Draw a line to cut the whole model.")
             out.append({"id": str(c.get("id") if c.get("id") is not None else f"c{k + 1}"), "name": name, "normal": n,
@@ -239,7 +241,8 @@ class DrawCutMixin:
                 continue
             if curve is not None:
                 c = dict(c, normal=curve.n, at=curve.at)
-            key = (tuple(c["normal"].tolist()), tuple(c["at"].tolist()), c["scope"], unit, *which)
+            # (rounded: the window gives a direction back a hair off)
+            key = (tuple(np.round(c["normal"], 12).tolist()), tuple(c["at"].tolist()), c["scope"], unit, *which)
             if curve is not None:
                 key = (*key, tuple(map(tuple, curve.loop.tolist())))
             if key not in kept["sections"]:
@@ -437,7 +440,7 @@ class DrawCutMixin:
             model, _, groups, which = self._fine_model(st, kept, [curve])
             try:
                 section = D.Section(model, curve.n, curve.at, "limb", curve.unit, curve)
-                key = (tuple(curve.n.tolist()), tuple(curve.at.tolist()), "limb", curve.unit, *which,
+                key = (tuple(np.round(curve.n, 12).tolist()), tuple(curve.at.tolist()), "limb", curve.unit, *which,
                        tuple(map(tuple, curve.loop.tolist())))
                 kept["sections"][key] = section          # the preview that follows asks for this very one
                 below, above = D.Separated(model, [section], groups=groups).volumes()
@@ -583,6 +586,43 @@ class DrawCutMixin:
                 raise DrawCutError(str(why)) from why
             return {"success": True, "normal": curve.n.tolist(), "at": curve.at.tolist(), "loop": curve.loop.tolist(),
                     "notes": notes + said}
+
+    def suggest_cuts(self, posable: bool = False, scale_unit: str = "mm", printer_id: str = "") -> dict:
+        """
+        Cuts that take this model apart where it is narrow (engine/cut_places.py): its base, head, arms, legs, or
+        whatever stands out from a scene or a machine. `cuts` are as preview_cuts and make_cuts take them, best first,
+        every one worked out on the model itself together with the others, so they can all be made as they are: none
+        crosses another, and each has the joint that fits (a locking tab, else a pin, else none; with `posable`,
+        posable balls where they fit). `notes` say in plain words what was left out and why. Changes nothing: the
+        person accepts, changes or removes each.
+        """
+        from engine import split_auto as S
+        from engine import suggested as G
+
+        with self.lock:
+            st = self._require()
+            unit = self._unit_mm(scale_unit)
+            kept = self._draw_kept(st)
+            try:
+                if kept.get("places") is None:
+                    kept["places"] = G.places(np.asarray(st.mesh.vertices, dtype=np.float64), st.mesh.faces)
+            except S.SplitError as why:
+                raise DrawCutError(str(why)) from why
+            # Asked for again with nothing changed, the answer is the same.
+            key = (unit, bool(posable), self._joint_settings(printer_id).key())
+            given = kept.setdefault("suggested", {})
+            if key not in given:
+                given[key] = G.fitted(
+                    kept["places"], lambda asked: self._planned(st, self._drawn(asked), unit, printer_id), unit, bool(posable),
+                    lambda told: any(told["section"].refused(j) for j in told["plan"].joints))
+            cuts, parts, notes = copy.deepcopy(given[key])
+            if not st.mesh.is_watertight:
+                holes = "This model has holes or loose surfaces, which can hide places to cut. "
+                notes = [*notes, holes + "Repair it first for the best suggestions."] if cuts else [
+                    "No natural place to cut was found. " + holes + "Repair it, then press Suggest cuts again."]
+            self.log(f"Suggested {len(cuts)} cut{'' if len(cuts) == 1 else 's'}" + (": " + ", ".join(c["name"] for c in cuts)
+                                                                                    if cuts else ""), "ok" if cuts else "warn")
+            return {"success": True, "cuts": cuts, "parts": parts, "notes": notes}
 
     @staticmethod
     def loop_features() -> dict:

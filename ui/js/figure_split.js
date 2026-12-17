@@ -45,7 +45,7 @@
     const UNITS = ['mm', 'cm', 'in'];
     const UNDO = 'Undo takes the whole split back in one step.';
     const PRINTERS = 'To print parts on different printers, see A printer for each part on the Export card.';
-    const NOTHING = 'No head, arms or legs were found to cut off. Cut it by hand with Cut into parts above.';
+    const NOTHING = 'No head, arms or legs were found to cut off. Try Suggest cuts under Draw cuts above, or cut it by hand with Cut into parts.';
     const FAILED_FIND = 'The figure could not be looked at just now. Try Find again; if it keeps failing, '
         + 'run Repair first, then Find.';
     const FAILED_SPLIT = 'The split did not work. Nothing was changed. Untick the cut named in the message, or '

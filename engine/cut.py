@@ -222,16 +222,42 @@ def _segments(vertices, faces, s, d):
     return rows[ok], pts[ok, 0], pts[ok, 1]
 
 
-def _place(vertices, faces, s, d, n, near, fixed=None):
+class _Outlines:
     """
-    For a cut through one place only: the faces the plane crosses fall into separate
-    outlines (an arm, the body, the other arm), joined only where the plane crosses an
-    edge or passes through a corner, so a coarse armpit does not join arm and body. The
-    outline nearest `near` is cut, with every outline inside it (the inner wall of a
-    hollow limb). `fixed` (one per face): parts already cut off, never cut again.
-    Returns (which faces to cut, which corners belong to it, how many outlines there
-    are, which flat faces go above the cut though they face nowhere), or None when the plane crosses nothing. Raises CutError where shells overlap.
+    The separate outlines the plane cuts, joined only where it crosses an edge or passes through a corner:
+    `rows` the faces (of those given) with a piece `p`-`q` of one, `f` their corners, `ring` which outline it
+    is of, out of `rings`; `p2`, `q2` the pieces flat, `area` each outline's, signed, and `outer` the sign of
+    those that go round material. `skirt`: faces the plane only touches. `raised`: see _lying_edges.
     """
+
+    def __init__(self, rows, p, q, f, ring, n, skirt, raised):
+        self.rows, self.p, self.q, self.f, self.ring, self.skirt, self.raised = rows, p, q, f, ring, skirt, raised
+        self.rings = int(ring.max()) + 1
+        # Each outline flat: its signed area (outlines one way, the walls of hollows the other).
+        u, w = _basis(n)
+        self.p2 = np.column_stack([p @ u, p @ w])
+        self.q2 = np.column_stack([q @ u, q @ w])
+        self.area = np.bincount(ring, weights=(self.p2[:, 0] * self.q2[:, 1] - self.q2[:, 0] * self.p2[:, 1]) / 2,
+                                minlength=self.rings)
+        self.outer = np.sign(self.area[int(np.argmax(np.abs(self.area)))]) or 1.0
+
+    def inside(self, point, which) -> bool:
+        """Whether `point` (2D) is inside outline `which`: a ray along +u crosses it an odd number of times."""
+        m = self.ring == which
+        a, b = self.p2[m], self.q2[m]
+        straddle = (a[:, 1] > point[1]) != (b[:, 1] > point[1])
+        t = (point[1] - a[straddle, 1]) / (b[straddle, 1] - a[straddle, 1])
+        x = a[straddle, 0] + t * (b[straddle, 0] - a[straddle, 0])
+        return int(np.count_nonzero(x > point[0])) % 2 == 1
+
+    def around(self, which) -> list:
+        """The outlines round outline `which`, the nearest first."""
+        at = self.p2[np.flatnonzero(self.ring == which)[0]]
+        return sorted((k for k in range(self.rings) if k != which and self.inside(at, k)), key=lambda k: abs(self.area[k]))
+
+
+def _outlines(vertices, faces, s, d, n, fixed=None) -> "_Outlines | None":
+    """The outlines of the cut (see _Outlines); None when the plane crosses nothing. `fixed`: see _place."""
     from scipy import sparse
     from scipy.sparse.csgraph import connected_components
 
@@ -267,22 +293,25 @@ def _place(vertices, faces, s, d, n, near, fixed=None):
                               shape=(len(rows) + len(keys),) * 2)
     _, label = connected_components(graph, directed=False)
     ring = np.unique(label[: len(rows)], return_inverse=True)[1]
-    rings = int(ring.max()) + 1
-    # Each outline flat: its signed area (outlines one way, the walls of hollows the other).
-    u, w = _basis(n)
-    p2 = np.column_stack([p @ u, p @ w])
-    q2 = np.column_stack([q @ u, q @ w])
-    area = np.bincount(ring, weights=(p2[:, 0] * q2[:, 1] - q2[:, 0] * p2[:, 1]) / 2, minlength=rings)
-    outer = np.sign(area[int(np.argmax(np.abs(area)))]) or 1.0
+    return _Outlines(rows, p, q, f, ring, n, skirt, raised)
 
-    def inside(point, which):
-        """Whether `point` (2D) is inside outline `which`: a ray along +u crosses it an odd number of times."""
-        m = ring == which
-        a, b = p2[m], q2[m]
-        straddle = (a[:, 1] > point[1]) != (b[:, 1] > point[1])
-        t = (point[1] - a[straddle, 1]) / (b[straddle, 1] - a[straddle, 1])
-        x = a[straddle, 0] + t * (b[straddle, 0] - a[straddle, 0])
-        return int(np.count_nonzero(x > point[0])) % 2 == 1
+
+def _place(vertices, faces, s, d, n, near, fixed=None):
+    """
+    For a cut through one place only: the faces the plane crosses fall into separate
+    outlines (an arm, the body, the other arm), joined only where the plane crosses an
+    edge or passes through a corner, so a coarse armpit does not join arm and body. The
+    outline nearest `near` is cut, with every outline inside it (the inner wall of a
+    hollow limb). `fixed` (one per face): parts already cut off, never cut again.
+    Returns (which faces to cut, which corners belong to it, how many outlines there
+    are, which flat faces go above the cut though they face nowhere), or None when the plane crosses nothing. Raises CutError where shells overlap.
+    """
+    lines = _outlines(vertices, faces, s, d, n, fixed)
+    if lines is None:
+        return None
+    rows, p, q, f, ring, rings = lines.rows, lines.p, lines.q, lines.f, lines.ring, lines.rings
+    p2, q2, area, outer, inside, skirt = lines.p2, lines.q2, lines.area, lines.outer, lines.inside, lines.skirt
+    u, w = _basis(n)
 
     # The outline nearest `near` (measured where it is, not at its faces' middles), an outer one.
     mid = (p + q) / 2
@@ -300,15 +329,10 @@ def _place(vertices, faces, s, d, n, near, fixed=None):
         if away < _from_segments(near, p, q) * (1 - 1e-9) and not inside((near @ u, near @ w), best):
             raise Misses(ONLY_TOUCHES)
 
-    def around_of(which):
-        """The outlines round outline `which`, the nearest first."""
-        at = p2[np.flatnonzero(ring == which)[0]]
-        return sorted((k for k in range(rings) if k != which and inside(at, k)), key=lambda k: abs(area[k]))
-
     def loose(which):
         """Whether it is in the hollow of another piece, clear of its wall: the two do not touch, and cannot be joined."""
-        round_it = around_of(which)
-        if not round_it or np.sign(area[round_it[0]]) == np.sign(area[which]) or not around_of(round_it[0]):
+        round_it = lines.around(which)
+        if not round_it or np.sign(area[round_it[0]]) == np.sign(area[which]) or not lines.around(round_it[0]):
             return False
         mine, wall = ring == which, ring == round_it[0]
         return not _cross(p2[mine], q2[mine], p2[wall], q2[wall])
@@ -336,9 +360,9 @@ def _place(vertices, faces, s, d, n, near, fixed=None):
     pick = np.isin(ring, chosen)
     only = np.zeros(len(faces), dtype=bool)
     only[rows[pick]] = True
-    corners = np.zeros(count, dtype=bool)
+    corners = np.zeros(len(vertices), dtype=bool)
     corners[f[pick].ravel()] = True
-    return only, corners, int(np.count_nonzero(np.sign(area) == outer)), raised
+    return only, corners, int(np.count_nonzero(np.sign(area) == outer)), lines.raised
 
 
 LOOSE_INSIDE = ("One piece of the model lies loose inside the hollow of another where this cut goes, so it cannot cut just "

@@ -90,7 +90,7 @@ test('what an answer means: a list, the engine\'s note when nothing is found, or
     const note = 'No head, arms or legs were found to cut off: the figure may be one solid shape. Cut it by hand on the Cut card.';
     same(logic.found({ success: true, cuts: [], parts: 1, note }), { rows: [], message: note, kind: 'note' });
     assert.equal(logic.found({ success: true, cuts: [] }).message, logic.NOTHING, 'no note: still says what to do');
-    assert.match(logic.NOTHING, /Cut it by hand/);
+    assert.match(logic.NOTHING, /Try Suggest cuts under Draw cuts above, or cut it by hand/);
     same(logic.found({ success: false, error: 'Open a model first.' }), { rows: [], message: 'Open a model first.', kind: 'error' });
     const none = logic.found(null);
     assert.equal(none.kind, 'error');

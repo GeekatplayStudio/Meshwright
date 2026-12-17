@@ -241,7 +241,7 @@ _DOING = {
     "recover": "Recovery", "make_printable": "Make printable",
     "cut_plane": "Cut", "cut_flat_bottom": "Cut flat bottom", "cut_to_fit": "Cut to fit",
     "figure_cuts": "Find the parts", "split_figure": "Split the figure",
-    "make_cuts": "Make the cuts", "cuts_savings": "What the cuts save", "check_motion": "Check the motion",
+    "suggest_cuts": "Suggest cuts", "make_cuts": "Make the cuts", "cuts_savings": "What the cuts save", "check_motion": "Check the motion",
     "fit_strip": "Fit test strip",
     "lay_out": "Lay out", "weld_pieces": "Weld pieces",
     "overhang": "Show overhangs", "orient": "Stand for printing", "add_plinth": "Plinth",
@@ -678,14 +678,23 @@ class Workspace:
         """
         Hold `heavy` for one heavy operation on `tab_id` (the active tab if None).
         A request that has to wait is told so with a progress event of state
-        "queued", carrying the tab it is for and what it waits for. Before the
-        operation starts, the memory budget is enforced with its tab excluded: an
+        "queued", carrying the tab it is for and what it waits for. When the
+        wait is over one of state "begun" follows, for the notice to go: quick looks
+        send nothing else. Before the operation starts, the memory budget is enforced with its tab excluded: an
         operation on a tab other than the one on screen needs room too (§4.4).
         """
         tab_id = tab_id if tab_id is not None else self.active
         tab = self.tabs.get(tab_id) if tab_id else None
 
+        told = []
+
+        def begun():
+            if told:
+                told.clear()
+                self._raw_progress(state="begun", operation=operation, tab_id=tab_id)
+
         def queued(holder):
+            told.append(True)
             other = self.tabs.get(holder.get("tab_id"))
             what = _DOING.get(holder.get("operation"), "another job")
             mine = _DOING.get(operation, "This")
@@ -701,11 +710,13 @@ class Workspace:
                 tab.pins += 1
         try:
             with self.heavy.hold(operation, tab_id, on_queued=queued) as outer:
+                begun()
                 if outer:
                     with contextlib.suppress(Exception):
                         self.enforce_budget(f"before {operation}", exclude={tab_id})
                 yield
         finally:
+            begun()
             if tab is not None:
                 with self._lock:
                     tab.pins -= 1

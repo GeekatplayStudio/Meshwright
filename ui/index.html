@@ -764,7 +764,10 @@
                             <div class="cut-part" id="cutDrawPart">
                                 <details class="colour-sub draw-cuts" id="drawFold" data-fold="draw-cuts">
                                     <summary>Draw cuts <span class="card-sub">across a wrist, a neck or a waist</span></summary>
-                                    <p class="hint">Draw a line across a limb to cut it there. Each cut gets a joint, so the parts go back together. Draw as many as you like and change them first: nothing is cut until you press Make.</p>
+                                    <p class="hint">Draw a line across a limb to cut it there, or let Meshwright suggest where. Each cut gets a joint, so the parts go back together. Change them as you like first: nothing is cut until you press Make.</p>
+                                    <button type="button" id="btnDrawSuggest" class="btn wide hidden" disabled
+                                            title="Finds the narrow places where this model parts well: its base, head, arms, legs, or whatever stands out from it. They go in the list below, for you to keep, change or remove.">Suggest cuts</button>
+                                    <label class="check hidden" id="drawPosableBox" title="Where there is room for one. The other cuts get a locking tab or a pin."><input type="checkbox" id="drawPosable"><span>Posable balls for the head, arms and legs</span></label>
                                     <button type="button" id="btnDrawCut" class="btn wide" disabled aria-pressed="false"
                                             title="Click one side of a limb, then the other">Draw a cut</button>
                                     <button type="button" id="btnDrawCurve" class="btn wide hidden" disabled aria-pressed="false"

@@ -351,6 +351,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             return;
         }
+        if (ev.state === 'begun') {                      // its turn has come: the notice that it waits goes
+            if (!pageLoad) dismissToast(key);
+            return;
+        }
         // start and stop have to agree on the set, or a job he ignored would still
         // count down the one he is actually walking for.
         if (walker() && WALKS_FOR.has(ev.operation)) {

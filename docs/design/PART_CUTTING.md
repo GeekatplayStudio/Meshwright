@@ -1,8 +1,8 @@
 # Cutting a model into parts
 
-**Status: partly built.** December 2026, in 2.20.0. Built: straight and curved drawn cuts, the locking tab, the full-motion
-ball, the savings line, the fit test strip and cut recipes. Planned: Follow the crease and suggested cuts. Where this page and
-the app differ, the app and the [guide](../USER_GUIDE.md) are right.
+**Status: partly built.** December 2026, in 2.22.0. Built: straight and curved drawn cuts, the locking tab, the full-motion
+ball, the savings line, the fit test strip, cut recipes and suggested cuts (flat ones). Planned: Follow the crease, and
+curved cuts among the suggestions. Where this page and the app differ, the app and the [guide](../USER_GUIDE.md) are right.
 
 Meshwright's own code and this design are open source under the [MIT licence](../../LICENSE). Anyone may use, change
 and share them. The libraries Meshwright uses keep their own licences, listed in [LICENSES.md](../LICENSES.md).
@@ -173,11 +173,34 @@ Meshwright uses that for that printer from then on.
 
 | Step | What happens | Today |
 |---|---|---|
-| **1. Find parts** | Head, arms, legs, and other places where the shape narrows or creases | Head, arms and legs |
+| **1. Find parts** | A base, head, arms, legs, and other places where the shape narrows or creases | Yes, where it narrows |
 | **2. Suggest one cut at each** | A curved face along the crease, or a flat cut where there is no crease | Flat cuts |
 | **3. Suggest joints** | Fixed or posable, with the room checked | Yes |
-| **4. Show everything** | Cuts, joints and savings. **The person changes or accepts** | Cuts are listed |
+| **4. Show everything** | Cuts, joints and savings. **The person changes or accepts** | Yes |
 | **5. Cut once** | All together, one Undo | Yes |
+
+**How places are found** (`engine/cut_places.py`). The model is filled in on a grid of small cubes.
+
+1. **A base** is wide slices low down and much less within three slices above. One level cut goes just over its top, through
+   everything that stands on it. The rest of the search is on the model without it, so legs are free at the foot.
+2. **Narrow places.** The grid is sliced from 21 directions. Each slice's separate pieces are linked to those they touch in the
+   next slice. A link whose removal parts the model is a place one flat cut can go. One walk over that graph finds them all.
+3. **Worth.** The cut's area is compared with the size of the part it takes off: a head on a neck scores 0.3, a ball cut in half
+   1.9, and 0.5 is the limit. A part comes off a body (15% of the model or more), or off another part where both are 5% or more.
+   So a leg comes off at the hip and is not cut again at the ankle.
+4. **Together.** Cuts are chosen best first, leaving out any that would cross one chosen already. Then the model is looked at
+   again with those cuts made, up to three times, because an arm held by a bag is free once the bag is off.
+
+**How they are settled** (`engine/suggested.py`). The grid only proposes. All the cuts are worked out together by the code that
+previews and makes drawn cuts. Where one does not work, up to five other planes at the same place are tried, then a little further
+out and in, then through everything the plane crosses (a lock of hair beside the neck). What still fails is left out. Where cuts
+cross each other, that is put right first: the one that crosses most moves or goes. Then each gets the first joint that fits:
+posable if asked for, tab, pin, none; where a part would be held fast between two joints, one of them goes.
+
+**Small bits stay on** (`engine/cut_main.py`). A level cut just over a real base also crosses every brick and stone that stands a
+little higher: on the models tried it made up to 90 crumbs. So the base cut goes through the whole model except where what it
+would take off is under 2% of the model's volume. A base that only comes off in such bits is not suggested. A hand-drawn cut can
+do the same.
 
 The result is a set of parts. Meshwright does not check them against a printer or cut them again. The person decides what
 to do next: change a cut, add one, or place the parts their own way.
@@ -221,7 +244,8 @@ their own.
 
 ## 7. Stages
 
-Stages 1 and 2 are built, and the loop tool and the cut recipes of stage 3, with no print tests yet. One thing in them differs: Split a figure has no single
+Stages 1 and 2 are built, the loop tool and the cut recipes of stage 3, and flat suggested cuts of stage 4, with no print
+tests yet. One thing in them differs: Split a figure has no single
 **Fixed pose** or **Posable** choice; each limb's joint is chosen on its own.
 
 | Stage | What people get | Finished when |

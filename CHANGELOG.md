@@ -2,6 +2,30 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.22.0] - 2026-12-17
+
+**Meshwright suggests where to cut any model, not only a plain figure.**
+
+### Added
+- **Suggest cuts**, in Draw cuts: looks at the model from every side and lists the places where it parts well.
+  It works on a figure on a base, a scene with bags and props, an animal or a machine. The base comes off
+  first, just above its top, so legs can come off too. The cuts are in the list like ones you drew, for you to
+  keep, change or remove, and nothing is cut until you press Make.
+- Every suggestion is tried on the model itself, together with the others: none of them cross, and each has
+  the joint that fits there (a locking tab, else a pin, else none, with a line saying what is left to glue).
+  Tick **Posable balls for the head, arms and legs** for a figure you want to pose.
+- Parts are called Head, Arm or Leg only where that is clear, and otherwise by where they are: Right side, Back,
+  Top.
+- A drawn cut can go **Through the whole model, small bits left on**: just over a rough base it no longer
+  takes every stone off as a crumb. The suggested base cut uses it.
+- MCP: `suggest_cuts`, and `"scope": "main"` for a cut that leaves small bits on.
+
+### Fixed
+- **Split a figure** could miss a limb, or find a wrong one, where a tiny gap or an edge in the model let one of
+  its measuring lines slip through and join an arm to the head beside it.
+- A "Queued" notice stayed on screen for good when the job that waited was a quick look, such as Find the parts,
+  and the model's tab could go on showing that it was busy.
+
 ## [2.21.0] - 2026-12-16
 
 **A filament and resin guide, and models printed in several materials from outside to inside.**

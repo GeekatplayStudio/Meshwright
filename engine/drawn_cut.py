@@ -45,6 +45,7 @@ import numpy as np
 from engine import connectors as CON
 from engine import curved_face as FACE
 from engine import cut as CUT
+from engine import cut_main as CM
 from engine import drawn_loop as LOOP
 from engine import drawn_shells as DS
 from engine import joint_tab as TAB
@@ -284,9 +285,10 @@ class Section:
         at_plane = np.flatnonzero(((any_of & 3) == 3) | ((any_of & 4) > 0))
         sub = F[at_plane]
         self.places, raised = None, np.zeros(len(sub), dtype=bool)
-        if scope == "limb":
+        if scope != "all":
             try:
-                place = CUT._place(V, sub, s, d, n, self.at if surface is None else surface.loop[0])
+                place = CM.place(model, at_plane, s, d, n, self.at) if scope == "main" else \
+                    CUT._place(V, sub, s, d, n, self.at if surface is None else surface.loop[0])
             except CUT.Misses as why:
                 raise (why if surface is None else FACE.LoopError(FACE.NOT_ROUND)) from why
             if place is None:

@@ -1334,7 +1334,8 @@ cuts: a list of at most 24 cuts, each a dict {"id", "name", "normal", "at", "sco
   the one that moves away when the cuts are made. at: [x, y, z], a point the plane passes through, in
   the model's own units (scale_unit). With scope "limb" (the default) the cut goes through the one limb
   the plane crosses nearest `at` (put `at` in the middle of the limb); "all" cuts everywhere the plane
-  crosses the model. A cut with a ball or posable ball needs scope "limb".
+  crosses the model; "main" does too, but leaves small bits on (an outline with under 2% of the model's
+  volume on one side of it is not cut: the stones of a rough base). A cut with a ball or posable ball needs scope "limb".
   loop (optional): a curved cut instead of a flat one, to follow a shoulder or a collar: 4 to 60 points
   [x, y, z] on the model's surface, in order once round the limb, the first not repeated. Each is moved
   onto the surface, and a smooth face goes through them all. Put them closer together where the line
@@ -1392,6 +1393,21 @@ def _brief_preview(out: dict) -> dict:
     if "cuts" in out:
         out["cuts"] = shown
     return out
+
+
+@mcp.tool(**_hints("Suggest cuts", **LOOK))
+async def suggest_cuts(ctx: Context, posable: bool = False, scale_unit: str = "mm", printer_id: str = "") -> str:
+    """Find where this model parts well, whatever it is: a figure on a base, a scene, an animal, a machine. It is
+    looked at from 21 directions for places that are narrow for the size of what they hold: the base, the head,
+    arms, legs, a bag, a tail. Returns cuts, ready for preview_cuts and make_cuts as they are, best first (at most
+    12; each with a name, left as seen from the front), and notes in plain words. The cuts have been worked out
+    together on the model itself, so none crosses another, and each has the joint that fits: a locking tab, else
+    a pin, else none (to glue). posable: posable balls for the head, arms and legs where they fit. printer_id as
+    for preview_cuts. Changes nothing. Show the person what is suggested (preview_cuts, then a snapshot or the
+    names) and let them keep, change or drop each cut before make_cuts; they may want fewer. Up to a minute on a
+    model of five million triangles. For a plain figure where each limb's joint is all that is to be chosen,
+    figure_cuts and split_figure are simpler."""
+    return await _run(ctx, service.suggest_cuts, posable, scale_unit, printer_id, heavy="suggest_cuts")
 
 
 @mcp.tool(**_hints("Preview drawn cuts", **LOOK))

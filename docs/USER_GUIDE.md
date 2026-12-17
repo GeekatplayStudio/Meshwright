@@ -421,7 +421,9 @@ is cut until you press Make.
      way the cut lies, such as *Tilt up or down (°)* and *Turn left or right (°)*).
    - **Through this limb only** (to start with) cuts the one limb your line crossed: a hand hanging
      beside the hip is left alone. **Through the whole model** cuts everywhere the plane crosses it,
-     as a waist cut through both legs.
+     as a waist cut through both legs. **Through the whole model, small bits left on** does the same, but
+     does not cut off anything smaller than a fiftieth of the model: use it just over a rough base, or every
+     stone that stands a little higher comes off as a crumb.
    - **Joint**: the choice below.
 5. Each cut is checked as you change it. What is wrong is written beside the cut, or beside the
    joint it is about: **Needs a change.** means it cannot be made as it is; **Good to know.** is a
@@ -439,6 +441,35 @@ can print (the wall round a hole is three of its finest lines, at least 1 mm), a
 settled with a fit test strip (below). Its size does not matter here: to cut a model into parts that
 fit a printer, use **Cut to fit**. With no printer chosen, Meshwright works for a filament printer
 with 0.4 mm lines.
+
+#### Let Meshwright suggest the cuts
+
+**Suggest cuts**, at the top of **Draw cuts**, looks at the model from every side for the places where it
+parts well: where it is narrow for the size of what it holds. It works on any shape, not only on a figure
+standing straight: a character on a base, a scene with bags and props, an animal, a machine.
+
+1. Tick **Posable balls for the head, arms and legs** first, if you want to pose the figure. Leave it
+   unticked for a statue.
+2. Press **Suggest cuts**. A large model can take a minute. Nothing is cut.
+3. The cuts appear in the list and on the model, like cuts you drew. Untick or **Remove** the ones you do not
+   want, and **Change** any of them: move it, tilt it, choose another joint. Then press **Make**.
+
+What you can expect:
+
+- **A base comes first.** It is cut off just above its top, so a figure's legs can come off too. Small things
+  that stand on it (stones, a dropped can) stay on it.
+- **The cuts work together.** Every one is tried on the model itself, with all the others, before you see it.
+  None of them cross.
+- **Each has the joint that fits:** a locking tab where there is room, else a pin, else none. A line says
+  which parts are left to glue. A part that is too thin for a joint may take one if you print the model larger.
+- **Names say what a part is, or only where it is.** *Head*, *Arm (left)*, *Leg (right)* and *Base* where that is
+  clear; otherwise *Right side*, *Back* or *Top*. Left is as you look at the model from the front. Click a name to change it.
+- **Some places are left out.** A head whose long hair is joined to the shoulders or a hand has no one flat
+  cut that frees it, and a line says so. Draw a curved cut there, or one cut at each place it is joined.
+- **No suggestions at all** means nothing narrow parts this model. Use **Draw a cut** or **Draw a curved cut** where you want one.
+
+Press it again after you change the tick box or repair the model: suggestions you have not touched are
+replaced, and the cuts you drew or changed stay.
 
 #### Draw a curved cut
 
@@ -682,8 +713,8 @@ Then **A printer for each part** on the **Export file** card can send each part 
 printer. Splitting works best on a figure that is one closed shape. A model with holes is told
 to run **Repair** first. Every cut is tried on the model before it is listed. A limb joined to the
 body in a second place (a hand on a hip) is left out of the list, and a line above the list names it
-and says what to do: usually **Draw cuts**, with one cut at each place it is joined. A model that is
-not a figure gets no suggestions: cut it by hand with the plane above. A cut through a limb too thin for its join is
+and says what to do: usually **Draw cuts**, with one cut at each place it is joined. For a model that is
+not a figure, or one standing on a base, use **Suggest cuts** in **Draw cuts** instead. A cut through a limb too thin for its join is
 refused by name, with nothing changed: untick it or choose another join. An arm hanging so close
 to the body that a level cut would fall well below the shoulder is cut at the shoulder instead,
 by a slanted cut that runs in the gap beside the body. An arm that touches the body along its
@@ -1604,7 +1635,8 @@ still come from this window. Everything it can do is listed in [MCP.md](MCP.md).
 
 For cuts, the assistant has no view to draw on, so it gives each cut as a point and a direction. You
 decide where to cut and which joint each cut has: it shows you what the cuts would do, as **Draw cuts**
-does, and makes them only when you agree. It can also make a **Fit test strip** and keep your answer to
+does, and makes them only when you agree. It can also ask Meshwright where the model parts well, as **Suggest
+cuts** does. It can also make a **Fit test strip** and keep your answer to
 it, but only with what you tell it you found after printing.
 
 To show you what it made, the assistant can open a file it saved in **your** Meshwright window, in a

@@ -68,7 +68,7 @@
     // tab is not marked as changed.
     const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options',
         'hollow_preview', 'material_preview', 'compare_printers', 'parts_overview', 'figure_cuts',
-        'cut_from_line', 'cut_from_loop', 'open_cuts', 'preview_cuts', 'cuts_savings', 'check_motion']);
+        'cut_from_line', 'cut_from_loop', 'suggest_cuts', 'open_cuts', 'preview_cuts', 'cuts_savings', 'check_motion']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.
@@ -79,7 +79,7 @@
         weld_pieces: 'Welding pieces', cut_plane: 'Cutting', cut_flat_bottom: 'Cutting a flat bottom',
         cut_to_fit: 'Cutting to fit the printer', lay_out: 'Laying out the parts',
         figure_cuts: 'Finding the head, arms and legs', split_figure: 'Splitting the figure',
-        make_cuts: 'Making the cuts', save_cuts: 'Saving the cuts',
+        suggest_cuts: 'Suggesting cuts', make_cuts: 'Making the cuts', save_cuts: 'Saving the cuts',
         move_pieces: 'Moving pieces', unwrap_model_uvs: 'UV unwrap', generate_pbr_maps: 'Making texture maps',
         reload_texture_folder: 'Reloading the textures', export_model_file: 'Export',
         export_stl_file: 'Export', export_baked_glb: 'Saving the textured GLB',
@@ -579,6 +579,8 @@
         const v = tab && views.get(tab);
         if (!v) return;
         v.inflight = Math.max(0, (v.inflight || 0) - 1);
+        // Listed as busy while this ran, and nothing else may ask again: a quick look leaves no word of its own.
+        if (!v.inflight && v.info && v.info.busy) scheduleList(400);
         paint(tab);
     }
 

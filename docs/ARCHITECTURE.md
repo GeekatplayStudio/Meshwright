@@ -79,8 +79,11 @@ expectations, never to decide anything.
 | `engine/drawn_cut.py` | Drawn cuts planned on the model as it is: each cut's section, its joints placed or checked, all the planes separated at once, the parts assembled and set apart |
 | `engine/drawn_loop.py`, `engine/curved_face.py` | Curved cuts: the loop of points moved onto the model, the smooth face through it, the level pad under each joint, and the model divided along it |
 | `engine/cap_mesh.py` | The triangles of a flat cut face: fine at its outline, larger inside, the outline itself never changed |
+| `engine/cut_main.py` | A cut through the whole model that leaves small bits on: which outlines have a part worth having on both sides |
+| `engine/cut_places.py` | Where any model parts well: its base, then narrow places found from 21 directions on a coarse grid, chosen so that none crosses another, and a plain name for each |
+| `engine/suggested.py` | Those places settled on the model itself, all together, each moved a little or left out where it does not work, and given the joint that fits (`suggest_cuts`) |
 | `engine/cut_recipe.py` | Drawn cuts as a small JSON file without the model, and placed again on the same model, a resized one or another |
-| `engine/draw_service.py` | The drawn-cuts calls on `MeshService` (`cut_from_line`, `preview_cuts`, `cuts_savings`, `check_motion`, `make_cuts`, `save_cut_recipe`, `open_cut_recipe`): what is sent is checked, what was worked out is kept between two previews, and the parts go into the history as one step (mixed into `MeshService`) |
+| `engine/draw_service.py` | The drawn-cuts calls on `MeshService` (`cut_from_line`, `suggest_cuts`, `preview_cuts`, `cuts_savings`, `check_motion`, `make_cuts`, `save_cut_recipe`, `open_cut_recipe`): what is sent is checked, what was worked out is kept between two previews, and the parts go into the history as one step (mixed into `MeshService`) |
 | `engine/drawn_shells.py` | Models made of several overlapping pieces: which pieces touch, so that the ones no cut separates stay together |
 | `engine/joint_tab.py` | The locking tab: its shape at each level, where one fits on a cut face |
 | `engine/joint_ball.py` | The posable ball: plan, the shaped faces on both parts, the tilt and the pull-out measured on the finished parts |

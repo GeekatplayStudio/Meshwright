@@ -338,3 +338,18 @@ def test_cuts_saved_on_one_model_are_opened_on_one_twice_as_large(tmp_path):
     assert wrote["cuts"] == 2 and got["fit"] == "scaled" and abs(got["scale"] - 2) < 0.01 and got["saved_on"] == "figure.stl"
     assert abs(got["cuts"][1]["at"][2] - 310) < 0.5
     assert made["made"]["parts"] == 3
+
+
+def test_suggested_cuts_are_made_as_they_come(tmp_path):
+    _figure("T", base=True).export(str(tmp_path / "figure.stl"))
+
+    async def work(client):
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert tools["suggest_cuts"].annotations.read_only_hint
+        await _json(client, "load_model", {"path": str(tmp_path / "figure.stl")})
+        got = await _json(client, "suggest_cuts", {"printer_id": PRINTER})
+        return got, await _json(client, "make_cuts", {"cuts": got["cuts"], "printer_id": PRINTER})
+
+    got, made = _session(work)
+    assert {c["name"] for c in got["cuts"]} == {"Base", "Head", "Arm (left)", "Arm (right)", "Leg (left)", "Leg (right)"}
+    assert made["made"]["parts"] == got["parts"] == 7

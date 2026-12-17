@@ -794,6 +794,11 @@ class AppApi:
         return self.svc.loop_features()
 
     @_guarded
+    @_heavy("suggest_cuts")
+    def suggest_cuts(self, posable: bool = False, scale_unit: str = "mm", printer_id: str = "") -> dict:
+        return self.svc.suggest_cuts(bool(posable), scale_unit, printer_id)
+
+    @_guarded
     def preview_cuts(self, cuts, scale_unit: str = "mm", printer_id: str = "") -> dict:
         return self.svc.preview_cuts(cuts, scale_unit, printer_id)
 

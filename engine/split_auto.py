@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import numpy as np
 
+MOST_UNSURE = 0.2             # of the rays that meet the model, those that may miss a surface and be put right
 GRID = 112                    # cubes along the model's longest side
 MIN_SHARE = 0.004             # a limb is at least this share of the model's volume
 MAX_CUTS = 12
@@ -77,12 +78,13 @@ def _fill(mesh, lo, pitch, shape):
         return inside
     order = np.lexsort((locations[:, 2], ray))
     ray, z, tri = ray[order], locations[order, 2], tri[order]
-    # Crossings closer than a hundredth of a cube are one crossing (an edge hit twice).
-    keep = np.ones(len(z), dtype=bool)
-    keep[1:] = ~((ray[1:] == ray[:-1]) & (np.diff(z) < pitch * 0.01))
-    ray, z, tri = ray[keep], z[keep], tri[keep]
     step = np.where(_facing(mesh.vertices.view(np.ndarray), mesh.faces.view(np.ndarray), tri)[:, 2] < 0,
                     1, -1)                                      # facing down: going in
+    # Crossings the same way closer than a hundredth of a cube are one crossing (an edge hit twice). In and
+    # straight out again is two: a ray that only just touches a ridge.
+    keep = np.ones(len(z), dtype=bool)
+    keep[1:] = ~((ray[1:] == ray[:-1]) & (step[1:] == step[:-1]) & (np.diff(z) < pitch * 0.01))
+    ray, z, step = ray[keep], z[keep], step[keep]
     starts = np.flatnonzero(np.r_[True, ray[1:] != ray[:-1]])
     count = np.cumsum(step)
     count -= np.repeat(count[starts] - step[starts], np.diff(np.r_[starts, len(ray)]))
@@ -95,6 +97,17 @@ def _fill(mesh, lo, pitch, shape):
     for c, a, b in zip(ray[rows].tolist(), k_in.tolist(), k_out.tolist()):
         if b > a:
             flat[c, a:b] = True
+    # A ray that went in as often as it came out is sure. One that did not slipped between two faces, or met a
+    # hole: it would fill the empty space between an arm and the head, say, and join them. Such a column is as the
+    # nearest sure one is, unless the model is so open that few are.
+    ends = np.r_[starts[1:], len(ray)] - 1
+    unsure = np.zeros(nx * ny, dtype=bool)
+    unsure[ray[starts[count[ends] != 0]]] = True
+    if 0 < unsure.sum() < MOST_UNSURE * len(starts):
+        from scipy import ndimage
+
+        near = ndimage.distance_transform_edt(unsure.reshape(nx, ny), return_distances=False, return_indices=True)
+        inside = inside[near[0], near[1]]
     return inside
 
 
@@ -993,7 +1006,8 @@ def suggest(vertices, faces) -> dict:
         note = ""
     elif not out:
         note = ("No head, arms or legs were found to cut off: the figure may be one solid shape, or its limbs may "
-                "touch its body. Cut it by hand on the Cut card.")
+                "touch its body. Try Suggest cuts under Draw cuts, which looks for narrow places on any shape. Or cut it by "
+                "hand on the Cut card.")
     elif not limbs & {"Head", "Leg"}:
         note = ("No head or legs were found, so the figure may be lying down. Stand it upright first (Stand for "
                 "printing), then find the parts again.")

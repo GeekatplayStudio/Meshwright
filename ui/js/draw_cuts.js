@@ -197,6 +197,9 @@
                 : { a: 'Tilt up or down (°)', b: 'Turn left or right (°)' };
         },
 
+        /* How far a cut goes: one limb; everything but small bits, which stay on; everything. */
+        scopeOf(value) { return value === 'all' || value === 'main' ? value : 'limb'; },
+
         newCut(id, number, found) {
             return {
                 id, name: `Cut ${number}`, ticked: true,
@@ -244,10 +247,30 @@
             const j = c.joint || {}, items = (Array.isArray(j.items) ? j.items : []).map(x => ({ ...x }));
             cut.name = logic.name(c.name, cut.name);
             cut.ticked = c.use !== false;
-            cut.scope = c.scope === 'all' ? 'all' : 'limb';
+            cut.scope = logic.scopeOf(c.scope);
             cut.joint = j.mode === 'hand' ? { mode: 'hand', kind: items.length ? items[0].kind : 'none', items }
                 : { mode: 'auto', kind: j.kind || 'none', items: [], ...(j.kind === 'posable' ? { fit: j.fit === 'free' ? 'free' : 'hold' } : {}) };
             return cut;
+        },
+
+        /* ---------------- cuts Meshwright suggests (suggest_cuts) ---------------- */
+        /* How a suggested cut came, to tell whether it has been changed since. */
+        asCame(cut) { return JSON.stringify({ ...logic.payload(cut), id: '' }); },
+
+        /* The list without the suggestions nobody has touched: asked for again, they are given again. */
+        touched(cuts) { return cuts.filter(c => !c.suggested || !c.ticked || c.suggested !== logic.asCame(c)); },
+
+        /* Whether a suggestion is in the list already, though it was moved or tilted since. */
+        stillThere(cuts, c, size) {
+            const near = (p, q) => Math.hypot(...p.map((v, i) => v - q[i])) <= size * 1e-4;
+            return cuts.some(h => h.place && near(h.place.at, c.at) && h.place.normal.every((v, i) => Math.abs(v - c.normal[i]) < 1e-4));
+        },
+
+        suggestedLine(added, had, res, left = 0) {
+            const again = had ? ` ${had === 1 ? 'One more is' : `${had} more are`} in the list already.` : '';
+            const spare = left ? [`Only ${CUTS_MAX} cuts can be made at once, so ${left === 1 ? '1 was' : `${left} were`} left unticked.`] : [];
+            return [`${added === 1 ? '1 cut' : `${added} cuts`} suggested.${again}`, ...spare, ...logic.notesOf(res),
+                'Keep, change or remove each one below. Nothing is cut yet.'].join(' ');
         },
 
         /* Whether a cut from a file is in the list already: opened twice, or saved from it. */
@@ -742,7 +765,8 @@
 
         /* The line under a cut's name: its joint, and whether it goes through everything. */
         describe(cut, answer) {
-            const all = cut.loop ? ', curved cut' : cut.scope === 'all' ? ', through the whole model' : '';
+            const all = cut.loop ? ', curved cut' : cut.scope === 'all' ? ', through the whole model'
+                : cut.scope === 'main' ? ', through the whole model, small bits left on' : '';
             const hand = cut.joint.mode === 'hand';
             const items = logic.items(cut, answer);
             if (!hand && cut.joint.kind === 'none') return `No joint${all}`;
@@ -1162,7 +1186,8 @@
     let painted = false;        // the view has something of this section's on it
     let resultKey = '';         // the model the result box is about
     let message = '';           // the state line, until the model or the list changes
-    let filing = false;         // a file of cuts is being chosen, saved or read
+    let filing = false;         // a file of cuts is being chosen, saved or read, or cuts are being suggested
+    let suggesting = false;     // the second of those
     let checking = false;       // the "Checking the model" toast is up
     let pressing = false, again = false;   // a press under way: nothing it is on is rebuilt
 
@@ -1670,27 +1695,79 @@
             render();
             return;
         }
-        const had = list ? list.cuts : [];
-        const fresh = found.map(c => logic.opened('', 0, c)).map((c, i) => [c, found[i]])
-            .filter(([c]) => !had.some(h => logic.sameFace(h, c, modelSize()))).map(([, c]) => c);
-        if (!fresh.length) {
+        const { added, left } = addAll(found);
+        if (!added.length) {
             message = 'These cuts are in the list already.';
             render();
             return;
         }
+        message = logic.openedLine(added.length, found.length - added.length, res, left);
+        setStatus(message, res.fit === 'same' ? 'ok' : 'rejected', res.fit === 'same' ? 5000 : 9000);
+        render();
+    }
+
+    /* Whole cuts into the list, those not there yet: {added, left: how many of them came unticked}. */
+    function addAll(found) {
+        const had = list ? list.cuts : [];
+        const fresh = found.map(c => logic.opened('', 0, c)).map((c, i) => [c, found[i]])
+            .filter(([c]) => !had.some(h => logic.sameFace(h, c, modelSize()))).map(([, c]) => c);
+        if (!fresh.length) return { added: [], left: 0 };
         const left = logic.tickNoMore(had, fresh, CUTS_MAX);
         clearResult();
         front = true;
         begin();
-        for (const c of fresh) {
+        const added = fresh.map(c => {
             const n = ++list.last;
-            list.cuts.push({ ...logic.opened(`c${n}`, n, c), ticked: c.use });
-        }
+            return { ...logic.opened(`c${n}`, n, c), ticked: c.use };
+        });
+        list.cuts.push(...added);
         list.open = '';
         unpick();
         changed(0);
-        message = logic.openedLine(fresh.length, found.length - fresh.length, res, left);
-        setStatus(message, res.fit === 'same' ? 'ok' : 'rejected', res.fit === 'same' ? 5000 : 9000);
+        return { added, left };
+    }
+
+    /* ---------- cuts Meshwright suggests ---------- */
+    async function suggestCuts() {
+        const fn = bridge('suggest_cuts');
+        if (!fn || !usable() || busy() || drag || filing) return;
+        stopDrawing();
+        const mine = listKey;
+        clearError();
+        filing = suggesting = true;
+        message = 'Looking at the model from every side for places to cut. A large model can take a minute.';
+        render();
+        let res;
+        try {
+            res = await fn($('drawPosable').checked, unitNow(), printerId());
+        } catch (e) {
+            res = { success: false, error: `No cuts could be suggested: ${e && e.message ? e.message : e}. Try again.` };
+        }
+        filing = suggesting = false;
+        if (mine === listKey) message = '';
+        if (res && res.success && mine !== listKey) {
+            setStatus('Another model is open now, so the cuts suggested for the last one are not shown. Press Suggest cuts again there.', 'rejected', 6000);
+        }
+        if (!res || res.canceled || res.stale || mine !== listKey || !usable()) { render(); return; }
+        if (!res.success) {
+            showError(words(res.error) || 'No cuts could be suggested. Try again.');
+            render();
+            return;
+        }
+        const found = (Array.isArray(res.cuts) ? res.cuts : []).filter(c => point3(c.normal) && point3(c.at));
+        if (list) list.cuts = logic.touched(list.cuts);
+        const fresh = found.filter(c => !logic.stillThere(list ? list.cuts : [], c, modelSize()));
+        const { added, left } = addAll(fresh.map(c => ({ ...c, use: true })));
+        for (const c of added) {
+            c.suggested = logic.asCame(c);
+            c.place = { at: c.at.slice(), normal: logic.basis(c).n.slice() };
+        }
+        if (!added.length) changed(0);
+        message = added.length ? logic.suggestedLine(added.length, found.length - added.length, res, left)
+            : found.length ? 'The cuts Meshwright suggests are in the list already.'
+                : logic.notesOf(res).join(' ') || 'No natural place to cut was found. Use Draw a cut where you want one.';
+        setStatus(added.length ? `${added.length === 1 ? '1 cut' : `${added.length} cuts`} suggested. Nothing is cut yet.` : message,
+            added.length ? 'ok' : 'rejected', 6000);
         render();
     }
 
@@ -1815,7 +1892,7 @@
         return `<div class="dc-edit" role="group" aria-label="Change this cut">`
             + (cut.loop ? loopHtml() : '<p class="hint">Drag the round handles on the model, or type here.</p>'
                 + box('moved', 'Move from where it was drawn (mm)') + box('tilt-a', t.a, 'min="-90" max="90" ') + box('tilt-b', t.b, 'min="-90" max="90" ')
-                + `<div class="dc-scope" role="radiogroup" aria-label="How far the cut goes">${radio('limb', 'Through this limb only')}${radio('all', 'Through the whole model')}</div>`
+                + `<div class="dc-scope" role="radiogroup" aria-label="How far the cut goes">${radio('limb', 'Through this limb only')}${radio('main', 'Through the whole model, small bits left on')}${radio('all', 'Through the whole model')}</div>`
                 + '<p class="hint dc-limb-only hidden">A posable ball joins one limb, so its cut goes through this limb only.</p>')
             + '<label class="cut-inline"><span>Joint</span><select data-f="kind">'
             + '<option value="hand" hidden>Placed by hand</option>'
@@ -2018,7 +2095,7 @@
                 putNumber(f('moved'), '', logic.num(cut.moved));
                 putNumber(f('tilt-a'), '', logic.num(cut.tilt.a));
                 putNumber(f('tilt-b'), '', logic.num(cut.tilt.b));
-                row.querySelectorAll('[data-f="scope"]').forEach(r => { r.checked = r.value === cut.scope; r.disabled = posable && r.value === 'all'; });
+                row.querySelectorAll('[data-f="scope"]').forEach(r => { r.checked = r.value === cut.scope; r.disabled = posable && r.value !== 'limb'; });
                 row.querySelector('.dc-limb-only').classList.toggle('hidden', !posable);
             }
             const hand = cut.joint.mode === 'hand';
@@ -2115,6 +2192,12 @@
         putText(curve, loop ? 'Stop drawing' : 'Draw a curved cut');
         curve.setAttribute('aria-pressed', loop ? 'true' : 'false');
         curve.classList.toggle('active', loop);
+        // Not offered by an engine older than this window.
+        $('btnDrawSuggest').classList.toggle('hidden', !able || !bridge('suggest_cuts'));
+        $('drawPosableBox').classList.toggle('hidden', !able || !bridge('suggest_cuts'));
+        $('btnDrawSuggest').disabled = !ready || busy() || loop || filing;
+        $('drawPosable').disabled = suggesting;
+        putText($('btnDrawSuggest'), suggesting ? 'Looking for places to cut…' : 'Suggest cuts');
         $('btnDrawLevel').disabled = !ready || busy() || loop;
         $('btnDrawOpen').classList.toggle('hidden', !able || !bridge('open_cuts'));
         $('btnDrawOpen').disabled = !ready || busy() || loop || filing;
@@ -2421,7 +2504,7 @@
         const answer = list.answers[cut.id] || null;
         if (f === 'ticked') { cut.ticked = node.checked; changed(0); return; }
         if (f === 'name') { cut.name = logic.name(node.value, cut.name); node.value = cut.name; changed(); return; }
-        if (f === 'scope') { cut.scope = node.value === 'all' ? 'all' : 'limb'; changed(0); return; }
+        if (f === 'scope') { cut.scope = logic.scopeOf(node.value); changed(0); return; }
         if (f === 'crease') { if (cut.loop) changeLoop(cut, { crease: node.checked }); return; }
         if (f === 'kind') { logic.toAuto(cut, node.value); unpick(); changed(0); return; }
         let ok = true;
@@ -2563,6 +2646,7 @@
         $('btnDrawBack').addEventListener('click', takeBack);
         $('drawCrease').addEventListener('change', () => { crease = $('drawCrease').checked; });
         $('btnDrawLevel').addEventListener('click', addLevel);
+        $('btnDrawSuggest').addEventListener('click', suggestCuts);
         $('btnDrawOpen').addEventListener('click', openCuts);
         $('btnDrawStore').addEventListener('click', () => storeCuts(false));
         $('btnDrawStoreMade').addEventListener('click', () => storeCuts(true));
