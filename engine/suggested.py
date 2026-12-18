@@ -18,6 +18,8 @@ NUDGE = 0.8                                      # cubes of the grid a cut is mo
 ROUNDS = 30                                      # times the cuts are worked out before what still fails is left out
 NOTHING = ("No natural place to cut was found: nothing narrow parts this model. Use Draw a cut or Draw a curved cut where you "
            "want one.")
+ON_TOP = 0.6                                     # a cut whose part is above it, its normal this far up,
+THROUGH = 12.0                                   # may go through everything there this much wider: see _settle
 WIDER = 2.0                                      # a cut this many times the size the grid saw goes through something else
 # What is wrong with the joint alone: another may fit. Anything else is wrong with the place.
 JOINT = ("tab_narrow", "pin_deep", "pin_edge", "joint_overlap", "joint_size", "posable_room", "ball_alone", "ball_curved")
@@ -187,8 +189,14 @@ def _settle(rows, planned, asked, wrong, move, leave, unit):
         crossed, failed = [], []
         for r, told in zip(rows, answer):
             place, cross, _ = wrong(told)
-            wide = told["section"] is not None and r["scope"] == "limb" \
-                and told["section"].area > WIDER * r["ways"][0][2] * unit ** 2 + 4.0
+            # Wider than the grid saw, a cut through the limb goes through something else too. One through
+            # everything that takes the head or the top off is meant to, within reason: the hair that holds a head
+            # as well as its neck, a hat's brim. Elsewhere it slices through a coat, a bag or, above a raised arm,
+            # the head (63 figures, 2026-12-17).
+            n, _, area, scope, _ = r["ways"][0]
+            top = n[2] >= ON_TOP and r["name"].startswith(("Head", "Top"))
+            wider = THROUGH if scope != "limb" and top else WIDER
+            wide = told["section"] is not None and r["scope"] == "limb" and told["section"].area > wider * area * unit ** 2 + 4.0
             if cross:
                 limb = r["scope"] == "limb"
                 crossed.append((limb and r["ways"][0][3] != "limb", limb, cross, r["id"], r))

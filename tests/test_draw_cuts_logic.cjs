@@ -806,6 +806,26 @@ test('the view: a click that only just missed the model takes its nearest point'
     assert.equal(viewer.nearModelPoint(40, 50), null, 'a clear miss is a miss');
 });
 
+test('the view: a point dragged on the far side of a limb stays there, not on the side in front', () => {
+    // Found in the window (2.23.0): a curved cut's point at the back of the neck, dragged, went to the chin.
+    const viewer = viewerWithModel();
+    viewer.mesh.material.side = THREE.DoubleSide;    // as every model's is
+    viewer.camera.position.set(0, 10, 150);          // looking straight through the bar, at its near side
+    viewer.camera.lookAt(0, 10, 0);
+    viewer.camera.updateMatrixWorld();
+    const back = [0, 10, 0], to = viewer.drawnScreen([2, 10, 0]);
+    near(viewer.modelPointAt(...to).point, [2 * 140 / 160, -10, 0], 'a plain look takes the near side', 1e-6);
+    near(viewer.modelPointAt(...to, back, 5).point, [2, 10, 0], 'a point on the far side keeps to it', 1e-6);
+    near(viewer.modelPointAt(...to, back).point, [2 * 140 / 160, -10, 0], 'within reach the nearest surface is kept', 1e-6);
+    assert.equal(viewer.hitsAt(...to).length, 2);
+    const handle = { id: 'point:1', kind: 'surface', look: 'point', at: back };
+    let told = null;
+    viewer.drawnCuts = { onDrag: (id, value) => { told = value; }, handles: [handle], handleNodes: new Map() };
+    viewer.beginDrawnDrag({ pointerId: 1, ...{ clientX: viewer.drawnScreen(back)[0], clientY: viewer.drawnScreen(back)[1] } }, handle);
+    viewer.moveDrawnDrag(...to);
+    near(told, [2, 10, 0], 'the drag keeps it on the far side', 1e-6);
+});
+
 test('the view: drawn cuts stay out of pictures whatever is shown meanwhile, and come back after', () => {
     const viewer = viewerWithModel();
     const capture = () => { viewer.capture = { hidden: [viewer.drawnCuts.group].filter(g => g.visible) }; viewer.capture.hidden.forEach(g => { g.visible = false; }); };

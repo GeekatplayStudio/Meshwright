@@ -33,6 +33,9 @@ def estimate_seconds(operation: str, faces: int) -> float:
         # Measured on the 1.3 M-face figure at a 2 mm wall: 6.9 s to hollow, 3 s to drill.
         "hollow": 7.5 * f + 1.0,
         "add_drain": 2.5 * f + 0.5,
+        # Measured 2026-12-17 on 0.36 / 2.5 / 4.9 M-face figures: 1.7 / 15.7 / 35 s, three quarters of it
+        # the new model's own measuring and drawing; the window took 45 s for the 4.9 M one.
+        "make_cuts": 8 * f + 1.0,
     }.get(operation, 5 * f + 0.5)
 
 

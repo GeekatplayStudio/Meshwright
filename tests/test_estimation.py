@@ -57,6 +57,14 @@ def test_decimate_and_uniform_say_one_figure():
         assert "at most" not in describe_estimate(typical, at_most)
 
 
+@pytest.mark.parametrize("faces,seconds", [(2_485_918, 15.7), (4_891_560, 35.0), (4_891_560, 45.0)])
+def test_making_cuts_is_not_promised_in_half_the_time_it_takes(faces, seconds):
+    """Make said "about 25 seconds" for a 4.9 M-face figure and took 45 in the window
+    (2026-12-17): the general guess, not one measured for cutting."""
+    from engine.estimation import estimate_seconds
+    assert 0.75 * seconds <= estimate_seconds("make_cuts", faces) <= 1.6 * seconds
+
+
 def test_the_progress_message_carries_the_honest_estimate(tmp_path, monkeypatch):
     import trimesh
     from engine.service import MeshService

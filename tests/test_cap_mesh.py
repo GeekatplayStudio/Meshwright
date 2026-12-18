@@ -99,6 +99,57 @@ def test_one_small_fold_does_not_cost_the_whole_face_its_triangles():
     assert len(added) > 500 and np.median(smallest_angles(points, faces)) > 40
 
 
+def lobe(cx, count, r=20.0):
+    """A circle through the origin, anticlockwise, from the origin round."""
+    a = np.pi * (cx > 0) + np.linspace(0, 2 * np.pi, count, endpoint=False)
+    return np.column_stack([cx + r * np.cos(a), r * np.sin(a)])
+
+
+@pytest.mark.parametrize("second", ["side by side", "a hole"])
+def test_an_outline_through_one_corner_twice_is_closed_without_folding_over(second):
+    """Where two parts of a cut face touch at one corner, the outline goes through it twice. Read as two
+    corners in one place, the face was thinned and then folded over: a tourist figure's leg came out with
+    an edge of four faces (2026-12-17)."""
+    a = lobe(-20, 400)
+    if second == "side by side":
+        b = lobe(20, 300)
+        b[0] = a[0]                                      # (20 cos 180°, 20 sin 180°) + (20, 0) is not quite (0, 0)
+    else:                                                # clockwise, from the corner it shares round to just before it
+        h = lobe(-8, 150, 8)
+        b = np.vstack([h[:1], h[1:][::-1]])
+    ring = np.vstack([a, b])
+    assert M._unpinched([ring]) is not None
+    added, beside, faces = M.fill([ring])
+    points = np.vstack([ring, added])
+    t = points[faces]
+    area = M._cross(t[:, 0], t[:, 1], t[:, 2])
+    assert (area >= 0).all(), "nothing folded over"
+    assert area.sum() == pytest.approx(M._area2(ring), rel=1e-9)
+    # The corner gone through twice is one corner: so numbered, the face closes the outline.
+    one = np.arange(len(points))
+    one[len(a)] = 0
+    assert M.closes(one[faces], one[M._edges_of([ring])], len(points))
+    assert (beside < len(ring)).all()
+    if second == "side by side":
+        assert len(added) > 500 and np.median(smallest_angles(points, faces)) > 40, "each part gets even triangles"
+
+
+def test_a_hole_touching_its_outline_gets_no_face_from_their_corner_to_itself():
+    """Without corners inside, the corner a hole shares with its outline used to get a triangle of no size from
+    one of its copies to the other: in the model, a face with one corner twice, and edges of four faces."""
+    a, h = lobe(-20, 400), lobe(-8, 150, 8)
+    hole = np.vstack([h[:1], h[1:][::-1]])
+    rings = [a, hole]
+    added, _, faces = M.fill(rings)
+    points = np.vstack([*rings, added])
+    one = np.arange(len(points))
+    one[len(a)] = 0                                      # the corner they share is one corner
+    assert not (one[faces] == np.roll(one[faces], 1, axis=1)).any()
+    assert M.closes(one[faces], one[M._edges_of(rings)], len(points))
+    t = points[faces]
+    assert (M._cross(t[:, 0], t[:, 1], t[:, 2]) > 0).all()
+
+
 def test_outlines_that_cross_each_other_are_still_closed():
     body, pin = outline(300, 40), outline(64, 8, (39, 0), 0)[::-1]
     added, _, faces = M.fill([body, pin])

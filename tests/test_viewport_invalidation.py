@@ -49,6 +49,8 @@ EXEMPT = {
     "toModel",           # pure read: a world point in model coordinates
     "modelSize",         # pure read: the size of the box round the model
     "brushHitAt",        # ray query for the brush, as hitAt
+    "hitsAt",            # every hit of that ray, as hitAt
+    "surfaceOf",         # a hit as a point and the way it faces; changes nothing drawn
     "carryPickTree",     # hands the old search tree to identical new geometry; nothing drawn changes
     "captureSamples",    # pure read: points of the model, for framing a picture
     "initCutDrag",       # registers input handlers; every cut-plane method they call invalidates

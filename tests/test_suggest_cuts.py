@@ -194,6 +194,35 @@ def test_a_place_that_does_not_work_is_moved_and_then_left_out():
     assert notes == ["Head: no single cut worked there. Draw one cut at each place it is joined, or a curved cut of your own."]
 
 
+def test_a_cut_through_the_hair_as_well_is_not_refused_for_being_wider_than_the_neck():
+    """A head held by its hair too: a cut through everything there is wider than the neck the grid saw, as it has
+    to be. Three of 63 real figures lost their head cut so (decora girl, old gardener; 2026-12-17)."""
+    class Face:
+        def __init__(self, area):
+            self.area = area
+
+    def planned(asked):
+        told = fake(lambda c: [("still_joined", None)] if c["scope"] == "limb" else [])(asked)
+        for row in told["rows"]:
+            row["section"] = Face(10.0 if row["cut"]["scope"] == "limb" else 60.0)
+        return told
+    cuts, parts, notes = G.fitted(places("Head"), planned)
+    assert [(c["name"], c["scope"]) for c in cuts] == [("Head", "main")] and parts == 2 and notes == []
+
+    def wide(asked):                                     # the way it goes through the neck alone, too wide, still is
+        told = fake(lambda c: [])(asked)
+        for row in told["rows"]:
+            row["section"] = Face(60.0)
+        return told
+    assert G.fitted(places("Head"), wide)[0][0]["scope"] == "main"
+
+    # Lower down, a cut through everything as wide slices through a coat or a bag; above a raised arm, the head.
+    low = places("Leg")
+    low["rows"][0]["planes"] = [(-n, at, area) for n, at, area in low["rows"][0]["planes"]]
+    assert G.fitted(low, planned)[0] == []
+    assert G.fitted(places("Arm (left)"), planned)[0] == []
+
+
 def test_of_two_that_cross_the_better_one_stays():
     def planned(asked):
         return fake(lambda c: [("cuts_cross", None)] if len(asked) == 2 else [])(asked)

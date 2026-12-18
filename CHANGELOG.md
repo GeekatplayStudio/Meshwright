@@ -2,6 +2,22 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.24.0] - 2026-12-17
+
+**Fixes from trying 2.23.0 on real models.**
+
+### Fixed
+- **A head held by its hair too gets its cut.** Where long hair or a hat brim joins the head to the body as well
+  as its neck, Suggest cuts now keeps the cut through all of it at the neck, where before it left the head out
+  with "no single cut worked there".
+- A cut face could fold over on itself where two parts of it touch at one point, as two legs side by side can.
+  The part was then not quite closed, with an edge of four faces. The face is now filled as two.
+- Dragging a curved cut's point round the back of a neck keeps it there. It used to jump to whatever came in
+  front of it under the pointer, such as a lock of hair a centimetre nearer. It still follows the surface you
+  see, and never goes to one hidden just behind it.
+- **Make** says how long it will take as measured for cutting: about 40 seconds for a 5-million-face figure,
+  where it said 25 and took 45.
+
 ## [2.23.0] - 2026-12-17
 
 **Suggest cuts can now suggest curved cuts.**

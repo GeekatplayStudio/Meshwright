@@ -469,8 +469,9 @@ What you can expect:
   **Posable balls** ticked those places stay flat.
 - **Names say what a part is, or only where it is.** *Head*, *Arm (left)*, *Leg (right)* and *Base* where that is
   clear; otherwise *Right side*, *Back* or *Top*. Left is as you look at the model from the front. Click a name to change it.
-- **Some places are left out.** A head whose long hair is joined to the shoulders or a hand has no single cut
-  that frees it, flat or curved, and a line says so. Draw one cut at each place it is joined.
+- **Some places are left out.** Where long hair joins a head to the shoulders, the cut there goes through the
+  neck and the hair together. Where even that does not free it (a hand holding the hair, say), a line says so:
+  draw one cut at each place it is joined.
 - **A tiny model gets few suggestions.** Cuts must stay half a millimetre apart, so on a model a few millimetres
   across most places are too close together, and a line says how big the model is. If it should be larger (a file
   made in metres opens tiny), put that right with **Fix scale** first.

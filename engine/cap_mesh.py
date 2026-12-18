@@ -94,7 +94,8 @@ def _groups(rings) -> list:
     for i, a in enumerate(areas):
         if a > 0:
             continue
-        home = next((o for o in outer if areas[o] >= -a and _inside([rings[o]], rings[i][:1])[0]), None)
+        # By most of its corners: one may be on the outline, where a hole touches it at a corner.
+        home = next((o for o in outer if areas[o] >= -a and _inside([rings[o]], rings[i]).mean() > 0.5), None)
         if home is None:
             raise _Cannot
         group[home].append(i)
@@ -420,6 +421,10 @@ def _thinned(rings, near, drop=None):
 
 def _graded(rings):
     """(corners inside, triangles) for one outline and its holes; _Cannot when it has to be done another way."""
+    # A corner two rings share (a hole touching its outline) is two in one place whatever is thinned.
+    keys = [{p.tobytes() for p in r + 0.0} for r in rings]
+    if sum(len(k) for k in keys) > len(set().union(*keys)):
+        raise _Cannot
     near, drop = NEAR, None
     for _ in range(5):
         thin, kept, after = _thinned(rings, near, drop)
@@ -460,8 +465,16 @@ def _graded(rings):
         if split:
             gone.append(i)
             new += mine
-    tris = np.vstack([np.delete(tris, gone, axis=0), np.array(new, dtype=np.int64).reshape(-1, 3)])
+    new = np.array(new, dtype=np.int64).reshape(-1, 3)
+    tris = np.vstack([np.delete(tris, gone, axis=0), new])
     if not closes(tris, _edges_of(rings), count + len(inner)):
+        raise _Cannot
+    # Corners put back for being too near the one before can lie well off the edge they were left out
+    # of, once `near` has grown: their triangles then fold over. (Those of a fold of the outline do anyway.)
+    if drop is not None:
+        new = new[~((new < count) & drop[np.minimum(new, count - 1)]).any(axis=1)]
+    t = np.vstack([*rings, inner])[new]
+    if (_cross(t[:, 0], t[:, 1], t[:, 2]) < -1e-12 * sum(_area2(r) for r in rings)).any():
         raise _Cannot
     return inner, tris
 
@@ -501,6 +514,32 @@ def _plain(rings):
     return np.zeros((0, 2)), np.asarray(manifold3d.triangulate(rings), dtype=np.int64).reshape(-1, 3)
 
 
+def _unpinched(rings):
+    """
+    The rings, each that passes the same place twice (where two parts of a cut face touch at one
+    corner) split there into two, as the numbers of their corners through all of `rings`; None when
+    none does. A part that would have fewer than three corners leaves its ring as it was.
+    """
+    every = np.vstack(rings) + 0.0                        # -0.0 is 0.0
+    start = np.cumsum([0] + [len(r) for r in rings])
+    out, split = [], False
+    for a, b in zip(start, start[1:]):
+        todo = [list(range(a, b))]
+        while todo:
+            ids, seen = todo.pop(), {}
+            for k, i in enumerate(ids):
+                key = every[i].tobytes()
+                j = seen.get(key)
+                if j is not None and k - j >= 3 and len(ids) - (k - j) >= 3:
+                    todo += [ids[j:k], ids[k:] + ids[:j]]
+                    split = True
+                    break
+                seen[key] = k
+            else:
+                out.append(np.array(ids, dtype=np.int64))
+    return out if split else None
+
+
 def fill(rings):
     """
     The area inside `rings` ((n, 2) each: outlines anticlockwise, holes clockwise, no closing
@@ -508,6 +547,40 @@ def fill(rings):
     belongs with, faces, anticlockwise); in the faces the rings' corners come first, in order.
     """
     rings = [np.asarray(r, dtype=np.float64) for r in rings]
+    parts = _unpinched(rings)
+    if parts is None:
+        added, beside, faces = _filled(rings)
+        return added, beside, _without_twice(rings, faces)
+    # Filled as two: a ring through the same corner twice is read as two corners in one place, and
+    # those cannot be told apart, so the face was thinned and folded over (tourist figure, 2026-12-17).
+    every, old = np.vstack(rings), np.concatenate(parts)
+    added, beside, faces = _filled([every[p] for p in parts])
+    faces = np.concatenate([old, np.arange(len(added)) + len(every)])[faces]
+    return added, old[beside], _without_twice(rings, faces)
+
+
+def _without_twice(rings, faces):
+    """
+    `faces` without those joining a corner to itself. Filled without corners inside, a hole that touches its
+    outline gets a triangle of no size from the corner they share, there once in each: in the model, a face
+    with one corner twice. Two corners next to one another in a ring are left be, place or no place.
+    """
+    every = np.vstack(rings) + 0.0
+    ring = np.repeat(np.arange(len(rings)), [len(r) for r in rings])
+    first = np.cumsum([0] + [len(r) for r in rings])[ring]
+    size = np.array([len(r) for r in rings])[ring]
+    twice = np.zeros(len(faces), dtype=bool)
+    for p, q in ((0, 1), (1, 2), (2, 0)):
+        a, b = faces[:, p], faces[:, q]
+        both = (a < len(every)) & (b < len(every))
+        a, b = np.where(both, a, 0), np.where(both, b, 0)
+        step = (b - a) % size[a]
+        beside = (ring[a] == ring[b]) & ((step == 1) | (step == size[a] - 1))
+        twice |= both & ~beside & (every[a] == every[b]).all(axis=1)
+    return faces[~twice]
+
+
+def _filled(rings):
     every = np.vstack(rings)
     lo, hi = every.min(axis=0), every.max(axis=0)
     middle, scale = (lo + hi) / 2, max(float((hi - lo).max()), 1e-300)

@@ -193,7 +193,10 @@ Meshwright uses that for that printer from then on.
 
 **How they are settled** (`engine/suggested.py`). The grid only proposes. All the cuts are worked out together by the code that
 previews and makes drawn cuts. Where one does not work, up to five other planes at the same place are tried, then a little further
-out and in, then through everything the plane crosses (a lock of hair beside the neck). What still fails is left out. Where cuts
+out and in, then through everything the plane crosses (a lock of hair beside the neck). That last is wider than the grid saw,
+as it has to be; where the part comes off the top (a head with its hair, a hat's brim) it may be up to 12 times wider, and
+elsewhere only twice, as lower down a cut that wide slices through a coat or a bag. On the 63 models of December 2026 this
+gave three more heads and took nothing away. What still fails is left out. Where cuts
 cross each other, that is put right first: the one that crosses most moves or goes. Then each gets the first joint that fits:
 posable if asked for, tab, pin, none; where a part would be held fast between two joints, one of them goes.
 
@@ -207,7 +210,9 @@ ones. A curved cut is tried first where it is under 0.7 of the flat one there, a
 One that comes first but leaves no room for a joint gives way to the flat cut, if that works: a joint is worth more than a
 seam hidden better. A posable ball needs a flat face, so where one is asked for the flat cut comes first. On 63 real models
 (December 2026) this changed one suggestion: a head freed by a curved cut under the chin, where no flat cut worked. Elsewhere
-the flat cut was as good, or the curve met loose or overlapping surfaces; a head joined by hair still needs cuts drawn by hand.
+the flat cut was as good, or the curve met loose or overlapping surfaces. A head held by hair that hangs to the shoulders is
+mostly not found as a place at all, the neck not being the only way through: a level cut through the neck and the hair
+together would find it on one of those 63 (looked at in December 2026, not built).
 
 **Small bits stay on** (`engine/cut_main.py`). A level cut just over a real base also crosses every brick and stone that stands a
 little higher: on the models tried it made up to 90 crumbs. So the base cut goes through the whole model except where what it

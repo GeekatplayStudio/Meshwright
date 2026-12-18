@@ -845,9 +845,23 @@ class ModelViewer {
        (the engine's, Z up), with the surface's facing there, towards the viewer, which on
        the outside of a model is outwards: {point: [x, y, z], normal: [nx, ny, nz]} with a
        normal of length 1, or null. Both go through toModel(), so they hold whatever the
-       view has done to the model on its way to the screen. */
-    modelPointAt(clientX, clientY) {
-        const hit = this.brushHitAt(clientX, clientY);
+       view has done to the model on its way to the screen. With `near` (model coordinates): where
+       the nearest surface under the pointer is further than `reach` from it, the one nearest it, so a
+       point dragged round the back of a neck stays there rather than jumping to a lock of hair in front.
+       Within reach the nearest surface is kept: one hidden just behind it (the far side of a thin sheet,
+       a body under cloth) is never taken for it. */
+    modelPointAt(clientX, clientY, near = null, reach = Infinity) {
+        let under = null;
+        if (near) {
+            const hits = this.hitsAt(clientX, clientY);
+            const from = h => { const m = this.toModel(h.point); return Math.hypot(m[0] - near[0], m[1] - near[1], m[2] - near[2]); };
+            under = hits[0] || null;
+            if (under && from(under) > reach) {
+                let best = Infinity;
+                for (const h of hits) { const far = from(h); if (far < best) { best = far; under = h; } }
+            }
+        } else under = this.hitAt(clientX, clientY);
+        const hit = this.surfaceOf(under);
         if (!hit || !hit.model) return null;
         const ahead = this.toModel(hit.world.clone().add(hit.normal));
         const n = [ahead[0] - hit.model[0], ahead[1] - hit.model[1], ahead[2] - hit.model[2]];
@@ -872,9 +886,15 @@ class ModelViewer {
     /* The nearest point of the model under a screen position, as Three.js reports
        it (point in world space, faceIndex, face), with the ray that found it; or null. */
     hitAt(clientX, clientY) {
-        if (!this.mesh) return null;
+        return this.hitsAt(clientX, clientY, true)[0] || null;
+    }
+
+    /* Every point of the model under a screen position, nearest first, as hitAt gives them;
+       `first`: only the nearest, which is quicker. */
+    hitsAt(clientX, clientY, first = false) {
+        if (!this.mesh) return [];
         const rect = this.renderer.domElement.getBoundingClientRect();
-        if (!rect.width || !rect.height) return null;
+        if (!rect.width || !rect.height) return [];
         const pointer = new THREE.Vector2(
             (clientX - rect.left) / rect.width * 2 - 1,
             -(clientY - rect.top) / rect.height * 2 + 1);
@@ -886,12 +906,11 @@ class ModelViewer {
             // Walk the tree instead of testing every triangle, and stop at the
             // nearest hit — the only one a click is asking about.
             this.mesh.raycast = THREE.acceleratedRaycast;
-            ray.firstHitOnly = true;
+            ray.firstHitOnly = first;
         }
-        const hit = ray.intersectObject(this.mesh, false)[0];
-        if (!hit) return null;
-        hit.direction = ray.ray.direction.clone();
-        return hit;
+        const hits = ray.intersectObject(this.mesh, false);
+        for (const hit of hits) hit.direction = ray.ray.direction.clone();
+        return first ? hits.slice(0, 1) : hits;
     }
 
     /* A point in viewer (world) space, in the model's own coordinates: the ones its
@@ -1015,7 +1034,11 @@ class ModelViewer {
     /* Where the brush would touch under a screen position: the point and the
        surface's facing in world space, and the point in model coordinates. */
     brushHitAt(clientX, clientY) {
-        const hit = this.hitAt(clientX, clientY);
+        return this.surfaceOf(this.hitAt(clientX, clientY));
+    }
+
+    /* A hit (hitAt) as a point on the surface, facing the camera. */
+    surfaceOf(hit) {
         if (!hit) return null;
         const normal = hit.face ? hit.face.normal.clone().transformDirection(this.mesh.matrixWorld)
             : hit.direction.clone().negate();
@@ -2710,8 +2733,12 @@ class ModelViewer {
         } else if (drag.handle.kind === 'surface') {
             // A hand is never quite still: a few pixels are a click, and the point stays.
             if (!drag.value && Math.hypot(clientX - drag.x, clientY - drag.y) < 4) return;
-            // Off the model it waits where it last was on it.
-            const now = this.modelPointAt(clientX + drag.off[0], clientY + drag.off[1]);
+            // Off the model it waits where it last was on it. On it, it follows the surface under the pointer,
+            // unless that is four times further than the pointer went: then another in front has come between.
+            const was = drag.value || drag.handle.at;
+            const went = Math.hypot(clientX - (drag.lastX ?? drag.x), clientY - (drag.lastY ?? drag.y));
+            drag.lastX = clientX; drag.lastY = clientY;
+            const now = this.modelPointAt(clientX + drag.off[0], clientY + drag.off[1], was, 4 * Math.max(went, 4) * this.drawnPixel(was));
             value = now ? now.point : drag.value || drag.handle.at.slice();
         } else value = ModelViewer.drawnTravel(drag.axis, clientX - drag.x, clientY - drag.y);
         drag.value = value;
