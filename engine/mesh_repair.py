@@ -50,6 +50,10 @@ def quick_stats(mesh: trimesh.Trimesh) -> dict:
             "inverted_normals": bool(wt and mesh.volume < 0)}
 
 
+# Open and non-manifold edges few enough for MeshLab to be tried before MeshFix.
+FEW_DEFECTS = 200
+
+
 def _healthy(mesh: trimesh.Trimesh) -> bool:
     return bool(mesh.is_watertight and mesh.is_winding_consistent and mesh.volume > 0)
 
@@ -221,33 +225,12 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
             desc = f"Closed {closed} small hole(s) with new triangles" if closed else "Closed all small holes with new triangles"
             fixes.append({"stage": "Holes", "description": desc})
 
-    # Stage 4a: MeshFix (Attene) — strongest single-shell hole / self-intersection repair
-    if not _healthy(work) and HAS_MESHFIX:
-        log("Stage 4: MeshFix hole filling and self-intersection repair")
-        s = snapshot()
-        try:
-            mf = pymeshfix.MeshFix(np.asarray(work.vertices, dtype=np.float64), np.asarray(work.faces, dtype=np.int32))
-            mf.repair(joincomp=False, remove_smallest_components=False)
-            cand = trimesh.Trimesh(vertices=mf.points, faces=mf.faces, process=True)
-            if len(cand.faces) > 0 and len(cand.faces) >= 0.5 * len(work.faces):
-                n = quick_stats(cand)
-                improved = (n["boundary_edges"] < s["boundary_edges"] or n["nonmanifold_edges"] < s["nonmanifold_edges"]
-                            or (n["is_watertight"] and not s["is_watertight"]))
-                if improved:
-                    work = cand
-                    trimesh.repair.fix_normals(work)
-                    parts = []
-                    if s["boundary_edges"] > n["boundary_edges"]:
-                        parts.append(f"closed open boundaries ({s['boundary_edges']} → {n['boundary_edges']} open edges)")
-                    if s["nonmanifold_edges"] > n["nonmanifold_edges"]:
-                        parts.append(f"removed {s['nonmanifold_edges'] - n['nonmanifold_edges']} non-manifold edges")
-                    fixes.append({"stage": "MeshFix", "description": (", ".join(parts) or "Repaired surface").capitalize()})
-                    method = "meshfix"
-        except Exception as e:
-            log(f"MeshFix skipped: {e}", "warn")
-
-    # Stage 4b: PyMeshLab for larger holes / non-manifold edges
-    if not _healthy(work) and HAS_PYMESHLAB:
+    # Stage 4b: PyMeshLab for non-manifold edges and larger holes. A model with only a few
+    # such defects tries it first: on a 5M-face figure MeshFix took 277 s for one open edge and
+    # two non-manifold ones, which this put right in 16 s (measured 2026-12-18). MeshFix then
+    # runs only if the model is still not sound.
+    def meshlab_stage():
+        nonlocal work, method
         log("Stage 4: MeshLab non-manifold repair and hole closing")
         s = snapshot()
         try:
@@ -278,6 +261,42 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
                     method = "meshlab"
         except Exception as e:
             log(f"MeshLab topology repair skipped: {e}", "warn")
+
+    tried = None                                      # the model as MeshLab left it
+    if not _healthy(work) and HAS_PYMESHLAB:
+        few = snapshot()
+        if few["boundary_edges"] + few["nonmanifold_edges"] <= FEW_DEFECTS:
+            meshlab_stage()
+            tried = work
+
+    # Stage 4a: MeshFix (Attene) — strongest single-shell hole / self-intersection repair
+    if not _healthy(work) and HAS_MESHFIX:
+        log("Stage 4: MeshFix hole filling and self-intersection repair")
+        s = snapshot()
+        try:
+            mf = pymeshfix.MeshFix(np.asarray(work.vertices, dtype=np.float64), np.asarray(work.faces, dtype=np.int32))
+            mf.repair(joincomp=False, remove_smallest_components=False)
+            cand = trimesh.Trimesh(vertices=mf.points, faces=mf.faces, process=True)
+            if len(cand.faces) > 0 and len(cand.faces) >= 0.5 * len(work.faces):
+                n = quick_stats(cand)
+                improved = (n["boundary_edges"] < s["boundary_edges"] or n["nonmanifold_edges"] < s["nonmanifold_edges"]
+                            or (n["is_watertight"] and not s["is_watertight"]))
+                if improved:
+                    work = cand
+                    trimesh.repair.fix_normals(work)
+                    parts = []
+                    if s["boundary_edges"] > n["boundary_edges"]:
+                        parts.append(f"closed open boundaries ({s['boundary_edges']} → {n['boundary_edges']} open edges)")
+                    if s["nonmanifold_edges"] > n["nonmanifold_edges"]:
+                        parts.append(f"removed {s['nonmanifold_edges'] - n['nonmanifold_edges']} non-manifold edges")
+                    fixes.append({"stage": "MeshFix", "description": (", ".join(parts) or "Repaired surface").capitalize()})
+                    method = "meshfix"
+        except Exception as e:
+            log(f"MeshFix skipped: {e}", "warn")
+
+    # Again after MeshFix, unless MeshFix left the model exactly as MeshLab already had it.
+    if not _healthy(work) and HAS_PYMESHLAB and (tried is None or work is not tried):
+        meshlab_stage()
 
     # Stage 5: Manifold3D solid reconstruction
     if not _healthy(work) and HAS_MANIFOLD:

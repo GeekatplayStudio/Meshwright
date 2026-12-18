@@ -226,7 +226,7 @@
                 }
                 if (step.id === 'scale' && step.status === 'kept') row.actions.push({ act: 'scale', label: 'Open Fix scale' });
                 if (step.id === 'repair' && step.status === 'kept') row.actions.push({ act: 'repair', label: 'Open Repair' });
-                if (step.id === 'walls' && step.status === 'kept') row.actions.push({ act: 'walls', label: 'Open Wall thickness' });
+                if (step.id === 'walls' && (step.status === 'kept' || step.status === 'advice')) row.actions.push({ act: 'walls', label: 'Open Wall thickness' });
                 // Hollowed: the Hollow card is where more drain holes are added.
                 if (step.id === 'hollow' && step.status === 'done') row.actions.push({ act: 'hollow', label: 'Open Hollow' });
                 // The printer is not known (its size, how many filaments): Print check is where to choose it.

@@ -405,3 +405,41 @@ def test_a_slicer_of_the_wrong_kind_is_said_to_be_passed_over(svc, tmp_path, mon
     svc.load(str(tmp_path / "cube.stl"))
     step = svc.make_printable("elegoo|mars 5 ultra", steps=["slicer"], slicer_id="bambu")["flow"]["steps"][0]
     assert "CHITUBOX" in step["detail"] and "Bambu Studio is for filament printers" in step["detail"], step
+
+
+def _fake_walls(svc, monkeypatch, check, passes):
+    """wall_check answers `check`; each thicken_walls call answers the next of `passes`."""
+    calls = []
+    monkeypatch.setattr(svc, "wall_check", lambda **_: {"walls": {"available": True, "min_wall_mm": 0.8, **check}})
+
+    def thicken(**_):
+        calls.append(1)
+        after = passes[min(len(calls), len(passes)) - 1]
+        return {"success": True, "walls": {"after": after}}
+    monkeypatch.setattr(svc, "thicken_walls", thicken)
+    return calls
+
+
+def test_a_trace_of_thin_wall_is_left_and_said(svc, monkeypatch):
+    # 0.02% of a 5M-face figure: two passes took eight minutes and moved nothing.
+    calls = _fake_walls(svc, monkeypatch, {"thin_share": 0.000222, "thinnest_mm": 0.01}, [])
+    out = svc._flow_walls({"technology": "fdm", "unit_mm": 0.4})
+    # Your call rather than "nothing needed": a few spots can be a prong that snaps.
+    assert out["status"] == "advice" and not calls
+    assert "0.02%" in out["detail"] and "Open Wall thickness" in out["detail"]
+
+
+def test_walls_stop_when_a_pass_does_not_help(svc, monkeypatch):
+    same = {"thin_share": 0.05, "thinnest_mm": 0.3}
+    calls = _fake_walls(svc, monkeypatch, same, [dict(same), dict(same), dict(same)])
+    out = svc._flow_walls({"technology": "fdm", "unit_mm": 0.4})
+    assert len(calls) == 1 and out["status"] == "done"
+    # A hair better is not worth another pass of minutes.
+    calls = _fake_walls(svc, monkeypatch, same, [{"thin_share": 0.0499, "thinnest_mm": 0.305}] * 3)
+    svc._flow_walls({"technology": "fdm", "unit_mm": 0.4})
+    assert len(calls) == 1
+    # Passes that help go on.
+    calls = _fake_walls(svc, monkeypatch, same, [{"thin_share": 0.03, "thinnest_mm": 0.4},
+                                                 {"thin_share": 0.01, "thinnest_mm": 0.5},
+                                                 {"thin_share": 0.0, "thinnest_mm": 0.8}])
+    assert svc._flow_walls({"technology": "fdm", "unit_mm": 0.4})["status"] == "done" and len(calls) == 3

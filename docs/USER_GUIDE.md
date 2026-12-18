@@ -1152,6 +1152,16 @@ Slopes and tops come out as they do on the real print. A slope is a staircase of
   that one filament, and an underside the one printed first.
 - **With layer bands,** each step is its own layer's filament, so slopes show wide rings of each.
 
+Which filament tops a mix therefore depends on the order the spools are loaded in, not on the mix:
+a warm brown of cyan, magenta and yellow on tools 1, 2 and 3 has yellow tops. With Bambu Studio's
+mixed filaments, when another order would bring the tops clearly closer to the model's colours, a
+line under the cost line says so: *A flat top shows only one filament of each mix: the one with the
+highest tool number. In the order C, Y, M, K, W, the tops come closer to the model's colours.* Hover it
+for how close, now and in that order. **Use this order** renumbers your tools (or the filaments) that
+way, and the line then tells you to move each spool on the printer to the tool now shown for it under
+*What each tool holds* before you print. **Put back** undoes it. The mixes stay the same. The line does
+not appear when the gain is too small to be worth reloading spools for.
+
 That is why mixes look best on walls that stand within about 40° of upright. When much of the
 mixed colour sits on flatter faces, the hint under the view says how much. Stand the model more
 upright, or give those faces a filament of their own.
@@ -1170,7 +1180,8 @@ stripes a little more than shown.
 With your printer's tools in use, one line under the summary says what mixing would cost: *Up to
 2 changes a layer · about 25 min extra · 0 g purged* on a tool changer. A mixed colour changes
 tool from layer to layer, so a tool changer adds seconds a change, while a single nozzle adds
-about a minute and a little purged plastic each time. It is an estimate at the layer height set
+about a minute and a little purged plastic each time. The backing chosen under *Export full colour*
+is counted too: it prints on every layer, inside the walls. It is an estimate at the layer height set
 in Print check; your slicer may order the colours differently.
 
 When two recipes look almost the same (within 1 ΔE), Meshwright takes the one with fewer filaments,
@@ -1232,6 +1243,10 @@ Under the cost line, **Export full colour** saves a 3MF in one of four ways:
    closed (Make printable or Repair first). Bambu Studio's *Maximum width of a segmented region*
    **must** be 0.8 mm for this: left at 0, the mixes fill the whole model and there is no backing.
    Filament is very opaque, so expect a small difference, mostly in pale and very dark colours.
+   Mid-tones that could take either get the backing of the colours round them, and details
+   smaller than about 3 mm take the backing round them, so the file stays about the model's size.
+   When it still comes out much bigger (a model whose colours change every few triangles), the card
+   says so; choose *Auto* to keep the file small.
 3. Click **Export full-colour 3MF…** and save it. The card lists the filaments by tool and the
    settings to make in the slicer; the same list is saved beside the file as *…-how-to-print.txt*.
 4. In the slicer, make those settings before you slice: the object's filament set to the backing,
@@ -1523,7 +1538,11 @@ Print check, one after another:
 
 1. **Repair**: closes holes and turns wrong-way faces round, unless the model is already a closed solid.
 2. **Size**: checks that the size looks right.
-3. **Walls**: thickens walls too thin for the nozzle (or too fragile for a resin printer).
+3. **Walls**: thickens walls too thin for the nozzle (or too fragile for a resin printer). When only
+   a trace of the surface is too thin (under 0.1 %), the whole model is not thickened for it (that
+   takes long and seldom helps): the step says **Your call**, with how much, and **Open Wall
+   thickness** shows where. A thin tip or prong there may snap; thicken it from that card. Thickening
+   also stops once a pass makes little better.
 4. **Stand for printing**: turns the model the way that needs the fewest supports. It is off until
    you tick it, because which side faces up is your call (a face you want smooth, say).
 5. **Flat base**: a model that only touches the plate (round feet, a lumpy bottom) gets a sliver cut

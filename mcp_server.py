@@ -1089,7 +1089,7 @@ async def filament_changes(ctx: Context, holds: int = 0, layer_mm: float = 0.2, 
 @mcp.tool(**_hints("Preview colour mixing", **LOOK))
 async def mix_preview(ctx: Context, inks: list[str] | None = None, colours: list[str] | None = None,
                       printer_id: str = "", layer_mm: float = 0.0, scale_unit: str = "mm",
-                      first_layer_mm: float = 0.0) -> str:
+                      first_layer_mm: float = 0.0, backing: str = "auto") -> str:
     """How each of the model's filament colours would print if mixed by alternating layers of a few
     filaments (inks = 2 to 9 hex colours; empty = cyan, magenta, yellow, white, black, or with
     printer_id that printer's colour tools from cmyk_tools). Per colour: the recipe ("C1 : Y3" = one
@@ -1101,8 +1101,13 @@ async def mix_preview(ctx: Context, inks: list[str] | None = None, colours: list
     layer_mm (0 = the printer's layer height, else 0.2) with a first layer of first_layer_mm (0 = as
     tall as the rest); scale_unit = the model's unit (mm, cm, in), as in filament_changes. Changes
     nothing; export_mixed_3mf writes the file with the same recipes and layers. Its defaults differ
-    (0.12 and 0.2 mm), so to see an export's cost give the same layer_mm and first_layer_mm to both."""
-    return await _run(ctx, service.mix_preview, inks, colours, printer_id, layer_mm, scale_unit, first_layer_mm)
+    (0.12 and 0.2 mm), so to see an export's cost give the same layer_mm and first_layer_mm to both.
+    On a painted model the stats include the backing (backing as the export takes it: auto, white,
+    black, none or matched), which prints on its layers like any colour. On a full-colour paint
+    `tops` says which filament tops each mix with Bambu's Mixed color sublayer, and the order of
+    the colour tools that tops them best (`order[k]`: the tool to put k-th; `offer`: worth it)."""
+    return await _run(ctx, service.mix_preview, inks, colours, printer_id, layer_mm, scale_unit, first_layer_mm,
+                      backing)
 
 
 @mcp.tool(**_hints("Save a mixed-colour 3MF", **SAVE))

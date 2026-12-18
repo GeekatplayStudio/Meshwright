@@ -17,6 +17,7 @@ import numpy as np
 from engine import filament_colours as FC
 from engine import units as UNITS
 from engine import validation as V
+from engine.estimation import estimate_seconds
 
 # Bambu's AMS takes four spools and chains to sixteen, more with AMS HT units, and
 # Bambu Studio paints up to 32; a tool changer such as the P3C has seven heads. Two
@@ -33,6 +34,9 @@ NOT_FULL_YET = ("This model's colours are not full colour yet. Choose Full colou
 # A model whose longest side is under this many minimum walls is not a model with
 # thin walls; it is a model in the wrong units (8 mm across at the usual 0.8 mm).
 TOO_SMALL_WALLS = 10.0
+# White or black under each colour: a file past this many times the model's triangles is
+# said (the edge between the two backing parts follows finely mixed light and dark).
+HEAVY_SKINS = 4
 
 
 def _fail(message: str):
@@ -634,7 +638,7 @@ class ColourServiceMixin:
             _fail(str(why))
 
     def mix_preview(self, inks=None, colours=None, printer_id: str = "", layer_mm: float = 0.0,
-                    scale_unit: str = "mm", first_layer_mm: float = 0.0) -> dict:
+                    scale_unit: str = "mm", first_layer_mm: float = 0.0, backing: str = "auto") -> dict:
         """
         How this model's filament colours would print if each were mixed by
         alternating layers of the filaments in `inks` (hex colours, or {hex, name,
@@ -652,7 +656,10 @@ class ColourServiceMixin:
         purge they take. `scale_unit` is the unit the model is in (mm, cm or in), as
         for filament_changes, so both count the same layers. `first_layer_mm` is the
         first layer's height (0: as tall as the rest, as before); give the same heights
-        as export_mixed and both count the same layers. Changes nothing.
+        as export_mixed and both count the same layers. On a full-colour paint the
+        counts include the backing, `backing` as export_full_colour takes it ("auto",
+        "white", "black", "none" or "matched"): it prints on its layers like any colour.
+        Changes nothing.
 
         Each colour carries `pattern`, the ink (index into `mix.inks`) of each layer of
         one repeat, and each ink `printed_hex`, the colour it really prints as. When a
@@ -707,7 +714,8 @@ class ColourServiceMixin:
                 st = self._painted()
                 if st.paint.get("mode") == "full":
                     # A full-colour paint answers from its own recipes (fine shares).
-                    return self._full_preview(st, list(inks or []), named, machine, tools, layer, unit, first)
+                    return self._full_preview(st, list(inks or []), named, machine, tools, layer, unit, first,
+                                              backing)
                 palette = st.paint["palette"]
                 asked = [e["hex"] for e in palette]
                 shares = [float(e.get("share", 0.0)) for e in palette]
@@ -731,7 +739,8 @@ class ColourServiceMixin:
             out["state_id"] = st.id
             present, used, used_first = self._mix_layers(st, layer, unit, first)
             out["stats"] = TOOLS.stats(present, [c["parts"] for c in found["colours"]], tools["change"], used,
-                                       used_first)
+                                       used_first,
+                                       backing=self._backing_behind(present, tools, found["colours"], backing))
         return out
 
     # ------------------------------------------------------------------ full colour (2.4.13)
@@ -974,7 +983,7 @@ class ColourServiceMixin:
             TOOLS.from_inks(MIX._inks(inks_now), TOOLS.default_tools(None)["change"])
         return machine, key, inks_now, tools
 
-    def _full_preview(self, st, inks, named, machine, tools, layer, unit, first) -> dict:
+    def _full_preview(self, st, inks, named, machine, tools, layer, unit, first, backing="auto") -> dict:
         """mix_preview for a full-colour paint (the lock is held)."""
         from engine.cmyk import calibrate as CAL
         from engine.cmyk import plan as MIX
@@ -1017,12 +1026,46 @@ class ColourServiceMixin:
                "state_id": st.id}
         present, used, used_first = self._mix_layers(st, layer, unit, first)
         parts = [c["parts"] for c in colours]
+        out["tops"] = self._tops_advice(st, colours, mix_inks)
+        behind = self._backing_behind(present, tools, colours, backing)
         out["stats"] = TOOLS.stats(present, parts, tools["change"], used, used_first,
-                                   patterns=[c["pattern"] for c in colours])
+                                   patterns=[c["pattern"] for c in colours], backing=behind)
         out["stats_sublayers"] = TOOLS.stats(present, parts, tools["change"], used, used_first,
                                              patterns=[[sorted({int(i) for i, _ in p})] for p in parts],
-                                             first=[c["pattern"][0] for c in colours])
+                                             first=[c["pattern"][0] for c in colours], backing=behind)
         return out
+
+    @staticmethod
+    def _tops_advice(st, colours, inks) -> dict:
+        """Which filament tops each mix with Mixed color sublayer on, and a better order (tops.py)."""
+        from engine.cmyk import tops as TOPS
+
+        slots = np.asarray(st.paint["slots"], dtype=np.int64)
+        weights = TOPS.up_weights(np.asarray(st.mesh.face_normals)[:, 2], np.asarray(st.mesh.area_faces), slots,
+                                  len(colours))
+        found = TOPS.advice([c["parts"] for c in colours], [c["asked"] for c in colours], inks, weights)
+        found["inks"] = [{"hex": i["hex"], "name": i["name"], "code": i["code"]} for i in inks]
+        return found
+
+    @staticmethod
+    def _backing_behind(present, tools, colours, backing) -> list:
+        """The backing the export would choose, as stats counts it (tools.backing_layers); none
+        where it cannot be had (no white tool for White, say): the export says why."""
+        from engine.cmyk import export as MIXOUT
+        from engine.cmyk import tools as TOOLS
+
+        printed = [c["hex"] for c in colours]
+        shares = [float(c.get("share", 0.0)) for c in colours]
+        numbers = MIXOUT.colour_tools(tools)
+        try:
+            if str(backing or "").strip().lower() == "matched":
+                matched = MIXOUT.matched_backing(tools, printed)
+                return TOOLS.backing_layers(present, numbers, matched=matched, light=matched["light"],
+                                            either=matched["either"], shares=shares)
+            chosen, _ = MIXOUT.choose_backing(backing or "auto", tools, list(zip(printed, shares)))
+        except MIXOUT.ExportError:
+            return []
+        return TOOLS.backing_layers(present, numbers, single=(chosen or {}).get("tool"))
 
     def _full_painted(self):
         """The current state, refused in the Full colour path's own words when it has no full-colour paint."""
@@ -1207,7 +1250,14 @@ class ColourServiceMixin:
                     _fail(str(why))
                 present, used, _ = FCH.colours_per_layer(st.mesh, slots, layer, mm_per_unit=UNITS.UNITS[unit][1],
                                                          first_mm=first)
-                cycle_stats = TOOLS.stats(present, parts, tools["change"], used, first, patterns=ink_patterns)
+                # The backing prints on its layers too, whatever the colours: counted with them.
+                matched_now = plan["matched"]
+                behind = TOOLS.backing_layers(
+                    present, plan["numbers"], single=(chosen or {}).get("tool"), matched=matched_now,
+                    light=matched_now["light"] if matched_now else None,
+                    either=matched_now.get("either") if matched_now else None, shares=list(area))
+                cycle_stats = TOOLS.stats(present, parts, tools["change"], used, first, patterns=ink_patterns,
+                                          backing=behind)
                 listed = [{"slot": number, "asked": e["hex"], "label": r["label"], "words": r["words"],
                            "parts": [list(x) for x in r["parts"]],
                            # Bands and dither print the cycle snapped to whole layers, not the free mix.
@@ -1232,16 +1282,19 @@ class ColourServiceMixin:
                     stats = cycle_stats if method == "prusa" else TOOLS.stats(
                         present, parts, tools["change"], used, first,
                         patterns=[[sorted({int(i) for i, _ in x})] for x in parts],
-                        first=[x[0] for x in ink_patterns])
+                        first=[x[0] for x in ink_patterns], backing=behind)
                     for item, state in zip(listed, plan["states"]):
                         item["state"] = int(state)
                     built = None
                     if plan["matched"] is not None:
                         light = np.asarray(plan["matched"]["light"], dtype=bool)[face_recipe]
+                        either = np.asarray(plan["matched"].get("either") or [False] * len(recipes),
+                                            dtype=bool)[face_recipe]
                         try:
                             built = SKINS.build(np.asarray(mesh_mm.vertices), np.asarray(mesh_mm.faces), face_state,
                                                 light, plan["matched"]["white"]["tool"],
-                                                plan["matched"]["black"]["tool"], colour_mm, backing_mm)
+                                                plan["matched"]["black"]["tool"], colour_mm, backing_mm,
+                                                face_either=either)
                         except SKINS.NotSolid:
                             # Not closed: save it with one backing rather than refuse, and say how to
                             # get white and black.
@@ -1299,6 +1352,11 @@ class ColourServiceMixin:
                                          f"want it, so {built['inside']} is behind every colour. Repairing the model "
                                          "(Make printable) and exporting again may let it.")
                         written = sum(len(x["faces"]) for x in built["parts"])
+                        if written > HEAVY_SKINS * len(mesh_mm.faces):
+                            notes.append(f"The file has {written:,} triangles, {written / len(mesh_mm.faces):.0f} times "
+                                         "the model's: light and dark colours are finely mixed over it, and the edge "
+                                         "between the white and the black part follows them. Bambu Studio takes "
+                                         "longer to open it. Choose Auto backing to keep the file small.")
                         notes.append("The colours shown are predicted without the backing behind them. How much white "
                                      "or black shows through depends on the filament: very opaque filament (such as "
                                      "Bambu's PLA Palette) probably changes them little behind "
@@ -1327,7 +1385,7 @@ class ColourServiceMixin:
                     # Every filament of a mix in every layer it reaches, as with sublayers.
                     stats = TOOLS.stats(present, parts, tools["change"], used, first,
                                         patterns=[[sorted({int(i) for i, _ in x})] for x in parts],
-                                        first=[x[0] for x in ink_patterns])
+                                        first=[x[0] for x in ink_patterns], backing=behind)
                     mixes = []
                     meta["segment_mm"] = segment
                     # No "cannot mix" notes: patches mix flat tops, and every layer holds every filament.
@@ -1526,7 +1584,9 @@ class ColourServiceMixin:
                 # The cost of the same layers, counted the way the preview counts them.
                 present, used, _ = FCH.colours_per_layer(st.mesh, slots, layer, mm_per_unit=UNITS.UNITS[unit][1],
                                                          first_mm=first)
-                stats = TOOLS.stats(present, parts, tools["change"], used, first)
+                stats = TOOLS.stats(present, parts, tools["change"], used, first,
+                                    backing=TOOLS.backing_layers(present, MIXOUT.colour_tools(tools),
+                                                                 single=(chosen or {}).get("tool")))
                 recipes = [{"slot": number, "asked": c["asked"], "label": c["label"], "parts": c["parts"],
                             "hex": c["hex"], "delta_e": c["delta_e"], "tools": pattern}
                            for number, (c, pattern) in enumerate(zip(found["colours"], patterns), start=1)]
@@ -2206,7 +2266,8 @@ class ColourServiceMixin:
             small = self._too_small(st, limit)
             if small:
                 _fail(small["reason"])
-            with self._job("walls", f"Thickening walls to {limit:g} mm", faces=len(st.mesh.faces)):
+            with self._job("walls", f"Thickening walls to {limit:g} mm", faces=len(st.mesh.faces),
+                           eta=estimate_seconds("thicken", len(st.mesh.faces))):
                 try:
                     mesh, report = W.thicken(st.mesh, limit)
                 except ValueError as why:

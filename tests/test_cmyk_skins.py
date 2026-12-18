@@ -233,3 +233,60 @@ def test_the_parts_writer_refuses_a_state_past_the_palette(tmp_path):
     with pytest.raises(ValueError, match="not in the palette"):
         CE.write_parts_3mf([part], [{"hex": "#ffffff"}, {"hex": "#000000"}], str(tmp_path / "a.3mf"))
     assert not (tmp_path / "a.3mf").exists()
+
+
+# ------------------------------------------------------------------ settled backing, lighter zone (2.26.0)
+def test_mid_tones_take_the_backing_around_them_rather_than_speckling_white_and_black():
+    # A dark band round a light ball, with a fringe of mid-tones either side of the line:
+    # each face of the fringe asked for white or black by turns, at random.
+    mesh = trimesh.creation.icosphere(5, radius=30.0)
+    z = mesh.triangles_center[:, 2]
+    rng = np.random.default_rng(3)
+    dark = np.abs(z) < 6
+    fringe = (np.abs(z) >= 6) & (np.abs(z) < 12)
+    lit = ~dark
+    lit[fringe] = rng.random(int(fringe.sum())) < 0.5
+    states = np.full(len(z), 8)
+    plain = SKINS.build(mesh.vertices, mesh.faces, states, lit, 4, 5)
+    settled = SKINS.build(mesh.vertices, mesh.faces, states, lit, 4, 5, face_either=fringe)
+    assert settled["inside"] == "white" and settled["zone"] == "black"
+    assert settled["faces"] < plain["faces"], (settled["faces"], plain["faces"])
+    # The band itself keeps its black right through.
+    zone = trimesh.Trimesh(settled["parts"][1]["vertices"], settled["parts"][1]["faces"])
+    assert zone.contains([[30 - 1.0, 0, 0], [-(30 - 1.0), 0, 0]]).all()
+    assert not zone.contains([[0, 0, 30 - 1.0]]).any(), "the light top stays white"
+    # The paint on the surface is the colours' own, untouched.
+    for part in settled["parts"]:
+        assert set(np.unique(part["states"])) <= {0, 8}
+
+
+def test_an_island_too_small_to_back_goes_to_what_surrounds_it_and_a_patch_big_enough_keeps_its_own():
+    mesh = trimesh.creation.icosphere(5, radius=30.0)
+    c = mesh.triangles_center
+    lit = np.ones(len(c), dtype=bool)
+    speck = np.linalg.norm(c - [30, 0, 0], axis=1) < 1.0          # about 3 mm2: smaller than the reach across
+    patch = np.linalg.norm(c - [0, 0, 30], axis=1) < 8.0          # about 200 mm2
+    lit[speck | patch] = False
+    built = SKINS.build(mesh.vertices, mesh.faces, np.full(len(c), 8), lit, 4, 5)
+    zone = trimesh.Trimesh(built["parts"][1]["vertices"], built["parts"][1]["faces"])
+    assert built["zone"] == "black" and zone.contains([[0, 0, 30 - 1.0]]).all()
+    assert not zone.contains([[30 - 0.8, 0, 0]]).any(), "no backing of its own for the speck"
+    assert built["settled"] == int(speck.sum())
+
+
+def test_the_zone_is_simplified_and_still_where_it_was():
+    mesh = trimesh.creation.icosphere(6, radius=60.0)
+    lit = mesh.triangles_center[:, 0] > 0
+    built = SKINS.build(mesh.vertices, mesh.faces, np.full(len(lit), 8), lit, 4, 5)
+    zone = trimesh.Trimesh(built["parts"][1]["vertices"], built["parts"][1]["faces"])
+    # The black half's backing: a 1.6 mm shell under half the ball, give or take its edge.
+    shell = (2.0 / 3.0) * np.pi * (60.0 ** 3 - 58.4 ** 3)
+    assert abs(zone.volume - shell) < 0.05 * shell, (zone.volume, shell)
+    assert built["faces"] < 2.5 * len(mesh.faces), built["faces"]
+    full = SKINS.ZONE_KEEP
+    try:
+        SKINS.ZONE_KEEP = 1.0
+        as_traced = SKINS.build(mesh.vertices, mesh.faces, np.full(len(lit), 8), lit, 4, 5)
+    finally:
+        SKINS.ZONE_KEEP = full
+    assert built["faces"] < 0.6 * as_traced["faces"], (built["faces"], as_traced["faces"])

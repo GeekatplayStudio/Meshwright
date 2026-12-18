@@ -1424,6 +1424,9 @@ body.working { cursor: progress; }
 .mix-stats.good { border-left-color: var(--good); }
 .mix-stats.near { border-left-color: var(--warn); }
 .mix-stats.pending { opacity: .55; }
+.mix-tops { font-size: 12px; color: var(--text); padding: 5px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--accent); line-height: 1.45; }
+.mix-tops button { margin-left: 4px; }
+.mix-tops.pending { opacity: .55; }
 /* Export full colour: method, heights, backing, the save, and what to do in the slicer after. */
 .mix-export { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 .colour-mix-body .mix-export-head { margin: 0; color: var(--text); font-weight: 600; }

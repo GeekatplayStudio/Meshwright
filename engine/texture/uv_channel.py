@@ -193,6 +193,74 @@ def _same_topology(a: trimesh.Trimesh, b: trimesh.Trimesh) -> bool:
             and np.allclose(np.asarray(a.vertices), np.asarray(b.vertices), atol=1e-9))
 
 
+# A target vertex this close to a source vertex (as a share of the model's size) is that vertex.
+# MeshFix moves every vertex of what it repairs by up to about 1e-6 of the model's size, so an
+# exact match found no face of a 5M-face figure unchanged, and every corner was projected
+# again: 526 s to keep UVs that were already right (measured 2026-12-18).
+SAME_VERTEX = 1e-5
+
+
+def _kept_faces(source: trimesh.Trimesh, src_uv: np.ndarray, target: trimesh.Trimesh):
+    """
+    The target faces that are source faces still (the same three corners, to SAME_VERTEX):
+    (mask over target faces, their UVs in the target's corner order). They keep their own
+    UVs exactly; only the rest need projecting. Faces whose corners repeat a position, and
+    positions shared by more than one source face of the same three, are left to projection.
+    """
+    sv = np.asarray(source.vertices, dtype=np.float64)
+    tv = np.asarray(target.vertices, dtype=np.float64)
+    sf = np.asarray(source.faces, dtype=np.int64)
+    tf = np.asarray(target.faces, dtype=np.int64)
+    none = np.zeros(len(tf), dtype=bool), np.zeros((0, 3, 2), dtype=src_uv.dtype)
+    if not len(sv) or not len(tv):
+        return none
+    size = float(np.linalg.norm(sv.max(axis=0) - sv.min(axis=0))) or 1.0
+    tol = SAME_VERTEX * size
+    # One id per position: a seam's split vertices are the same place.
+    _, place = np.unique(np.round(sv / (tol * 1e-3)).astype(np.int64), axis=0, return_inverse=True)
+    place = place.reshape(-1)
+    dist, near = cKDTree(sv).query(tv, distance_upper_bound=tol)
+    found = np.isfinite(dist)
+    tplace = np.full(len(tv), -1, dtype=np.int64)
+    tplace[found] = place[near[found]]
+
+    sc = place[sf]                                        # (Fs, 3) positions of each source corner
+    tc = tplace[tf]                                       # (Ft, 3)
+    usable_t = (tc >= 0).all(axis=1) & (tc[:, 0] != tc[:, 1]) & (tc[:, 1] != tc[:, 2]) & (tc[:, 0] != tc[:, 2])
+    usable_s = (sc[:, 0] != sc[:, 1]) & (sc[:, 1] != sc[:, 2]) & (sc[:, 0] != sc[:, 2])
+    if not usable_t.any() or not usable_s.any():
+        return none
+    s_ids = np.nonzero(usable_s)[0]
+    s_key = np.sort(sc[s_ids], axis=1)
+    keys, first, counts = np.unique(s_key, axis=0, return_index=True, return_counts=True)
+    single = counts == 1
+    keys, first = keys[single], s_ids[first[single]]
+    if not len(keys):
+        return none
+    t_ids = np.nonzero(usable_t)[0]
+    t_key = np.sort(tc[t_ids], axis=1)
+    # Look the target keys up among the source keys: as rows of one structured view.
+    row = np.dtype([("a", np.int64), ("b", np.int64), ("c", np.int64)])
+    kv = np.ascontiguousarray(keys).view(row).reshape(-1)
+    tk = np.ascontiguousarray(t_key).view(row).reshape(-1)
+    at = np.searchsorted(kv, tk)
+    at_ok = at < len(kv)
+    hit = np.zeros(len(t_ids), dtype=bool)
+    hit[at_ok] = kv[at[at_ok]] == tk[at_ok]
+    if not hit.any():
+        return none
+    tfaces = t_ids[hit]
+    sfaces = first[at[hit]]
+    # Corner j of the target face is the source corner at the same position.
+    s_corner = sc[sfaces]                                 # (M, 3)
+    t_corner = tc[tfaces]
+    pick = np.stack([np.argmax(s_corner == t_corner[:, j:j + 1], axis=1) for j in range(3)], axis=1)
+    uv = src_uv[sfaces[:, None], pick]                    # (M, 3, 2)
+    mask = np.zeros(len(tf), dtype=bool)
+    mask[tfaces] = True
+    return mask, uv
+
+
 def transfer(source: trimesh.Trimesh, source_uv, target: trimesh.Trimesh) -> np.ndarray | None:
     """
     Carry per-corner UVs from `source` onto `target` after an edit.
@@ -211,8 +279,15 @@ def transfer(source: trimesh.Trimesh, source_uv, target: trimesh.Trimesh) -> np.
 
     tgt_faces = np.asarray(target.faces)
     tgt_verts = np.asarray(target.vertices, dtype=np.float64)
-    tris = tgt_verts[tgt_faces]                                   # (F, 3, 3)
     n_faces = len(tgt_faces)
+    # Faces the edit left where they were keep their own UVs; only the others are projected.
+    kept, kept_uv = _kept_faces(source, src_uv, target)
+    out = np.empty((n_faces, 3, 2), dtype=np.float32)
+    out[kept] = kept_uv
+    if kept.all():
+        return out
+    moved = ~kept
+    tris = tgt_verts[tgt_faces[moved]]                            # (F, 3, 3)
 
     corners = tris.reshape(-1, 3)                                 # (F*3, 3)
     centroids = tris.mean(axis=1)                                 # (F, 3)
@@ -247,7 +322,8 @@ def transfer(source: trimesh.Trimesh, source_uv, target: trimesh.Trimesh) -> np.
     flat = src_uv.reshape(-1, 2)
     np.clip(direct_uv, flat.min(axis=0), flat.max(axis=0), out=direct_uv)
 
-    return np.ascontiguousarray(direct_uv.reshape(n_faces, 3, 2), dtype=np.float32)
+    out[moved] = direct_uv.reshape(-1, 3, 2)
+    return out
 
 
 def transfer_fast(source: trimesh.Trimesh, source_uv, target: trimesh.Trimesh) -> np.ndarray | None:

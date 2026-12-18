@@ -190,6 +190,9 @@
     const num = v => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
     // 6 → "6", 6.5 → "6.5", 6.25 → "6.3": one decimal at most, none when it is whole.
     const short = v => String(Math.round(Number(v) * 10) / 10);
+    // Each of 0..count-1 exactly once.
+    const isOrder = (order, count) => Array.isArray(order) && count > 0 && order.length === count
+        && new Set(order).size === count && order.every(v => Number.isInteger(v) && v >= 0 && v < count);
     const minutesText = m => {
         const whole = Math.round(m);
         if (whole < 60) return `${whole} min`;
@@ -755,6 +758,61 @@
             t.slots[index] = { ...held(b), ...nozzle(a) };
             t.slots[to] = { ...held(a), ...nozzle(b) };
             return t;
+        },
+
+        /* The colour tools' spools put in `order` (order[k]: which colour tool's spool goes
+           to the k-th colour tool, counted among the colour tools only, as the engine's
+           tops advice counts them). Other tools and every nozzle stay where they are.
+           null when `order` is not an order of the colour tools. */
+        orderSlots(tools, order) {
+            const t = logic.cleanTools(tools);
+            if (!t) return null;
+            const at = t.slots.map((s, i) => (s.role === 'colour' ? i : -1)).filter(i => i >= 0);
+            if (!isOrder(order, at.length)) return null;
+            const held = s => Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'nozzle_mm'));
+            const was = t.slots.map(s => ({ ...s }));
+            at.forEach((index, k) => {
+                const nozzle = was[index].nozzle_mm;
+                t.slots[index] = { ...held(was[at[order[k]]]), ...(nozzle != null ? { nozzle_mm: nozzle } : {}) };
+            });
+            return t;
+        },
+
+        /* The inks put in `order` (order[k]: the ink to put k-th). null when it is not one. */
+        orderInks(inks, order) {
+            const list = logic.cleanInks(inks);
+            return isOrder(order, list.length) ? order.map(i => list[i]) : null;
+        },
+
+        /* The tops advice (engine/cmyk/tops.py) in words, for Bambu Studio's mixed
+           filaments only: there each layer of a mix prints its filaments in ascending
+           number, so a flat top shows the highest-numbered one. null when there is nothing
+           worth saying: another method, no gain worth reloading spools for, or an answer
+           that does not fit `count` colour filaments. {line, title, order, names}. */
+        topsAdvice(tops, method, count) {
+            if (logic.printedMode(method) !== 'sublayers' || !tops || typeof tops !== 'object' || !tops.offer) return null;
+            const order = tops.order;
+            const inks = Array.isArray(tops.inks) ? tops.inks : [];
+            if (!isOrder(order, count) || inks.length !== count || order.every((v, i) => v === i)) return null;
+            const now = Math.max(0, num(tops.now) || 0);
+            const best = Math.max(0, num(tops.best) || 0);
+            const label = ink => ink.code || logic.inkName(ink);
+            const names = order.map(i => label(inks[i]));
+            const line = 'A flat top shows only one filament of each mix: the one with the highest tool number. '
+                + `In the order ${names.join(', ')}, the tops come closer to the model's colours.`;
+            const title = `Average colour difference on tops facing up: ${short(now)} now, ${short(best)} in this order `
+                + '(below 2 is hard to see). The mixes stay the same; only which filament ends each layer changes. '
+                + 'Load your spools in this order, or use it and the export numbers them this way.';
+            return { line, title, order: order.slice(), names };
+        },
+
+        /* What to do after Use this order: the spools must follow the numbers. */
+        topsDone(names, tools) {
+            const order = (Array.isArray(names) ? names : []).join(', ');
+            return tools
+                ? `Tools renumbered ${order}. Before you print, move each spool on the printer to the tool now `
+                    + 'shown for it under What each tool holds.'
+                : `Filaments put in the order ${order}. Load your spools in this order before you print.`;
         },
 
         /* Tool `index` holds another colour. One of the shipped colours brings its name

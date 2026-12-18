@@ -1328,6 +1328,14 @@
                                     <p class="hint" id="colourMixViewHint"></p>
                                     <div class="mix-summary" id="colourMixSummary" role="status" aria-live="polite"></div>
                                     <div class="mix-stats hidden" id="colourMixStats" role="status" aria-live="polite"></div>
+                                    <!-- Bambu's mixed filaments print each layer's filaments in ascending number,
+                                         so flat tops show the last: a better order of the spools, when one is
+                                         worth it (engine/cmyk/tops.py, mix.js topsAdvice). -->
+                                    <div class="mix-tops hidden" id="colourTopsAdvice">
+                                        <span id="colourTopsLine" role="status" aria-live="polite"></span>
+                                        <button type="button" class="link" id="btnColourTopsUse">Use this order</button>
+                                        <button type="button" class="link hidden" id="btnColourTopsBack">Put back</button>
+                                    </div>
                                     <div id="colourMixError"></div>
                                     <!-- Export full colour: a 3MF for Bambu Studio's mixed filaments or in layer
                                          bands, and the calibration card. Shown for a filament printer with two or

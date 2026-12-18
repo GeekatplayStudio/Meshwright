@@ -43,6 +43,10 @@ MATCHED_METHODS = ("mixed",)
 # Auto backing: white behind colours that are light on average, black behind dark
 # ones; CIE L* 50 is the middle of the lightness scale (the contract's threshold).
 AUTO_L = 50.0
+# With a backing matched to each colour, a colour this close to AUTO_L (CIE L*) suits
+# either: it takes the backing around it, so a mid-tone patch whose mixes sit either side
+# of the line does not ask for white and black by turns, face by face.
+EITHER_L = 8.0
 # With no ink lettered W, the lightest counts as the white only above this L*: a pale
 # yellow or a light grey behind every colour would tint all of them.
 WHITE_L = 80.0
@@ -200,8 +204,8 @@ def matched_backing(tools, printed) -> dict:
     """
     White under the light colours and black under the dark ones: {white, black} (each
     {tool, hex, name}) and `light`, one bool per colour of `printed` (hex, as it prints),
-    true where its lightness is at least AUTO_L. Refused in words without both a white and
-    a black tool.
+    true where its lightness is at least AUTO_L, and `either`, true where it is within
+    EITHER_L of it and suits both. Refused in words without both a white and a black tool.
     """
     inks = TOOLS.colour_inks(tools)
     numbers = colour_tools(tools)
@@ -214,7 +218,9 @@ def matched_backing(tools, printed) -> dict:
     if found["white"] == found["black"]:
         raise ExportError("The white and the black are the same tool. Choose one backing (Auto, White or Black).")
     out = {k: {"tool": numbers[i], "hex": inks[i]["hex"], "name": inks[i]["name"]} for k, i in found.items()}
-    out["light"] = [float(CM.hex_to_lab(h)[0]) >= AUTO_L for h in printed]
+    lightness = [float(CM.hex_to_lab(h)[0]) for h in printed]
+    out["light"] = [v >= AUTO_L for v in lightness]
+    out["either"] = [abs(v - AUTO_L) < EITHER_L for v in lightness]
     return out
 
 

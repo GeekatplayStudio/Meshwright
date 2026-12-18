@@ -335,6 +335,43 @@ test('spools loaded in another order: a tool\'s spool moves, its nozzle stays', 
     assert.equal(logic.DEFAULT_INKS[4].code, 'K', 'the defaults themselves are never changed');
 });
 
+test('the tops order: spools put in a new order, nozzles and other tools stay', () => {
+    const before = JSON.stringify(P3C);
+    const t = logic.cleanTools(P3C);
+    const colours = t.slots.filter(s => s.role === 'colour').length;
+    // Y, C, M, W, K: yellow first.
+    const moved = logic.orderSlots(t, [2, 0, 1, 3, 4]);
+    same(moved.slots.map(s => s.code), ['Y', 'C', 'M', 'W', 'K', undefined, undefined]);
+    same(moved.slots.map(s => s.nozzle_mm), t.slots.map(s => s.nozzle_mm), 'each nozzle stays with its tool');
+    same(moved.slots.slice(colours), t.slots.slice(colours), 'tools that are not colours stay');
+    same(logic.orderSlots(t, [0, 1, 2, 3, 4]), t, 'the same order: as it was');
+    assert.equal(logic.orderSlots(t, [0, 0, 1, 2, 3]), null, 'not an order');
+    assert.equal(logic.orderSlots(t, [0, 1, 2]), null, 'not every colour tool');
+    assert.equal(JSON.stringify(P3C), before, 'the tools given are never changed');
+
+    same(logic.orderInks(logic.DEFAULT_INKS, [4, 0, 1, 2, 3]).map(i => i.code), ['K', 'C', 'M', 'Y', 'W']);
+    assert.equal(logic.orderInks(logic.DEFAULT_INKS, [1, 2]), null);
+});
+
+test('the tops advice is said for Bambu\'s mixed filaments only, and only when worth it', () => {
+    const inks = logic.DEFAULT_INKS.map(i => ({ hex: i.hex, name: i.name, code: i.code }));
+    const tops = { offer: true, now: 32.81, best: 24.98, order: [2, 0, 1, 3, 4], inks };
+    const said = logic.topsAdvice(tops, 'mixed', 5);
+    same(said.order, [2, 0, 1, 3, 4]);
+    same(said.names, ['Y', 'C', 'M', 'W', 'K']);
+    assert.match(said.line, /Y, C, M, W, K/);
+    assert.match(said.title, /32\.8 now, 25 in this order/);
+    assert.equal(logic.topsAdvice(tops, 'bands', 5), null, 'layer bands print one filament a layer');
+    assert.equal(logic.topsAdvice(tops, 'dither', 5), null);
+    assert.equal(logic.topsAdvice({ ...tops, offer: false }, 'mixed', 5), null, 'not worth reloading spools for');
+    assert.equal(logic.topsAdvice({ ...tops, order: [0, 1, 2, 3, 4] }, 'mixed', 5), null, 'already the best');
+    assert.equal(logic.topsAdvice(tops, 'mixed', 4), null, 'an answer about other filaments');
+    assert.equal(logic.topsAdvice(null, 'mixed', 5), null);
+    // After Use this order: what to do on the printer, in plain words.
+    assert.match(logic.topsDone(said.names, true), /^Tools renumbered Y, C, M, W, K\. Before you print, move each spool/);
+    assert.match(logic.topsDone(said.names, false), /Load your spools in this order/);
+});
+
 test('a change is checked before it is sent, and the reason says what to do', () => {
     same(logic.checkTools(logic.cleanTools(P3C)), { ok: true, error: '' });
     let t = logic.cleanTools(AMS);

@@ -265,3 +265,32 @@ def test_baked_glb_round_trips_the_maps(service, textured_glb, tmp_path):
     assert len(back.faces) == len(service.mesh.faces)
     assert isinstance(back.visual.material, trimesh.visual.material.PBRMaterial)
     assert back.visual.material.baseColorTexture is not None
+
+
+def test_faces_an_edit_left_in_place_keep_their_own_uvs():
+    """Repair moves every vertex by a hair (MeshFix, ~1e-6 of the size): unchanged faces keep
+    their UVs exactly, in their new order and corner order, and only changed faces are projected."""
+    import trimesh
+    from engine.texture import uv_channel as UV
+    m = trimesh.creation.icosphere(subdivisions=4)
+    rng = np.random.default_rng(0)
+    uv = rng.random((len(m.faces), 3, 2)).astype(np.float32)
+    v = m.vertices + rng.normal(scale=1e-7, size=m.vertices.shape)
+    keep = np.ones(len(m.faces), bool)
+    keep[:10] = False
+    perm = rng.permutation(int(keep.sum()))
+    faces = np.roll(m.faces[keep][perm], 1, axis=1)
+    target = trimesh.Trimesh(v, faces, process=False)
+    got = UV.transfer(m, uv, target)
+    assert np.array_equal(got, np.roll(uv[keep][perm], 1, axis=1))
+    # A face split in two is no longer a source face: it is projected, and lands inside its triangle's UVs.
+    a, b, c = m.faces[0]
+    mid = len(v)
+    split = trimesh.Trimesh(np.vstack([m.vertices, (m.vertices[a] + m.vertices[b]) / 2]),
+                            np.vstack([m.faces[1:], [[a, mid, c], [mid, b, c]]]), process=False)
+    kept, _ = UV._kept_faces(m, uv, split)
+    assert kept[:-2].all() and not kept[-2:].any()
+    out = UV.transfer(m, uv, split)
+    assert np.array_equal(out[:-2], uv[1:])
+    lo, hi = uv[0].min(axis=0) - 1e-4, uv[0].max(axis=0) + 1e-4
+    assert ((out[-2:] >= lo) & (out[-2:] <= hi)).all()

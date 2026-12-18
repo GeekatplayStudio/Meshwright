@@ -2,6 +2,40 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.26.0] - 2026-12-18
+
+**Truer flat tops in full colour, the backing counted and lighter, and big models repaired in
+minutes instead of most of an hour.**
+
+### Added
+- **A better order for your spools, for flat tops.** With Bambu Studio's mixed filaments a flat top
+  shows only one filament of each mix, the one with the highest tool number, so which colour the tops
+  come out depends on the order the spools are loaded in. When another order brings the tops clearly
+  closer to the model's colours, the Colour printing card says so, under the cost line, and
+  **Use this order** renumbers the tools that way (then move the spools to match; **Put back** undoes
+  it). The mixes stay the same.
+
+### Changed
+- **The backing is counted in the cost line.** White or black inside the walls prints on every layer,
+  so it can add tool changes; the *changes a layer* line now counts the backing chosen under *Export
+  full colour*.
+- **White or black under each colour makes a much smaller file.** Mid-tones that could take either
+  backing get the one of the colours round them, tiny specks of one backing inside the other are
+  merged away, and the edge between the two parts is simplified. A figure that came out 13 times the
+  model's triangles now comes out about 3 times. When a file is still very large, the card says so.
+- **Big models are repaired much faster.** On a 5-million-triangle figure, Repair took 15 minutes
+  and now takes under 2:
+  - faces the repair left where they were keep their texture as it was, instead of every corner being
+    looked up again (9 minutes → 15 s);
+  - a model with only a few bad edges is mended by MeshLab first (16 s), and MeshFix (5 minutes on
+    that figure) runs only when it is still needed.
+- **Walls in Make printable no longer thicken a whole model for a few spots.** When under 0.1 % of
+  the surface is too thin, the step says **Your call**, with **Open Wall thickness** to see where (a
+  thin tip or prong may still need thickening there). Thickening also stops once a pass makes little
+  better. On the same figure this step took 8 minutes and changed nothing; it now takes 10 seconds.
+- **Time estimates for repair, walls and carrying textures across** now match what they take: the
+  texture step said 25 s on that figure and took 9 minutes.
+
 ## [2.25.2] - 2026-12-18
 
 **A model dragged onto the window opens again, with its .mtl and textures, and anywhere in the window.**

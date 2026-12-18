@@ -48,6 +48,11 @@ MIN_MM, MAX_MM = 0.6, 3.0
 MOST_CELLS = 40_000_000
 # Surface points the zone is measured from, over the whole model.
 MOST_SAMPLES = 8_000_000
+# The zone simplified to this share of the triangles the grid traced it in, once it has at
+# least ZONE_SIMPLIFY_FROM of them; not used if its volume moves by more than ZONE_VOLUME.
+ZONE_KEEP = 0.15
+ZONE_SIMPLIFY_FROM = 5_000
+ZONE_VOLUME = 0.02
 NAMES = {"white": "White backing and inside", "black": "Black backing and inside",
          "zone_white": "White backing", "zone_black": "Black backing"}
 
@@ -134,6 +139,106 @@ def _zone(vertices, faces, wanted, reach: float):
     return zv + origin + 0.5 * cell, zf.astype(np.int64)
 
 
+def _settled(vertices, faces, lit, either, reach: float, area):
+    """
+    Which faces want white behind them once the backing is settled: (lit, faces changed).
+
+    A speckle of light and dark faces once made a zone of hundreds of thousands of tiny blobs,
+    each cut out of the model, and the file came out 15 times the triangles of the model (82k
+    became 1.34M) for a backing no one could see. Two things made it:
+
+    * colours either side of the line between light and dark (`either`, export.EITHER_L): each
+      patch of them takes the backing it borders most, or the one most of the model has;
+    * islands narrower across than the backing's reach (`reach`, colour and backing together):
+      there is no room for a zone of their own anyway, and the slicer prints such a patch's
+      colour over the backing around it. They go to what surrounds them.
+
+    The mixes painted on the surface are not changed, only what is behind them.
+    """
+    import trimesh
+
+    from engine import filament_colours as FC
+
+    mesh = trimesh.Trimesh(vertices, faces, process=False)
+    slots = np.where(lit, 2, 1).astype(np.uint8)
+    clear = ~either
+    if either.any():
+        if clear.any():
+            most = 2 if area[clear & lit].sum() >= area[clear & ~lit].sum() else 1
+        else:
+            most = 2 if area[lit].sum() >= area[~lit].sum() else 1
+        slots[either] = 0
+        slots = _bordered(mesh, slots, most)
+    slots, _ = FC.despeckle(mesh, slots, min_detail_mm=2.0 * reach, passes=4)
+    out = slots == 2
+    return out, int((out != lit).sum())
+
+
+def _bordered(mesh, slots, most: int):
+    """
+    Each connected patch of faces marked 0 given the mark (1 or 2) it shares the longest border
+    with, or `most` where it touches neither.
+    """
+    from scipy import sparse
+    from scipy.sparse import csgraph
+
+    count = len(slots)
+    adjacency = np.asarray(mesh.face_adjacency, dtype=np.int64)
+    if not len(adjacency):
+        return np.where(slots == 0, most, slots).astype(np.uint8)
+    edges = np.asarray(mesh.face_adjacency_edges, dtype=np.int64)
+    vertices = np.asarray(mesh.vertices, dtype=np.float64)
+    border = np.linalg.norm(vertices[edges[:, 0]] - vertices[edges[:, 1]], axis=1)
+    open_ = slots == 0
+    inner = open_[adjacency[:, 0]] & open_[adjacency[:, 1]]
+    graph = sparse.coo_matrix((np.ones(int(inner.sum()), dtype=np.int8),
+                               (adjacency[inner, 0], adjacency[inner, 1])), shape=(count, count))
+    _, label = csgraph.connected_components(graph, directed=False)
+    # Border length between each open patch and each mark next to it.
+    a, b = adjacency[:, 0], adjacency[:, 1]
+    rows, cols, length = [], [], []
+    for x, y in ((a, b), (b, a)):
+        touch = open_[x] & ~open_[y]
+        rows.append(label[x[touch]])
+        cols.append(slots[y[touch]].astype(np.int64))
+        length.append(border[touch])
+    votes = sparse.coo_matrix((np.concatenate(length), (np.concatenate(rows), np.concatenate(cols))),
+                              shape=(int(label.max()) + 1, 3)).toarray()
+    choice = np.where(votes[:, 1:].max(axis=1) > 0, 1 + votes[:, 1:].argmax(axis=1), most)
+    out = slots.copy()
+    out[open_] = choice[label[open_]]
+    return out.astype(np.uint8)
+
+
+def _lighter(vertices, faces, zone, first_id: int):
+    """
+    The zone with fewer triangles, where that leaves it as it was: else `zone` itself.
+
+    The grid traces the zone's surface in triangles a third of the backing's reach across, so
+    a 150 mm figure's zone alone was some 800,000 of them, and the file several times the
+    model's own (a speckled 82k-face ball came out as 1.34M). That surface lies inside the
+    model, between two backings, where a tenth of a millimetre is never seen: simplified to
+    ZONE_KEEP of its triangles it moves about 0.02 mm on average (measured on a 150 mm ball,
+    the zone's volume within 1.3 %). A simplified zone the solid engine will not take, or
+    whose volume is off by more than ZONE_VOLUME, is not used.
+    """
+    from engine import hollow as HOLLOW
+
+    fs = HOLLOW._simplifier()
+    if fs is None or len(faces) < ZONE_SIMPLIFY_FROM:
+        return zone
+    got = HOLLOW._simplified(fs, vertices, faces, ZONE_KEEP)
+    if got is None:
+        return zone
+    lighter = _manifold(got[0], _oriented(*got), first_id=first_id)
+    if lighter is None:
+        return zone
+    made = float(zone.volume())
+    if made <= 0 or abs(float(lighter.volume()) - made) > ZONE_VOLUME * made:
+        return zone
+    return lighter
+
+
 def _oriented(vertices, faces):
     """The faces turned to face outwards (positive volume)."""
     tri = vertices[faces]
@@ -142,15 +247,17 @@ def _oriented(vertices, faces):
 
 
 def build(vertices, faces, face_state, face_light, white_tool: int, black_tool: int,
-          colour_mm: float = COLOUR_MM, backing_mm: float = BACKING_MM) -> dict:
+          colour_mm: float = COLOUR_MM, backing_mm: float = BACKING_MM, face_either=None) -> dict:
     """
     The parts, in millimetres: {parts [{vertices, faces, states, name, filament}], white_share,
     inside ("white" or "black"), zone ("white", "black" or None: the less used backing, cut out
     as a part of its own), seconds}. `face_state` is each model face's paint state (its mix or
     tool), `face_light` whether it wants white behind it, `white_tool` and `black_tool` the two
-    filaments. Every triangle of the model's own surface keeps its state; the triangles of the
-    cut between the two parts lie inside the model, where paint is not used, and are left
-    unpainted (state 0).
+    filaments. `face_either` (optional) marks the faces whose colour suits both backings: they
+    take the backing of what surrounds them. Every triangle of the model's own surface keeps its
+    state; the triangles of the cut between the two parts lie inside the model, where paint is
+    not used, and are left unpainted (state 0). `settled` counts the faces given the backing
+    around them; `faces` the triangles written.
     """
     began = time.perf_counter()
     v = np.asarray(vertices, dtype=np.float64)
@@ -161,6 +268,12 @@ def build(vertices, faces, face_state, face_light, white_tool: int, black_tool: 
         raise SkinsError("There must be one colour for every face. Make full colour again, then export.")
     tri = v[f]
     area = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+    either = (np.zeros(len(lit), dtype=bool) if face_either is None
+              else np.asarray(face_either, dtype=bool).reshape(-1))
+    if len(either) != len(lit):
+        raise SkinsError("There must be one colour for every face. Make full colour again, then export.")
+    asked = lit                            # as the colours ask, before the islands are settled
+    lit, specks = _settled(v, f, lit, either, float(colour_mm) + float(backing_mm), area)
     white_share = float(area[lit].sum() / max(float(area.sum()), 1e-12))
     inside = "white" if white_share >= 0.5 else "black"
     tool = {"white": int(white_tool), "black": int(black_tool)}
@@ -171,7 +284,8 @@ def build(vertices, faces, face_state, face_light, white_tool: int, black_tool: 
         # alone, with one part: "same" (every colour wants one backing), "small" (the others'
         # places are too small or thin to cut out) or "failed" (the cut could not be made).
         return {"parts": parts, "white_share": round(white_share, 4), "inside": inside, "zone": zone,
-                "alone": alone, "other": other, "seconds": round(time.perf_counter() - began, 2)}
+                "alone": alone, "other": other, "settled": specks,
+                "faces": int(sum(len(p["faces"]) for p in parts)), "seconds": round(time.perf_counter() - began, 2)}
 
     whole = _manifold(v, f)
     if whole is None:
@@ -180,13 +294,16 @@ def build(vertices, faces, face_state, face_light, white_tool: int, black_tool: 
                          "export again.")
     one = [{"vertices": v, "faces": f, "states": state, "name": NAMES[inside], "filament": tool[inside]}]
     if not wanted.any():
-        return answer(one, None, "same")
+        # Places that wanted the other backing, all too small to have it, are not "the same".
+        flipped = (~asked if inside == "white" else asked) & ~either
+        return answer(one, None, "small" if flipped.any() else "same")
     found = _zone(v, f, wanted, float(colour_mm) + float(backing_mm))
     if found is None:
         return answer(one, None, "small")
     zone = _manifold(found[0], _oriented(*found), first_id=len(f))
     if zone is None:
         return answer(one, None, "failed")
+    zone = _lighter(found[0], _oriented(*found), zone, len(f))
 
     parts = []
     for name, solid, filament in ((NAMES[inside], whole - zone, tool[inside]),

@@ -571,9 +571,9 @@ class AppApi:
 
     @_guarded
     def mix_preview(self, inks=None, colours=None, printer_id: str = "", layer_mm: float = 0.0,
-                    scale_unit: str = "mm", first_layer_mm: float = 0.0) -> dict:
+                    scale_unit: str = "mm", first_layer_mm: float = 0.0, backing: str = "auto") -> dict:
         return self.svc.mix_preview(inks=inks, colours=colours, printer_id=printer_id, layer_mm=layer_mm,
-                                    scale_unit=scale_unit, first_layer_mm=first_layer_mm)
+                                    scale_unit=scale_unit, first_layer_mm=first_layer_mm, backing=backing)
 
     @_guarded
     @_heavy("full_colour")
@@ -1876,19 +1876,38 @@ def _set_window_icon(title: str, ico_path: str):
         import ctypes
         from ctypes import wintypes
         u32 = ctypes.windll.user32
-        u32.FindWindowW.restype = wintypes.HWND
         u32.LoadImageW.restype = wintypes.HANDLE
-        hwnd = u32.FindWindowW(None, title)
-        if not hwnd:
+        u32.SendMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        u32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+        u32.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+        # This process's own windows with that title. Looked up by title alone, a second
+        # Meshwright open at the time (another copy, a test window) could take the icon
+        # and leave this one with Python's.
+        own, mine = os.getpid(), []
+        buffer = ctypes.create_unicode_buffer(512)
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _):
+            pid = wintypes.DWORD()
+            u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == own:
+                u32.GetWindowTextW(hwnd, buffer, len(buffer))
+                if buffer.value == title:
+                    mine.append(hwnd)
+            return True
+
+        u32.EnumWindows(each, 0)
+        if not mine:
             return
         IMAGE_ICON, LR_LOADFROMFILE, WM_SETICON = 1, 0x10, 0x80
         big = u32.LoadImageW(None, ico_path, IMAGE_ICON, 256, 256, LR_LOADFROMFILE)
         small = u32.LoadImageW(None, ico_path, IMAGE_ICON, 32, 32, LR_LOADFROMFILE)
-        if big:
-            u32.SendMessageW(hwnd, WM_SETICON, 1, big)
-        if small:
-            u32.SendMessageW(hwnd, WM_SETICON, 0, small)
-    except Exception:
+        for hwnd in mine:
+            if big:
+                u32.SendMessageW(hwnd, WM_SETICON, 1, big)
+            if small:
+                u32.SendMessageW(hwnd, WM_SETICON, 0, small)
+    except Exception:                           # noqa: BLE001 - an icon is never worth a failed start
         pass
 
 

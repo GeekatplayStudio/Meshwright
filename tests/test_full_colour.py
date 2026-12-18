@@ -480,6 +480,14 @@ def test_the_preview_answers_from_the_paint_with_fine_shares_cycles_and_sublayer
     assert [i["printed_hex"] for i in mix["inks"]] == [i["hex"] for i in INKS]
     # The cycle count: layers 0-40 below 5 mm cycle C70 Y30 from the bed; layers 41-82 M50 Y50.
     assert preview["stats"]["layers"] == 83 and preview["stats_sublayers"]["changes"] > preview["stats"]["changes"]
+    # Which filament tops each mix with Bambu's sublayers, and the order that tops them best.
+    tops = preview["tops"]
+    assert sorted(tops["order"]) == list(range(len(mix["inks"]))) and len(tops["inks"]) == len(mix["inks"])
+    assert tops["best"] <= tops["now"] and isinstance(tops["offer"], bool)
+    # Use this order only renumbers the filaments: every colour keeps its mix.
+    words = {c["asked"]: sorted(c["words"].split(" + ")) for c in mix["colours"]}
+    moved = svc.mix_preview(inks=[INKS[i] for i in (2, 0, 1, 4, 3)], layer_mm=0.12, first_layer_mm=0.2)
+    assert {c["asked"]: sorted(c["words"].split(" + ")) for c in moved["mix"]["colours"]} == words
     # Without a printer named it is still the paint's own answer.
     assert svc.mix_preview()["mix"]["colours"] == mix["colours"]
 

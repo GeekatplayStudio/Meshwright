@@ -26,6 +26,14 @@ import numpy as np
 # Walls are thickened a gentle step at a time (engine/wall_thickness.py); this many
 # steps at most, stopping early once no wall is too thin or a step changes nothing.
 WALL_PASSES = 3
+# Thinner than this share of the surface, the walls are left alone: a few thousand faces of a
+# 5M-face figure took two passes and eight minutes, and moved nothing (measured 2026-12-18).
+# The Walls card still shows where they are.
+WALL_TRACE = 0.001
+# A pass that takes off less than this share of the thin surface, and thickens the thinnest wall
+# by less than WALL_GAIN_MM, is the last: the next one costs as long and would do as little.
+WALL_GAIN_SHARE = 0.1
+WALL_GAIN_MM = 0.02
 
 STEPS = ("repair", "scale", "walls", "orient", "base", "fit", "hollow", "colours", "check", "cost", "slicer")
 # Standing the model another way up is a judgement (which side shows, where supports
@@ -51,6 +59,14 @@ TITLES = {
 
 class Cancelled(Exception):
     pass
+
+
+def _share(x: float) -> str:
+    """A share as a percentage that never reads 0.0% when it is not nothing: 0.000222 → "0.02%"."""
+    pct = 100.0 * float(x)
+    if pct >= 0.1:
+        return f"{pct:.1f}%"
+    return f"{pct:.1g}%" if pct >= 0.01 else "under 0.01%"
 
 
 def _the(profile, start=False) -> str:
@@ -217,6 +233,13 @@ class FlowMixin:
             return {"status": "skipped",
                     "detail": f"Every wall is at least {check['min_wall_mm']:g} mm (thinnest {check['thinnest_mm']:.2f} mm)."}
         start = check["thin_share"]
+        if start < WALL_TRACE:
+            # Your call, not "nothing needed": a few spots can be a tip or a prong that snaps.
+            return {"status": "advice",
+                    "detail": f"Only {_share(start)} of the surface is thinner than {check['min_wall_mm']:g} mm "
+                              f"(thinnest {check['thinnest_mm']:.2f} mm), so the whole model was not thickened for "
+                              "it. Open Wall thickness to see where: a thin tip or prong there may snap, and you "
+                              "can thicken it from that card."}
         passes = 0
         last = check
         for _ in range(WALL_PASSES):
@@ -225,8 +248,14 @@ class FlowMixin:
             if res.get("unchanged") or not res.get("success"):
                 break
             passes += 1
-            last = res["walls"]["after"]
+            before, last = last, res["walls"]["after"]
             if not last.get("thin_share"):
+                break
+            # A pass that did little for either the thinnest wall or the thin surface: the
+            # next would do as little.
+            thicker = float(last.get("thinnest_mm") or 0.0) - float(before.get("thinnest_mm") or 0.0)
+            was = float(before.get("thin_share") or 0.0)
+            if thicker < WALL_GAIN_MM and float(last["thin_share"]) > was * (1 - WALL_GAIN_SHARE):
                 break
         if not passes:
             return {"status": "kept", "detail": f"{start:.1%} of the surface is thinner than {check['min_wall_mm']:g} mm, "

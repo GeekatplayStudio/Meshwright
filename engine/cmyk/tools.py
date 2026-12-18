@@ -377,7 +377,7 @@ def layer_pattern(parts) -> list:
 
 
 def stats(present, recipes, change: dict, layer_mm: float, first_layer_mm: float | None = None,
-          patterns=None, first=None) -> dict:
+          patterns=None, first=None, backing=None) -> dict:
     """
     Tool changes when every painted colour is printed by layer alternation.
 
@@ -386,7 +386,9 @@ def stats(present, recipes, change: dict, layer_mm: float, first_layer_mm: float
     recipe's cycle (palette.cycle) is a list of inks; Bambu Studio's Mixed color
     sublayer prints every ink of the mix on each layer, which is one step holding all
     of them. `first` (optional, one step per recipe) is what layer 0 prints instead:
-    Bambu never splits the first layer, it prints the first ink of the cycle.
+    Bambu never splits the first layer, it prints the first ink of the cycle. `backing`
+    (optional, backing_layers) is what prints behind the colours: [(ink, layers)], each
+    printed on the layers marked whatever the paint, and a visit like any other.
 
     `layer_mm` and `first_layer_mm` are only reported: `present` was counted with them
     (filament_changes.colours_per_layer), and the mixed export cuts its bands on the
@@ -415,6 +417,8 @@ def stats(present, recipes, change: dict, layer_mm: float, first_layer_mm: float
     width = 1 + max((ink for parts in recipes for ink, _ in parts), default=-1)
     if patterns is not None:
         width = max([width] + [1 + i for p in patterns for step in p for i in each(step)])
+    backing = list(backing or [])
+    width = max([width] + [1 + int(ink) for ink, _ in backing])
     inks = np.zeros((max(width, 1), max(count, 1)), dtype=bool)[:, :count]
     layer = np.arange(count)
     for number, parts in enumerate(recipes, start=1):
@@ -433,6 +437,11 @@ def stats(present, recipes, change: dict, layer_mm: float, first_layer_mm: float
             for one in each(ink):
                 inks[one] |= on & (phase == step)
 
+    for ink, layers in backing:
+        layers = np.asarray(layers, dtype=bool).reshape(-1)
+        if len(layers) == count:
+            inks[int(ink)] |= layers
+
     sequence, at = FCH.print_order(inks) if count else ([], [])
     per_layer = np.bincount(np.asarray(at, dtype=np.int64), minlength=count) if count else np.zeros(0, int)
     if len(at):
@@ -450,3 +459,47 @@ def stats(present, recipes, change: dict, layer_mm: float, first_layer_mm: float
         "layer_mm": round(float(layer_mm), 4),
         "first_layer_mm": round(float(layer_mm if first_layer_mm is None else first_layer_mm), 4),
     }
+
+
+def backing_layers(present, numbers, single=None, matched=None, light=None, either=None, shares=None) -> list:
+    """
+    The backing as filaments printed whatever the paint, for stats(backing=...): [(ink, layers)].
+    A backing is the model's inside and the lines behind its colours, so its tool prints on
+    every layer the model has, as often as any colour; the counts left it out.
+
+    `present` as stats takes it; `numbers[ink]` the tool of each colour ink. `single`: the one
+    backing's tool (export.choose_backing), on every layer. `matched`: {white: {tool}, black:
+    {tool}} (export.matched_backing), with `light`, `either` and `shares` per recipe: the
+    backing most of the surface wants prints on every layer, the other only on the layers
+    that hold a colour wanting it (not one that suits either). A tool that is not a colour
+    ink counts as an ink of its own after them.
+    """
+    present = np.asarray(present, dtype=bool)
+    if present.ndim != 2 or present.shape[1] == 0:
+        return []
+    numbers = [int(n) for n in numbers]
+    every = present[1:].any(axis=0) if present.shape[0] > 1 else np.zeros(present.shape[1], dtype=bool)
+
+    def ink(tool):
+        tool = int(tool)
+        return numbers.index(tool) if tool in numbers else len(numbers) + tool
+
+    if matched is None:
+        return [(ink(single), every)] if single is not None else []
+    light = [bool(x) for x in (light or [])]
+    either = [bool(x) for x in (either or [False] * len(light))]
+    shares = [float(x) for x in (shares or [1.0] * len(light))]
+    clear = [i for i in range(len(light)) if not either[i]]
+    white_area = sum(shares[i] for i in clear if light[i])
+    dark_area = sum(shares[i] for i in clear if not light[i])
+    inside_white = white_area >= dark_area
+    other = np.zeros(present.shape[1], dtype=bool)
+    for i in clear:
+        if light[i] != inside_white and i + 1 < present.shape[0]:
+            other |= present[i + 1]
+    inside, zone = ("white", "black") if inside_white else ("black", "white")
+    out = [(ink(matched[inside]["tool"]), every)]
+    if other.any():
+        out.append((ink(matched[zone]["tool"]), other))
+    return out
+

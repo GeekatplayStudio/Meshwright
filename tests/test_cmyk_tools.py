@@ -328,10 +328,11 @@ def test_the_stats_of_a_box_painted_in_two_bands_match_a_count_by_hand(svc, tmp_
     0.2 mm layers: the lower band is layers 0-24, the upper 25-49. The lower band prints
     C on layers 0, 4, ..., 24 and Y between: a change into Y at 1, 5, ..., 21 (6) and
     back into C at 4, 8, ..., 24 (6). Layer 25 changes from C to M, and M stays to the
-    top. 13 changes, never more than one a layer; three tools used.
+    top. 13 changes, never more than one a layer; three tools used. No backing: the
+    colours' own changes (a backing is counted in the tests above).
     """
     _box_service(svc, tmp_path, _two_bands)
-    out = svc.mix_preview(printer_id=P3C)
+    out = svc.mix_preview(printer_id=P3C, backing="none")
     assert [c["label"] for c in out["mix"]["colours"]] == ["C1 : Y3", "M"]
     assert out["stats"] == {"colours_used": 3, "max_swaps_per_layer": 1, "mean_swaps_per_layer": 0.26,
                             "changes": 13, "layers": 50, "extra_minutes": 1.3, "purge_g": 0.0,
@@ -339,12 +340,12 @@ def test_the_stats_of_a_box_painted_in_two_bands_match_a_count_by_hand(svc, tmp_
     assert out["tools"] == svc.cmyk_tools(P3C)["tools"]
 
     # The same paint on one nozzle: a minute and 0.3 g a change.
-    slow = svc.mix_preview(printer_id=A1_MINI)["stats"]
+    slow = svc.mix_preview(printer_id=A1_MINI, backing="none")["stats"]
     assert slow["changes"] == 13 and slow["extra_minutes"] == 13.0 and slow["purge_g"] == 3.9
 
     # 0.1 mm: layers 0-49 and 50-99. Into Y at 1, 5, ..., 49 (13), back into C at
     # 4, ..., 48 (12), and from Y into M at 50: 26 changes.
-    fine = svc.mix_preview(printer_id=P3C, layer_mm=0.1)["stats"]
+    fine = svc.mix_preview(printer_id=P3C, layer_mm=0.1, backing="none")["stats"]
     assert fine["layers"] == 100 and fine["layer_mm"] == 0.1 and fine["changes"] == 26
 
 
@@ -467,3 +468,35 @@ def test_the_window_reaches_the_tools_and_gets_mistakes_back_as_words():
         assert loose["success"] and loose["tools"]["change"]["seconds"] == 6.0
     finally:
         api.ws.close()
+
+
+# ------------------------------------------------------------------ the backing is counted (2.26.0)
+def test_one_backing_prints_on_every_layer_and_is_counted_like_a_colour():
+    present = _present([range(6)])                         # cyan alone, six layers
+    alone = TOOLS.stats(present, [[[0, 1]]], P3C_CHANGE, 0.2)
+    assert alone["changes"] == 0
+    behind = TOOLS.backing_layers(present, [1, 2, 3, 4, 5], single=4)   # white is tool 4, ink 3
+    assert [ink for ink, _ in behind] == [3] and behind[0][1].all()
+    counted = TOOLS.stats(present, [[[0, 1]]], P3C_CHANGE, 0.2, backing=behind)
+    # C then W, then W then C on the next layer: one change in each of the six, none between.
+    assert counted["changes"] == 6 and counted["max_swaps_per_layer"] == 1, counted
+    # A backing that is already one of the layer's colours is no extra visit.
+    same = TOOLS.stats(present, [[[3, 1]]], P3C_CHANGE, 0.2, backing=behind)
+    assert same["changes"] == 0
+
+
+def test_white_and_black_behind_count_the_second_only_where_a_colour_wants_it():
+    # A light colour on layers 0-7, a dark one on layers 4-5 only.
+    present = _present([range(8), range(4, 6)])
+    matched = {"white": {"tool": 4}, "black": {"tool": 5}}
+    behind = TOOLS.backing_layers(present, [1, 2, 3, 4, 5], matched=matched, light=[True, False],
+                                  shares=[0.9, 0.1])
+    (inside, every), (zone, some) = behind
+    assert (inside, zone) == (3, 4) and every.all()
+    assert list(np.flatnonzero(some)) == [4, 5]
+    # A dark colour close enough to the line to suit either asks for no black.
+    either = TOOLS.backing_layers(present, [1, 2, 3, 4, 5], matched=matched, light=[True, False],
+                                  either=[False, True], shares=[0.9, 0.1])
+    assert len(either) == 1
+    # A backing tool that is not a colour ink counts as one of its own, after them.
+    assert TOOLS.backing_layers(present, [1, 2, 3], single=6)[0][0] == 3 + 6

@@ -246,16 +246,22 @@ def test_the_mixed_3mf_paints_every_band_with_its_tool_and_counts_what_the_previ
     A 10 mm box: C1 : Y3 below 5 mm, magenta above, on the P3C (tools 1-5 C M Y W K).
     At 0.2 then 0.12 mm, 5 mm is exactly the top of layer 40, so the mix is layers 0-40
     and magenta 41-82 (83 layers). Changes: into Y at 1, 5, ..., 37 (10), back into C at
-    4, ..., 40 (10), and C to M at 41: 21.
+    4, ..., 40 (10), and C to M at 41: 21. With white as the backing, white prints on
+    every layer as well (the inside and the lines behind the colours), and is counted.
     """
     _box_service(svc, tmp_path, _recipe_hex([[0, 1], [2, 3]]), _recipe_hex([[1, 1]]))
     before = (svc.current.id, len(svc._states))
     out = svc.export_mixed(str(tmp_path / "box.3mf"), printer_id=P3C, backing="white")
     assert out["success"] and (svc.current.id, len(svc._states)) == before, "the export changed the model"
     assert out["layer_mm"] == 0.12 and out["first_layer_mm"] == 0.2 and out["layers"] == 83
-    assert out["stats"]["changes"] == 21 and out["stats"]["layers"] == 83
-    preview = svc.mix_preview(printer_id=P3C, layer_mm=0.12, first_layer_mm=0.2)
+    assert out["stats"]["layers"] == 83
+    # Every layer holds its colour and the white: one change inside each layer at least.
+    assert out["stats"]["changes"] >= 83 + 21 - 83 // 2 and out["stats"]["max_swaps_per_layer"] == 2
+    preview = svc.mix_preview(printer_id=P3C, layer_mm=0.12, first_layer_mm=0.2, backing="white")
     assert preview["stats"] == out["stats"]
+    bare = svc.export_mixed(str(tmp_path / "bare.3mf"), printer_id=P3C, backing="none")
+    assert bare["stats"]["changes"] == 21, "with no backing, the colours' own changes"
+    assert svc.mix_preview(printer_id=P3C, layer_mm=0.12, first_layer_mm=0.2, backing="none")["stats"] == bare["stats"]
     assert out["mixed_colours"] == 1 and out["faces_after"] > out["faces_before"] == len(svc.current.mesh.faces)
     assert [f["tool"] for f in out["filaments"]] == list(range(1, 8))
     assert [f["role"] for f in out["filaments"]] == ["colour"] * 5 + ["support", "spare"]

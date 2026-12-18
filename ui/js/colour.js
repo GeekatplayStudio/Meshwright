@@ -83,6 +83,7 @@
     const FULL_MISSING = 'This copy of Meshwright cannot print in full colour yet: its desktop part is older '
         + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
     const FULL_NO_COLOURS = 'This model has no colours of its own. Paint it, or open a textured model, then try again.';
+    let topsApplied = null;   // {names, tools, before, key}: Use this order, while it is what is set
     let mixAnswer = null;     // {mix, key}: the last answer, and the colours and inks it is about
     let mixAsked = '';        // what was last asked, so the same question is not asked twice
     let mixSeq = 0;
@@ -1079,8 +1080,10 @@
     // layer heights chosen under Export full colour set how many layers there are.
     const mixUnit = () => ($('selUnit') ? $('selUnit').value : 'mm');
     const mixLayers = () => (MX() ? MX().cleanExport(prefs.mix) : { layer_mm: 0, first_layer_mm: 0, backing: 'auto' });
+    // The backing prints on its layers too, so the counts are asked again when it changes.
+    const mixBacking = () => (MX() && fullOn() ? backingNow('full').value : 'auto');
     const mixModel = () => (MX()
-        ? MX().statsKey({ tab: tabNow, state: stateNow, unit: mixUnit(), ...mixLayers() })
+        ? `${MX().statsKey({ tab: tabNow, state: stateNow, unit: mixUnit(), ...mixLayers() })}|${mixBacking()}`
         : `${tabNow || ''}#${stateNow}#${mixUnit()}`);
     const mixStatsFresh = () => mixSource().use !== 'tools' || !!(mixAnswer && mixAnswer.model === mixModel());
 
@@ -1336,9 +1339,10 @@
             // With the printer's tools, the engine mixes its Colour tools and counts the
             // changes at the layer heights chosen under Export full colour, the ones the
             // export cuts at; otherwise it mixes the inks listed here.
+            const backing = mixBacking();
             res = src.use === 'tools' && printer
-                ? await fn(null, null, printer.id, layers.layer_mm, unit, layers.first_layer_mm)
-                : await fn(L.toSend(prefs.mix.inks), null, '', layers.layer_mm, unit, layers.first_layer_mm);
+                ? await fn(null, null, printer.id, layers.layer_mm, unit, layers.first_layer_mm, backing)
+                : await fn(L.toSend(prefs.mix.inks), null, '', layers.layer_mm, unit, layers.first_layer_mm, backing);
         } catch (e) {
             res = { success: false, thrown: e && e.message ? e.message : String(e) };
         }
@@ -1366,6 +1370,8 @@
         const sublayerStats = res.mix.stats_sublayers || res.stats_sublayers || null;
         mixAnswer = { mix: res.mix, key: `${L.answerKey(res.mix)}|${sourceKey}`, stats: src.use === 'tools' ? stats : null,
             statsSublayers: src.use === 'tools' ? sublayerStats : null,
+            // Which filament tops each mix with Bambu's sublayers, and a better order (tops.py).
+            tops: res.mix.tops || res.tops || null,
             // The state the engine counted, when it says; else the one on screen when asked.
             // Either way, at the unit and layer heights it was asked with.
             model: res.state_id != null && stateNow != null
@@ -1387,6 +1393,7 @@
         renderMixView();
         renderMixSummary();
         renderMixStats();
+        renderTopsAdvice();
         renderMixRows();
         renderMixExport();
     }
@@ -1564,6 +1571,57 @@
         box.className = `mix-stats ${said.tone}${mixFresh() && mixStatsFresh() ? '' : ' pending'}`;
         box.textContent = said.line;
         box.title = said.title;
+    }
+
+    /* How many filaments are mixed: the printer's colour tools, else the inks list. */
+    function colourCount() {
+        const src = mixSource();
+        if (src.use === 'tools') {
+            const t = toolsState && toolsState.tools;
+            return t && Array.isArray(t.slots) ? t.slots.filter(s => s && s.role === 'colour').length : 0;
+        }
+        return prefs.mix.inks.length;
+    }
+
+    /* A better order of the spools for flat tops, under Bambu Studio's mixed filaments,
+       when one is worth reloading for (mix.js topsAdvice). */
+    function topsNow() {
+        if (!fullOn() || !mixAnswer || !mixFresh() || !['tools', 'inks'].includes(mixSource().use)) return null;
+        return MX().topsAdvice(mixAnswer.tops, prefs.mix.method, colourCount());
+    }
+
+    /* The tools or inks as they stand, to tell whether Use this order is still what is set. */
+    const topsKey = (list) => (Array.isArray(list) ? list : [])
+        .map(s => `${(s && s.role) || 'ink'}:${String((s && s.hex) || '').toLowerCase()}`).join(',');
+
+    function topsKeyNow() {
+        return mixSource().use === 'tools'
+            ? topsKey(toolsState && toolsState.tools && toolsState.tools.slots)
+            : topsKey(prefs.mix.inks);
+    }
+
+    function renderTopsAdvice() {
+        const box = $('colourTopsAdvice');
+        const done = topsApplied && topsApplied.key === topsKeyNow() && fullOn() ? topsApplied : null;
+        if (topsApplied && !done && mixSource().use !== 'wait') topsApplied = null;
+        const said = done ? null : topsNow();
+        box.classList.toggle('hidden', !said && !done);
+        $('btnColourTopsUse').classList.toggle('hidden', !said);
+        $('btnColourTopsBack').classList.toggle('hidden', !done);
+        if (done) {
+            $('colourTopsLine').textContent = MX().topsDone(done.names, done.tools);
+            box.title = '';
+            return;
+        }
+        if (!said) return;
+        $('colourTopsLine').textContent = said.line;
+        box.title = said.title;
+        const tools = mixSource().use === 'tools';
+        const button = $('btnColourTopsUse');
+        button.title = tools
+            ? `Number the tools ${said.names.join(', ')}. You then move the spools on the printer to match.`
+            : `Put the filaments in the order ${said.names.join(', ')}: the export numbers them this way.`;
+        button.setAttribute('aria-label', `Use the order ${said.names.join(', ')}`);
     }
 
     /* The inks as the engine named them, when the last answer is about these inks. */
@@ -3842,6 +3900,26 @@
         $('btnColourInkAdd').addEventListener('click', () => {
             const next = MX() && MX().addInk(prefs.mix.inks);
             if (next) setInks(next, next.length - 1);
+        });
+        $('btnColourTopsUse').addEventListener('click', () => {
+            const said = topsNow();
+            if (!said) return;
+            const tools = mixSource().use === 'tools';
+            const next = tools ? MX().orderSlots(toolsState.tools, said.order) : MX().orderInks(prefs.mix.inks, said.order);
+            if (!next) return;
+            topsApplied = { names: said.names, tools, before: tools ? toolsState.tools : prefs.mix.inks,
+                key: topsKey(tools ? next.slots : next) };
+            if (tools) changeTools(next);
+            else setInks(next);
+            renderTopsAdvice();
+        });
+        $('btnColourTopsBack').addEventListener('click', () => {
+            const done = topsApplied;
+            topsApplied = null;
+            if (!done) return;
+            if (done.tools) changeTools(MX().cleanTools(done.before));
+            else setInks(done.before);
+            renderTopsAdvice();
         });
         $('btnColourInksReset').addEventListener('click', () => {
             if (MX()) setInks(MX().cleanInks(MX().DEFAULT_INKS));

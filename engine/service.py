@@ -12,7 +12,8 @@ import trimesh
 
 from engine import validation as V
 from engine.demo_model import DEMO_NAME, build_demo_mesh
-from engine.estimation import describe_duration, describe_estimate, estimate_retopo, estimate_seconds
+from engine.estimation import (describe_duration, describe_estimate, estimate_repair, estimate_retopo, estimate_seconds,
+                               estimate_uv_carry)
 from engine import mesh_analysis as MA
 from engine.mesh_analysis import analyze_mesh
 from engine.mesh_cleanup import fix_slivers
@@ -22,6 +23,7 @@ from engine.colour_service import ColourServiceMixin, _cannot_write
 from engine.mesh_exporter import (EXPORT_FORMATS, QUAD_FORMAT, export_coloured_stl, export_painted,
                                   export_quads, export_to_format)
 from engine.mesh_reducer import reduce_mesh
+from engine import mesh_repair as R
 from engine.mesh_repair import repair_mesh
 from engine.mesh_retopo import LOST_DETAIL_PCT, deviation, missing_engine_message, retopologize
 from engine.model_loader import load_model
@@ -719,7 +721,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 return source_uv
 
         with self._job("uv_transfer", "Carrying texture coordinates across",
-                       faces=len(final_mesh.faces)):
+                       faces=len(final_mesh.faces),
+                       eta=estimate_uv_carry(len(source_mesh.faces), len(final_mesh.faces))):
             carried = UV.transfer(source_mesh, source_uv, final_mesh)
         if carried is None:
             self.log("Texture coordinates could not be carried across this change", "warn")
@@ -1304,7 +1307,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             st = self._require()
             strict = V.boolean(strict_watertight, True)
-            with self._job("repair", "Repairing mesh"):
+            stats = (st.analysis or {}).get("stats") or {}
+            defects = int(stats.get("boundary_edges") or 0) + int(stats.get("nonmanifold_edges") or 0)
+            with self._job("repair", "Repairing mesh",
+                           eta=estimate_repair(len(st.mesh.faces), defects, R.HAS_PYMESHLAB)):
                 repaired, report = repair_mesh(st.mesh, strict_watertight=strict, log=self.log)
             for f in report["fixes"]:
                 self.log(f"{f['stage']}: {f['description']}", "ok")

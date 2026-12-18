@@ -13,7 +13,8 @@ def estimate_seconds(operation: str, faces: int) -> float:
     return {
         "load": 8 * f + 1,
         "analyse": 4 * f + 0.2,
-        "repair": 25 * f + 0.5,
+        # MeshFix on a whole figure, measured 2026-12-18: 94 s at 1.5 M faces, 317 s at 5 M.
+        "repair": 60 * f + 2.0,
         "fix_slivers": 30 * f + 0.3,
         "simplify": 6 * f + 0.3,
         "retopo": 45 * f + 3,
@@ -36,7 +37,41 @@ def estimate_seconds(operation: str, faces: int) -> float:
         # Measured 2026-12-17 on 0.36 / 2.5 / 4.9 M-face figures: 1.7 / 15.7 / 35 s, three quarters of it
         # the new model's own measuring and drawing; the window took 45 s for the 4.9 M one.
         "make_cuts": 8 * f + 1.0,
+        # Measuring every wall: 10.6 s on a 5 M-face figure. Thickening is a pass of trials,
+        # each measuring again: 286 s and 170 s for two passes on the same figure.
+        "walls": 2.2 * f + 0.5,
+        "thicken": 60 * f + 2.0,
     }.get(operation, 5 * f + 0.5)
+
+
+def estimate_repair(faces: int, defects: int, meshlab: bool) -> float:
+    """
+    Seconds to repair, given the open and non-manifold edges the analysis found. A few go to
+    MeshLab first (mesh_repair.FEW_DEFECTS): 71 s for a 5 M-face figure, most of it
+    measuring it. More go to MeshFix, 317 s for the same figure.
+    """
+    from engine.mesh_repair import FEW_DEFECTS
+
+    f = max(1, faces) / 1e6
+    if meshlab and defects <= FEW_DEFECTS:
+        return 15 * f + 1.0
+    return estimate_seconds("repair", faces)
+
+
+def estimate_uv_carry(source_faces: int, target_faces: int) -> float:
+    """
+    Seconds to carry a texture's UVs onto an edited model (uv_channel.transfer). Faces the
+    edit left in place keep theirs, which costs little; every other corner is projected onto
+    the old surface. Measured 2026-12-18 on a 5 M-face figure: 185 s for 1.5 M from 1.5 M,
+    253 s for 1.5 M from 5 M; a repair, which keeps nearly every face, 15 s at 5 M.
+    How many are kept is not known until it is done, so a face count much the same as
+    before is taken for an edit that kept them.
+    """
+    s = max(1, source_faces) / 1e6
+    t = max(1, target_faces) / 1e6
+    if 0.9 <= t / s <= 1.1:
+        return 3 * s + 0.5
+    return 100 * t + 15 * s + 2.0
 
 
 def estimate_retopo(method: str, faces: int, target: int) -> tuple:

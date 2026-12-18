@@ -1,5 +1,8 @@
+import numpy as np
+import pytest
 import trimesh
 
+from engine import mesh_repair as R
 from engine.mesh_repair import repair_mesh
 
 
@@ -108,3 +111,18 @@ def test_a_voxel_rebuild_that_does_not_line_up_is_refused():
     with patch.object(VoxelGrid, "transform", new_callable=PropertyMock, return_value=np.eye(4)):
         with pytest.raises(ValueError, match="does not line up"):
             MRep._voxel_rebuild(ball, 0.4)
+
+
+@pytest.mark.skipif(not R.HAS_PYMESHLAB, reason="MeshLab is optional")
+def test_a_few_defects_go_to_meshlab_before_meshfix():
+    """MeshFix took 277 s on a 5M-face figure for three bad edges; MeshLab, tried first when
+    there are only a few, put them right in 16 s. MeshFix is left for what it cannot."""
+    m = trimesh.creation.icosphere(subdivisions=3)
+    a, b = m.faces[0][:2]
+    v = np.vstack([m.vertices, [[0, 0, 2.0]]])
+    fin = trimesh.Trimesh(v, np.vstack([m.faces, [[a, b, len(v) - 1]]]), process=False)
+    logs = []
+    out, report = R.repair_mesh(fin, log=lambda msg, level="info": logs.append(msg))
+    stages = [line for line in logs if line.startswith("Stage 4")]
+    assert stages and "MeshLab" in stages[0] and not any("MeshFix" in line for line in stages)
+    assert out.is_watertight and out.is_winding_consistent and report["method_used"] == "meshlab"
