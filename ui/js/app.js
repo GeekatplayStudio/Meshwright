@@ -1632,20 +1632,47 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    const zone = $('dropZone'), overlay = $('dropOverlay');
+    const overlay = $('dropOverlay');
     // A link dragged from a web browser brings no file, only its address (link.js).
     const draggingLink = e => {
         const types = [...((e.dataTransfer && e.dataTransfer.types) || [])];
         return !types.includes('Files') && (types.includes('text/uri-list') || types.includes('text/plain'));
     };
-    ['dragenter', 'dragover'].forEach(ev => zone.addEventListener(ev, e => {
+    // The whole window takes a drop, not only the 3D view: a file let go over the panel
+    // opens too, and the page is never replaced by the file. Entering and leaving each
+    // element inside fire their own events, so a count says when the drag has left.
+    // A drag that starts inside the page (a picture, a link, selected text) is not a
+    // file arriving: no overlay, and link.js leaves it alone (body.inner-drag).
+    let dragDepth = 0;
+    const innerDrag = () => document.body.classList.contains('inner-drag');
+    const hasFiles = e => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
+    const textBox = el => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA'
+        || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button', 'submit', 'file'].includes(el.type)));
+    const dropDone = () => { dragDepth = 0; overlay.classList.add('hidden'); };
+    document.addEventListener('dragstart', () => document.body.classList.add('inner-drag'));
+    document.addEventListener('dragend', () => { document.body.classList.remove('inner-drag'); dropDone(); });
+    document.addEventListener('dragenter', e => {
+        if (innerDrag()) return;
         e.preventDefault();
+        dragDepth += 1;
         overlay.firstElementChild.textContent = draggingLink(e) ? 'Release to paste this link' : 'Release to open in a new tab';
         overlay.classList.remove('hidden');
-    }));
-    ['dragleave', 'drop'].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); overlay.classList.add('hidden'); }));
-    // The actual file path arrives via the Python-side drop handler (see app.py),
-    // which calls window.meshwright.load(path).
+    });
+    document.addEventListener('dragover', e => {
+        if (innerDrag()) return;
+        e.preventDefault();
+        overlay.classList.remove('hidden');
+    });
+    document.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) dropDone(); });
+    document.addEventListener('drop', e => {
+        // Text let go over a text box goes into it, as anywhere else; a file never
+        // replaces the page.
+        if (!(textBox(e.target) && !hasFiles(e))) e.preventDefault();
+        dropDone();
+    });
+    window.addEventListener('blur', dropDone);
+    // The actual file paths arrive via the Python-side drop handler (app.py), which
+    // picks out the models among them and opens each.
     /* What a tab keeps of how its model was being looked at (tabs.js), and puts back. */
     const VIEW_MODES = '.viewport-tools button[data-mode]';
     const viewState = {

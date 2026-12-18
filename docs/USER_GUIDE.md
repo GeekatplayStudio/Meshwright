@@ -6,7 +6,9 @@ wrong* section explains each message.
 
 ## Opening a model
 
-Drag a file onto the window, or press <kbd>Ctrl</kbd>+<kbd>O</kbd>.
+Drag a file anywhere onto the window, or press <kbd>Ctrl</kbd>+<kbd>O</kbd>. You can drag an OBJ together
+with its `.mtl` and textures: the model opens and the files beside it are read with it. Drop several
+models at once and each opens in a tab of its own (up to 20 at a time).
 For `.blend` files, install Blender or set `MESHWRIGHT_BLENDER` to its executable. The active scene is imported with modifiers and glTF-compatible materials.
 
 Supported: **BLEND, OBJ, FBX, GLB, GLTF, STL, PLY, 3MF, DAE, OFF, 3DS**, and a **ZIP** of any of them.

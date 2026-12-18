@@ -2,6 +2,19 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.25.2] - 2026-12-18
+
+**A model dragged onto the window opens again, with its .mtl and textures, and anywhere in the window.**
+
+### Fixed
+- **A dropped OBJ did not open.** Dragging an OBJ together with its `.mtl` and texture (as you do
+  when you select them all in Explorer) tried the first file Windows handed over, often the `.mtl`,
+  and opened nothing. Now the model opens and its side files are read with it. Several models dropped
+  at once each open in a tab of their own, and a drop with nothing to open says what was dropped and
+  what Meshwright opens.
+- **Only the 3D view took a drop.** A file let go over the panel or the toolbar was ignored. The
+  whole window takes it now.
+
 ## [2.25.1] - 2026-12-18
 
 **Full colour reaches Bambu Studio from Open in slicer too, spools can be put in the order they are

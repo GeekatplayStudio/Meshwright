@@ -211,3 +211,12 @@ test('the page carries the dialog, its ways in, and the script after app.js', ()
     assert.match(app, /showComfyUIInstaller: \(\) => showComfyUIInstaller\(\)/);
     assert.match(app, /get opening\(\)/);
 });
+
+test('a dropped file opens as Open does, the others dropped with it each in a tab of their own, and nothing is said', () => {
+    assert.equal(logic.targetFor('drop'), 'new');
+    assert.equal(logic.targetFor('drop-tab'), 'new_tab');
+    assert.equal(logic.targetFor('watch'), 'incoming');
+    assert.equal(logic.targetFor('comfyui'), 'incoming');
+    assert.equal(logic.arrivalText('drop', 'cube.obj'), '');
+    assert.equal(logic.arrivalText('drop-tab', 'cube.obj'), '');
+});

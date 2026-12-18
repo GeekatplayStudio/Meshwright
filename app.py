@@ -2070,18 +2070,59 @@ def main(open_paths=()):
     )
     api.set_window(window)
 
+    def _found_by_name(files):
+        # pywebview matches a dropped file to its path by unquoting the file's name, so
+        # "my%20model.obj" (a common name for a download) never matches and comes with
+        # no path. Its path is still waiting under its own name: take it from there.
+        try:
+            from webview.dom import _dnd_state
+        except ImportError:                     # another pywebview: nothing to add
+            return
+        waiting = _dnd_state.get('paths')
+        if not isinstance(waiting, list):
+            return
+        for f in files:
+            if f.get('pywebviewFullPath'):
+                continue
+            hit = next((item for item in waiting if item[0] == f.get('name')), None)
+            if hit is not None:
+                f['pywebviewFullPath'] = hit[1]
+                waiting.remove(hit)
+
     def on_drop(event):
         # Browsers hide real file paths from JavaScript; pywebview delivers
-        # them to Python-side drop handlers as 'pywebviewFullPath'.
-        files = (event.get('dataTransfer') or {}).get('files') or []
-        for f in files:
-            path = f.get('pywebviewFullPath')
-            if path:
-                window.evaluate_js(f"window.meshwright.load({json.dumps(path)})")
-                break
+        # them to Python-side drop handlers as 'pywebviewFullPath'. Everything
+        # selected comes at once (an OBJ with its .mtl and textures, say), in no
+        # set order: engine/dropped.py picks out what opens.
+        from engine.dropped import sort_dropped
+        try:
+            files = [f for f in (event.get('dataTransfer') or {}).get('files') or [] if isinstance(f, dict)]
+            if not files:
+                return                          # a link or text: link.js has it
+            _found_by_name(files)
+            paths = [f['pywebviewFullPath'] for f in files if f.get('pywebviewFullPath')]
+            lost = [str(f.get('name') or '') for f in files if not f.get('pywebviewFullPath')]
+            got = sort_dropped(paths, lost)
+            if got["open"]:
+                # Through the queue, which waits while a dialog is up. The first as Open
+                # does (an untouched tab gives it its place), the rest each in a tab of its own.
+                incoming(got["open"][:1], "drop")
+                if len(got["open"]) > 1:
+                    incoming(got["open"][1:], "drop-tab")
+            elif got["link"]:
+                window.evaluate_js(f"window.meshwright.load({json.dumps(got['link'])})")
+            if got["note"]:
+                log(f"{got['note']['title']}. {got['note']['body']}", "warn")
+                window.evaluate_js("window.meshwright && window.meshwright.toast && window.meshwright.toast("
+                                   f"'dropped', {json.dumps(dict(got['note'], kind='warn', ms=14000))})")
+        except Exception as exc:                # noqa: BLE001 - a drop must never take the window down
+            traceback.print_exc()
+            log(f"The dropped file could not be opened ({exc}). Use Open model instead.", "error")
 
     def on_loaded():
-        window.dom.get_element('#dropZone').on('drop', on_drop)
+        # The whole page takes a drop, not just the 3D view: a file let go over the
+        # panel or the toolbar opens as well (ui/js/app.js shows where it will go).
+        window.dom.document.on('drop', on_drop)
         _set_window_icon(window.title, os.path.join(ui_dir, 'assets', 'icon.ico'))
         log("Meshwright ready — Geekatplay Studio")
         sessions = MeshService.recoverable_sessions()

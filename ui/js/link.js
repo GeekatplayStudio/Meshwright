@@ -322,20 +322,22 @@
         }, true);
 
         // A link dragged in from a web browser: no file comes with it, only its address.
-        const zone = $('dropZone');
-        if (zone) {
-            zone.addEventListener('drop', e => {
-                const dt = e.dataTransfer;
-                if (!dt) return;
-                const files = [...(dt.files || [])];
-                // Some browsers send a link as an Internet shortcut (.url) as well; that
-                // is not a model, so the address is what counts.
-                if (files.some(f => !/\.url$/i.test(f.name || ''))) return;
-                let url = '';
-                try { url = fromUriList(dt.getData('text/uri-list')) || asLink(dt.getData('text/plain')); } catch { url = ''; }
-                if (url) offer(url);
-            });
-        }
+        // Anywhere in the window, as files are (app.js).
+        document.addEventListener('drop', e => {
+            const dt = e.dataTransfer;
+            if (!dt) return;
+            // Dragged from inside the page, or over another dialog: not a link arriving.
+            if (document.body.classList.contains('inner-drag') || (anyDialog() && !linkOpen())) return;
+            // Text let go over a text box went into it.
+            if (typingIn(e.target)) return;
+            const files = [...(dt.files || [])];
+            // Some browsers send a link as an Internet shortcut (.url) as well; that
+            // is not a model, so the address is what counts.
+            if (files.some(f => !/\.url$/i.test(f.name || ''))) return;
+            let url = '';
+            try { url = fromUriList(dt.getData('text/uri-list')) || asLink(dt.getData('text/plain')); } catch { url = ''; }
+            if (url) offer(url);
+        });
 
         // Ctrl+V of a copied link anywhere that is not a text box.
         document.addEventListener('paste', e => {

@@ -92,8 +92,14 @@
             case 'comfyui': return `From ComfyUI: ${what}`;
             case 'assistant': return `From your AI assistant: ${what}`;
             case 'open-with': return '';
+            case 'drop': case 'drop-tab': return '';     // dropped in by the person: nothing to explain
             default: return `Sent to Meshwright: ${what}`;
         }
+    }
+
+    /* The tab a model from `source` opens in (app.js loadFile's `target`). */
+    function targetFor(source) {
+        return { drop: 'new', 'drop-tab': 'new_tab' }[source] || 'incoming';
     }
 
     function droppedText(n, cap = CAP) {
@@ -210,7 +216,7 @@
     }
 
     const logic = {
-        CAP, RETRY_MS, keyOf, baseName, enqueue, blockedBy, waitingText, arrivalText, droppedText,
+        CAP, RETRY_MS, keyOf, baseName, enqueue, blockedBy, waitingText, arrivalText, targetFor, droppedText,
         chipText, stateText, receiveText, comfyOutput, createQueue,
     };
 
@@ -218,7 +224,9 @@
     const anyDialog = () => !!document.querySelector('.modal:not(.hidden)');
 
     const queue = createQueue({
-        open: item => (app().load ? app().load(item.path, 'incoming') : null),
+        // A dropped file opens as Open does (an untouched tab gives it its place); the
+        // others dropped with it each in a tab of their own.
+        open: item => (app().load ? app().load(item.path, targetFor(item.source)) : null),
         blocked: () => {
             const tabsMod = window.meshwrightTabs;
             return blockedBy({
