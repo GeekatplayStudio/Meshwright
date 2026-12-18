@@ -640,6 +640,31 @@ def _matched_backing(archive) -> bool:
         return False
 
 
+def full_colour_saved(path: str) -> dict | None:
+    """
+    What Meshwright's own full-colour 3MF says of its mixes ({"mixed", "filaments"} from
+    its palette file), when it was saved as mixed filaments or PrusaSlicer's mixed
+    extruders: every triangle painted whole in one mix, so the paint can be had back.
+    None for any other file (layer bands and patches cut the model up).
+    """
+    try:
+        archive = _Archive(path)
+    except (OSError, zipfile.BadZipFile):
+        return None
+    try:
+        said = json.loads((archive.read(_palette_entry()) or b"{}").decode("utf-8", "replace"))
+        mixed = said.get("mixed") if isinstance(said, dict) else None
+        if not isinstance(mixed, dict) or mixed.get("mode") != "full" or mixed.get("method") not in ("mixed", "prusa"):
+            return None
+        if not isinstance(mixed.get("recipes"), list) or not isinstance(said.get("filaments"), list):
+            return None
+        return {"mixed": mixed, "filaments": said["filaments"]}
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        return None
+    finally:
+        archive.close()
+
+
 def _meshwright_palette(archive) -> list:
     """The filament colours Meshwright kept in its own palette file, by number, or []."""
     text = archive.read(_palette_entry())

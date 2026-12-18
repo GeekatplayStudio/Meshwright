@@ -351,3 +351,38 @@ def test_the_service_offers_snap_pins_and_ball_joints(svc):
         assert res["success"], res
         assert res["cut"]["connectors"]["kind"] == kind
         svc.undo()
+
+
+# ------------------------------------------------------------------ the wall round a hole (2.25.1)
+def test_the_wall_round_a_hole_is_its_thickness_all_round_not_a_floor_under_the_side_wall_too():
+    """Material that slopes away behind the cut face (a wrist cut on a slant): over the hole the
+    floor and a wall, at the outside of the side wall only the hole's depth, the corner rounded."""
+    height, slope, hole, c, wall = 6.0, 1.0, 1.2, 0.2, 1.2
+
+    def depth_room(point, radius):                       # the lowest point of a plane sloping down along x
+        return height - slope * (float(point[0]) + radius)
+
+    worked = min(depth_room((0, 0), hole + t * (wall - 1e-4)) - c - wall * np.sqrt(1 - t * t) for t in CON.WALL_RINGS)
+    assert CON.hole_room(depth_room, (0, 0), hole, c, wall) == pytest.approx(worked)
+    assert worked > height - slope * (hole + wall) - c - wall + 0.6, "a floor under the side wall asked a lot more"
+    # Level material: the floor and a wall under the hole is all there is to it.
+    assert CON.hole_room(lambda p, r: 6.0, (0, 0), hole, c, wall) == pytest.approx(6.0 - c - wall)
+
+
+def test_a_thin_limb_cut_on_a_slant_takes_a_narrower_pin_with_its_wall_all_round():
+    """The raccoon's wrist: 7 mm across, cut 20 degrees off square. A 3.5 mm pin's hole reached the shallow
+    edge of the slant and the cut was left for glue; a 2 mm one fits, its wall whole."""
+    limb = trimesh.creation.cylinder(radius=3.5, height=60, sections=64)
+    limb.apply_transform(trimesh.transformations.rotation_matrix(np.radians(20), [1, 0, 0]))
+    svc = MeshService(log=lambda *a, **k: None)
+    svc.file_path = "limb.stl"
+    svc._commit(limb.copy(), "load", guard=False)
+    shown = svc.preview_cuts([{"id": "wrist", "name": "Wrist", "normal": [0, 0, 1], "at": [0, 0, 0], "scope": "limb",
+                               "joint": {"mode": "auto", "kind": "pin"}}])["cuts"][0]
+    assert shown["ok"], shown["problems"]
+    (pin,) = [j for j in shown["joints"] if j["ok"]]
+    assert pin["diameter_mm"] < 3.5 and pin["depth_mm"] >= CON.MIN_DEPTH_MM
+    # Every point of the pin, inside its hole, keeps the clearance and nearly a whole wall from the skin.
+    peg = np.reshape(pin["shape"]["vertices"], (-1, 3))
+    inside = trimesh.proximity.signed_distance(limb, peg)
+    assert inside.min() >= 1.2 + pin["clearance_mm"] - 0.25, inside.min()

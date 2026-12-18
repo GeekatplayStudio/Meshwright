@@ -417,6 +417,16 @@
             return [...list, { hex }];
         },
 
+        /* Ink `index` moved one place up (`step` -1) or down (+1): its place is its tool
+           number. null when it cannot go that way. */
+        moveInk(inks, index, step) {
+            const list = logic.cleanInks(inks);
+            const to = index + step;
+            if (!(index >= 0 && index < list.length) || !(to >= 0 && to < list.length)) return null;
+            [list[index], list[to]] = [list[to], list[index]];
+            return list;
+        },
+
         /* One ink fewer; null at two, the fewest that mix. */
         removeInk(inks, index) {
             const list = logic.cleanInks(inks);
@@ -728,6 +738,22 @@
                 if (shipped) { slot.filament = shipped.name.toLowerCase(); slot.code = shipped.code; }
             }
             t.slots[index] = slot;
+            return t;
+        },
+
+        /* What tool `index` holds swapped with the tool above (`step` -1) or below (+1),
+           for spools loaded in another order (cyan 1, black 2, magenta 3...). A nozzle
+           size stays with its tool: it is the printer's, not the spool's. null when it
+           cannot go that way. */
+        moveSlot(tools, index, step) {
+            const t = logic.cleanTools(tools);
+            const to = index + step;
+            if (!t || !(index >= 0 && index < t.slots.length) || !(to >= 0 && to < t.slots.length)) return null;
+            const held = s => Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'nozzle_mm'));
+            const nozzle = s => (s.nozzle_mm != null ? { nozzle_mm: s.nozzle_mm } : {});
+            const a = t.slots[index], b = t.slots[to];
+            t.slots[index] = { ...held(b), ...nozzle(a) };
+            t.slots[to] = { ...held(a), ...nozzle(b) };
             return t;
         },
 

@@ -315,6 +315,26 @@ test('a tool\'s role and colour can be changed; the tools given are never change
     assert.equal(JSON.stringify(P3C), before);
 });
 
+test('spools loaded in another order: a tool\'s spool moves, its nozzle stays', () => {
+    const before = JSON.stringify(P3C);
+    const t = logic.cleanTools(P3C);
+    // Cyan 1, black 2, magenta 3...: black moved up from tool 5 to tool 2.
+    let moved = t;
+    for (let i = 4; i > 1; i--) moved = logic.moveSlot(moved, i, -1);
+    same(moved.slots.map(s => s.code), ['C', 'K', 'M', 'Y', 'W', undefined, undefined]);
+    same(moved.slots.map(s => s.nozzle_mm), t.slots.map(s => s.nozzle_mm), 'each nozzle stays with its tool');
+    same(logic.moveSlot(logic.moveSlot(t, 0, 1), 1, -1), t, 'down then up: as it was');
+    assert.equal(logic.moveSlot(t, 0, -1), null, 'the first cannot go up');
+    assert.equal(logic.moveSlot(t, t.slots.length - 1, 1), null, 'the last cannot go down');
+    assert.equal(JSON.stringify(P3C), before, 'the tools given are never changed');
+
+    const inks = logic.moveInk(logic.DEFAULT_INKS, 4, -1);
+    same(inks.map(i => i.code), ['C', 'M', 'Y', 'K', 'W']);
+    assert.equal(logic.moveInk(logic.DEFAULT_INKS, 0, -1), null);
+    assert.equal(logic.moveInk(logic.DEFAULT_INKS, 4, 1), null);
+    assert.equal(logic.DEFAULT_INKS[4].code, 'K', 'the defaults themselves are never changed');
+});
+
 test('a change is checked before it is sent, and the reason says what to do', () => {
     same(logic.checkTools(logic.cleanTools(P3C)), { ok: true, error: '' });
     let t = logic.cleanTools(AMS);

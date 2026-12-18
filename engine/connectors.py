@@ -69,6 +69,15 @@ MIN_DIAMETER_MM = 2.0
 MAX_DIAMETER_MM = 20.0
 KEY_SHARE = 0.75                # the key pin's diameter, as a share of the main one's
 MIN_DEPTH_MM = 2.0
+# The wall round a hole is `wall` thick all round, the edge of its floor rounded: the material has to
+# reach a wall past the hole's floor over the hole itself, less further out, and only as deep as the hole
+# at the outside of the side wall. Checked on these rings, at fractions t of the wall out from the hole's
+# side, each needing wall * sqrt(1 - t^2) below the floor. Asking the whole circle out to the side
+# wall's edge for the floor and a wall (before 2.25.1) put a floor under the side wall too: at a wrist
+# cut on a slant, 7 mm across with 5.8 mm of material behind its middle, even a 2 mm pin was refused.
+# Rings across the wall where its room is measured. Between two rings a stepped surface
+# could leave a little less (about 83 % of the wall at worst, between 0.5 and 0.75).
+WALL_RINGS = (0.0, 0.5, 0.75, 0.9, 1.0)
 DOWEL_SPACING_MM = 5.0
 GRID = 2500                     # points tried over a cut face
 MAX_PINS = 24                   # outlines given a pin, largest first
@@ -186,6 +195,18 @@ def _grid_in(own, area, total, grid):
     return points[keep], r[keep], spacing
 
 
+def hole_room(depth_room, point, hole: float, clearance: float, wall: float) -> float:
+    """
+    How deep a pin may go into a hole of corner radius `hole` at `point`, the hole `clearance`
+    deeper than the pin and `wall` round it (see WALL_RINGS). `depth_room(point, radius)`: how far
+    the material goes behind the cut face within `radius` of `point`. A side exactly a wall off is
+    not behind it.
+    """
+    edge = max(wall - 1e-4, 0.0)
+    return min(depth_room(point, hole + t * edge) - clearance - wall * float(np.sqrt(max(1.0 - t * t, 0.0)))
+               for t in WALL_RINGS)
+
+
 def depth_for(d: float, fits: float, wall: float, typed=None, word: str = "pin") -> float:
     """
     How deep a pin of `d` goes: as typed, or half as deep again as it is wide (4 to 20
@@ -225,7 +246,7 @@ def _key_for(own, points, r, centre, d, depth, clearance, wall, depth_room):
     if len(ok):
         order = ok[np.argsort(-distance[ok], kind="stable")]
         for k in order[::max(1, len(order) // KEY_TRIES)][:KEY_TRIES]:   # far to near
-            room_for = np.floor((depth_room(points[k], need_k) - clearance - wall) * 2) / 2
+            room_for = np.floor(hole_room(depth_room, points[k], need_k - wall, clearance, wall) * 2) / 2
             if room_for >= depth - 1e-9:
                 best = (k, depth)
                 break
@@ -269,9 +290,18 @@ def plan(rings, *, clearance: float, wall: float, depth_room, diameter=None, dep
             if not len(points):
                 raise ConnectorError(too_narrow(wall, word))
             centre, most = _best_near(own, points[int(np.argmax(r))], spacing)
-            d = sizes(most, clearance, wall, diameter, word)
-            need = hole_radius(d / 2 + clearance) + wall
-            pin_depth = depth_for(d, depth_room(centre, need) - clearance - wall, wall, depth, word)
+            # The widest the face takes, else (on Auto) a narrower one: a narrower hole reaches less far
+            # toward where a slanted cut face runs out of material behind it.
+            failed = None
+            for d in _narrower(sizes(most, clearance, wall, diameter, word), diameter, word):
+                try:
+                    pin_depth = depth_for(d, hole_room(depth_room, centre, hole_radius(d / 2 + clearance), clearance,
+                                                       wall), wall, depth, word)
+                    break
+                except ConnectorError as why:
+                    failed = failed or why
+            else:
+                raise failed
         except ConnectorError as why:
             refusal = refusal or why
             skipped += 1
@@ -451,6 +481,14 @@ def _limits(word: str):
     if word == "ball joint":
         return BALL_MIN_MM, BALL_MAX_MM, BALL_MIN_MM, BALL_MAX_MM, "ball"
     return MIN_DIAMETER_MM, MAX_DIAMETER_MM, 3.0, 10.0, "pin"
+
+
+def _narrower(d: float, typed, word: str) -> list:
+    """`d`, then (with no size typed) every half millimetre down to the smallest there is."""
+    if typed:
+        return [d]
+    least = _limits(word)[0]
+    return [d - 0.5 * k for k in range(int(np.floor((d - least) * 2 + 1e-9)) + 1)]
 
 
 def sizes(most_room: float, clearance: float, wall: float, diameter=None, word: str = "pin"):

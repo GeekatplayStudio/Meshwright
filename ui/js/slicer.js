@@ -99,6 +99,15 @@
         $('slicerError').innerHTML = message ? `<div class="ring-note">${text(message)}</div>` : '';
     }
 
+    /* One line on a full-colour copy: how it mixes, and where the slicer steps are. */
+    function fullLine(res) {
+        const n = Array.isArray(res.colours) ? res.colours.length : 0;
+        const how = { mixed: 'as Bambu Studio mixed filaments', prusa: 'as PrusaSlicer mixed extruders',
+            bands: 'in layer bands', dither: 'in dithered patches' }[res.method] || 'for mixing';
+        return `Saved in full colour ${how}${n ? ` (${n} colours)` : ''}. The steps to take in the slicer are `
+            + 'under Colour printing, Full colour.';
+    }
+
     function showStatus(message, path) {
         const line = $('slicerStatus');
         line.textContent = message || '';
@@ -151,7 +160,10 @@
         updateButton();
         if (app().setStatus) app().setStatus(`Saving a copy for ${slicer.name}…`);
         try {
-            const res = await fn(id, $('selUnit').value, $('chkAlign').checked);
+            // A full-colour paint is saved for mixing, with the settings chosen under Export full colour.
+            const colour = window.meshwrightColour;
+            const full = colour && colour.fullForSlicer ? colour.fullForSlicer() : null;
+            const res = await fn(id, $('selUnit').value, $('chkAlign').checked, full);
             if (res && res.stale) return;      // finished after its tab was left: tabs.js says so
             if (!res || !res.success) {
                 showError((res && res.error) || `${slicer.name} could not be opened. Use Export file and open the file yourself.`);
@@ -159,11 +171,15 @@
                 return;
             }
             const name = (res.slicer && res.slicer.name) || slicer.name;
+            const mixed = res.full_colour;
+            if (mixed && colour && colour.slicerSaved) colour.slicerSaved(mixed);
+            // What else to know: how the colours went, or that they did not go at all.
+            const more = mixed ? ` ${fullLine(mixed)}` : (res.colour_note ? ` ${res.colour_note}` : '');
             if (res.started) {
-                showStatus(`Opened in ${name}.`, res.path);
+                showStatus(`Opened in ${name}.${more}`, res.path);
                 if (app().setStatus) app().setStatus(`Opened in ${name}`, 'ok', 4000);
             } else {
-                showStatus(`Saved for the slicer: ${res.path}`, res.path);
+                showStatus(`Saved for the slicer: ${res.path}${more}`, res.path);
                 if (app().setStatus) app().setStatus('Saved a copy for the slicer', 'ok', 4000);
             }
             if (res.result && app().exportWarnings) app().exportWarnings(res.result);

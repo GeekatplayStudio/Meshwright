@@ -508,7 +508,7 @@ def test_a_part_that_cannot_be_pulled_out_is_refused(svc):
     assert [p["code"] for p in found] == ["no_way_out"] and "pulling this part straight out" in found[0]["message"]
 
 
-@pytest.mark.parametrize("radius, words", [(2.3, "with 1.2 mm of wall"), (4.2, "curves too much")])
+@pytest.mark.parametrize("radius, words", [(2.3, "with 1.2 mm of wall"), (3.6, "curves too much")])
 def test_no_room_for_a_pin_is_said_by_what_takes_the_room(svc, radius, words):
     """The room a pad needs for its slope is never told as a wall the pin has to have."""
     mesh = limb(radius, 40)

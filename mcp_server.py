@@ -1600,11 +1600,16 @@ async def list_slicers(ctx: Context) -> str:
 
 
 @mcp.tool(**_hints("Open in a slicer"))
-async def open_in_slicer(slicer_id: str, ctx: Context, scale_unit: str = "mm", align_origin: bool = True) -> str:
+async def open_in_slicer(slicer_id: str, ctx: Context, scale_unit: str = "mm", align_origin: bool = True,
+                         full: dict | None = None) -> str:
     """Save a copy of the model (3MF with its filament colours for a filament slicer, STL for resin)
-    and start that slicer with it. slicer_id from list_slicers. Starts a program on the person's PC,
+    and start that slicer with it. slicer_id from list_slicers. A model painted in full colour is saved
+    for mixing (Bambu Studio mixed filaments, PrusaSlicer ColorMix, layer bands for the others), with
+    the slicer steps in the result's full_colour; `full` takes the settings export_full_colour does
+    ({printer_id, method, layer_mm, first_layer_mm, backing, inks, segment_mm}), the method only where
+    that slicer mixes with it. Starts a program on the person's PC,
     so only do this when they asked to open the model in their slicer."""
-    return await _run(ctx, service.open_in_slicer, slicer_id, scale_unit, align_origin)
+    return await _run(ctx, service.open_in_slicer, slicer_id, scale_unit, align_origin, full)
 
 
 @mcp.tool(**_hints("Save the textures", **SAVE))

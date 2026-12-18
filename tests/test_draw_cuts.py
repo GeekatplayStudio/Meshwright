@@ -1639,9 +1639,9 @@ def test_a_cut_too_far_along_to_matter_is_not_looked_behind(svc):
 # ------------------------------------------------------------------ on Auto, the other way round
 @pytest.mark.parametrize("kind", ["tab", "snap", "ball"])
 def test_where_the_upper_part_is_too_thin_the_hole_goes_into_the_lower_one(svc, kind):
-    """The top of a ball, cut with the normal facing out: 5 mm on one side of the cut and 15 on the other."""
+    """The top of a ball, cut with the normal facing out: 4 mm on one side of the cut and 16 on the other."""
     load(svc, trimesh.creation.icosphere(subdivisions=4, radius=10))
-    out, back = (cut("Top", [0, 0, way], [0, 0, 5], kind) for way in (1, -1))
+    out, back = (cut("Top", [0, 0, way], [0, 0, 6], kind) for way in (1, -1))
     shown = svc.preview_cuts([out])["cuts"][0]
     (j,) = shown["joints"]
     assert shown["ok"] and j["ok"] and j["flip"] is True, shown["problems"]
@@ -1649,7 +1649,7 @@ def test_where_the_upper_part_is_too_thin_the_hole_goes_into_the_lower_one(svc, 
     size = ("width_mm", "thick_mm", "diameter_mm", "depth_mm")
     assert other["flip"] is False and [j[k] for k in size] == [other[k] for k in size], "the same joint, the cut turned round"
     pegs = np.reshape(j["shape"]["vertices"], (-1, 3))
-    assert pegs[:, 2].max() == pytest.approx(5) and pegs[:, 2].min() < 2, "it stands on the thin part, down into the thick one"
+    assert pegs[:, 2].max() == pytest.approx(6) and pegs[:, 2].min() < 3, "it stands on the thin part, down into the thick one"
     (low, up), (low2, up2) = seated(svc, [out]), seated(svc, [back])
     assert low.is_watertight and up.is_watertight
     # (A ball's socket grips it, so those two overlap a little however they are cut.)
@@ -1669,8 +1669,8 @@ def test_where_the_upper_part_has_room_the_hole_stays_there(svc):
     # A short pin that fits is a pin that fits, though a longer one would go the other way.
     svc.clear()
     load(svc, trimesh.creation.icosphere(subdivisions=4, radius=10))
-    (pin,) = svc.preview_cuts([cut("Top", [0, 0, 1], [0, 0, 5], "pin")])["cuts"][0]["joints"]
-    assert pin["flip"] is False and pin["depth_mm"] == 2.5
+    (pin,) = svc.preview_cuts([cut("Top", [0, 0, 1], [0, 0, 6], "pin")])["cuts"][0]["joints"]
+    assert pin["flip"] is False and pin["depth_mm"] == 2.0
 
 
 def test_where_neither_part_has_room_the_refusal_is_the_upper_parts(svc):

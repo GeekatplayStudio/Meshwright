@@ -1216,9 +1216,13 @@ class ColourServiceMixin:
                            "cycle_hex": r.get("cycle_hex", r["printed_hex"]), "delta_e": r["delta_e"],
                            "tools": pattern}
                           for number, (e, r, pattern) in enumerate(zip(palette, recipes, patterns), start=1)]
+                # The colour filaments with the tool each is in: a full-colour paint opened again
+                # is mixed from these (_reopened_full_colour).
                 meta = {"mode": "full", "method": method, "layer_mm": layer, "first_layer_mm": first,
                         "backing_tool": chosen["tool"] if chosen else None, "tools": int(tools["count"]),
-                        "recipes": listed}
+                        "inks": [{"hex": i["hex"], "name": i["name"], "code": i["code"], "tool": int(n)}
+                                 for i, n in zip(TOOLS.colour_inks(tools), plan["numbers"])],
+                        "printer_id": machine["id"] if machine else "", "recipes": listed}
                 if method in MIXOUT.MIXING_METHODS:
                     states = np.asarray(plan["states"], dtype=np.int64)
                     face_state = states[face_recipe]
@@ -1767,6 +1771,102 @@ class ColourServiceMixin:
             self.log(f"Calibration for {_printer_name(machine) or 'mixing with no printer chosen'} forgotten: "
                      "predictions use the published mixing model again", "ok")
         return {"success": True, "forgotten": had, "calibration": CAL.applying(key, [i["hex"] for i in inks_now])[1]}
+
+    # ------------------------------------------------------------------ a full-colour 3MF opened again
+    @staticmethod
+    def _saved_inks(saved) -> list | None:
+        """
+        The colour filaments a saved full-colour 3MF was mixed from, in mixing order:
+        [{hex, name, code, tool}]. Files from before 2.25.1 do not list them, so they
+        are read from the mixes: each mix names its inks (by place) and its tools.
+        """
+        from engine.cmyk import plan as MIX
+
+        mixed, filaments = saved["mixed"], saved["filaments"]
+        listed = mixed.get("inks")
+        if isinstance(listed, list) and len(listed) >= MIX.MIN_INKS:
+            return [{"hex": str(i["hex"]), "name": str(i.get("name") or ""), "code": str(i.get("code") or ""),
+                     "tool": int(i["tool"])} for i in listed]
+        from engine.cmyk import export as MIXOUT
+
+        by_slot = {int(f["slot"]): f for f in filaments if isinstance(f, dict) and "slot" in f}
+        count = int(mixed.get("tools") or 0)
+        # Every tool not named Support, Spare or Not used held a colour, in mixing order...
+        others = set(MIXOUT.ROLE_NAMES.values())
+        colour = [t for t in range(1, count + 1) if t in by_slot and str(by_slot[t].get("name")) not in others]
+        # ...as every mix confirms: its inks, by place, are its tools in the same order.
+        for r in mixed["recipes"]:
+            places = sorted({int(i) for i, _ in r.get("parts") or []})
+            tools = sorted({int(t) for t in r.get("tools") or []})
+            if len(places) != len(tools) or any(not 0 <= i < len(colour) or colour[i] != t
+                                                for i, t in zip(places, tools)):
+                return None
+        letters = {d["name"].lower(): d["code"] for d in MIX.DEFAULT_INKS}
+        inks = [{"hex": str(by_slot[t].get("hex")), "name": str(by_slot[t].get("name") or ""),
+                 "code": letters.get(str(by_slot[t].get("name") or "").lower(), ""), "tool": t} for t in colour]
+        return inks if len(inks) >= MIX.MIN_INKS else None
+
+    def _reopened_full_colour(self, st, path) -> dict | None:
+        """
+        Meshwright's own full-colour 3MF opened again: the paint it was saved from, put
+        back on `st` (the state just loaded), so Export and Open in slicer write the mixes
+        again instead of a model in one filament. Each triangle is in the colour of its
+        mix; the mixes are planned again from the colours they were asked for. None,
+        and nothing changed, for any other file.
+        """
+        from engine import threemf
+        from engine.cmyk import calibrate as CAL
+        from engine.cmyk import fullcolour as FULL
+        from engine.cmyk import plan as MIX
+        from engine.cmyk import tools as TOOLS
+
+        if st.rgb is None or not str(path).lower().endswith(".3mf"):
+            return None
+        saved = threemf.full_colour_saved(path)
+        if saved is None:
+            return None
+        inks = self._saved_inks(saved)
+        recipes = [r for r in saved["mixed"]["recipes"] if isinstance(r, dict) and r.get("asked")]
+        if not inks or not recipes or len(recipes) > FULL.FULL_MAX:
+            self.log("This 3MF was saved by Meshwright in full colour, but its mixes could not be read back, so it "
+                     "opens with its colours shown. Make full colour again to print them mixed.", "warn")
+            return None
+        filament = {int(f["slot"]): str(f.get("hex", "")).upper() for f in saved["filaments"]
+                    if isinstance(f, dict) and "slot" in f}
+        # The colour each mix shows in the file: its filament's (a mix past the inks, or one ink alone).
+        shown = np.array([FC.hex_to_rgb(filament.get(int(r.get("state", 0)), r.get("hex", "#808080")))
+                          for r in recipes], dtype=np.float64)
+        # One number per colour: a 1-D unique takes a second on 5 M faces, rows of floats many.
+        rgb = np.asarray(st.rgb, dtype=np.uint32)
+        packed, back = np.unique((rgb[:, 0] << 16) | (rgb[:, 1] << 8) | rgb[:, 2], return_inverse=True)
+        colours = np.stack([(packed >> 16) & 255, (packed >> 8) & 255, packed & 255], axis=1).astype(np.float64)
+        nearest = np.argmin(((colours[:, None, :] - shown[None, :, :]) ** 2).sum(axis=2), axis=1)
+        slots = (nearest[np.asarray(back).ravel()] + 1).astype(np.uint8)
+        area = np.asarray(st.mesh.area_faces, dtype=np.float64)
+        share = np.bincount(slots, weights=area, minlength=len(recipes) + 1)[1:] / (float(area.sum()) or 1.0)
+
+        key = str(saved["mixed"].get("printer_id") or "")
+        try:
+            machine = TOOLS.machine(key) if key else None
+        except TOOLS.ToolsError:
+            machine, key = None, ""
+        given = MIX._inks(inks)
+        fitted, calibration = CAL.applying(TOOLS._key(machine), [i["hex"] for i in given])
+        asked = [_norm_hex(r["asked"]) for r in recipes]
+        found, made = FULL.recipes_for(asked, [dict(i) for i in given], shares=list(share), model=fitted)
+        palette = [FULL.entry(number, {"hex": h, "recipe": r}) for number, (h, r) in enumerate(zip(asked, made), 1)]
+        ink_list = [dict(i, tool=t["tool"]) for i, t in zip(found["inks"], inks)]
+        swatch, table = FC.swatches(st.rgb, area)
+        paint = {"slots": slots, "palette": palette, "notes": [], "mode": "full", "ratios": "fine",
+                 "requested": len(palette), "min_detail_mm": 0.0, "repainted": 0, "filaments": [],
+                 "source": "model", "swatch": swatch, "auto": slots, "swatches": table, "inks": ink_list,
+                 "printer_id": machine["id"] if machine else "", "inks_given": machine is None,
+                 "calibration": self._stamp(fitted, calibration), "clusters": len(palette), "radius_de": None,
+                 "auto_de": FULL.AUTO_DE, "reached": None}
+        st.paint = self._measured(st, paint)
+        self.log(f"Full colour from the file: {len(palette)} colours mixed from "
+                 f"{', '.join(i['name'] for i in ink_list)}, ready for Export full colour or Open in slicer.", "ok")
+        return st.paint
 
     # ------------------------------------------------------------------ choosing by hand
     def _measured(self, st, paint, palette=None) -> dict:

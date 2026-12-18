@@ -1119,7 +1119,9 @@ one row each, under a line such as *7 tools · tool changer, about 6 s a change*
 P3C, or *4 tools · one nozzle, purges every change* for a printer with one AMS. Each tool starts
 as Meshwright expects it to be loaded (cyan, magenta, yellow, white, then black; a seven-tool
 printer keeps one for support and one spare). Set each row to what is really in it: **Colour**,
-**Support**, **Spare** or **Off**, and click a colour tool's swatch to match your spool. The colour
+**Support**, **Spare** or **Off**, and click a colour tool's swatch to match your spool. Spools loaded
+in another order, such as cyan in 1, black in 2 and magenta in 3? Move each with the **↑** and **↓**
+arrows on its row to the tool it is in (a tool's nozzle size stays with the tool). The colour
 tools are what the mixes are made from, so the recipes update as you change them. Mixing needs at
 least two colour tools. Your choices are kept for that printer; **Reset to this printer's tools**
 brings its own back. On a printer with one nozzle the card warns you first: every change of
@@ -1128,7 +1130,8 @@ time cannot mix at all, and the card says so.
 
 With no printer chosen, or a resin printer, the **Inks** row shows the filaments you would load
 (cyan, magenta, yellow, white and black to start with); change any of them to the colour of your
-own spool, add more (up to 9) or remove some (down to 2).
+own spool, add more (up to 9) or remove some (down to 2). The first is tool 1: the **↑** and **↓**
+arrows put them in the order your spools are loaded.
 
 Switch the view to see the result on the model: **Model's colours** are the colours it came with,
 **Printed colours** draws every colour as its mix really prints, **Layers** draws the filaments
@@ -1569,6 +1572,16 @@ one and press **Open in slicer**: Meshwright saves a copy and starts the slicer 
 slicer (Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print and others) gets a 3MF that opens with
 its filament colours; a resin slicer (CHITUBOX, Lychee, Photon Workshop) gets an STL. The size
 setting and **Rest on build plate** are taken from the card, as for Export.
+
+A model painted in **Full colour** is saved for mixing, with the settings under *Export full colour*:
+Bambu Studio gets its mixed filaments (with white or black under each colour where the printer has
+both), PrusaSlicer its ColorMix extruders, and the other slicers layer bands (or dithered patches, if
+you chose them). The steps to take in the slicer appear under *Export full colour*, as after that
+button. In Bambu Studio, open it on its own as a project, on an empty plate.
+
+A model whose colours are shown but not painted yet (a textured model, say) goes to the slicer in one
+filament, and the card says so: **Make full colour** or **Reduce colours** first. A full-colour 3MF
+Meshwright saved opens again already painted in full colour, so you can send it straight on.
 
 The copy is kept in Meshwright's own folder (`%LOCALAPPDATA%\Meshwright\For slicer`) and cleared
 after two weeks. Save your project in the slicer, or use **Export** for a copy of your own. A slicer

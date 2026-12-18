@@ -1469,6 +1469,35 @@
         renderToolRows(tools);
     }
 
+    /* Up and down arrows on each tool row and ink chip: spools loaded in another order
+       (cyan 1, black 2, magenta 3...) are put in that order here, so the file names the
+       tools the printer really holds. */
+    const MOVE_BUTTONS = '<span class="mix-move"><button type="button" class="link" data-move="-1">&uarr;</button>'
+        + '<button type="button" class="link" data-move="1">&darr;</button></span>';
+
+    function labelMoves(li, i, count, what, kind) {
+        const where = kind === 'tool' ? n => `tool ${n}` : n => `place ${n}`;
+        li.querySelectorAll('[data-move]').forEach(b => {
+            const step = Number(b.dataset.move);
+            const to = i + step;
+            const can = to >= 0 && to < count;
+            b.disabled = !can;
+            const said = can ? `Move ${what} to ${where(to + 1)}` : (step < 0 ? 'Already first' : 'Already last');
+            b.title = said;
+            b.setAttribute('aria-label', said);
+        });
+    }
+
+    /* After a move, the same arrow keeps the focus on the row the item went to, so it can
+       be pressed again. */
+    function focusMove(listId, index, step) {
+        const li = $(listId).querySelectorAll('li')[index];
+        const b = li && li.querySelector(`[data-move="${step}"]`);
+        const other = li && li.querySelector(`[data-move="${-step}"]`);
+        if (b && !b.disabled) b.focus();
+        else if (other) other.focus();
+    }
+
     /* One row per tool: its number, a role, and for a colour tool its swatch. Built
        again only when the number of tools changes; otherwise changed in place, so a
        select or a colour being picked is never pulled out from under the pointer. */
@@ -1484,7 +1513,7 @@
                 const li = document.createElement('li');
                 li.dataset.index = i;
                 li.innerHTML = `<span class="colour-slot">${i + 1}</span><select>${options}</select>`
-                    + '<input type="color"><span class="mix-tool-name"></span>';
+                    + '<input type="color"><span class="mix-tool-name"></span>' + MOVE_BUTTONS;
                 list.appendChild(li);
             });
             list.dataset.sig = sig;
@@ -1515,6 +1544,7 @@
             const code = colour ? (ink && ink.code) || slot.code || '' : '';
             label.innerHTML = text(name) + (code ? `<span class="mix-code">${text(code)}</span>` : '');
             label.title = colour ? name : `${name}. ${L.roleTitle(slot.role)}`;
+            labelMoves(li, i, tools.slots.length, `what tool ${i + 1} holds (${name})`, 'tool');
         });
         toolsRevert = false;
     }
@@ -1556,7 +1586,7 @@
             inks.forEach((_, i) => {
                 const li = document.createElement('li');
                 li.dataset.index = i;
-                li.innerHTML = '<input type="color"><span class="mix-code"></span>'
+                li.innerHTML = '<input type="color"><span class="mix-code"></span>' + MOVE_BUTTONS
                     + '<button type="button" class="link" data-remove>&times;</button>';
                 list.appendChild(li);
             });
@@ -1576,6 +1606,7 @@
             remove.disabled = few;
             remove.title = few ? `Mixing needs at least ${L.MIN_INKS} filaments.` : `Remove ${name}`;
             remove.setAttribute('aria-label', `Remove ink ${i + 1}, ${name}`);
+            labelMoves(li, i, inks.length, `${name}`, 'ink');
         });
         const full = inks.length >= L.MAX_INKS;
         $('btnColourInkAdd').disabled = full;
@@ -1862,6 +1893,28 @@
     function exportShownNow() {
         const L = MX();
         return L ? L.exportShown(Object.fromEntries(mixExportResults), tabNow) : null;
+    }
+
+    /* What Open in slicer sends for a full-colour paint (engine open_in_slicer `full`): the
+       printer, method, heights, backing and filaments chosen under Export full colour. The
+       engine picks the method the slicer mixes with. null when the paint is not full colour. */
+    function fullForSlicer() {
+        const L = MX();
+        if (!L || !hasModel() || !L.isFull(paint())) return null;
+        const printer = printerNow();
+        const printerId = printer && printer.technology !== 'resin' ? String(printer.id || '') : '';
+        const s = { ...L.cleanExport(prefs.mix), backing: backingNow('full').value };
+        return { printer_id: printerId, method: L.cleanMethod(prefs.mix.method), layer_mm: s.layer_mm,
+            first_layer_mm: s.first_layer_mm, backing: s.backing,
+            inks: printerId ? null : L.toSend(prefs.mix.inks), segment_mm: s.segment_mm };
+    }
+
+    /* The full-colour copy Open in slicer saved: its result and slicer steps under Full colour. */
+    function slicerSaved(res) {
+        const L = MX();
+        if (!L || !res || !res.success) return;
+        keepExportResult(String(tabNow || ''), L.exportResult(res, 'full', res.backing_asked));
+        renderMixExport();
     }
 
     /* A save's result, kept for its own tab: another tab's save does not take its place. */
@@ -3427,6 +3480,9 @@
         if (res && logic.showsAfter(res.operation, had, now)) $('chkColourShow').checked = true;
         const claim = takeOver || (!had && now);
         takeOver = false;
+        // A full-colour 3MF Meshwright saved opens painted in full colour: the card shows it
+        // that way, not as 48 separate filaments. Otherwise the way chosen stays.
+        if (res && ['load', 'revert'].includes(res.operation) && MX() && MX().isFull(paint())) setWay('full');
         render();
         syncViewport(claim);
         if (had !== now && window.meshwrightSlicer) window.meshwrightSlicer.follow();
@@ -3764,6 +3820,14 @@
             setInks(MX().setInk(prefs.mix.inks, Number(li.dataset.index), e.target.value));
         });
         $('colourInks').addEventListener('click', e => {
+            const move = e.target.closest('[data-move]');
+            const moving = move && move.closest('li[data-index]');
+            if (moving && !move.disabled && MX()) {
+                const i = Number(moving.dataset.index), step = Number(move.dataset.move);
+                const next = MX().moveInk(prefs.mix.inks, i, step);
+                if (next) { setInks(next); focusMove('colourInks', i + step, step); }
+                return;
+            }
             const b = e.target.closest('[data-remove]');
             const li = b && b.closest('li[data-index]');
             if (!li || b.disabled || !MX()) return;
@@ -3792,6 +3856,17 @@
             const i = Number(li.dataset.index);
             if (e.target.tagName === 'SELECT') changeTools(L.setSlotRole(toolsState.tools, i, e.target.value));
             else if (e.target.type === 'color') changeTools(L.setSlotColour(toolsState.tools, i, e.target.value));
+        });
+        $('colourToolsList').addEventListener('click', e => {
+            const move = e.target.closest('[data-move]');
+            const li = move && move.closest('li[data-index]');
+            const L = MX();
+            if (!li || move.disabled || !L || !toolsState || !toolsState.tools) return;
+            const i = Number(li.dataset.index), step = Number(move.dataset.move);
+            const next = L.moveSlot(toolsState.tools, i, step);
+            if (!next) return;
+            changeTools(next);
+            focusMove('colourToolsList', i + step, step);
         });
         $('btnColourToolsReset').addEventListener('click', () => {
             changeTools(null, true);
@@ -3886,5 +3961,8 @@
         // Export file asks first when a 3MF would not suit the paint (mix.js exportAsk),
         // and its answers run here: the Full colour save, or Reduce colours to a count.
         exportAsk, exportFull, reduceTo,
+        // Open in slicer with a full-colour paint: the settings chosen under Export full colour,
+        // and the result shown there as that button's is.
+        fullForSlicer, slicerSaved,
     };
 })();

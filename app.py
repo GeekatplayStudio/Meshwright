@@ -1554,8 +1554,8 @@ class AppApi:
         return self.svc.slicers()
 
     @_guarded
-    def open_in_slicer(self, slicer_id: str, scale_unit: str = "mm", align_origin: bool = True) -> dict:
-        return self.svc.open_in_slicer(slicer_id, scale_unit, align_origin)
+    def open_in_slicer(self, slicer_id: str, scale_unit: str = "mm", align_origin: bool = True, full=None) -> dict:
+        return self.svc.open_in_slicer(slicer_id, scale_unit, align_origin, full)
 
     # ------------------------------------------------------------------ model pack
     @_guarded

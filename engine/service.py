@@ -58,6 +58,12 @@ PLATES_MOVED_NOTE = ("The parts have been moved off the plates Lay out on the pl
 PLATES_UNIT_NOTE = ("The parts were laid out with Model made in set to {laid}, and this file was saved with "
                     "{now}, so they were saved together in one file. For one file per plate, set it back to "
                     "{laid} and save again.")
+# Open in slicer with a full-colour paint: the method each slicer mixes with (the first
+# unless another it takes was chosen). Bambu Studio its mixed filaments, PrusaSlicer its
+# ColorMix extruders; the others read painted triangles only, so layer bands or patches.
+SLICER_FULL_METHODS = {"bambu": ("mixed", "bands", "dither"), "prusa": ("prusa",),
+                       "snapmaker": ("mixed", "bands", "dither")}
+OTHER_FULL_METHODS = ("bands", "dither")
 OPEN_PLATES_NOTE = ("The parts are laid out over several plates, and the slicer got them all in one file. For one "
                     "file per plate, use Export file: 3MF with Each part its own object ticked.")
 UNIT_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4}
@@ -1216,6 +1222,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             # A single-piece file is kept exactly as it was read, so the copy kept for
             # Revert and the first state are the same arrays; hold them once.
             self._share_origin()
+            self._paint_from_file(res)
             elapsed = time.perf_counter() - t0
             self.progress(state="done", operation="load", label=f"Loaded {os.path.basename(p)}",
                           elapsed=round(elapsed, 2))
@@ -2636,8 +2643,29 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 raise ServiceError("No model loaded.")
             self.log("Reverting to the original file (explicit request)", "warn")
             self._use_maps(getattr(self, "_original_maps", None))
-            return self._commit(self.original.copy(), "revert", guard=False, uv=self._original_uv,
-                                rgb=self._original_rgb)
+            res = self._commit(self.original.copy(), "revert", guard=False, uv=self._original_uv,
+                               rgb=self._original_rgb)
+            return self._paint_from_file(res)
+
+    def _paint_from_file(self, res) -> dict:
+        """
+        After a load or Revert: Meshwright's own full-colour 3MF gets its paint back, so it
+        prints mixed again (`_reopened_full_colour`). `res`, its colours brought up to date.
+        """
+        if self._original_rgb is None or not res.get("success") or not self._states or not self.file_path:
+            return res
+        try:
+            st = self._states[-1]
+            if self._reopened_full_colour(st, self.file_path) is not None:
+                res["colours"] = self._colour_summary(st)
+                # The viewport's copy was made before the paint: its faces are numbered by the
+                # model's own colours, which the paint's palette would draw as other colours.
+                if "preview" in res:
+                    res["preview"] = self._build_preview(st)
+        except Exception as why:  # noqa: BLE001 — the model opens whatever its paint does
+            self.log(f"The full-colour paint in this file could not be put back ({why}). The model opens "
+                     "with its colours shown: Make full colour again to print them mixed.", "warn")
+        return res
 
     def state_list(self) -> list:
         # Analysis and operation never leave memory, so listing the steps reads nothing back.
@@ -3565,14 +3593,22 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         from engine import slicers as S
         return {"success": True, "slicers": S.find()}
 
-    def open_in_slicer(self, slicer_id: str, scale_unit: str = "mm", align_origin: bool = True) -> dict:
+    def open_in_slicer(self, slicer_id: str, scale_unit: str = "mm", align_origin: bool = True,
+                       full=None) -> dict:
         """
         Save a copy of the model for a slicer and start that slicer with it.
 
         A filament slicer gets a 3MF, painted when the model is (so it opens with its
-        filaments); a resin slicer gets an STL. The copy goes in Meshwright's own
-        "For slicer" folder, cleared after two weeks: saving the project is the
-        slicer's job, and Export file is there for a copy to keep.
+        filaments); a resin slicer gets an STL. A model painted in full colour is saved
+        the way Export full colour saves it, so the slicer mixes its colours: Bambu
+        Studio gets its mixed filaments, PrusaSlicer its ColorMix extruders, and the
+        others layer bands (or dithered patches, when those were chosen). `full` is the
+        settings chosen under Export full colour ({printer_id, method, layer_mm,
+        first_layer_mm, backing, inks, segment_mm}); without it, the paint's own
+        filaments, white or black under each colour where they can be, and the default
+        heights. The copy goes in Meshwright's own "For slicer" folder, cleared after
+        two weeks: saving the project is the slicer's job, and Export file is there for
+        a copy to keep.
         """
         from engine import slicers as S
 
@@ -3581,12 +3617,21 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             raise ServiceError("That slicer was not found on this PC. It may have been uninstalled: "
                                "install it again, or use Export file and open the file yourself.")
         with self.lock:
-            self._require()
+            st = self._require()
             fmt = slicer["format"]
             path = os.path.join(S.handoff_folder(), self.default_fixed_export_name(f".{fmt}"))
+            in_full = fmt == "3mf" and st.paint is not None and st.paint.get("mode") == "full"
+            # Colours shown but never painted (a textured model, or a 3MF reopened) are not in
+            # a plain 3MF: the slicer would open the model in one filament without a word.
+            unpainted = fmt == "3mf" and st.paint is None and self._colour_source(st) is not None
             remembering, self.remember_saves = self.remember_saves, False
+            full_colour = None
             try:
-                saved = self.export_model(path, fmt, scale_unit, align_origin)
+                if in_full:
+                    full_colour = self._full_for_slicer(slicer, path, scale_unit, full)
+                    saved = {"result": None}
+                else:
+                    saved = self.export_model(path, fmt, scale_unit, align_origin)
             finally:
                 self.remember_saves = remembering
             try:
@@ -3608,7 +3653,70 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                    "path": path, "started": bool(started.get("started")), "result": saved.get("result")}
             if note:
                 out["plates_note"] = note
+            if full_colour is not None:
+                out["full_colour"] = full_colour
+            if unpainted:
+                out["colour_note"] = (f"{slicer['name']} gets this model in one filament: its colours are shown "
+                                      "but not painted yet. To print them, Make full colour (or Reduce colours) "
+                                      "under Colour printing, then open it in the slicer again.")
+                self.log(out["colour_note"], "warn")
             return out
+
+    def _full_for_slicer(self, slicer, path, scale_unit, chosen) -> dict:
+        """Write a full-colour paint for `slicer` (the lock is held): open_in_slicer's half of it."""
+        chosen = chosen if isinstance(chosen, dict) else {}
+        allowed = SLICER_FULL_METHODS.get(slicer.get("slicer") or slicer["id"], OTHER_FULL_METHODS)
+        asked = str(chosen.get("method") or "").strip().lower()
+        method = asked if asked in allowed else allowed[0]
+        backing = str(chosen.get("backing") or "").strip().lower() or ("matched" if method == "mixed" else "auto")
+        if backing == "matched" and method != "mixed":
+            backing = "auto"
+
+        def save(how):
+            return self.export_full_colour(
+                path, str(chosen.get("printer_id") or ""), method, chosen.get("layer_mm") or 0.0,
+                chosen.get("first_layer_mm") or 0.0, how, scale_unit,
+                None if chosen.get("printer_id") else chosen.get("inks"),
+                (chosen.get("segment_mm") or 0.0) if method == "dither" else 0.0)
+
+        notes = []
+        if backing == "matched" and not self._has_white_and_black(chosen):
+            # White or black under each colour needs a tool of each; one backing is the next best.
+            backing = "auto"
+            notes.append("White or black under each colour needs a tool holding white and one holding black, "
+                         "so one backing was used.")
+        res = save(backing)
+        if asked and asked != method:
+            words = {"mixed": "Bambu Studio's mixed filaments", "prusa": "PrusaSlicer's ColorMix",
+                     "bands": "layer bands", "dither": "dithered patches"}
+            notes.append(f"Saved as {words[method]}, the way {slicer['name']} mixes colours, not as "
+                         f"{words.get(asked, asked)}.")
+        for line in notes:
+            self.log(line, "info")
+        return dict(res, notes=notes + list(res["notes"]), backing_asked=backing)
+
+    def _has_white_and_black(self, chosen) -> bool:
+        """Whether the filaments a full-colour save would use (as export_full_colour picks
+        them) include a white and a black, as white or black under each colour needs."""
+        from engine.cmyk import export as MIXOUT
+        from engine.cmyk import plan as MIX
+        from engine.cmyk import tools as TOOLS
+
+        if chosen.get("printer_id"):
+            _, tools = self._mix_tools(chosen["printer_id"])
+        elif chosen.get("inks"):
+            try:
+                given = MIX._inks(chosen["inks"])
+            except ValueError:
+                return False
+            tools = TOOLS.from_inks(given, TOOLS.default_tools(None)["change"])
+        else:
+            _, _, _, tools = self._paint_tools(self.current.paint)
+        try:
+            MIXOUT.matched_backing(tools, [])
+        except MIXOUT.ExportError:
+            return False
+        return True
 
     def printability(self, printer_id: str = "", technology: str = "", pixel_um: float = 0.0,
                      nozzle_mm: float = 0.0, layer_mm: float = 0.0, thorough: bool = False) -> dict:

@@ -992,6 +992,9 @@ class Joint:
         need = CON.hole_radius(d / 2 + self.wide) + wall - 1e-4     # a side exactly that far off is not behind it
         at_edge = any(p["code"] == "pin_edge" for p in self.problems)
         behind = -1.0 if at_edge else min(rooms[side].within(here, need) for side in self.sides())
+
+        def room_behind(point, radius):
+            return min(rooms[side].within(point, radius) for side in self.sides())
         if self.kind == "ball":
             facts = self.ball
             self.depth = facts["socket_depth"]
@@ -1005,7 +1008,7 @@ class Joint:
                 tilt = min(facts["tilt"], float(np.degrees(np.arcsin(min(1.0, facts["gap"] / max(edge, 1e-9))))))
                 self.note("other", f"This joint will tilt about {tilt:.0f} degrees before the parts touch.")
             return
-        most = min(behind - self.wide - wall, DEPTH_MOST_MM)
+        most = min(-1.0 if at_edge else CON.hole_room(room_behind, here, need + 1e-4 - wall, self.wide, wall), DEPTH_MOST_MM)
         least = max(CON.MIN_DEPTH_MM, 0.5 * d)
         if self.kind == "snap":
             bump = c + CON.SNAP_PROUD_MM.get(tech, 0.3)

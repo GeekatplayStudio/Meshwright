@@ -1397,7 +1397,7 @@ body.working { cursor: progress; }
 .card-fold .mix-tools-fold { margin-top: 0; background: var(--bg); }
 .mix-tools-fold summary small { font-weight: 400; color: var(--muted); font-size: 11px; }
 .mix-tools-list { list-style: none; display: flex; flex-direction: column; }
-.mix-tools-list li { display: grid; grid-template-columns: 18px 86px 26px 1fr; gap: 6px; align-items: center; padding: 3px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.mix-tools-list li { display: grid; grid-template-columns: 18px 86px 26px 1fr auto; gap: 6px; align-items: center; padding: 3px 0; border-top: 1px solid var(--line); font-size: 12px; }
 .mix-tools-list li:first-child { border-top: 0; }
 #cardColour .mix-tools-list select { padding: 3px 20px 3px 6px; font-size: 11px; width: 100%; background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%; }
 #cardColour .mix-tools-list input[type=color] { width: 24px; height: 20px; }
@@ -1407,9 +1407,15 @@ body.working { cursor: progress; }
 /* A tool without a colour has no swatch: its name takes that room and wraps rather than
    being cut ("Support mater…" in a narrow panel). */
 .mix-tools-list li:not(.colour) input[type=color] { display: none; }
-.mix-tools-list li:not(.colour) .mix-tool-name { grid-column: 3 / -1; white-space: normal; overflow: visible; }
+.mix-tools-list li:not(.colour) .mix-tool-name { grid-column: 3 / 5; white-space: normal; overflow: visible; }
 .mix-tools-list .mix-tool-name .mix-code { font-family: var(--mono); font-weight: 600; font-size: 11px; color: var(--muted); margin-left: 4px; }
 .mix-tools-list li.off .colour-slot { opacity: .5; }
+/* Up and down arrows: move what a tool holds, or an ink, one place (spools loaded in another order). */
+.mix-move { display: inline-flex; gap: 1px; }
+.mix-move .link { font-size: 12px; line-height: 1; padding: 1px 3px; color: var(--muted); }
+.mix-move .link:hover:not(:disabled) { color: var(--text); }
+.mix-move .link:disabled { opacity: .25; cursor: default; }
+.mix-tools-list .mix-move { grid-column: 5; }
 #btnColourToolsReset { align-self: flex-start; padding: 0; font-size: 12px; text-decoration: underline; }
 #colourToolsError:empty { display: none; }
 .mix-tools-note .link { padding: 0; font-size: 12px; text-decoration: underline; }

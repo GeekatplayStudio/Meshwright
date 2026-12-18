@@ -2,6 +2,39 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.25.1] - 2026-12-18
+
+**Full colour reaches Bambu Studio from Open in slicer too, spools can be put in the order they are
+loaded, and a thin arm cut on a slant gets its pin.**
+
+### Fixed
+- **Open in slicer sent full colour as one filament.** A model painted in Full colour went to the
+  slicer as a plain 3MF, so Bambu Studio opened it in one filament with no mixed filaments. It is now
+  saved the way *Export full colour* saves it: Bambu Studio gets its mixed filaments (with white or
+  black under each colour where it can), PrusaSlicer its ColorMix extruders, and other slicers layer
+  bands or dithered patches. The steps to take in the slicer appear under *Export full colour*.
+- **A full-colour 3MF opened again lost its paint.** Opening a 3MF that Meshwright saved in full colour
+  showed its colours but left it unpainted, so the next export or Open in slicer wrote the model in one
+  filament. It now opens painted in full colour again, its mixes planned from the colours they were
+  asked for, with the Colour printing card on Full colour. Files saved now also list which tool holds
+  each filament.
+- **Colours that are not painted go to the slicer in one filament, and now the card says so**, with
+  what to do: Make full colour or Reduce colours first.
+- **A thin limb cut on a slant got no pin.** A wrist 7 mm across, cut at an angle, was refused a pin:
+  the wall round the hole was asked for as a floor under the side wall too. The wall is now measured
+  all round the hole as thick as it should be, and where the pin chosen does not fit, the next size
+  down that does is used (down to the smallest of that kind). Too steep a slant still says why.
+
+### Added
+- **Put the spools in the order they are loaded.** The tools under *What each tool holds* (and the
+  Inks with no printer chosen) have **↑** and **↓** arrows: cyan in 1, black in 2, magenta in 3 is set
+  in a few clicks, and the mixes and the saved file use the tools the spools are really in. A tool's
+  nozzle size stays with the tool.
+- README pictures of a full-colour figure: its 48 mixed colours, the tools of a colour printer and the
+  Layers view, suggested cuts, the locking tab and pin connectors, and the parts laid out on the plate.
+- MCP: `open_in_slicer` returns `full_colour` (the method, mixes and slicer steps) for a full-colour
+  paint, and `colour_note` when the colours are not painted.
+
 ## [2.25.0] - 2026-12-18
 
 **Full colour that comes closer to the model's own colours, with white or black behind each one, and an
