@@ -1094,7 +1094,15 @@ load both.
 4. **Smallest colour detail** merges specks smaller than this, as in the other way.
 5. Click **Make full colour**. There is no *Reduce colours* step: Meshwright takes the model's own
    colours (its texture or vertex colours), groups them, and gives each group the mix that prints
-   closest. Two groups that end on the same mix become one. It is one Undo.
+   closest. It is one Undo. It takes care to keep the model's colours apart:
+   - A small colour unlike any other, such as a thin dark line or a badge, gets a colour of its own
+     instead of printing in the nearest big one.
+   - Two colours you could tell apart never print with the same mix. When both would, the smaller one
+     takes the nearest mix of its own that is lighter, darker or warmer the way the model's
+     colour is, never another hue, so shading stays shading.
+   - Colours that look alike (a colour difference of 3 or less) share a mix and become one. A few
+     shades still can: a lighter warm brown or a warm grey needs four filaments, and a mix holds
+     three. The notes under the list say how many colours were kept and how many were joined.
 
 The list then shows each colour with its mix, such as *C70 Y30* (hover for *Cyan 70 % + Yellow
 30 %* and the colour it prints as), and how close the mix comes: *matches*, *close*, or *out of
@@ -1210,15 +1218,25 @@ Under the cost line, **Export full colour** saves a 3MF in one of four ways:
 1. Choose the method, the **Layer height** and the **First layer** (and, for dithered patches, the
    **Patch length on walls**). The cost line above counts at these heights.
 2. Choose the **Backing inside the walls**: *Auto* puts white behind a light model and black behind
-   a dark one, which makes the colours stronger; or pick *White*, *Black* or *None*.
+   a dark one, which makes the colours stronger; or pick *White*, *Black* or *None*. With Bambu
+   Studio mixed filaments and a printer that has a white tool and a black tool, there is also
+   **White or black under each colour**: white goes under the light colours and black under the
+   dark, so a model with both pale and deep colours gets the right one behind each. The file then
+   holds the model as two parts: the backing most of the colours want, which also fills the inside,
+   and the other backing, reaching 1.6 mm in under the colours that want it. The model must be
+   closed (Make printable or Repair first). Bambu Studio's *Maximum width of a segmented region*
+   **must** be 0.8 mm for this: left at 0, the mixes fill the whole model and there is no backing.
+   Filament is very opaque, so expect a small difference, mostly in pale and very dark colours.
 3. Click **Export full-colour 3MF…** and save it. The card lists the filaments by tool and the
    settings to make in the slicer; the same list is saved beside the file as *…-how-to-print.txt*.
 4. In the slicer, make those settings before you slice: the object's filament set to the backing,
    and *Maximum width of a segmented region* set to 0.8 mm so only the outer walls are coloured.
 
 Switching back to **One filament per colour** keeps the full-colour paint on the model until you
-reduce the colours again. The ordinary **Export colour 3MF** takes at most 32 colours; with more, it
-says to use Export full colour.
+reduce the colours again. A 3MF holds at most 32 filaments, so the ordinary **Export** cannot save a
+model with more colours than that. When you press it with more, a box says so and offers the two ways
+on: **Export full colour** (mix them, as above) or **Reduce colours** to 32 or fewer. Choose one and it
+goes straight on.
 
 With mixed filaments and layer bands, layers mix on the sides of a model, not on its flat tops and
 bottoms: a flat face is printed in one layer, so it shows one filament of its recipe. If much of a

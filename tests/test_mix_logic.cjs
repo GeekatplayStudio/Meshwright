@@ -430,7 +430,7 @@ test('the stats are counted again when the layer heights change; the recipes are
 test('the export settings offered, and the remembered ones made safe', () => {
     same(logic.LAYER_CHOICES, [0.08, 0.12, 0.16, 0.2]);
     same(logic.FIRST_LAYER_CHOICES, [0.1, 0.15, 0.2, 0.25, 0.3]);
-    same(logic.BACKINGS, ['auto', 'white', 'black', 'none']);
+    same(logic.BACKINGS, ['auto', 'white', 'black', 'none', 'matched']);
     same(logic.cleanExport(null), { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto', segment_mm: 4 }, 'the defaults');
     same(logic.cleanExport({ layer_mm: '0.08', first_layer_mm: 0.3, backing: 'black', on: true }),
         { layer_mm: 0.08, first_layer_mm: 0.3, backing: 'black', segment_mm: 4 }, 'only the four settings');
@@ -442,7 +442,7 @@ test('the export settings offered, and the remembered ones made safe', () => {
     assert.ok(logic.layerOptions().every(o => o.title.length > 20), 'each height says what it means');
     same(logic.firstLayerOptions().map(o => o.value), ['0.1', '0.15', '0.2', '0.25', '0.3']);
     assert.match(logic.firstLayerOptions()[2].title, /Bambu Studio and Orca Slicer use/);
-    same(logic.backingOptions().map(o => o.label), ['Auto', 'White', 'Black', 'None']);
+    same(logic.backingOptions().map(o => o.label), ['Auto', 'White', 'Black', 'None', 'White or black under each colour']);
     assert.match(logic.backingOptions()[0].title, /White inside a light model, black inside a dark one/);
     assert.equal(logic.exportSettingsHint({ layer_mm: 0.16, first_layer_mm: 0.25, backing: 'none' }),
         'Set the same heights in your slicer (0.16 mm, first layer 0.25 mm), or the colours land in the wrong layers. '

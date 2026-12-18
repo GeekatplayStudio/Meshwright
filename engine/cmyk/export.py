@@ -34,7 +34,12 @@ DEFAULT_LAYER_MM = 0.12
 DEFAULT_FIRST_MM = 0.2
 LAYER_RANGE = (0.04, 0.4)
 FIRST_RANGE = (0.04, 0.6)
-BACKINGS = ("auto", "white", "black", "none")
+BACKINGS = ("auto", "white", "black", "none", "matched")
+# "matched": white under the light colours and black under the dark ones, as a skin of its
+# own between the colour and the inside (engine/cmyk/skins.py). Full colour saved for
+# Bambu Studio's mixed filaments only: the other methods cut the colour itself into
+# layers or patches, which a painted skin round them would not follow.
+MATCHED_METHODS = ("mixed",)
 # Auto backing: white behind colours that are light on average, black behind dark
 # ones; CIE L* 50 is the middle of the lightness scale (the contract's threshold).
 AUTO_L = 50.0
@@ -145,6 +150,9 @@ def choose_backing(choice: str, tools: dict, printed=None, for_card: bool = Fals
     if choice not in BACKINGS:
         raise ExportError(f"The backing must be Auto, White, Black or None; '{str(choice)[:20]}' is not one "
                           "of them.")
+    if choice == "matched":
+        raise ExportError("White or black under each colour works only for Full colour saved for Bambu Studio's "
+                          "mixed filaments. Choose Auto, White, Black or None here.")
     if choice == "none":
         return None, []
     inks = TOOLS.colour_inks(tools)
@@ -186,6 +194,52 @@ def choose_backing(choice: str, tools: dict, printed=None, for_card: bool = Fals
     notes.append("No tool holds white or black, so there is no backing: the colour fills the part. "
                  "Load white or black on a tool for brighter or deeper colours.")
     return None, notes
+
+
+def matched_backing(tools, printed) -> dict:
+    """
+    White under the light colours and black under the dark ones: {white, black} (each
+    {tool, hex, name}) and `light`, one bool per colour of `printed` (hex, as it prints),
+    true where its lightness is at least AUTO_L. Refused in words without both a white and
+    a black tool.
+    """
+    inks = TOOLS.colour_inks(tools)
+    numbers = colour_tools(tools)
+    found = {"white": white_ink(inks), "black": MIX.black_ink(inks)}
+    lacking = [k for k, v in found.items() if v is None]
+    if lacking:
+        raise ExportError(f"No tool holds {' or '.join(lacking)}, so there cannot be white under the light colours "
+                          f"and black under the dark. Set a tool to {' and '.join(lacking)} under What each tool "
+                          "holds, or choose one backing (Auto, White or Black).")
+    if found["white"] == found["black"]:
+        raise ExportError("The white and the black are the same tool. Choose one backing (Auto, White or Black).")
+    out = {k: {"tool": numbers[i], "hex": inks[i]["hex"], "name": inks[i]["name"]} for k, i in found.items()}
+    out["light"] = [float(CM.hex_to_lab(h)[0]) >= AUTO_L for h in printed]
+    return out
+
+
+def matched_steps(matched: dict, built: dict) -> list:
+    """The slicer steps a matched-backing export adds, in place of the single backing's."""
+    tools = {"white": matched["white"], "black": matched["black"]}
+    inside, zone = tools[built["inside"]], (tools[built["zone"]] if built.get("zone") else None)
+    steps = [f"Under the multi-material settings, set 'Maximum width of a segmented region' to "
+             f"{matched['colour_mm']:g} mm, so the mixes are the outer {matched['colour_mm']:g} mm and the backing "
+             "shows just behind them. Left at 0, the mixes fill the whole model and there is no backing."]
+    if zone:
+        steps.append(f"The model comes in as one object of two parts: {built['parts'][0]['name']} on T{inside['tool']} "
+                     f"{inside['name']}, and {built['parts'][1]['name']} on T{zone['tool']} {zone['name']} "
+                     f"({matched['colour_mm'] + matched['backing_mm']:g} mm deep under the "
+                     f"{'dark' if built['zone'] == 'black' else 'light'} colours). Check them in the Objects list: "
+                     "if either shows another filament, right-click it, Change filament, and pick the one named here.")
+    else:
+        why = {"small": f"the {'dark' if built.get('other') == 'black' else 'light'} colours are in places too "
+                        f"small or thin to put {built.get('other', 'the other backing')} behind them on their own",
+               "failed": f"{built.get('other', 'the other backing')} could not be cut out of this model"
+               }.get(built.get("alone"), "every colour wants the same backing")
+        steps.append(f"The model is one part on T{inside['tool']} {inside['name']}: {why}. Check it in the Objects "
+                     "list, and if it shows another filament, right-click it, Change filament, and pick that one.")
+    steps.append(f"White is under {built['white_share']:.0%} of the surface.")
+    return steps
 
 
 # ---------------------------------------------------------------- what cannot mix

@@ -473,21 +473,41 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* ---------- modal ---------- */
+    /* An action with `focus: true` takes the keyboard when the dialog opens, and the
+       keyboard goes back where it was when it closes. Opt-in: some dialogs have a
+       primary button that closes the model, which a stray Enter must not press. */
+    let modalReturnFocus = null;
     function openModal(title, bodyHtml, actions) {
         $('modalTitle').textContent = title;
         $('modalBody').innerHTML = bodyHtml;
         const box = $('modalActions');
         box.innerHTML = '';
+        let focus = null;
         for (const act of actions) {
             const b = document.createElement('button');
+            b.type = 'button';
             b.className = 'btn' + (act.primary ? ' btn-primary' : '');
             b.textContent = act.label;
             b.addEventListener('click', () => { closeModal(); if (act.action) act.action(); });
             box.appendChild(b);
+            if (act.focus && !focus) focus = b;
         }
+        const wasHidden = $('modal').classList.contains('hidden');
         $('modal').classList.remove('hidden');
+        if (focus) {
+            if (wasHidden) modalReturnFocus = document.activeElement;
+            focus.focus();
+        }
     }
-    function closeModal() { $('modal').classList.add('hidden'); }
+    function closeModal() {
+        $('modal').classList.add('hidden');
+        const back = modalReturnFocus;
+        modalReturnFocus = null;
+        if (back && back.isConnected && typeof back.focus === 'function' && document.activeElement !== back
+            && (!document.activeElement || document.activeElement === document.body || $('modal').contains(document.activeElement))) {
+            back.focus();
+        }
+    }
     $('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
 
     /* ---------- crash recovery ---------- */
@@ -2004,8 +2024,47 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     $('selExportFormat').addEventListener('change', renderExportParts);
 
-    $('btnExport').addEventListener('click', async () => {
+    /* A 3MF of a full-colour paint would want a spool for every mixed colour (and the
+       engine refuses one of more than 32): ask first, in a dialog, and do what is
+       chosen. The question and its words are mix.js exportAsk's; colour.js runs the
+       answers. `error` is the engine's refusal, when it came anyway. */
+    function colourExportAsk(format, error) {
+        const colourMod = window.meshwrightColour;
+        return colourMod && colourMod.exportAsk ? colourMod.exportAsk(format, error || '') : { ask: false };
+    }
+    function offerColourExport(ask) {
+        const colourMod = window.meshwrightColour;
+        const run = {
+            full: async () => {
+                const done = await colourMod.exportFull();
+                if (!done.done && done.why) setStatus(done.why, 'rejected', 9000);
+            },
+            reduce: async () => {
+                setStatus(`Reducing to ${ask.max} colours…`, 'busy');
+                const done = await colourMod.reduceTo(ask.max);
+                if (done.done) {
+                    setStatus(`Colours reduced to ${done.colours} filaments, shown under Colour printing. `
+                        + 'Press Export to save the 3MF.', 'ok', 9000);
+                } else {
+                    setStatus(done.why || 'The colours were not reduced. Colour printing says why.', 'error', 9000);
+                }
+            },
+            plain: () => exportFile(true),
+        };
+        const safely = work => async () => {
+            try { await work(); } catch (e) { setStatus(`That did not finish (${e && e.message ? e.message : e}). Try again; if it keeps happening, the Console has the details.`, 'error', 9000); }
+        };
+        openModal(ask.title, ask.body.map(p => `<p>${escapeHtml(p)}</p>`).join(''),
+            ask.actions.map(a => ({ label: a.label, primary: !!a.primary, focus: !!a.primary,
+                action: run[a.id] ? safely(run[a.id]) : null })));
+    }
+
+    async function exportFile(plain) {
         const format = $('selExportFormat').value;
+        if (!plain) {
+            const ask = colourExportAsk(format);
+            if (ask.ask) { offerColourExport(ask); return; }
+        }
         dismissToast('export-plates');                     // a note about an earlier save
         setStatus(`Exporting ${format.toUpperCase()}…`);
         $('btnExport').disabled = true;
@@ -2014,7 +2073,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (exportParts().send) args.push(true);           // 3MF only: each part its own object
             const res = await api().export_model_file(...args);
             if (res.canceled) { status.classList.add('hidden'); return; }
-            if (!res.success) { setStatus(res.error, 'error', 6000); return; }
+            if (!res.success) {
+                // Refused for too many colours by a way not foreseen above: the same question.
+                const ask = colourExportAsk(format, res.error);
+                if (ask.ask) { status.classList.add('hidden'); offerColourExport(ask); return; }
+                setStatus(res.error, 'error', 6000);
+                return;
+            }
             const plates = Array.isArray(res.result.plates) ? res.result.plates : [];
             const parts = Number(res.result.parts) > 1 ? ` · ${res.result.parts} parts, each its own object` : '';
             if (plates.length > 1) {
@@ -2032,7 +2097,8 @@ document.addEventListener('DOMContentLoaded', () => {
         } finally {
             $('btnExport').disabled = false;
         }
-    });
+    }
+    $('btnExport').addEventListener('click', () => exportFile(false));
 
     /* ---------- view ---------- */
     document.querySelectorAll('.viewport-tools button[data-mode]').forEach(b => b.addEventListener('click', () => {

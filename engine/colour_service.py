@@ -1081,19 +1081,51 @@ class ColourServiceMixin:
         fitted, calibration = CAL.applying(key, [i["hex"] for i in inks_now])
         recipes, mix_inks, replanned = self._full_recipes(st, inks_now, fitted, calibration)
         palette = st.paint["palette"]
+        shortened = 0
+        if method != "mixed":
+            # Printed as whole layers in turn: a mix that repeats only every 30 layers would be
+            # stripes. Those are mixed again from the ones that repeat within SHORT_CYCLE.
+            from engine.cmyk import fullcolour as FULL
+            from engine.cmyk import palette as PALETTE
+            long = [i for i, r in enumerate(recipes) if len(r.get("pattern") or []) > PALETTE.SHORT_CYCLE]
+            if long:
+                try:
+                    _, fresh = FULL.recipes_for([palette[i]["hex"] for i in long], [dict(i) for i in inks_now],
+                                                shares=[float(palette[i].get("share", 0.0)) for i in long],
+                                                model=fitted, max_cycle=PALETTE.SHORT_CYCLE)
+                except ValueError as why:
+                    _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+                recipes = list(recipes)
+                for index, made in zip(long, fresh):
+                    recipes[index] = made
+                shortened = len(long)
         slots = st.paint["slots"].astype(np.int64)
         if len(slots) != len(st.mesh.faces) or (len(slots) and slots.max() > len(palette)):
             _fail("The colours no longer match the model's faces. Make full colour again, then export.")
         area = np.bincount(np.clip(slots, 0, len(palette)), weights=np.asarray(st.mesh.area_faces),
                            minlength=len(palette) + 1)[1:]
+        matched = None
         try:
-            chosen, notes = MIXOUT.choose_backing(backing, tools, [(r["printed_hex"], a)
-                                                                   for r, a in zip(recipes, area)])
+            if str(backing or "").strip().lower() == "matched":
+                if method not in MIXOUT.MATCHED_METHODS:
+                    _fail("White or black under each colour works with Bambu Studio's mixed filaments only. Choose "
+                          "the Mixed filaments method, or one backing (Auto, White, Black or None).")
+                matched = MIXOUT.matched_backing(tools, [r["printed_hex"] for r in recipes])
+                chosen, notes = None, []
+            else:
+                chosen, notes = MIXOUT.choose_backing(backing, tools, [(r["printed_hex"], a)
+                                                                       for r, a in zip(recipes, area)])
             states, rows, definitions = (MIXOUT.mixed_definitions(recipes, numbers, int(tools["count"]),
                                                                   MIXOUT.SLICER_OF[method])
                                          if method in MIXOUT.MIXING_METHODS else (None, [], ""))
         except MIXOUT.ExportError as why:
             _fail(str(why))
+        if shortened:
+            notes = list(notes) + [
+                f"{shortened} of the {len(palette)} mixes would repeat only every 11 or more layers when printed a "
+                f"whole layer of each filament at a time, which shows as stripes, so {'it was' if shortened == 1 else 'they were'} "
+                "mixed again from shorter repeats, a little further from the colour. Bambu Studio's mixed filaments "
+                "with Mixed color sublayer on print the closer mixes."]
         if replanned:
             notes = list(notes) + [
                 f"{replanned} of the {len(palette)} colours {'was' if replanned == 1 else 'were'} mixed again for "
@@ -1105,11 +1137,12 @@ class ColourServiceMixin:
                 "numbers": numbers, "inks": mix_inks, "recipes": recipes, "palette": palette, "slots": slots,
                 "area": area, "chosen": chosen, "notes": notes, "states": states, "rows": rows,
                 "definitions": definitions, "patterns": patterns, "fitted": fitted, "calibration": calibration,
-                "replanned": replanned, "segment": segment}
+                "replanned": replanned, "segment": segment, "matched": matched}
 
     def export_full_colour(self, path: str, printer_id: str = "", method: str = "mixed", layer_mm: float = 0.0,
                            first_layer_mm: float = 0.0, backing: str = "auto", scale_unit: str = "mm",
-                           inks=None, segment_mm: float = 0.0) -> dict:
+                           inks=None, segment_mm: float = 0.0, colour_skin_mm: float = 0.0,
+                           backing_skin_mm: float = 0.0) -> dict:
         """
         Write a full-colour paint for the slicer. `method` "mixed" (the default): a 3MF
         that Bambu Studio 2.9.2 or later opens with its own mixed filaments (filament k
@@ -1137,6 +1170,7 @@ class ColourServiceMixin:
         from engine.cmyk import bands as BANDS
         from engine.cmyk import dither as DITHER
         from engine.cmyk import export as MIXOUT
+        from engine.cmyk import skins as SKINS
         from engine.cmyk import tools as TOOLS
         from engine.mesh_exporter import prepare_for_export
         from engine.version import __version__
@@ -1147,6 +1181,11 @@ class ColourServiceMixin:
             plan = self._full_export_plan(st, printer_id, method, layer_mm, first_layer_mm, backing, inks,
                                           segment_mm)
             segment = plan["segment"]
+            colour_mm = float(V.number(colour_skin_mm, "colour_skin_mm", 0.0, SKINS.MAX_MM, 0.0)) or SKINS.COLOUR_MM
+            backing_mm = float(V.number(backing_skin_mm, "backing_skin_mm", 0.0, SKINS.MAX_MM, 0.0)) or SKINS.BACKING_MM
+            if plan["matched"] is not None and (colour_mm < SKINS.MIN_MM or backing_mm < SKINS.MIN_MM):
+                _fail(f"Choose skins from {SKINS.MIN_MM:g} to {SKINS.MAX_MM:g} mm thick, then export again.")
+            skins = written = None
             p = V.output_path(path, ".3mf")
             method, layer, first, machine, tools = (plan["method"], plan["layer"], plan["first"], plan["machine"],
                                                     plan["tools"])
@@ -1192,6 +1231,24 @@ class ColourServiceMixin:
                         first=[x[0] for x in ink_patterns])
                     for item, state in zip(listed, plan["states"]):
                         item["state"] = int(state)
+                    built = None
+                    if plan["matched"] is not None:
+                        light = np.asarray(plan["matched"]["light"], dtype=bool)[face_recipe]
+                        try:
+                            built = SKINS.build(np.asarray(mesh_mm.vertices), np.asarray(mesh_mm.faces), face_state,
+                                                light, plan["matched"]["white"]["tool"],
+                                                plan["matched"]["black"]["tool"], colour_mm, backing_mm)
+                        except SKINS.NotSolid:
+                            # Not closed: save it with one backing rather than refuse, and say how to
+                            # get white and black.
+                            chosen, said = MIXOUT.choose_backing("auto", tools, [(r["printed_hex"], a)
+                                                                                for r, a in zip(recipes, area)])
+                            meta["backing_tool"] = chosen["tool"] if chosen else None
+                            notes += ["White or black under each colour needs a closed model, and this one has gaps, "
+                                      "so it was saved with Auto backing instead. To have both, run Make printable "
+                                      "(or Repair) and export again."] + list(said)
+                        except SKINS.SkinsError as why:
+                            _fail(str(why))
                     mixes = [{"state": row["state"], "tools": row["tools"], "parts": row["parts"],
                               "label": next(i["label"] for i in listed if i["state"] == row["state"]),
                               "words": next(i["words"] for i in listed if i["state"] == row["state"]),
@@ -1220,6 +1277,34 @@ class ColourServiceMixin:
                                    "the mixed extruders come after yours,",
                                    "so each number moves up by the difference. With fewer, a mix that needs a missing "
                                    "extruder is left out.", ""])
+                    elif built is not None:
+                        matched = dict(plan["matched"], colour_mm=colour_mm, backing_mm=backing_mm)
+                        skins = {"colour_mm": colour_mm, "backing_mm": backing_mm, "white_share": built["white_share"],
+                                 "inside": built["inside"], "zone": built["zone"], "white": matched["white"],
+                                 "black": matched["black"], "parts": [x["name"] for x in built["parts"]],
+                                 "segment_mm": colour_mm}
+                        meta["skins"] = skins
+                        write = (lambda: CE.write_parts_3mf(
+                            built["parts"], file_palette, p, mixed=meta,
+                            project_settings=MIXOUT.project_settings(filament_list, plan["definitions"]),
+                            application=f"Meshwright-{__version__}", tools=len(filament_list)))
+                        # Beside the other settings to make before slicing, not after the tips.
+                        steps = steps[:3] + MIXOUT.matched_steps(matched, built) + steps[3:]
+                        if built["alone"] == "failed":
+                            notes.append(f"{built['other'].capitalize()} could not be cut out under the colours that "
+                                         f"want it, so {built['inside']} is behind every colour. Repairing the model "
+                                         "(Make printable) and exporting again may let it.")
+                        written = sum(len(x["faces"]) for x in built["parts"])
+                        notes.append("The colours shown are predicted without the backing behind them. How much white "
+                                     "or black shows through depends on the filament: very opaque filament (such as "
+                                     "Bambu's PLA Palette) probably changes them little behind "
+                                     f"{colour_mm:g} mm of colour, translucent filament more. Print the calibration card "
+                                     "to see it on your printer.")
+                        intro = f"Before you slice, in Bambu Studio {MIXOUT.BAMBU_MIN} or later:"
+                        ending = [f"If the mixes do not appear, check that Bambu Studio is {MIXOUT.BAMBU_MIN} or later and "
+                                  "that the file", "was opened on its own as a project, or use the Layer bands method."]
+                        more = (["Mixed colours (filament number in Bambu Studio, then the mix):", ""]
+                                + [f"  {m['state']}  {m['words']}, prints as {m['hex']}" for m in mixes] + [""])
                     else:
                         write = (lambda: CE.write_3mf(
                             out_mesh, face_state, file_palette, p, paint_all=True, mixed=meta,
@@ -1279,7 +1364,7 @@ class ColourServiceMixin:
             said = {"mixed": "mixed filaments", "prusa": "PrusaSlicer mixed extruders", "bands": "layer bands",
                     "dither": "dithered patches"}[method]
             self.log(f"Full-colour 3MF saved ({said}): "
-                     f"{len(palette)} colours, {mixed_colours} of them mixed, {len(out_mesh.faces):,} faces", "ok")
+                     f"{len(palette)} colours, {mixed_colours} of them mixed, {written or len(out_mesh.faces):,} faces", "ok")
             for step_number, step in enumerate(steps, start=1):
                 self.log(f"In the slicer, {step_number}: {step}", "info")
             for note in notes:
@@ -1289,9 +1374,9 @@ class ColourServiceMixin:
             self._remember_save(p, "3mf")
             return {"success": True, "state_id": st.id, "path": p, "readme": readme, "method": method,
                     "filaments": filament_list, "mixes": mixes, "colours": listed, "backing": chosen,
-                    "layer_mm": layer, "first_layer_mm": first, "layers": layers,
+                    "layer_mm": layer, "first_layer_mm": first, "layers": layers, "skins": skins,
                     "segment_mm": segment if method == "dither" else None,
-                    "faces_before": int(len(st.mesh.faces)), "faces_after": int(len(out_mesh.faces)),
+                    "faces_before": int(len(st.mesh.faces)), "faces_after": int(written or len(out_mesh.faces)),
                     "mixed_colours": mixed_colours, "stats": stats, "stats_cycle": cycle_stats,
                     "slicer_steps": steps, "notes": notes, "printer": _printer_name(machine),
                     "calibrated": plan["fitted"] is not None, "replanned": plan["replanned"]}

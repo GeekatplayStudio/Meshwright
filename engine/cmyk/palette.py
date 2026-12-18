@@ -16,8 +16,8 @@ Fine ratios (`ratios="fine"`, the Full colour path). A slicer that mixes filamen
 itself (Bambu Studio's mixed filaments, PrusaSlicer's ColorMix) is not held to short repeats: it either
 splits each layer into sublayers in proportion, or cycles the filaments layer by
 layer with the shares rounded to tenths or simpler. So a recipe there is free
-shares: each filament alone, every pair with the second at 15 % to 85 % in steps of
-5 %, every triple in steps of 10 % with each at least 20 %. Parts are then
+shares: each filament alone, every pair with the second at 10 % to 90 % in steps of
+5 %, every triple in steps of 5 % with each at least 10 %. Parts are then
 [(filament, percent)], percents adding up to 100. The layer cycle such a slicer
 prints with sublayers off is `cycle(parts)`; the bands export cuts the same cycle,
 so the two agree.
@@ -37,11 +37,15 @@ PAIRS = ((1, 3), (1, 1), (3, 1))
 MERGE_DE = 3.0
 
 RATIOS = ("layers", "fine")
-# Fine shares: the contract's grid (2413-FULL-COLOUR). Bambu Studio's own texture
-# import searches the same kind of grid (two colours 20..80 % in fives, three each
-# at least 20 %); 15 and 85 reach a little nearer the pure filaments.
-FINE_PAIR = (15, 85, 5)              # second filament's share: from, to, step (percent)
-FINE_TRIPLE_STEP, FINE_TRIPLE_MIN = 10, 20
+# Fine shares. Bambu Studio's own texture import searches two colours 20..80 % in
+# fives and three each at least 20 %; that grid has no warm greys or browns (a brown
+# fur of #76645A printed as neutral grey, DE2000 9). Triples in fives down to 10 % reach
+# them (C25 M40 Y35, DE 3.7): on one 5M-face textured figure (a Tripo raccoon) the median
+# error fell from 7.0 to 4.7 and the surface out of reach from 55 % to 24 %. 10 % is the floor: Bambu
+# rounds a share to tenths when it cycles layers, so 5 % would print as nothing, and its
+# guide warns that 1 : 9 sublayers are already at the edge (0.02 mm of 0.2).
+FINE_PAIR = (10, 90, 5)              # second filament's share: from, to, step (percent)
+FINE_TRIPLE_STEP, FINE_TRIPLE_MIN = 5, 10
 # With free shares the grid is fine enough that DE2000 1 (about one just noticeable
 # difference side by side) is the right line between "the same colour" and not;
 # the layer recipes' 3 would throw away most of what the finer shares are for.
@@ -52,6 +56,10 @@ FINE_MERGE_DE = 1.0
 SNAP_DENOMINATOR = 10
 # A cycle longer than this is not a recipe Meshwright makes; refused rather than drawn.
 MAX_CYCLE = 60
+# The longest repeat a mix may have where it is printed as whole layers in turn (layer
+# bands, PrusaSlicer's ColorMix, dithered patches): ten layers of 0.12 mm is 1.2 mm, already
+# past what blends at arm's length (the report's 0.2 mm rule); Bambu's own rounding is to tenths.
+SHORT_CYCLE = 10
 
 
 def candidate_count(n: int) -> int:
@@ -91,7 +99,7 @@ def _build(inks: tuple, merge_de: float, params: MODEL.Params, printed_inks: tup
 
 
 def build(inks, merge_de: float | None = None, params: MODEL.Params = MODEL.PRUSA_V7, printed=None,
-          ratios: str = "layers") -> dict:
+          ratios: str = "layers", max_cycle: int = MAX_CYCLE) -> dict:
     """
     The recipes `inks` (a list of filament hex colours) can print:
     {"candidates": N, "merged": how many look-alikes were dropped,
@@ -113,8 +121,8 @@ def build(inks, merge_de: float | None = None, params: MODEL.Params = MODEL.PRUS
             raise ValueError("A calibration must give one printed colour for each filament.")
     if ratios == "fine":
         merge = FINE_MERGE_DE if merge_de is None else float(merge_de)
-        recipes, dropped = _build_fine(inks, merge, params, printed)
-        count = fine_candidate_count(len(inks))
+        recipes, dropped = _build_fine(inks, merge, params, printed, int(max_cycle))
+        count = len(fine_candidates(len(inks), int(max_cycle)))
     else:
         recipes, dropped = _build(inks, float(MERGE_DE if merge_de is None else merge_de), params, printed)
         count = candidate_count(len(inks))
@@ -142,7 +150,7 @@ def _triple_shares() -> list:
 
 
 def fine_candidate_count(n: int) -> int:
-    return n + len(_pair_shares()) * comb(n, 2) + len(_triple_shares()) * comb(n, 3)
+    return len(fine_candidates(n))
 
 
 def snap(share: float, max_denominator: int = SNAP_DENOMINATOR) -> Fraction:
@@ -234,24 +242,46 @@ def words(parts, names) -> str:
     return " + ".join(f"{names[i]} {int(round(share))} %" for i, share in parts)
 
 
-def fine_candidates(n: int) -> list:
-    """
-    Every free-share recipe for n filaments as ((filament, percent), ...), simplest
-    first: fewer filaments, then a shorter layer cycle (what stripes least with
-    sublayers off), then the grid's own order.
-    """
+def _cycle_or_none(parts: tuple):
+    try:
+        return _cycle(parts)
+    except ValueError:
+        return None
+
+
+@lru_cache(maxsize=16)
+def _fine_candidates(n: int) -> tuple:
     out = [((i, 100),) for i in range(n)]
     for i, j in combinations(range(n), 2):
         out += [((i, a), (j, b)) for a, b in _pair_shares()]
     for i, j, k in combinations(range(n), 3):
         out += [((i, a), (j, b), (k, c)) for a, b, c in _triple_shares()]
-    return sorted(out, key=lambda r: (len(r), len(cycle(r))))
+    lengths = {r: _cycle_or_none(tuple((ink, float(p)) for ink, p in r)) for r in out}
+    # A triple whose rounded shares repeat only past MAX_CYCLE layers is not made (some
+    # fives do: 10/45/45 rounds to 1/10, 4/9, 4/9, an 89-layer repeat).
+    kept = [r for r in out if lengths[r] is not None]
+    return tuple(sorted(kept, key=lambda r: (len(r), len(lengths[r]))))
+
+
+def fine_candidates(n: int, max_cycle: int = MAX_CYCLE) -> list:
+    """
+    Every free-share recipe for n filaments as ((filament, percent), ...), simplest
+    first: fewer filaments, then a shorter layer cycle (what stripes least with
+    sublayers off), then the grid's own order. Recipes whose layer cycle (sublayers
+    off) would run past `max_cycle` layers (at most MAX_CYCLE) are left out: SHORT_CYCLE
+    for the exports that print a mix as whole layers in turn.
+    """
+    found = _fine_candidates(int(n))
+    if max_cycle >= MAX_CYCLE:
+        return list(found)
+    return [r for r in found if len(_cycle(tuple((ink, float(p)) for ink, p in r))) <= int(max_cycle)]
 
 
 @lru_cache(maxsize=32)
-def _build_fine(inks: tuple, merge_de: float, params: MODEL.Params, printed_inks: tuple | None = None) -> tuple:
+def _build_fine(inks: tuple, merge_de: float, params: MODEL.Params, printed_inks: tuple | None = None,
+                max_cycle: int = MAX_CYCLE) -> tuple:
     source = printed_inks or inks
-    found = fine_candidates(len(inks))
+    found = fine_candidates(len(inks), max_cycle)
     shares = np.zeros((len(found), len(inks)), dtype=np.float64)
     for row, recipe in enumerate(found):
         for ink, percent in recipe:

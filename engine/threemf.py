@@ -629,6 +629,17 @@ def _whole_model(archive, count: int):
         return None
 
 
+def _matched_backing(archive) -> bool:
+    """Whether this is Full colour Meshwright saved with white or black under each colour
+    (colour_export.write_parts_3mf): the model's surface is its painted triangles, and the
+    unpainted ones are the cut between the white and the black part, inside it."""
+    try:
+        said = json.loads((archive.read(_palette_entry()) or b"{}").decode("utf-8", "replace"))
+        return bool((said.get("mixed") or {}).get("skins"))
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        return False
+
+
 def _meshwright_palette(archive) -> list:
     """The filament colours Meshwright kept in its own palette file, by number, or []."""
     text = archive.read(_palette_entry())
@@ -910,12 +921,30 @@ def read(path: str, log=None, keep=None) -> Read3mf:
                            "model they were made from; Skins and inside makes them again.")
         vertices = np.ascontiguousarray(np.concatenate(vertices), dtype=np.float64)
         faces = np.ascontiguousarray(np.concatenate(faces), dtype=np.int64)
+        surface = None
+        if _matched_backing(archive):
+            # Only the painted triangles are the model; the rest are the white and black parts'
+            # shared cut, which would leave walls inside it.
+            surface = np.concatenate([
+                (np.array([0] + [paint_state(v) for v in obj.mesh.extras["paint_color"][1][1:]],
+                          dtype=np.int64)[obj.mesh.extras["paint_color"][0]] > 0)
+                if "paint_color" in obj.mesh.extras else np.zeros(len(obj.mesh.faces), dtype=bool)
+                for _, obj, _, _ in placed])
+            if not surface.any() or len(surface) != len(faces):
+                surface = None
 
         try:
             rgb, note = _colours(placed, parts, archive)
         except Exception as why:
             log(f"The colours in this 3MF could not be read ({why}). The model opens without them.", "warn")
             rgb, note = None, None
+        if surface is not None:
+            faces = faces[surface]
+            rgb = rgb[surface] if rgb is not None and len(rgb) == len(surface) else None
+            used = np.unique(faces)
+            remap = np.full(len(vertices), -1, dtype=np.int64)
+            remap[used] = np.arange(len(used))
+            vertices, faces = np.ascontiguousarray(vertices[used]), remap[faces]
         if rgb is not None and (len(rgb) != len(faces) or (rgb == rgb[0]).all()):
             rgb = None            # one flat colour is no colour information
         return Read3mf(vertices, faces, rgb, note if rgb is not None else None)

@@ -49,6 +49,16 @@ PERCENTILE = 99.0
 # 3MF text a slicer can still open): refused before any work, with what to do.
 MAX_FACES = 6_000_000
 KMEANS_ROUNDS = 30
+# Rescue. Auto's aim leaves out the rarest 1 % of the surface, and on a textured figure
+# that 1 % is where the small accents are: on a Tripo raccoon, thin dark red lines went
+# to the pink group (DE2000 23) and a teal patch to navy (22). A colour this far
+# (DE2000 12, past "a clearly related shade" at AUTO_DE) from every group, whose own
+# colours together cover at least RESCUE_SHARE of the surface, gets a group of its own
+# while the slicer has room for its mix (FULL_MAX). RESCUE_SHARE, a hundredth of a
+# percent, is about 2 mm square on an 80 mm figure: the size of an eye highlight, and
+# above Make full colour's speck tidying (0.8 mm square), which would repaint it anyway.
+RESCUE_DE = 12.0
+RESCUE_SHARE = 0.0001
 # Distances are worked this many colours at a time (about 30 MB at 64 groups).
 CHUNK = 120_000
 
@@ -200,6 +210,37 @@ def group(colours: Colours, count: int = 0) -> dict:
             "auto": True, "reached": True}
 
 
+def rescue(colours: Colours, centres, room: int) -> tuple:
+    """
+    Up to `room` more centres for colours that stand apart from every group (see
+    RESCUE_DE): each time the heaviest bin of such colours, with every such bin within
+    half RESCUE_DE of it, while those cover RESCUE_SHARE of the surface. Worked on the
+    five-bit bins (at most 32,768, however big the model), each bin's DE2000 to its
+    nearest centre kept and lowered only where a new centre comes nearer; the faces'
+    own colours are given their groups once, at the end.
+    Returns (centres, distinct colour -> group, how many were added).
+    """
+    centres = np.asarray(centres, dtype=np.float64)
+    total = float(colours.weight.sum()) or 1.0
+    bins, weight = colours.bin_lab, colours.bin_weight
+    gap = CM.delta_e2000(bins, centres[_nearest(bins, centres)])
+    added = 0
+    while added < int(room):
+        lost = np.flatnonzero(gap > RESCUE_DE)
+        if weight[lost].sum() < RESCUE_SHARE * total:
+            break
+        seed = bins[lost[np.argmax(weight[lost])]]
+        near = lost[CM.delta_e2000(bins[lost], seed[None, :]) <= RESCUE_DE / 2.0]
+        w = weight[near]
+        if w.sum() < RESCUE_SHARE * total:
+            break                                   # what is left is scattered, no colour of its own
+        new = (bins[near] * w[:, None]).sum(axis=0) / w.sum()
+        centres = np.vstack([centres, new])
+        gap = np.minimum(gap, CM.delta_e2000(bins, new[None, :]))
+        added += 1
+    return centres, _nearest(colours.lab, centres), added
+
+
 # ---------------------------------------------------------------- the mixes
 def recipe(colour: dict, asked_hex: str) -> dict:
     """A palette entry's `recipe` from one colour of plan.plan(ratios="fine")."""
@@ -209,10 +250,24 @@ def recipe(colour: dict, asked_hex: str) -> dict:
             "pattern": colour["pattern"], "asked": asked_hex}
 
 
-def recipes_for(hexes, inks, shares=None, model=None) -> tuple:
-    """(plan answer, [recipe per colour]) for asked colours `hexes` from `inks`."""
-    found = MIX.plan(list(hexes), inks, shares=shares, model=model, ratios="fine")
+def recipes_for(hexes, inks, shares=None, model=None, max_cycle=None) -> tuple:
+    """(plan answer, [recipe per colour]) for asked colours `hexes` from `inks`; `max_cycle`
+    keeps to mixes that repeat within that many layers (palette.SHORT_CYCLE for the exports
+    that print whole layers in turn)."""
+    from engine.cmyk import palette as PALETTE
+    found = MIX.plan(list(hexes), inks, shares=shares, model=model, ratios="fine",
+                     max_cycle=PALETTE.MAX_CYCLE if max_cycle is None else int(max_cycle))
+    # Each colour here is its own palette entry already, so there is no cap on new mixes.
+    # Only the colours given are kept apart from each other: a caller re-planning some of a
+    # paint's colours (one changed by hand, or the long cycles for layer bands) may still
+    # land one on a mix another, kept colour prints with.
+    MIX.keep_apart(found, model=model)
     return found, [recipe(c, c["asked"]) for c in found["colours"]]
+
+
+def _mixes(found) -> int:
+    """How many different mixes plan's answer prints with."""
+    return len({c["recipe"] for c in found["colours"]})
 
 
 def make(face_rgb, face_area, inks, count: int = 0, model=None) -> dict:
@@ -235,6 +290,18 @@ def make(face_rgb, face_area, inks, count: int = 0, model=None) -> dict:
     total = float(weight.sum()) or 1.0
     hexes = [CM.lab_to_hex(c) for c in centres]
     found = MIX.plan(hexes, inks, shares=list(weight / total), model=model, ratios="fine")
+    # The slicer's limit is on mixes, not groups: groups that share a mix share a slot.
+    rescued = 0
+    if not count:
+        room = FULL_MAX - _mixes(found)
+        if room > 0:
+            centres, member, rescued = rescue(colours, centres, room)
+            if rescued:
+                grouped = dict(grouped, centres=centres, group=member)
+                weight = np.bincount(member, weights=colours.weight, minlength=len(centres))
+                hexes = [CM.lab_to_hex(c) for c in centres]
+                found = MIX.plan(hexes, inks, shares=list(weight / total), model=model, ratios="fine")
+    apart = MIX.keep_apart(found, weights=weight, room=FULL_MAX - _mixes(found), model=model)
 
     # Groups that print with the same recipe print the same colour: one entry each,
     # its asked colour the area-weighted mean of the groups it holds.
@@ -266,7 +333,7 @@ def make(face_rgb, face_area, inks, count: int = 0, model=None) -> dict:
     return {"slots": slots, "entries": entries, "inks": found["inks"], "clusters": len(centres),
             "joined": int(len(centres) - len(entries)), "radius": round(float(grouped["radius"]), 1),
             "auto": grouped["auto"], "reached": grouped["reached"], "limit": found["limit"],
-            "candidates": found["candidates"]}
+            "candidates": found["candidates"], "rescued": int(rescued), "kept_apart": int(apart)}
 
 
 def notes(made: dict, count: int, total_share_out: float, out_count: int) -> list:
@@ -286,6 +353,18 @@ def notes(made: dict, count: int, total_share_out: float, out_count: int) -> lis
     elif count and made["clusters"] < count:
         out.append(f"This model shows only {made['clusters']} different colours, so {made['clusters']} are used "
                    f"rather than {count}.")
+    rescued = int(made.get("rescued") or 0)
+    if rescued == 1:
+        out.append("1 small colour unlike any other (a thin line or a small patch) was kept as a colour of its own "
+                   "rather than printed in the nearest one.")
+    elif rescued:
+        out.append(f"{rescued} small colours unlike any other (a thin line or a small patch) were kept as colours "
+                   "of their own rather than printed in the nearest one.")
+    apart = int(made.get("kept_apart") or 0)
+    if apart:
+        out.append(f"{apart} colour{'s' if apart != 1 else ''} would have printed with the same mix as a visibly "
+                   f"different colour, so {'they were' if apart != 1 else 'it was'} given the nearest mix of "
+                   f"{'their' if apart != 1 else 'its'} own, to keep shading and nearby shades apart.")
     if made["joined"]:
         out.append(f"{made['joined']} of the {made['clusters']} colours came out with the same mix as another, so they "
                    "were joined.")

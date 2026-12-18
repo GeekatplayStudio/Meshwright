@@ -24,7 +24,7 @@ const bodyAt = html.search(/^<body>/m);
 const splashStart = html.indexOf('<div id="splash"');
 const scriptMatch = html.match(/<script id="splashScript">([\s\S]*?)<\/script>/);
 const splashMarkup = html.slice(splashStart, html.indexOf('<script id="splashScript">'));
-const aboutMarkup = html.slice(html.indexOf('<div class="modal hidden" id="about">'), html.indexOf('<div class="modal hidden" id="modal">'));
+const aboutMarkup = html.slice(html.indexOf('<div class="modal hidden" id="about">'), html.indexOf('<div class="modal hidden" id="modal"'));
 const linksIn = markup => [...markup.matchAll(/<a\b[^>]*>/g)].map(m => m[0]);
 const attr = (tag, name) => { const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`)); return m ? m[1] : null; };
 

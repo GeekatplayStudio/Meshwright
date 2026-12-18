@@ -1152,8 +1152,9 @@ async def make_full_colour(ctx: Context, count: int = 0, min_detail_mm: float = 
     """Full colour: group the model's own colours (texture or vertex colours) into up to count colours
     (0 = auto: as few as keep all but the rarest 1% of its colours within DE 8; else 2 to 64) and give
     each a mix of printer_id's colour tools with free shares ("Cyan 70 % + Yellow 30 %"; empty = five
-    tools: cyan, magenta, yellow, white, black). Mixes that come out the same are joined, specks smaller
-    than min_detail_mm repainted. One undo step; the paint's palette entries carry hex (the colour asked
+    tools: cyan, magenta, yellow, white, black). Colours are kept apart: a small colour unlike any
+    other gets its own group, colours more than DE 3 apart get a mix of their own where one keeps the hue.
+    Specks smaller than min_detail_mm are repainted. One undo step; the paint's palette entries carry hex (the colour asked
     for) and recipe {parts [[ink, percent]], label, words, printed_hex, delta_e, out_of_gamut}. Then
     mix_preview shows the mixes and cost, and export_full_colour writes the file."""
     return await _run(ctx, service.full_colour, count, min_detail_mm, printer_id, heavy="full_colour")
@@ -1162,7 +1163,8 @@ async def make_full_colour(ctx: Context, count: int = 0, min_detail_mm: float = 
 @mcp.tool(**_hints("Save a full-colour 3MF", **SAVE))
 async def export_full_colour(path: str, ctx: Context, printer_id: str = "", method: str = "mixed",
                              layer_mm: float = 0.0, first_layer_mm: float = 0.0, backing: str = "auto",
-                             scale_unit: str = "mm", segment_mm: float = 0.0) -> str:
+                             scale_unit: str = "mm", segment_mm: float = 0.0, colour_skin_mm: float = 0.0,
+                             backing_skin_mm: float = 0.0) -> str:
     """Save a full-colour model (make_full_colour first) for the slicer. method mixed (default): a 3MF
     Bambu Studio 2.9.2+ opens with its own mixed filaments: filament k = tool k of printer_id (none:
     the filaments it was mixed from), then one mixed filament per mix; it must be opened on its own as
@@ -1173,10 +1175,16 @@ async def export_full_colour(path: str, ctx: Context, printer_id: str = "", meth
     its filaments scattered layer by layer (walls in segment_mm segments, 0 = 4 mm; tops in 1 mm
     squares), so tops mix too and no stripes; any slicer that reads painted 3MF. For bands and dither
     the slicer must use exactly layer_mm and first_layer_mm. layer_mm 0 = 0.2 (mixed) or 0.12,
-    first_layer_mm 0 = 0.2. backing = auto, white, black or none. Writes a -how-to-print.txt beside
+    first_layer_mm 0 = 0.2. backing = auto, white, black, none or matched. matched (mixed only, needs a
+    white and a black tool; the model must be closed): white under the light colours and black under the
+    dark. The painted model is saved as one object of two parts: the backing most colours want, inside
+    included, and the other backing reaching colour_skin_mm + backing_skin_mm (0 = 0.8 each, 0.6 to 3) in
+    under the colours that want it. The person must set Bambu Studio's "Maximum width of a segmented
+    region" to colour_skin_mm, or the mixes fill the whole model; slicer_steps says so. skins says how much
+    of the surface is white and which backing is inside. Writes a -how-to-print.txt beside
     it; tell the person slicer_steps and notes. Changes nothing in the model."""
     return await _run(ctx, service.export_full_colour, path, printer_id, method, layer_mm, first_layer_mm,
-                      backing, scale_unit, None, segment_mm)
+                      backing, scale_unit, None, segment_mm, colour_skin_mm, backing_skin_mm)
 
 
 @mcp.tool(**_hints("Make a mixing calibration card", **SAVE))

@@ -431,6 +431,116 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
     return {"filaments": len(palette), "painted_faces": painted}
 
 
+def write_parts_3mf(parts, palette, path: str, name: str = "", mixed: dict | None = None,
+                    project_settings: dict | None = None, application: str | None = None,
+                    whole: tuple | None = None, tools: int = 0) -> dict:
+    """
+    Write one object made of `parts`, [{vertices (mm), faces, states, name, filament}], each
+    triangle painted with its state (1-based, as in write_3mf with paint_all; 0 leaves it
+    unpainted), as 3MF components; `Metadata/model_settings.config` names each part and gives
+    it its `filament` (material_areas.write_3mf's form, which Bambu Studio and Orca Slicer
+    read; without one, the state most of its triangles are painted, when that is a tool). `palette`, `mixed`, `project_settings` and `application` as in write_3mf (the
+    full-colour skins export: tools, then mixes; `tools` how many of the palette's entries are
+    filaments, the rest being mixes, which a part cannot be given as its own). `whole` (part, faces): that part's first
+    faces are the model as it was, so Meshwright opens the file as that model again.
+    """
+    application = BAMBU_APPLICATION if application is None else str(application)
+    if project_settings is not None and application.startswith("BambuStudio-"):
+        raise ValueError("A 3MF with project settings must not say it was made by Bambu Studio.")
+    if not parts:
+        raise ValueError("There are no parts to write.")
+    limit = MAX_PAINT_STATE if project_settings is not None else FC.MAX_FILAMENTS
+    if len(palette) > limit:
+        raise ValueError(f"A 3MF can hold at most {limit} filaments here; {len(palette)} were given.")
+    for part in parts:
+        s = np.asarray(part["states"])
+        if len(s) != len(part["faces"]) or (len(s) and (s.min() < 0 or s.max() > len(palette))):
+            raise ValueError("A face is painted with a filament that is not in the palette.")
+    name = name or os.path.splitext(os.path.basename(path))[0] or "Model"
+    lines = ['     <triangle v1="%d" v2="%d" v3="%d"/>\n'] + [
+        f'     <triangle v1="%d" v2="%d" v3="%d" paint_color="{paint_code(slot)}"/>\n'
+        for slot in range(1, len(palette) + 1)]
+    quoted = [quoteattr(str(p["name"])) for p in parts]
+    top = len(parts) + 1
+    main = [int(p["filament"]) if p.get("filament") else
+            int(np.bincount(np.asarray(p["states"], dtype=np.int64)).argmax()) if len(p["states"]) else 1
+            for p in parts]
+    folder = os.path.dirname(path)
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
+    temporary = f"{path}.{os.getpid()}.part"
+    try:
+        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=MODEL_LEVEL) as archive:
+            archive.writestr("[Content_Types].xml", CONTENT_TYPES)
+            archive.writestr("_rels/.rels", RELS)
+            with archive.open("3D/3dmodel.model", "w", force_zip64=True) as out:
+                writer = _Writer(out)
+                put = writer.put
+                try:
+                    put('<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<model unit="millimeter" xml:lang="en-US" '
+                        'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+                        'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">\n'
+                        f' <metadata name="Application">{quoteattr(application)[1:-1]}</metadata>\n'
+                        ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n'
+                        f' <metadata name="Title">{quoteattr(name)[1:-1]}</metadata>\n'
+                        ' <metadata name="Designer">Meshwright</metadata>\n'
+                        ' <resources>\n')
+                    for number, (part, title) in enumerate(zip(parts, quoted), start=1):
+                        v = np.asarray(part["vertices"], dtype=np.float64)
+                        f = np.asarray(part["faces"], dtype=np.int64)
+                        s = np.asarray(part["states"], dtype=np.int64)
+                        put(f'  <object id="{number}" name={title} type="model">\n   <mesh>\n    <vertices>\n')
+                        for start in range(0, len(v), BLOCK):
+                            put(_vertex_lines(v[start:start + BLOCK]))
+                        put('    </vertices>\n    <triangles>\n')
+                        for start in range(0, len(f), BLOCK):
+                            block = f[start:start + BLOCK]
+                            put("".join(map(lines.__getitem__, s[start:start + BLOCK].tolist()))
+                                % tuple(block.reshape(-1).tolist()))
+                        put('    </triangles>\n   </mesh>\n  </object>\n')
+                    put(f'  <object id="{top}" name={quoteattr(name)} type="model">\n   <components>\n'
+                        + "".join(f'    <component objectid="{n}"/>\n' for n in range(1, top))
+                        + '   </components>\n  </object>\n </resources>\n <build>\n'
+                        f'  <item objectid="{top}" printable="1"/>\n </build>\n</model>\n')
+                except BaseException:
+                    writer.close(failed=True)
+                    raise
+                writer.close()
+            # A part's own filament: its `filament`, else the state most of its triangles are
+            # painted when that is a tool (only tools are given to parts here; the mixes stay paint).
+            physical = [m if m <= (int(tools) or FC.MAX_FILAMENTS) else None for m in main]
+            archive.writestr("Metadata/model_settings.config", (
+                '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n'
+                f'  <object id="{top}">\n    <metadata key="name" value={quoteattr(name)}/>\n'
+                f'    <metadata key="extruder" value="{next((m for m in physical if m), 1)}"/>\n'
+                + "".join(f'    <part id="{n}" subtype="normal_part">\n      <metadata key="name" value={title}/>\n'
+                          + (f'      <metadata key="extruder" value="{m}"/>\n' if m else '')
+                          + '    </part>\n'
+                          for n, (title, m) in enumerate(zip(quoted, physical), start=1))
+                + '  </object>\n</config>\n'))
+            saved = {
+                "written_by": "Meshwright",
+                "about": "Filament colours of this model's painted triangles, for Meshwright to read back.",
+                "filaments": [{"slot": number, "hex": FC.rgb_to_hex(FC.hex_to_rgb(entry["hex"])),
+                               "name": str(entry.get("name", ""))}
+                              for number, entry in enumerate(palette, start=1)],
+                "whole": None if whole is None else {"part": int(whole[0]), "faces": int(whole[1]), "of": len(parts)},
+            }
+            if mixed is not None:
+                saved["mixed"] = mixed
+            archive.writestr(PALETTE_ENTRY, json.dumps(saved, indent=1))
+            if project_settings is not None:
+                archive.writestr(PROJECT_SETTINGS, json.dumps(project_settings, indent=1))
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(temporary)
+        raise
+    return {"filaments": len(palette), "painted_faces": int(sum(len(p["faces"]) for p in parts)),
+            "parts": len(parts)}
+
+
 def write_obj(mesh, slots, palette, path: str) -> dict:
     """
     Write `mesh` as an OBJ with a colour on every vertex (`v x y z r g b`).

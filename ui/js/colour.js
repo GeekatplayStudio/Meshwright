@@ -352,7 +352,10 @@
         prefs.mix = { inks: MX() ? MX().cleanInks(mixSaved.inks) : [],
             ...(MX() ? MX().cleanExport(mixSaved) : {}),
             method: MX() ? MX().cleanMethod(mixSaved.method) : 'mixed',
-            seen_mm: MX() ? MX().cleanDistance(mixSaved.seen_mm) : 0 };
+            seen_mm: MX() ? MX().cleanDistance(mixSaved.seen_mm) : 0,
+            // The backing was picked by hand: kept, rather than the default for the method
+            // and tools (mix.js backingChoice).
+            backing_set: !!mixSaved.backing_set };
     }
     function savePrefs() {
         try { localStorage.setItem(REMEMBER, JSON.stringify(prefs)); } catch { /* a preference, not a requirement */ }
@@ -894,11 +897,15 @@
         const fmt = $('selExportFormat').value;
         note.classList.remove('hidden');
         note.classList.toggle('warn', fmt !== '3mf' && fmt !== 'obj');
-        // A Full colour paint of more colours than a plain 3MF has filaments: its own export.
-        if (fmt === '3mf' && MX() && MX().isFull(paint()) && n > MAX_COUNT) {
-            note.classList.add('warn');
-            note.textContent = `This model is painted in full colour with ${n} colours, more than the ${MAX_COUNT} `
-                + 'filaments a plain 3MF can have. Use Export full colour under Colour printing instead.';
+        // A Full colour paint has its own export, which Export offers before saving.
+        if (fmt === '3mf' && MX() && MX().isFull(paint())) {
+            const over = n > MAX_COUNT;
+            note.classList.toggle('warn', over);
+            note.textContent = over
+                ? `This model is painted in full colour with ${n} colours, more than the ${MAX_COUNT} filaments a `
+                    + 'plain 3MF can have. Export offers Export full colour instead, so the slicer mixes them.'
+                : `This model is painted in full colour with ${n} mixed colours. Export asks whether to save it `
+                    + 'for mixing (Export full colour) or as a plain 3MF with one spool per colour.';
             return;
         }
         if (fmt === '3mf') {
@@ -1745,6 +1752,25 @@
         fill('selMixSegment', L.segmentOptions());
     }
 
+    /* The colour tools mixed now, as [{hex, code}] (the printer's, or the inks list),
+       or null while the printer's tools are being read. */
+    function mixInksNow() {
+        const L = MX();
+        const src = mixSource();
+        if (src.use === 'wait') return null;
+        if (src.use === 'tools') {
+            return src.tools.slots.filter(t => t && t.role === 'colour').map(t => ({ hex: t.hex, code: t.code || '' }));
+        }
+        return L.cleanInks(prefs.mix.inks);
+    }
+
+    /* The backing for Export full colour ('full') or the calibration card ('card'):
+       mix.js backingChoice, from what is kept, the method and the tools. */
+    function backingNow(kind) {
+        return MX().backingChoice({ saved: prefs.mix.backing, chosen: prefs.mix.backing_set,
+            method: prefs.mix.method, inks: mixInksNow(), kind });
+    }
+
     function renderMixExport() {
         const L = MX();
         const block = $('colourMixExport');
@@ -1765,11 +1791,26 @@
         };
         put('selMixLayer', s.layer_mm);
         put('selMixFirst', s.first_layer_mm);
-        put('selMixBacking', s.backing);
+        // White or black under each colour: offered where the engine takes it, and the
+        // select shows the backing that will be sent.
+        const backing = backingNow('full');
+        const matchedOpt = $('selMixBacking').querySelector('option[value="matched"]');
+        if (matchedOpt) {
+            matchedOpt.disabled = !backing.matched.enabled;
+            if (matchedOpt.textContent !== backing.matched.label) matchedOpt.textContent = backing.matched.label;
+            // Greyed out, its tooltip says why rather than what it would do.
+            if (!matchedOpt.dataset.title) matchedOpt.dataset.title = matchedOpt.title;
+            matchedOpt.title = backing.matched.enabled ? matchedOpt.dataset.title
+                : `Not available here: ${backing.matched.why}.`;
+        }
+        put('selMixBacking', backing.value);
         put('selMixSegment', s.segment_mm);
         // The patch length is the dithered patches' alone.
         $('colourMixSegmentWrap').classList.toggle('hidden', method !== 'dither');
-        $('colourMixExportSettingsHint').textContent = L.exportSettingsHint(s, method);
+        // The card never takes two skins: said once they are what the model gets.
+        $('colourMixExportSettingsHint').textContent = [L.exportSettingsHint({ ...s, backing: backing.value }, method),
+            backing.note, backing.value === 'matched' ? L.CARD_BACKING_NOTE : '']
+            .filter(Boolean).join(' ');
         const canExport = !!bridge('export_full_colour');
         // The export alone missing (a desktop part that has the card but not this): said
         // beside the button that cannot work.
@@ -1838,6 +1879,7 @@
         if (!L) return;
         const next = L.cleanExport({ ...prefs.mix, [key]: value });
         prefs.mix = { ...prefs.mix, ...next };
+        if (key === 'backing') prefs.mix.backing_set = true;
         savePrefs();
         // A refusal was about the settings as they were ("No tool holds white..."):
         // it goes once one is changed.
@@ -1879,7 +1921,7 @@
         if (!said.ready) return;
         const printer = printerNow();
         const printerId = printer && printer.technology !== 'resin' ? String(printer.id || '') : '';
-        const s = L.cleanExport(prefs.mix);
+        const s = { ...L.cleanExport(prefs.mix), backing: backingNow(kind).value };
         const method = L.cleanMethod(prefs.mix.method);
         const tab = kind === 'card' ? '' : String(tabNow || '');
         mixExporting = kind;
@@ -1920,6 +1962,69 @@
             const box = $('colourMixExportResult');
             if (box && box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
         }
+        return res;
+    }
+
+    /* Colour printing opened (it remembers being open) and `el`, or the card, brought
+       into view: where a choice made in Export file's question carries on. Opened
+       before anything renders, since a shut card renders nothing. */
+    function showCard(el) {
+        const fold = $('colourFold');
+        if (fold && !fold.open) fold.open = true;
+        const at = el && !el.classList.contains('hidden') ? el : $('cardColour');
+        if (at && at.scrollIntoView) at.scrollIntoView({ block: 'nearest' });
+    }
+
+    /* Export file's question (mix.js exportAsk) about the paint on screen now. */
+    function exportAsk(format, error) {
+        const L = MX();
+        if (!L || !L.exportAsk) return { ask: false };
+        return L.exportAsk({ format, paint: hasModel() ? paint() : null, error, max: MAX_COUNT });
+    }
+
+    /* "Export full colour" from Export file's question: the same save as the button
+       under Full colour, with the method, layers and backing chosen there. The way is
+       set to Full colour first, since its settings and the slicer steps shown after
+       saving live there, and the card is opened so those steps can be read.
+       Resolves to {done} or {done: false, why}, `why` for the status line. */
+    async function exportFull() {
+        const L = MX();
+        if (!L || !hasModel() || !L.isFull(paint())) {
+            return { done: false, why: 'This model is no longer painted in full colour. Make full colour under Colour printing, then export again.' };
+        }
+        showCard();
+        if (!wayFull()) setWay('full');
+        else render();
+        // A printer's tools are read when Full colour is chosen: a moment, usually.
+        for (let i = 0; i < 50 && mixSource().use === 'wait'; i++) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        if (busy || mixExporting) {
+            return { done: false, why: 'Colour printing is busy. When it finishes, press Export full-colour 3MF under Full colour.' };
+        }
+        const said = exportShows();
+        const block = $('colourMixExport');
+        if (!said.show || !said.ready) {
+            const printer = printerNow();
+            showCard(block);
+            let why = said.note || '';
+            if (printer && printer.technology === 'resin') {
+                why = 'Your printer is a resin printer, which prints one material, so it cannot mix colours. '
+                    + 'Choose a filament printer in Print check, then export again.';
+            } else if (mixSource().use === 'wait') {
+                why = 'Your printer\'s tools are still being read. In a moment, press Export full-colour 3MF under Full colour.';
+            } else if (!why) {
+                why = 'Your printer needs at least two colour tools to mix with. Set them under Full colour, '
+                    + 'then press Export full-colour 3MF.';
+            }
+            return { done: false, why };
+        }
+        showCard(block);
+        const res = await exportMix('full');
+        if (!res || res.canceled || res.stale) return { done: false, why: '' };
+        // The result, with the slicer steps, or why it failed, is in the card.
+        showCard(res.success ? $('colourMixExportResult') : $('colourMixExportError'));
+        return { done: !!res.success };
     }
 
     /* A full-colour 3MF that was saved while its tab was not on screen (tabs.js kept
@@ -1927,7 +2032,7 @@
     function exportedFull(res, tab) {
         const L = MX();
         if (!L || !res || !res.success) return;
-        keepExportResult(tab, L.exportResult(res, 'full', L.cleanExport(prefs.mix).backing));
+        keepExportResult(tab, L.exportResult(res, 'full', backingNow('full').value));
         renderMixExport();
     }
 
@@ -2454,6 +2559,26 @@
             const n = palette().length;
             if (app().setStatus) app().setStatus(`Colours reduced to ${n} filament${n === 1 ? '' : 's'}`, 'ok', 4000);
         });
+    }
+
+    /* "Reduce to 32 colours" from Export file's question: Reduce colours under One
+       filament per colour, with the count set to `n` and the other choices as they are
+       there. Resolves to {done, colours}; a failure is said in the card, as for Reduce. */
+    async function reduceTo(n) {
+        const count = Math.min(MAX_COUNT, Math.max(2, Math.round(Number(n)) || MAX_COUNT));
+        showCard();
+        if (busy) return { done: false, why: 'Colour printing is busy. When it finishes, press Reduce colours there.' };
+        const wasFull = wayFull();
+        if (wasFull) setWay('filaments');
+        chooseCount(count, false);
+        render();
+        await reduce();
+        const p = paint();
+        // Done only if the paint really is single filaments now, and few enough of them.
+        const done = !!p && !(MX() && MX().isFull(p)) && palette().length <= count;
+        if (!done && wasFull && p && MX() && MX().isFull(p)) setWay('full');
+        if (done) showCard($('colourResult'));
+        return { done, colours: done ? palette().length : 0 };
     }
 
     async function setColour(slot, swatch) {
@@ -3758,5 +3883,8 @@
         // The model's filaments as they stand now ([] when it has none): the Plinth card
         // offers them for the plinth and its name.
         palette: () => (hasModel() ? palette().map(e => ({ ...e })) : []),
+        // Export file asks first when a 3MF would not suit the paint (mix.js exportAsk),
+        // and its answers run here: the Full colour save, or Reduce colours to a count.
+        exportAsk, exportFull, reduceTo,
     };
 })();

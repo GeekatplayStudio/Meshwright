@@ -159,7 +159,15 @@
         { value: 'black', label: 'Black', title: 'Black inside the walls: dark colours stay deep.' },
         { value: 'none', label: 'None',
             title: 'Nothing chosen: the inside prints in the object\'s own filament in your slicer.' },
+        // Two skins (engine/cmyk/export.py "matched", MATCHED_METHODS): Full colour saved
+        // for Bambu Studio's mixed filaments only, with a white tool and a black tool.
+        { value: 'matched', label: 'White or black under each colour',
+            title: 'A second skin under the colours: white under the light ones, black under the dark. '
+                + 'It can make pale colours a little brighter and dark ones a little deeper. Bambu Studio needs '
+                + 'one setting changed; the steps after saving say which.' },
     ];
+    const CARD_BACKING_NOTE = 'The calibration card is backed with Auto: white or black under each colour is for '
+        + 'the model only.';
     const EXPORT_DEFAULTS = { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto', segment_mm: 4 };
     const SEGMENT_TITLES = {
         2: 'The finest patches: the mix reads as one colour sooner, but the walls get more start and stop marks.',
@@ -859,6 +867,7 @@
         TOP_LAYER_STEP,
         DITHER_OPPOSED,
         EXPORT_DEFAULTS: { ...EXPORT_DEFAULTS },
+        CARD_BACKING_NOTE,
 
         /* The remembered export settings, made safe to send: a value not offered goes
            back to its default (0.12 mm, first layer 0.2 mm, Auto, 4 mm patches). */
@@ -894,6 +903,89 @@
         },
         backingOptions() {
             return BACKINGS.map(b => ({ ...b }));
+        },
+
+        /* Which of `inks` ([{hex, code}], the colour tools in order) are the white and the
+           black, as the engine picks them (engine/cmyk/export.py white_ink, plan.py
+           black_ink): the white is the ink lettered W if lighter than L* 80, else the
+           lightest when lighter than that; the black the ink lettered K, else the darkest
+           when darker than L* 35. {white, black} as indexes or null, and `both` when they
+           are two different inks. */
+        whiteAndBlack(inks) {
+            const list = (Array.isArray(inks) ? inks : []).map(i => (typeof i === 'string' ? { hex: i } : i || {}));
+            const light = list.map(i => { const lab = hexToLab(lower(i.hex)); return lab ? lab[0] : null; });
+            const code = i => String(list[i].code || '').toUpperCase();
+            const known = light.map((l, i) => i).filter(i => light[i] != null);
+            let white = known.find(i => code(i) === 'W' && light[i] > WHITE_L);
+            if (white === undefined && known.length) {
+                const lightest = known.reduce((a, b) => (light[b] > light[a] ? b : a));
+                if (light[lightest] > WHITE_L) white = lightest;
+            }
+            let black = list.findIndex((ink, i) => code(i) === 'K');
+            if (black < 0) {
+                black = undefined;
+                if (known.length) {
+                    const darkest = known.reduce((a, b) => (light[b] < light[a] ? b : a));
+                    if (light[darkest] < BLACK_L) black = darkest;
+                }
+            }
+            white = white === undefined ? null : white;
+            black = black === undefined ? null : black;
+            return { white, black, both: white != null && black != null && white !== black };
+        },
+
+        /* The backing sent and shown, from what is kept (`saved`, and `chosen`: picked by
+           hand in the select), the export `method`, the colour `inks` (null while the
+           printer's tools are read) and `kind`: 'full' (Export full colour) or 'card' (the
+           calibration card). White or black under each colour ("matched") is the default
+           for Bambu Studio's mixed filaments when there is a white and a black to put
+           under the colours; the engine takes it there only, so it is never sent for the
+           other methods or the card, which fall back to Auto. A backing picked by hand
+           is kept. A remembered White, Black or None counts as picked: those were never
+           the default. Returns {value, matched: {enabled, why, label}, note}: `note` says
+           why a chosen "matched" is not used, `why` why it cannot be chosen now. */
+        backingChoice({ saved, chosen = false, method, inks = null, kind = 'full' } = {}) {
+            const s = logic.cleanExport({ backing: saved }).backing;
+            const m = logic.cleanMethod(method);
+            const both = inks ? logic.whiteAndBlack(inks).both : false;
+            const label = BACKINGS.find(b => b.value === 'matched').label;
+            let why = '';
+            if (m !== 'mixed') why = 'Bambu Studio mixed filaments only';
+            else if (inks && !both) why = 'needs a white tool and a black tool';
+            else if (!inks) why = 'waiting for the printer\'s tools';
+            const can = !why;
+            const picked = !!chosen || (s !== 'auto' && s !== 'matched');
+            let value;
+            if (kind === 'card') value = picked && s !== 'matched' ? s : 'auto';
+            else if (picked && s !== 'matched') value = s;
+            else value = can ? 'matched' : 'auto';
+            let note = '';
+            if (s === 'matched' && picked && value !== 'matched') {
+                note = kind === 'card'
+                    ? CARD_BACKING_NOTE
+                    : (m !== 'mixed'
+                        ? 'White or black under each colour works with Bambu Studio mixed filaments only, so Auto is used.'
+                        : (inks ? 'White or black under each colour needs a tool holding white and one holding black, '
+                            + 'so Auto is used. Set them under What each tool holds.' : ''));
+            }
+            return { value, note, matched: { enabled: can, why, label: can ? label : `${label} (${why})` } };
+        },
+
+        /* After a save with white or black under each colour (export_full_colour's `skins`), the
+           parts in one line: "Saved as two parts: white under 58% of the surface and all through
+           the inside, and black 1.6 mm deep under the other 42%." Empty without skins. */
+        skinsLine(skins) {
+            if (!skins || typeof skins !== 'object') return '';
+            const inside = skins.inside === 'black' ? 'black' : (skins.inside === 'white' ? 'white' : '');
+            if (!inside) return 'Saved with white under the light colours and black under the dark.';
+            const share = num(skins.white_share);
+            const zone = skins.zone === 'black' || skins.zone === 'white' ? skins.zone : '';
+            if (!zone || share == null) return `Saved as one part: ${inside} under all the colours and inside.`;
+            const white = Math.round(Math.min(1, Math.max(0, share)) * 100);
+            const most = inside === 'white' ? white : 100 - white;
+            const deep = (num(skins.colour_mm) ?? 0.8) + (num(skins.backing_mm) ?? 0.8);
+            return `Saved as two parts: ${inside} under ${most}% of the surface and all through the inside, `
+                + `and ${zone} ${+deep.toFixed(1)} mm deep under the other ${100 - most}%.`;
         },
 
         /* The line under the settings: what the heights mean, and what the backing is.
@@ -996,6 +1088,14 @@
                         out.lines.push(`Patches ${short(seg)} mm long on the walls and ${CELL_TOP_MM} mm squares on `
                             + 'flat tops, each one filament.');
                     }
+                }
+                // Two skins: the parts in one line where the single backing's would be
+                // (there is no single backing, so that line would say "No backing").
+                const skins = logic.skinsLine(r.skins);
+                if (skins) {
+                    const at = out.lines.indexOf(logic.backingLine(r.backing, asked));
+                    if (at >= 0) out.lines.splice(at, 1, skins);
+                    else out.lines.push(skins);
                 }
                 const mixes = Array.isArray(r.mixes) ? r.mixes.length : 0;
                 if (!bands) {
@@ -1866,6 +1966,60 @@
             if (said) return said;
             const why = res && res.thrown ? ` (${res.thrown})` : '';
             return `${capital(what || 'that')} did not work${why}. Try again. If it keeps happening, the Console has the details.`;
+        },
+
+        /* Export file (the Export card's button) and a painted model: whether to ask
+           before saving, and what. A Full colour paint is a list of mixes, not of spools:
+           a plain 3MF would want one spool per colour, and refuses more than `max` of
+           them (engine/service.py export_model_file). `error` is the engine's answer when
+           it refused anyway ("This model has 41 colours, more than the 32 filaments…"),
+           so the same question is asked whichever way the refusal came.
+           Returns {ask: false} or {ask: true, kind: 'full' | 'over', colours, max, title,
+           body: [plain-text paragraphs], actions: [{id, label, primary}]}, where id is
+           'full' (Export full colour), 'reduce' (Reduce to `max` colours), 'plain' (save
+           the plain 3MF anyway) or 'cancel'. */
+        exportAsk({ format = '', paint = null, error = '', max = 32 } = {}) {
+            const no = { ask: false };
+            const said = String(error || '');
+            const refused = /more than the (\d+) filaments/i.exec(said);
+            if (said && !refused) return no;                    // another failure: shown as it is
+            if (!refused && String(format).toLowerCase() !== '3mf') return no;
+            const list = paint && typeof paint === 'object' && Array.isArray(paint.palette) ? paint.palette : [];
+            const counted = /has (\d+) colours/i.exec(said);
+            const top = refused ? Number(refused[1]) || max : max;
+            const n = counted ? Number(counted[1]) : list.length;
+            // Refused with no paint known here (the panel had not caught up): the engine
+            // only refuses a paint that is too big for filaments, which is Full colour's.
+            const full = logic.isFull(paint) || (!!refused && !paint);
+            if (!(n > 0) || (!full && n <= top)) return no;
+            const over = n > top;
+            if (!full) {
+                return { ask: true, kind: 'over', colours: n, max: top,
+                    title: 'Too many colours for a 3MF',
+                    body: [`This model is painted with ${n} colours. A 3MF can hold at most ${top} filaments, one spool `
+                        + 'each, so it cannot be saved like this.',
+                    `Reduce to ${top} colours paints it again with ${top} filaments, under Colour printing. `
+                        + 'Then press Export again.'],
+                    actions: [{ id: 'reduce', label: `Reduce to ${top} colours`, primary: true },
+                        { id: 'cancel', label: 'Cancel' }] };
+            }
+            const names = (paint && Array.isArray(paint.inks) ? paint.inks : [])
+                .map(i => String((i && i.name) || '').trim())
+                .filter(Boolean)
+                .map(s => (/^[A-Za-z]+$/.test(s) ? s.toLowerCase() : s));
+            const inks = names.length >= MIN_INKS
+                ? ` (${names.slice(0, -1).join(', ')} and ${names[names.length - 1]})` : '';
+            const lead = `This model is painted in full colour: ${plural(n, 'colour')}, each mixed from your filaments${inks}.`;
+            const body = over
+                ? [lead, `A plain 3MF needs one spool for every colour and holds at most ${top}, so it cannot take all ${n}. `
+                    + 'Export full colour saves it so the slicer mixes them.',
+                `Reduce to ${top} colours paints it with ${top} single filaments instead, which means ${top} spools.`]
+                : [lead, `A plain 3MF would ask for ${plural(n, 'separate spool')}. `
+                    + 'Export full colour saves it so the slicer mixes them.'];
+            return { ask: true, kind: 'full', colours: n, max: top, title: 'Save the full-colour model?', body,
+                actions: [{ id: 'full', label: 'Export full colour', primary: true },
+                    over ? { id: 'reduce', label: `Reduce to ${top} colours` } : { id: 'plain', label: 'Save a plain 3MF' },
+                    { id: 'cancel', label: 'Cancel' }] };
         },
     };
 

@@ -2,6 +2,52 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.25.0] - 2026-12-18
+
+**Full colour that comes closer to the model's own colours, with white or black behind each one, and an
+Export that asks instead of failing.**
+
+### Added
+- **White or black under each colour.** Full colour saved for Bambu Studio's mixed filaments, on a
+  printer with a white tool and a black tool, can now put white behind the light colours and black
+  behind the dark ones, rather than one backing for the whole model. The file holds the painted model as
+  one object of two parts: the backing most colours want, which also fills the inside, and the other
+  backing reaching 1.6 mm in under the colours that want it. In Bambu Studio, set *Maximum width of a
+  segmented region* to 0.8 mm (the steps after saving say so); left at 0, the mixes fill the whole
+  model. It is the backing chosen where it can be used. The model must be closed: if it is not, it is
+  saved with Auto backing and a note says to run Make printable first. Filament is very opaque, so
+  expect a small difference, mostly in pale and very dark colours. Not yet checked on a real print.
+- **Export asks what to do with more than 32 colours.** A 3MF holds at most 32 filaments. Pressing the
+  ordinary Export with more used to leave only an error in the log; now a box says why and offers
+  **Export full colour** (mix them) or **Reduce to 32 colours**, and goes straight on with the one you
+  pick.
+- MCP: `export_full_colour` takes `backing="matched"`, with `colour_skin_mm` and `backing_skin_mm`, and
+  returns `skins`.
+- **Full colour keeps the model's colours apart.** Two colours you could tell apart (a colour
+  difference over 3) no longer print with the same mix where a mix of their own can tell them apart the
+  right way: the smaller one takes the nearest mix of its own that is lighter, darker or warmer as the
+  colours themselves are, never another hue, and never more than a little further off. Small colours unlike
+  any other, such as thin dark lines, get a colour of their own instead of printing in the nearest big one,
+  while there is room under Bambu Studio's 64 mixes. On the raccoon test figure dark red lines that
+  printed pink and a teal patch that printed navy now print as themselves. A few shades a three-filament
+  mix cannot separate the right way still share one (a lighter warm brown needs four filaments), and the
+  notes say how many colours were kept and how many were joined.
+
+### Changed
+- **Finer mixes.** Full colour now tries every pair of filaments in 5 % steps from 10 to 90 %, and
+  every three in 5 % steps, where it used 15 to 85 % and 10 % steps. On a 5-million-face textured figure
+  the typical colour difference from the texture fell from 7.0 to 4.8, and the share of the surface no
+  mix could reach from 55 % to 24 %. Warm browns and greys, such as fur, now print brown, not a cold
+  grey of white and black.
+- Where two mixes come out as close, the one without a sliver of under 15 % of one filament is chosen.
+- Layer bands, dithered patches and PrusaSlicer ColorMix print a mix as whole layers in turn, so for
+  them a mix that would repeat only every 11 or more layers is mixed again from shorter repeats, and the
+  card says how many.
+
+### Fixed
+- A full-colour 3MF saved with white and black parts opens again in Meshwright as the model, not as
+  its two parts with walls inside.
+
 ## [2.24.0] - 2026-12-17
 
 **Fixes from trying 2.23.0 on real models.**

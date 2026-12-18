@@ -84,24 +84,40 @@ def test_an_ordinary_3mf_still_holds_32_filaments_and_project_settings_never_cla
 
 
 # ====================================================================== fine recipes
-def test_the_fine_grid_is_each_ink_every_pair_in_fives_and_every_triple_in_tens():
+def test_the_fine_grid_is_each_ink_and_every_pair_and_triple_in_fives_down_to_ten_percent():
     built = PALETTE.build([i["hex"] for i in INKS], ratios="fine")
-    assert built["candidates"] == 5 + 10 * 15 + 10 * 15 == PALETTE.fine_candidate_count(5)
     found = PALETTE.fine_candidates(5)
-    assert len(found) == 305
+    assert built["candidates"] == len(found) == PALETTE.fine_candidate_count(5)
+    pairs = [r for r in found if len(r) == 2]
+    triples = [r for r in found if len(r) == 3]
+    assert len([r for r in found if len(r) == 1]) == 5 and len(pairs) == 10 * 17
+    # Every triple in fives with each at least 10 % (120 a triple), less those whose
+    # rounded shares would repeat only past MAX_CYCLE layers.
+    assert 10 * 40 < len(triples) < 10 * 120
     for recipe in found:
         shares = [p for _, p in recipe]
         assert sum(shares) == 100 and all(isinstance(p, int) for p in shares)
+        assert len(PALETTE.cycle(recipe)) <= PALETTE.MAX_CYCLE
         if len(recipe) == 2:
-            assert 15 <= shares[1] <= 85 and shares[1] % 5 == 0
+            assert 10 <= shares[1] <= 90 and shares[1] % 5 == 0
         if len(recipe) == 3:
-            assert min(shares) >= 20 and all(p % 10 == 0 for p in shares)
+            assert min(shares) >= 10 and all(p % 5 == 0 for p in shares)
+    # The tenths are all there: they cycle in ten layers or fewer.
+    assert ((0, 50), (3, 40), (4, 10)) in found and ((0, 60), (1, 20), (2, 20)) in found
     assert [r["hex"] for r in built["recipes"][:5]] == [i["hex"] for i in INKS], "an ink alone prints as itself"
     # Look-alikes go at DE 1, not 3.
     labs = np.array([r["lab"] for r in built["recipes"]])
     de = CM.delta_e2000(labs[:, None], labs[None])
     np.fill_diagonal(de, 99)
-    assert de.min() >= PALETTE.FINE_MERGE_DE and built["merged"] == 305 - len(built["recipes"])
+    assert de.min() >= PALETTE.FINE_MERGE_DE and built["merged"] == len(found) - len(built["recipes"])
+
+
+def test_a_warm_brown_prints_brown_not_a_neutral_grey():
+    # A raccoon's fur (a Tripo figure): with triples only in tens from 20 % it printed as
+    # White 55 + Black 45, a cold grey nine DE2000 away. Fives from 10 % reach a brown.
+    found = MIX.plan(["#7B6A5F"], INKS, ratios="fine")["colours"][0]
+    assert found["delta_e"] < 5 and not found["out_of_gamut"]
+    assert {INKS[i]["code"] for i, _ in found["parts"]} != {"W", "K"}
 
 
 def test_the_fine_colours_are_the_published_model_row_by_row():
@@ -177,10 +193,16 @@ def test_the_cycle_is_the_one_bambu_studio_counts_on_even_layers_for_every_fine_
         if len(recipe) == 1:
             continue
         pattern = PALETTE.cycle(recipe)
-        assert len(pattern) <= 10, recipe
+        assert len(pattern) <= PALETTE.MAX_CYCLE, recipe
         position = {ink: k for k, (ink, _) in enumerate(recipe)}
         mine = [position[ink] for ink in pattern] * 3
-        assert mine == _bambu_layers([p for _, p in recipe], layer_mm, 3 * len(pattern)), (recipe, layer_mm)
+        theirs = _bambu_layers([p for _, p in recipe], layer_mm, 3 * len(pattern))
+        if len(pattern) <= 10:
+            assert mine == theirs, (recipe, layer_mm)
+        else:
+            # Bambu counts in whole micrometres, so over a long repeat its rounding drifts a
+            # layer here and there; each filament still gets its share of the repeat.
+            assert all(abs(mine.count(k) - theirs.count(k)) <= 3 for k in range(len(recipe))), (recipe, layer_mm)
 
 
 def test_each_ink_prints_its_snapped_share_of_the_cycle_and_the_first_layer_is_the_largest_share():
@@ -798,10 +820,165 @@ def test_a_colour_out_of_reach_keeps_its_hue():
     codes = [{INKS[i]["code"] for i, _ in c["parts"]} for c in found["colours"]]
     assert {"C", "M"} <= codes[0], "a blue-violet is mixed from cyan and magenta"
     assert "M" in codes[1] and "Y" not in codes[1], "a purple keeps its magenta"
-    assert "Y" in codes[2] and "C" not in codes[2], "a lemon yellow stays yellow"
+    shares = {INKS[i]["code"]: p for i, p in found["colours"][2]["parts"]}
+    # A touch of cyan turns the golden yellow filament toward lemon; yellow leads.
+    assert max((p, c) for c, p in shares.items() if c in "CMY")[1] == "Y" and shares.get("C", 0) <= 15, \
+        "a lemon yellow stays yellow"
     assert {"C", "Y"} <= codes[3], "a lime stays a yellow-green"
     assert {"M", "Y"} <= codes[4], "a red is magenta and yellow"
     assert all(c["out_of_gamut"] for c in found["colours"][:2]), "and is still said to be out of reach"
+
+
+# ====================================================================== no colour lost (2.25.0)
+def _step(a_hex, b_hex):
+    return np.asarray(CM.hex_to_lab(a_hex)) - np.asarray(CM.hex_to_lab(b_hex))
+
+
+def test_two_visibly_different_colours_never_print_as_one_mix():
+    """On the raccoon a light and a mid blue (DE 6.6 apart) both planned onto C30 M10 W60:
+    the shading between them was gone. Kept apart, the lighter, smaller one prints lighter."""
+    asked = ["#7AACDC", "#6FBBE3"]
+    found = MIX.plan(asked, INKS, shares=[0.6, 0.4], ratios="fine")
+    assert found["colours"][0]["recipe"] == found["colours"][1]["recipe"], "the case this guards"
+    assert CM.delta_e2000(CM.hex_to_lab(asked[0]), CM.hex_to_lab(asked[1])) > MIX.APART_DE
+    kept = found["colours"][0]["recipe"]
+    assert MIX.keep_apart(found) == 1
+    first, second = found["colours"]
+    assert first["recipe"] == kept, "the heavier colour keeps its mix"
+    assert second["recipe"] != kept
+    assert second["delta_e"] <= MIX.APART_FAR
+    # The printed step points the way the asked step does (worked out here, not by _same_way).
+    printed = _step(second["hex"], first["hex"])
+    wanted = _step(asked[1], asked[0])
+    assert float(np.dot(printed, wanted)) / float(np.linalg.norm(printed) * np.linalg.norm(wanted)) >= 0.5
+    # Everything a moved colour carries is its new recipe's, not the old one's.
+    recipe = found["palette"][second["recipe"]]
+    assert (second["label"], second["hex"]) == (recipe["label"], recipe["hex"])
+    assert second["words"] and second["pattern"] == list(recipe["pattern"])
+
+
+def test_colours_that_look_alike_share_a_mix_and_no_room_moves_nothing():
+    alike = MIX.plan(["#CD432B", "#CD4D2E"], INKS, ratios="fine")      # DE 2.2: one colour to the eye
+    assert alike["colours"][0]["recipe"] == alike["colours"][1]["recipe"]
+    assert MIX.keep_apart(alike) == 0
+    found = MIX.plan(["#7AACDC", "#6FBBE3"], INKS, shares=[0.6, 0.4], ratios="fine")
+    assert MIX.keep_apart(found, room=0) == 0
+    assert found["colours"][0]["recipe"] == found["colours"][1]["recipe"]
+
+
+def test_a_shade_is_never_kept_apart_by_printing_another_colour():
+    """A lighter warm brown needs four filaments and a mix holds three: the only free mixes
+    near it are greyer or greener, not lighter. Those would add a difference the model does
+    not have, so the two browns stay one mix rather than one going grey-green."""
+    found = MIX.plan(["#76645A", "#857368"], INKS, shares=[0.6, 0.4], ratios="fine")
+    same = found["colours"][0]["recipe"] == found["colours"][1]["recipe"]
+    MIX.keep_apart(found)
+    if same and found["colours"][0]["recipe"] != found["colours"][1]["recipe"]:
+        printed = _step(found["colours"][1]["hex"], found["colours"][0]["hex"])
+        wanted = _step("#857368", "#76645A")
+        assert float(np.dot(printed, wanted)) > 0.5 * float(np.linalg.norm(printed) * np.linalg.norm(wanted))
+
+
+def test_a_small_accent_unlike_anything_else_keeps_a_colour_of_its_own(monkeypatch):
+    """Auto holds all but the rarest 1 % within DE 8, and on a textured figure that 1 % is
+    where the thin lines and badges are. A red line on 0.5 % of a grey model still prints red."""
+    t = np.linspace(0, 1, 20000)
+    grey = np.stack([90 + 120 * t] * 3, axis=1).astype(np.uint8)
+    rgb = np.vstack([grey, np.tile([[200, 25, 30]], (100, 1))]).astype(np.uint8)
+    area = np.ones(len(rgb))
+    colours = FULL.Colours(rgb, area)
+    red = CM.hex_to_lab("#C8191E")
+    # Groups that missed it, as k-means left the raccoon's dark red lines in the pink group.
+    missed = FULL.kmeans(CM.rgb_to_lab(grey.astype(float)), np.ones(len(grey)), 6)
+    centres, member, added = FULL.rescue(colours, missed, 10)
+    assert added == 1 and len(centres) == 7, "one accent, one group: the grey is already held"
+    assert float(CM.delta_e2000(red, centres[-1])) < 1
+    assert (member[colours.face_colour][-100:] == 6).all()
+    assert FULL.rescue(colours, missed, 0)[2] == 0, "no room, nothing added"
+    tiny = FULL.Colours(rgb, np.r_[np.ones(20000), np.full(100, 1e-5)])
+    assert FULL.rescue(tiny, missed, 10)[2] == 0, "a speck too small to print gets no colour"
+
+    # And Make full colour carries it through to its own mix.
+    real = FULL.group
+
+    def grouped_without_the_red(c, count=0):
+        out = real(c, count)
+        return dict(out, centres=missed, group=FULL._nearest(c.lab, missed), count=len(missed))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FULL, "group", grouped_without_the_red)
+        made = FULL.make(rgb, area, INKS, 0)
+    assert made["rescued"] == 1
+    nearest = min(made["entries"], key=lambda e: float(CM.delta_e2000(red, CM.hex_to_lab(e["hex"]))))
+    assert float(CM.delta_e2000(red, CM.hex_to_lab(nearest["hex"]))) < 3
+    assert {MIX.DEFAULT_INKS[i]["code"] for i, _ in nearest["recipe"]["parts"]} >= {"M", "Y"}, "printed red"
+    assert any("kept as a colour of its own" in n or "kept as colours of their own" in n
+               for n in FULL.notes(made, 0, 0.0, 0))
+    # A count chosen by hand is kept to: nothing is added past it.
+    assert FULL.make(rgb, area, INKS, 4)["clusters"] == 4
+
+
+def _oklab_hue(hex_colour):
+    from engine import filament_colours as FCOL
+    lab = FCOL.srgb_to_oklab(np.array([CM.hex_to_rgb(hex_colour)], dtype=np.float64))[0]
+    return math.degrees(math.atan2(lab[2], lab[1])) % 360.0, math.hypot(lab[1], lab[2])
+
+
+def _hue_gap(a, b):
+    gap = abs(a - b) % 360.0
+    return min(gap, 360.0 - gap)
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_keeping_apart_never_turns_a_colour_into_another(seed):
+    """Review of 2.25.0: far out of reach a violet moved by DE2000 alone went dark teal, and
+    two purples DE 3 apart printed DE 23 apart; a moved colour also landed on the mix of a
+    later, visibly different one. Checked here rule by rule on palettes with colours far
+    out of reach (saturated violets, pale cyans) as well as ordinary ones."""
+    rng = np.random.default_rng(seed)
+    base = list(rng.integers(0, 256, size=(20, 3)))
+    base += [[0x39, 0x16, 0x73], [0x5E, 0x39, 0xDA], [0x31, 0x00, 0x57], [0x31, 0x10, 0x56],
+             [0xC7, 0xFF, 0xF1], [0xCF, 0xFF, 0xF8]]
+    near = [np.clip(np.asarray(c) + rng.integers(-9, 10, size=3), 0, 255) for c in base]
+    asked = [CM.rgb_to_hex(np.asarray(c)) for c in base + near]
+    found = MIX.plan(asked, INKS, shares=list(rng.random(len(asked))), ratios="fine")
+    before = [dict(c) for c in found["colours"]]
+    MIX.keep_apart(found)
+    after = found["colours"]
+    labs = {i: np.asarray(r["lab"]) for i, r in enumerate(found["palette"])}
+    for g, (was, now) in enumerate(zip(before, after)):
+        if was["recipe"] == now["recipe"]:
+            continue
+        assert now["delta_e"] <= max(was["delta_e"] + MIX.APART_SLACK, 0) + 0.05
+        assert now["delta_e"] <= max(was["delta_e"], MIX.APART_FAR) + 0.05
+        if was["out_of_gamut"]:
+            assert now["delta_e"] <= was["delta_e"] + 0.05, "out of reach: never further off"
+            hue, chroma = _oklab_hue(asked[g])
+            if chroma >= MIX.GREY_CHROMA:
+                assert _hue_gap(_oklab_hue(now["hex"])[0], hue) <= _hue_gap(_oklab_hue(was["hex"])[0], hue) + 10.01
+        # Never onto the mix of a visibly different colour, whichever was looked at first.
+        for h, other in enumerate(after):
+            if h != g and other["recipe"] == now["recipe"]:
+                assert CM.delta_e2000(CM.hex_to_lab(asked[g]), CM.hex_to_lab(asked[h])) <= MIX.APART_DE
+        # Away from the colours it shared a mix with, the way and about as far as they differ.
+        for h, other in enumerate(before):
+            if h == g or other["recipe"] != was["recipe"] or after[h]["recipe"] != was["recipe"]:
+                continue
+            gap = float(CM.delta_e2000(CM.hex_to_lab(asked[g]), CM.hex_to_lab(asked[h])))
+            if gap <= MIX.APART_DE:
+                continue
+            printed = float(CM.delta_e2000(labs[now["recipe"]], labs[was["recipe"]]))
+            assert printed <= MIX.APART_STEP * gap + 0.05
+
+
+def test_no_two_entries_of_a_full_paint_print_alike_unless_they_are_alike():
+    rng = np.random.default_rng(7)
+    base = rng.integers(40, 220, size=(30, 3))
+    rgb = np.repeat(base, 40, axis=0) + rng.integers(-12, 13, size=(1200, 3))
+    made = FULL.make(np.clip(rgb, 0, 255).astype(np.uint8), np.ones(1200), INKS, 0)
+    entries = made["entries"]
+    assert len({e["recipe"]["label"] for e in entries}) == len(entries), "one mix, one entry"
+    assert len(entries) <= FULL.FULL_MAX
 
 
 def test_keeping_the_hue_leaves_colours_in_reach_alone():
