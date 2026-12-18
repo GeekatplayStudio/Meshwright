@@ -462,10 +462,18 @@ What you can expect:
   None of them cross.
 - **Each has the joint that fits:** a locking tab where there is room, else a pin, else none. A line says
   which parts are left to glue. A part that is too thin for a joint may take one if you print the model larger.
+- **Some cuts are curved.** Where the narrowest way through bends, round a chin or along the crease of a
+  shoulder, and a flat cut would be much larger, the suggestion is a curved cut, as if you had clicked the points
+  round it yourself. It is in the list as a curved cut: drag its points to change it. Where a curved cut leaves no
+  room for a joint, the flat cut there is suggested instead, if one works. A posable ball needs a flat cut, so with
+  **Posable balls** ticked those places stay flat.
 - **Names say what a part is, or only where it is.** *Head*, *Arm (left)*, *Leg (right)* and *Base* where that is
   clear; otherwise *Right side*, *Back* or *Top*. Left is as you look at the model from the front. Click a name to change it.
-- **Some places are left out.** A head whose long hair is joined to the shoulders or a hand has no one flat
-  cut that frees it, and a line says so. Draw a curved cut there, or one cut at each place it is joined.
+- **Some places are left out.** A head whose long hair is joined to the shoulders or a hand has no single cut
+  that frees it, flat or curved, and a line says so. Draw one cut at each place it is joined.
+- **A tiny model gets few suggestions.** Cuts must stay half a millimetre apart, so on a model a few millimetres
+  across most places are too close together, and a line says how big the model is. If it should be larger (a file
+  made in metres opens tiny), put that right with **Fix scale** first.
 - **No suggestions at all** means nothing narrow parts this model. Use **Draw a cut** or **Draw a curved cut** where you want one.
 
 Press it again after you change the tick box or repair the model: suggestions you have not touched are

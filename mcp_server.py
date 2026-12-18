@@ -1402,8 +1402,10 @@ async def suggest_cuts(ctx: Context, posable: bool = False, scale_unit: str = "m
     arms, legs, a bag, a tail. Returns cuts, ready for preview_cuts and make_cuts as they are, best first (at most
     12; each with a name, left as seen from the front), and notes in plain words. The cuts have been worked out
     together on the model itself, so none crosses another, and each has the joint that fits: a locking tab, else
-    a pin, else none (to glue). posable: posable balls for the head, arms and legs where they fit. printer_id as
-    for preview_cuts. Changes nothing. Show the person what is suggested (preview_cuts, then a snapshot or the
+    a pin, else none (to glue). A cut may be curved where the narrowest way through bends, round a chin or a
+    shoulder: it then has a loop (points round the limb) as well, and preview_cuts and make_cuts take it as it is.
+    posable: posable balls for the head, arms and legs where they fit (a ball needs a flat cut, so those stay flat).
+    printer_id as for preview_cuts. Changes nothing. Show the person what is suggested (preview_cuts, then a snapshot or the
     names) and let them keep, change or drop each cut before make_cuts; they may want fewer. Up to a minute on a
     model of five million triangles. For a plain figure where each limb's joint is all that is to be chosen,
     figure_cuts and split_figure are simpler."""

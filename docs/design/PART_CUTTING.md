@@ -1,8 +1,8 @@
 # Cutting a model into parts
 
 **Status: partly built.** December 2026, in 2.22.0. Built: straight and curved drawn cuts, the locking tab, the full-motion
-ball, the savings line, the fit test strip, cut recipes and suggested cuts (flat ones). Planned: Follow the crease, and
-curved cuts among the suggestions. Where this page and the app differ, the app and the [guide](../USER_GUIDE.md) are right.
+ball, the savings line, the fit test strip, cut recipes and suggested cuts, flat and curved (2.23.0). Planned: Follow the
+crease. Where this page and the app differ, the app and the [guide](../USER_GUIDE.md) are right.
 
 Meshwright's own code and this design are open source under the [MIT licence](../../LICENSE). Anyone may use, change
 and share them. The libraries Meshwright uses keep their own licences, listed in [LICENSES.md](../LICENSES.md).
@@ -174,7 +174,7 @@ Meshwright uses that for that printer from then on.
 | Step | What happens | Today |
 |---|---|---|
 | **1. Find parts** | A base, head, arms, legs, and other places where the shape narrows or creases | Yes, where it narrows |
-| **2. Suggest one cut at each** | A curved face along the crease, or a flat cut where there is no crease | Flat cuts |
+| **2. Suggest one cut at each** | A curved face along the crease, or a flat cut where there is no crease | Yes, curved where that is much smaller, or where no flat cut works |
 | **3. Suggest joints** | Fixed or posable, with the room checked | Yes |
 | **4. Show everything** | Cuts, joints and savings. **The person changes or accepts** | Yes |
 | **5. Cut once** | All together, one Undo | Yes |
@@ -196,6 +196,18 @@ previews and makes drawn cuts. Where one does not work, up to five other planes 
 out and in, then through everything the plane crosses (a lock of hair beside the neck). What still fails is left out. Where cuts
 cross each other, that is put right first: the one that crosses most moves or goes. Then each gets the first joint that fits:
 posable if asked for, tab, pin, none; where a part would be held fast between two joints, one of them goes.
+
+**Curved cuts** (`engine/cut_curved.py`). Round each flat place, in a slab as thick as the limb is wide, the grid's cubes may
+go to either part; everywhere else they stay where the flat cut put them. The smallest surface between the two parts is then
+found as a minimum cut of the cubes, each pair of 26 neighbours weighted so a surface costs its area whichever way it faces
+(within 8%), with a little more the further it strays from the flat cut, so that of two as small the nearer wins. Where that
+surface has one edge on the outside of the model, the edge is a loop of 12 to 40 points, the same as one clicked by hand,
+and the curved face goes through it. Two edges (a neck and a lock of hair beside it) are two cuts, and are left to the flat
+ones. A curved cut is tried first where it is under 0.7 of the flat one there, and otherwise only after the flat ones fail.
+One that comes first but leaves no room for a joint gives way to the flat cut, if that works: a joint is worth more than a
+seam hidden better. A posable ball needs a flat face, so where one is asked for the flat cut comes first. On 63 real models
+(December 2026) this changed one suggestion: a head freed by a curved cut under the chin, where no flat cut worked. Elsewhere
+the flat cut was as good, or the curve met loose or overlapping surfaces; a head joined by hair still needs cuts drawn by hand.
 
 **Small bits stay on** (`engine/cut_main.py`). A level cut just over a real base also crosses every brick and stone that stands a
 little higher: on the models tried it made up to 90 crumbs. So the base cut goes through the whole model except where what it
@@ -253,7 +265,7 @@ tests yet. One thing in them differs: Split a figure has no single
 | **1. Straight cuts** | Line tool, locking tab, joints by hand, list, preview, savings line, fit test strip | Wrist, neck and waist cut in one go; a printed tab goes in one way only and clicks |
 | **2. Posable figures** | Full-motion ball, real tilt shown, slide test | Arms and head tilt at least 40° where the shape allows; a printed joint holds a pose |
 | **3. Curved cuts** | Loop tool, Follow the crease, cut recipes | A shoulder and a collar cut on real sculpts |
-| **4. Suggested cuts** | Natural parts with curved cuts, to change or accept | Works on 20 test models; nothing is cut before the person accepts |
+| **4. Suggested cuts** | Natural parts with curved cuts, to change or accept | Works on 63 real models; nothing is cut before the person accepts |
 | **5. Finishing touches** | Flat-sided pin, tab as a separate piece, picture guide for assembly | A hand with one pin fits only one way |
 | **Later** | Hinge, other joint shapes, cutting out a region | People ask for it |
 

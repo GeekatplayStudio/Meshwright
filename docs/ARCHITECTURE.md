@@ -81,7 +81,8 @@ expectations, never to decide anything.
 | `engine/cap_mesh.py` | The triangles of a flat cut face: fine at its outline, larger inside, the outline itself never changed |
 | `engine/cut_main.py` | A cut through the whole model that leaves small bits on: which outlines have a part worth having on both sides |
 | `engine/cut_places.py` | Where any model parts well: its base, then narrow places found from 21 directions on a coarse grid, chosen so that none crosses another, and a plain name for each |
-| `engine/suggested.py` | Those places settled on the model itself, all together, each moved a little or left out where it does not work, and given the joint that fits (`suggest_cuts`) |
+| `engine/cut_curved.py` | The curved cut at a place: the smallest surface near the flat one (a minimum cut of the grid's cubes), and its edge as a loop of points |
+| `engine/suggested.py` | Those places settled on the model itself, all together, each moved a little, cut curved or left out where it does not work, and given the joint that fits (`suggest_cuts`) |
 | `engine/cut_recipe.py` | Drawn cuts as a small JSON file without the model, and placed again on the same model, a resized one or another |
 | `engine/draw_service.py` | The drawn-cuts calls on `MeshService` (`cut_from_line`, `suggest_cuts`, `preview_cuts`, `cuts_savings`, `check_motion`, `make_cuts`, `save_cut_recipe`, `open_cut_recipe`): what is sent is checked, what was worked out is kept between two previews, and the parts go into the history as one step (mixed into `MeshService`) |
 | `engine/drawn_shells.py` | Models made of several overlapping pieces: which pieces touch, so that the ones no cut separates stay together |

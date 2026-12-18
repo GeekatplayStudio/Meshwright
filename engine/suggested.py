@@ -1,6 +1,7 @@
 """
 Suggest cuts (docs/design/PART_CUTTING.md, stage 4): the places engine/cut_places.py finds on
-a coarse grid, settled on the model itself, all of them together. What a cut does there is
+a coarse grid, settled on the model itself, all of them together. A place may be cut curved
+(engine/cut_curved.py): first where that is much the smaller cut, else where no flat one works. What a cut does there is
 asked of the same planner that previews and makes drawn cuts, so a suggestion shown is one
 that can be made: moved a little where its own place does not work, given the joint that
 fits, and left out where nothing does.
@@ -9,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from engine import cut_places
+from engine import cut_curved, cut_places
 
 FIXED = ("tab", "pin", "none")                   # the joints tried, in turn
 POSABLE = ("posable",) + FIXED
@@ -64,7 +65,8 @@ def _on_top(vertices, faces, z, pitch) -> float:
 def places(vertices, faces) -> dict:
     """
     The natural cuts of a model in its own units: {"rows": [{"name", "share", "scope", "planes": [(normal,
-    at, area)], the best first}], "pitch"}.
+    at, area)], the best first, "curve": (the loop of a curved cut there, its area, the flat cut's) or None}],
+    "pitch"}.
     """
     from engine import split_auto as S
 
@@ -74,14 +76,27 @@ def places(vertices, faces) -> dict:
     if int(inside.sum()) < 50:
         raise S.SplitError("This model is too thin or too open to find places to cut. Run Repair first, then try again, "
                            "or draw the cuts by hand.")
-    found = cut_places.find(inside)
+    from engine import drawn_loop
+
+    found, ids = cut_places.find(inside), np.argwhere(inside)
+    size = float(np.ptp(vertices, axis=0).max())
     for c in found:
         if c.scope == "all":
             c.at[2] = (_on_top(vertices, faces, lo[2] + c.at[2] * pitch, pitch) - lo[2]) / pitch
-    return {"pitch": pitch, "rows": [
-        {"name": name, "share": c.share, "scope": c.scope,
-         "planes": [(n, lo + at * pitch, area * pitch ** 2) for n, at, area in [(c.n, c.at, c.area), *c.others]]}
-        for c, name in zip(found, cut_places.names(found, inside))]}
+    rows = []
+    for c, name in zip(found, cut_places.names(found, inside)):
+        bent = cut_curved.smallest(inside, ids, c) if c.scope == "limb" else None
+        loop = None
+        if bent is not None:
+            # On the model itself, as the window shows the points and sends them back: the grid's are a cube off.
+            try:
+                loop = np.round(drawn_loop.settled(vertices, faces, lo + bent.loop * pitch, size), 6)
+            except cut_curved.LoopError:                 # a point of a coarse loop that is not near the skin: no curve
+                loop = None
+        rows.append({"name": name, "share": c.share, "scope": c.scope,
+                     "planes": [(n, lo + at * pitch, area * pitch ** 2) for n, at, area in [(c.n, c.at, c.area), *c.others]],
+                     "curve": None if loop is None else (loop, bent.area * pitch ** 2, bent.flat * pitch ** 2)})
+    return {"pitch": pitch, "rows": rows}
 
 
 def fitted(found, planned, unit=1.0, posable=False, refused=None) -> tuple:
@@ -94,15 +109,19 @@ def fitted(found, planned, unit=1.0, posable=False, refused=None) -> tuple:
     First the places, without joints: where one does not work it is moved, or left out. Then the joints, which
     change no place, so the model is parted only once for all of them.
     """
-    rows = [dict(r, id=f"s{k + 1:02d}", ways=_ways(r, found["pitch"]), kinds=_kinds(r, posable))
-            for k, r in enumerate(found["rows"])]
+    rows = [dict(r, id=f"s{k + 1:02d}", kinds=_kinds(r, posable)) for k, r in enumerate(found["rows"])]
+    for r in rows:
+        r["ways"] = ways = _ways(r, found["pitch"], "posable" in r["kinds"])
+        if ways[0][4] is not None:                      # the flat ways, should the curve leave no room for a joint
+            r["flat"] = [w for w in ways[1:] if w[3] == "limb"] + ways[:1] + [w for w in ways[1:] if w[3] != "limb"]
     lost, before = [], planned([])["parts"]              # (asked first: the planner keeps what the last call used)
 
     def asked(r, kind):
-        n, at, _, scope = r["ways"][0]
-        return {"id": r["id"], "name": r["name"], "normal": np.round(n, 6).tolist(), "at": np.round(at, 6).tolist(),
-                "scope": scope,
-                "joint": {"mode": "auto", "kind": kind, **({"fit": "hold"} if kind == "posable" else {})}}
+        n, at, _, scope, loop = r["ways"][0]
+        return {"id": r["id"], "name": r["name"], "normal": np.round(n, 6).tolist(),
+                "at": None if loop is not None else np.round(at, 6).tolist(), "scope": scope,
+                "joint": {"mode": "auto", "kind": kind, **({"fit": "hold"} if kind == "posable" else {})},
+                **({"loop": np.round(loop, 6).tolist()} if loop is not None else {})}
 
     def wrong(told) -> tuple:
         """(whether the place does not work, how many others the cut meets, whether its joint does not fit)."""
@@ -115,12 +134,52 @@ def fitted(found, planned, unit=1.0, posable=False, refused=None) -> tuple:
         lost.append(r["name"])
         rows.remove(r)
 
-    def move(r):
-        """On to the next plane for this place, or none: out of turns, what does not work goes."""
+    def move(r, turn):
+        """On to the next way for this place, or none: out of turns, what does not work goes."""
         r["ways"] = r["ways"][1:]
         if not r["ways"] or turn >= ROUNDS:
             leave(r)
 
+    def joints():
+        return sum(r["kinds"][0] != "none" for r in rows)
+
+    was = None
+    while True:
+        _settle(rows, planned, asked, wrong, move, leave, unit)
+        for r in rows:                                   # a ball turns, so it needs a flat face
+            if r["ways"][0][4] is not None:
+                r["kinds"] = tuple(k for k in r["kinds"] if k != "posable")
+        answer = _joints(rows, planned, asked, wrong, leave, refused)
+        if was is not None and (len(rows) < len(was[0]) or joints() < was[2]):
+            # The flat cut cost another cut, or left fewer joints than before: all as it was, with the curve.
+            rows[:], lost[:] = [r for r, _, _ in was[0]], was[1]
+            for r, ways, kinds in was[0]:
+                r["ways"], r["kinds"] = ways, kinds
+            answer = planned([asked(r, r["kinds"][0]) for r in rows])
+            break
+        # A curved cut came first for being the smaller. Where it leaves no room for any joint, the flat cut there is
+        # tried after all, the curve kept for if that does not work: a joint is worth more than a seam hidden better.
+        again = [r for r in rows if r["ways"][0][4] is not None and r["kinds"][0] == "none" and r.get("flat")]
+        if not again:
+            break
+        was = [(r, r["ways"], r["kinds"]) for r in rows], list(lost), joints()
+        for r in again:
+            r["ways"], r["kinds"], r["flat"] = r.pop("flat"), _kinds(r, posable), None
+    if not rows:
+        return [], before, [NOTHING]
+    _numbered(rows)
+    cuts = [asked(r, r["kinds"][0]) for r in rows]
+    for c, told in zip(cuts, answer["rows"]):
+        if c.get("loop"):
+            # Where the curved face pulls apart, and its middle, exactly as worked out: sent back so, they find the
+            # cut already worked out (rounded, the first look after a suggestion took seconds).
+            c.update(normal=np.asarray(told["cut"]["normal"], dtype=float).tolist(),
+                     at=np.asarray(told["cut"]["at"], dtype=float).tolist())
+    return _said(cuts, rows, lost, answer["parts"], before)
+
+
+def _settle(rows, planned, asked, wrong, move, leave, unit):
+    """The places, without joints: where one does not work it is moved, or left out."""
     turn = 0
     while rows:
         turn += 1
@@ -141,14 +200,19 @@ def fitted(found, planned, unit=1.0, posable=False, refused=None) -> tuple:
             # least good; a base only to a base, as the legs hang on it.
             r = max(crossed, key=lambda c: c[:4])[4]
             if len(r["ways"]) > 1 and r["ways"][1][3] == "limb":
-                move(r)
+                move(r, turn)
             else:
                 leave(r)
         elif failed:
             for r in failed:
-                move(r)
+                move(r, turn)
         else:
             break
+
+
+def _joints(rows, planned, asked, wrong, leave, refused) -> dict:
+    """Then the joints, each the first that fits; what the planner last said of them all."""
+    answer = None
     while rows:
         answer = planned([asked(r, r["kinds"][0]) for r in rows])
         worse = [r for r, told in zip(rows, answer["rows"]) if any(wrong(told))]
@@ -166,25 +230,26 @@ def fitted(found, planned, unit=1.0, posable=False, refused=None) -> tuple:
                 r["kinds"] = r["kinds"][1:]
             else:
                 leave(r)
-    if not rows:
-        return [], before, [NOTHING]
-    _numbered(rows)
-    cuts = [asked(r, r["kinds"][0]) for r in rows]
+    return answer
+
+
+def _said(cuts, rows, lost, parts, before) -> tuple:
+    """(the cuts, how many parts, what to say about what was left out, what is glued and what else comes off)."""
     notes = []
     # Only what a person would look for: which side of a scene was tried in vain tells nobody anything.
     missed = sorted({_plain(name) for name in lost if name.startswith(("Head", "Arm", "Leg"))} - {_plain(r["name"]) for r in rows})
     if missed:
-        notes.append(f"{_listed(missed)}: no one flat cut worked there. Draw a curved cut, or one cut at each place "
-                     f"{'it is' if len(missed) == 1 else 'they are'} joined.")
+        notes.append(f"{_listed(missed)}: no single cut worked there. Draw one cut at each place "
+                     f"{'it is' if len(missed) == 1 else 'they are'} joined, or a curved cut of your own.")
     bare = [c["name"] for c in cuts if c["joint"]["kind"] == "none"]
     if bare:
         notes.append(f"{_listed(bare)}: no joint fits there, so {'it is' if len(bare) == 1 else 'they are'} for gluing. A "
                      "larger model leaves room for one.")
-    extra = answer["parts"] - before - len(cuts)
+    extra = parts - before - len(cuts)
     if extra > 0:
         notes.append(f"{'One small bit comes' if extra == 1 else f'{extra} small bits come'} off as well. If the model "
                      "is in loose pieces, join them first with the Make printable card.")
-    return cuts, answer["parts"], notes
+    return cuts, parts, notes
 
 
 def _plain(name) -> str:
@@ -199,18 +264,24 @@ def _numbered(rows):
         r["name"] = f"{name} {plain[:k + 1].count(name)}" if plain.count(name) > 1 else name
 
 
-def _ways(row, pitch) -> list:
+def _ways(row, pitch, posable=False) -> list:
     """
-    The planes to try for a place, in turn: (normal, at, area, scope). Its own; other planes there; its own a
-    little further out or in; then through everything its plane crosses: a lock of hair beside the neck, say. Small
-    bits are left on where they can be: a rough base is full of them, and one that only comes off in bits stays.
+    The cuts to try for a place, in turn: (normal, at, area, scope, loop). Its own plane; other planes there; its
+    own a little further out or in; the curved cut there; then through everything its plane crosses: a lock of hair
+    beside the neck, say. Small bits are left on where they can be: a rough base is full of them, and one that only
+    comes off in bits stays. The curved cut comes first where it is much the smaller, unless a ball is wanted there:
+    a ball needs a flat face.
     """
     (n, at, area), *others = row["planes"]
     if row["scope"] == "all":
-        return [(n, at, area, "main")]
-    return [(n, at, area, "limb"), *((*o, "limb") for o in others),
-            *((n, at + step * pitch * n, area, "limb") for step in (NUDGE, -NUDGE)),
-            (n, at, area, "main"), (n, at, area, "all")]
+        return [(n, at, area, "main", None)]
+    ways = [(n, at, area, "limb", None), *((*o, "limb", None) for o in others),
+            *((n, at + step * pitch * n, area, "limb", None) for step in (NUDGE, -NUDGE))]
+    if row.get("curve") is not None:
+        loop, bent, flat = row["curve"]
+        curved = (n, at, bent, "limb", loop)
+        ways = [curved, *ways] if bent < cut_curved.BETTER * flat and not posable else [*ways, curved]
+    return [*ways, (n, at, area, "main", None), (n, at, area, "all", None)]
 
 
 def _kinds(row, posable) -> tuple:

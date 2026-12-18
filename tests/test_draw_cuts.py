@@ -1761,3 +1761,31 @@ def test_pieces_side_by_side_that_overlap_get_a_pin_where_there_is_room(svc):
     assert shown["ok"] and shown["joints"], shown["problems"]
     svc.make_cuts([cut("Cut", [0, 0, 1], [0, 0, 3.3], "pin", scope="all")])
     parts_of(svc)
+
+
+# ------------------------------------------------------------------ points a file in single precision makes one
+def _sliver_sphere(off):
+    """A closed ball with one triangle split at a point `off` from its first corner."""
+    from engine import drawn_cut as D
+
+    m = trimesh.creation.icosphere(2, 10.0)
+    V, F = np.asarray(m.vertices), np.asarray(m.faces)
+    a, b, c = F[0]
+    p = V[a] + off * (V[b] + V[c] - 2 * V[a])
+    k = len(V)
+    return D, np.vstack([V, p]), np.vstack([F[1:], [[a, b, k], [b, c, k], [c, a, k]]]), len(F)
+
+
+def test_points_a_millionth_of_the_size_apart_are_made_one_and_the_model_stays_closed():
+    D, V, F, faces = _sliver_sphere(1e-9)
+    points, out, keep = D.without_slivers(V, F)
+    assert len(out) == faces and keep.sum() == faces and len(points) == len(V) - 1
+    assert trimesh.Trimesh(points, out, process=False).is_watertight
+    assert trimesh.Trimesh(points.astype(np.float32), out, process=False).is_winding_consistent
+
+
+def test_points_further_apart_or_an_open_model_are_left_as_they_are():
+    D, V, F, _ = _sliver_sphere(1e-3)
+    assert D.without_slivers(V, F) is None
+    D, V, F, _ = _sliver_sphere(1e-9)
+    assert D.without_slivers(V, np.delete(F, -2, axis=0)) is None      # open where it would merge

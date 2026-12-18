@@ -26,6 +26,7 @@ MAX_KEPT = 200                   # cuts in a file: those of a whole list, ticked
 MAX_JOINTS = 24                  # placed by hand on one cut
 MODES = ("auto", "hand")
 SCOPES = ("limb", "main", "all")        # one limb; everything but small bits (engine/cut_main.py); everything
+SMALL_MM = 20.0                  # a model less than this across is said to be small, as a file in metres read as mm is
 JOINTS = ("none", "tab", "pin", "dowel", "snap", "ball", "posable")
 FITS = ("hold", "free")          # Poseable, Free
 # make_cuts measures how far its posable balls tilt up to this many faces to look at (faces times
@@ -620,6 +621,11 @@ class DrawCutMixin:
                 holes = "This model has holes or loose surfaces, which can hide places to cut. "
                 notes = [*notes, holes + "Repair it first for the best suggestions."] if cuts else [
                     "No natural place to cut was found. " + holes + "Repair it, then press Suggest cuts again."]
+            # Cuts and joints keep millimetres apart: on a model a few millimetres across, most places are too close.
+            across = float(np.ptp(np.asarray(st.mesh.vertices), axis=0).max()) * unit
+            if across < SMALL_MM:
+                notes = [*notes, f"This model is only {across:.1f} mm across, so most places are too close together to cut. If "
+                                 "it should be larger, put that right with Fix scale, then press Suggest cuts again."]
             self.log(f"Suggested {len(cuts)} cut{'' if len(cuts) == 1 else 's'}" + (": " + ", ".join(c["name"] for c in cuts)
                                                                                     if cuts else ""), "ok" if cuts else "warn")
             return {"success": True, "cuts": cuts, "parts": parts, "notes": notes}
@@ -739,6 +745,7 @@ class DrawCutMixin:
         takes everything back.
         """
         from engine import cut as CUT
+        from engine import drawn_cut as D
         from engine import posable as POSE
         from engine import validation as V
 
@@ -803,9 +810,14 @@ class DrawCutMixin:
                     self.log(note, "warn")
                 self._draw_cache = None                  # the model is about to change
                 recipe = self._recipe_of(st, asked, unit)
-                res = self._commit(trimesh.Trimesh(made["vertices"], made["faces"], process=False), "make_cuts",
-                                   detail, guard=False, uv=made["corner_uv"], rgb=values.get("rgb"), paint=paint,
-                                   part_of=made["part"])
+                points, faces, uv, rgb, part = made["vertices"], made["faces"], made["corner_uv"], values.get("rgb"), made["part"]
+                tidy = D.without_slivers(points, faces)
+                if tidy is not None:
+                    points, faces, keep = tidy
+                    uv, rgb, part = (None if a is None else a[keep] for a in (uv, rgb, part))
+                    paint = None if paint is None else {k: v[keep] if k in self.PAINT_LAYERS else v for k, v in paint.items()}
+                res = self._commit(trimesh.Trimesh(points, faces, process=False), "make_cuts", detail, guard=False,
+                                   uv=uv, rgb=rgb, paint=paint, part_of=part)
             self._made_recipe = weakref.ref(self.current), recipe
             res["made"] = {"parts": made["parts"], "gap_mm": gap, "cuts": told, "dowels": made["dowels"],
                            "notes": made["notes"]}

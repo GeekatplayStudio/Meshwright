@@ -191,7 +191,7 @@ def test_a_place_that_does_not_work_is_moved_and_then_left_out():
     assert [c["name"] for c in cuts] == ["Tail"] and parts == 2
     assert tried == [(0.0, "limb"), (1.0, "limb"), (0.8, "limb"), (-0.8, "limb"), (0.0, "main"),
                      (0.0, "all")]
-    assert notes == ["Head: no one flat cut worked there. Draw a curved cut, or one cut at each place it is joined."]
+    assert notes == ["Head: no single cut worked there. Draw one cut at each place it is joined, or a curved cut of your own."]
 
 
 def test_of_two_that_cross_the_better_one_stays():
@@ -420,3 +420,12 @@ def test_a_hole_in_the_surface_does_not_fill_the_space_behind_it():
     inside = split_auto._grid(np.asarray(cut.vertices, float), cut.faces)[0]
     k = inside.shape[2] // 2
     assert not inside[:, :, k].any()
+
+
+def test_a_model_a_few_millimetres_across_is_said_to_be_small(svc):
+    """The planner keeps cuts half a millimetre apart: on a tiny model that is why places are missing."""
+    small = _figure("T")
+    small.apply_scale(9.0 / float(np.ptp(small.vertices, axis=0).max()))
+    found = suggest(svc, small)
+    assert any("only 9.0 mm across" in n and "Fix scale" in n for n in found["notes"])
+    assert not any("mm across" in n for n in suggest(svc, _figure("T"))["notes"])

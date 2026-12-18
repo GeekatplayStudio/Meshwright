@@ -2530,3 +2530,49 @@ def pieces(made: dict) -> list:
             used, local = np.unique(F[(owner == o) & (made["lump"] == i)], return_inverse=True)
             out.append((V[used], local.reshape(-1, 3)))
     return out
+
+
+SLIVER = 1e-6                    # of the model's size: points nearer than this are one, as a file in single precision has them
+
+
+def without_slivers(V, F):
+    """
+    The model with points closer than a millionth of its size made one, and the triangles that leaves with no area
+    taken out: (corners, faces, which faces are kept), or None where there are none or merging them would open the
+    model. Cutting where pieces pushed into each other are joined can leave a few such points, a hundred-thousandth
+    of a millimetre apart: closed as they are, but in a file written in single precision they fall together, and the
+    edges round them then have three or four faces.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    V, F = np.asarray(V), np.asarray(F, dtype=np.int64)
+    if not len(F):
+        return None
+    reach = SLIVER * max(float(np.abs(V).max()), float(np.ptp(V, axis=0).max()))
+    T = V[F]
+    side = np.minimum(np.minimum(((T[:, 1] - T[:, 0]) ** 2).sum(axis=1), ((T[:, 2] - T[:, 1]) ** 2).sum(axis=1)),
+                      ((T[:, 0] - T[:, 2]) ** 2).sum(axis=1))
+    if not (side < reach ** 2).any():                   # nearly always: nothing to do
+        return None
+    edges = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    short = edges[np.linalg.norm(V[edges[:, 0]] - V[edges[:, 1]], axis=1) < reach]
+    _, group = connected_components(coo_matrix((np.ones(len(short)), (short[:, 0], short[:, 1])), shape=(len(V), len(V))),
+                                    directed=False)
+    first = np.zeros(group.max() + 1, dtype=np.int64)
+    first[group[::-1]] = np.arange(len(V))[::-1]         # each group as its first point
+    to = first[group]
+    G = to[F]
+    keep = (G[:, 0] != G[:, 1]) & (G[:, 1] != G[:, 2]) & (G[:, 2] != G[:, 0])
+    G = G[keep]
+    # Every edge at a point merged has two faces after, one each way round: the model is as closed there as it was.
+    merged = np.zeros(len(V), dtype=bool)
+    merged[to[short[:, 0]]] = True
+    near = G[merged[G].any(axis=1)]
+    way = np.vstack([near[:, [0, 1]], near[:, [1, 2]], near[:, [2, 0]]])
+    way = way[merged[way].any(axis=1)]
+    one, count = np.unique(way, axis=0, return_counts=True)
+    if (count != 1).any() or len(np.unique(np.sort(one, axis=1), axis=0)) * 2 != len(one):
+        return None
+    used, local = np.unique(G, return_inverse=True)
+    return V[used], local.reshape(-1, 3), keep

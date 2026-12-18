@@ -2,6 +2,27 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.23.0] - 2026-12-17
+
+**Suggest cuts can now suggest curved cuts.**
+
+### Added
+- **Curved suggestions.** Where the narrowest way through a place bends, round a chin or along the crease of a
+  shoulder, and a flat cut there would be much larger, Suggest cuts gives a curved cut, as if you had clicked the
+  points round it yourself. It is also tried where no flat cut works. It is in the list as a curved cut, so you
+  can drag its points like one you drew.
+- Where a curved cut would leave no room for a joint, the flat cut there is suggested instead, if it works and
+  costs no other cut. A posable ball needs a flat cut, so with **Posable balls** ticked those places stay flat.
+- A model only a few millimetres across is told so, as most places on it are too close together to cut. A
+  file made in metres opens that small: **Fix scale** puts it right.
+- MCP: a cut from `suggest_cuts` may have a `loop`; `preview_cuts` and `make_cuts` take it as it is.
+
+### Fixed
+- Cutting a model made of pieces pushed into each other could leave a few points a hundred-thousandth of a
+  millimetre apart. The model was closed, but in an STL, which keeps less precision, they fell together and the
+  edges round them had three or four faces. Such points are now made one, only where the model stays closed.
+- The note for a head, arm or leg that no cut frees no longer suggests a curved cut, as one has been tried.
+
 ## [2.22.0] - 2026-12-17
 
 **Meshwright suggests where to cut any model, not only a plain figure.**
