@@ -183,7 +183,8 @@
         }
 
         function pump() {
-            if (running || timer) return;
+            if (timer) return;
+            if (running) { showWait('opening'); return; }       // dropped while one opens: say it is waiting
             if (!items.length) { showWait(''); return; }
             const why = deps.blocked();
             if (why) {

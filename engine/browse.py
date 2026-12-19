@@ -47,7 +47,7 @@ REMOTE_WAIT = 0.4           # seconds a network drive gets to say whether a file
 GROUPS = ("opened", "saved")
 
 # What the person chose in the Export card, in the words they chose it by.
-SAVE_KINDS = {"stl": "STL", "obj": "OBJ", "obj_quads": "OBJ, quads", "ply": "PLY", "off": "OFF",
+SAVE_KINDS = {"stl": "STL", "obj": "OBJ", "obj_quads": "OBJ, quads", "obj_colours": "OBJ, colours inside", "ply": "PLY", "off": "OFF",
               "glb": "GLB", "gltf": "glTF", "3mf": "3MF", "glb_baked": "GLB, textures baked in"}
 
 _FILE_ATTRIBUTE_HIDDEN = 0x2

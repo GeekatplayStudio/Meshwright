@@ -335,6 +335,43 @@ def export_coloured_stl(mesh: trimesh.Trimesh, face_rgb, output_path: str, palet
     return out
 
 
+def export_point_colours(mesh: trimesh.Trimesh, corner_rgb, output_path: str, scale_unit: str = "mm",
+                         align_origin: bool = True) -> dict:
+    """
+    Export one OBJ with the model's colours on its points, which Bambu Studio and Creality
+    Print read and match to the filaments loaded. `corner_rgb`: a colour at each corner of
+    each face, (F, 3, 3), or one per face, (F, 3).
+    """
+    from engine import colour_export
+
+    rgb = np.asarray(corner_rgb)
+    if len(rgb) != len(mesh.faces):
+        raise ValueError("The colours no longer match the model's faces. Undo, then export again.")
+    # A few flat colours keep their edges: a point between two of them is written once for
+    # each, as for a painted model. Thousands of shades are one colour a point, and shared.
+    flat = rgb.ndim == 2 and len(np.unique(rgb, axis=0)) <= FLAT_COLOURS
+    if rgb.ndim == 2 and not flat:
+        rgb = np.repeat(rgb[:, None, :], 3, axis=1)
+    if not flat:
+        # Before the winding is put right, which may turn a face's corners round; never its points.
+        points = colour_export.point_colours(mesh.faces, len(mesh.vertices), rgb)
+    export_mesh, facts = _prepare(mesh, scale_unit, align_origin)
+    written_mesh = export_mesh
+    if flat:
+        written_mesh = _coloured_points(export_mesh, rgb)
+        points = np.asarray(written_mesh.visual.vertex_colors)[:, :3]
+    folder = os.path.dirname(output_path)
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
+    with atomic_file.replacing(output_path) as part:
+        written = colour_export.write_obj_points(written_mesh, points, part)
+    out = _summary(export_mesh, output_path, EXPORT_FORMATS["obj"][0], False, None, facts)
+    out["point_colours"] = written["colours"]
+    return out
+
+
+FLAT_COLOURS = 64
+COLOUR_FORMAT = "obj_colours"   # an OBJ with its colours on its points, whatever they came from
 QUAD_FORMAT = "obj_quads"       # an OBJ of four-sided faces; not a trimesh file type
 
 

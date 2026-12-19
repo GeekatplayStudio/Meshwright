@@ -1475,12 +1475,13 @@ class AppApi:
             "ply": ("PLY", "*.ply"), "off": ("OFF", "*.off"),
             "glb": ("Binary glTF", "*.glb"), "gltf": ("glTF", "*.gltf"),
             "3mf": ("3MF", "*.3mf"), "obj_quads": ("Wavefront OBJ, quads", "*.obj"),
+            "obj_colours": ("Wavefront OBJ, colours inside", "*.obj"),
         }
         fmt = str(export_format).lower()
         if fmt not in export_formats:
             raise ValidationError("Export format is not supported.")
         label, pattern = export_formats[fmt]
-        extension = ".obj" if fmt == "obj_quads" else f".{fmt}"
+        extension = ".obj" if fmt.startswith("obj") else f".{fmt}"
         path = self._save_dialog(self.svc.default_fixed_export_name(extension),
                                  (f'{label} ({pattern})', 'All files (*.*)'))
         if not path:

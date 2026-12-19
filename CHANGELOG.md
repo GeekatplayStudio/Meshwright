@@ -31,6 +31,10 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
   print, knocks, outdoors, heat, bends like rubber, fine detail) and the filament and resin guide opens at the
   material that suits it. From the same card: check what suits this model, compare products, see the colours
   loaded on your printer, and paint the model in only those. The guide was only behind **?** before.
+- **OBJ with the colours inside**, in Export file: one file with a colour on each point, as Tripo's *Export Vertex
+  Colors* makes, with no texture beside it to lose. It works from a texture, from the model's own colours and from
+  filament colours. Bambu Studio and Creality Print read it and ask which of your filaments to use. Large triangles
+  are split in the file so the picture stays sharp. Assistants: `export_model` with `obj_colours`.
 - For assistants (MCP): `repair` takes `voxel_pitch` and `max_passes`, and `make_textures` takes `opengl_normal`
   and `ao_intensity`.
 - **The story so far**, in the About box and at the end of the user guide: how Meshwright began and
@@ -43,6 +47,14 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 - Exporting full colour with a white and a black backing from a model with holes says what to do (repair it, or
   choose one backing) on new installs made with install.bat as well. With the newest version of one library it
   stopped with "Not manifold".
+- **Very large OBJ files open.** A 380 MB OBJ from Tripo and Blender (4.9 million triangles) never finished: the
+  time to read the numbers in it grew with the square of its length, and the window could not answer meanwhile, so
+  nothing dropped after it opened either. It now opens in about a minute. Large text STL files gain the same, and so
+  does the picture in the Open dialog.
+- A dropped or chosen file says **Opening…** at once. A large OBJ was first read whole, unseen, to list its objects,
+  and the window looked as if nothing had been dropped. That first reading now takes a third of a second.
+- A model dropped while another is opening says it is waiting.
+- A coloured OBJ with no texture, as Tripo exports, keeps its colours when saved as OBJ again. They were left out.
 
 ## [2.27.0] - 2026-12-18
 

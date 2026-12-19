@@ -66,7 +66,7 @@ A good order of work:
    read_mixing_card + fit_mixing_calibration fit the colours to that card once it is measured.
    For one or more skins and the inside in filaments of their own, or a coat added on the outside (soft TPU over
    hard PLA): material_preview, then export_materials (and tell the person its advice).
-6. Save: export_model (stl, 3mf, obj, obj_quads, glb, gltf, ply, off), export_textures, make_model_pack.
+6. Save: export_model (stl, 3mf, obj, obj_colours, obj_quads, glb, gltf, ply, off), export_textures, make_model_pack.
 A whole folder: batch_fix_folder starts it in the background; check batch_status every so often.
 Results are JSON with success, a state_id and a short log of what was done. Big models take
 minutes for repair and retopology; progress is reported while they run.
@@ -1321,7 +1321,8 @@ async def export_stl(path: str, ctx: Context, scale_unit: str = "mm", align_orig
 async def export_model(path: str, ctx: Context, format: str = "", scale_unit: str = "mm",
                        align_origin: bool = True, parts: bool = False) -> str:
     """Save the model. format: stl, 3mf (keeps filament colours, for the slicer), obj (with texture),
-    obj_quads (four-sided faces, for sculpting and game tools), glb or gltf (with texture, for the web
+    obj_colours (one OBJ with a colour on each point, from the texture or the model's own colours, as Tripo
+    exports it: Bambu Studio and Creality Print match them to the filaments), obj_quads (four-sided faces, for sculpting and game tools), glb or gltf (with texture, for the web
     and game engines), ply, off. Empty format takes it from the file extension. parts (3MF only):
     each part its own object. Parts that lay_out_parts spread over several plates (and that are still
     there) are saved one 3MF per plate beside path, "<name> - plate 1 of N.3mf" and so on; result.plates

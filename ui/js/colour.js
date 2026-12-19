@@ -1169,10 +1169,20 @@
         const note = $('exportColourNote');
         if (!note) return;
         const n = palette().length;
-        if (!paint() || !hasModel()) { note.classList.add('hidden'); return; }
         const fmt = $('selExportFormat').value;
+        if (hasModel() && fmt === 'obj_colours' && !paint()) {
+            const has = !!(colours && colours.available);
+            note.classList.remove('hidden');
+            note.classList.toggle('warn', !has);
+            note.textContent = has
+                ? 'One file with the model\'s colours in it and no texture beside it. Bambu Studio and Creality Print '
+                    + 'ask which of your filaments to use for them as it opens.'
+                : 'This model has no colours to put in the file. Choose OBJ for the shape alone.';
+            return;
+        }
+        if (!paint() || !hasModel()) { note.classList.add('hidden'); return; }
         note.classList.remove('hidden');
-        note.classList.toggle('warn', fmt !== '3mf' && fmt !== 'obj');
+        note.classList.toggle('warn', !['3mf', 'obj', 'obj_colours'].includes(fmt));
         // A Full colour paint has its own export, which Export offers before saving.
         if (fmt === '3mf' && MX() && MX().isFull(paint())) {
             const over = n > MAX_COUNT;
@@ -1187,7 +1197,7 @@
         if (fmt === '3mf') {
             note.textContent = `Opens already painted in Bambu Studio or Orca Slicer, with the ${n} filaments `
                 + 'in the order shown under Colour printing.';
-        } else if (fmt === 'obj') {
+        } else if (fmt === 'obj' || fmt === 'obj_colours') {
             note.textContent = `OBJ keeps the ${n} filament colours for other programs. For Bambu Studio `
                 + 'or Orca Slicer, choose 3MF: it opens already painted.';
         } else if (fmt === 'stl') {

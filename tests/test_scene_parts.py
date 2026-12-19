@@ -66,6 +66,38 @@ def test_a_glb_is_listed_without_reading_its_geometry(studio, monkeypatch):
     assert len(scene_parts.list_parts(studio)["parts"]) == 3
 
 
+_CUBE = [f"v {x} {y} {z}" for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+
+
+def _obj(tmp_path, *faces, name="m.obj", end="\n"):
+    path = tmp_path / name
+    path.write_bytes(end.join(_CUBE + list(faces)).encode())
+    return str(path)
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_an_obj_of_one_material_is_told_so_without_reading_its_geometry(tmp_path, monkeypatch, end):
+    """A 380 MB OBJ was read twice over, the first time with nothing on screen."""
+    def refuse(*args, **kwargs):
+        raise AssertionError("the geometry was read just to list the objects")
+    plain = _obj(tmp_path, "o a", "s 0", "f 1 2 3", "s 1", "f 2 3 4", name="a.obj", end=end)
+    same = _obj(tmp_path, "usemtl skin", "f 1 2 3", "g more", "usemtl skin", "f 2 3 4", name="b.obj", end=end)
+    last = _obj(tmp_path, "usemtl skin", "f 1 2 3", "usemtl skin", name="c.obj", end=end)
+    monkeypatch.setattr(trimesh, "load", refuse)
+    for path in (plain, same, last):
+        found = scene_parts.list_parts(path, log=lambda text, *a: pytest.fail(text))
+        assert found["multi"] is False and len(found["parts"]) == 1
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_an_obj_of_two_materials_is_still_asked_about(tmp_path, end):
+    two = _obj(tmp_path, "usemtl skin", "f 1 2 3", "usemtl cloth", "f 2 3 4", name="a.obj", end=end)
+    late = _obj(tmp_path, "f 1 2 3", "usemtl cloth", "f 2 3 4", name="b.obj", end=end)
+    for path in (two, late):
+        assert scene_parts._obj_is_one(path) is False
+        assert scene_parts.list_parts(path)["multi"] is True, path
+
+
 def test_a_file_that_cannot_be_inspected_still_opens_whole(tmp_path):
     """Not being able to list the parts is not a reason to refuse the file."""
     path = tmp_path / "broken.glb"

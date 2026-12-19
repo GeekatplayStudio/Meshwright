@@ -3,7 +3,7 @@ import os
 import numpy as np
 import trimesh
 
-from engine import axes, filament_colours
+from engine import axes, filament_colours, text_numbers
 from engine.indexing import duplicate_mask
 from engine.validation import ValidationError
 from engine.texture.companion_detector import (
@@ -12,6 +12,9 @@ from engine.texture.companion_detector import (
     fbx_texture_blobs,
 )
 from engine.texture.uv_channel import from_vertex_uv
+
+
+text_numbers.teach_trimesh()             # or a large OBJ or text STL never finishes opening
 
 
 def _as_array(index_list, count: int) -> np.ndarray:

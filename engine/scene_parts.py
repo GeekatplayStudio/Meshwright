@@ -27,6 +27,7 @@ the same to any rule that tried to guess.
 """
 import json
 import os
+import re
 import struct
 
 import numpy as np
@@ -149,6 +150,33 @@ def _gltf_parts(path: str) -> dict:
                    if doc.get("scenes") else "")
 
 
+# --------------------------------------------------------------------------- OBJ, told by its material lines
+def _obj_is_one(path: str) -> bool:
+    """
+    Whether an OBJ opens as one object, found without reading its geometry.
+
+    Its faces are told apart by material, so it is one unless it names two, or has faces
+    before the first name. A 380 MB OBJ was read whole for this, then read again to open
+    it, with nothing on screen meanwhile.
+    """
+    first, plain, tail = None, False, b"\n"
+    with open(path, "rb") as handle:
+        while block := handle.read(1 << 24):
+            text = tail + block
+            if first is None and not plain:
+                at = text.find(b"\nusemtl")
+                plain = text.find(b"\nf ", 0, at if at >= 0 else len(text)) >= 0
+            for name in re.findall(rb"\nusemtl[ \t]+([^\r\n]*)[\r\n]", text):
+                name = name.strip()
+                if plain or (first is not None and name != first):
+                    return False
+                first = name
+            # From the last line that may go on in the next block.
+            tail = text[max(0, text.rfind(b"\n")):]
+    last = re.match(rb"\nusemtl[ \t]+(.*)", tail)
+    return last is None or not last.group(1).strip() or first in (None, last.group(1).strip())
+
+
 # --------------------------------------------------------------------------- anything trimesh can open
 def _scene_parts(path: str) -> dict:
     import trimesh
@@ -198,6 +226,9 @@ def list_parts(path: str, log=None) -> dict:
                 return _finish(threemf.list_objects(path))
             except Exception as trouble:
                 log(f"Listing the 3MF's objects the standard way ({trouble})", "info")
+        if ext == ".fbx" or (ext == ".obj" and _obj_is_one(path)):
+            # An FBX has always opened whole: nothing here reads its objects.
+            return _finish([{"name": os.path.basename(path), "faces": 0, "size": [0, 0, 0]}])
         return _scene_parts(path)
     except Exception as trouble:
         # Being unable to list the parts is not a reason to refuse the file; it just

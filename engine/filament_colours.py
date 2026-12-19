@@ -224,6 +224,24 @@ def from_texture(corner_uv, image) -> np.ndarray | None:
     return out
 
 
+def corners_from_texture(corner_uv, image) -> np.ndarray | None:
+    """The albedo texture's colour at each corner of each face, (F, 3, 3), read a little inside
+    the face: exactly on a UV seam lies the edge of the picture, often the background beyond it."""
+    uv = np.asarray(corner_uv, dtype=np.float64) if corner_uv is not None else np.zeros(0)
+    if image is None or uv.ndim != 3 or uv.shape[1:] != (3, 2) or not len(uv):
+        return None
+    pixels = np.asarray(image.convert("RGB"), dtype=np.uint8)
+    height, width = pixels.shape[:2]
+    weights = np.full((3, 3), 0.08) + np.eye(3) * 0.76
+    out = np.empty((len(uv), 3, 3), dtype=np.uint8)
+    for start in range(0, len(uv), 500_000):
+        points = np.einsum("sk,fkc->fsc", weights, uv[start:start + 500_000])
+        x = np.minimum((np.mod(points[..., 0], 1.0) * width).astype(np.int64), width - 1)
+        y = np.minimum((np.mod(1.0 - points[..., 1], 1.0) * height).astype(np.int64), height - 1)
+        out[start:start + 500_000] = pixels[y, x]
+    return out
+
+
 # Paint is one filament per triangle, so a colour boundary can only be as fine as
 # the triangles it crosses. These say when the triangles are too coarse for the
 # picture on them, and how far to go in fixing that.

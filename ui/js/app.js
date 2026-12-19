@@ -1355,6 +1355,14 @@ document.addEventListener('DOMContentLoaded', () => {
         opensUnderWay += 1;
         try {
             await before;
+            // Said at once: looking inside a large file takes a while, and a drop that
+            // shows nothing looks like a drop that did not work.
+            const opening = () => {
+                setStatus(`Opening ${name}…`);
+                setLoadingUI(true, `Opening ${name}…`);
+                if (tabsMod) { tabsMod.endOpen(placeholder); placeholder = tabsMod.beginOpen(`Opening ${name}…`); }
+            };
+            opening();
             // A ZIP is opened as the model inside it, whichever way it arrived.
             const unpacked = opts && opts.unpacked;
             if (unpacked || /\.zip$/i.test(path.trim())) {
@@ -1362,6 +1370,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!inside) return;
                 path = inside;
                 name = path.split(/[\\/]/).pop();
+                opening();
             }
             // A file holding more than one object is asked about before anything is
             // welded together; a Blender scene arrives with its studio floor otherwise.
@@ -1373,7 +1382,6 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             setStatus(`Loading ${name}…`);
-            placeholder = tabsMod ? tabsMod.beginOpen(`Opening ${name}…`) : null;
             setLoadingUI(true, `Loading ${name}…`);
             isModelLoading = true;
             const t0 = performance.now();
@@ -2093,7 +2101,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (ask.ask) { offerColourExport(ask); return; }
         }
         dismissToast('export-plates');                     // a note about an earlier save
-        setStatus(`Exporting ${format.toUpperCase()}…`);
+        setStatus(`Exporting ${format.split('_')[0].toUpperCase()}…`);
         $('btnExport').disabled = true;
         try {
             const args = [format, $('selUnit').value, $('chkAlign').checked];

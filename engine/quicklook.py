@@ -29,7 +29,7 @@ import zipfile
 
 import numpy as np
 
-from engine import axes
+from engine import axes, text_numbers
 from engine.estimation import describe_duration, estimate_seconds
 
 PREVIEW_PX = 320
@@ -109,7 +109,7 @@ def _strided(buf: bytes, count: int, cols: int, dtype, stride: int) -> np.ndarra
 
 def _floats(text: bytes, cols: int) -> np.ndarray:
     """Parse whitespace-separated numbers into an (n, cols) array."""
-    flat = np.fromstring(text, sep=" ", dtype=np.float64)      # sep="" is the deprecated form, not this
+    flat = text_numbers.parse(text, sep=" ", dtype=np.float64)      # sep="" is the deprecated form, not this
     usable = (len(flat) // cols) * cols
     return flat[:usable].reshape(-1, cols).astype(np.float32)
 
@@ -451,7 +451,7 @@ def _read_off(path, size, budget):
     if not marker or not marker[0].upper().endswith(b"OFF"):   # OFF, COFF, NOFF, STOFF…
         raise Unreadable("This does not look like an OFF file.")
     # After the marker the file is just numbers: three counts, then the points.
-    numbers = np.fromstring(data[len(marker[0]):], sep=" ", dtype=np.float64)
+    numbers = text_numbers.parse(data[len(marker[0]):], sep=" ", dtype=np.float64)
     if len(numbers) < 3:
         raise Unreadable("This OFF file's header could not be read.")
     vertices, faces = int(numbers[0]), int(numbers[1])

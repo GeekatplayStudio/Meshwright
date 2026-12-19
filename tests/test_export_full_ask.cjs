@@ -84,7 +84,7 @@ test('a filament paint of 32 or fewer, or no paint, saves without a question', (
 });
 
 test('other formats never ask: OBJ keeps the colours as it did, STL and the rest have none for a slicer', () => {
-    for (const format of ['stl', 'obj', 'obj_quads', 'ply', 'off', 'glb', 'gltf']) {
+    for (const format of ['stl', 'obj', 'obj_colours', 'obj_quads', 'ply', 'off', 'glb', 'gltf']) {
         assert.equal(logic.exportAsk({ format, paint: fullPaint(41) }).ask, false, format);
         assert.equal(logic.exportAsk({ format, paint: fullPaint(8) }).ask, false, format);
     }

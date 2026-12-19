@@ -574,6 +574,51 @@ def write_obj(mesh, slots, palette, path: str) -> dict:
     return {"filaments": len(palette), "vertices": len(vertices)}
 
 
+def point_colours(faces, count: int, corner_rgb) -> np.ndarray:
+    """
+    One colour per point, from a colour at each corner of each face ((F, 3, 3), 0 to 255).
+
+    Of the colours its corners have, a point takes the one nearest their average: a colour
+    the model really has, where a plain average would put a grey rim between two colours.
+    """
+    corner = np.asarray(faces, dtype=np.int64).reshape(-1)
+    rgb = np.asarray(corner_rgb, dtype=np.float64).reshape(-1, 3)
+    uses = np.maximum(np.bincount(corner, minlength=count), 1)
+    mean = np.column_stack([np.bincount(corner, weights=rgb[:, k], minlength=count) / uses for k in range(3)])
+    gap = ((rgb - mean[corner]) ** 2).sum(axis=1)
+    least = np.full(count, np.inf)
+    np.minimum.at(least, corner, gap)
+    nearest = np.flatnonzero(gap <= least[corner])[::-1]        # reversed, so the first of equals is kept
+    out = np.full((count, 3), 255, dtype=np.uint8)
+    out[corner[nearest]] = rgb[nearest].astype(np.uint8)
+    return out
+
+
+def write_obj_points(mesh, point_rgb, path: str) -> dict:
+    """
+    Write `mesh` as one OBJ with a colour on every point (`v x y z r g b`), as Tripo's and
+    Blender's are: no material file and no picture beside it to lose. Points are shared as in
+    the model, so a closed model is closed in the file.
+    """
+    vertices, faces = np.asarray(mesh.vertices, dtype=np.float64), np.asarray(mesh.faces, dtype=np.int64) + 1
+    rgb = np.asarray(point_rgb, dtype=np.float64) / 255.0
+    if len(rgb) != len(vertices):
+        raise ValueError("There must be one colour for every point.")
+    # Six decimals of a millimetre; more for a model saved in metres, 0.15 units tall.
+    size = float(np.ptp(vertices, axis=0).max()) if len(vertices) else 1.0
+    places = 6 if size >= 1.0 or size <= 0 else min(12, 6 + int(np.ceil(-np.log10(size))))
+    line = f"v %.{places}f %.{places}f %.{places}f %.4f %.4f %.4f\n"
+    with open(path, "w", encoding="ascii", newline="\n") as out:
+        out.write("# Meshwright: each point carries its colour (x y z red green blue)\n")
+        for start in range(0, len(vertices), BLOCK):
+            rows = np.column_stack([vertices[start:start + BLOCK], rgb[start:start + BLOCK]])
+            out.write(line * len(rows) % tuple(rows.reshape(-1).tolist()))
+        for start in range(0, len(faces), BLOCK):
+            rows = faces[start:start + BLOCK]
+            out.write("f %d %d %d\n" * len(rows) % tuple(rows.reshape(-1).tolist()))
+    return {"vertices": len(vertices), "colours": int(len(np.unique(np.asarray(point_rgb), axis=0)))}
+
+
 # --------------------------------------------------------------------------- STL
 # STL has no colour in its specification. What it does have is two spare bytes after
 # every triangle, and a convention (VisCAM, SolidView, MeshLab) for putting a 15-bit

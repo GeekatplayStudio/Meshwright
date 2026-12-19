@@ -80,6 +80,26 @@ test('models open one after another, in the order they came, each saying where f
     assert.equal(q.running, false);
 });
 
+test('a file dropped while another is opening is said to be waiting, and the words go when it opens', async () => {
+    const { q, state } = harness({ manual: true });
+    q.add('C:\\m\\big.obj', 'drop');
+    assert.ok(!state.waits.some(Boolean), 'one on its own is not waiting');
+    q.add('C:\\m\\next.fbx', 'drop');
+    assert.equal(state.waits.at(-1).title, '1 model waiting to open');
+    assert.match(state.waits.at(-1).body, /when this one has finished opening/);
+    state.finish.shift()();
+    await settle();
+    assert.deepEqual(state.opened, ['C:\\m\\big.obj', 'C:\\m\\next.fbx']);
+    assert.equal(state.waits.at(-1), null);
+});
+
+test('a drop shows that it is opening before the file is looked into', () => {
+    const app = read('ui/js/app.js').replace(/\r\n/g, '\n');
+    const body = app.slice(app.indexOf('async function loadFile('), app.indexOf('function chooseAndOpen('));
+    const said = body.indexOf('opening();');
+    assert.ok(said > 0 && said < body.indexOf('modelFromZip(') && said < body.indexOf('meshwrightParts.choose('));
+});
+
 test('nothing opens while something is in the way; it looks again, quietly', async () => {
     const { q, state } = harness();
     state.block = 'dialog';

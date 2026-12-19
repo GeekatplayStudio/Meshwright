@@ -20,8 +20,8 @@ from engine.mesh_cleanup import fix_slivers
 from engine import filament_colours as FC
 from engine import units as UNITS
 from engine.colour_service import ColourServiceMixin, _cannot_write
-from engine.mesh_exporter import (EXPORT_FORMATS, QUAD_FORMAT, export_coloured_stl, export_painted,
-                                  export_quads, export_to_format)
+from engine.mesh_exporter import (COLOUR_FORMAT, EXPORT_FORMATS, QUAD_FORMAT, export_coloured_stl, export_painted,
+                                  export_point_colours, export_quads, export_to_format)
 from engine.mesh_reducer import reduce_mesh
 from engine import mesh_repair as R
 from engine.mesh_repair import repair_mesh
@@ -2726,7 +2726,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         """
         with self.lock:
             st = self._require()
-            fmt = V.choice(export_format, "export_format", tuple(EXPORT_FORMATS) + (QUAD_FORMAT,), "stl")
+            fmt = V.choice(export_format, "export_format", tuple(EXPORT_FORMATS) + (QUAD_FORMAT, COLOUR_FORMAT), "stl")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
             objects = plates = None
             if V.boolean(parts, False):
@@ -2739,6 +2739,16 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     plates = self._plates_of(st, lows, highs, UNIT_MM[unit])
             if fmt == QUAD_FORMAT:
                 return self._export_quads(st, V.output_path(path, ".obj"), unit, V.boolean(align_origin, True))
+            source = self._colour_source(st)
+            if fmt == COLOUR_FORMAT and st.paint is None and source is None:
+                raise ServiceError("This model has no colours to put in the file: no texture, no colours of its own and "
+                                   "no paint. Choose OBJ for the shape alone, or colour it under Colour printing first.")
+            # A model that came with colours and no texture keeps them in an ordinary OBJ too.
+            if st.paint is None and (fmt == COLOUR_FORMAT or (fmt == "obj" and source == "model")):
+                return self._export_point_colours(st, V.output_path(path, ".obj"), unit,
+                                                  V.boolean(align_origin, True), source, fmt)
+            if fmt == COLOUR_FORMAT:
+                fmt = "obj"                              # painted: an OBJ has the filaments' colours on its points
             p = V.output_path(path, f".{fmt}")
             painted = st.paint is not None and fmt in ("3mf", "obj")
             if painted and fmt == "3mf" and len(st.paint["palette"]) > FC.MAX_FILAMENTS:
@@ -2917,6 +2927,38 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             browse.remember_save(path, fmt, source=None if demo else self.file_path, source_name=name)
         except Exception:                                # noqa: BLE001 - the file is saved; that is what matters
             pass
+
+    def _export_point_colours(self, st: _State, p: str, unit: str, align: bool, source: str, fmt: str) -> dict:
+        """One OBJ with the model's own colours, or its texture's, on its points: no texture beside it."""
+        with self._job("export", f"Exporting {os.path.basename(p)}"):
+            mesh, levels = st.mesh, 0
+            if source == "texture":
+                # A colour sits on each point, so it can be no finer than the triangles. Where
+                # they are too large for the picture on them they are split, in the file only.
+                uv, coarse = st.uv, False
+                picture = self.materials.albedo
+                if len(mesh.faces) * 4 <= FC.REFINE_MAX_FACES:
+                    coarse = FC.mixed_share(uv, picture, mesh.area_faces) > FC.REFINE_MIXED_SHARE
+                if coarse:
+                    mesh, uv, levels = FC.refine(mesh, uv, edge_mm=FC.REFINE_EDGE_MM / UNIT_MM[unit])
+                rgb = FC.corners_from_texture(uv, picture)
+            else:
+                rgb = st.rgb
+            try:
+                res = export_point_colours(mesh, rgb, p, scale_unit=unit, align_origin=align)
+            except OSError as why:
+                raise ServiceError(_cannot_write(p, why)) from why
+        if levels:
+            self.log(f"Split the triangles so the colours stay sharp: {len(st.mesh.faces):,} to {len(mesh.faces):,} "
+                     "in the file. The model here is as it was.", "info")
+        self.log(f"Wrote {res['point_colours']:,} colours into the OBJ, on the model's points: there is no texture "
+                 "to keep beside it", "ok")
+        self.log(f"Saved {res['file_size_mb']} MB, {res['face_count']:,} faces", "ok")
+        for w in res.get("warnings", []):
+            self.log(w, "warn")
+        self.history.append({"operation": f"export_{fmt}", "path": p, "time": time.strftime("%H:%M:%S")})
+        self._remember_save(p, fmt)
+        return {"success": True, "result": res}
 
     def _export_quads(self, st: _State, p: str, unit: str, align: bool) -> dict:
         """An OBJ of four-sided faces, for a modelling program rather than a slicer."""

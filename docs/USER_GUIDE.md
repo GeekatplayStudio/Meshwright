@@ -1411,7 +1411,7 @@ changes; Undo puts it back.
 
 ## Exporting
 
-In the **Export file** card, pick the **format** — STL, OBJ, OBJ as quads, PLY, OFF, GLB, glTF or 3MF — and what
+In the **Export file** card, pick the **format** — STL, OBJ, OBJ with the colours inside, OBJ as quads, PLY, OFF, GLB, glTF or 3MF — and what
 the model was **made in** (millimetres, centimetres or inches) so it is scaled correctly, and leave **Rest on build plate** ticked to centre
 it in X/Y and drop it to Z = 0. **Export** (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes the file; STL is
 binary. Files are named `<original>-GS-<timestamp>-fixed.<ext>` by default, so an export never
@@ -1426,6 +1426,12 @@ times too big or too small. A fit test strip is always in millimetres.
 OBJ, GLB and glTF carry your texture coordinates and maps out with the model. STL, PLY, OFF
 and 3MF have no way to store them, so those are written as geometry only — which is what a
 slicer wants anyway.
+
+**OBJ — colours inside (full colour)** writes one file with a colour on every point of the model and no texture
+beside it, the same kind of file as Tripo's *Export Vertex Colors*. Bambu Studio and Creality Print read those
+colours and, as the file opens, show a window where you match them to the filaments you have loaded. It takes the
+colours from the texture, from the model's own colours, or from the filament colours you painted. To choose the
+filaments here instead and have the print open already painted, use Colour printing and save a 3MF.
 
 ### “Saved, but this is not a printable solid”
 
