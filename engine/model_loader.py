@@ -454,6 +454,32 @@ def _fbx_failure(file_path: str, error: Exception) -> str:
             "program that made it — as GLB or OBJ if that program offers them — and open that instead.")
 
 
+def _keep_point_colours(scene) -> None:
+    """
+    A GLB can colour its points and name a material as well, as Blender and ComfyUI write
+    it. trimesh keeps such colours beside the material, where joining the parts loses them.
+    In a file with no texture they are the model's colours, so they are made so here.
+    (Beside a texture they are only a tint on it: the texture stays the colour.)
+    """
+    parts = list(scene.geometry.values()) if isinstance(scene, trimesh.Scene) else [scene]
+    found = []
+    for part in parts:
+        visual = getattr(part, "visual", None)
+        if getattr(visual, "kind", None) != "texture":
+            continue
+        if getattr(visual, "uv", None) is not None:
+            return
+        colours = visual.vertex_attributes["color"] if "color" in visual.vertex_attributes.data else None
+        if colours is not None and len(colours) == len(part.vertices):
+            found.append((part, np.asarray(colours)))
+    for part, colours in found:
+        if colours.dtype.kind == "f":
+            colours = np.clip(colours * 255.0 + 0.5, 0, 255)
+        elif colours.dtype == np.uint16:
+            colours = colours >> 8
+        part.visual = trimesh.visual.ColorVisuals(mesh=part, vertex_colors=colours.astype(np.uint8))
+
+
 def load_model(file_path: str, log=None, with_stats: bool = True,
                keep=None) -> tuple[trimesh.Trimesh, dict]:
     """
@@ -582,6 +608,11 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
                 stream, file_type = source
                 loaded = trimesh.load(stream, file_type=file_type, force='mesh', skip_materials=False,
                                       process=False, **extra)
+            elif ext in (".glb", ".gltf"):
+                loaded = trimesh.load(file_path, skip_materials=False, process=False)
+                _keep_point_colours(loaded)
+                if isinstance(loaded, trimesh.Scene):
+                    loaded = loaded.to_mesh()
             else:
                 loaded = trimesh.load(file_path, force='mesh', skip_materials=False, process=False, **extra)
             if isinstance(loaded, trimesh.Scene):

@@ -1303,15 +1303,19 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._trim_history()
             return {"success": True, "state_id": st.id, "analysis": st.analysis, "stats": st.analysis["stats"]}
 
-    def repair(self, strict_watertight=True, force=False) -> dict:
+    def repair(self, strict_watertight=True, force=False, voxel_pitch=0.0, max_passes=3) -> dict:
+        """`voxel_pitch`: cube size of the last-resort rebuild, in the model's units (0: chosen for it)."""
         with self.lock:
             st = self._require()
             strict = V.boolean(strict_watertight, True)
+            pitch = V.number(voxel_pitch, "voxel_pitch", 0.0, 50.0, 0.0)
+            passes = int(V.number(max_passes, "max_passes", 1, 10, 3))
             stats = (st.analysis or {}).get("stats") or {}
             defects = int(stats.get("boundary_edges") or 0) + int(stats.get("nonmanifold_edges") or 0)
             with self._job("repair", "Repairing mesh",
                            eta=estimate_repair(len(st.mesh.faces), defects, R.HAS_PYMESHLAB)):
-                repaired, report = repair_mesh(st.mesh, strict_watertight=strict, log=self.log)
+                repaired, report = repair_mesh(st.mesh, strict_watertight=strict, voxel_pitch=pitch,
+                                               max_passes=passes, log=self.log)
             for f in report["fixes"]:
                 self.log(f"{f['stage']}: {f['description']}", "ok")
             if not report["fixes"]:
@@ -2782,7 +2786,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                                align_origin=V.boolean(align_origin, True),
                                                corner_uv=st.uv,
                                                material=self.materials.as_trimesh_material(corner_uv=st.uv),
-                                               objects=objects)
+                                               objects=objects, face_rgb=st.rgb)
                 except OSError as why:
                     # Said as the mixed export says it, not as "[Errno 13] Permission denied".
                     raise ServiceError(_cannot_write(p, why)) from why

@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Meshwright Installer - Geekatplay Studio
+title Meshwright (TM) Studio Installer - Geekatplay Studio
 cd /d "%~dp0"
 
 rem Find PowerShell. The full path is used first because a broken PATH is one of

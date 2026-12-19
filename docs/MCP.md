@@ -100,7 +100,7 @@ that `undo` takes back) or *saving* (writes a file).
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `repair` | `strict_watertight=true`, `force=false` | Staged repair pipeline, verified afterwards |
+| `repair` | `strict_watertight=true`, `force=false`, `voxel_pitch=0`, `max_passes=3` | Staged repair pipeline, verified afterwards. `voxel_pitch` is the cube size of the last-resort rebuild (0 = chosen for the model) |
 | `make_printable` | `printer_id`, `steps`, `fix_scale=false`, `longest_mm`, `material`, `infill_percent`, `price_per_kg`, `price_per_litre`, `slicer_id`, `holds` | Repair, size, walls, flat base, colours, print check and cost in order (`steps` picks some, always run in the order repair, scale, walls, orient, base, fit, hollow, colours, check, cost, slicer). `base` cuts a sliver (at most 2 mm) off the bottom of a filament model that only touches the bed, so it stands flat (see `check_base`). Run only when listed: `orient` turns the model the way up that needs the fewest supports; `fit` cuts a model too big for the printer into parts that fit and lays them out; `hollow` hollows it for resin; `slicer` opens it in a slicer of the printer's kind (`slicer_id` from `list_slicers`, else the first found). `colours` (run by default) paints a coloured model that is not painted yet with as many filaments as the printer holds (`holds`: as its owner set it; 0 for as sold); a paint already on the model stays. `slicer` does not open a model after a failed step, a size that looks wrong, or a check that found it too big. Each change is its own state, and each step reports `changes`, the presses of Undo it takes; reports each step's status and before/after. The size changes only with `fix_scale` (wrong units) or `longest_mm`. `flow.partway` is true when it was stopped between two passes of a step and kept what that step had done |
 | `fix_slivers` | `min_angle_deg=1.0`, `force=false` | Collapse needles, flip caps |
 | `simplify` | `keep_fraction=0.5`, `force`, `rebake` | Quadric decimation by ratio; `rebake` re-paints the texture onto a fresh layout |
@@ -144,7 +144,7 @@ that `undo` takes back) or *saving* (writes a file).
 | `thicken_walls` | `min_wall_mm`, `nozzle_mm`, `force` | Thicken thin walls, a gentle step per call |
 | `fix_ring` | `target_us` or `target_iso`, `comfort`, `bevel_mm`, … | True a ring's bore to a size (needs Blender) |
 | `unwrap_uvs` | `force` | A fresh UV layout |
-| `make_textures` | `image_path`, `normal_strength`, `metallic`, … | A full PBR texture set from one image |
+| `make_textures` | `image_path`, `normal_strength`, `metallic`, `opengl_normal=true`, `ao_intensity=1`, … | A full PBR texture set from one image |
 | `reload_textures` | `folder` | Read edited texture maps back |
 | `reduce_colours` | `count=4`, `mode`, `filaments=[hex]`, `min_detail_mm`, `priority` | Paint in filament colours for a multi-colour printer |
 | `colours_from_picture` | `path`, `count=0`, `min_detail_mm=0.8` | Paint in only the colours of a reference picture (a PNG, JPEG or WebP of the figure on a plain background), placed where the picture shows them: the model's outline is fitted to the picture, and what it cannot show takes its region's colour. `count` 0 = as many as the picture has. When the fit or the colours disagree (another figure, a mirrored picture) each model colour gets the most alike picture colour, with a note. `picture`: colours, `fit_iou`, `visible_share`, `method` (`place` / `likeness`), pose. One undo step |

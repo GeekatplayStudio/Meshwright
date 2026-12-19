@@ -46,12 +46,12 @@ VSVersionInfo(
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Geekatplay Studio'),
-      StringStruct('FileDescription', 'Meshwright - mesh analysis and repair for 3D printing'),
+      StringStruct('FileDescription', 'Meshwright\u2122 Studio - mesh analysis and repair for 3D printing'),
       StringStruct('FileVersion', '{dotted}'),
       StringStruct('InternalName', 'Meshwright'),
-      StringStruct('LegalCopyright', 'Copyright (c) Geekatplay Studio - Vladimir Chopine'),
+      StringStruct('LegalCopyright', 'Copyright \u00a9 2026 Geekatplay Studio - Vladimir Chopine'),
       StringStruct('OriginalFilename', 'Meshwright.exe'),
-      StringStruct('ProductName', 'Meshwright'),
+      StringStruct('ProductName', 'Meshwright\u2122 Studio'),
       StringStruct('ProductVersion', '{__version__}')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ])
@@ -118,7 +118,8 @@ def notices(edition):
     gpl = [n for n in entries if n.lower() in GPL_ENGINES]
     lines = [
         "MESHWRIGHT - THIRD-PARTY NOTICES",
-        f"Meshwright {__version__}, {edition} edition. Copyright (c) Geekatplay Studio - Vladimir Chopine.",
+        f"Meshwright (TM) Studio {__version__}, {edition} edition. Copyright (c) 2026 Geekatplay Studio - Vladimir Chopine.",
+        "Meshwright and Meshwright Studio are trademarks of Geekatplay Studio.",
         "Meshwright itself is released under the MIT licence (see LICENSE).",
         "",
         "This program bundles the open-source components listed below. Each is used under its own",

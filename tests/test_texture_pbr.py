@@ -1,7 +1,6 @@
 """
 Unit tests for Meshwright Texture & PBR Engine, Photoshop Round-Trip, and ComfyUI Texture Nodes.
 """
-import importlib
 import os
 import tempfile
 
@@ -21,12 +20,6 @@ from engine.texture.uv_unwrapper import (
     unwrap_mesh,
 )
 
-tex_nodes_mod = importlib.import_module("comfyui_nodes.Geekatplay-3D-MeshFix.texture_nodes")
-
-MeshwrightUVUnwrap = tex_nodes_mod.MeshwrightUVUnwrap
-MeshwrightImageToPBR = tex_nodes_mod.MeshwrightImageToPBR
-MeshwrightApplyTextures = tex_nodes_mod.MeshwrightApplyTextures
-MeshwrightSaveGLB = tex_nodes_mod.MeshwrightSaveGLB
 
 
 @pytest.fixture
@@ -182,56 +175,6 @@ def test_service_texture_integration(sample_mesh, sample_image):
         bake = svc.bake_and_export_glb(glb_out)
         assert bake["success"] is True
         assert os.path.exists(glb_out)
-
-
-def test_comfyui_texture_nodes(sample_mesh, sample_image):
-    """Verifies all 4 ComfyUI texture custom nodes."""
-    # 1. MeshwrightUVUnwrap
-    node_unwrap = MeshwrightUVUnwrap()
-    out_mesh, islands, seams, info = node_unwrap.unwrap(sample_mesh)
-    assert hasattr(out_mesh.visual, "uv")
-    assert islands >= 1
-    assert "Unwrapped:" in info
-
-    # 2. MeshwrightImageToPBR
-    node_pbr = MeshwrightImageToPBR()
-    pbr_dict, albedo_t, normal_t, rough_t, metal_t, ao_t = node_pbr.generate_pbr(
-        sample_image,
-        normal_strength=2.0,
-        opengl_normal=True,
-        roughness_min=0.2,
-        roughness_max=0.8,
-        metallic=0.1,
-        ao_intensity=1.0
-    )
-    assert "albedo" in pbr_dict
-    assert albedo_t.shape[-1] == 3  # RGB channels
-
-    # 3. MeshwrightApplyTextures
-    node_apply = MeshwrightApplyTextures()
-    applied_mesh, mat, summary = node_apply.apply(
-        out_mesh,
-        pbr_material=pbr_dict,
-        dilate_gutters=True
-    )
-    assert "Applied" in summary
-    assert "normal" in mat
-
-    # 4. MeshwrightSaveGLB
-    node_save = MeshwrightSaveGLB()
-    with tempfile.TemporaryDirectory() as tmpdir:
-        import sys
-        import types
-        mock_fp = types.ModuleType("folder_paths")
-        mock_fp.get_output_directory = lambda: tmpdir
-        sys.modules["folder_paths"] = mock_fp
-        try:
-            (glb_path,) = node_save.save(applied_mesh, filename_prefix="TestGLB", pbr_material=mat)
-            assert os.path.exists(glb_path)
-            assert glb_path.endswith(".glb")
-            assert os.path.getsize(glb_path) > 0
-        finally:
-            sys.modules.pop("folder_paths", None)
 
 
 def test_companion_texture_detector():

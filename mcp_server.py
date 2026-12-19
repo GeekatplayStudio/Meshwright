@@ -655,10 +655,12 @@ async def states(ctx: Context) -> str:
 
 # ====================================================================== fixing
 @mcp.tool(**_hints("Repair", **EDIT))
-async def repair(ctx: Context, strict_watertight: bool = True, force: bool = False) -> str:
+async def repair(ctx: Context, strict_watertight: bool = True, force: bool = False, voxel_pitch: float = 0.0,
+                 max_passes: int = 3) -> str:
     """Run the staged repair pipeline (cleanup, orientation, hole filling, MeshFix, MeshLab, Manifold3D,
-    voxel remesh as last resort). Rejected automatically if it would make things worse unless force=True."""
-    return await _run(ctx, service.repair, strict_watertight, force, heavy="repair")
+    voxel remesh as last resort). Rejected automatically if it would make things worse unless force=True.
+    voxel_pitch: voxel size of that last resort, in the model's units (0 = chosen for it). max_passes: 1 to 10."""
+    return await _run(ctx, service.repair, strict_watertight, force, voxel_pitch, max_passes, heavy="repair")
 
 
 @mcp.tool(**_hints("Fix sliver triangles", **EDIT))
@@ -1014,10 +1016,12 @@ async def unwrap_uvs(ctx: Context, force: bool = False) -> str:
 
 @mcp.tool(**_hints("Textures from a photo", **EDIT))
 async def make_textures(image_path: str, ctx: Context, normal_strength: float = 2.5, metallic: float = 0.0,
-                        min_roughness: float = 0.2, max_roughness: float = 0.85, tileable: bool = False) -> str:
-    """Make a full PBR texture set (colour, normal, roughness, metallic, AO, height) from one image file."""
-    return await _run(ctx, service.generate_pbr_textures, image_path, normal_strength, True, min_roughness,
-                      max_roughness, metallic, 1.0, tileable, heavy="pbr_gen")
+                        min_roughness: float = 0.2, max_roughness: float = 0.85, tileable: bool = False,
+                        opengl_normal: bool = True, ao_intensity: float = 1.0) -> str:
+    """Make a full PBR texture set (colour, normal, roughness, metallic, AO, height) from one image file.
+    opengl_normal=False makes a DirectX normal map (green the other way up)."""
+    return await _run(ctx, service.generate_pbr_textures, image_path, normal_strength, opengl_normal, min_roughness,
+                      max_roughness, metallic, ao_intensity, tileable, heavy="pbr_gen")
 
 
 @mcp.tool(**_hints("Reload edited textures", **EDIT))

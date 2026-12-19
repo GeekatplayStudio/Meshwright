@@ -1,0 +1,489 @@
+{
+  "id": "202b7c5f-6fdd-5183-bb9d-25364d5b8b5c",
+  "revision": 0,
+  "last_node_id": 8,
+  "last_link_id": 6,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "MarkdownNote",
+      "pos": [
+        -620,
+        -60
+      ],
+      "size": [
+        540,
+        640
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "widgets_values": [
+        "# Colour print: filament colours or full colour\n\n**Geekatplay Studio - Vladimir Chopine**\n\n[geekatplay.com](https://geekatplay.com) · [YouTube](https://www.youtube.com/@geekatplay) · [Meshwright on GitHub](https://github.com/GeekatplayStudio/Meshwright)\n\nTakes a coloured model and saves it ready for a multi-colour printer, two ways at once.\n\n## Do this\n\n1. Press **Run** to try it with the small rocket that comes with the nodes, or type your own model's path in **Load 3D Model**. It needs a texture or colours of its own.\n2. Choose your printer in each node.\n3. Open the 3MF you like better from `output/Meshwright`.\n\n## The two ways\n\n- **Filament colours**: one spool for each colour. Type the colours you own in `my_filaments`, or leave it empty.\n- **Full colour**: every colour is mixed from a few spools (cyan, magenta, yellow, white, black), layer by layer. It needs a printer that holds several filaments and Bambu Studio 2.9.2 or PrusaSlicer 2.9.6, or later.\n\nDelete or bypass (Ctrl+B) the one you do not need.\n\n## What you need\n\nMeshwright installed on this computer: these nodes run it in the background, with no window. Nothing to download besides it, and nothing leaves your computer."
+      ],
+      "title": "How to use",
+      "color": "#163742",
+      "bgcolor": "#1F4C5B"
+    },
+    {
+      "id": 2,
+      "type": "MeshwrightLoadModel",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        420,
+        160
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "mesh",
+          "type": "MESH",
+          "links": []
+        },
+        {
+          "name": "diagnostics",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightLoadModel"
+      },
+      "widgets_values": [
+        "sample_rocket.glb"
+      ],
+      "color": "#1A4552",
+      "bgcolor": "#235B6B"
+    },
+    {
+      "id": 3,
+      "type": "MeshwrightMakePrintable",
+      "pos": [
+        530,
+        0
+      ],
+      "size": [
+        560,
+        240
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "mesh",
+          "type": "MESH",
+          "links": []
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "ready",
+          "type": "BOOLEAN",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": [
+            3,
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightMakePrintable"
+      },
+      "widgets_values": [
+        "Bambu Lab P1S",
+        90.0,
+        false,
+        false,
+        "PLA"
+      ],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 4,
+      "type": "MeshwrightTextDisplay",
+      "pos": [
+        530,
+        320
+      ],
+      "size": [
+        560,
+        420
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightTextDisplay"
+      },
+      "widgets_values": [],
+      "title": "What was done",
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 5,
+      "type": "MeshwrightColourPrint",
+      "pos": [
+        1200,
+        0
+      ],
+      "size": [
+        560,
+        860
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 3
+        },
+        {
+          "name": "picture",
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "file_path",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "preview_image",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightColourPrint"
+      },
+      "widgets_values": [
+        "Bambu Lab P1S",
+        "filament colours",
+        4,
+        "",
+        "Bambu Studio 2.9.2 or later",
+        0.8,
+        "Meshwright/filament_colours"
+      ],
+      "color": "#154234",
+      "bgcolor": "#1E5E4A"
+    },
+    {
+      "id": 6,
+      "type": "MeshwrightTextDisplay",
+      "pos": [
+        1200,
+        940
+      ],
+      "size": [
+        560,
+        420
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightTextDisplay"
+      },
+      "widgets_values": [],
+      "title": "Filaments",
+      "color": "#154234",
+      "bgcolor": "#1E5E4A"
+    },
+    {
+      "id": 7,
+      "type": "MeshwrightColourPrint",
+      "pos": [
+        1870,
+        0
+      ],
+      "size": [
+        560,
+        860
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 5
+        },
+        {
+          "name": "picture",
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "file_path",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "preview_image",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightColourPrint"
+      },
+      "widgets_values": [
+        "Bambu Lab P1S",
+        "full colour (mixed filaments)",
+        0,
+        "",
+        "Bambu Studio 2.9.2 or later",
+        0.8,
+        "Meshwright/full_colour"
+      ],
+      "color": "#38285C",
+      "bgcolor": "#4C367D"
+    },
+    {
+      "id": 8,
+      "type": "MeshwrightTextDisplay",
+      "pos": [
+        1870,
+        940
+      ],
+      "size": [
+        560,
+        420
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightTextDisplay"
+      },
+      "widgets_values": [],
+      "title": "Mixes and slicer steps",
+      "color": "#38285C",
+      "bgcolor": "#4C367D"
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      2,
+      3,
+      0,
+      "FILE_3D"
+    ],
+    [
+      2,
+      3,
+      1,
+      4,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      3,
+      3,
+      5,
+      0,
+      "FILE_3D"
+    ],
+    [
+      4,
+      5,
+      2,
+      6,
+      0,
+      "STRING"
+    ],
+    [
+      5,
+      3,
+      3,
+      7,
+      0,
+      "FILE_3D"
+    ],
+    [
+      6,
+      7,
+      2,
+      8,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1. START HERE - Open a coloured model",
+      "bounding": [
+        -30,
+        -110,
+        480,
+        320
+      ],
+      "color": "#86A5AE",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2. Make it printable",
+      "bounding": [
+        500,
+        -110,
+        620,
+        900
+      ],
+      "color": "#87B0A9",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "3. Filament colours",
+      "bounding": [
+        1170,
+        -110,
+        620,
+        1520
+      ],
+      "color": "#83A69B",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "4. Full colour",
+      "bounding": [
+        1840,
+        -110,
+        620,
+        1520
+      ],
+      "color": "#9D90B8",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.5,
+      "offset": [
+        680,
+        160
+      ]
+    },
+    "workflowRendererVersion": "LG",
+    "geekatplay_brand": {
+      "studio": "Geekatplay Studio - Vladimir Chopine",
+      "author": "Vladimir Chopine",
+      "website": "https://geekatplay.com",
+      "youtube": "https://www.youtube.com/@geekatplay",
+      "suite": "Meshwright Studio"
+    }
+  },
+  "version": 0.4
+}

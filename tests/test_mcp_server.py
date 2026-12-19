@@ -588,3 +588,15 @@ def test_the_picture_fit_comes_back_without_its_image():
     """The outline drawn over the picture is for the window; an assistant gets the numbers."""
     out = mcp_server._strip({"picture": {"fit_iou": 0.95, "method": "place", "overlay_png": "data:image/png;base64,AAAA"}})
     assert out["picture"] == {"fit_iou": 0.95, "method": "place"}
+
+
+def test_repair_passes_its_voxel_size_and_passes_on(monkeypatch):
+    seen = []
+
+    async def work(client):
+        monkeypatch.setattr(mcp_server.service, "repair", lambda *a, **k: seen.append((a, k)) or {"success": True})
+        await _json(client, "repair", {"voxel_pitch": 0.4, "max_passes": 5})
+
+    _session(work)
+    args, kwargs = seen[0]
+    assert 0.4 in (*args, *kwargs.values()) and 5 in (*args, *kwargs.values())

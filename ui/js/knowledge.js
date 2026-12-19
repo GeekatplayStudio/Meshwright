@@ -1,5 +1,6 @@
 /*
- * The filament and resin guide, opened from the ? (Help) button: what each kind of
+ * The filament and resin guide, opened from Pick the right filament (pickfilament.js) and
+ * from the ? (Help) button: what each kind of
  * material is good for, the products we hold figures for, and those products side by
  * side (engine/knowledge.py, through knowledge_library and knowledge_compare).
  *
@@ -356,8 +357,13 @@
         try { ready = await load(); } catch { /* said below */ }
         if (!ready) { $('knPage').innerHTML = '<p class="kn-none">The guide could not be opened. Please restart Meshwright.</p>'; return; }
         if (where.view) view = where.view;
-        if (where.kind && types[where.kind]) kind = where.kind;
+        if (where.kind && types[where.kind]) {
+            kind = where.kind;
+            $('knSearch').value = $('knForm').value = '';           // or the list might not hold it
+        }
         draw();
+        const now = where.kind && $('knList').querySelector('[aria-current]');
+        if (now) now.scrollIntoView({ block: 'nearest' });
         $(view === 'compare' ? 'knTabCompare' : view === 'fit' ? 'knTabFit' : 'knSearch').focus({ preventScroll: true });
     }
 

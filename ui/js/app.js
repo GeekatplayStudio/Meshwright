@@ -773,11 +773,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const defaultPath = detected.length ? detected[0] : '';
         const bodyHtml = `
-            <p>Install the <strong>Geekatplay-3D-MeshFix</strong> custom nodes into ComfyUI so you can load, repair, reduce, and preview 3D meshes inside ComfyUI workflows.</p>
+            <p>Install the <strong>Geekatplay-3D-MeshFix</strong> nodes into ComfyUI, to repair a model, prepare it for your printer, turn its colours into filaments, hollow it or give it a plinth inside a workflow. The nodes use this Meshwright in the background.</p>
             <div style="margin: 16px 0;">
                 <label style="display:block;margin-bottom:6px;font-size:13px;font-weight:600;">ComfyUI Directory (or custom_nodes folder):</label>
                 <div style="display:flex;gap:8px;margin-bottom:8px;">
-                    <input id="comfyPathInput" type="text" style="flex:1;padding:8px 10px;background:rgba(255,255,255,0.06);color:inherit;border:1px solid rgba(255,255,255,0.15);border-radius:4px;font-family:monospace;font-size:12px;" value="${defaultPath.replace(/\\/g, '\\\\')}" placeholder="e.g. D:\\ComfyUI">
+                    <input id="comfyPathInput" type="text" style="flex:1;padding:8px 10px;background:rgba(255,255,255,0.06);color:inherit;border:1px solid rgba(255,255,255,0.15);border-radius:4px;font-family:monospace;font-size:12px;" value="${defaultPath.replace(/"/g, '&quot;')}" placeholder="e.g. D:\\ComfyUI">
                     <button id="btnBrowseComfy" class="btn">Browse…</button>
                 </div>
                 ${detected.length > 1 ? `
@@ -787,7 +787,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                 ` : ''}
             </div>
-            <p class="hint">Creates <code>Geekatplay-3D-MeshFix</code> in <code>custom_nodes</code> and copies sample workflow <code>mesh_fix_workflow.json</code>.</p>
+            <p class="hint">Creates <code>Geekatplay-3D-MeshFix</code> in <code>custom_nodes</code>, with five ready workflows.</p>
             <div class="comfy-watch">
                 <p class="hint">Want every model ComfyUI makes to open here by itself? Watch its output folder while Meshwright is open.</p>
                 <button type="button" id="btnComfyWatch" class="btn small">Watch ComfyUI's output folder…</button>
@@ -813,7 +813,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             toast('comfy-ok', {
                                 kind: 'ok',
                                 title: 'ComfyUI Nodes Installed',
-                                body: `Installed to ${res.destination}. Drag & drop mesh_fix_workflow.json into ComfyUI to try it!`,
+                                body: `Installed to ${res.destination}. Restart ComfyUI, then open Templates and choose Geekatplay-3D-MeshFix to try a workflow.`,
                                 ms: 12000
                             });
                         } else {

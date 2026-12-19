@@ -1,0 +1,1054 @@
+{
+  "id": "3a99c8d3-4c08-52c8-ab29-95a0f74f4572",
+  "revision": 0,
+  "last_node_id": 17,
+  "last_link_id": 20,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "MarkdownNote",
+      "pos": [
+        -620,
+        -60
+      ],
+      "size": [
+        540,
+        640
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "widgets_values": [
+        "# One picture to a coloured 3D print\n\n**Geekatplay Studio - Vladimir Chopine**\n\n[geekatplay.com](https://geekatplay.com) · [YouTube](https://www.youtube.com/@geekatplay) · [Meshwright on GitHub](https://github.com/GeekatplayStudio/Meshwright)\n\nMakes a 3D model from a picture, prepares it for your printer, and paints it in the picture's own colours.\n\n## Do this\n\n1. Choose a **picture**: one figure or object, seen whole, on a plain background.\n2. In **Make Printable** choose your printer and how tall it should be.\n3. In **Colour Print** set how many filaments you want to use.\n4. Press **Run**, then open the 3MF from `output/Meshwright` in your slicer.\n\n## Good to know\n\n- The back of the model is not in the picture: it takes the colours of the part it belongs to.\n- Another image-to-3D node works too: connect its mesh or 3D file to **Fix Mesh**. If it makes a texture, leave `picture` in Colour Print unconnected and the texture is used.\n\n## What you need\n\nMeshwright installed on this computer: these nodes run it in the background, with no window. Nothing to download besides it, and nothing leaves your computer.\n\n## Model to download once\n\n- [hunyuan_3d_v2.1.safetensors](https://huggingface.co/Comfy-Org/hunyuan3D_2.1_repackaged/resolve/main/hunyuan_3d_v2.1.safetensors) goes in `models/checkpoints/`"
+      ],
+      "title": "How to use",
+      "color": "#163742",
+      "bgcolor": "#1F4C5B"
+    },
+    {
+      "id": 2,
+      "type": "LoadImage",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        420,
+        480
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            2,
+            16
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "title": "Picture of one figure",
+      "color": "#1A4552",
+      "bgcolor": "#235B6B"
+    },
+    {
+      "id": 3,
+      "type": "ImageOnlyCheckpointLoader",
+      "pos": [
+        530,
+        0
+      ],
+      "size": [
+        360,
+        110
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "CLIP_VISION",
+          "type": "CLIP_VISION",
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageOnlyCheckpointLoader"
+      },
+      "widgets_values": [
+        "hunyuan_3d_v2.1.safetensors"
+      ],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 4,
+      "type": "CLIPVisionEncode",
+      "pos": [
+        940,
+        0
+      ],
+      "size": [
+        360,
+        110
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip_vision",
+          "type": "CLIP_VISION",
+          "link": 1
+        },
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CLIP_VISION_OUTPUT",
+          "type": "CLIP_VISION_OUTPUT",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPVisionEncode"
+      },
+      "widgets_values": [
+        "center"
+      ],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 5,
+      "type": "Hunyuan3Dv2Conditioning",
+      "pos": [
+        530,
+        190
+      ],
+      "size": [
+        360,
+        80
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip_vision_output",
+          "type": "CLIP_VISION_OUTPUT",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "Hunyuan3Dv2Conditioning"
+      },
+      "widgets_values": [],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 6,
+      "type": "ModelSamplingAuraFlow",
+      "pos": [
+        940,
+        190
+      ],
+      "size": [
+        360,
+        80
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ModelSamplingAuraFlow"
+      },
+      "widgets_values": [
+        1.0
+      ],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 7,
+      "type": "EmptyLatentHunyuan3Dv2",
+      "pos": [
+        530,
+        350
+      ],
+      "size": [
+        360,
+        280
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            8
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "EmptyLatentHunyuan3Dv2"
+      },
+      "widgets_values": [
+        4096,
+        1
+      ],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 8,
+      "type": "KSampler",
+      "pos": [
+        940,
+        350
+      ],
+      "size": [
+        360,
+        280
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 5
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 6
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 7
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "widgets_values": [
+        42,
+        "fixed",
+        30,
+        5.0,
+        "euler",
+        "normal",
+        1.0
+      ],
+      "title": "Make the shape",
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 9,
+      "type": "VAEDecodeHunyuan3D",
+      "pos": [
+        530,
+        710
+      ],
+      "size": [
+        360,
+        110
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 9
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VOXEL",
+          "type": "VOXEL",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecodeHunyuan3D"
+      },
+      "widgets_values": [
+        8000,
+        256
+      ],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 10,
+      "type": "VoxelToMesh",
+      "pos": [
+        940,
+        710
+      ],
+      "size": [
+        360,
+        110
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "voxel",
+          "type": "VOXEL",
+          "link": 11
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MESH",
+          "type": "MESH",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VoxelToMesh"
+      },
+      "widgets_values": [
+        "surface net",
+        0.6
+      ],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 11,
+      "type": "MeshwrightFixMesh",
+      "pos": [
+        1410,
+        0
+      ],
+      "size": [
+        560,
+        330
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 12
+        }
+      ],
+      "outputs": [
+        {
+          "name": "mesh",
+          "type": "MESH",
+          "links": [
+            13
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "summary",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "is_watertight",
+          "type": "BOOLEAN",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightFixMesh"
+      },
+      "widgets_values": [
+        true,
+        false,
+        1.0,
+        0.0,
+        3,
+        false,
+        "largest piece only"
+      ],
+      "color": "#154234",
+      "bgcolor": "#1E5E4A"
+    },
+    {
+      "id": 12,
+      "type": "MeshwrightMakePrintable",
+      "pos": [
+        1410,
+        410
+      ],
+      "size": [
+        560,
+        240
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "name": "mesh",
+          "type": "MESH",
+          "links": []
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            14
+          ]
+        },
+        {
+          "name": "ready",
+          "type": "BOOLEAN",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": [
+            15,
+            18
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightMakePrintable"
+      },
+      "widgets_values": [
+        "Bambu Lab P1S",
+        100.0,
+        false,
+        false,
+        "PLA"
+      ],
+      "color": "#154234",
+      "bgcolor": "#1E5E4A"
+    },
+    {
+      "id": 13,
+      "type": "MeshwrightTextDisplay",
+      "pos": [
+        1410,
+        730
+      ],
+      "size": [
+        560,
+        420
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 14
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightTextDisplay"
+      },
+      "widgets_values": [],
+      "title": "What was done",
+      "color": "#154234",
+      "bgcolor": "#1E5E4A"
+    },
+    {
+      "id": 14,
+      "type": "MeshwrightColourPrint",
+      "pos": [
+        2080,
+        0
+      ],
+      "size": [
+        560,
+        860
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 15
+        },
+        {
+          "name": "picture",
+          "type": "IMAGE",
+          "link": 16
+        }
+      ],
+      "outputs": [
+        {
+          "name": "file_path",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "preview_image",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            17
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightColourPrint"
+      },
+      "widgets_values": [
+        "Bambu Lab P1S",
+        "filament colours",
+        4,
+        "",
+        "Bambu Studio 2.9.2 or later",
+        0.8,
+        "Meshwright/colour_print"
+      ],
+      "color": "#38285C",
+      "bgcolor": "#4C367D"
+    },
+    {
+      "id": 15,
+      "type": "MeshwrightTextDisplay",
+      "pos": [
+        2080,
+        940
+      ],
+      "size": [
+        560,
+        420
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 17
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightTextDisplay"
+      },
+      "widgets_values": [],
+      "title": "Filaments and slicer steps",
+      "color": "#38285C",
+      "bgcolor": "#4C367D"
+    },
+    {
+      "id": 16,
+      "type": "MeshwrightPreview3D",
+      "pos": [
+        2750,
+        0
+      ],
+      "size": [
+        620,
+        620
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "preview_image",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": [
+            19
+          ]
+        },
+        {
+          "name": "camera_info",
+          "type": "LOAD3D_CAMERA",
+          "links": [
+            20
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightPreview3D"
+      },
+      "widgets_values": [
+        "iso",
+        768
+      ],
+      "title": "Picture of the shape",
+      "color": "#1A3E57",
+      "bgcolor": "#235375"
+    },
+    {
+      "id": 17,
+      "type": "Save3DAdvanced",
+      "pos": [
+        2750,
+        700
+      ],
+      "size": [
+        620,
+        720
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "link": 19
+        },
+        {
+          "name": "camera_info",
+          "type": "LOAD3D_CAMERA",
+          "link": 20
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": []
+        },
+        {
+          "name": "model_3d_info",
+          "type": "LOAD3D_MODEL_INFO",
+          "links": []
+        },
+        {
+          "name": "camera_info",
+          "type": "LOAD3D_CAMERA",
+          "links": []
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "Save3DAdvanced"
+      },
+      "widgets_values": [
+        "Meshwright/shape",
+        "",
+        1024,
+        1024
+      ],
+      "title": "Turn it round (saves a GLB too)",
+      "color": "#1A3E57",
+      "bgcolor": "#235375"
+    }
+  ],
+  "links": [
+    [
+      1,
+      3,
+      1,
+      4,
+      0,
+      "CLIP_VISION"
+    ],
+    [
+      2,
+      2,
+      0,
+      4,
+      1,
+      "IMAGE"
+    ],
+    [
+      3,
+      4,
+      0,
+      5,
+      0,
+      "CLIP_VISION_OUTPUT"
+    ],
+    [
+      4,
+      3,
+      0,
+      6,
+      0,
+      "MODEL"
+    ],
+    [
+      5,
+      6,
+      0,
+      8,
+      0,
+      "MODEL"
+    ],
+    [
+      6,
+      5,
+      0,
+      8,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      7,
+      5,
+      1,
+      8,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      8,
+      7,
+      0,
+      8,
+      3,
+      "LATENT"
+    ],
+    [
+      9,
+      8,
+      0,
+      9,
+      0,
+      "LATENT"
+    ],
+    [
+      10,
+      3,
+      2,
+      9,
+      1,
+      "VAE"
+    ],
+    [
+      11,
+      9,
+      0,
+      10,
+      0,
+      "VOXEL"
+    ],
+    [
+      12,
+      10,
+      0,
+      11,
+      0,
+      "MESH"
+    ],
+    [
+      13,
+      11,
+      0,
+      12,
+      0,
+      "MESH"
+    ],
+    [
+      14,
+      12,
+      1,
+      13,
+      0,
+      "STRING"
+    ],
+    [
+      15,
+      12,
+      3,
+      14,
+      0,
+      "FILE_3D"
+    ],
+    [
+      16,
+      2,
+      0,
+      14,
+      1,
+      "IMAGE"
+    ],
+    [
+      17,
+      14,
+      2,
+      15,
+      0,
+      "STRING"
+    ],
+    [
+      18,
+      12,
+      3,
+      16,
+      0,
+      "FILE_3D"
+    ],
+    [
+      19,
+      16,
+      1,
+      17,
+      0,
+      "FILE_3D"
+    ],
+    [
+      20,
+      16,
+      2,
+      17,
+      1,
+      "LOAD3D_CAMERA"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1. START HERE - Your picture",
+      "bounding": [
+        -30,
+        -110,
+        480,
+        640
+      ],
+      "color": "#86A5AE",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2. Picture to 3D (Hunyuan3D 2.1)",
+      "bounding": [
+        500,
+        -110,
+        830,
+        980
+      ],
+      "color": "#87B0A9",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "3. Make it printable",
+      "bounding": [
+        1380,
+        -110,
+        620,
+        1310
+      ],
+      "color": "#83A69B",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "4. Colour it",
+      "bounding": [
+        2050,
+        -110,
+        620,
+        1520
+      ],
+      "color": "#9D90B8",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "5. See the shape",
+      "bounding": [
+        2720,
+        -110,
+        680,
+        1580
+      ],
+      "color": "#86A0B3",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.42,
+      "offset": [
+        680,
+        160
+      ]
+    },
+    "workflowRendererVersion": "LG",
+    "geekatplay_brand": {
+      "studio": "Geekatplay Studio - Vladimir Chopine",
+      "author": "Vladimir Chopine",
+      "website": "https://geekatplay.com",
+      "youtube": "https://www.youtube.com/@geekatplay",
+      "suite": "Meshwright Studio"
+    }
+  },
+  "version": 0.4
+}

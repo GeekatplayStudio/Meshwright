@@ -2,6 +2,45 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.28.0] - 2026-12-19
+
+**Meshwright™ Studio, and new ComfyUI nodes: from one picture to a coloured 3D print inside a workflow.**
+
+### Changed
+- **Meshwright is now Meshwright™ Studio.** The new name is on the start screen, the window, the About
+  box, the installer and the guides. The program file, its folders, its shortcuts and the download
+  address keep the name Meshwright, so updating works as before and nothing has to be moved.
+- Copyright (© 2026 Geekatplay Studio) and the trademark are stated in the program, the installer, the
+  README and the guides.
+
+- **The ComfyUI nodes are rebuilt for today's ComfyUI.** They now run the Meshwright on your computer in the
+  background, so they give the same result as the program and need nothing added to ComfyUI's Python. They
+  take and give ComfyUI's own meshes and 3D files, so they connect to any other 3D node, and the texture
+  stays on the model. Before, they failed on ComfyUI's own meshes, and did not work at all with a
+  Meshwright installed by Setup. Workflows you saved earlier still open: every node, setting and output is
+  where it was. To get them: **ComfyUI Nodes** at the top, **Install Nodes**, restart ComfyUI.
+- The ComfyUI Nodes window finds ComfyUI on every disk in the computer, not only C, D and E.
+
+### Added
+- **Five new ComfyUI nodes**: Make Printable, Print Check, Colour Print (filament colours, full colour, or the
+  colours of a picture), Hollow and Plinth. Fix Mesh can keep only the largest piece, and 3D Preview gives a
+  camera that sees the whole model.
+- **Five ready workflows** in ComfyUI's Templates, with notes: repair a model, one picture to a coloured 3D
+  print, colour print, resin figure, and picture to texture maps.
+- **Pick the right filament**, a new card in Before you print. Choose what matters most for the part (easy to
+  print, knocks, outdoors, heat, bends like rubber, fine detail) and the filament and resin guide opens at the
+  material that suits it. From the same card: check what suits this model, compare products, see the colours
+  loaded on your printer, and paint the model in only those. The guide was only behind **?** before.
+- For assistants (MCP): `repair` takes `voxel_pitch` and `max_passes`, and `make_textures` takes `opengl_normal`
+  and `ao_intensity`.
+- **The story so far**, in the About box and at the end of the user guide: how Meshwright began and
+  how it became Meshwright Studio.
+
+### Fixed
+- A model coloured by its points, with no texture, keeps its colours when saved as GLB, glTF or PLY. They were
+  left out before.
+- A GLB that has both a material and point colours, as Blender and ComfyUI write them, opens in its colours.
+
 ## [2.27.0] - 2026-12-18
 
 **Colours from a picture: paint a model in only the colours of the picture it was made from, in the

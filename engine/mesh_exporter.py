@@ -12,6 +12,7 @@ from engine.texture import uv_channel as UV
 # a textured model exported to those is silently geometry-only — which is correct,
 # and is what a slicer wants anyway.
 UV_CAPABLE = ("obj", "glb", "gltf")
+POINT_COLOURS = ("glb", "gltf", "ply")          # these carry a colour per point
 
 
 # File types are the names understood by trimesh's exporter.  FBX is
@@ -179,7 +180,7 @@ def _prepare(mesh: trimesh.Trimesh, scale_unit: str = "mm", align_origin: bool =
 
 def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str = "stl",
                      scale_unit: str = "mm", align_origin: bool = True,
-                     corner_uv=None, material=None, objects=None) -> dict:
+                     corner_uv=None, material=None, objects=None, face_rgb=None) -> dict:
     """
     Export a prepared mesh in one of the formats supported by trimesh.
 
@@ -189,6 +190,9 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
 
     `objects` (3MF only): lists of face numbers, one per part, each written as an
     object of its own, where it lies.
+
+    `face_rgb`: the colours of a model with no texture, one per face. GLB, glTF and
+    PLY keep them, as colours on their points.
     """
     label, file_type = EXPORT_FORMATS[export_format]
 
@@ -220,6 +224,10 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
     if laid_down:
         axes.to_y_up(export_mesh)
 
+    coloured = None
+    if face_rgb is not None and not textured and export_format in POINT_COLOURS and len(face_rgb) == len(export_mesh.faces):
+        coloured = _coloured_points(export_mesh, face_rgb)
+
     out_dir = os.path.dirname(output_path)
     if out_dir and not os.path.isdir(out_dir):
         os.makedirs(out_dir, exist_ok=True)
@@ -228,13 +236,13 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
         if export_format == "gltf":
             # A glTF is several files written by name beside each other; it cannot be
             # swapped in as one, so it is written in place.
-            export_mesh.export(output_path, file_type=file_type)
+            (coloured or export_mesh).export(output_path, file_type=file_type)
         else:
             with atomic_file.replacing(output_path) as part:
                 if objects is not None and export_format == "3mf":
                     _parts_scene(export_mesh, objects, output_path).export(part, file_type=file_type)
                 else:
-                    written = export_mesh
+                    written = coloured or export_mesh
                     if file_type == "stl":
                         from engine.colour_export import lost_in_stl
 
@@ -252,6 +260,19 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
     out = _summary(export_mesh, output_path, label, textured, material, facts)
     if left_out:
         out["face_count"] -= left_out
+    return out
+
+
+def _coloured_points(mesh: trimesh.Trimesh, face_rgb) -> trimesh.Trimesh:
+    """A copy for the file with the faces' colours on its points: a point where colours
+    meet is written once for each, so every face keeps exactly its own."""
+    rgb = np.asarray(face_rgb, dtype=np.int64)
+    corner = np.asarray(mesh.faces, dtype=np.int64).reshape(-1)
+    colour = np.repeat((rgb[:, 0] << 16) | (rgb[:, 1] << 8) | rgb[:, 2], 3)
+    keys, faces = np.unique((corner << 24) | colour, return_inverse=True)
+    out = trimesh.Trimesh(np.asarray(mesh.vertices)[keys >> 24], faces.reshape(-1, 3), process=False)
+    out.visual.vertex_colors = np.stack([keys >> 16 & 255, keys >> 8 & 255, keys & 255, np.full_like(keys, 255)],
+                                        axis=1).astype(np.uint8)
     return out
 
 

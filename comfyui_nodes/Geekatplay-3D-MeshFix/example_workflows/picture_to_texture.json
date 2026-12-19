@@ -1,0 +1,665 @@
+{
+  "id": "972b25cd-4fde-5283-af4b-451f84b3dfe1",
+  "revision": 0,
+  "last_node_id": 10,
+  "last_link_id": 9,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "MarkdownNote",
+      "pos": [
+        -620,
+        -60
+      ],
+      "size": [
+        540,
+        640
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "widgets_values": [
+        "# Picture to texture maps on a model\n\n**Geekatplay Studio - Vladimir Chopine**\n\n[geekatplay.com](https://geekatplay.com) · [YouTube](https://www.youtube.com/@geekatplay) · [Meshwright on GitHub](https://github.com/GeekatplayStudio/Meshwright)\n\nMakes a full set of texture maps from one picture and puts them on a model, for games, the web and other 3D programs.\n\n## Do this\n\n1. Choose a **picture** of a surface: wood, stone, cloth, rust.\n2. Press **Run** to try it on the demo model, or type your own model's path in **Load 3D Model**.\n3. Take the GLB from `output/Meshwright`. The maps are inside it.\n\n## Good to know\n\n- **UV Unwrap** gives the model a new layout. Bypass it (Ctrl+B) when your picture was painted for the layout the model has.\n- `opengl_normal` fits Blender and the web. Switch it for Unreal.\n\n## What you need\n\nMeshwright installed on this computer: these nodes run it in the background, with no window. Nothing to download besides it, and nothing leaves your computer."
+      ],
+      "title": "How to use",
+      "color": "#163742",
+      "bgcolor": "#1F4C5B"
+    },
+    {
+      "id": 2,
+      "type": "LoadImage",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        420,
+        460
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "title": "Picture of a surface",
+      "color": "#1A4552",
+      "bgcolor": "#235B6B"
+    },
+    {
+      "id": 3,
+      "type": "MeshwrightLoadModel",
+      "pos": [
+        0,
+        540
+      ],
+      "size": [
+        420,
+        160
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "mesh",
+          "type": "MESH",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "diagnostics",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightLoadModel"
+      },
+      "widgets_values": [
+        ""
+      ],
+      "color": "#1A4552",
+      "bgcolor": "#235B6B"
+    },
+    {
+      "id": 4,
+      "type": "MeshwrightImageToPBR",
+      "pos": [
+        530,
+        0
+      ],
+      "size": [
+        420,
+        340
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "pbr_material",
+          "type": "PBR_MATERIAL",
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "albedo",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "normal",
+          "type": "IMAGE",
+          "links": [
+            3
+          ]
+        },
+        {
+          "name": "roughness",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "metallic",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "ao",
+          "type": "IMAGE",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightImageToPBR"
+      },
+      "widgets_values": [
+        2.0,
+        true,
+        0.2,
+        0.85,
+        0.0,
+        1.0
+      ],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 5,
+      "type": "MeshwrightUVUnwrap",
+      "pos": [
+        530,
+        420
+      ],
+      "size": [
+        420,
+        160
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "mesh",
+          "type": "MESH",
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "island_count",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "seam_edges",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "uv_info",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightUVUnwrap"
+      },
+      "widgets_values": [],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 6,
+      "type": "PreviewImage",
+      "pos": [
+        1060,
+        0
+      ],
+      "size": [
+        400,
+        360
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 3
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "widgets_values": [],
+      "title": "Normal map",
+      "color": "#154234",
+      "bgcolor": "#1E5E4A"
+    },
+    {
+      "id": 7,
+      "type": "PreviewImage",
+      "pos": [
+        1060,
+        440
+      ],
+      "size": [
+        400,
+        360
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 4
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "widgets_values": [],
+      "title": "Roughness map",
+      "color": "#154234",
+      "bgcolor": "#1E5E4A"
+    },
+    {
+      "id": 8,
+      "type": "MeshwrightApplyTextures",
+      "pos": [
+        1570,
+        0
+      ],
+      "size": [
+        420,
+        180
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 5
+        },
+        {
+          "name": "pbr_material",
+          "type": "PBR_MATERIAL",
+          "link": 6
+        },
+        {
+          "name": "albedo",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "normal",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "roughness",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "metallic",
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "mesh",
+          "type": "MESH",
+          "links": []
+        },
+        {
+          "name": "pbr_material",
+          "type": "PBR_MATERIAL",
+          "links": []
+        },
+        {
+          "name": "summary",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightApplyTextures"
+      },
+      "widgets_values": [
+        true
+      ],
+      "color": "#38285C",
+      "bgcolor": "#4C367D"
+    },
+    {
+      "id": 9,
+      "type": "MeshwrightPreview3D",
+      "pos": [
+        2100,
+        0
+      ],
+      "size": [
+        620,
+        640
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "preview_image",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": [
+            8
+          ]
+        },
+        {
+          "name": "camera_info",
+          "type": "LOAD3D_CAMERA",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightPreview3D"
+      },
+      "widgets_values": [
+        "iso",
+        768
+      ],
+      "title": "Picture of it",
+      "color": "#1A3E57",
+      "bgcolor": "#235375"
+    },
+    {
+      "id": 10,
+      "type": "Save3DAdvanced",
+      "pos": [
+        2770,
+        0
+      ],
+      "size": [
+        620,
+        640
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "link": 8
+        },
+        {
+          "name": "camera_info",
+          "type": "LOAD3D_CAMERA",
+          "link": 9
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": []
+        },
+        {
+          "name": "model_3d_info",
+          "type": "LOAD3D_MODEL_INFO",
+          "links": []
+        },
+        {
+          "name": "camera_info",
+          "type": "LOAD3D_CAMERA",
+          "links": []
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "Save3DAdvanced"
+      },
+      "widgets_values": [
+        "Meshwright/textured",
+        "",
+        1024,
+        1024
+      ],
+      "title": "Turn it round, and save the GLB",
+      "color": "#1A3E57",
+      "bgcolor": "#235375"
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      3,
+      0,
+      5,
+      0,
+      "MESH"
+    ],
+    [
+      3,
+      4,
+      2,
+      6,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      4,
+      3,
+      7,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      5,
+      0,
+      8,
+      0,
+      "MESH"
+    ],
+    [
+      6,
+      4,
+      0,
+      8,
+      1,
+      "PBR_MATERIAL"
+    ],
+    [
+      7,
+      8,
+      3,
+      9,
+      0,
+      "FILE_3D"
+    ],
+    [
+      8,
+      9,
+      1,
+      10,
+      0,
+      "FILE_3D"
+    ],
+    [
+      9,
+      9,
+      2,
+      10,
+      1,
+      "LOAD3D_CAMERA"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1. START HERE - Picture and model",
+      "bounding": [
+        -30,
+        -110,
+        480,
+        860
+      ],
+      "color": "#86A5AE",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2. Make the maps",
+      "bounding": [
+        500,
+        -110,
+        480,
+        740
+      ],
+      "color": "#87B0A9",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "3. Look at them",
+      "bounding": [
+        1030,
+        -110,
+        460,
+        960
+      ],
+      "color": "#83A69B",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "4. Put them on",
+      "bounding": [
+        1540,
+        -110,
+        480,
+        340
+      ],
+      "color": "#9D90B8",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "5. See it and save it",
+      "bounding": [
+        2070,
+        -110,
+        1350,
+        800
+      ],
+      "color": "#86A0B3",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.55,
+      "offset": [
+        680,
+        160
+      ]
+    },
+    "workflowRendererVersion": "LG",
+    "geekatplay_brand": {
+      "studio": "Geekatplay Studio - Vladimir Chopine",
+      "author": "Vladimir Chopine",
+      "website": "https://geekatplay.com",
+      "youtube": "https://www.youtube.com/@geekatplay",
+      "suite": "Meshwright Studio"
+    }
+  },
+  "version": 0.4
+}

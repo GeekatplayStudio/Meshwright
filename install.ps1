@@ -126,7 +126,8 @@ trap {
 }
 
 Say "========================================================" Cyan
-Say "  Meshwright Installer - Geekatplay Studio" Cyan
+Say "  Meshwright (TM) Studio Installer" Cyan
+Say "  Copyright (c) 2026 Geekatplay Studio" Cyan
 Say "========================================================" Cyan
 Note "PowerShell $($PSVersionTable.PSVersion) on $([System.Environment]::OSVersion.VersionString)"
 Note "Project folder: $root"

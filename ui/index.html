@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Meshwright — Geekatplay Studio</title>
+    <title>Meshwright™ Studio — Geekatplay Studio</title>
     <link rel="icon" type="image/png" href="assets/icon.png">
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/knowledge.css">
@@ -64,6 +64,7 @@
         .yt-link small { display: block; color: var(--muted); font-size: 11px; }
         #splash a:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
         .splash-hint { margin: 18px 0 0; color: var(--muted); font-size: 11.5px; }
+        .splash-copy { margin: 10px 0 0; color: var(--muted); font-size: 10.5px; }
         .splash-hint kbd {
             font-family: var(--mono); font-size: 10.5px; padding: 0 5px; border-radius: 4px;
             background: var(--bg-3); border: 1px solid var(--line);
@@ -78,10 +79,10 @@
 <!-- Start-up splash: what Meshwright is, and how to support it. A click or tap anywhere
      but its links closes it, and so do Esc and Enter; its links open in the web browser
      and leave it up. Its script follows straight after, so it is live as soon as drawn. -->
-<div id="splash" role="dialog" aria-modal="true" aria-label="Welcome to Meshwright" aria-describedby="splashWhat" tabindex="-1">
+<div id="splash" role="dialog" aria-modal="true" aria-label="Welcome to Meshwright Studio" aria-describedby="splashWhat" tabindex="-1">
     <div class="splash-card">
         <img class="splash-mark" src="assets/icon.png" width="64" height="64" alt="">
-        <h1 class="splash-name">Meshwright <span class="splash-version" id="splashVersion"></span></h1>
+        <h1 class="splash-name">Meshwright&trade; Studio <span class="splash-version" id="splashVersion"></span></h1>
         <p class="splash-by">Made by Geekatplay Studio</p>
         <p class="splash-lead">Get your 3D models ready to print</p>
         <p class="splash-what" id="splashWhat">Meshwright checks your 3D models (OBJ, FBX, GLB, STL and more), repairs
@@ -103,6 +104,7 @@
             </div>
         </div>
         <p class="splash-hint">Click anywhere to start &middot; or press <kbd>Enter</kbd></p>
+        <p class="splash-copy">&copy; 2026 Geekatplay Studio. Meshwright&trade; is a trademark of Geekatplay Studio.</p>
     </div>
 </div>
 <script id="splashScript">
@@ -257,9 +259,9 @@
 <div class="app">
 
     <header class="topbar">
-        <button class="brand" id="btnAbout" title="About Meshwright">
+        <button class="brand" id="btnAbout" title="About Meshwright Studio">
             <img class="brand-mark" src="assets/icon.png" alt="">
-            <span class="brand-name">Meshwright</span>
+            <span class="brand-name">Meshwright&trade; Studio</span>
             <span class="brand-studio">Geekatplay Studio</span>
         </button>
         <div class="topbar-actions">
@@ -1676,6 +1678,38 @@
                     </details>
                 </section>
 
+                <!-- Pick the right filament: pickfilament.js. The way into the filament and resin guide
+                     (knowledge.js) from the place where a filament is chosen. Reads only, no undo.
+                     Printer recommendations are to come here later, as a card of their own. -->
+                <section class="card card-fold" id="cardFilament">
+                    <details id="filamentFold" data-fold="filament">
+                        <summary><h2><span id="pickTitle">Pick the right filament</span> <span class="card-sub">what suits this part</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">The material decides whether a part bends, softens in a hot car or snaps,
+                            and which colours you can get. Choose it before you slice.</p>
+                            <p class="colour-printer"><span id="pickPrinterName">No printer chosen yet.</span>
+                                <button type="button" class="link" id="btnPickPrinter">Change printer</button></p>
+
+                            <h3 class="pick-head" id="pickNeedsTitle">What matters most?</h3>
+                            <div class="pick-list" id="pickNeeds" role="group" aria-labelledby="pickNeedsTitle"></div>
+
+                            <button type="button" id="btnPickFit" class="btn btn-primary wide" title="Sorts every filament and resin into fits, fits with care and does not fit, with the reasons">Check what suits this model</button>
+                            <div class="row two">
+                                <button type="button" id="btnPickGuide" class="btn">Full guide</button>
+                                <button type="button" id="btnPickProducts" class="btn">Compare products</button>
+                            </div>
+
+                            <div id="pickSpools">
+                                <h3 class="pick-head">The colours you have</h3>
+                                <div class="pick-spools hidden" id="pickSpoolList" role="list" aria-label="Spools loaded on this printer"></div>
+                                <p class="hint" id="pickSpoolsHint"></p>
+                                <p class="pick-links"><button type="button" class="link" id="btnPickSpools">Add your spools…</button>
+                                    <button type="button" class="link" id="btnPickColours">Match the model to my spools</button></p>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- Stand for printing: stand.js. What would need supports, coloured on the model
                      (viewer.showOverhangs), and the three best ways to stand it (engine/overhang.py,
                      engine/orient_print.py). Looking changes nothing; Use this is one Undo step.
@@ -2109,7 +2143,7 @@
             </div>
 
             <footer class="panel-foot">
-                Meshwright · Geekatplay Studio · Vladimir Chopine
+                © 2026 Geekatplay Studio · Vladimir Chopine
             </footer>
         </aside>
     </main>
@@ -2121,7 +2155,7 @@
         <div class="about-head">
             <img src="assets/icon.png" alt="">
             <div>
-                <h2>Meshwright <span class="mono" id="aboutVersion"></span></h2>
+                <h2>Meshwright&trade; Studio <span class="mono" id="aboutVersion"></span></h2>
                 <p>Mesh analysis, repair and STL preparation for 3D printing</p>
                 <p class="by">Geekatplay Studio &middot; Vladimir Chopine</p>
             </div>
@@ -2161,6 +2195,13 @@
             reporting what changed, and exports a print-ready model resting on the build plate.</p>
         </section>
 
+        <section id="aboutStory">
+            <h3>The story so far</h3>
+            <p>Vladimir Chopine started this as a personal project in late 2024. In January 2026 it became Meshwright, and
+            in August 2026 it was released to everyone on GitHub. It has grown from a mesh repair tool into a full
+            workshop for 3D printing, so it is now called Meshwright&trade; Studio.</p>
+        </section>
+
         <section>
             <h3>How it works</h3>
             <ol>
@@ -2189,7 +2230,8 @@
         </section>
 
         <a class="donate" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee">&#9749; Buy me a coffee &mdash; geekatplay.gumroad.com/coffee</a>
-        <p class="small center">&copy; Geekatplay Studio &middot; Vladimir Chopine &middot; <a href="https://www.geekatplay.com" data-url="https://www.geekatplay.com">geekatplay.com</a></p>
+        <p class="small center">&copy; 2026 Geekatplay Studio &middot; Vladimir Chopine &middot; <a href="https://www.geekatplay.com" data-url="https://www.geekatplay.com">geekatplay.com</a><br>
+        Meshwright&trade; and Meshwright&trade; Studio are trademarks of Geekatplay Studio.</p>
     </div>
 </div>
 
@@ -2589,5 +2631,6 @@
 <script src="js/resources.js"></script>
 <script src="js/knowledge.js"></script>
 <script src="js/filamentfit.js"></script>
+<script src="js/pickfilament.js"></script>
 </body>
 </html>

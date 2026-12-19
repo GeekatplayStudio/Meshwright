@@ -1,6 +1,7 @@
 # Third-party licences
 
-Meshwright itself is **MIT** (see [LICENSE](../LICENSE)). It builds on the work below — with thanks
+Meshwright™ Studio itself is **MIT** (see [LICENSE](../LICENSE)), © 2026 Geekatplay Studio — Vladimir
+Chopine. Meshwright™ and Meshwright™ Studio are trademarks of Geekatplay Studio. It builds on the work below — with thanks
 to every author. Versions are whatever `pip` installs; the in-app About panel shows exactly what is
 present on your machine.
 

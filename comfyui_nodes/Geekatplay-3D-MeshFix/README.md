@@ -1,77 +1,82 @@
-# Geekatplay 3D MeshFix — ComfyUI Custom Nodes
+# Meshwright nodes for ComfyUI
 
-Custom nodes for **ComfyUI** integrating **Geekatplay Meshwright's** advanced 3D mesh analysis, staged repair, polygon reduction, and print preparation pipeline.
+**Geekatplay Studio · Vladimir Chopine** · [geekatplay.com](https://geekatplay.com) · [YouTube](https://www.youtube.com/@geekatplay)
 
----
+Repair a 3D model, get it ready for your printer, turn its colours into filaments, hollow it, give it a
+plinth with a name, and make texture maps, all inside a ComfyUI workflow. The nodes ask the
+[Meshwright](https://github.com/GeekatplayStudio/Meshwright) on your computer to do the work, in the
+background and with no window, so the result is the same as in the program. Nothing leaves your computer.
 
-## Features
+## Install
 
-- **Send to Meshwright 📤**:
-  - Opens the model in the Meshwright window, in a tab of its own. Connect a `mesh` (from these nodes
-    or ComfyUI's own 3D nodes; it is saved as a GLB under `output/meshwright/`) or a `file_path` (the
-    output of a save node, such as Hunyuan3D's `glb_path`; a path relative to ComfyUI's output folder
-    works).
-  - When Meshwright is not open, it starts it with the model (`start_meshwright`, on by default). For
-    that it reads where Meshwright is from `meshwright_config.json`, which Meshwright writes when it
-    installs the nodes.
-  - Needs nothing but Python (and trimesh, to save a mesh input), so it loads even when the other
-    nodes cannot. It talks to Meshwright on this computer only (127.0.0.1), with the password
-    Meshwright writes to `%LOCALAPPDATA%\Meshwright\inbox.json`.
-- **Meshwright Fix Mesh 🔧**:
-  - Full staged repair pipeline: Degenerate triangle cleanup, face winding unification, normal inversion fix, small hole closing, MeshFix (Attene), MeshLab non-manifold repair, Manifold3D solid reconstruction, and voxel remesh fallback.
-  - Generates detailed human-readable reports detailing every issue diagnosed before and every repair applied.
-- **Meshwright Reduce Mesh 📉**:
-  - High-performance decimation (Quadric Edge Collapse via `fast_simplification` or PyMeshLab) or Smart Retopology (QuadriFlow curvature-aligned quads or isotropic remeshing).
-  - Preserves hard edges and surface topology.
-- **Meshwright Load 3D Model 📂**:
-  - Load OBJ, FBX, GLB, GLTF, STL, PLY, 3MF, DAE, or OFF files, or built-in test demo models.
-- **Meshwright Compare & Diagnose 🔍**:
-  - Compares before and after models, outputs metric deltas (open edges, holes, non-manifold edges, readiness score), and generates a side-by-side rendered visual comparison image tensor.
-- **Meshwright Save 3D Mesh 💾**:
-  - Exports models to binary STL, OBJ, GLB, PLY, 3MF, or OFF with unit scaling and automatic build-plate resting.
-- **Meshwright 3D Preview 👁️**:
-  - CPU-rasterized shaded visual preview compatible with standard ComfyUI `Preview Image` nodes.
+1. Install Meshwright: download and run `Meshwright-…-Setup.exe` from
+   [the latest release](https://github.com/GeekatplayStudio/Meshwright/releases/latest).
+2. Open Meshwright, click **ComfyUI Nodes** at the top, check the folder, and click **Install Nodes**.
+3. Close ComfyUI and start it again.
 
----
+After updating Meshwright, do step 2 and 3 once more to get the new nodes. Workflows you saved with
+earlier versions keep working.
 
-## Installation
+Copying this folder into `ComfyUI/custom_nodes` yourself works too, when Meshwright was installed with
+Setup: the nodes find it. Nothing has to be added to ComfyUI's Python.
 
-### Automatic (Recommended)
-Run the Meshwright installer or in-app installer:
-1. In Meshwright: click **Install ComfyUI Nodes** in the desktop application or About dialog.
-2. Or run:
-   ```cmd
-   python scripts/install_comfyui_nodes.py
-   ```
-3. Or during `install.bat`: when it finds ComfyUI on the computer it asks whether to add the nodes;
-   type **Y** and press Enter. (`install.bat -ComfyUI "D:\ComfyUI"` installs them into a ComfyUI it
-   did not find by itself.)
+## Ready workflows
 
-### Manual Installation
-1. Copy this entire folder (`Geekatplay-3D-MeshFix`) into your ComfyUI custom nodes directory:
-   ```
-   ComfyUI/custom_nodes/Geekatplay-3D-MeshFix
-   ```
-2. Create or update `meshwright_config.json` inside this folder pointing to your Meshwright installation:
-   ```json
-   {
-     "meshwright_root": "C:/Path/To/Meshwright",
-     "meshwright_venv": "C:/Path/To/Meshwright/.venv"
-   }
-   ```
+In ComfyUI, open **Templates** and choose **Geekatplay-3D-MeshFix**. Each one has a note that says what to
+press, and all but the second run at once with the small models that come with the nodes.
 
----
+| Workflow | What it does |
+|---|---|
+| `mesh_fix_workflow` | Repairs a broken model, makes it lighter, shows before and after, saves an STL |
+| `image_to_3d_print` | One picture to a 3D model (Hunyuan3D 2.1) to a 3MF in the picture's own colours |
+| `colour_print` | A coloured model as filament colours, and as full colour mixed from a few spools |
+| `resin_figure` | Real size, plinth with a name, hollow with drain holes, checked and priced |
+| `picture_to_texture` | A picture to normal, roughness and other maps, put on a model |
 
-## Example Workflow
+`image_to_3d_print` needs one model file, 7.4 GB; its note has the link and the folder.
 
-A sample workflow is included in [`examples/mesh_fix_workflow.json`](./examples/mesh_fix_workflow.json):
-1. In ComfyUI, click **Load** (or drag and drop `mesh_fix_workflow.json` onto the canvas).
-2. The workflow loads a 3D model, performs staged repair, reduces polygon count, displays a side-by-side diagnostic comparison, and saves the repaired 3D file.
+## The nodes
 
----
+You find them under **Geekatplay Studio - Vladimir Chopine / Meshwright 3D**, or by double-clicking the canvas
+and typing *meshwright*.
 
-## Compatibility
+| Node | What it does |
+|---|---|
+| **Load 3D Model** | Opens OBJ, FBX, GLB, GLTF, STL, PLY, 3MF, DAE, OFF, BLEND, or a ZIP with one inside |
+| **Fix Mesh** | Meshwright's whole repair, with a report. *pieces* can keep only the largest piece |
+| **Reduce Mesh** | Fewer triangles, or new even ones; the texture is kept |
+| **Make Printable** | Repair, real size, walls, flat base, print check and cost in one step, for your printer |
+| **Print Check** | Will it print on your printer, what it costs and how long it takes; can save a web page |
+| **Colour Print** | A coloured 3MF for your slicer: a few filament colours, or full colour mixed from a few spools. Connect the picture a model was made from and its colours are used |
+| **Hollow** | Hollow for resin, with drain holes |
+| **Plinth** | A base under the figure, with a name on it |
+| **Compare** | Every measurement before and after, and both models side by side |
+| **3D Preview** | A picture of the model, and a camera that sees all of it for *Save 3D (Advanced)* |
+| **Save 3D Mesh** | STL, OBJ, GLB, PLY, 3MF or OFF |
+| **Text Display** | Shows a report on the canvas |
+| **UV Unwrap**, **Image to PBR**, **Apply PBR Textures**, **Save Baked GLB** | Texture maps from a picture, on a model |
+| **Send to Meshwright** | Opens the model in the Meshwright window, and starts Meshwright if it is closed |
 
-- Compatible with Python 3.10 – 3.13.
-- Works with standard ComfyUI `MESH` objects (`trimesh.Trimesh`, vertex/face dictionaries, and 3D file paths).
-- Compatible with ComfyUI-3D-Pack, Comfy3D, TripoSR, StableFast3D, and standard ComfyUI image preview nodes.
+Every model input takes ComfyUI's own **MESH** and **3D files**, and the trimesh models of other 3D packs.
+Every result comes out both as a mesh and as a 3D file, so it connects to any other 3D node.
+
+The turning 3D view in the workflows is ComfyUI's own *Save 3D (Advanced)*, so they need a ComfyUI from
+August 2026 or later. The nodes themselves work in older versions as well.
+
+## If something goes wrong
+
+- **The Meshwright program was not found**: open Meshwright, click **ComfyUI Nodes**, install the nodes
+  again and restart ComfyUI. This happens when Meshwright was moved or installed afterwards.
+- **A node stops with a red message**: it says what is wrong with the model and which node to put
+  before it.
+- **The first node takes a few seconds longer**: Meshwright is starting. It stays ready for ten minutes
+  after the last run, then closes.
+- **Cancel** in ComfyUI also stops Meshwright's work.
+
+## For developers
+
+`bridge.py` talks to `Meshwright --mcp` (the same [MCP server](../../docs/MCP.md) assistants use), `meshes.py`
+turns models into GLB files and back. `meshwright_config.json`, written by the installer, says where
+Meshwright is. The workflows are written by `scripts/make_comfyui_workflows.py`.
+
+© 2026 Geekatplay Studio. MIT licence. Meshwright™ is a trademark of Geekatplay Studio.

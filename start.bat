@@ -30,7 +30,8 @@ if errorlevel 1 (
 )
 
 echo ============================================================
-echo   Meshwright - Geekatplay Studio
+echo   Meshwright (TM) Studio
+echo   Copyright (c) 2026 Geekatplay Studio
 echo.
 echo   This window is the activity log. Keep it open while you
 echo   work; closing it closes Meshwright.

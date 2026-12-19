@@ -2102,7 +2102,7 @@ def main(open_paths=()):
     ui_dir = resource_path('ui')
 
     window = webview.create_window(
-        title='Meshwright — Geekatplay Studio',
+        title='Meshwright™ Studio — Geekatplay Studio',
         url=os.path.join(ui_dir, 'index.html'),
         js_api=api,
         width=1380,
@@ -2166,7 +2166,7 @@ def main(open_paths=()):
         # panel or the toolbar opens as well (ui/js/app.js shows where it will go).
         window.dom.document.on('drop', on_drop)
         _set_window_icon(window.title, os.path.join(ui_dir, 'assets', 'icon.ico'))
-        log("Meshwright ready — Geekatplay Studio")
+        log("Meshwright™ Studio ready — © 2026 Geekatplay Studio")
         sessions = MeshService.recoverable_sessions()
         if sessions:
             window.evaluate_js(f"window.meshwright.offerRecovery({json.dumps(sessions)})")

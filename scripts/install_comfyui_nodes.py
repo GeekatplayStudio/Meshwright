@@ -3,6 +3,7 @@ Meshwright ComfyUI Custom Node Installer — Geekatplay Studio
 Installs the Geekatplay-3D-MeshFix custom node package into ComfyUI's custom_nodes folder.
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -11,6 +12,9 @@ import sys
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NODE_SOURCE_DIR = os.path.join(REPO_ROOT, "comfyui_nodes", "Geekatplay-3D-MeshFix")
 FOLDER_NAME = "Geekatplay-3D-MeshFix"
+# What earlier versions put in examples/, now in example_workflows/. Both folders would be listed
+# in ComfyUI's templates, so an old file goes on an update, unless it was changed since.
+OLD_EXAMPLES = {"mesh_fix_workflow.json": "bcf062b4ce381deb691f27ec355876b5241d6229", "sample_model.obj": "bb792b2bc223114bdf25d5810b9ed64499c5032a"}
 
 
 def meshwright_launch_command(frozen=None, executable=None, root=REPO_ROOT) -> list[str] | None:
@@ -30,6 +34,34 @@ def meshwright_launch_command(frozen=None, executable=None, root=REPO_ROOT) -> l
     return None
 
 
+def fixed_drives() -> list[str]:
+    """The computer's own disks, as in C:\\. Network and removable drives can take seconds to answer."""
+    if os.name != "nt":
+        return []
+    import ctypes
+    kernel = ctypes.windll.kernel32
+    letters = kernel.GetLogicalDrives()
+    drives = [f"{chr(65 + n)}:\\" for n in range(26) if letters >> n & 1]
+    return [d for d in drives if kernel.GetDriveTypeW(d) == 3]
+
+
+def remove_old_examples(dest_folder: str) -> None:
+    folder = os.path.join(dest_folder, "examples")
+    for name, known in OLD_EXAMPLES.items():
+        path = os.path.join(folder, name)
+        try:
+            with open(path, "rb") as handle:
+                found = hashlib.sha1(handle.read().replace(b"\r\n", b"\n")).hexdigest()
+            if found == known:
+                os.remove(path)
+        except OSError:
+            continue
+    try:
+        os.rmdir(folder)                               # only when nothing is left in it
+    except OSError:
+        pass
+
+
 def detect_comfyui_installations() -> list[str]:
     """Finds common ComfyUI install directories on Windows."""
     candidates = []
@@ -46,9 +78,7 @@ def detect_comfyui_installations() -> list[str]:
     search_roots = [
         user_home,
         local_appdata,
-        "C:\\",
-        "D:\\",
-        "E:\\",
+        *fixed_drives(),
         os.path.join(user_home, "Desktop"),
         os.path.join(user_home, "Downloads"),
     ]
@@ -72,7 +102,7 @@ def detect_comfyui_installations() -> list[str]:
                     os.path.isfile(os.path.join(target, "main.py")) or
                     os.path.isdir(os.path.join(target, "ComfyUI", "custom_nodes"))
                 )
-                if has_marker and target not in candidates:
+                if has_marker and os.path.normcase(target) not in map(os.path.normcase, candidates):
                     candidates.append(target)
 
     return candidates
@@ -122,6 +152,7 @@ def install_nodes(target_path: str) -> dict:
 
     # Copy files
     for root, dirs, files in os.walk(NODE_SOURCE_DIR):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
         rel_path = os.path.relpath(root, NODE_SOURCE_DIR)
         dest_root = os.path.join(dest_folder, rel_path) if rel_path != "." else dest_folder
         os.makedirs(dest_root, exist_ok=True)
@@ -131,13 +162,15 @@ def install_nodes(target_path: str) -> dict:
             dst_file = os.path.join(dest_root, file)
             shutil.copy2(src_file, dst_file)
 
+    remove_old_examples(dest_folder)
+
     # Generate meshwright_config.json linking back to this app
     venv_dir = os.path.join(REPO_ROOT, ".venv")
     cfg = {
         "meshwright_root": REPO_ROOT.replace("\\", "/"),
         "meshwright_venv": venv_dir.replace("\\", "/") if os.path.isdir(venv_dir) else ""
     }
-    # How the Send to Meshwright node starts Meshwright when no window is open.
+    # How the nodes start Meshwright: in the background to do their work, or its window.
     launch = meshwright_launch_command()
     if launch:
         cfg["meshwright_launch"] = launch
@@ -145,7 +178,7 @@ def install_nodes(target_path: str) -> dict:
     with open(cfg_file, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
 
-    sample_workflow = os.path.join(dest_folder, "examples", "mesh_fix_workflow.json")
+    sample_workflow = os.path.join(dest_folder, "example_workflows", "mesh_fix_workflow.json")
 
     return {
         "success": True,
@@ -162,7 +195,7 @@ def main():
     args = parser.parse_args()
 
     print("=" * 60)
-    print("  Meshwright ComfyUI Custom Node Installer — Geekatplay")
+    print("  Meshwright Studio - ComfyUI nodes - Geekatplay Studio")
     print("=" * 60)
 
     found = detect_comfyui_installations()
@@ -217,10 +250,10 @@ def main():
         print("  INSTALLATION SUCCESSFUL!")
         print("=" * 60)
         print(f"Custom nodes folder: {res['destination']}")
-        print(f"Sample workflow:     {res['sample_workflow']}")
+        print(f"Sample workflows:    {os.path.dirname(res['sample_workflow'])}")
         print("\nIn ComfyUI:")
-        print("1. Restart ComfyUI to load the nodes.")
-        print("2. Drag & drop 'mesh_fix_workflow.json' into ComfyUI to run the sample 3D repair workflow.")
+        print("1. Close ComfyUI and start it again to load the nodes.")
+        print("2. Open Templates, choose Geekatplay-3D-MeshFix, and pick a workflow.")
         print("=" * 60)
     else:
         print(f"\nError during installation: {res.get('error')}")

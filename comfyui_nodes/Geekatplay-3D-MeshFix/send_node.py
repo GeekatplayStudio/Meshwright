@@ -13,12 +13,13 @@ to open the file. Nothing else is sent, and nothing leaves this computer. When n
 window is open, the node starts Meshwright with the model (if the nodes were
 installed from Meshwright, which records where it is), or says to start it.
 
-Standard library only (plus trimesh, which ComfyUI's 3D nodes bring, to save a mesh),
-so it loads even where the other Meshwright nodes cannot.
+Sending a file path needs nothing but Python, so it loads even where the other Meshwright
+nodes cannot; saving a connected mesh uses meshes.py.
 """
 import http.client
 import json
 import os
+import shutil
 import socket
 import subprocess
 import time
@@ -62,34 +63,24 @@ def _safe_name(name):
 
 
 def save_mesh(mesh, name):
-    """Save a MESH input as a GLB in output/meshwright/. Returns its path."""
+    """Save a model input in output/meshwright/ (a mesh as a GLB). Returns its path."""
     try:
-        import numpy as np
-        import trimesh
-    except ImportError:
-        raise SendError("Saving a mesh needs trimesh, which is not installed in this ComfyUI. Connect the "
-                        "file path from a save node instead.") from None
-    m = mesh
-    if isinstance(m, dict) and "mesh" in m:
-        m = m["mesh"]
-    if not isinstance(m, (trimesh.Trimesh, trimesh.Scene)):
-        verts = getattr(m, "vertices", None) if not isinstance(m, dict) else m.get("vertices")
-        faces = getattr(m, "faces", None) if not isinstance(m, dict) else m.get("faces")
-        if verts is None or faces is None:
-            raise SendError("This input is not a mesh Meshwright can read. Connect the file path from a save "
-                            "node instead.")
-        verts, faces = [x.detach().cpu().numpy() if hasattr(x, "detach") else np.asarray(x) for x in (verts, faces)]
-        if verts.ndim == 3:                     # ComfyUI's own MESH holds a batch: the first one
-            verts, faces = verts[0], faces[0]
-        m = trimesh.Trimesh(vertices=verts, faces=faces.astype(np.int64), process=False)
+        from . import meshes
+    except ImportError as exc:
+        raise SendError(f"This ComfyUI cannot save a mesh ({exc}). Connect the file path from a save node "
+                        "instead.") from None
+    try:
+        source, ours = meshes.to_file(mesh)
+    except meshes.MeshwrightError as exc:
+        raise SendError(str(exc)) from None
     folder = os.path.join(_output_dir(), "meshwright")
     os.makedirs(folder, exist_ok=True)
-    base = _safe_name(name)
+    base, extension = _safe_name(name), os.path.splitext(source)[1].lower()
     for n in range(1, 100000):
-        path = os.path.join(folder, f"{base}_{n:05d}.glb")
+        path = os.path.join(folder, f"{base}_{n:05d}{extension}")
         if not os.path.exists(path):
             break
-    m.export(path)
+    (shutil.move if ours else shutil.copy2)(source, path)
     return path
 
 
@@ -230,7 +221,8 @@ class MeshwrightSendToApp:
         return {
             "required": {},
             "optional": {
-                "mesh": ("MESH",),
+                "mesh": ("MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH", {
+                    "tooltip": "A 3D model: a mesh, or a 3D file from another 3D node."}),
                 "file_path": ("STRING", {"default": "", "tooltip": "A saved model: the file_path or glb_path "
                                          "output of a save node, or a path typed here. Used instead of mesh."}),
                 "name": ("STRING", {"default": "comfyui", "tooltip": "File name for a mesh saved to send."}),
@@ -242,7 +234,10 @@ class MeshwrightSendToApp:
     RETURN_TYPES = ("STRING",)
     RETURN_NAMES = ("status",)
     FUNCTION = "send"
-    CATEGORY = "Meshwright 3D"
+    DESCRIPTION = ("Opens the model in the Meshwright window, in a tab of its own, to carry on by hand: cut it into parts, "
+                   "paint it, add connectors, open it in your slicer.")
+    SEARCH_ALIASES = ["open in meshwright", "send to app"]
+    CATEGORY = "Geekatplay Studio - Vladimir Chopine/Meshwright 3D"
     OUTPUT_NODE = True
 
     @classmethod

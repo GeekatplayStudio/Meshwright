@@ -2,21 +2,21 @@
 
 <img src="docs/images/icon.png" width="110" alt="Meshwright">
 
-# Meshwright
+# Meshwright™ Studio
 
 ### Know why your model won't print. Fix it. Prove it.
 
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.27.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.28.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-6ea8fe.svg)](#quick-start)
 [![Tests](https://img.shields.io/badge/tests-automated%20suite-4cc38a.svg)](tests/)
 [![MCP](https://img.shields.io/badge/MCP-ready-b06bd0.svg)](docs/MCP.md)
 
-[**☕ Support development**](https://geekatplay.gumroad.com/coffee) · [**▶ YouTube: @geekatplay**](https://www.youtube.com/@geekatplay) · [**@geekatplay-ru**](https://www.youtube.com/@geekatplay-ru) · [**Install**](docs/INSTALL.md) · [Quick start](#quick-start) · [Features](#what-it-does) · [Docs](docs/) · [MCP server](docs/MCP.md) · [Troubleshooting](#troubleshooting)
+[**☕ Support development**](https://geekatplay.gumroad.com/coffee) · [**▶ YouTube: @geekatplay**](https://www.youtube.com/@geekatplay) · [**@geekatplay-ru**](https://www.youtube.com/@geekatplay-ru) · [**Install**](docs/INSTALL.md) · [Quick start](#quick-start) · [Features](#what-it-does) · [Docs](docs/) · [ComfyUI nodes](#comfyui-nodes) · [MCP server](docs/MCP.md) · [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -28,6 +28,8 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 <img src="docs/images/06-pbr.png" width="900" alt="A 4.8-million-triangle textured creature in Meshwright">
 <br><em>A 4,790,622-triangle AI-generated creature with its texture. It opens in under a minute; the viewport draws a simplified copy so it appears immediately, while every measurement, repair and export uses all of it.</em>
 </div>
+
+**From Meshwright to Meshwright Studio.** It began as a personal project in late 2024, became Meshwright in January 2026 and was released here in August 2026. With cutting, colour, hollowing, plinths and print preparation added since, it is now Meshwright™ Studio. [The full story](docs/USER_GUIDE.md#about-meshwright-studio).
 
 ---
 
@@ -60,7 +62,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Several materials in one part | Cut a core out in another program | **Skins and inside**: a soft skin on a hard inside, several skins, or a coat added on the outside, saved as one 3MF with a filament for each |
 | Cost and time | Slice it to find out | **Grams, money and hours before you slice**, honest about how far off they may be |
 | Opening a file | A row of identical Windows icons | Meshwright's **own browser, with a picture of every model** and its triangle count |
-| From ComfyUI | Save, find the file, open it | **Send to Meshwright 📤** node opens the model here, or **watch a folder** and every new model opens by itself |
+| From ComfyUI | Save, find the file, open it | **Meshwright's own nodes** repair, size, colour and check the model [inside the workflow](#comfyui-nodes), **Send to Meshwright 📤** opens it here, or **watch a folder** and every new model opens by itself |
 | Automation | GUI only | **MCP server** + Python API on the identical engine |
 
 ---
@@ -133,7 +135,7 @@ The features below follow the panel, top to bottom, in the order the work is usu
 | **[Inspect](#inspect)** | [Diagnose](#diagnose--12-checks-every-one-locatable) |
 | **[Fix and shape](#fix-and-shape)** | [Repair](#repair--six-stages-each-one-measured) · [Fix scale](#fix-scale--models-made-in-centimetres-metres-or-inches) · [Simplify](#simplify--smart-retopology-down-to-low-poly) · [Separate pieces](#separate-pieces) · [Right-click a piece and work on that piece](#right-click-a-piece-and-work-on-that-piece) |
 | **[Surface and colour](#surface-and-colour)** | [Textures and PBR](#textures-and-pbr--they-survive-the-trip) · [Colour printing](#colour-printing--your-model-in-four-spools-or-seven) |
-| **[Before you print](#before-you-print)** | [Print check](#print-check--will-it-actually-print) · [Make printable](#make-printable--every-step-in-one-go) · [Cost and time](#cost-and-time--before-you-slice) · [Wall thickness](#wall-thickness--thick-enough-for-the-nozzle) · [Rings for wax casting](#rings-for-wax-casting) |
+| **[Before you print](#before-you-print)** | [Print check](#print-check--will-it-actually-print) · [Pick the right filament](#filament-and-resin-guide) · [Make printable](#make-printable--every-step-in-one-go) · [Cost and time](#cost-and-time--before-you-slice) · [Wall thickness](#wall-thickness--thick-enough-for-the-nozzle) · [Rings for wax casting](#rings-for-wax-casting) |
 | **[Export and share](#export-and-share)** | [Export](#export) · [Model pack](#model-pack--ready-for-your-website) · [Batch fix](#batch-fix--a-whole-folder-at-once) |
 | **[Peace of mind](#peace-of-mind)** | [Nothing is ever lost](#nothing-is-ever-lost) · [Always know what it is doing](#always-know-what-it-is-doing) · [Someone to wait with](#someone-to-wait-with) · [See what it costs your computer](#see-what-it-costs-your-computer) · [Keeps itself up to date](#keeps-itself-up-to-date) |
 
@@ -552,7 +554,7 @@ The cards on the right are in the order the work is done, under a heading for ea
 | **Inspect** | readiness score · Diagnostics · Measurements · Separate pieces (only when the model is in pieces) |
 | **Fix & shape** | Repair · Orientation · Fix scale · Simplify (fewer polygons) |
 | **Surface & colour** | Texture & PBR · Colour printing |
-| **Before you print** | Print check · Make printable · Cost and time · Wall thickness · Jewellery (rings for wax casting) |
+| **Before you print** | Print check · Pick the right filament · Stand for printing · Make printable · Cost and time · Wall thickness · Jewellery (rings for wax casting) |
 | **Export** | Export file · Model pack |
 | **View** | Lighting |
 
@@ -563,9 +565,15 @@ with Repair shut still shows you the report.
 
 ## Filament and resin guide
 
-Press <kbd>?</kbd>, then **Filament and resin guide**. It says in plain words what each kind of material is good for, what it is bad at and how to print it, from PLA to PEEK, TPU by hardness, and resins. It also holds products from many makers, with the figures from their own data sheets, and puts up to eight of them side by side. Every figure shows its test and its source. Figures from different tests are marked, because they cannot be compared, and a figure nobody published is shown as missing. It is all on your PC, so it works offline.
+<img src="docs/images/27-pick-filament.png" align="right" width="270" alt="The Pick the right filament card: what matters most, the material for it, and the colours loaded on the printer">
+
+Open **Pick the right filament** in *Before you print*. Choose what matters most, such as easy to print, outdoors, heat, bends like rubber or fine detail, and it names the material and opens its page in the guide. For a printer in My printers it also shows the colours you have loaded, and takes you to painting the model in only those.
+
+**Full guide** there, or <kbd>?</kbd>, opens the filament and resin guide. It says in plain words what each kind of material is good for, what it is bad at and how to print it, from PLA to PEEK, TPU by hardness, and resins. It also holds products from many makers, with the figures from their own data sheets, and puts up to eight of them side by side. Every figure shows its test and its source. Figures from different tests are marked, because they cannot be compared, and a figure nobody published is shown as missing. It is all on your PC, so it works offline.
 
 Its **For my model** page helps you choose for the part you have open. Say what the part is for: outdoors, near heat, under a weight, or bending like rubber. Meshwright adds the model's size and thin walls and what your printer can do, then sorts every filament or resin into **Fits**, **Fits with care** and **Does not fit**, each with its reasons. The rules are fixed and you can read them. Nothing is ranked, and you make the choice.
+
+<br clear="right">
 
 ## Keyboard
 
@@ -587,6 +595,27 @@ Its **For my model** page helps you choose for the part you have open. Say what 
 <div align="center">
 <img src="docs/images/09-shortcuts.png" width="820" alt="The keyboard shortcut list, available at any time with ?">
 </div>
+
+---
+
+## ComfyUI nodes
+
+Meshwright's work, inside a [ComfyUI](https://www.comfy.org) workflow: from one picture to a coloured 3D print,
+for example, with nothing to save and open in between.
+
+<div align="center">
+<img src="docs/images/26-comfyui.png" width="900" alt="A ComfyUI workflow: a rocket model is made printable for a Bambu Lab P1S, then saved in four filament colours and in full colour">
+<br><em>The <code>colour_print</code> workflow after one Run: made printable, then saved two ways, in four filament colours and in full colour.</em>
+</div>
+
+**To install them:** open Meshwright, click **ComfyUI Nodes** at the top, then **Install Nodes**, and restart ComfyUI.
+
+- **Sixteen nodes, and one to send**: Load, Fix Mesh, Reduce, **Make Printable**, **Print Check**, **Colour Print**, **Hollow**, **Plinth**, Compare, Preview, Save, reports, and texture maps from a picture. **Send to Meshwright** opens the result in this window.
+- **Five ready workflows** in ComfyUI's *Templates*, each with a note that says what to press: repair a model, one picture to a coloured 3D print, colour print, resin figure, picture to texture maps.
+- **They connect to any other 3D node**: every node takes and gives ComfyUI's own meshes and 3D files.
+- **The same result as here**: the nodes run the Meshwright on your computer in the background. Nothing is added to ComfyUI's Python, and nothing leaves your computer.
+
+[Every node, and what to do if something goes wrong](comfyui_nodes/Geekatplay-3D-MeshFix/README.md)
 
 ---
 
@@ -817,9 +846,9 @@ Meshwright is free and open source. If it saved you a failed print, a wasted spo
 
 ---
 
-**Geekatplay Studio** · Vladimir Chopine
+© 2026 **Geekatplay Studio** · Vladimir Chopine
 [geekatplay.com](https://www.geekatplay.com) · [YouTube](https://www.youtube.com/@geekatplay) · [Gumroad](https://geekatplay.gumroad.com)
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). Meshwright™ and Meshwright™ Studio are trademarks of Geekatplay Studio.
 
 </div>

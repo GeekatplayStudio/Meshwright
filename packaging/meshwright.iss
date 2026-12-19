@@ -1,4 +1,4 @@
-; Meshwright installer - Geekatplay Studio, Vladimir Chopine
+﻿; Meshwright installer - Geekatplay Studio, Vladimir Chopine
 ;
 ; Built by packaging\build.ps1, which passes the version and edition:
 ;     ISCC.exe /DAppVersion=1.3.0 /DEdition=full packaging\meshwright.iss
@@ -24,16 +24,21 @@
 #endif
 
 #define AppName "Meshwright"
+; The name people read. AppName stays as it is: the install folder, the Start menu folder and the
+; shortcuts are made from it, and an update must find the ones an older version made.
+; (This file is saved as UTF-8 with a BOM, which Inno Setup needs to read the trademark sign.)
+#define ProductName "Meshwright™ Studio"
 #define AppExe "Meshwright.exe"
 #define WebView2Setup "redist\MicrosoftEdgeWebview2Setup.exe"
 
 [Setup]
 ; Never change this GUID: it is how a newer installer recognises and upgrades an older install.
 AppId={{5542CFB7-2759-4BA4-AF35-635E23683E74}
-AppName={#AppName}
+AppName={#ProductName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} {#AppVersion}
+AppVerName={#ProductName} {#AppVersion}
 AppPublisher=Geekatplay Studio
+AppCopyright=© 2026 Geekatplay Studio - Vladimir Chopine
 AppPublisherURL=https://www.geekatplay.com
 AppSupportURL=https://github.com/GeekatplayStudio/Meshwright/issues
 AppUpdatesURL=https://github.com/GeekatplayStudio/Meshwright/releases
@@ -42,7 +47,7 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#AppExe}
-UninstallDisplayName={#AppName}
+UninstallDisplayName={#ProductName}
 SetupIconFile=..\ui\assets\icon.ico
 LicenseFile=..\LICENSE
 OutputDir=..\dist
@@ -65,8 +70,8 @@ RestartApplications=no
 SetupMutex=MeshwrightSetupMutex
 VersionInfoVersion={#AppVersion}
 VersionInfoCompany=Geekatplay Studio
-VersionInfoDescription={#AppName} setup
-VersionInfoProductName={#AppName}
+VersionInfoDescription={#ProductName} setup
+VersionInfoProductName={#ProductName}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -90,7 +95,7 @@ Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"
   StatusMsg: "Installing the Microsoft Edge WebView2 runtime (needed to draw Meshwright's window)..."; \
   Check: NeedsWebView2; Flags: waituntilterminated
 #endif
-Filename: "{app}\{#AppExe}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "Start {#ProductName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; Only what is certainly disposable. The crash-recovery snapshots in sessions\ can be the

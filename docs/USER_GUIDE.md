@@ -1,4 +1,4 @@
-# User guide
+# Meshwright™ Studio user guide
 
 Not installed yet? **[docs/INSTALL.md](INSTALL.md)** takes you through it step by step, with no
 Python or other setup needed. If anything goes wrong during installation, its *When something goes
@@ -72,14 +72,25 @@ model takes roughly 20 seconds.
 
 ### Straight from ComfyUI, or from a folder
 
-**Send to Meshwright 📤** is a ComfyUI node: put it at the end of a workflow and the model it makes
-opens in Meshwright, in a tab of its own, every time the workflow runs.
+Meshwright comes with nodes for ComfyUI that do its work inside a workflow: repair, reduce, make printable
+for your printer, print check, colour print, hollow, plinth, compare, and texture maps from a picture.
 
-1. In Meshwright, click **ComfyUI Nodes** at the top and install the nodes (again, if you installed
-   them before 2.11, to get this one). Restart ComfyUI.
-2. In ComfyUI, add **Send to Meshwright 📤** (in *Meshwright 3D*). Connect either a **mesh**, or the
-   **file path** a save node gives out (for example Hunyuan3D's `glb_path`).
-3. Run the workflow. If Meshwright is not open, the node starts it with the model (turn
+1. In Meshwright, click **ComfyUI Nodes** at the top, check the folder and click **Install Nodes**. Close
+   ComfyUI and start it again. After updating Meshwright, do this once more to get the new nodes.
+2. In ComfyUI, open **Templates** and choose **Geekatplay-3D-MeshFix**. There are five ready workflows: repair a
+   model, one picture to a coloured 3D print, colour print, resin figure, and picture to texture maps. Each has a
+   note that says what to do.
+3. Press **Run**. What a workflow saves is in ComfyUI's `output/Meshwright` folder.
+
+The nodes run this Meshwright in the background, with no window, and the window can be open at the same
+time. The first node takes a few seconds longer while it starts.
+
+**Send to Meshwright 📤** is the node for the end of a workflow: the model opens in this window, in a tab of
+its own, every time the workflow runs.
+
+1. In ComfyUI, add **Send to Meshwright 📤** (double-click the canvas and type its name). Connect a **mesh**,
+   a **3D file**, or the **file path** a save node gives out (for example Hunyuan3D's `glb_path`).
+2. Run the workflow. If Meshwright is not open, the node starts it with the model (turn
    *start_meshwright* off to only send to a window already open).
 
 **Watch a folder** (in the Open dialog, or **Watch ComfyUI's output folder…** in the ComfyUI Nodes
@@ -187,7 +198,7 @@ The cards on the right run in the order the work is done, under a heading for ea
 | **Inspect** | the readiness score · **Diagnostics** · **Measurements** · **Separate pieces** (shown only when the model is in pieces) |
 | **Fix & shape** | **Repair** · **Orientation** · **Fix scale** · **Simplify** (fewer polygons) |
 | **Surface & colour** | **Texture & PBR** · **Colour printing** |
-| **Before you print** | **Print check** · **Stand for printing** · **Wall thickness** · **Jewellery** (rings for wax casting) |
+| **Before you print** | **Print check** · **Pick the right filament** · **Stand for printing** · **Wall thickness** · **Jewellery** (rings for wax casting) |
 | **Export** | **Export file** |
 | **View** | **Lighting** |
 
@@ -1859,8 +1870,23 @@ tab rather than closing the one you have.
 
 ## Filament and resin guide
 
-Press <kbd>?</kbd> (or the **?** button), then **Filament and resin guide** at the top. It needs no model and no
-internet.
+### Pick the right filament
+
+This card is in **Before you print**, under Print check. With a resin printer chosen it is called **Pick the
+right resin**.
+
+1. Under **What matters most?**, click what the part needs: easy to print, knocks, outdoors, heat, bending
+   like rubber, or very fine detail. The guide opens at the material that suits it.
+2. **Check what suits this model** goes further: it looks at your model and your printer and gives the reasons
+   ([For my model](#for-my-model)).
+3. **The colours you have** shows the spools loaded on a printer in *My printers*. **Match the model to my
+   spools** takes you to *Only use filaments I own* in Colour printing, so the model is painted in colours you
+   can load today.
+
+### The guide
+
+Click **Full guide** in the card, or press <kbd>?</kbd> and choose **Filament and resin guide**. It needs
+no model and no internet.
 
 - **Guide** explains each kind of material: what it is good for, what to avoid it for, benefits,
   drawbacks, how to print it and any safety advice. TPU is split by hardness, from softer than 70A
@@ -1930,3 +1956,24 @@ Press <kbd>?</kbd> at any time for the full list. The ones worth learning:
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>R</kbd> repair ·
 <kbd>Ctrl</kbd>+<kbd>S</kbd> export · <kbd>W</kbd> wireframe · <kbd>F</kbd> fit ·
 <kbd>1</kbd>–<kbd>7</kbd> standard views.
+
+## About Meshwright Studio
+
+Meshwright™ Studio is made by Vladimir Chopine at [Geekatplay Studio](https://www.geekatplay.com).
+
+| When | What happened |
+|---|---|
+| Late 2024 | Vladimir started it as a personal project |
+| January 2026 | It became **Meshwright** |
+| August 2026 | It was released publicly on [GitHub](https://github.com/GeekatplayStudio/Meshwright), on 21 August |
+| December 2026 | It became **Meshwright™ Studio** |
+
+It began as a tool that finds and repairs what is wrong with a 3D model. It now also cuts models into
+parts with joints, hollows them, adds plinths, prepares them for colour printing and checks them
+against your printer. The name Studio reflects how much it has grown.
+
+This guide mostly says Meshwright for short. The program file, its folders and the download address
+also keep that name.
+
+© 2026 Geekatplay Studio — Vladimir Chopine. Released under the [MIT License](../LICENSE).
+Meshwright™ and Meshwright™ Studio are trademarks of Geekatplay Studio.
