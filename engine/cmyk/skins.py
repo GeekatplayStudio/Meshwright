@@ -69,7 +69,8 @@ def _manifold(vertices, faces, first_id: int = 0):
     """
     A manifold3d solid whose triangles carry their own numbers from `first_id` on: they come
     through a boolean as each output triangle's `face_id` (manifold3d's own numbering, used
-    after as_original(), would count flat neighbours as one face).
+    after as_original(), would count flat neighbours as one face). None where the faces are not
+    a closed solid: manifold3d 3.5 says so in its status, and 4.0 raises.
     """
     import manifold3d as m3
 
@@ -77,11 +78,9 @@ def _manifold(vertices, faces, first_id: int = 0):
     try:
         solid = m3.Manifold(m3.Mesh64(np.array(vertices, dtype=np.float64, order="C"),
                                       np.array(faces, dtype=np.uint64, order="C"), face_id=ids))
-    except (TypeError, ValueError):
+        return None if solid.status() != m3.Error.NoError or solid.is_empty() else solid
+    except Exception:                                    # noqa: BLE001 - its own error type only exists in 4.0
         return None
-    if solid.status() != m3.Error.NoError or solid.is_empty():
-        return None
-    return solid
 
 
 def _samples(vertices, faces, spacing: float, flags):

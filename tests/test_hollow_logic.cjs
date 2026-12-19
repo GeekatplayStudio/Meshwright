@@ -261,7 +261,7 @@ test('the app tells the card about every model: shown, closed and turned', () =>
     const hollow = app.indexOf('window.meshwrightHollow.refresh(res);');
     assert.ok(plinth > 0 && hollow > plinth);
     const runner = fs.readFileSync(path.join(__dirname, '../scripts/test.js'), 'utf8');
-    assert.match(runner, /'tests\/test_hollow_logic\.cjs'/, 'npm test runs this file');
+    assert.match(runner, /readdirSync\(.*'tests'\).*endsWith\('\.cjs'\)/, 'npm test runs every file like this one');
 });
 
 test('the saving is a quiet look; hollowing and a hole are announced when they finish in another tab', () => {

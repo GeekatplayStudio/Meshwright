@@ -179,7 +179,7 @@ test('the overlay opens larger from a button, in a labelled dialog that Esc clos
 test('the bridge asks for the picture before it takes the heavy-operation gate, and takes a path as given', () => {
     const app = read('app.py');
     assert.match(app, /def colours_from_picture\(self, path: str = "", count: int = 0, min_detail_mm: float = 0\.8\)/);
-    assert.match(app, /@_heavy\("colours_from_picture"\)\n\s+def _paint_from_picture/);
+    assert.match(app, /@_heavy\("colours_from_picture"\)\s+def _paint_from_picture/);
     assert.match(app, /_PICTURE_FILES = \('Pictures \(\*\.png;\*\.jpg;\*\.jpeg;\*\.webp\)'/);
 });
 

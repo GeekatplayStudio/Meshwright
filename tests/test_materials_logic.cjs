@@ -113,7 +113,6 @@ test('the page holds the card, the script is loaded, and the app and tabs know i
     assert.ok(html.indexOf('js/hollow.js') < html.indexOf('js/materials.js'));
     assert.equal((app.match(/window\.meshwrightMaterials\.refresh\(res\)/g) || []).length, 2);
     assert.equal((app.match(/window\.meshwrightMaterials\.refresh\(null\)/g) || []).length, 1);
-    assert.match(read('scripts/test.js'), /'tests\/test_materials_logic\.cjs'/);
     const tabsContext = vm.createContext({ window: {}, document: { addEventListener() {} }, console, setTimeout, clearTimeout });
     vm.runInContext(read('ui/js/tabs.js'), tabsContext);
     const tabs = tabsContext.window.meshwrightTabs.logic;

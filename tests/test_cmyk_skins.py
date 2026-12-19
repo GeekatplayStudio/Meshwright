@@ -163,6 +163,22 @@ def test_an_open_model_is_refused_with_what_to_do():
         SKINS.build(mesh.vertices, mesh.faces[:-1], np.full(11, 8), np.arange(11) % 2 == 0, 4, 5)
 
 
+def test_an_open_model_is_refused_in_the_same_words_when_the_solid_engine_raises(monkeypatch):
+    # manifold3d 4.0 raises an error of its own, not a ValueError, where 3.5 returns a status.
+    import manifold3d
+
+    class NotManifold(Exception):
+        pass
+
+    def refuse(*_args, **_kw):
+        raise NotManifold("Not manifold")
+
+    monkeypatch.setattr(manifold3d, "Manifold", refuse)
+    mesh = trimesh.creation.box((20.0, 20.0, 20.0))
+    with pytest.raises(SKINS.NotSolid, match="not a closed solid.*Repair it"):
+        SKINS.build(mesh.vertices, mesh.faces[:-1], np.full(11, 8), np.arange(11) % 2 == 0, 4, 5)
+
+
 def test_an_open_model_is_saved_with_auto_backing_and_says_how_to_have_both(svc, tmp_path):
     mesh = trimesh.load(_box(tmp_path), process=False)
     open_box = trimesh.Trimesh(mesh.vertices, mesh.faces[:-4], vertex_colors=mesh.visual.vertex_colors,

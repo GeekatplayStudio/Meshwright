@@ -40,6 +40,9 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 - A model coloured by its points, with no texture, keeps its colours when saved as GLB, glTF or PLY. They were
   left out before.
 - A GLB that has both a material and point colours, as Blender and ComfyUI write them, opens in its colours.
+- Exporting full colour with a white and a black backing from a model with holes says what to do (repair it, or
+  choose one backing) on new installs made with install.bat as well. With the newest version of one library it
+  stopped with "Not manifold".
 
 ## [2.27.0] - 2026-12-18
 

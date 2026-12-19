@@ -410,7 +410,6 @@ test('the page: after Draw cuts, shut until wanted and remembered, every id ther
     const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
     for (const [, id] of source.matchAll(/\$\('([A-Za-z0-9_-]+)'\)/g)) assert.ok(ids.has(id), `#${id} is used by fit_strip.js but missing from index.html`);
     assert.ok(html.indexOf('js/draw_cuts.js') < html.indexOf('js/fit_strip.js'));
-    assert.match(read('scripts/test.js'), /tests\/test_fit_strip_logic\.cjs/);
 });
 
 test('the bridge, and the two calls are about the printer, not the model on screen', () => {
