@@ -41,6 +41,9 @@ def estimate_seconds(operation: str, faces: int) -> float:
         # each measuring again: 286 s and 170 s for two passes on the same figure.
         "walls": 2.2 * f + 0.5,
         "thicken": 60 * f + 2.0,
+        # Colours from a picture: reading every face's colour and tidying the specks follow the
+        # faces; fitting the outline does not (3 s). Measured 2026-12-18 on the 5 M-face raccoon: 19 s.
+        "picture_colours": 3 * f + 4.0,
     }.get(operation, 5 * f + 0.5)
 
 

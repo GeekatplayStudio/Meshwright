@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-112 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+113 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -147,6 +147,7 @@ that `undo` takes back) or *saving* (writes a file).
 | `make_textures` | `image_path`, `normal_strength`, `metallic`, … | A full PBR texture set from one image |
 | `reload_textures` | `folder` | Read edited texture maps back |
 | `reduce_colours` | `count=4`, `mode`, `filaments=[hex]`, `min_detail_mm`, `priority` | Paint in filament colours for a multi-colour printer |
+| `colours_from_picture` | `path`, `count=0`, `min_detail_mm=0.8` | Paint in only the colours of a reference picture (a PNG, JPEG or WebP of the figure on a plain background), placed where the picture shows them: the model's outline is fitted to the picture, and what it cannot show takes its region's colour. `count` 0 = as many as the picture has. When the fit or the colours disagree (another figure, a mirrored picture) each model colour gets the most alike picture colour, with a note. `picture`: colours, `fit_iou`, `visible_share`, `method` (`place` / `likeness`), pose. One undo step |
 | `recolour` | `slot`, `hue=[from,to]`, `saturation`, `brightness`, `swatches`, `filament` | Send a colour range to one filament |
 | `set_filament_colour` / `add_filament` / `merge_colours` | … | Change, add or merge filaments |
 | `tidy_colours` / `clear_colours` | … | Remove specks / take the paint off |

@@ -34,6 +34,13 @@ NOT_FULL_YET = ("This model's colours are not full colour yet. Choose Full colou
 # A model whose longest side is under this many minimum walls is not a model with
 # thin walls; it is a model in the wrong units (8 mm across at the usual 0.8 mm).
 TOO_SMALL_WALLS = 10.0
+# A colour painted by hand within this CIEDE2000 of one of a picture's colours is taken for
+# it; further off, it is kept as a filament of its own. Chosen, not measured: two colours 10
+# apart are plainly different side by side (picture_colours.SPLIT_DE).
+HAND_SAME_DE = 10.0
+# ...and one within this is the picture's colour itself (rounding to 8 bits moves a colour
+# by well under 1), so painting it was no change to tell anyone about.
+HAND_EXACT_DE = 1.0
 # White or black under each colour: a file past this many times the model's triangles is
 # said (the edge between the two backing parts follows finely mixed light and dark).
 HEAVY_SKINS = 4
@@ -359,6 +366,213 @@ class ColourServiceMixin:
             for note in notes:
                 self.log(note, "info")
             return self._result(new)
+
+    # ------------------------------------------------------------------ from a picture
+    @staticmethod
+    def _picture_path(path) -> str:
+        from engine import picture_colours as PC
+
+        if not isinstance(path, str) or not path.strip():
+            _fail("Choose a picture of the figure first: a PNG, JPG or WEBP file.")
+        name = os.path.basename(path.strip())
+        try:
+            return V.input_path(path, set(PC.PICTURE_EXTENSIONS))
+        except V.ValidationError as why:
+            text = str(why)
+            if text.startswith("File not found"):
+                _fail(f"Meshwright could not find the picture {name}. It may have been moved, renamed or deleted. "
+                      "Choose it again.")
+            if text.startswith("Unsupported"):
+                _fail(f"{name} is not a picture Meshwright can take colours from. Use a PNG, JPG or WEBP picture.")
+            _fail(f"{name} is too large to read as a picture. Save a smaller copy (2000 pixels tall is plenty), "
+                  "then try again.")
+
+    def colours_from_picture(self, path: str, count: int = 0, min_detail_mm: float = 0.8) -> dict:
+        """
+        Paint the model in the colours of a picture of it, each where the picture shows it.
+
+        `path` is a picture of the figure (PNG, JPG or WEBP) on a plain background, such as
+        the one the model was generated from. `count` 0 takes as many colours as the picture
+        has; otherwise exactly that many, joining the most alike or parting shades of one.
+        The model is turned until its outline agrees with the figure's; every face the
+        picture shows takes the colour there, and the rest the colour of the part of the
+        model it belongs to (engine/picture_colours.py). If the outlines do not agree, each
+        of the model's colours takes the most alike colour of the picture instead, and a note
+        says so. Specks smaller than `min_detail_mm` are tidied as Reduce does, and faces
+        painted by hand keep their colour.
+
+        Colours are placed only when two independent measures agree that the picture is of
+        this model seen this way: the outlines (`fit_iou`) and how well the model's own
+        colours line up with the picture's (`colour_consistency`, None for a model without
+        colours of its own). Otherwise they are matched by likeness, and a note says why.
+
+        The result is an ordinary filament paint, one undo step, plus a `picture` block:
+        {file, colours: [{hex, name, share_of_picture}], fit_iou, colour_consistency,
+        visible_share, method ("place" or "likeness"), pose, overlay_png (a data URL of the
+        model's outline over the picture, at most 400 pixels on its longest side)}.
+        """
+        from engine import colour_math as CM
+        from engine import picture_colours as PC
+
+        with self.lock:
+            st = self._require()
+            path = self._picture_path(path)
+            asked = int(V.number(count, "count", 0, MAX_COUNT, 0))
+            asked = 0 if asked == 0 else max(MIN_COUNT, asked)
+            detail_mm = float(V.number(min_detail_mm, "min_detail_mm", 0.0, 20.0, 0.8))
+            faces = len(st.mesh.faces)
+
+            with self._job("colours", "Reading the colours of the picture", faces=faces,
+                           eta=estimate_seconds("picture_colours", faces)):
+                source = self._colour_source(st)
+                own = self._face_colours(st) if source is not None else None
+                if own is not None and len(own) != faces:
+                    own = None
+                area = np.asarray(st.mesh.area_faces, dtype=np.float64)
+                # Which faces belong together: the paint's filaments split by the model's
+                # own colours where there are both (a reduce to four lumps the muddy sleeve
+                # with the muddy boots, its swatches do not), else whichever there is. Never
+                # a paint this made from a picture before: run again, its colours would be
+                # read off the same picture and "confirm" it (consistency 0.99 on the
+                # raccoon), and a model with no colours of its own would seem to have some.
+                again = st.paint is not None and st.paint.get("mode") == "picture"
+                if st.paint is not None and not again:
+                    groups = st.paint["slots"].astype(np.int64)
+                    if "swatch" in st.paint and len(st.paint["swatch"]) == faces:
+                        groups = groups * 256 + st.paint["swatch"].astype(np.int64)
+                elif own is not None:
+                    groups = FC.swatches(own, area)[0].astype(np.int64)
+                else:
+                    groups = None
+                shown = self._shown_colours(st)
+                alike = own if again else shown
+                try:
+                    rgb, alpha = PC.read_picture(path)
+                    made = PC.colour_model(st.mesh.vertices, st.mesh.faces, area, st.mesh.face_adjacency,
+                                           self._adjacency_lengths(st.mesh), rgb, alpha, groups=groups,
+                                           face_rgb=alike, count=asked)
+                except PC.PictureNotUsable as why:
+                    _fail(str(why))
+                picture = made["palette"]
+                colours = [dict(e) for e in picture.entries()]
+                labels = np.asarray(made["colour"], dtype=np.int64)
+                swatch_hex = [e["hex"] for e in colours]
+                notes = list(made["notes"])
+
+                hand = self._hand(st)
+                snapped = None
+                if hand is not None:
+                    # A colour a person chose stays, as the picture colour it matches or as
+                    # one more filament beside the picture's.
+                    spools = np.array([FC.hex_to_rgb(e["hex"]) for e in st.paint["palette"]], dtype=np.float64)
+                    chosen = spools[st.paint["slots"][hand].astype(np.int64) - 1]
+                    unique, which = np.unique(chosen, axis=0, return_inverse=True)
+                    which = which.reshape(-1)
+                    de = np.asarray(CM.delta_e2000(CM.rgb_to_lab(unique)[:, None, :], picture.lab[None, :, :]))
+                    target = np.argmin(de, axis=1)
+                    extra = 0
+                    for k in np.nonzero(de.min(axis=1) >= HAND_SAME_DE)[0]:
+                        target[k] = len(swatch_hex) + extra
+                        swatch_hex.append(FC.rgb_to_hex(unique[k]))
+                        extra += 1
+                    labels[hand] = target[which]
+                    # Said as it is: a colour that is exactly a picture colour, or added as a
+                    # filament of its own, is kept; one merely near a picture colour now prints
+                    # in the picture's, which is a change the person should hear about.
+                    near = (de.min(axis=1) < HAND_SAME_DE) & (de.min(axis=1) >= HAND_EXACT_DE)
+                    moved = near[which]
+                    kept = int(hand.sum() - moved.sum())
+                    if kept:
+                        notes.append(f"{kept:,} faces you painted by hand kept their colour"
+                                     + (f"; {extra} of those colours {'is' if extra == 1 else 'are'} not in the "
+                                        f"picture, so {'it was' if extra == 1 else 'they were'} added as "
+                                        f"{'a filament' if extra == 1 else 'filaments'} of "
+                                        f"{'its' if extra == 1 else 'their'} own." if extra else "."))
+                    if moved.any():
+                        snapped = (int(moved.sum()), sorted({int(target[k]) for k in np.nonzero(near)[0]}))
+                start = (labels + 1).astype(np.uint8)
+                speck, size_note = self._detail(st, detail_mm, "take the colours from the picture again")
+                slots, repainted = FC.despeckle(st.mesh, start, speck)
+                if detail_mm > 0:
+                    slots, teeth = FC.smooth_boundaries(st.mesh, slots)
+                    slots, again = FC.despeckle(st.mesh, slots, speck)
+                    repainted += teeth + again
+                if hand is not None:
+                    slots = np.array(slots)
+                    repainted = max(0, repainted - int((slots[hand] != start[hand]).sum()))
+                    slots[hand] = start[hand]
+                entries = []
+                names = PC.distinct_names([FC.hex_to_rgb(hex_) for hex_ in swatch_hex])
+                for g, entry in enumerate(colours):
+                    entry["name"] = names[g]
+                if snapped is not None:
+                    named = ", ".join(names[g] for g in snapped[1])
+                    notes.append(f"{snapped[0]:,} faces you painted by hand in a colour close to the picture's "
+                                 f"{named} now print in the picture's {named}, so the two are one filament. Paint "
+                                 "them again if you want your own colour back.")
+                for number, hex_ in enumerate(swatch_hex, start=1):
+                    rgb_ = FC.hex_to_rgb(hex_)
+                    family = FC.FAMILIES[int(FC.family_of(FC.srgb_to_oklab(rgb_.reshape(1, 3)))[0])]
+                    entries.append({"slot": number, "hex": hex_, "name": names[number - 1], "family": family,
+                                    "includes": []})
+                slots, palette = FC.compact(slots, FC.measure(slots, area, entries))
+                palette = FC.measure(slots, area, palette)
+                # Largest first, as Reduce numbers them.
+                order = sorted(range(len(palette)), key=lambda i: -palette[i]["share"])
+                renumber = np.zeros(256, dtype=np.uint8)
+                for number, i in enumerate(order, start=1):
+                    renumber[int(palette[i]["slot"])] = number
+                slots = renumber[slots]
+                palette = FC.measure(slots, area, [dict(palette[i], slot=n) for n, i in enumerate(order, start=1)])
+                # The swatches are the model's own colours, as Reduce keeps them; a model with
+                # none is described by the colours it had, or else by the picture's.
+                described = own if own is not None else shown if shown is not None \
+                    else self._palette_rgb(palette, slots)
+                swatch, table = FC.swatches(described, area)
+
+            missing = [e["name"] for e in colours if e["hex"] not in {p["hex"] for p in palette}]
+            if missing:
+                notes.append(f"The picture's {', '.join(missing)} {'is' if len(missing) == 1 else 'are'} on no part "
+                             "of the model now, so the model has fewer colours than the picture. Paint "
+                             f"{'it' if len(missing) == 1 else 'them'} on by hand if needed.")
+            if size_note:
+                notes.append(size_note)
+            if repainted:
+                notes.append(f"{repainted:,} faces in specks smaller than {speck:.3g} mm, or sticking out "
+                             "of a colour's edge, were repainted to match their surroundings.")
+            agree = made.get("consistency")
+            block = {"file": os.path.basename(path), "colours": colours, "fit_iou": round(made["fit"], 3),
+                     "colour_consistency": None if agree is None else round(float(agree), 3),
+                     "visible_share": round(made["seen_share"], 3), "method": made["method"],
+                     "pose": made["pose"].as_dict()}
+            paint = {"slots": slots, "palette": palette, "notes": notes, "mode": "picture", "priority": "area",
+                     "requested": asked, "min_detail_mm": detail_mm, "repainted": int(repainted),
+                     "filaments": [], "source": source or "picture", "picture": block,
+                     "swatch": swatch, "auto": slots, "swatches": table}
+            if hand is not None:
+                paint["hand"] = hand.astype(np.uint8)
+            paint["swatches"] = self._swatch_table(paint, area)
+            new = self._push_paint(st, paint, "colours_from_picture",
+                                   {"filaments": len(palette), "method": made["method"],
+                                    "fit_iou": block["fit_iou"]})
+            self.log(f"State #{new.id} (colours from {block['file']}): {len(palette)} filaments, by "
+                     f"{made['method']} — " + ", ".join(f"{e['name']} {e['share']:.0%}" for e in palette), "ok")
+            for note in notes:
+                self.log(note, "info")
+            return self._result(new, extra={"picture": dict(block, overlay_png=made["overlay"])})
+
+    @staticmethod
+    def _palette_rgb(palette, slots):
+        """Each face's colour as its filament prints it."""
+        table = np.array([FC.hex_to_rgb(e["hex"]) for e in palette], dtype=np.uint8)
+        return table[np.clip(np.asarray(slots, dtype=np.int64) - 1, 0, len(table) - 1)]
+
+    @staticmethod
+    def _adjacency_lengths(mesh):
+        """The length of the edge each pair of neighbouring faces shares."""
+        edges = np.asarray(mesh.face_adjacency_edges, dtype=np.int64)
+        vertices = np.asarray(mesh.vertices, dtype=np.float64)
+        return np.linalg.norm(vertices[edges[:, 0]] - vertices[edges[:, 1]], axis=1)
 
     # ------------------------------------------------------------------ edit
     @staticmethod

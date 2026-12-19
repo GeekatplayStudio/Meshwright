@@ -23,6 +23,12 @@
  * Export full colour, calibrating and the card (mix.js has the rules and the words).
  * A Full colour paint is just paint: switching back keeps it until Reduce colours runs.
  *
+ * Colours from a picture, under Reduce colours and shut until wanted, is the other way to
+ * a filament paint: the model in the few colours of the picture it was made from, each
+ * where the picture shows it (engine colours_from_picture). Its answer carries an image
+ * of the model's outline over the picture; that is kept for the tab while the paint is
+ * the one it made, and the words about it are in `logic` (logic.picture*).
+ *
  * Once a model is painted, three tools change it by hand, each shut until wanted:
  * the model's own colours as a list of chips to send to filaments, a colour range
  * (hue, how strong, how bright) sent to one filament, and a brush that paints on
@@ -46,8 +52,10 @@
     const DEFAULTS = {
         count: 4, mode: 'families', detail: 0.8, ownedOnly: false, owned: [], ownedOpen: false,
         range: RANGE, brushSize: 2, brushMode: 'paint', brushLimit: 'all',
-        open: { swatches: false, range: false, brush: false, tools: false },
+        open: { swatches: false, range: false, brush: false, tools: false, picture: false },
         way: 'filaments', fullCount: 0,
+        // Colours from a picture: 0 is "As in the picture".
+        pictureCount: 0,
     };
     // Ready-made ranges for the colour range tool. Hue in degrees as a colour picker
     // shows it; strength and brightness in percent.
@@ -73,6 +81,12 @@
     const MAX_COUNT = 32;              // engine/filament_colours.py MAX_FILAMENTS
     const NO_PRINTER_TOP = 7;          // the buttons offered before a printer is known
     const CHANGES_WAIT_MS = 300;
+
+    // Colours from a picture (engine colours_from_picture, engine/picture_colours.py).
+    const PICTURE_TOP = 16;            // picture_colours.py MAX_COLOURS: the most a picture is said to have
+    const PICTURE_MIN_FIT = 0.8;       // picture_colours.py MIN_FIT: placed by where they are from here up
+    const PICTURE_MISSING = 'This copy of Meshwright cannot take colours from a picture yet: its desktop part is '
+        + 'older than this window. Close Meshwright and run install.bat again to bring both up to date.';
 
     // Full colour (mix.js): each colour mixed from a few filaments, previewed here and
     // saved by Export full colour.
@@ -141,6 +155,11 @@
     let takeOver = false;     // the next refresh should put the paint on screen over the piece colours
     let wallsThin = false;    // the last wall check, on this geometry, found walls too thin
     let liveFrame = 0;
+    // Colours from a picture: the overlay image of the last answer, {sig, url}, for this
+    // tab (tabs.js keeps it with the tab through snapshot), and what the result box was
+    // last built for, so it is rebuilt only when that changes.
+    let pictureOverlay = null;
+    let pictureDrawn = '';
     // The hand tools.
     // The filament each tool sends to; 0 = put back. `replace` is the one Replace colour takes away.
     const target = { swatch: 1, range: 1, brush: 1, replace: 2 };
@@ -302,6 +321,126 @@
                 bright: pair(src.bright, 0, 100, RANGE.bright),
             };
         },
+
+        /* ---- Colours from a picture ---- */
+
+        /* A remembered or chosen count: 0 for "As in the picture", else 2 to PICTURE_TOP. */
+        cleanPictureCount(v) {
+            const n = Math.round(Number(v));
+            if (!Number.isFinite(n) || n <= 0) return 0;
+            return Math.min(PICTURE_TOP, Math.max(2, n));
+        },
+
+        /* The counts offered, as Reduce offers its own: "As in the picture" (0) first, then
+           2 up to what the printer holds (seven before one is known), and the count chosen
+           if that is more; never past what a picture can be said to have. */
+        pictureCountChoices(holds, chosen) {
+            const h = Math.round(Number(holds)) || 0;
+            const top = Math.min(PICTURE_TOP, Math.max(2, h || NO_PRINTER_TOP, logic.cleanPictureCount(chosen)));
+            const choices = [0];
+            for (let n = 2; n <= top; n++) choices.push(n);
+            return { choices, top };
+        },
+
+        /* The tooltip of "As in the picture": the most it can be, said as the choices are capped. */
+        pictureCountTitle() {
+            return `Every colour the picture has, up to ${PICTURE_TOP}`;
+        },
+
+        pictureCountLabel(n) {
+            const c = logic.cleanPictureCount(n);
+            return c ? String(c) : 'As in the picture';
+        },
+
+        /* Whether the paint came from a picture, and so has a picture block to show. Hand
+           edits afterwards keep it: it still says where the colours came from. */
+        pictureShows(p) {
+            return !!(p && p.mode === 'picture' && p.picture && typeof p.picture === 'object');
+        },
+
+        /* What tells one taking of colours from another: the overlay image travels only in
+           the answer that made the paint, and is shown only beside that paint. The colours
+           are part of it: the same picture taken again with another count can fit and see
+           exactly as before (matched by likeness, nothing seen), yet have other colours. */
+        pictureSig(block) {
+            const b = block || {};
+            const hexes = (Array.isArray(b.colours) ? b.colours : []).map(c => String(c && c.hex).toLowerCase()).join(',');
+            return [b.file, b.method, b.fit_iou, b.visible_share, b.colour_consistency, hexes].map(v => String(v)).join('|');
+        },
+
+        /* How the colours were put on, in words: a headline with the outline fit beside it
+           (and, when they were not placed, why, beside the number), and the engine's
+           explanation under it. `noteIndex` is that note's place in the paint's notes, so
+           the list below does not say it twice (-1 when there is none). */
+        pictureMethod(block, notes) {
+            const b = block || {};
+            const list = Array.isArray(notes) ? notes.map(n => String(n)) : [];
+            const fit = Number(b.fit_iou);
+            const measured = b.fit_iou != null && Number.isFinite(fit);
+            const fitText = measured ? `outline fit ${Math.round(fit * 100)}%` : 'outline fit not measured';
+            if (b.method === 'place') {
+                const at = list.findIndex(n => n.startsWith('Colours were placed from the picture'));
+                let detail = at >= 0 ? list[at] : '';
+                // The headline has the fit already: the rest of the engine's sentence is the news.
+                const m = /^Colours were placed from the picture: the model's outline agrees with the figure's to [\d.]+%, and the picture shows ([\d.]+%) of its surface\. ([\s\S]+)$/.exec(detail);
+                if (m) detail = `The picture shows ${m[1]} of the model. ${m[2]}`;
+                else if (!detail && Number.isFinite(Number(b.visible_share)) && b.visible_share != null) {
+                    detail = `The picture shows ${Math.round(Number(b.visible_share) * 100)}% of the model.`;
+                }
+                return { kind: 'place', headline: `Placed where the picture shows them — ${fitText}`, detail, noteIndex: at };
+            }
+            const at = list.findIndex(n => n.includes('most alike colour of the picture'));
+            const why = !measured ? '' : fit < PICTURE_MIN_FIT
+                ? ', too low to place them by where they are'
+                : ', but the model\'s own colours do not line up with the picture\'s';
+            return {
+                kind: 'likeness',
+                headline: `Matched by likeness, not by place — ${fitText}${why}`,
+                detail: at >= 0 ? list[at]
+                    : 'Each of the model\'s colours took the most alike colour of the picture, not the one in the same place.',
+                noteIndex: at,
+            };
+        },
+
+        /* What the result box shows, as one string: the box is rebuilt only when it changes,
+           and changes whenever anything in it would (the colours included). */
+        pictureDrawKey(block, notes, overlay) {
+            const how = logic.pictureMethod(block, notes);
+            const listed = logic.pictureColours(block);
+            return [logic.pictureSig(block), String(overlay || '').length, how.headline, how.detail,
+                logic.pictureColoursLead(block), listed.map(c => `${c.hex} ${c.label}`).join(',')].join('#');
+        },
+
+        /* The line under the overlay image. */
+        pictureCaption() {
+            return 'Orange is the model\'s outline. Red: the figure where the model is not. Blue: the model where the figure is not.';
+        },
+
+        /* The overlay image's alternative text. */
+        pictureAlt(block) {
+            const b = block || {};
+            const fit = Number(b.fit_iou);
+            const fitText = b.fit_iou != null && Number.isFinite(fit) ? `, outline fit ${Math.round(fit * 100)}%` : '';
+            return `The picture ${b.file || ''} with the model's outline drawn over it${fitText}.`.replace(/ {2,}/g, ' ');
+        },
+
+        /* The picture's colours, for their swatches: largest first, as the engine sends them. */
+        pictureColours(block) {
+            const list = block && Array.isArray(block.colours) ? block.colours : [];
+            return list.map(c => {
+                const hex = cleanHex(c && c.hex);
+                const name = (c && c.name) || hex.toUpperCase();
+                const share = c && c.share_of_picture != null ? pct(c.share_of_picture) : '';
+                return { hex, name, share, label: share ? `${name}, ${share} of the figure` : name };
+            });
+        },
+
+        /* The heading over those swatches. */
+        pictureColoursLead(block) {
+            const n = block && Array.isArray(block.colours) ? block.colours.length : 0;
+            const from = block && block.file ? ` in ${block.file}` : '';
+            return `The ${n} colour${n === 1 ? '' : 's'}${from}`;
+        },
     };
 
     /* A bridge method, or null when this desktop build does not have it. */
@@ -338,7 +477,9 @@
         // A filament number belongs to one painting; only the kinds of limit carry over.
         if (!['all', 'range', 'swatches'].includes(prefs.brushLimit)) prefs.brushLimit = 'all';
         const open = prefs.open && typeof prefs.open === 'object' ? prefs.open : {};
-        prefs.open = { swatches: !!open.swatches, range: !!open.range, brush: !!open.brush, tools: !!open.tools };
+        prefs.open = { swatches: !!open.swatches, range: !!open.range, brush: !!open.brush, tools: !!open.tools,
+            picture: !!open.picture };
+        prefs.pictureCount = logic.cleanPictureCount(prefs.pictureCount);
         // How to print the colours (One filament per colour unless Full colour was chosen)
         // and how many colours Full colour makes (0 = Auto).
         prefs.way = MX() ? MX().cleanWay(prefs.way) : 'filaments';
@@ -442,6 +583,54 @@
         renderCount();
         if (focus) {
             const b = $('colourCount').querySelector(`button[data-count="${prefs.count}"]`);
+            if (b) b.focus();
+        }
+    }
+
+    /* Colours from a picture's count: As in the picture on a row of its own, then the
+       numbers as Reduce lays its own out. Rebuilt only when the choices change. */
+    function renderPictureCount() {
+        const box = $('colourPictureCount');
+        if (!box) return;
+        const { choices } = logic.pictureCountChoices(printerHolds(), prefs.pictureCount);
+        const sig = choices.join(',');
+        if (box.dataset.sig !== sig) {
+            box.innerHTML = '';
+            const numbers = choices.length - 1;
+            const cols = Math.max(1, Math.min(numbers, 8));
+            box.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+            choices.forEach((n, i) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.dataset.count = n;
+                b.setAttribute('role', 'radio');
+                b.textContent = logic.pictureCountLabel(n);
+                if (n === 0) {
+                    b.classList.add('colour-picture-all');
+                    b.title = logic.pictureCountTitle();
+                } else {
+                    b.setAttribute('aria-label', `${n} colours`);
+                    b.classList.add('row-next');
+                    if ((i - 1) % cols === 0) b.classList.add('row-start');
+                }
+                box.appendChild(b);
+            });
+            box.dataset.sig = sig;
+        }
+        const chosen = logic.cleanPictureCount(prefs.pictureCount);
+        box.querySelectorAll('button').forEach(b => {
+            const on = Number(b.dataset.count) === chosen;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+        });
+    }
+    function choosePictureCount(n, focus) {
+        prefs.pictureCount = logic.cleanPictureCount(n);
+        savePrefs();
+        renderPictureCount();
+        if (focus) {
+            const b = $('colourPictureCount').querySelector(`button[data-count="${prefs.pictureCount}"]`);
             if (b) b.focus();
         }
     }
@@ -835,9 +1024,95 @@
         }
 
         const notes = $('colourNotes');
-        notes.innerHTML = (p.notes || []).map(n => `<li>${text(n)}</li>`).join('');
+        // The note on how colours from a picture were put on is said beside the picture,
+        // while that is open to read; not twice.
+        const said = logic.pictureShows(p) && $('colourPictureFold').open
+            ? logic.pictureMethod(p.picture, p.notes).noteIndex : -1;
+        notes.innerHTML = (p.notes || []).filter((n, i) => i !== said).map(n => `<li>${text(n)}</li>`).join('');
         const shells = $('cardShells');
         $('colourPiecesNote').classList.toggle('hidden', !shells || shells.classList.contains('hidden'));
+    }
+
+    /* ---------- colours from a picture ---------- */
+    /* The answer that made a picture paint carries the overlay image; nothing else does. */
+    function keepPicture(block) {
+        if (!block || !block.overlay_png || !/^data:image\/png;base64,/.test(String(block.overlay_png))) return;
+        pictureOverlay = { sig: logic.pictureSig(block), url: String(block.overlay_png) };
+    }
+
+    /* The result under From a picture: the overlay, how the colours were put on, and the
+       picture's colours. Shown while the paint is one taken from a picture. */
+    function renderPicture() {
+        const p = paint();
+        const block = logic.pictureShows(p) ? p.picture : null;
+        // A file name can be long (Gemini_Generated_Image_504a139ee976ae33.jpeg): cut short
+        // on the page, whole in the tooltip.
+        const used = $('colourPictureUsed');
+        used.textContent = block && block.file ? `in use: ${block.file}` : '';
+        used.title = block && block.file ? `Colours taken from ${block.file}` : '';
+        $('colourPictureResult').classList.toggle('hidden', !block);
+        if (!block) { pictureDrawn = ''; closePictureFit(); return; }
+        const sig = logic.pictureSig(block);
+        const overlay = pictureOverlay && pictureOverlay.sig === sig ? pictureOverlay.url : '';
+        const key = logic.pictureDrawKey(block, p.notes, overlay);
+        if (pictureDrawn === key) return;
+        pictureDrawn = key;
+        const how = logic.pictureMethod(block, p.notes);
+        const listed = logic.pictureColours(block);
+
+        const img = $('colourPictureOverlay');
+        $('colourPictureFit').classList.toggle('hidden', !overlay);
+        if (overlay) {
+            if (img.getAttribute('src') !== overlay) img.src = overlay;
+            img.alt = logic.pictureAlt(block);
+            $('btnColourPictureZoom').setAttribute('aria-label', `Show larger: ${img.alt}`);
+            $('colourPictureCaption').textContent = logic.pictureCaption();
+        } else {
+            img.removeAttribute('src');
+            img.alt = '';
+        }
+        // The larger view shows what the card shows, or goes.
+        if (pictureFitOpen()) { if (overlay) fillPictureFit(); else closePictureFit(); }
+        const method = $('colourPictureMethod');
+        method.textContent = how.headline;
+        method.classList.toggle('likeness', how.kind === 'likeness');
+        $('colourPictureWhy').textContent = how.detail;
+        $('colourPictureWhy').classList.toggle('hidden', !how.detail);
+        $('colourPictureColoursLabel').textContent = logic.pictureColoursLead(block);
+        $('colourPictureColoursLabel').title = block.file ? String(block.file) : '';
+        $('colourPictureColours').innerHTML = listed.map(c => (
+            `<li title="${text(c.label)}"><span class="colour-chip" style="background:${c.hex}" aria-hidden="true"></span>`
+            + `<span class="colour-name"><b>${text(c.name)}</b>`
+            + (c.share ? `<span class="share">${text(c.share)}</span>` : '') + '</span></li>'
+        )).join('');
+    }
+
+    /* The overlay larger, in its own dialog: the card has room for it only 120 pixels wide,
+       and the advice when colours were not placed is to check the outline in it. */
+    const pictureFitOpen = () => !!$('pictureFit') && !$('pictureFit').classList.contains('hidden');
+    function fillPictureFit() {
+        const small = $('colourPictureOverlay');
+        const big = $('pictureFitImage');
+        const src = small.getAttribute('src') || '';
+        if (big.getAttribute('src') !== src) big.src = src;
+        big.alt = small.alt;
+        const p = paint();
+        const block = logic.pictureShows(p) ? p.picture : null;
+        $('pictureFitTitle').textContent = block && block.file
+            ? `The model's outline over ${block.file}` : 'The model\'s outline over the picture';
+        $('pictureFitCaption').textContent = logic.pictureCaption();
+    }
+    function openPictureFit() {
+        if (!$('pictureFit') || !$('colourPictureOverlay').getAttribute('src')) return;
+        fillPictureFit();
+        $('pictureFit').classList.remove('hidden');
+        $('btnPictureFitClose').focus();
+    }
+    function closePictureFit() {
+        if (!pictureFitOpen()) return;
+        $('pictureFit').classList.add('hidden');
+        const back = $('btnColourPictureZoom');
+        if (back && back.offsetParent) back.focus();
     }
 
     /* More filaments than there could be before 2.4.3: the card lists them compactly. */
@@ -965,6 +1240,14 @@
             $('btnColourReduce').title = 'Starts again from the model\'s own colours. What you painted by hand '
                 + 'is kept as the colour you gave it.';
         }
+        // From a picture needs no colours of the model's own: the outline is enough to place them.
+        const pictureButton = $('btnColourPicture');
+        const canPicture = !!bridge('colours_from_picture');
+        pictureButton.disabled = !ready || !canPicture;
+        pictureButton.title = api() && !canPicture ? PICTURE_MISSING
+            : (!has ? 'Open a model first.' : 'Choose the picture the model was made from. What you painted by hand '
+                + 'keeps its colour.');
+        if (!busy) pictureButton.textContent = 'From a picture…';
         const view = viewSwitch();
         const show = $('chkColourShow');
         show.disabled = !view.enabled;
@@ -1022,6 +1305,7 @@
         renderWay();
         renderSource();
         renderResult();
+        renderPicture();
         renderMix();
         renderTools();
         updateExportNote();
@@ -2672,6 +2956,42 @@
         });
     }
 
+    /* From a picture: Windows' Open dialog for the picture, then the model painted in its
+       colours, as one undo step. Cancelling the dialog says nothing; a picture that cannot
+       be used is said in the engine's words, which say what to do. */
+    function fromPicture() {
+        const fn = bridge('colours_from_picture');
+        if (!fn) { showError(api() ? PICTURE_MISSING : 'Meshwright is still starting. Try again in a moment.'); return; }
+        showError('');
+        prefs.detail = clampDetail($('colourDetail').value);
+        $('colourDetail').value = prefs.detail;
+        savePrefs();
+        const count = logic.cleanPictureCount(prefs.pictureCount);
+        return run($('btnColourPicture'), 'Taking the colours from the picture…', async () => {
+            const res = await fn('', count, prefs.detail);
+            if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
+            if (res && res.canceled) return;   // no picture chosen: nothing to say
+            if (!res || !res.success) {
+                showError((res && res.error) || 'The colours could not be taken from that picture. Try again; if it '
+                    + 'keeps happening, the Console has the details.');
+                if (app().setStatus) app().setStatus('Colours from a picture: that did not work, see Colour printing for why', 'error', 5000);
+                return;
+            }
+            keepPicture(res.picture);
+            keepWalls = true;
+            takeOver = true;
+            $('chkColourShow').checked = true;
+            show(res, PAINT_VIEW);
+            const n = palette().length;
+            const placed = res.picture && res.picture.method === 'place';
+            if (app().setStatus) {
+                app().setStatus(`Colours from the picture: ${n} filament${n === 1 ? '' : 's'}, `
+                    + (placed ? 'placed where the picture shows them' : 'matched by likeness (see Colour printing for why)'),
+                'ok', placed ? 4000 : 7000);
+            }
+        });
+    }
+
     /* "Reduce to 32 colours" from Export file's question: Reduce colours under One
        filament per colour, with the count set to `n` and the other choices as they are
        there. Resolves to {done, colours}; a failure is said in the card, as for Reduce. */
@@ -3527,6 +3847,8 @@
     function refresh(res) {
         const had = !!paint();
         colours = (res && res.colours) || null;
+        // The answer that made a picture paint, however it arrives (here, or kept by tabs.js).
+        if (res && res.picture) keepPicture(res.picture);
         stateNow = null;
         follow(res);
         if (!keepWalls) clearWalls();
@@ -3561,6 +3883,7 @@
         keepWalls = takeOver = false;
         picked = new Set();
         pickedFrom = '';
+        pictureOverlay = null;
         clearWalls();
         showError('');
         note('');
@@ -3590,7 +3913,8 @@
        What this panel was showing for a model, kept while another model's tab is on
        screen and put back when it returns. The preferences are everyone's and stay. */
     function snapshot() {
-        return { picked: [...picked], pickedFrom, show: $('chkColourShow').checked, walls: lastWalls };
+        return { picked: [...picked], pickedFrom, show: $('chkColourShow').checked, walls: lastWalls,
+            picture: pictureOverlay };
     }
 
     function restore(saved) {
@@ -3602,12 +3926,17 @@
         }
         picked = new Set(Array.isArray(saved.picked) ? saved.picked : []);
         pickedFrom = saved.pickedFrom || '';
+        // The overlay is this model's own (or none): another tab's never stays behind.
+        const keptPicture = saved.picture;
+        pictureOverlay = keptPicture && typeof keptPicture.sig === 'string' && typeof keptPicture.url === 'string'
+            ? keptPicture : null;
         if (saved.walls) showWallCheck(saved.walls);
         render();
     }
 
     /* The tab is being left: a brush stroke half-way belongs to this model, not the next. */
     function leave() {
+        closePictureFit();
         stopBrush();
         strokes.length = 0;
     }
@@ -3649,6 +3978,7 @@
             if (countPrinter !== undefined && countPrinter !== now) shownTop = 0;
             countPrinter = now;
             renderCount();
+            renderPictureCount();
             if (paint()) renderOrder();
             renderOwnedSpools();
             scheduleChanges();
@@ -3716,6 +4046,42 @@
         });
 
         $('btnColourReduce').addEventListener('click', reduce);
+
+        // Colours from a picture: shut until wanted, and remembered open.
+        const pictureFold = $('colourPictureFold');
+        pictureFold.open = !!prefs.open.picture;
+        pictureFold.addEventListener('toggle', () => {
+            prefs.open.picture = pictureFold.open;
+            savePrefs();
+            // Its note moves between the picture's result and the list under the filaments.
+            renderResult();
+        });
+        $('colourPictureCount').addEventListener('click', e => {
+            const b = e.target.closest('button[data-count]');
+            if (b) choosePictureCount(Number(b.dataset.count), false);
+        });
+        $('colourPictureCount').addEventListener('keydown', e => {
+            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+            const { choices } = logic.pictureCountChoices(printerHolds(), prefs.pictureCount);
+            const at = Math.max(0, choices.indexOf(logic.cleanPictureCount(prefs.pictureCount)));
+            if (step) { e.preventDefault(); choosePictureCount(choices[Math.min(choices.length - 1, Math.max(0, at + step))], true); }
+            else if (e.key === 'Home') { e.preventDefault(); choosePictureCount(choices[0], true); }
+            else if (e.key === 'End') { e.preventDefault(); choosePictureCount(choices[choices.length - 1], true); }
+        });
+        renderPictureCount();
+        $('btnColourPicture').addEventListener('click', fromPicture);
+        // The outline over the picture, larger: a button, so Enter and Space open it too.
+        $('btnColourPictureZoom').addEventListener('click', openPictureFit);
+        $('btnPictureFitClose').addEventListener('click', closePictureFit);
+        $('pictureFit').addEventListener('click', e => { if (e.target === $('pictureFit')) closePictureFit(); });
+        // Keys in the capture phase, like the other dialogs: Esc closes it, and nothing
+        // reaches the shortcuts of the app behind it. Tab stays on its one button.
+        document.addEventListener('keydown', e => {
+            if (!pictureFitOpen()) return;
+            if (e.key === 'Escape') { e.preventDefault(); closePictureFit(); }
+            else if (e.key === 'Tab') { e.preventDefault(); $('btnPictureFitClose').focus(); }
+            e.stopPropagation();
+        }, true);
         $('btnColourClear').addEventListener('click', clearColours);
         $('chkColourShow').addEventListener('change', () => { syncViewport(true); renderSource(); });
         $('btnWallCheck').addEventListener('click', checkWalls);
@@ -4042,5 +4408,8 @@
         // Open in slicer with a full-colour paint: the settings chosen under Export full colour,
         // and the result shown there as that button's is.
         fullForSlicer, slicerSaved,
+        // Colours from a picture that finished while its tab was not on screen (tabs.js):
+        // its overlay image, shown now that the tab is back.
+        keptPicture(block) { keepPicture(block); renderPicture(); },
     };
 })();

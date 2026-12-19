@@ -2,6 +2,22 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.27.0] - 2026-12-18
+
+**Colours from a picture: paint a model in only the colours of the picture it was made from, in the
+same places.**
+
+### Added
+- **Colours from a picture**, in the Colour printing card under Reduce colours. Choose the picture a
+  figure was made from (a PNG, JPEG or WebP with the figure on a plain background) and the model is
+  painted in only its colours: as many as the picture has (or the number you choose), each where the
+  picture shows it. Meshwright fits the model's outline to the figure in the picture, colours every
+  part the picture can see, and gives the parts it cannot see (the back) the colour of the area they
+  belong to. The card shows the outline over your picture and how well it fits. On a 5-million-
+  triangle raccoon it takes under 20 seconds after loading. When the outline or the colours do not
+  line up, the colours are matched by likeness instead, and the card says why. One undo step; export
+  as after Reduce colours. Assistants can use it too (`colours_from_picture`).
+
 ## [2.26.0] - 2026-12-18
 
 **Truer flat tops in full colour, the backing counted and lighter, and big models repaired in

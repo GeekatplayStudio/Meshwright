@@ -1290,7 +1290,8 @@ body.working { cursor: progress; }
 #cardColour.way-full #colourChanges,
 #cardColour.way-full .colour-hand,
 #cardColour.way-full .colour-export,
-#cardColour.way-full .colour-full-pointer { display: none; }
+#cardColour.way-full .colour-full-pointer,
+#cardColour.way-full .colour-picture { display: none; }
 .colour-way-full { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
 .colour-way-full > .colour-field { margin-top: 4px; }
 .colour-way-full .colour-label { margin: 4px 0 0; }
@@ -1485,6 +1486,38 @@ body.working { cursor: progress; }
 .card-fold .colour-sub > summary { font-size: 12px; color: var(--text); font-weight: 600; }
 .card-fold .colour-sub > *:not(summary) { margin-top: 8px; }
 .card-fold .colour-sub[open] { padding-bottom: 10px; }
+
+/* Colours from a picture: its count (As in the picture on a row of its own, then the
+   numbers), and its result: the outline over the picture above how the colours were put
+   on and the picture's colours. */
+.colour-picture { min-width: 0; overflow-wrap: anywhere; }
+/* Beside the summary: the file in use, cut short with its whole name in the tooltip. */
+.colour-picture-used { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-weight: 400; color: var(--muted); font-size: 11px; margin-left: 4px; }
+.colour-picture-count { margin-bottom: 0; }
+.colour-picture-count .colour-picture-all { grid-column: 1 / -1; }
+/* One column: the overlay on its own row with its caption under it, then how the colours
+   were put on and the picture's colours, each the panel's full width. Long file names
+   break anywhere rather than widen the panel. */
+.colour-picture-result { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.colour-picture-result > * { min-width: 0; max-width: 100%; }
+.colour-picture-fit { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.colour-picture-zoom { display: block; max-width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); cursor: zoom-in; }
+.colour-picture-zoom:hover { border-color: var(--muted); }
+.colour-picture-zoom:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.colour-picture-fit img { display: block; max-width: 100%; width: auto; height: auto; max-height: 200px; object-fit: contain; border-radius: 3px; }
+.colour-picture-fit figcaption { align-self: stretch; font-size: 11px; line-height: 1.4; text-align: center; }
+/* The same, larger, in its own dialog. */
+.picture-fit-card { position: relative; width: auto; max-width: 92vw; max-height: 92vh; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.picture-fit-card h2 { font-size: 15px; font-weight: 600; padding-right: 28px; align-self: stretch; overflow-wrap: anywhere; }
+.picture-fit-card img { display: block; height: min(72vh, 800px); max-width: 100%; width: auto; object-fit: contain; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+.picture-fit-card .hint { margin: 0; max-width: 60ch; text-align: center; }
+.colour-picture-method { font-size: 12px; font-weight: 600; color: var(--text); line-height: 1.45; padding-left: 8px; border-left: 3px solid var(--good); }
+.colour-picture-method.likeness { border-left-color: var(--warn); }
+.colour-picture-result .hint { margin: 0; }
+.colour-picture-result .colour-label { margin: 4px 0 0; }
+.colour-picture-colours { list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.colour-picture-colours li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 6px; align-items: center; font-size: 12px; }
+.colour-picture-colours .colour-chip { display: block; width: 24px; height: 16px; border-radius: 3px; border: 1px solid var(--line); }
 
 /* Filament choosers: a row of chips, one per filament, plus "Put back". */
 .filament-pick { display: flex; flex-wrap: wrap; gap: 4px; }

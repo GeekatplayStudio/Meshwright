@@ -89,7 +89,8 @@
         export_materials: 'Saving the skins and the inside',
         full_colour: 'Full colour',
         open_in_slicer: 'Opening in the slicer', calibrate_cost: 'Matching your slicer',
-        reduce_colours: 'Colour reduction', thicken_walls: 'Thickening the walls', wall_check: 'Wall check',
+        reduce_colours: 'Colour reduction', colours_from_picture: 'Colours from a picture',
+        thicken_walls: 'Thickening the walls', wall_check: 'Wall check',
         check_printability: 'Printer check', measure_ring: 'Ring measurement', fix_ring: 'Ring fix',
         fix_scale: 'Size fix', set_size: 'Resize', revert_to_original: 'Revert', undo: 'Undo', redo: 'Redo',
         make_printable: 'Make printable',
@@ -852,6 +853,10 @@
                 if (k.res.flow && k.name === 'make_printable' && window.meshwrightFlow) window.meshwrightFlow.restore(k.res.flow);
                 if (k.name === 'export_full_colour' && window.meshwrightColour && window.meshwrightColour.exportedFull) {
                     window.meshwrightColour.exportedFull(k.res, id);
+                }
+                if (k.name === 'colours_from_picture' && k.res.picture && window.meshwrightColour
+                    && window.meshwrightColour.keptPicture) {
+                    window.meshwrightColour.keptPicture(k.res.picture);
                 }
             });
         }

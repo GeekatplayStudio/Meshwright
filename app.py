@@ -105,6 +105,8 @@ _MIXED_3MF = ('3MF (*.3mf)', 'All files (*.*)')
 # any that is not a card, in words.
 _CARD_JSON = ('Calibration card data (*.json)', 'All files (*.*)')
 _CUTS_JSON = ('Saved cuts (*.json)', 'All files (*.*)')
+# Colours from a picture: only what engine/picture_colours.py PICTURE_EXTENSIONS reads.
+_PICTURE_FILES = ('Pictures (*.png;*.jpg;*.jpeg;*.webp)', 'All files (*.*)')
 
 
 def _bound_tab():
@@ -562,6 +564,27 @@ class AppApi:
                        min_detail_mm: float = 0.8, priority: str = "area") -> dict:
         return self.svc.reduce_colours(count=count, mode=mode, filaments=filaments,
                                        min_detail_mm=min_detail_mm, priority=priority)
+
+    @_guarded
+    def colours_from_picture(self, path: str = "", count: int = 0, min_detail_mm: float = 0.8) -> dict:
+        """
+        Paint the model in the colours of a picture of it, each where the picture shows it
+        (MeshService.colours_from_picture). The window sends no path and is asked which
+        picture with the Open dialog; an assistant or a test gives one. Cancelling the
+        dialog answers {success: False, canceled: True}, which the window leaves unsaid.
+        The heavy-operation gate is taken only once a picture is chosen, so an open dialog
+        never holds up a job on another tab.
+        """
+        if not (isinstance(path, str) and path.strip()):
+            path = self._dialog("picture", webview.FileDialog.OPEN, allow_multiple=False,
+                                file_types=_PICTURE_FILES)
+            if not path:
+                return {"success": False, "canceled": True}
+        return self._paint_from_picture(path, count, min_detail_mm)
+
+    @_heavy("colours_from_picture")
+    def _paint_from_picture(self, path: str, count, min_detail_mm) -> dict:
+        return self.svc.colours_from_picture(path, count=count, min_detail_mm=min_detail_mm)
 
     @_guarded
     def filament_changes(self, holds: int = 0, layer_mm: float = 0.2, scale_unit: str = "mm",

@@ -180,6 +180,9 @@ def _strip(res: dict) -> dict:
     res = dict(res)
     for key in ("preview", "uv_layout", "png_base64", "shell_face_counts"):
         res.pop(key, None)
+    picture = res.get("picture")
+    if isinstance(picture, dict) and "overlay_png" in picture:
+        res["picture"] = {k: v for k, v in picture.items() if k != "overlay_png"}
     textures = res.get("textures")
     if isinstance(textures, dict):
         res["textures"] = {k: v for k, v in textures.items()
@@ -1032,6 +1035,18 @@ async def reduce_colours(ctx: Context, count: int = 4, mode: str = "families", f
     priority: area (small colours give way) or difference (distinct colours are kept)."""
     return await _run(ctx, service.reduce_colours, count, mode, filaments, min_detail_mm, priority,
                       heavy="reduce_colours")
+
+
+@mcp.tool(**_hints("Colours from a picture", **EDIT))
+async def colours_from_picture(path: str, ctx: Context, count: int = 0, min_detail_mm: float = 0.8) -> str:
+    """Paint the model in only the colours of a reference picture (the picture it was made from, say), in the
+    places the picture shows them. `path`: a PNG, JPEG or WebP of the figure on a plain background, seen as a
+    whole. count 0 = as many colours as the picture has, else 2 to 16. The model's outline is fitted to the
+    picture; what the picture cannot show (the back) takes the colour of the region it belongs to. When the fit
+    or the colours do not agree (another figure, a mirrored picture), each model colour gets the most alike
+    picture colour instead, and a note says so. `picture` in the answer: the colours, fit_iou, visible_share,
+    method ("place" or "likeness") and the pose. One undo step; export as after reduce_colours."""
+    return await _run(ctx, service.colours_from_picture, path, count, min_detail_mm, heavy="picture_colours")
 
 
 @mcp.tool(**_hints("Repaint a colour range", **EDIT))

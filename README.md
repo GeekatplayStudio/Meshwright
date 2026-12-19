@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.26.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.27.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-6ea8fe.svg)](#quick-start)
@@ -364,6 +364,8 @@ Specks of colour smaller than the nozzle can print are folded into their surroun
 <br><em>A filament the model never had, added and brushed on by hand.</em>
 </div>
 
+**Colours from a picture.** A figure made from a picture often prints duller or different from it: an orange suit where the picture is pink. Choose that picture under **Colours from a picture** and the model is painted in only the picture's colours (as many as it has, or as many as you choose), each where the picture shows it: Meshwright fits the model's outline to the figure, colours what the picture can see, and gives the back the colour of the area it belongs to. The card shows the outline over your picture and how well it fits; when they do not line up, the colours are matched by likeness and the card says why.
+
 **Full colour from five spools (CMYK + white + black).** A printer cannot blend plastic in the nozzle, but thin layers of different filaments printed on top of each other read as one colour from a little way off, like the dots in a printed picture. Choose **Full colour** at the top of Colour printing and Meshwright takes the model's own colours, texture and all, with no reducing first: it groups them into up to 64 colours and gives each the mix of cyan, magenta, yellow, white and black that prints closest, at any ratio (*Cyan 70 % + Yellow 30 %*). White lightens and black deepens, so tints and shadows come out too. A colour no filament can reach keeps its hue. The views show the model's colours, the colours it will print as, and the **Layers** themselves as the slicer prints them: zoom in to see every layer and sublayer, slopes as steps and flat tops in one filament, or pick a viewing distance to see what your eye would make of them. **Export full colour** writes a 3MF with Bambu Studio's own mixed filaments (Bambu Studio 2.9.2 or later splits each layer into sublayers itself; open the file on its own on an empty plate), with PrusaSlicer's ColorMix extruders (PrusaSlicer 2.9.6 or later; File > Open Project), or as layer bands or dithered patches any slicer reads (dithered patches scatter small patches of each filament on walls and flat tops alike). With Bambu Studio's mixed filaments and both a white and a black tool, **White or black under each colour** puts white behind the light colours and black behind the dark ones. Press the ordinary Export with more than 32 colours and a box offers to export full colour or reduce the colours instead. **Open in slicer** sends it the same way, and a full-colour 3MF Meshwright saved opens again still in full colour. With your printer chosen in Print check, a **Tools** block shows what each tool holds (arrows put the spools in the order they are loaded) and one line says what mixing costs. A **calibration card** of test towers shows how the mixes really print; type in the colours you measure off it and Meshwright fits its mixing model to your printer and filaments. The prediction is Meshwright's own re-implementation of Prusa Research's measured mixing model (prusa-fdm-mixer, MIT).
 
 <div align="center">
@@ -603,7 +605,7 @@ the installed program is its own server:
 } }
 ```
 
-112 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+113 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once, from a ZIP or a web link), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
 retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, skins and an inside in filaments of their own, printer check and your own printers, a filament and resin guide, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and

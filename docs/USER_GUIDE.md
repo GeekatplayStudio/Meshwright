@@ -1010,6 +1010,27 @@ With **One filament per colour**, the card reads top to bottom in the order you 
 4. **Reduce colours.** The viewport shows the model as it will print, and the card lists each
    filament with its colour, name and share of the surface.
 
+**Colours from a picture.** A figure made from a picture (in Tripo, say) often comes out with duller
+or different colours from the picture it was made from: an orange suit where the picture is pink.
+Under Reduce colours, open **Colours from a picture**, keep **How many colours** at *As in the
+picture* (or choose a number), and click **From a picture…** to choose the picture. Meshwright paints
+the model in only the picture's colours, in the places the picture shows them:
+
+- It counts the picture's colours, with the shading and shine of one colour counted as that colour:
+  a toy in black, white, pink, yellow and cyan gives five.
+- It turns and sizes the model until its outline matches the figure in the picture, then gives every
+  part the picture can see the colour there. Parts the picture cannot show (the back, inside the
+  arms) take the colour of the area they belong to.
+- The card shows the model's outline drawn over your picture, how well it fits, and the colours with
+  their share of the figure. One undo step takes it back; Export and Open in slicer work as after
+  Reduce colours.
+
+It works best with the whole figure on a plain background, seen as in the picture the model was
+made from, and the model standing up. When the outline or the colours do not line up (a different
+figure, a mirrored picture, a model lying down), each colour of the model gets the most alike colour
+of the picture instead, and the card says why and what to do. A picture with a scene behind the
+figure is refused: remove the background first (a PNG with a transparent or plain background works).
+
 **Filament changes.** Under the list, Meshwright says how often the filament changes while the
 model prints, counted layer by layer on the model as it stands, at the layer height set in Print
 check. If the model uses no more filaments than the printer holds, every change is automatic. If

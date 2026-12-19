@@ -1289,6 +1289,39 @@
                         <div id="colourError"></div>
                         <p class="hint hidden" id="colourFullBefore" role="status"></p>
 
+                        <!-- Colours from a picture (One filament per colour): the model in the few colours of
+                             the picture it was made from, each where the picture shows it
+                             (engine/picture_colours.py). Shut until wanted, and remembered open; colour.js
+                             runs it and has the words (logic.picture*). -->
+                        <details class="colour-sub colour-picture" id="colourPictureFold">
+                            <summary>Colours from a picture <small class="colour-picture-used" id="colourPictureUsed"></small></summary>
+                            <p class="hint" id="colourPictureHint">Paint the model in the colours of the picture it was
+                            made from, in the same places.</p>
+                            <span class="colour-label" id="colourPictureCountLabel">How many colours</span>
+                            <!-- colour.js builds the buttons: As in the picture, then 2 up to what the printer holds. -->
+                            <div class="seg colour-count colour-picture-count" id="colourPictureCount" role="radiogroup"
+                                 aria-labelledby="colourPictureCountLabel" aria-describedby="colourPictureCountHint"></div>
+                            <p class="hint" id="colourPictureCountHint">As in the picture uses every colour it has, up to
+                            16. A number joins the most alike colours, or splits shades of one, to make that many.</p>
+                            <button type="button" id="btnColourPicture" class="btn wide" aria-describedby="colourPictureHint" disabled>From a picture&hellip;</button>
+                            <p class="hint">Works best with the picture just as it was made: the whole figure on a plain
+                            background. Smallest colour detail, above, applies here too.</p>
+                            <div class="colour-picture-result hidden" id="colourPictureResult" role="status" aria-live="polite">
+                                <figure class="colour-picture-fit hidden" id="colourPictureFit">
+                                    <!-- A click, Enter or Space shows it larger (colour.js openPictureFit). -->
+                                    <button type="button" class="colour-picture-zoom" id="btnColourPictureZoom"
+                                            title="Show it larger, to check the outline">
+                                        <img id="colourPictureOverlay" alt="">
+                                    </button>
+                                    <figcaption class="hint" id="colourPictureCaption"></figcaption>
+                                </figure>
+                                <p class="colour-picture-method" id="colourPictureMethod"></p>
+                                <p class="hint" id="colourPictureWhy"></p>
+                                <span class="colour-label" id="colourPictureColoursLabel"></span>
+                                <ul class="colour-picture-colours" id="colourPictureColours" aria-labelledby="colourPictureColoursLabel"></ul>
+                            </div>
+                        </details>
+
                         <div class="colour-result hidden" id="colourResult">
                             <p class="colour-order" id="colourOrder"></p>
                             <ul class="colour-palette" id="colourPalette"></ul>
@@ -2367,6 +2400,17 @@
 
 <!-- Which model of a ZIP to open (link.js). Arrow keys move the choice, Enter or a
      double-click opens it, Esc backs out. -->
+<!-- Colours from a picture: the model's outline over the picture, larger than the card can
+     show it (colour.js openPictureFit). Esc, the close button or a click outside closes it. -->
+<div class="modal hidden" id="pictureFit" role="dialog" aria-modal="true" aria-labelledby="pictureFitTitle" aria-describedby="pictureFitCaption">
+    <div class="modal-card picture-fit-card">
+        <button type="button" class="about-close" id="btnPictureFitClose" title="Close (Esc)" aria-label="Close">&times;</button>
+        <h2 id="pictureFitTitle">The model's outline over the picture</h2>
+        <img id="pictureFitImage" alt="">
+        <p class="hint" id="pictureFitCaption"></p>
+    </div>
+</div>
+
 <div class="modal hidden" id="zipPick" role="dialog" aria-modal="true" aria-labelledby="zipPickTitle" aria-describedby="zipPickHint">
     <div class="modal-card parts-card zip-card">
         <button type="button" class="about-close" id="btnZipPickClose" title="Close (Esc)" aria-label="Close">&times;</button>

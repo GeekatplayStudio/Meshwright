@@ -35,7 +35,7 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
         "check_printer", "check_walls", "measure_ring", "colour_info", "states", "repair", "fix_slivers",
         "simplify", "retopologize", "remove_shells", "keep_shells", "merge_shells", "simplify_shells",
         "move_shells", "rotate", "set_size", "thicken_walls", "fix_ring", "unwrap_uvs", "make_textures",
-        "reload_textures", "reduce_colours", "recolour", "set_filament_colour", "add_filament",
+        "reload_textures", "reduce_colours", "colours_from_picture", "recolour", "set_filament_colour", "add_filament",
         "merge_colours", "tidy_colours", "clear_colours", "mix_preview", "cmyk_tools", "set_cmyk_tools",
         "export_mixed_3mf", "make_mixing_card", "read_mixing_card", "fit_mixing_calibration",
         "mixing_calibration", "forget_mixing_calibration", "make_full_colour", "export_full_colour",
@@ -48,7 +48,7 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
     for tool in tools.tools:
         assert tool.description and tool.annotations is not None, tool.name
     # docs/MCP.md and the README give this count; change them with it.
-    assert len(tools.tools) == 112
+    assert len(tools.tools) == 113
     looks = {t.name for t in tools.tools if t.annotations.read_only_hint}
     assert {"analyze", "snapshot", "check_printer", "check_walls", "colour_info", "states"} <= looks
     assert "material_preview" in looks and "export_materials" not in looks
@@ -582,3 +582,9 @@ def test_an_assistant_gets_the_three_groups_and_no_best_one():
         none = await _json(client, "materials_for_model", {"needs": ["outdoors"]})
         assert none["success"] is False and "printer" in none["error"]
     _session(work)
+
+
+def test_the_picture_fit_comes_back_without_its_image():
+    """The outline drawn over the picture is for the window; an assistant gets the numbers."""
+    out = mcp_server._strip({"picture": {"fit_iou": 0.95, "method": "place", "overlay_png": "data:image/png;base64,AAAA"}})
+    assert out["picture"] == {"fit_iou": 0.95, "method": "place"}
