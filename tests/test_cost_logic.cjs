@@ -34,6 +34,17 @@ const RESIN = {
     notes: ['Printed solid. Hollowing a large model saves most of this resin.'], printer: 'Elegoo Saturn 4 Ultra',
 };
 
+test('fur explains the spool plan, mixed prices and first layer', () => {
+    const fur = { first_layer_mm: .28, areas: [{ material: 'PETG', price_per_kg: 40 }],
+        load: { rows: [{ label: 'Slot 2', name: 'Mane', hex: '#996633', filament: 2 }] } };
+    const d = logic.describe({ ...FDM, fur }, { symbol: '$' });
+    const figures = JSON.stringify(d.figures);
+    assert.match(figures, /mixed filaments/);
+    assert.match(figures, /body and fur spool prices/);
+    assert.match(JSON.stringify(d), /0.28 mm first, then 0.2 mm/);
+    assert.match(d.notes.join(' '), /Slot 2.*Mane.*filament 2/);
+});
+
 /* ---------------------------------------------------------------- the currency */
 test('the currency starts from the language of the browser', () => {
     assert.equal(logic.currencyFor('ru-RU'), RUB);

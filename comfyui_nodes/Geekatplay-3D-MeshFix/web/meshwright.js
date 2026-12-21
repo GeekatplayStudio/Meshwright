@@ -3,7 +3,7 @@
 import { app } from "../../scripts/app.js";
 import { ComfyWidgets } from "../../scripts/widgets.js";
 
-const SHOWS_TEXT = ["MeshwrightTextDisplay", "MeshwrightPrintCheck", "MeshwrightSaveMesh", "MeshwrightSaveGLB", "MeshwrightSendToApp"];
+const SHOWS_TEXT = ["MeshwrightTextDisplay", "MeshwrightPrintCheck", "MeshwrightSaveMesh", "MeshwrightAddFur", "MeshwrightSaveGLB", "MeshwrightSendToApp"];
 const NAME = "meshwright_report";
 
 app.registerExtension({

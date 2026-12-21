@@ -127,13 +127,37 @@ def _duration(seconds: float) -> str:
     return f"{hours} h {minutes:02d} min"
 
 
+def _fur_usage(rows, material, price, factor, notes):
+    """Thin strands and the cut-away wall are solid, regardless of body infill."""
+    areas = []
+    volume = grams = cost = 0.0
+    for row in rows:
+        if row["style"] == "fuzzy":
+            notes.append(f'{row["name"]} changes the body paint. Extra fuzzy skin plastic depends on the slicer.')
+            continue
+        kind = row["material"] or material
+        rate = row["price_per_kg"] or price
+        mm3 = row["volume_mm3"] + row["wall_mm3"]
+        g = mm3 * factor * MATERIALS[kind] / 1000
+        wall_g = row["wall_mm3"] * factor * MATERIALS[kind] / 1000
+        volume += mm3
+        grams += g
+        cost += g * rate / 1000
+        areas.append({"name": row["name"], "filament": row["filament"], "material": kind,
+                      "grams": round(g, 4), "wall_g": round(wall_g, 4),
+                      "price_per_kg": rate or None, "cost": round(g * rate / 1000, 4) if rate else None})
+        wall = f", including {wall_g:.3g} g for the removable wall" if wall_g else ""
+        notes.append(f'{row["name"]} uses about {g:.3g} g of {kind} on filament {row["filament"]}{wall}.')
+    return volume, grams, cost, areas
+
+
 def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm: float = 0.2,
              mm_per_unit: float = 1.0, material: str = "PLA", infill_percent: float = DEFAULT_INFILL,
              walls: int = DEFAULT_WALLS, top_layers: int = DEFAULT_TOP_LAYERS,
              bottom_layers: int = DEFAULT_BOTTOM_LAYERS, price_per_kg: float = 0.0,
              price_per_litre: float = 0.0, speed: str = "fast", changes: int = 0,
              change: str = "single_nozzle", purge_g: float | None = None,
-             calibration: dict | None = None) -> dict:
+             calibration: dict | None = None, fur=None) -> dict:
     """
     Material, money and time for printing `mesh` as it stands.
 
@@ -181,9 +205,19 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
         shell = min(volume, _shell_volume(mesh, scale, int(walls), line, layer_mm,
                                           int(top_layers), int(bottom_layers)))
         infill = (volume - shell) * max(0.0, min(100.0, float(infill_percent))) / 100.0
+        added, added_g, added_cost = 0.0, 0.0, 0.0
+        if fur:
+            from engine.filament_changes import layer_count
+            height, largest = fur["size_mm"][2], max(fur["size_mm"])
+            layers = layer_count(height, layer_mm, fur["first_mm"])
+            added, added_g, added_cost, areas = _fur_usage(
+                fur["rows"], str(material).upper(), float(price_per_kg), grams_factor, notes)
+            shell += added
+            volume += added
         laid = shell + infill                                          # mm³, as estimated
         plastic = laid * grams_factor                                  # as the slicer would weigh it
-        grams = plastic / 1000.0 * density
+        body_g = (laid - added) * grams_factor / 1000.0 * density
+        grams = body_g + added_g
         changes = max(0, int(changes))
         purge_each = PURGE_G[change] if purge_g is None else max(0.0, float(purge_g))
         purge = changes * purge_each
@@ -207,11 +241,16 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
             "grams": round(grams, 1), "metres": round(metres, 2),
             "changes": changes, "purge_g_each": round(purge_each, 2), "purge_g": round(purge, 1),
             "total_g": round(total_g, 1),
-            "cost": round(total_g / 1000.0 * float(price_per_kg), 2) if price_per_kg else None,
+            "cost": round((body_g + purge) / 1000.0 * float(price_per_kg) + added_cost, 2) if price_per_kg else None,
             "price_per_kg": float(price_per_kg) or None,
             "change_kind": change, "swap_seconds": round(swapping),
             "speed": speed, "flow_mm3_s": flow,
         }
+        if fur:
+            out["fur"] = {"areas": areas, "grams": round(added_g, 4), "volume_mm3": round(added, 4),
+                          "size_mm": fur["size_mm"], "first_layer_mm": fur["first_mm"]}
+            if any(a["material"] != out["material"] or a["price_per_kg"] != out["price_per_kg"] for a in areas):
+                notes.append("Fur uses its own material and price where specified. Purge uses the body rate.")
     out.update({
         "height_mm": round(height, 2), "layer_mm": layer_mm, "layers": layers,
         "seconds": round(seconds), "duration": _duration(seconds),

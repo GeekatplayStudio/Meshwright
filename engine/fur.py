@@ -1,0 +1,201 @@
+"""Seeded solid fur. All distances after selection are in print millimetres."""
+from __future__ import annotations
+
+import math
+from itertools import product
+
+import numpy as np
+
+DEFAULTS = {"bumps": (1, 1.6, .6), "porcupine": (6, 1.2, .4), "toothbrush": (5, 1, 1)}
+NEIGHBOURS = tuple(product((-1, 0, 1), repeat=3))
+
+
+def _number(value, label, low, high):
+    if (isinstance(value, bool) or not isinstance(value, (float, int))
+            or not low <= value <= high):
+        raise ValueError(f"{label} must be between {low} and {high}.")
+    return float(value)
+
+
+def _grid(triangles, normals, spacing, budget):
+    """A centred grid over a planar patch, including holes and disjoint islands."""
+    import shapely
+
+    n = normals[0]
+    if np.min(normals @ n) < .999999 or np.max(np.abs((triangles - triangles[0, 0]) @ n)) > .001:
+        raise ValueError("Toothbrush needs a flat patch. Select one flat side or use Porcupine.")
+    u = np.cross(n, np.eye(3)[np.argmin(abs(n))])
+    u /= np.linalg.norm(u)
+    basis = np.stack((u, np.cross(n, u)))
+    xy = (triangles - triangles[0, 0]) @ basis.T
+    lo, hi = xy.min(axis=(0, 1)), xy.max(axis=(0, 1))
+    nx, ny = [max(1, math.floor(x + 1e-8)) for x in (hi - lo) / spacing]
+    if nx * ny > budget * 8:
+        raise ValueError("The grid covers too much empty space. Select a smaller patch.")
+    grid = np.indices((nx, ny)).reshape(2, -1).T
+    points = (grid - (np.array([nx, ny]) - 1) / 2) * spacing + (hi + lo) / 2
+    tree = shapely.STRtree(shapely.polygons(xy))
+    hits = np.unique(tree.query(shapely.points(points), predicate="covered_by")[0])
+    return points[hits] @ basis + triangles[0, 0], np.tile(n, (len(hits), 1))
+
+
+def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=50000):
+    """One face owner per triangle. Later areas get priority at crowded boundaries."""
+    unit = _number(unit_mm, "Model scale", 1e-6, 1e6)
+    owners = np.asarray(owners)
+    if owners.shape != (len(mesh.faces),) or owners.dtype.kind not in "iu":
+        raise ValueError("Give each face one integer fur area ID.")
+    ids = [a["id"] for a in areas]
+    if (any(type(i) is not int or i <= 0 for i in ids) or len(set(ids)) != len(ids)
+            or not set(np.unique(owners)).issubset({0, *ids})):
+        raise ValueError("Check the fur area IDs and face assignments.")
+    jobs = []
+    hair, fuzzy = [], []
+    remaining = max_strands
+    for a in areas:
+        style = a.get("style", "porcupine")
+        if style == "fuzzy":
+            indices = np.flatnonzero(owners == a["id"])
+            if len(indices):
+                fuzzy.append({"style": style, "id": a["id"], "faces": indices,
+                              "area_mm2": float(mesh.area_faces[indices].sum() * unit**2)})
+            continue
+        if style == "hair":
+            from engine import bridge_hair
+            indices = np.flatnonzero(owners == a["id"])
+            if len(indices):
+                patch = bridge_hair.plan(mesh, indices, a, unit, remaining)
+                remaining -= patch["requested"]
+                hair.append(patch)
+            continue
+        if not isinstance(style, str) or style not in DEFAULTS:
+            raise ValueError("Choose bumps, porcupine, toothbrush, hair or fuzzy.")
+        length, root, tip = DEFAULTS[style]
+        length = _number(a.get("length_mm", length), "Length (mm)", .2, 30)
+        root = _number(a.get("root_mm", root), "Root diameter (mm)", .2, 10)
+        tip = _number(a.get("tip_mm", min(root, tip)), "Tip diameter (mm)", .1, root)
+        density = _number(a.get("density", 10), "Strands per square cm", .01, 1000)
+        seed = a.get("seed", 0)
+        if type(seed) is not int or not 0 <= seed < 2**32:
+            raise ValueError("Use a non-negative 32-bit integer seed.")
+        indices = np.flatnonzero(owners == a["id"])
+        weights = mesh.area_faces[indices]
+        total = float(weights.sum())
+        if not total:
+            continue
+        count = max(1, round(total * unit**2 * density / 100))
+        remaining -= count
+        if remaining < 0:
+            raise ValueError(f"Too many strands. Reduce density or area to stay within {max_strands:,}.")
+        jobs.append((a, style, length, root, tip, density, seed, indices, weights / total, count))
+
+    cells = {}
+    width = max((j[3] for j in jobs), default=1)
+    result = []
+    for a, style, length, root, tip, density, seed, indices, probabilities, count in reversed(jobs):
+        if style == "toothbrush":
+            if len(indices) > 200000:
+                raise ValueError("Select a smaller flat patch for the toothbrush grid (up to 200,000 faces).")
+            points, normals = _grid(mesh.vertices[mesh.faces[indices]] * unit, mesh.face_normals[indices],
+                                    math.sqrt(100 / density), max_strands)
+        else:
+            rng = np.random.default_rng(seed)
+            faces = rng.choice(indices, size=count * 4, p=probabilities)
+            bary = rng.dirichlet(np.ones(3), len(faces))
+            points = np.einsum("ij,ijk->ik", bary, mesh.vertices[mesh.faces[faces]]) * unit
+            normals = mesh.face_normals[faces]
+        keep = []
+        for i, point in enumerate(points):
+            x, y, z = np.floor(point / width).astype(np.int64)
+            if any(math.dist(point, other) < (root + d) / 2 - 1e-8
+                   for dx, dy, dz in NEIGHBOURS
+                   for other, d in cells.get((x + dx, y + dy, z + dz), ())):
+                continue
+            cells.setdefault((x, y, z), []).append((point, root))
+            keep.append(i)
+            if len(keep) == count:
+                break
+        if not keep:
+            raise ValueError("No strands fit here. Increase the area or reduce the root diameter.")
+        roots = points[keep]
+        result.append({"id": a["id"], "requested": count, "roots": roots, "tips": roots + normals[keep] * length,
+                           "root_mm": root, "tip_mm": tip, "style": style})
+    if len({(p["layer_mm"], p["first_layer_mm"]) for p in hair}) > 1:
+        raise ValueError("Use the same layer and first-layer heights for all hair areas.")
+    return sorted(result + hair + fuzzy, key=lambda p: ids.index(p["id"]))
+
+
+def body_solid(mesh, unit_mm):
+    try:
+        import manifold3d as m
+    except ImportError as exc:
+        raise ValueError("Fur export and bridge hair need the optional manifold3d package.") from exc
+
+    body = m.Manifold(m.Mesh(vert_properties=np.ascontiguousarray(mesh.vertices * unit_mm, dtype=np.float32),
+                             tri_verts=np.array(mesh.faces, dtype=np.uint32)))
+    if body.status() != m.Error.NoError or body.is_empty() or body.volume() <= 0:
+        raise ValueError("Repair the body into a closed, outward-facing solid before adding fur.")
+    return body
+
+
+def solid_parts(body, plans):
+    """Clip embedded bases to the body and give intersections to the last area."""
+    import manifold3d as m
+
+    occupied = body
+    parts = []
+    for p in reversed(plans):
+        strands = []
+        for base, end in zip(p["roots"], p["tips"]):
+            axis = end - base
+            length = np.linalg.norm(axis)
+            axis /= length
+            embed = min(.3, p["root_mm"] / 4)
+            u = np.cross(axis, np.eye(3)[np.argmin(abs(axis))])
+            u /= np.linalg.norm(u)
+            transform = np.column_stack((u, np.cross(axis, u), axis, base - axis * embed))
+            strand = m.Manifold.cylinder(length + embed, p["root_mm"] / 2, p["tip_mm"] / 2, 8)
+            strands.append(strand.transform(transform))
+        grown = m.Manifold.batch_boolean(strands, m.OpType.Add)
+        exposed = grown - occupied
+        if exposed.status() != m.Error.NoError or exposed.is_empty() or exposed.volume() <= 0:
+            raise ValueError("The fur is buried or could not be joined. Try another area.")
+        parts.append(exposed)
+        if len(parts) < len(plans):
+            occupied = occupied + exposed
+    return parts[::-1]
+
+
+def arrays(solid):
+    out = solid.to_mesh()
+    return out.vert_properties[:, :3], out.tri_verts
+
+
+def solids(mesh, plans, unit_mm):
+    return [arrays(s) for s in solid_parts(body_solid(mesh, unit_mm), plans)]
+
+
+def printable_parts(mesh, plans, unit_mm):
+    """Return each area's print solids, including a separate wall for bridge hair."""
+    from engine import bridge_hair
+
+    plans = [p for p in plans if p["style"] != "fuzzy"]
+    if not plans:
+        return {}
+    body = body_solid(mesh, unit_mm)
+    spikes = [p for p in plans if p["style"] != "hair"]
+    hair = [p for p in plans if p["style"] == "hair"]
+    parts = {}
+    occupied = body
+    for p, solid in zip(spikes, solid_parts(body, spikes)):
+        parts[p["id"]] = [solid]
+        if hair:
+            if solid.bounding_box()[2] < mesh.bounds[0, 2] * unit_mm - .0001:
+                raise ValueError("Fur extends below the bed and would shift the hair layers. Change the selection.")
+            occupied = occupied + solid
+    for i, p in enumerate(hair):
+        strands, wall = bridge_hair.build(p, body, occupied)
+        parts[p["id"]] = [strands, wall]
+        if i + 1 < len(hair):
+            occupied = occupied + strands + wall
+    return parts

@@ -77,8 +77,8 @@ for your printer, print check, colour print, hollow, plinth, compare, and textur
 
 1. In Meshwright, click **ComfyUI Nodes** at the top, check the folder and click **Install Nodes**. Close
    ComfyUI and start it again. After updating Meshwright, do this once more to get the new nodes.
-2. In ComfyUI, open **Templates** and choose **Geekatplay-3D-MeshFix**. There are five ready workflows: repair a
-   model, one picture to a coloured 3D print, colour print, resin figure, and picture to texture maps. Each has a
+2. In ComfyUI, open **Templates** and choose **Geekatplay-3D-MeshFix**. There are six ready workflows: repair a
+   model, one picture to a coloured 3D print, colour print, fur and hair, resin figure, and picture to texture maps. Each has a
    note that says what to do.
 3. Press **Run**. What a workflow saves is in ComfyUI's `output/Meshwright` folder.
 
@@ -1330,6 +1330,53 @@ A calibration belongs to one printer and one set of filaments. Change a filament
 (the line under the heading says why) until you load those filaments again or calibrate anew. It was
 measured at the card's layer height; a different height may come out a little differently, and the
 line says so. **Stop using it** goes back to the published model.
+
+## Fur and hair
+
+In **Surface & colour**, open **Fur and hair**. Choose a style, pick a side or brush faces,
+then use **Preview fur**. Add another area for a different colour. The last stroke wins.
+**Apply areas** keeps the selections in model history. Use **Save fur 3MF** to save the
+current settings for the slicer. Keep the editable session for changes.
+
+Apply the areas before checking printer fit, spool changes and cost. These checks use
+the saved model unit and include the removable wall. The estimate treats strands and
+walls as solid. Each area can use its own material and price per kg. Leave them blank
+to use the body settings. Purge uses the body rate. Set the actual materials in the
+slicer and check that the filaments bond. Fuzzy skin affects spool changes, but only
+the slicer can estimate the extra texture. After editing, apply again before comparing
+the estimate with **Save fur 3MF**, which saves the current draft.
+
+For bumps, porcupine spikes and toothbrush bristles, choose the printer and nozzle in
+**Print check**. **Adjust this area for nozzle** raises thin roots and tips to at least
+two nozzle widths, rounding up to 0.1 mm. On a toothbrush grid it also lowers density
+if needed to leave one nozzle width between roots. Preview the draft before applying.
+Wider roots may reduce the strand count. This is a starting point for a test print.
+
+To compare tips on a 0.4 mm nozzle, run `python -m scripts.make_fur_samples samples`
+from the project root. The three 3MFs use 0.4, 0.8 and 1.2 mm tips. Each has 16 bristles
+on a 16 × 16 × 2 mm base. Assign both parts to the same spool, keep the base flat,
+use 0.2 mm layers including the first and turn off adaptive layers. Check for 16 tips
+at layer 40. After cooling, compare the height and separation of the printed bristles.
+
+**Fuzzy** adds a filament colour and fuzzy skin marks to the selected body faces. Try an
+upright side first. The preview grain is a guide. The slicer sets thickness and spacing.
+Leave global fuzzy skin off and check the outer walls in layer preview. The marked face
+should be rough and the other walls smooth. If the marks are missing, use the slicer's
+fuzzy skin brush on the coloured patch. If the file will not open, import a regular body
+export and paint the patch by hand. GLB and STL do not carry fuzzy skin settings.
+
+**Hair** uses horizontal bridges to a removable wall. Preserve orientation and scale.
+Match the layer heights and line width and check the bridge paths before printing.
+After cooling, cut the strands close to the wall with scissors.
+
+The same sample command creates `hair-bridge-10mm.3mf`, `hair-bridge-20mm.3mf` and
+`hair-bridge-30mm.3mf`. Start with 10 mm. Use one spool, 0.4 mm lines and 0.2 mm
+layers including the first. Keep supports out of the gap. In layer preview look for
+five separate lines reaching the wall on each of layers 5, 15, 25, 35 and 45.
+Check that the wall stays attached and the strands stay separate after cooling.
+Try longer spans only if the shorter ones print cleanly. Choose **Bridge sample**
+in the Hair editor to copy the settings to the selected draft area. The strand count
+on your model depends on the size and shape of the painted patch.
 
 ## Skins and inside — several materials in one model
 

@@ -39,6 +39,7 @@ from engine.flow import FlowMixin
 from engine.orient_service import OrientMixin
 from engine.plinth_service import PlinthMixin
 from engine.hollow_service import HollowMixin
+from engine.fur_service import FurMixin
 from engine.material_service import MaterialMixin
 from engine.part_printers import PartPrinterMixin
 from engine.split_service import FigureSplitMixin
@@ -367,7 +368,8 @@ class _State:
     ones the file came with; a re-bake makes new ones for a new layout, and undoing
     it has to bring the old ones back with the old layout.
 
-    Those five are properties because an old undo step may have handed them to its
+    Fur holds the ordered selections and strand settings for this geometry.
+    These fields are properties because an old undo step may have handed them to its
     park folder (`spill`, engine/park.py): reading one reads it back, so code that
     reaches into an old step — revert, undo, the colour and texture panels — needs
     no idea whether it was in memory. What stays in memory always is small: the id,
@@ -379,7 +381,7 @@ class _State:
     the step before them) share a gid, and with it the viewport's display copy.
     """
 
-    FIELDS = ("mesh", "uv", "rgb", "paint", "maps")
+    FIELDS = ("mesh", "uv", "rgb", "paint", "maps", "fur")
     # The labels cut into the model as it stands in this step (A, B...), carried forward
     # by every later step and given back by Undo, however long the history grows.
     letters = frozenset()
@@ -391,18 +393,19 @@ class _State:
     # beside the body is a part of its own though their boxes touch (MeshService._parts).
     part_of = None
     # File names in the park folder: g7.vertices.npy, u7.npy, c7.npy, p7.slots.npy...
-    PREFIX = {"mesh": "g", "uv": "u", "rgb": "c", "paint": "p", "maps": "m"}
+    PREFIX = {"mesh": "g", "uv": "u", "rgb": "c", "paint": "p", "maps": "m", "fur": "fur"}
 
     mesh = _field("mesh")
     uv = _field("uv")
     rgb = _field("rgb")
     paint = _field("paint")
     maps = _field("maps")
+    fur = _field("fur")
 
     def __init__(self, sid, mesh, analysis, operation, shells, uv=None, rgb=None, paint=None, gid=None):
         self.id, self.analysis, self.operation = sid, analysis, operation
         self.gid = sid if gid is None else gid
-        self._held = {"mesh": mesh, "uv": uv, "rgb": rgb, "paint": paint, "maps": None}
+        self._held = {"mesh": mesh, "uv": uv, "rgb": rgb, "paint": paint, "maps": None, "fur": None}
         self._away = {}          # field -> what `engine.park.pack` made of it
         self._store = None       # the ParkStore those references are in
         self.shells = Shells.of(mesh, shells)
@@ -464,7 +467,7 @@ class _State:
             yield from self._store.pending(tree)
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, MaterialMixin, PartPrinterMixin, FigureSplitMixin, DrawCutMixin, FitStripMixin, FilamentFitMixin, ParkMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, MaterialMixin, FurMixin, PartPrinterMixin, FigureSplitMixin, DrawCutMixin, FitStripMixin, FilamentFitMixin, ParkMixin):
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
@@ -946,6 +949,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             out["gpu_key"] = self.gpu_key(st)
         else:
             out["preview_omitted"] = True
+        if st.fur:
+            out["fur_recipe"] = st.fur
         out["has_uv"] = st.uv is not None
         out["colours"] = self._colour_summary(st)
         if "shell_face_counts" in out.get("preview", {}):
@@ -3457,7 +3462,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             calibration = (SETTINGS.get("cost_calibration") or {}).get(self._calibration_key(profile)) or {}
         resin = profile["technology"] == "resin"
         changes, change = 0, C.change_kind(machine)
-        if not resin and st.paint is not None:
+        if resin and st.fur:
+            raise ServiceError("The applied fur is for filament printing. Choose a filament printer to estimate it.")
+        fur = self._fur_metrics(st) if st.fur else None
+        if fur:
+            unit = st.fur["scale_unit"]
+        if not resin and (st.paint is not None or fur):
             plan = self.filament_changes(holds=holds, layer_mm=profile["layer_mm"], scale_unit=unit,
                                          printer_id=printer_id)["plan"]
             changes = plan["changes"]
@@ -3470,7 +3480,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         try:
             found = C.estimate(
                 st.mesh, technology=profile["technology"], nozzle_mm=profile["unit_mm"],
-                layer_mm=profile["layer_mm"], mm_per_unit=UNITS.UNITS[unit][1],
+                layer_mm=(fur and fur["layer_mm"]) or profile["layer_mm"], mm_per_unit=UNITS.UNITS[unit][1],
                 material=str(material or "PLA")[:12],
                 infill_percent=V.number(infill_percent, "infill_percent", 0.0, 100.0, C.DEFAULT_INFILL),
                 # An empty price box: the price kept with one of My printers, if any.
@@ -3479,10 +3489,20 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 price_per_litre=V.number(price_per_litre, "price_per_litre", 0.0, 100000.0, 0.0)
                 or float((machine or {}).get("price_per_litre") or 0.0),
                 speed=C.speed_class(machine), changes=changes, change=change,
-                purge_g=None if purge < 0 else purge, calibration=calibration)
+                purge_g=None if purge < 0 else purge, calibration=calibration, fur=fur)
         except C.NotEstimable as why:
             raise ServiceError(str(why))
         found["printer"] = profile["name"]
+        if fur:
+            found["fur"]["load"] = plan["load"]
+            found["fur"]["by_hand"] = plan["by_hand"]
+            found["notes"].append(f"Includes applied fur at the saved model unit ({unit}). "
+                                  "Use Save fur 3MF for this print.")
+            if fur["layer_mm"]:
+                found["notes"].append(f'Bridge hair uses {fur["layer_mm"]:g} mm layers with a '
+                                      f'{fur["first_mm"]:g} mm first layer.')
+            if plan["by_hand"]:
+                found["notes"].append(f'Allow for about {plan["by_hand"]} manual filament changes.')
         return found, profile
 
     def estimate_cost(self, printer_id: str = "", material: str = "PLA", infill_percent: float = 15.0,
@@ -3532,6 +3552,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if len(ids) > CMP.MAX_PRINTERS:
                 raise ServiceError(f"Compare up to {CMP.MAX_PRINTERS} printers at a time.")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
+            if st.fur:
+                unit = st.fur["scale_unit"]
             mm = float(UNITS.UNITS[unit][1])
             prices = (float(V.number(price_per_kg, "price_per_kg", 0.0, 100000.0, 0.0)),
                       float(V.number(price_per_litre, "price_per_litre", 0.0, 100000.0, 0.0)))
@@ -3540,6 +3562,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 # Shared by every printer: the parts' sizes and one measurement of wall thickness.
                 _, lows, highs = self._parts(st)
                 sizes = (highs - lows) * mm
+                if st.fur:
+                    sizes = [self._fur_metrics(st)["size_mm"]]
+                    notes.append("Fit and cost include applied fur. Wall detail percentages describe the body.")
                 raw = self._measured_walls(st)
                 walls = None if raw is None else raw * mm
                 rows = []
@@ -3568,11 +3593,14 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         if not machine:
             return {"id": printer_id, "name": printer_id,
                     "error": "That printer is not in the list. Choose it again in Print check."}
+        if st.fur and profile["technology"] == "resin":
+            return {"id": printer_id, "name": profile["name"],
+                    "error": "The applied fur requires a filament printer."}
         row = {"id": machine["id"], "name": profile["name"], "technology": profile["technology"],
                "mine": bool(machine.get("mine")), "fit": CMP.fit(sizes, profile.get("build_mm")),
                "detail": CMP.detail(walls, profile)}
         resin = profile["technology"] == "resin"
-        if st.paint is not None and not resin:
+        if (st.paint is not None or st.fur) and not resin:
             try:
                 plan = self.filament_changes(holds=0, layer_mm=profile["layer_mm"], scale_unit=unit,
                                              printer_id=machine["id"])["plan"]
@@ -3797,7 +3825,23 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     # A model in separate parts fits when each part does: they can go on plates of their own.
                     _, lows, highs = self._parts(st)
                     sizes = (highs - lows) if len(lows) > 1 else None
-                    report = PA.check(st.mesh, profile, thorough=bool(thorough), part_sizes=sizes)
+                    mesh = st.mesh
+                    fur = self._fur_metrics(st) if st.fur else None
+                    if fur:
+                        sizes = [fur["size_mm"]]
+                        if fur["mm"] != 1:
+                            mesh = st.mesh.copy().apply_scale(fur["mm"])
+                    report = PA.check(mesh, profile, thorough=bool(thorough), part_sizes=sizes)
+                    if fur:
+                        from engine import fur_print
+                        for issue in report["issues"]:
+                            loc = issue.get("location")
+                            if loc and fur["mm"] != 1:
+                                for key in ("points", "center"):
+                                    loc[key] = (np.asarray(loc[key]) / fur["mm"]).tolist()
+                        plan = None if profile["technology"] == "resin" else self.filament_changes(
+                            printer_id=profile["id"], layer_mm=profile["layer_mm"])["plan"]
+                        fur_print.check(report, fur, plan)
                 except PA.NotMeasurable as why:
                     raise ServiceError(str(why))
             lost = report.get("missing_share")

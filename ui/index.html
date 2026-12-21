@@ -1601,6 +1601,82 @@
                     </details>
                 </section>
 
+                <section class="card card-fold" id="cardFur">
+                    <details id="furFold" data-fold="fur">
+                        <summary><h2>Fur and hair <span class="card-sub">experimental 3MF</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint">Each area uses its own filament. The last stroke wins where areas overlap. Apply areas to keep them in model history before changing the model. Geometry edits start with bare faces.</p>
+                            <label class="colour-inline">Fur area <select id="furArea"></select></label>
+                            <div class="seg full">
+                                <button type="button" class="btn" id="furAdd">Add area</button>
+                                <button type="button" class="btn" id="furRemove">Remove area</button>
+                            </div>
+                            <div id="furEditor">
+                            <label class="colour-inline">Name <input id="furName" type="text" maxlength="80" value="Fur 1"></label>
+                            <label class="colour-inline">Style <select id="furStyle">
+                                <option value="porcupine">Porcupine</option><option value="bumps">Bumps</option>
+                                <option value="toothbrush">Toothbrush (flat only)</option>
+                                <option value="hair">Hair (bridge to removable wall)</option>
+                                <option value="fuzzy">Fuzzy (slicer texture)</option>
+                            </select></label>
+                            <label class="colour-inline">Selection <select id="furSide">
+                                <option value="+z">Top (+Z)</option><option value="brush">Brush</option>
+                                <option>+x</option><option>-x</option><option>+y</option><option>-y</option><option>-z</option>
+                            </select></label>
+                            <div id="furBrushTools" class="hidden">
+                                <label class="colour-inline">Brush radius (mm) <input id="furRadius" type="number" min="0.1" max="1000" step="0.1" value="3"></label>
+                                <button type="button" class="btn wide" id="furBrush">Start painting</button>
+                                <button type="button" class="btn wide" id="furUndo">Undo stroke</button>
+                                <p class="hint">Drag on the model. Esc stops painting. A stroke selects whole triangles and can reach through thin walls.</p>
+                            </div>
+                            <p id="furFuzzyGuide" class="hint hidden">Choose a side wall for a felt-like finish. The grain is a preview. Your slicer sets the texture spacing and thickness. Check the sliced layers and use fuzzy skin painting on the coloured area if needed.</p>
+                            <label class="colour-inline" id="furLengthRow">Length (mm) <input id="furLength" type="number" min="0.2" max="30" step="0.1" value="6"></label>
+                            <div id="furDiameters">
+                            <label class="colour-inline">Root diameter (mm) <input id="furRoot" type="number" min="0.2" max="10" step="0.1" value="1.2"></label>
+                            <label class="colour-inline">Tip diameter (mm) <input id="furTip" type="number" min="0.1" max="10" step="0.1" value="0.4"></label>
+                            <p class="hint" id="furSizing"></p>
+                            <button type="button" id="furFit" class="btn wide">Adjust this area for nozzle</button>
+                            </div>
+                            <div id="furHairSettings" class="hidden">
+                                <p class="hint">Brush an upright side or choose X or Y. Length is the longest span to the flat wall. Other strands may be shorter.</p>
+                                <label class="colour-inline">Bridge sample <select id="furSample">
+                                    <option value="">Load settings&hellip;</option>
+                                    <option value="10">10 mm span</option>
+                                    <option value="20">20 mm span</option>
+                                    <option value="30">30 mm span</option>
+                                </select></label>
+                                <p class="hint">Loads this span, 25 strands per cm&sup2;, 0.4 mm lines and 0.2 mm layers including the first. Try the shortest span first.</p>
+                                <label class="colour-inline">Line width (mm) <input id="furLine" type="number" min="0.2" max="1.5" step="0.01" value="0.45"></label>
+                                <label class="colour-inline">Layer height (mm) <input id="furLayer" type="number" min="0.05" max="0.6" step="0.01" value="0.2"></label>
+                                <label class="colour-inline">First layer (mm) <input id="furFirst" type="number" min="0.05" max="0.8" step="0.01" value="0.2"></label>
+                            </div>
+                            <label class="colour-inline" id="furDensityRow">Strands per cm&sup2; <input id="furDensity" type="number" min="0.01" max="1000" step="any" value="10"></label>
+                            <label class="colour-inline">Fur colour <input id="furColour" type="color" value="#975d3b"></label>
+                            <div id="furSpool">
+                                <label class="colour-inline">Filament <select id="furMaterial">
+                                    <option value="">Same as body</option>
+                                    <option>PLA</option><option>PETG</option><option>ABS</option><option>ASA</option>
+                                    <option>TPU</option><option>PC</option><option>PA</option>
+                                </select></label>
+                                <label class="colour-inline">Price per kg <input id="furPrice" type="number" min="0" max="100000" step="0.01" placeholder="Body price"></label>
+                                <p class="hint">For estimates only. Leave the price blank to use the body price. Apply areas before running Print check or Cost and time.</p>
+                            </div>
+                            </div>
+                            <div id="furHairGuide" class="hidden">
+                                <label class="colour-inline">Hair preview <select id="furView">
+                                    <option value="printed">As printed</option><option value="cut">After cutting</option>
+                                </select></label>
+                                <p class="hint"><strong>Before printing</strong> Keep the model upright at its original scale. Match the line width and both layer heights. Check cooling and look for continuous bridges with no supports in the gap.</p>
+                                <p class="hint"><strong>After printing</strong> Let the print cool. Cut strands close to the wall with sharp scissors, remove the wall and trim to shape. The bend shown here is illustrative. Export always includes the wall.</p>
+                            </div>
+                            <button type="button" class="btn wide" id="furApply">Apply areas</button>
+                            <button type="button" class="btn wide" id="furPreview">Preview fur</button>
+                            <button type="button" class="btn btn-primary wide" id="furSave">Save fur 3MF&hellip;</button>
+                            <p class="hint" id="furNote" role="status"></p>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- Skins and inside: materials.js. A filament for each skin, from the outside in, and the inside -->
                 <section class="card card-fold" id="cardMaterials">
                     <details id="materialsFold" data-fold="materials">
@@ -2613,6 +2689,7 @@
 <script src="js/plinth.js"></script>
 <script src="js/hollow.js"></script>
 <script src="js/materials.js"></script>
+<script src="js/fur.js"></script>
 <script src="js/stand.js"></script>
 <script src="js/context.js"></script>
 <script src="js/marquee.js"></script>

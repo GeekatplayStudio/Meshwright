@@ -69,12 +69,20 @@ def plane_height(plane, layer_mm: float, first_mm: float | None = None):
     return first + (np.asarray(plane, dtype=np.float64) - 1.0) * layer_mm
 
 
-def _layer_spans(mesh, layer_mm: float, mm_per_unit: float = 1.0, first_mm: float | None = None):
+def _layer_spans(mesh, layer_mm: float, mm_per_unit: float = 1.0, first_mm: float | None = None,
+                 extra_spans=()):
     """(first layer, last layer, layer count, layer height used, base z, height) for every face, in mm."""
     z = np.asarray(mesh.vertices, dtype=np.float64)[:, 2] * float(mm_per_unit)
     tri_z = z[np.asarray(mesh.faces, dtype=np.int64)]
     low, high = tri_z.min(axis=1), tri_z.max(axis=1)
     base, top = float(low.min()), float(high.max())
+    body_top = top
+    if len(extra_spans):
+        # One continuous Z interval per connected print solid, already in mm.
+        intervals = np.asarray(extra_spans, dtype=float)
+        low = np.concatenate((low, intervals[:, 1]))
+        high = np.concatenate((high, intervals[:, 2]))
+        base, top = float(low.min()), float(high.max())
     height = top - base
     count = layer_count(height, layer_mm, first_mm)
     if count > MAX_LAYERS:
@@ -83,6 +91,10 @@ def _layer_spans(mesh, layer_mm: float, mm_per_unit: float = 1.0, first_mm: floa
         first_mm = None                          # thicker layers all the way up; the note says so
     first = np.floor(layer_coordinate(low - base, layer_mm, first_mm) + _EDGE).astype(np.int64)
     last = np.ceil(layer_coordinate(high - base, layer_mm, first_mm) - _EDGE).astype(np.int64) - 1
+    if top > body_top:
+        # A flat top on the body does not print again on the first quill layer.
+        limit = layer_count(body_top - base, layer_mm, first_mm) - 1
+        np.minimum(first[:len(mesh.faces)], limit, out=first[:len(mesh.faces)])
     # A flat face lies on one boundary: it belongs to the layer above it (its top surface).
     last = np.maximum(last, first)
     np.clip(first, 0, count - 1, out=first)
@@ -90,7 +102,8 @@ def _layer_spans(mesh, layer_mm: float, mm_per_unit: float = 1.0, first_mm: floa
     return first, last, count, layer_mm, base, height
 
 
-def colours_per_layer(mesh, slots, layer_mm: float, mm_per_unit: float = 1.0, first_mm: float | None = None):
+def colours_per_layer(mesh, slots, layer_mm: float, mm_per_unit: float = 1.0, first_mm: float | None = None,
+                      extra_spans=()):
     """
     (present, layer height used, model height): present[s, l] is True where filament
     s (1-based; row 0 unused) shows on layer l. `first_mm` is the first layer's height
@@ -98,7 +111,9 @@ def colours_per_layer(mesh, slots, layer_mm: float, mm_per_unit: float = 1.0, fi
     the wrong units, past MAX_LAYERS) every layer is that height, the first included.
     """
     slots = np.asarray(slots, dtype=np.int64)
-    first, last, count, layer_mm, _, height = _layer_spans(mesh, layer_mm, mm_per_unit, first_mm)
+    first, last, count, layer_mm, _, height = _layer_spans(mesh, layer_mm, mm_per_unit, first_mm, extra_spans)
+    if len(extra_spans):
+        slots = np.concatenate((slots, np.asarray(extra_spans)[:, 0].astype(np.int64)))
     width = int(slots.max()) + 1 if len(slots) else 1
     stride = count + 1
     # A face covers layers first..last: +1 where it starts, -1 just after it ends,
@@ -179,7 +194,8 @@ def swaps_by_hand(sequence, holds: int) -> tuple:
     return len(at), at, sorted(first_load)        # which spools, not an order to load them in
 
 
-def plan(mesh, slots, layer_mm: float, holds: int, mm_per_unit: float = 1.0) -> dict:
+def plan(mesh, slots, layer_mm: float, holds: int, mm_per_unit: float = 1.0, *,
+         first_mm: float | None = None, extra_spans=()) -> dict:
     """
     What printing this paint takes on a printer holding `holds` filaments.
     `mm_per_unit` is how many millimetres one unit of the model is (10 for a model
@@ -198,13 +214,15 @@ def plan(mesh, slots, layer_mm: float, holds: int, mm_per_unit: float = 1.0) -> 
         raise ValueError("The layer height must be more than 0 mm.")
     holds = max(1, int(holds))
 
-    present, used_layer, height = colours_per_layer(mesh, slots, layer_mm, mm_per_unit)
+    present, used_layer, height = colours_per_layer(mesh, slots, layer_mm, mm_per_unit, first_mm, extra_spans)
     sequence, layers = print_order(present)
     swaps, at, first_load = swaps_by_hand(sequence, holds)
     used = np.flatnonzero(present.any(axis=1)).tolist()
     several = int((present.sum(axis=0) > 1).sum())
 
-    heights = [round((layers[i] + 0.5) * used_layer, 2) for i in at[:LISTED_SWAPS]]
+    first_height = float(first_mm or used_layer) if used_layer == layer_mm else used_layer
+    heights = [round(first_height / 2 if not layers[i] else first_height + (layers[i] - .5) * used_layer, 2)
+               for i in at[:LISTED_SWAPS]]
     pairs: dict = {}
     for a, b in zip(sequence, sequence[1:]):
         pairs[(int(a), int(b))] = pairs.get((int(a), int(b)), 0) + 1

@@ -178,7 +178,7 @@ def _strip(res: dict) -> dict:
     summary that remains says what exists without the pixels.
     """
     res = dict(res)
-    for key in ("preview", "uv_layout", "png_base64", "shell_face_counts"):
+    for key in ("preview", "uv_layout", "png_base64", "shell_face_counts", "fur_recipe"):
         res.pop(key, None)
     picture = res.get("picture")
     if isinstance(picture, dict) and "overlay_png" in picture:
@@ -1141,6 +1141,49 @@ async def export_mixed_3mf(path: str, ctx: Context, printer_id: str = "", layer_
     the slicer, so tell them; notes say what will not print as asked (mixed colour on flat faces shows
     one filament; too few layers to mix). Changes nothing in the model."""
     return await _run(ctx, service.export_mixed, path, printer_id, layer_mm, first_layer_mm, backing, scale_unit)
+
+
+@mcp.tool(**_hints("Add a solid fur area", **EDIT))
+async def add_fur(ctx: Context, area: dict, scale_unit: str | None = None) -> str:
+    """Apply one area as in fur_preview, e.g. {"side":"+z","style":"bumps","name":"Back"}.
+    Each addition is undoable. Use export_fur to save the applied areas as 3MF."""
+    return await _run(ctx, service.add_fur, area, scale_unit, heavy="materials")
+
+
+@mcp.tool(**_hints("List solid fur areas", **LOOK))
+async def list_fur(ctx: Context) -> str:
+    """List applied areas and their 1-based indices, including areas hidden by later selections."""
+    return await _run(ctx, service.list_fur)
+
+
+@mcp.tool(**_hints("Remove a solid fur area", **EDIT))
+async def remove_fur(ctx: Context, index: int) -> str:
+    """Remove an area by its current list_fur index. Returns the renumbered list. Undo restores it."""
+    return await _run(ctx, service.remove_fur, index, heavy="materials")
+
+
+@mcp.tool(**_hints("Preview solid fur", **LOOK))
+async def fur_preview(ctx: Context, areas: list[dict] | None = None, scale_unit: str = "mm") -> str:
+    """Count solid strands without changing the model. Supply ordered areas, last wins. Omit areas to use applied fur.
+    Example [{"side":"+z","style":"porcupine","density":10,"length_mm":6,"colour":"#975D3B"}].
+    Select with side (+x,-x,+y,-y,+z,-z), angle (degrees from side, default 45), part (1-based),
+    only (colour range or filament as recolour), or points (model XYZ) with radius_mm. Omit selectors
+    for the whole model. Other fields: name, root_mm and tip_mm (diameters), seed. Styles: bumps,
+    porcupine, toothbrush (flat patch), fuzzy (slicer-painted skin, best on side walls),
+    hair (upright patch, removable wall, needs manifold3d). Fuzzy uses slicer thickness and spacing.
+    For hair use a horizontal side, length_mm 10-60, line_mm .45, layer_mm .2 and first_layer_mm
+    matching the slicer. Density is strands per square cm. Limit 5,000 across all areas.
+    For solid strands and hair, optional material and price_per_kg override the body defaults
+    in estimate_cost after add_fur. Zero price inherits the body rate."""
+    return await _run(ctx, service.fur_preview, areas, scale_unit, heavy="materials")
+
+
+@mcp.tool(**_hints("Save solid fur as 3MF", **SAVE))
+async def export_fur(path: str, ctx: Context, areas: list[dict] | None = None, scale_unit: str = "mm") -> str:
+    """Save the areas from fur_preview as separate filament parts. Omit areas to use applied fur.
+    Strands require manifold3d. Check thin tips and supports. For hair, preserve orientation and scale,
+    verify single-line bridges, then cut the strands free close to the removable wall after printing."""
+    return await _run(ctx, service.export_fur, path, areas, scale_unit, heavy="materials")
 
 
 @mcp.tool(**_hints("Skins and inside in several filaments", **LOOK))

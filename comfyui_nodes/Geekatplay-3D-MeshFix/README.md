@@ -30,10 +30,31 @@ press, and all but the second run at once with the small models that come with t
 | `mesh_fix_workflow` | Repairs a broken model, makes it lighter, shows before and after, saves an STL |
 | `image_to_3d_print` | One picture to a 3D model (Hunyuan3D 2.1) to a 3MF in the picture's own colours |
 | `colour_print` | A coloured model as filament colours, and as full colour mixed from a few spools |
+| `fur_and_hair` | Adds bumps to the sample rocket and saves a multipart 3MF and a GLB preview |
 | `resin_figure` | Real size, plinth with a name, hollow with drain holes, checked and priced |
 | `picture_to_texture` | A picture to normal, roughness and other maps, put on a model |
 
 `image_to_3d_print` needs one model file, 7.4 GB; its note has the link and the folder.
+
+## Add fur or hair
+
+Connect **Make Printable** to **Add Fur** at the final print size in millimetres. Solid strands and bridge hair need
+Meshwright with manifold3d installed. Use **file_path** for the slicer. **mesh** and **model_3d**
+show the exported geometry, including removable walls. Use **body_colours** above 1 to keep
+filament colours from a textured model. Check each part's spool assignment in the slicer.
+
+For multiple areas, connect the same prepared model to each **mesh** input and pass **recipe**
+to the next **previous** input. Recipes store selections and settings only. Each node saves
+its own 3MF. Use the last one for all areas. Later selections win where areas overlap.
+
+For **fuzzy**, pick an upright side such as +X. The 3MF marks the selected faces for
+fuzzy skin and the GLB shows the colour only. Set thickness and spacing in the slicer.
+Inspect the sliced outer wall and paint the coloured area there if the marks are missing.
+
+For **hair**, select an upright side with a clear path to the bed-supported wall. Start with
+`+x` and 20 mm. Match layer heights and line width to your slicer, keep the original scale
+and orientation, and check the bridge paths and cooling. After the print cools, cut the
+strands close to the wall with scissors. Check the node's report for warnings.
 
 ## The nodes
 
@@ -48,6 +69,7 @@ and typing *meshwright*.
 | **Make Printable** | Repair, real size, walls, flat base, print check and cost in one step, for your printer |
 | **Print Check** | Will it print on your printer, what it costs and how long it takes; can save a web page |
 | **Colour Print** | A coloured 3MF for your slicer: a few filament colours, or full colour mixed from a few spools. Connect the picture a model was made from and its colours are used |
+| **Add Fur** | Adds bumps, quills, a flat bristle grid bridge hair or fuzzy skin and exports a multipart 3MF |
 | **Hollow** | Hollow for resin, with drain holes |
 | **Plinth** | A base under the figure, with a name on it |
 | **Compare** | Every measurement before and after, and both models side by side |

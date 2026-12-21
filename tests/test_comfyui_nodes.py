@@ -313,4 +313,76 @@ def test_nothing_is_left_running(rocket):
 def test_the_script_that_writes_the_workflows_runs_by_itself():
     done = subprocess.run([sys.executable, "-c", "import scripts.make_comfyui_workflows as w; print(len(w.files()))"],
                           cwd=ROOT, capture_output=True, text=True, timeout=120)
-    assert done.stdout.strip() == "6", done.stderr
+    assert done.stdout.strip() == "7", done.stderr
+
+
+def test_add_fur_template_uses_the_exported_geometry(rocket):
+    pytest.importorskip("manifold3d")
+    data = json.loads(workflows.fur_and_hair().text())
+    item = next(n for n in data["nodes"] if n["type"] == "MeshwrightAddFur")
+    values = dict(zip(settings(NODES["MeshwrightAddFur"]), item["widgets_values"]))
+    prepared, _, _, model = run("MeshwrightMakePrintable", rocket, P1S, 60.0)
+    preview, report, glb, path, recipe = run("MeshwrightAddFur", model, **values)
+    assert os.path.isfile(path) and path.endswith(".3mf")
+    assert "filament 4" in report and "#975D3B" in report
+    assert triangles(preview) > triangles(prepared)
+    assert recipe[0]["style"] == "bumps" and recipe[0]["length_mm"] == 1.2
+    picture, _, _ = run("MeshwrightPreview3D", glb, size=256)
+    assert picture.shape == (1, 256, 256, 3)
+
+
+def test_chain_fur_and_bridge_hair(meshwright):
+    pytest.importorskip("manifold3d")
+    from xml.etree import ElementTree as ET
+    from zipfile import ZipFile
+
+    import trimesh
+
+    source = meshwright / "closed.stl"
+    trimesh.creation.box(extents=(10, 10, 10)).export(source)
+    first, _, _, path, recipe = run("MeshwrightAddFur", str(source), area_name="Crown")
+    second, report, _, combined, both = run("MeshwrightAddFur", str(source), style="hair", side="+x",
+                                          area_name="Tail", previous=recipe, colour="#883311", length_mm=15)
+    assert combined != path and os.path.isfile(path)
+    assert triangles(second) > triangles(first)
+    assert len(recipe) == 1 and len(both) == 2
+    assert "Tail" in report and "filament 3" in report and "15.0 mm" in report
+    with ZipFile(combined) as archive:
+        cfg = ET.fromstring(archive.read("Metadata/model_settings.config"))
+        parts = [{e.get("key"): e.get("value") for e in node} for node in cfg.iter("part")]
+        assert [(r["name"], r["extruder"]) for r in parts] == [
+            ("Body", "1"), ("Crown", "2"), ("Tail", "3"), ("Tail - Cut away wall", "3")]
+    with pytest.raises(bridge.MeshwrightError, match="upright"):
+        run("MeshwrightAddFur", str(source), style="hair", side="+z")
+
+
+@pytest.mark.parametrize("prefix", ["../outside", "Meshwright/../../outside"])
+def test_fur_output_stays_inside_comfy_output(meshwright, prefix):
+    with pytest.raises(bridge.MeshwrightError, match="output folder"):
+        run("MeshwrightAddFur", None, filename_prefix=prefix)
+
+
+def test_fur_workflow_wires_the_two_reports_separately():
+    graph = json.loads(workflows.fur_and_hair().text())
+    targets = [(target, slot) for _, _, _, target, slot, _ in graph["links"]]
+    assert len(set(targets)) == len(targets)
+    reports = [n for n in graph["nodes"] if n["type"] == "MeshwrightTextDisplay"]
+    assert len(reports) == 2
+    assert all(n["inputs"][0]["link"] is not None for n in reports)
+
+
+def test_comfy_fuzzy_skin_is_face_paint(meshwright):
+    from xml.etree import ElementTree as ET
+    from zipfile import ZipFile
+
+    import trimesh
+
+    path = meshwright / "fuzzy.stl"
+    trimesh.creation.box(extents=(10, 10, 10)).export(path)
+    preview, report, _, file_path, recipe = run("MeshwrightAddFur", str(path), style="fuzzy", side="+x")
+    assert triangles(preview) == 12
+    assert "1.00 cm2" in report and "filament 2" in report
+    assert "density" not in recipe[0]
+    with ZipFile(file_path) as archive:
+        doc = ET.fromstring(archive.read("3D/3dmodel.model"))
+        assert len(doc.findall(".//{*}triangle[@paint_fuzzy_skin='4']")) == 2

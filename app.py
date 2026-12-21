@@ -953,6 +953,25 @@ class AppApi:
 
     @_guarded
     @_heavy("materials")
+    def apply_fur(self, areas, scale_unit="mm", state_id=None):
+        return self.svc.apply_fur(areas, scale_unit, state_id)
+
+    @_guarded
+    @_heavy("materials")
+    def fur_preview(self, areas, scale_unit="mm"):
+        return self.svc.fur_preview(areas, scale_unit, shape=True)
+
+    @_guarded
+    def export_fur(self, areas, scale_unit="mm"):
+        svc = self.svc
+        path = self._save_dialog(svc.default_fixed_export_name(".3mf"), ("3MF (*.3mf)", "All files (*.*)"))
+        if not path:
+            return {"success": False, "canceled": True}
+        with self.ws.heavy_op("materials", _bound_tab()):
+            return svc.export_fur(path, areas, scale_unit)
+
+    @_guarded
+    @_heavy("materials")
     def material_preview(self, skins=None, inside=None, add_outside: bool = False, scale_unit: str = "mm",
                          shape: bool = True) -> dict:
         return self.svc.material_preview(skins, inside, add_outside, scale_unit, shape)

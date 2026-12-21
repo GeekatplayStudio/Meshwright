@@ -2,6 +2,22 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.29.0] - 2026-12-21
+
+### Added
+- **Fur and hair for filament printing.** Brush a patch or choose a side, preview it and save a multipart
+  3MF with separate filament colours. Choose bumps, porcupine spikes, toothbrush bristles, bridge hair
+  with a removable wall or slicer-painted fuzzy skin.
+- Adjust thin strands for the nozzle and try bridge settings for 10, 20 or 30 mm spans. The
+  [calibration guide](docs/USER_GUIDE.md#fur-and-hair) explains how to generate six small test prints.
+- Applied areas now contribute to printer fit, spool changes and cost. Set material and price per area
+  for solid strands and hair. The estimate includes the removable wall. Fuzzy texture usage depends on the slicer.
+- Use the **Add Fur** ComfyUI node and example workflow, or select, preview and export areas through MCP.
+
+### Validation
+- Bambu Studio sliced the calibration models and preserved the fuzzy marking on the test patch.
+  Physical prints, Creality Print and OrcaSlicer remain unverified. Check the layers before printing.
+
 ## [2.28.0] - 2026-12-19
 
 **Meshwright™ Studio, and new ComfyUI nodes: from one picture to a coloured 3D print inside a workflow.**

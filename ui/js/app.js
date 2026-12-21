@@ -182,6 +182,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(res);
         if (window.meshwrightHollow) window.meshwrightHollow.refresh(res);
         if (window.meshwrightMaterials) window.meshwrightMaterials.refresh(res);
+        if (window.meshwrightFur) window.meshwrightFur.refresh(res);
         return true;
     }
 
@@ -787,7 +788,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                 ` : ''}
             </div>
-            <p class="hint">Creates <code>Geekatplay-3D-MeshFix</code> in <code>custom_nodes</code>, with five ready workflows.</p>
+            <p class="hint">Creates <code>Geekatplay-3D-MeshFix</code> in <code>custom_nodes</code>, with six ready workflows.</p>
             <div class="comfy-watch">
                 <p class="hint">Want every model ComfyUI makes to open here by itself? Watch its output folder while Meshwright is open.</p>
                 <button type="button" id="btnComfyWatch" class="btn small">Watch ComfyUI's output folder…</button>
@@ -1086,6 +1087,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // ...and whether it is hollow is looked up again.
         if (window.meshwrightHollow) window.meshwrightHollow.refresh(res);
         if (window.meshwrightMaterials) window.meshwrightMaterials.refresh(res);
+        if (window.meshwrightFur) window.meshwrightFur.refresh(res);
         document.querySelectorAll('#issueList li').forEach(x => x.classList.remove('active'));
     }
 
@@ -1490,6 +1492,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.meshwrightPlinth) window.meshwrightPlinth.refresh(null);
         if (window.meshwrightHollow) window.meshwrightHollow.refresh(null);
         if (window.meshwrightMaterials) window.meshwrightMaterials.refresh(null);
+        if (window.meshwrightFur) window.meshwrightFur.refresh(null);
         if (window.meshwrightTexture) window.meshwrightTexture.resetTextureState();
 
         $('emptyState').classList.toggle('hidden', waitingForTab);

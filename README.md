@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.28.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.29.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-6ea8fe.svg)](#quick-start)
@@ -134,7 +134,7 @@ The features below follow the panel, top to bottom, in the order the work is usu
 | **[Open](#open)** | [Open a file and see what it is](#open-a-file-and-see-what-it-is) · [Open only the parts you want](#open-only-the-parts-you-want) · [Tabs](#tabs--several-models-open-at-once) · [Viewport detail](#viewport-detail--big-models-appear-straight-away) |
 | **[Inspect](#inspect)** | [Diagnose](#diagnose--12-checks-every-one-locatable) |
 | **[Fix and shape](#fix-and-shape)** | [Repair](#repair--six-stages-each-one-measured) · [Fix scale](#fix-scale--models-made-in-centimetres-metres-or-inches) · [Simplify](#simplify--smart-retopology-down-to-low-poly) · [Separate pieces](#separate-pieces) · [Right-click a piece and work on that piece](#right-click-a-piece-and-work-on-that-piece) |
-| **[Surface and colour](#surface-and-colour)** | [Textures and PBR](#textures-and-pbr--they-survive-the-trip) · [Colour printing](#colour-printing--your-model-in-four-spools-or-seven) |
+| **[Surface and colour](#surface-and-colour)** | [Textures and PBR](#textures-and-pbr--they-survive-the-trip) · [Colour printing](#colour-printing--your-model-in-four-spools-or-seven) · [Fur and hair](#fur-and-hair) |
 | **[Before you print](#before-you-print)** | [Print check](#print-check--will-it-actually-print) · [Pick the right filament](#filament-and-resin-guide) · [Make printable](#make-printable--every-step-in-one-go) · [Cost and time](#cost-and-time--before-you-slice) · [Wall thickness](#wall-thickness--thick-enough-for-the-nozzle) · [Rings for wax casting](#rings-for-wax-casting) |
 | **[Export and share](#export-and-share)** | [Export](#export) · [Model pack](#model-pack--ready-for-your-website) · [Batch fix](#batch-fix--a-whole-folder-at-once) |
 | **[Peace of mind](#peace-of-mind)** | [Nothing is ever lost](#nothing-is-ever-lost) · [Always know what it is doing](#always-know-what-it-is-doing) · [Someone to wait with](#someone-to-wait-with) · [See what it costs your computer](#see-what-it-costs-your-computer) · [Keeps itself up to date](#keeps-itself-up-to-date) |
@@ -346,6 +346,16 @@ Meshwright keeps whatever textures came with your model, and keeps them lined up
 <br><em>The 2D unfold view, with any channel as a backdrop. On a dense model it draws the island outlines rather than a field of specks.</em>
 </div>
 
+#### Fur and hair
+
+Brush an area or select a side, then preview bumps, spikes, toothbrush bristles, bridge hair or
+fuzzy skin. Give each area its own colour. **Apply areas** includes the current settings in print
+checks and cost estimates. **Save fur 3MF** exports the current draft with its filament assignments.
+Ordinary exports keep the body only.
+
+Start with a small test print. Bridge hair needs a removable wall and matching layer heights.
+Fuzzy skin depends on the slicer. See the [setup and calibration guide](docs/USER_GUIDE.md#fur-and-hair).
+
 #### Colour printing — your model in four spools, or seven
 
 Open a coloured model, say how many filaments the printer holds, and Meshwright gives every triangle to one of them. **Shades stay with their colour**: the light, dark and shadowed blues of a coat become one blue, not three, because the grouping is done by hue in a colour space built around what the eye sees (OKLab) — and the merge that costs least to look at is always the one taken, so a small red detail survives where a large near-duplicate grey does not. Prefer the *closest match* with no grouping, or *plain primary colours*, or *only the filaments I own*? Those are one click each. Anything from 2 to **32 filaments**, the most Bambu Studio and Orca Slicer can paint.
@@ -553,7 +563,7 @@ The cards on the right are in the order the work is done, under a heading for ea
 |---|---|
 | **Inspect** | readiness score · Diagnostics · Measurements · Separate pieces (only when the model is in pieces) |
 | **Fix & shape** | Repair · Orientation · Fix scale · Simplify (fewer polygons) |
-| **Surface & colour** | Texture & PBR · Colour printing |
+| **Surface & colour** | Texture & PBR · Colour printing · Fur and hair |
 | **Before you print** | Print check · Pick the right filament · Stand for printing · Make printable · Cost and time · Wall thickness · Jewellery (rings for wax casting) |
 | **Export** | Export file · Model pack |
 | **View** | Lighting |
@@ -610,8 +620,8 @@ for example, with nothing to save and open in between.
 
 **To install them:** open Meshwright, click **ComfyUI Nodes** at the top, then **Install Nodes**, and restart ComfyUI.
 
-- **Sixteen nodes, and one to send**: Load, Fix Mesh, Reduce, **Make Printable**, **Print Check**, **Colour Print**, **Hollow**, **Plinth**, Compare, Preview, Save, reports, and texture maps from a picture. **Send to Meshwright** opens the result in this window.
-- **Five ready workflows** in ComfyUI's *Templates*, each with a note that says what to press: repair a model, one picture to a coloured 3D print, colour print, resin figure, picture to texture maps.
+- **Seventeen nodes, and one to send**: Load, Fix Mesh, Reduce, **Make Printable**, **Print Check**, **Colour Print**, **Add Fur**, **Hollow**, **Plinth**, Compare, Preview, Save, reports, and texture maps from a picture. **Send to Meshwright** opens the result in this window.
+- **Six ready workflows** in ComfyUI's *Templates*, each with a note that says what to press: repair a model, one picture to a coloured 3D print, colour print, fur and hair, resin figure, picture to texture maps.
 - **They connect to any other 3D node**: every node takes and gives ComfyUI's own meshes and 3D files.
 - **The same result as here**: the nodes run the Meshwright on your computer in the background. Nothing is added to ComfyUI's Python, and nothing leaves your computer.
 
@@ -634,7 +644,7 @@ the installed program is its own server:
 } }
 ```
 
-113 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+118 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once, from a ZIP or a web link), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
 retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, skins and an inside in filaments of their own, printer check and your own printers, a filament and resin guide, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and

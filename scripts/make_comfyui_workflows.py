@@ -297,6 +297,39 @@ Delete or bypass (Ctrl+B) the one you do not need.
     return w
 
 
+def fur_and_hair():
+    w = Workflow("fur_and_hair.json", "Add fur or hair to a printable model", f"""Prepare the sample rocket at 60 mm, add bumps to its upward-facing surfaces and save a multipart 3MF.
+
+## Do this
+
+1. Press **Run** to try it with the small rocket, or choose your own model in **Load 3D Model**.
+2. Adjust **Add Fur**. Use the 3MF for slicing. Find it in `output/Meshwright`.
+3. The preview stage also saves an extra GLB for turning and opening elsewhere.
+
+## Good to know
+
+- For **hair**, try a model with a clear upright side. Select +x or +y, set angle to 30 degrees and length to 20 mm. The strands bridge to a wall you cut away after printing.
+- For a second area, connect **Make Printable** to both mesh inputs and connect **recipe** to **previous**. Each Add Fur saves its own 3MF.
+
+{NEEDS}""", 0.5)
+    (model,) = w.stage("Open the model", 420, [("MeshwrightLoadModel", 160, {"file_path": "sample_rocket.glb"}, None)])
+    ready, report = w.stage("Make it printable", 560, [
+        ("MeshwrightMakePrintable", 240, {"printer": "Bambu Lab P1S", "longest_mm": 60.0}, None),
+        ("MeshwrightTextDisplay", 420, {}, "What was done")])
+    fur, details = w.stage("Add fur or hair", 560, [("MeshwrightAddFur", 620, {
+        "style": "bumps", "side": "+z", "angle": 65.0, "length_mm": 1.2, "density": 8.0, "colour": "#975D3B", "body_colours": 3}, None),
+        ("MeshwrightTextDisplay", 360, {}, "Filaments and print notes")])
+    still, turn = w.stage("See it and save the preview", 620, [
+        ("MeshwrightPreview3D", 620, {}, "Picture of it"),
+        ("Save3DAdvanced", 720, view("fur_and_hair"), "Turn it round (saves a GLB too)")])
+    w.link(model, "model_3d", ready, "mesh")
+    w.link(ready, "report", report, "text")
+    w.link(ready, "model_3d", fur, "mesh")
+    w.link(fur, "report", details, "text")
+    w.look(fur, still, turn)
+    return w
+
+
 def resin_figure():
     w = Workflow("resin_figure.json", "Resin figure: plinth, name, hollow, cost", f"""Prepares a figure for a resin printer: real size, a plinth with a name, hollow with drain holes, checked and priced.
 
@@ -376,7 +409,7 @@ def picture_to_texture():
     return w
 
 
-WORKFLOWS = (repair, image_to_print, colour_print, resin_figure, picture_to_texture)
+WORKFLOWS = (repair, image_to_print, colour_print, resin_figure, picture_to_texture, fur_and_hair)
 
 
 def rocket():

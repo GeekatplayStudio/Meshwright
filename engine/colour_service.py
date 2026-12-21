@@ -199,6 +199,7 @@ class ColourServiceMixin:
         new = _State(self._next_id, st.mesh, st.analysis, operation, st.shells,
                      uv=st.uv, rgb=st.rgb, paint=paint, gid=st.gid)
         new.maps = dict(self.materials.maps)            # so Undo back to here puts these maps back
+        new.fur = st.fur
         new.letters = st.letters
         new.plates = st.plates
         self._next_id += 1
@@ -716,7 +717,9 @@ class ColourServiceMixin:
         from engine import printers as P
 
         with self.lock:
-            st = self._painted()
+            st = self._require()
+            if not st.fur and st.paint is None:
+                _fail("The colours have not been reduced to filaments yet. Do that first.")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
             layer = float(V.number(layer_mm, "layer_mm", 0.01, 2.0, 0.2))
             asked = int(V.number(holds, "holds", 0, MAX_HOLDS, 0))
@@ -725,37 +728,49 @@ class ColourServiceMixin:
                 _fail("A resin printer prints in one material at a time, so there are no filament "
                       "changes to count. Choose a filament printer in Print check.")
             count = asked or P.filament_slots(machine)
+            fur = self._fur_metrics(st) if st.fur else None
+            slots = fur["slots"] if fur else st.paint["slots"]
+            palette = fur["palette"] if fur else st.paint["palette"]
+            if fur:
+                unit = st.fur["scale_unit"]
+                layer = fur["layer_mm"] or layer
             # One answer per layer height, slot count and unit, for this mesh and paint:
             # comparing several printers asks for several at once.
             kept = getattr(self, "_changes_cache", None)
             if not (isinstance(kept, tuple) and len(kept) == 3 and kept[0] is st.mesh
-                    and kept[1] is st.paint["slots"]):
-                kept = self._changes_cache = (st.mesh, st.paint["slots"], {})
+                    and kept[1] is slots):
+                kept = self._changes_cache = (st.mesh, slots, {})
             answers = kept[2]
             found = answers.get((layer, count, unit))
             if found is None:
                 try:
-                    found = FCH.plan(st.mesh, st.paint["slots"], layer, count,
-                                     mm_per_unit=UNITS.UNITS[unit][1])
+                    found = FCH.plan(st.mesh, slots, layer, count, mm_per_unit=UNITS.UNITS[unit][1],
+                                     first_mm=fur["first_mm"] if fur else None,
+                                     extra_spans=fur["spans"] if fur else ())
                 except ValueError as why:
                     _fail(str(why))
                 if len(answers) >= 12:
                     answers.clear()
                 answers[(layer, count, unit)] = found
-            out = dict(found, palette=len(st.paint["palette"]))
+            out = dict(found, palette=len(palette))
+            if fur:
+                out["notes"] = [*found["notes"], "Includes the applied fur areas and any removable walls."]
+                if fur["first_mm"]:
+                    out["first_layer_mm"] = fur["first_mm"]
             if machine:
                 out["printer"] = P.display_name(machine)
                 out["colour_system"] = machine.get("colour_system")
-            out.update(self._slots_and_purge(st, found, count, machine))
+            out.update(self._slots_and_purge(st, found, count, machine, palette))
             out.pop("transitions", None)        # priced in `purge`; up to 992 pairs is noise in a reply
             return {"success": True, "state_id": st.id, "plan": out}
 
     @staticmethod
-    def _slots_and_purge(st, found: dict, holds: int, machine) -> dict:
+    def _slots_and_purge(st, found: dict, holds: int, machine, palette=None) -> dict:
         """The load plan (which filament in which slot) and the purge each change takes."""
         from engine import slots as SLOTS
 
-        palette = st.paint["palette"]
+        if palette is None:
+            palette = st.paint["palette"]
         start = found["used"] if found["fits"] else found["first_load"]
         spools = machine.get("spools") if machine and machine.get("mine") else None
         load = SLOTS.load_plan(palette, start, holds, machine, spools)

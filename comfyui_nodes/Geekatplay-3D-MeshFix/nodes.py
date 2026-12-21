@@ -624,6 +624,103 @@ class MeshwrightColourPrint:
             os.remove(path)
 
 
+class MeshwrightAddFur:
+    DESCRIPTION = ("Saves a multipart 3MF with bumps, quills, bristles, bridge hair or fuzzy skin. "
+                   "Connect a closed model at print size. The preview includes the removable wall.")
+    SEARCH_ALIASES = ("fur", "hair", "quills", "bristles", "fuzzy skin", "3mf")
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "mesh": mesh_input("Connect Make Printable at the final print size in millimetres."),
+                "style": (["bumps", "porcupine", "toothbrush", "hair", "fuzzy"],
+                          {"tooltip": "Toothbrush needs a flat patch. Hair and fuzzy work best on upright sides. Fuzzy uses slicer settings."}),
+                "side": (["+z", "+x", "-x", "+y", "-y", "-z"],
+                         {"tooltip": "Print coordinates. +Z is up. Hair needs an X or Y side."}),
+                "length_mm": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 60.0, "step": 0.1,
+                                         "tooltip": "0 uses the style default. Hair spans 10 to 60 mm. Other styles up to 30 mm."}),
+                "density": ("FLOAT", {"default": 10.0, "min": 0.01, "max": 1000.0, "step": 0.1,
+                                       "tooltip": "Strands per square centimetre. Limit 5,000 across all areas."}),
+                "colour": ("STRING", {"default": "#975D3B", "tooltip": "Filament colour in #RRGGBB format."}),
+            },
+            "optional": {
+                "previous": ("MESHWRIGHT_FUR", {"tooltip": "Connect an earlier Add Fur recipe and use the same original mesh."}),
+                "area_name": ("STRING", {"default": "", "tooltip": "Part name in the slicer. Leave blank for an automatic name."}),
+                "angle": ("FLOAT", {"default": 45.0, "min": 0.0, "max": 89.0, "step": 1.0,
+                                     "tooltip": "Maximum face angle from the selected side, in degrees."}),
+                "root_mm": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 10.0, "step": 0.1, "advanced": True,
+                                       "tooltip": "Root diameter for solid strands. 0 uses the preset."}),
+                "tip_mm": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 10.0, "step": 0.1, "advanced": True,
+                                      "tooltip": "Tip diameter for solid strands. 0 uses the preset."}),
+                "line_mm": ("FLOAT", {"default": 0.45, "min": 0.2, "max": 1.5, "step": 0.01, "advanced": True,
+                                       "tooltip": "Hair only. Match the slicer's line width."}),
+                "layer_mm": ("FLOAT", {"default": 0.2, "min": 0.05, "max": 0.6, "step": 0.01, "advanced": True}),
+                "first_layer_mm": ("FLOAT", {"default": 0.2, "min": 0.05, "max": 0.8, "step": 0.01, "advanced": True}),
+                "body_colours": ("INT", {"default": 1, "min": 1, "max": 31,
+                                         "tooltip": "Use 1 for a plain body. Choose more to reduce a textured body to that many filaments."}),
+                "filename_prefix": ("STRING", {"default": "Meshwright/fur"}),
+            },
+            "hidden": NODE_ID,
+        }
+
+    RETURN_TYPES = ("MESH", "STRING", "FILE_3D", "STRING", "MESHWRIGHT_FUR")
+    RETURN_NAMES = ("mesh", "report", "model_3d", "file_path", "recipe")
+    OUTPUT_TOOLTIPS = ("Preview mesh including fur.", "Strand counts, filament numbers and printing notes.",
+                       "GLB preview of the printed geometry.", "Multipart 3MF for the slicer.",
+                       "Ordered areas for the previous input on another Add Fur node.")
+    FUNCTION = "add"
+    CATEGORY = CATEGORY
+    OUTPUT_NODE = True
+
+    def add(self, mesh, style="bumps", side="+z", length_mm=0.0, density=10.0, colour="#975D3B",
+            previous=None, area_name="", angle=45.0, root_mm=0.0, tip_mm=0.0, line_mm=0.45,
+            layer_mm=0.2, first_layer_mm=0.2, body_colours=1, filename_prefix="Meshwright/fur", unique_id=None):
+        base = os.path.realpath(M.output_dir())
+        target = os.path.realpath(os.path.join(base, filename_prefix.strip() + ".3mf"))
+        if os.path.isabs(filename_prefix.strip()) or not target.startswith(base + os.sep):
+            raise MeshwrightError("Choose a filename prefix inside the ComfyUI output folder.")
+        area = {"style": style, "side": side, "angle": angle, "density": density, "colour": colour.strip()}
+        if area_name.strip():
+            area["name"] = area_name.strip()
+        if length_mm:
+            area["length_mm"] = length_mm
+        if style == "fuzzy":
+            area.pop("length_mm", None)
+            area.pop("density")
+        elif style == "hair":
+            area.update(line_mm=line_mm, layer_mm=layer_mm, first_layer_mm=first_layer_mm)
+        else:
+            if root_mm:
+                area["root_mm"] = root_mm
+            if tip_mm:
+                area["tip_mm"] = tip_mm
+        areas = [*(previous or ()), area]
+        with session(unique_id) as mw:
+            load(mw, mesh)
+            if body_colours > 1:
+                mw.call("reduce_colours", count=body_colours)
+            path = M.output_path(filename_prefix, ".3mf")
+            saved = mw.call("export_fur", path=path, areas=areas)
+            # Export leaves the original unmodified. Reopen the actual file so the
+            # downstream preview contains every strand and wall in the saved model.
+            mw.call("load_model", path=path)
+            preview, model_3d = give(mw)
+        lines = [f"Saved {path}"]
+        for row in saved["areas"]:
+            if row["style"] == "fuzzy":
+                lines.append(f'{row["name"]} covers {row["area_mm2"] / 100:.2f} cm2 on filament {row["filament"]} '
+                             f'({row["colour"]}). The 3MF holds the fuzzy marks. GLB shows only their colour.')
+                continue
+            lines.append(f'{row["name"]} ({row["style"]}) has {row["count"]:,} strands '
+                         f'on filament {row["filament"]} ({row["colour"]}).')
+            if "span_mm" in row:
+                lo, hi = row["span_mm"]
+                lines.append(f"Bridges span {lo:.1f} to {hi:.1f} mm. Once cool, cut the strands close to the wall.")
+        report = "\n".join(lines + saved["warnings"]) + note_batch(mesh)
+        return {"ui": saved_files(report, path), "result": (preview, report, model_3d, path, tuple(areas))}
+
+
 class MeshwrightHollow:
     DESCRIPTION = ("Hollows a model for a resin printer, with drain holes where the resin collects. It saves resin, and no "
                    "liquid stays inside to crack the print later.")
@@ -712,6 +809,7 @@ NODE_CLASS_MAPPINGS = {
     "MeshwrightMakePrintable": MeshwrightMakePrintable,
     "MeshwrightPrintCheck": MeshwrightPrintCheck,
     "MeshwrightColourPrint": MeshwrightColourPrint,
+    "MeshwrightAddFur": MeshwrightAddFur,
     "MeshwrightHollow": MeshwrightHollow,
     "MeshwrightPlinth": MeshwrightPlinth,
     "MeshwrightCompareMesh": MeshwrightCompareMesh,
@@ -727,6 +825,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MeshwrightMakePrintable": "Meshwright Make Printable 🖨️",
     "MeshwrightPrintCheck": "Meshwright Print Check & Cost 📏",
     "MeshwrightColourPrint": "Meshwright Colour Print 🎨",
+    "MeshwrightAddFur": "Meshwright Add Fur",
     "MeshwrightHollow": "Meshwright Hollow for Resin 💧",
     "MeshwrightPlinth": "Meshwright Plinth & Name 🏛️",
     "MeshwrightCompareMesh": "Meshwright Compare & Diagnose 🔍",

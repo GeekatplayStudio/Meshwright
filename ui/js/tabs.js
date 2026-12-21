@@ -67,7 +67,7 @@
     // comes back after its tab was left is dropped without a word: no toast, and the
     // tab is not marked as changed.
     const QUIET = new Set(['estimate_cost', 'mix_preview', 'cut_preview', 'fit_plan', 'overhang_map', 'orient_options',
-        'hollow_preview', 'material_preview', 'compare_printers', 'parts_overview', 'figure_cuts',
+        'hollow_preview', 'material_preview', 'fur_preview', 'compare_printers', 'parts_overview', 'figure_cuts',
         'cut_from_line', 'cut_from_loop', 'suggest_cuts', 'open_cuts', 'preview_cuts', 'cuts_savings', 'check_motion']);
 
     // What a finished call was, in words, for the "finished in another tab" toast.
@@ -86,6 +86,8 @@
         export_texture_folder: 'Saving the textures', export_report: 'Saving the report',
         export_full_colour: 'Saving the full-colour 3MF',
         export_by_printer: 'Saving one file per printer',
+        apply_fur: 'Applying fur areas',
+        export_fur: 'Saving fur and hair',
         export_materials: 'Saving the skins and the inside',
         full_colour: 'Full colour',
         open_in_slicer: 'Opening in the slicer', calibrate_cost: 'Matching your slicer',
@@ -778,6 +780,7 @@
             pose: snap(() => vw.viewPose()),
             mode: vw.mode,
             app: snap(() => app().viewState.get()),
+            fur: snap(() => window.meshwrightFur?.snapshot()),
             colour: snap(() => window.meshwrightColour && window.meshwrightColour.snapshot && window.meshwrightColour.snapshot()),
             texture: snap(() => window.meshwrightTexture && window.meshwrightTexture.snapshot && window.meshwrightTexture.snapshot()),
             printer: snap(() => window.meshwrightPrinter && window.meshwrightPrinter.snapshot && window.meshwrightPrinter.snapshot()),
@@ -840,6 +843,7 @@
             // A result of a check describes the model as it was checked: kept only if it
             // is still that model (nothing was done to it while away).
             const same = saved.stateId != null && saved.stateId === res.state_id;
+            if (same && saved.fur) quiet(() => window.meshwrightFur?.restore(saved.fur));
             quiet(() => { if (window.meshwrightPrinter && window.meshwrightPrinter.restore) window.meshwrightPrinter.restore(same ? saved.printer : null); });
             quiet(() => { if (window.meshwrightRing && window.meshwrightRing.restore) window.meshwrightRing.restore(same ? saved.ring : null); });
             quiet(() => { if (window.meshwrightFlow && window.meshwrightFlow.restore) window.meshwrightFlow.restore(same ? saved.flow : null); });

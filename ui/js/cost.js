@@ -150,7 +150,7 @@
                 });
             } else {
                 const total = e.total_g != null ? e.total_g : e.grams;
-                const material = e.material || 'filament';
+                const material = e.fur?.areas.some(a => a.material !== e.material) ? 'mixed filaments' : e.material || 'filament';
                 figures.push({
                     key: 'material', label: 'Filament', value: logic.grams(total),
                     detail: changes && purge > 0
@@ -166,7 +166,8 @@
                 const per = resin ? e.price_per_litre : e.price_per_kg;
                 figures.push({
                     key: 'cost', label: 'Cost', value: logic.money(e.cost, symbol),
-                    detail: per ? `at ${logic.money(per, symbol)} ${resin ? 'a litre' : 'a kg'}` : '',
+                    detail: e.fur?.areas.some(a => a.price_per_kg !== per) ? 'using the body and fur spool prices'
+                        : per ? `at ${logic.money(per, symbol)} ${resin ? 'a litre' : 'a kg'}` : '',
                     band: materialBand,
                 });
             }
@@ -174,7 +175,10 @@
             const layer = Number(e.layer_mm);
             const layerWords = [];
             if (e.layers) layerWords.push(plural(e.layers, 'layer'));
-            if (Number.isFinite(layer) && layer > 0) layerWords.push(`${layer} mm each`);
+            if (Number.isFinite(layer) && layer > 0) {
+                const first = e.fur?.first_layer_mm;
+                layerWords.push(first && first !== layer ? `${first} mm first, then ${layer} mm` : `${layer} mm each`);
+            }
             let pace = '';
             if (!resin && !e.calibrated) {
                 pace = e.speed === 'classic' ? 'counted as an older, slower printer'
@@ -196,7 +200,7 @@
 
             const parts = [];
             if (e.height_mm != null) parts.push(`${group(e.height_mm, Number(e.height_mm) < 10 ? 1 : 0)} mm tall`);
-            const unit = ctx.unit && ctx.unit !== 'mm' && UNIT_WORDS[ctx.unit]
+            const unit = !e.fur && ctx.unit && ctx.unit !== 'mm' && UNIT_WORDS[ctx.unit]
                 ? ` Sized as made in ${UNIT_WORDS[ctx.unit]}, as set in Export file.` : '';
             const about = `Counted${e.printer ? ` for the ${e.printer}` : ''}, on the model as it stands now`
                 + `${parts.length ? ` (${parts.join(', ')})` : ''}.${unit}`;
@@ -205,9 +209,13 @@
                 ? `Matched to what your slicer said for the ${e.printer || 'printer'}.`
                 : 'Rough until you compare it with your slicer once.';
 
+            const notes = (Array.isArray(e.notes) ? e.notes : []).map(String).filter(Boolean);
+            for (const row of e.fur?.load?.rows || []) {
+                notes.push(`${row.label} — ${row.name} (${row.hex}), filament ${row.filament}.`);
+            }
             return {
                 figures, changes: changesLine, about,
-                notes: (Array.isArray(e.notes) ? e.notes : []).map(String).filter(Boolean),
+                notes,
                 calibrated: !!e.calibrated, calibration, noPrice,
                 priceHint: noPrice
                     ? (resin ? 'Type what a litre of resin costs you to see the money.'
@@ -289,7 +297,7 @@
     // engine uses it when the price box here is left empty, so the box says so.
     const keptPrice = printer => (window.meshwrightMyPrinters && window.meshwrightMyPrinters.priceFor
         ? window.meshwrightMyPrinters.priceFor(printer) : null);
-    const painted = () => !!(window.meshwrightColour && window.meshwrightColour.painted && window.meshwrightColour.painted());
+    const painted = () => !!(window.meshwrightColour?.painted?.() || window.meshwrightFur?.applied?.());
     const hasModel = () => !!app().hasModel;
 
     /* The model on screen and its state: another tab or another state is another model. */

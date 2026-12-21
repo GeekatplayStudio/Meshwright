@@ -437,7 +437,8 @@ def write_parts_3mf(parts, palette, path: str, name: str = "", mixed: dict | Non
     """
     Write one object made of `parts`, [{vertices (mm), faces, states, name, filament}], each
     triangle painted with its state (1-based, as in write_3mf with paint_all; 0 leaves it
-    unpainted), as 3MF components; `Metadata/model_settings.config` names each part and gives
+    unpainted), as 3MF components. Optional `fuzzy` is a boolean mask of whole triangles,
+    independent of filament paint. `Metadata/model_settings.config` names each part and gives
     it its `filament` (material_areas.write_3mf's form, which Bambu Studio and Orca Slicer
     read; without one, the state most of its triangles are painted, when that is a tool). `palette`, `mixed`, `project_settings` and `application` as in write_3mf (the
     full-colour skins export: tools, then mixes; `tools` how many of the palette's entries are
@@ -454,12 +455,21 @@ def write_parts_3mf(parts, palette, path: str, name: str = "", mixed: dict | Non
         raise ValueError(f"A 3MF can hold at most {limit} filaments here; {len(palette)} were given.")
     for part in parts:
         s = np.asarray(part["states"])
+        if "fuzzy" in part:
+            mask = np.asarray(part["fuzzy"])
+            if mask.dtype.kind != "b" or mask.shape != (len(part["faces"]),):
+                raise ValueError("Fuzzy skin needs one boolean per face.")
         if len(s) != len(part["faces"]) or (len(s) and (s.min() < 0 or s.max() > len(palette))):
             raise ValueError("A face is painted with a filament that is not in the palette.")
     name = name or os.path.splitext(os.path.basename(path))[0] or "Model"
     lines = ['     <triangle v1="%d" v2="%d" v3="%d"/>\n'] + [
         f'     <triangle v1="%d" v2="%d" v3="%d" paint_color="{paint_code(slot)}"/>\n'
         for slot in range(1, len(palette) + 1)]
+    # Bambu, Orca and Creality encode a whole enforcer triangle as a single
+    # selector leaf (state 1, hex 4). Use a second table for marked faces.
+    ordinary = len(lines)
+    if any("fuzzy" in part for part in parts):
+        lines += [line.replace('/>', ' paint_fuzzy_skin="4"/>') for line in lines]
     quoted = [quoteattr(str(p["name"])) for p in parts]
     top = len(parts) + 1
     main = [int(p["filament"]) if p.get("filament") else
@@ -496,7 +506,10 @@ def write_parts_3mf(parts, palette, path: str, name: str = "", mixed: dict | Non
                         put('    </vertices>\n    <triangles>\n')
                         for start in range(0, len(f), BLOCK):
                             block = f[start:start + BLOCK]
-                            put("".join(map(lines.__getitem__, s[start:start + BLOCK].tolist()))
+                            codes = s[start:start + BLOCK]
+                            if "fuzzy" in part:
+                                codes = codes + ordinary * np.asarray(part["fuzzy"])[start:start + BLOCK]
+                            put("".join(map(lines.__getitem__, codes.tolist()))
                                 % tuple(block.reshape(-1).tolist()))
                         put('    </triangles>\n   </mesh>\n  </object>\n')
                     put(f'  <object id="{top}" name={quoteattr(name)} type="model">\n   <components>\n'

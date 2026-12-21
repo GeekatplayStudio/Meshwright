@@ -1,0 +1,538 @@
+{
+  "id": "b1d8ce46-2840-5e2e-9ffc-f24df050b861",
+  "revision": 0,
+  "last_node_id": 8,
+  "last_link_id": 7,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "MarkdownNote",
+      "pos": [
+        -620,
+        -60
+      ],
+      "size": [
+        540,
+        640
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "widgets_values": [
+        "# Add fur or hair to a printable model\n\n**Geekatplay Studio - Vladimir Chopine**\n\n[geekatplay.com](https://geekatplay.com) · [YouTube](https://www.youtube.com/@geekatplay) · [Meshwright on GitHub](https://github.com/GeekatplayStudio/Meshwright)\n\nPrepare the sample rocket at 60 mm, add bumps to its upward-facing surfaces and save a multipart 3MF.\n\n## Do this\n\n1. Press **Run** to try it with the small rocket, or choose your own model in **Load 3D Model**.\n2. Adjust **Add Fur**. Use the 3MF for slicing. Find it in `output/Meshwright`.\n3. The preview stage also saves an extra GLB for turning and opening elsewhere.\n\n## Good to know\n\n- For **hair**, try a model with a clear upright side. Select +x or +y, set angle to 30 degrees and length to 20 mm. The strands bridge to a wall you cut away after printing.\n- For a second area, connect **Make Printable** to both mesh inputs and connect **recipe** to **previous**. Each Add Fur saves its own 3MF.\n\n## What you need\n\nMeshwright installed on this computer: these nodes run it in the background, with no window. Nothing to download besides it, and nothing leaves your computer."
+      ],
+      "title": "How to use",
+      "color": "#163742",
+      "bgcolor": "#1F4C5B"
+    },
+    {
+      "id": 2,
+      "type": "MeshwrightLoadModel",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        420,
+        160
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "mesh",
+          "type": "MESH",
+          "links": []
+        },
+        {
+          "name": "diagnostics",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightLoadModel"
+      },
+      "widgets_values": [
+        "sample_rocket.glb"
+      ],
+      "color": "#1A4552",
+      "bgcolor": "#235B6B"
+    },
+    {
+      "id": 3,
+      "type": "MeshwrightMakePrintable",
+      "pos": [
+        530,
+        0
+      ],
+      "size": [
+        560,
+        240
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "mesh",
+          "type": "MESH",
+          "links": []
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "ready",
+          "type": "BOOLEAN",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightMakePrintable"
+      },
+      "widgets_values": [
+        "Bambu Lab P1S",
+        60.0,
+        false,
+        false,
+        "PLA"
+      ],
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 4,
+      "type": "MeshwrightTextDisplay",
+      "pos": [
+        530,
+        320
+      ],
+      "size": [
+        560,
+        420
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightTextDisplay"
+      },
+      "widgets_values": [],
+      "title": "What was done",
+      "color": "#1A544A",
+      "bgcolor": "#247063"
+    },
+    {
+      "id": 5,
+      "type": "MeshwrightAddFur",
+      "pos": [
+        1200,
+        0
+      ],
+      "size": [
+        560,
+        620
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 3
+        },
+        {
+          "name": "previous",
+          "type": "MESHWRIGHT_FUR",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "mesh",
+          "type": "MESH",
+          "links": []
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "file_path",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "recipe",
+          "type": "MESHWRIGHT_FUR",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightAddFur"
+      },
+      "widgets_values": [
+        "bumps",
+        "+z",
+        1.2,
+        8.0,
+        "#975D3B",
+        "",
+        65.0,
+        0.0,
+        0.0,
+        0.45,
+        0.2,
+        0.2,
+        3,
+        "Meshwright/fur"
+      ],
+      "color": "#154234",
+      "bgcolor": "#1E5E4A"
+    },
+    {
+      "id": 6,
+      "type": "MeshwrightTextDisplay",
+      "pos": [
+        1200,
+        700
+      ],
+      "size": [
+        560,
+        360
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightTextDisplay"
+      },
+      "widgets_values": [],
+      "title": "Filaments and print notes",
+      "color": "#154234",
+      "bgcolor": "#1E5E4A"
+    },
+    {
+      "id": 7,
+      "type": "MeshwrightPreview3D",
+      "pos": [
+        1870,
+        0
+      ],
+      "size": [
+        620,
+        620
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mesh",
+          "type": "MESH,FILE_3D,FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_FBX,FILE_3D_PLY,TRIMESH",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "preview_image",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "camera_info",
+          "type": "LOAD3D_CAMERA",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MeshwrightPreview3D"
+      },
+      "widgets_values": [
+        "iso",
+        768
+      ],
+      "title": "Picture of it",
+      "color": "#38285C",
+      "bgcolor": "#4C367D"
+    },
+    {
+      "id": 8,
+      "type": "Save3DAdvanced",
+      "pos": [
+        1870,
+        700
+      ],
+      "size": [
+        620,
+        720
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "link": 6
+        },
+        {
+          "name": "camera_info",
+          "type": "LOAD3D_CAMERA",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model_3d",
+          "type": "FILE_3D",
+          "links": []
+        },
+        {
+          "name": "model_3d_info",
+          "type": "LOAD3D_MODEL_INFO",
+          "links": []
+        },
+        {
+          "name": "camera_info",
+          "type": "LOAD3D_CAMERA",
+          "links": []
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "Save3DAdvanced"
+      },
+      "widgets_values": [
+        "Meshwright/fur_and_hair",
+        "",
+        1024,
+        1024
+      ],
+      "title": "Turn it round (saves a GLB too)",
+      "color": "#38285C",
+      "bgcolor": "#4C367D"
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      2,
+      3,
+      0,
+      "FILE_3D"
+    ],
+    [
+      2,
+      3,
+      1,
+      4,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      3,
+      3,
+      5,
+      0,
+      "FILE_3D"
+    ],
+    [
+      4,
+      5,
+      1,
+      6,
+      0,
+      "STRING"
+    ],
+    [
+      5,
+      5,
+      2,
+      7,
+      0,
+      "FILE_3D"
+    ],
+    [
+      6,
+      7,
+      1,
+      8,
+      0,
+      "FILE_3D"
+    ],
+    [
+      7,
+      7,
+      2,
+      8,
+      1,
+      "LOAD3D_CAMERA"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1. START HERE - Open the model",
+      "bounding": [
+        -30,
+        -110,
+        480,
+        320
+      ],
+      "color": "#86A5AE",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2. Make it printable",
+      "bounding": [
+        500,
+        -110,
+        620,
+        900
+      ],
+      "color": "#87B0A9",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "3. Add fur or hair",
+      "bounding": [
+        1170,
+        -110,
+        620,
+        1220
+      ],
+      "color": "#83A69B",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "4. See it and save the preview",
+      "bounding": [
+        1840,
+        -110,
+        680,
+        1580
+      ],
+      "color": "#9D90B8",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.5,
+      "offset": [
+        680,
+        160
+      ]
+    },
+    "workflowRendererVersion": "LG",
+    "geekatplay_brand": {
+      "studio": "Geekatplay Studio - Vladimir Chopine",
+      "author": "Vladimir Chopine",
+      "website": "https://geekatplay.com",
+      "youtube": "https://www.youtube.com/@geekatplay",
+      "suite": "Meshwright Studio"
+    }
+  },
+  "version": 0.4
+}

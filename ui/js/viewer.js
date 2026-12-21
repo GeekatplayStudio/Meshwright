@@ -1838,6 +1838,89 @@ class ModelViewer {
         }
     }
 
+    static partGeometry(shape) {
+        const bytes = text => {
+            const raw = atob(text), out = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+            return out.buffer;
+        };
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bytes(shape.vertices)), 3));
+        geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(bytes(shape.faces)), 1));
+        return geometry;
+    }
+
+    // Keep the body visible and share the parts overlay's cleanup on model/view changes.
+    showFur(areas, onHidden, cut = false) {
+        this.hideParts();
+        if (!this.mesh || !this.modelGroup || this.capture || !areas.length) return false;
+        const group = new THREE.Group();
+        const up = new THREE.Vector3(0, 1, 0);
+        const strand = new THREE.Object3D();
+        const axis = new THREE.Vector3();
+        for (const area of areas) {
+            if (area.fuzzy) {
+                const material = new THREE.MeshStandardMaterial({ color: area.colour, roughness: 1, flatShading: true,
+                    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, side: THREE.DoubleSide });
+                // A grain fixed to the surface, purely a hint. The slicer supplies the displacement.
+                material.onBeforeCompile = shader => {
+                    shader.uniforms.furScale = { value: area.unit_mm * 5 };
+                    shader.vertexShader = 'varying vec3 furPosition;\n' + shader.vertexShader.replace(
+                        '#include <begin_vertex>', '#include <begin_vertex>\nfurPosition = position;');
+                    shader.fragmentShader = 'varying vec3 furPosition;\nuniform float furScale;\n' + shader.fragmentShader.replace(
+                        '#include <color_fragment>', `#include <color_fragment>
+                        vec3 grain = fract(floor(furPosition * furScale) * vec3(.1031, .1030, .0973));
+                        grain += dot(grain, grain.yzx + 33.33);
+                        diffuseColor.rgb *= .65 + .7 * fract((grain.x + grain.y) * grain.z);`);
+                };
+                group.add(new THREE.Mesh(ModelViewer.partGeometry(area), material));
+                continue;
+            }
+            const hair = !!area.wall;
+            const segments = hair && cut ? 6 : 1;
+            if (hair && !cut) {
+                const low = new THREE.Vector3().fromArray(area.wall[0]);
+                const high = new THREE.Vector3().fromArray(area.wall[1]);
+                const size = high.clone().sub(low);
+                const wall = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z),
+                    new THREE.MeshStandardMaterial({ color: area.colour, transparent: true, opacity: 0.32, depthWrite: false }));
+                wall.position.lerpVectors(low, high, 0.5);
+                group.add(wall);
+            }
+            const geometry = hair ? new THREE.BoxGeometry(area.width, 1, area.height)
+                : new THREE.CylinderGeometry(area.tip / 2, area.root / 2, 1, 8);
+            const material = new THREE.MeshStandardMaterial({ color: area.colour, roughness: 0.8 });
+            const instances = new THREE.InstancedMesh(geometry, material, area.roots.length * segments);
+            const pos = new THREE.Vector3();
+            const direction = new THREE.Vector3();
+            area.roots.forEach((root, i) => {
+                pos.fromArray(root);
+                direction.fromArray(area.tips[i]).sub(pos);
+                const length = direction.length() / segments;
+                direction.normalize();
+                for (let j = 0; j < segments; j++) {
+                    // Illustrative bend after cutting, keeping the strand's arc length.
+                    const bend = segments === 1 ? 0 : 0.85 * j / (segments - 1);
+                    axis.copy(direction).multiplyScalar(Math.cos(bend));
+                    axis.z -= Math.sin(bend);
+                    strand.position.copy(pos).addScaledVector(axis, length / 2);
+                    strand.scale.y = length;
+                    strand.quaternion.setFromUnitVectors(up, axis);
+                    strand.updateMatrix();
+                    instances.setMatrixAt(i * segments + j, strand.matrix);
+                    pos.addScaledVector(axis, length);
+                }
+            });
+            group.add(instances);
+        }
+        group.rotation.x = -Math.PI / 2;
+        if (this.modelOffset) group.position.copy(this.modelOffset);
+        this.parts = { group, onHidden };
+        this.modelGroup.add(group);
+        this.requestRender();
+        return true;
+    }
+
     /* ---------- a model in parts, cut open (materials.js) ----------
        The model as a ghost, with its parts solid inside it, each half of itself so that every
        skin shows on the cut. `shapes`: [{vertices, faces (engine coordinates, base64),
@@ -1847,16 +1930,9 @@ class ModelViewer {
     showParts(shapes, onHidden) {
         this.hideParts();
         if (!this.mesh || !this.modelGroup || this.capture || !Array.isArray(shapes) || !shapes.length) return false;
-        const bytes = text => {                  // a plain loop: Uint8Array.from with a function takes fifteen times as long
-            const raw = atob(text), out = new Uint8Array(raw.length);
-            for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-            return out.buffer;
-        };
         const group = new THREE.Group();
         for (const shape of shapes) {
-            const geometry = new THREE.BufferGeometry();
-            geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bytes(shape.vertices)), 3));
-            geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(bytes(shape.faces)), 1));
+            const geometry = ModelViewer.partGeometry(shape);
             geometry.rotateX(-Math.PI / 2);
             if (this.modelOffset) geometry.translate(this.modelOffset.x, this.modelOffset.y, this.modelOffset.z);
             // Flat: the cut face meets the rest at a sharp edge, and the two share their corners.
@@ -1889,7 +1965,8 @@ class ModelViewer {
         if (this.mesh && this.mesh.material === was.ghost) {
             this.mesh.material = this.overhang ? this.overhangMaterial() : this.underOverhang();
         }
-        was.ghost.dispose();
+        if (was.ghost) was.ghost.dispose();
+        was.group.children.forEach(o => { if (o.isInstancedMesh) o.dispose(); });
         this.requestRender();
         if (was.onHidden) was.onHidden();
     }
@@ -3797,7 +3874,7 @@ class ModelViewer {
             const w = sw * scale, h = sh * scale;
             ctx.drawImage(source, (width - w) / 2, (height - h) / 2, w, h);
             return out.toDataURL('image/jpeg', quality);
-        } catch (e) {
+        } catch {
             return null;
         } finally {
             if (this.grid) this.grid.visible = gridWas;

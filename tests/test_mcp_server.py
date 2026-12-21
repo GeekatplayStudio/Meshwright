@@ -44,13 +44,15 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
         "batch_fix_folder", "batch_status", "batch_control",
         "preview_cuts", "cuts_savings", "check_motion", "make_cuts", "fit_strip", "fit_strip_current",
         "fit_strip_answer", "find_materials", "material_details", "compare_materials", "materials_for_model",
-        "material_preview", "export_materials"}
+        "material_preview", "export_materials", "fur_preview", "export_fur", "add_fur", "list_fur", "remove_fur"}
     for tool in tools.tools:
         assert tool.description and tool.annotations is not None, tool.name
     # docs/MCP.md and the README give this count; change them with it.
-    assert len(tools.tools) == 113
+    assert len(tools.tools) == 118
     looks = {t.name for t in tools.tools if t.annotations.read_only_hint}
     assert {"analyze", "snapshot", "check_printer", "check_walls", "colour_info", "states"} <= looks
+    assert "list_fur" in looks and not looks & {"add_fur", "remove_fur"}
+    assert "fur_preview" in looks and "export_fur" not in looks
     assert "material_preview" in looks and "export_materials" not in looks
     assert not looks & {"repair", "export_model", "thicken_walls", "close_model"}
 
@@ -600,3 +602,29 @@ def test_repair_passes_its_voxel_size_and_passes_on(monkeypatch):
     _session(work)
     args, kwargs = seen[0]
     assert 0.4 in (*args, *kwargs.values()) and 5 in (*args, *kwargs.values())
+
+
+def test_mcp_fur_history_and_saved_export(tmp_path):
+    pytest.importorskip("manifold3d")
+    import trimesh
+
+    model = tmp_path / "body.stl"
+    trimesh.creation.box(extents=(10, 10, 10)).export(model)
+
+    async def work(client):
+        assert (await _json(client, "load_model", {"path": str(model)}))["success"]
+        for side, name in [("+z", "Mane"), ("+x", "Tail")]:
+            added = await _json(client, "add_fur", {"area": {"name": name, "side": side}})
+            assert added["success"], added
+        assert len((await _json(client, "list_fur"))["areas"]) == 2
+        removed = await _json(client, "remove_fur", {"index": 1})
+        assert removed["areas"][0]["name"] == "Tail"
+        assert (await _json(client, "undo"))["success"]
+        preview = await _json(client, "fur_preview")
+        assert [r["name"] for r in preview["areas"]] == ["Mane", "Tail"]
+        path = tmp_path / "fur.3mf"
+        saved = await _json(client, "export_fur", {"path": str(path)})
+        assert saved["success"] and path.is_file()
+        assert saved["areas"] == preview["areas"]
+
+    _session(work)

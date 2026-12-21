@@ -351,3 +351,73 @@ test('a refusal is said in the card; with no model everything rests', async () =
     assert.equal(box('Skin: Material').disabled, true);
     assert.equal($('materialsState').textContent, 'Open a model first.');
 });
+
+test('fur follows the model transform, keeps the body visible and releases its instances', () => {
+    const viewer = viewerWithModel();
+    const area = { roots: [[1, 2, 3]], tips: [[4, 6, 3]], root: 1.2, tip: 0.4, colour: '#975d3b' };
+    let hidden = false, disposed = false;
+    assert.equal(viewer.showFur([area], () => { hidden = true; }), true);
+    assert.equal(viewer.mesh.material, viewer.materials.shaded);
+    const brush = viewer.parts.group.children[0];
+    brush.addEventListener('dispose', () => { disposed = true; });
+    const matrix = new THREE.Matrix4();
+    brush.getMatrixAt(0, matrix);
+    for (const [y, point] of [[-0.5, area.roots[0]], [0.5, area.tips[0]]]) {
+        const got = brush.localToWorld(new THREE.Vector3(0, y, 0).applyMatrix4(matrix));
+        assert.ok(got.distanceTo(viewer.toViewer(point)) < 1e-5);
+    }
+    viewer.hideParts();
+    assert.ok(hidden && disposed);
+    assert.equal(viewer.modelGroup.children.length, 1);
+});
+
+test('bridge hair shows the wall in print view and bends only the cut preview', () => {
+    const viewer = viewerWithModel();
+    const area = { roots: [[0, 0, 1]], tips: [[12, 0, 1]], wall: [[12, -1, 0], [13, 1, 2]],
+        width: 0.45, height: 0.2, colour: '#82451d' };
+    const before = JSON.stringify(area);
+    viewer.showFur([area]);
+    const [wall, bars] = viewer.parts.group.children;
+    assert.ok(wall.material.transparent && wall.material.opacity < 1);
+    assert.equal(wall.position.x, 12.5);
+    assert.equal(bars.geometry.parameters.depth, 0.2);
+    assert.equal(bars.geometry.parameters.width, 0.45);
+    const matrix = new THREE.Matrix4();
+    bars.getMatrixAt(0, matrix);
+    assert.ok(new THREE.Vector3(0, 0.5, 0).applyMatrix4(matrix).distanceTo(new THREE.Vector3(12, 0, 1)) < 1e-6);
+    viewer.showFur([area], null, true);
+    assert.equal(viewer.parts.group.children.length, 1);
+    const [cut] = viewer.parts.group.children;
+    assert.ok(cut.count > 1);
+    let end = new THREE.Vector3(0, 0, 1);
+    let length = 0;
+    for (let i = 0; i < cut.count; i++) {
+        cut.getMatrixAt(i, matrix);
+        const start = new THREE.Vector3(0, -0.5, 0).applyMatrix4(matrix);
+        assert.ok(end.distanceTo(start) < 1e-5);
+        end = new THREE.Vector3(0, 0.5, 0).applyMatrix4(matrix);
+        length += end.distanceTo(start);
+    }
+    assert.ok(end.z < 1 && end.x < 12);
+    assert.ok(Math.abs(length - 12) < 1e-5);
+    assert.equal(JSON.stringify(area), before);
+    viewer.hideParts();
+});
+
+test('fuzzy overlay uses the selected triangles and the body transform', () => {
+    const viewer = viewerWithModel();
+    const area = { ...SHAPE[0], fuzzy: true, unit_mm: 10 };
+    assert.ok(viewer.showFur([area]));
+    const [surface] = viewer.parts.group.children;
+    assert.equal(surface.geometry.index.count, 3);
+    const p = new THREE.Vector3().fromBufferAttribute(surface.geometry.getAttribute('position'), 0);
+    assert.ok(surface.localToWorld(p).distanceTo(viewer.toViewer([1, 2, 3])) < 1e-6);
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+    surface.material.onBeforeCompile(shader);
+    assert.equal(shader.uniforms.furScale.value, 50);
+    assert.match(shader.vertexShader, /furPosition = position/);
+    assert.match(shader.fragmentShader, /vec3 grain/);
+    assert.equal(viewer.mesh.material, viewer.materials.shaded);
+    viewer.hideParts();
+    assert.equal(viewer.modelGroup.children.length, 1);
+});
