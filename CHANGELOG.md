@@ -2,7 +2,7 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
-## [Unreleased]
+## [2.30.2] - 2026-12-22
 
 **Fur painting works like the colour brush, the Fur and hair card is tidied, and a third look made fur faster and safer.**
 
