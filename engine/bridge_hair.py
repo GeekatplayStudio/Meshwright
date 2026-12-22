@@ -131,14 +131,15 @@ def build(p, body, occupied):
         raise ValueError("Could not attach the hair to this body.")
     # Each separate line must run from the skin all the way to the wall. A
     # second surface in the gap splits it or truncates one of its ends.
-    pieces = exposed.decompose()
+    from engine.fur import pieces
+
+    boxes, volumes = pieces(exposed)
     error = "A bridge is blocked or misses the body. Brush a smaller exposed patch."
-    if len(pieces) != len(bars):
+    if len(boxes) != len(bars):
         raise ValueError(error)
     across = 1 - axis
     expected = {(round(r[across], 5), round(r[2], 5)): (r, t) for r, t in zip(p["roots"], p["tips"])}
-    for piece in pieces:
-        bounds = np.asarray(piece.bounding_box()).reshape(2, 3)
+    for bounds, volume in zip(boxes, volumes):
         centre = bounds.mean(axis=0)
         pair = expected.pop((round(centre[across], 5), round(centre[2], 5)), None)
         if pair is None:
@@ -146,7 +147,7 @@ def build(p, body, occupied):
         root, tip = pair
         inner, outer = bounds[::sign, axis]
         if (abs(outer - tip[axis]) > .0001 or abs(inner - root[axis]) >= embed * .99
-                or abs(piece.volume() / (width * height) - abs(tip[axis] - root[axis])) > width * .5):
+                or abs(volume / (width * height) - abs(tip[axis] - root[axis])) > width * .5):
             raise ValueError(error)
     if occupied is not body and blocked(exposed, occupied):
         raise ValueError("Hair crosses another fur area. Separate the patches.")

@@ -968,9 +968,10 @@ class AppApi:
         """Save the model with its fur as a 3MF, a filament for each area."""
         svc = self.svc
         # What would be refused is refused before the Save dialog opens (an open model, full colour,
-        # a number out of range). The gate is held for the work only, not while the dialog waits.
+        # a number out of range, strands that cannot be joined). The gate is held for the work only,
+        # not while the dialog waits.
         with self.ws.heavy_op("fur", _bound_tab()):
-            svc.fur_preview(areas, scale_unit)
+            svc.check_fur(areas, scale_unit)
         path = self._save_dialog(svc.default_fixed_export_name(".3mf"), ("3MF (*.3mf)", "All files (*.*)"))
         if not path:
             return {"success": False, "canceled": True}

@@ -1100,6 +1100,8 @@ document.addEventListener('DOMContentLoaded', () => {
             updateStateUI(res);
             applyDetail(detailSlider ? +detailSlider.value : 100);
             if (window.meshwrightStand) window.meshwrightStand.refresh(res);
+            // The fur draft was for the model as it stood (and Apply checks the step it was made on).
+            if (window.meshwrightFur) window.meshwrightFur.refresh(res);
             return true;
         }
         afterTurn(res, matrix);

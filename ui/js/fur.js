@@ -14,13 +14,17 @@
     /* The density slider runs from 0.3 to 100 strands per cm², evenly in steps of ten: most fur
        is between 1 and 50, and a straight slider would spend most of its length on the dense end. */
     const toDensity = v => Number((10 ** (v / 40 - 0.5)).toPrecision(2));
-    const toSlider = d => Math.max(0, Math.min(100, Math.round((Math.log10(d) + 0.5) * 40)));
+    const toSlider = d => d > 0 ? Math.max(0, Math.min(100, Math.round((Math.log10(d) + 0.5) * 40))) : 0;
+    const densityWords = d => d + ' strands per cm\u00b2';
     const spreadWords = v => v <= 0 ? 'even' : v >= 1 ? 'random' : Math.round(v * 100) + '% random';
     const varyWords = v => v <= 0 ? 'all the same' : 'up to ' + Math.round(v * 100) + '% shorter';
     let applied = false;
     let preview = null;
     let model, stateId, areas = [], selected = 0, order = 0, revision = 0, visible = false, busy = false;
-    let previewing = false, again = false;
+    let previewing = false, again = false, previewToken = 0;
+    // What the draft was made for: the tab, where the model is (engine/service.py, _State.place)
+    // and the fur applied to it. While all three hold, an edit such as Repair leaves the draft alone.
+    let tab, place, appliedKey;
     const painting = () => window.viewer?.brush?.onStroke === stroke;
     const current = () => areas[selected];
 
@@ -42,6 +46,13 @@
             tip_mm: Math.min(a.root_mm ?? root_mm, tip_mm), density: style === 'hair' ? 25 : 10,
             spread: spreads[style] ?? 1, vary: 0,
             first_layer_mm: a.layer_mm ?? 0.2 };
+    }
+
+    /* A side chosen here is the whole selection: what an assistant chose the area by (a part,
+       a colour, points) is dropped, so "Top" means the top, not the top of that part. */
+    function chosen(a) {
+        a.order = ++order;
+        for (const key of ['part', 'only', 'points']) delete a[key];
     }
 
     function stop() {
@@ -117,9 +128,15 @@
         }
         $('furDensitySlide').disabled = disabled;
         if (area) {
-            $('furDensitySlide').value = toSlider(area.density);
+            // Written back only when it shows another density: several positions round to one
+            // value, and moving the slider back to that value's own position would pin the arrow keys.
+            const slide = $('furDensitySlide');
+            if (toDensity(Number(slide.value)) !== area.density) slide.value = toSlider(area.density);
+            slide.setAttribute('aria-valuetext', densityWords(area.density));
             $('furSpreadText').textContent = spreadWords(area.spread);
+            $('furSpread').setAttribute('aria-valuetext', spreadWords(area.spread));
             $('furVaryText').textContent = varyWords(area.vary);
+            $('furVary').setAttribute('aria-valuetext', varyWords(area.vary));
         }
         for (const id of ['furPreview', 'furSave', 'furBrush', 'furArea', 'furRemove']) $(id).disabled = disabled || !area;
         $('furApply').disabled = disabled;
@@ -139,11 +156,26 @@
 
     function refresh(res) {
         if (!$('furFold')) return;
-        const key = [window.meshwrightTabs?.active, res?.state_id].join('#');
-        if (model !== key || !window.meshwright?.hasModel) {
+        const active = window.meshwrightTabs?.active;
+        const key = [active, res?.state_id].join('#');
+        const recipe = res?.fur_recipe;
+        const recipeKey = JSON.stringify(recipe ?? null);
+        const hasModel = !!window.meshwright?.hasModel;
+        const sameTab = model !== undefined && hasModel && tab === active;
+        if (model !== key && sameTab && res?.place != null && res.place === place && recipeKey === appliedKey) {
+            // Repair, Simplify, a colour change: the model is where it was and so is its fur, and the
+            // draft still fits. Only a preview of the old shape is put away.
             model = key;
+            stateId = res.state_id;
+            invalidate();
+            render();
+        } else if (model !== key || !hasModel) {
+            const keep = sameTab ? selected : 0;
+            model = key;
+            tab = active;
+            place = res?.place;
+            appliedKey = recipeKey;
             stateId = res?.state_id;
-            const recipe = res?.fur_recipe;
             applied = !!recipe?.areas.length;
             areas = [];
             order = 0;
@@ -152,7 +184,8 @@
             for (const a of initial) {
                 order = Math.max(order, a.order, ...a.strokes.map(s => s.order || 0));
             }
-            restore({ areas: initial, selected: 0, order });
+            // After Apply or Undo on the same model, the area being edited stays selected.
+            restore({ areas: initial, selected: Math.max(0, Math.min(keep, initial.length - 1)), order });
             if (recipe && recipe.scale_unit !== unit()) note('Applied in ' + recipe.scale_unit + '. Check the model unit before saving.');
         } else render();
     }
@@ -190,6 +223,8 @@
             const a = { ...area };
             if (a.side === 'brush') delete a.side;
             else delete a.strokes;
+            // An area an assistant chose by part, colour or points has no side of its own.
+            if (!a.side) delete a.side;
             if (a.style === 'fuzzy') { delete a.length_mm; delete a.density; }
             if (!a.material || a.style === 'fuzzy') delete a.material;
             if (!a.price_per_kg || a.style === 'fuzzy') delete a.price_per_kg;
@@ -217,7 +252,7 @@
         invalidate();
         const token = revision;
         const list = recipe();
-        if (action === 'preview') previewing = true;
+        if (action === 'preview') { previewing = true; previewToken = token; }
         else { stop(); busy = true; render(); }
         note({ save: 'Saving fur...', apply: 'Applying areas...', preview: 'Placing strands...' }[action]);
         try {
@@ -291,9 +326,12 @@
                 if (field === 'style') {
                     if (defaults[a.style]) [a.length_mm, a.root_mm, a.tip_mm] = defaults[a.style];
                     if (a.style in spreads) a.spread = spreads[a.style];
-                    if ((a.style === 'hair' || a.style === 'fuzzy') && (!a.side || a.side.endsWith('z'))) { a.side = '+x'; a.order = ++order; }
+                    if ((a.style === 'hair' || a.style === 'fuzzy') && (!a.side || a.side.endsWith('z'))) {
+                        a.side = '+x';
+                        chosen(a);
+                    }
                 }
-                if (field === 'side') a.order = ++order;
+                if (field === 'side') chosen(a);
                 render();
                 if (again) run('preview');
             });
@@ -301,7 +339,11 @@
         // The words beside a slider follow it while it moves; the draft changes when it is let go.
         $('furSpread').addEventListener('input', () => { $('furSpreadText').textContent = spreadWords(Number($('furSpread').value)); });
         $('furVary').addEventListener('input', () => { $('furVaryText').textContent = varyWords(Number($('furVary').value)); });
-        $('furDensitySlide').addEventListener('input', () => { $('furDensity').value = toDensity(Number($('furDensitySlide').value)); });
+        $('furDensitySlide').addEventListener('input', () => {
+            const density = toDensity(Number($('furDensitySlide').value));
+            $('furDensity').value = density;
+            $('furDensitySlide').setAttribute('aria-valuetext', densityWords(density));
+        });
         $('furDensitySlide').addEventListener('change', () => {
             const again = visible;
             invalidate();
@@ -337,7 +379,11 @@
             render();
             if (current().strokes.length) run('preview');
         });
-        $('furPreview').addEventListener('click', () => visible ? invalidate() : run('preview'));
+        // A second click while the same draft is being placed is not a second preview.
+        $('furPreview').addEventListener('click', () => {
+            if (visible) invalidate();
+            else if (!(previewing && previewToken === revision)) return run('preview');
+        });
         $('furSave').addEventListener('click', () => run('save'));
         $('furApply').addEventListener('click', () => run('apply'));
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && painting()) stop(); });

@@ -13,6 +13,7 @@ function editor() {
             value: id === 'selUnit' ? 'mm' : '', classList: { toggle() {} },
             replaceChildren(...options) { this.options = options; },
             addEventListener(event, fn) { this[event] = fn; }, checkValidity() { return true; },
+            setAttribute(name, value) { this[name] = value; },
         };
     }
     const calls = [];
@@ -285,4 +286,63 @@ test('a recipe applied outside the window reads as the engine prints it', async 
     change('furSide', '+x');
     await el.furPreview.click();
     assert.ok(calls.at(-1).every(a => Number.isInteger(a.order)));
+});
+
+test('the density slider walks all the way down with the arrow keys and says what it means', () => {
+    const { el } = editor();
+    const slide = el.furDensitySlide;
+    for (let v = Number(slide.value); v > 0; v = Number(slide.value)) {
+        slide.value = String(v - 1);                               // one press of the Left arrow
+        slide.input();
+        slide.change();
+        assert.equal(Number(slide.value), v - 1, 'the slider stayed where the arrow put it');
+    }
+    assert.equal(el.furDensity.value, 0.32);
+    assert.equal(slide['aria-valuetext'], '0.32 strands per cm\u00b2');
+    el.furDensity.value = '-5';
+    el.furDensity.change();
+    assert.equal(Number(slide.value), 0);                          // not NaN
+});
+
+test('an area an assistant chose by part keeps working here, until a side is chosen', async () => {
+    const { el, change, calls, fur } = editor();
+    fur.refresh({ state_id: 8, fur_recipe: { scale_unit: 'mm', areas: [{ style: 'bumps', part: 1 }] } });
+    assert.equal(el.furSide.value, '');                            // "Chosen by an assistant"
+    await el.furApply.click();
+    assert.equal(calls[0].areas[0].part, 1);
+    assert.ok(!('side' in calls[0].areas[0]));
+    change('furSide', '+z');
+    await el.furApply.click();
+    assert.equal(calls[1].areas[0].side, '+z');
+    assert.ok(!('part' in calls[1].areas[0]));                     // Top means the top, not the top of part 1
+});
+
+test('a draft outlives an edit that leaves the model in place, but not a turn', () => {
+    const { change, fur } = editor();
+    fur.refresh({ state_id: 10, place: 10 });
+    change('furLength', '9');
+    fur.refresh({ state_id: 11, place: 10 });                      // Repair: same place, no fur applied
+    assert.equal(fur.snapshot().areas[0].length_mm, 9);
+    fur.refresh({ state_id: 12, place: 12 });                      // turned
+    assert.equal(fur.snapshot().areas[0].length_mm, 6);
+});
+
+test('apply keeps the area being edited selected', async () => {
+    const { el, fur } = editor();
+    el.furAdd.click();
+    el.furAdd.click();
+    el.furArea.value = '2';
+    el.furArea.change();
+    for (const area of fur.snapshot().areas) area.side = '+x';
+    fur.restore({ ...fur.snapshot(), areas: fur.snapshot().areas.map(a => ({ ...a, side: '+x' })), selected: 2 });
+    await el.furApply.click();
+    assert.equal(fur.snapshot().selected, 2);
+});
+
+test('a double click on Preview places the strands once', async () => {
+    const { el, calls } = editor();
+    el.furPreview.click();
+    await el.furPreview.click();
+    await new Promise(resolve => setTimeout(resolve));
+    assert.equal(calls.length, 1);
 });

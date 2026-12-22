@@ -1349,6 +1349,8 @@ preview: press **Repair** in *Fix and shape*, then add the fur.
 model where it is, so the applied areas stay and are placed again on the changed model.
 Turning, moving, resizing, cutting and hollowing the model remove them, and the console
 says so. **Undo** brings them back. So turn and size the model first, then add the fur.
+Areas you have set up but not applied yet stay in the panel through the same changes, so
+pressing Repair when the panel asks for it loses nothing.
 
 Strands that would reach below the model's lowest point are left off, so the model still
 stands on the plate. Fur for the underside is refused.

@@ -395,6 +395,10 @@ class _State:
     # After a cut through one place (a figure split): each face's part, so a forearm hanging
     # beside the body is a part of its own though their boxes touch (MeshService._parts).
     part_of = None
+    # Where the model is: the id of the step that last moved, turned, resized or reshaped it
+    # freely. Steps that leave it in place (FUR_KEEPING, paint) keep the step before's place,
+    # so the Fur and hair panel can tell that a draft made before them still fits. None: own id.
+    place = None
     # File names in the park folder: g7.vertices.npy, u7.npy, c7.npy, p7.slots.npy...
     PREFIX = {"mesh": "g", "uv": "u", "rgb": "c", "paint": "p", "maps": "m", "fur": "fur"}
 
@@ -833,6 +837,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             else:
                 self.log("The fur areas were made for the model before this change and were removed. "
                          "Undo brings them back.", "warn")
+        if prev_state is not None and operation in FUR_KEEPING:
+            st.place = prev_state.place or prev_state.id
         if part_of is not None and len(part_of) == len(incoming.faces):
             # Which part each face is (a figure split): faces renumbered with the mesh.
             part_of = np.asarray(part_of)
@@ -960,6 +966,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             out["gpu_key"] = self.gpu_key(st)
         else:
             out["preview_omitted"] = True
+        out["place"] = st.place or st.id
         if st.fur:
             out["fur_recipe"] = st.fur
         out["has_uv"] = st.uv is not None
@@ -2358,9 +2365,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
     UNIT_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4}
 
+    def _unit_name(self, scale_unit) -> str:
+        """The model unit as it is kept: "mm", "cm" or "in", however it was written."""
+        return V.choice(scale_unit or "mm", "scale_unit", tuple(self.UNIT_MM), "mm")
+
     def _unit_mm(self, scale_unit) -> float:
         """Millimetres in one unit of the model, as Export's "Model made in" says."""
-        return self.UNIT_MM[V.choice(scale_unit or "mm", "scale_unit", tuple(self.UNIT_MM), "mm")]
+        return self.UNIT_MM[self._unit_name(scale_unit)]
 
     def _fit_plan(self, st, profile, margin, mm=1.0):
         """
@@ -2632,7 +2643,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             b = mesh.bounds
             # A turn sends back no result to build, so this is where it is trimmed.
             self._trim_history()
-            return {"success": True, "state_id": new.id, "stats": analysis["stats"], "centre": centre.tolist(),
+            return {"success": True, "state_id": new.id, "place": new.id, "stats": analysis["stats"], "centre": centre.tolist(),
                     "bounds": [b[0].tolist(), b[1].tolist()], "can_undo": len(self._states) > 1, "can_redo": False}
 
     # ---------------------------------------------------------------- history

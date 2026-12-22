@@ -91,6 +91,19 @@ def test_an_edit_that_moves_the_model_removes_fur_says_so_and_undo_brings_it_bac
     assert len(svc.list_fur()["areas"]) == 1
 
 
+def test_the_place_says_whether_a_fur_draft_still_fits(tmp_path):
+    # The Fur and hair panel keeps an unapplied draft while the model stays where it was.
+    svc, _ = sphere_service(tmp_path)
+    loaded = svc.list_fur()  # nothing applied
+    assert loaded["areas"] == []
+    first = svc.simplify(0.8)["place"]
+    assert svc.apply_fur([TOP])["place"] == first             # fur and paint steps leave it in place
+    assert svc.repair(force=True)["place"] == first
+    turned = svc.rotate([[1, 0, 0], [0, 0, -1], [0, 1, 0]])["place"]
+    assert turned != first
+    assert svc.undo()["place"] == first                       # back where the draft was made
+
+
 def test_whole_model_fur_leaves_the_underside_bare(tmp_path):
     svc, _ = sphere_service(tmp_path)
     res = svc.fur_preview([{"style": "porcupine", "density": 3, "length_mm": 6}], shape=True)

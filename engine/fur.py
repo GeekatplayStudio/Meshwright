@@ -5,6 +5,7 @@ import math
 from itertools import product
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 DEFAULTS = {"bumps": (1, 1.6, .6), "porcupine": (6, 1.2, .4), "toothbrush": (5, 1, 1)}
 # Placement from 0 (even) to 1 (random): bumps and spikes start random, as before; bristles even.
@@ -102,8 +103,9 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=5000):
         gap = root if style == "toothbrush" else max(root, (1 - spread) * EVEN_GAP * pitch)
         jobs.append((a, style, length, root, tip, pitch, spread, vary, gap, seed, indices, weights / total, count))
 
-    cells = {}
-    width = max((j[8] for j in jobs), default=1)
+    # Areas placed already, each as a tree of its roots and its own spacing. A grid sized for
+    # the widest spacing would put a dense area's strands a thousand to a cell.
+    placed = []
     # The model stands on its lowest point. A strand reaching lower would lift it off the plate.
     bed = float(mesh.bounds[0, 2]) * unit
     result = []
@@ -124,23 +126,38 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=5000):
         # own, so changing the variation never moves the strands.
         lengths = length * (1 - vary * np.random.default_rng([seed, 1]).random(len(points)))
         lengths = np.maximum(lengths, min(length, .2))
-        # The lowest point of each cone's end discs: its centre less the radius times the lean.
+        # The lowest point of each cone's end discs: its centre less the radius times the lean. The
+        # root end starts EMBED inside the skin (solid_parts), which near a rim is outside the body.
         lean = np.sqrt(np.clip(1 - normals[:, 2] ** 2, 0, 1))
-        above = np.minimum(points[:, 2] - root / 2 * lean,
-                           points[:, 2] + normals[:, 2] * lengths - tip / 2 * lean) >= bed - 1e-6
+        embed = min(.3, root / 4)
+        above = np.minimum.reduce([points[:, 2] - root / 2 * lean,
+                                   points[:, 2] - normals[:, 2] * embed - root / 2 * lean,
+                                   points[:, 2] + normals[:, 2] * lengths - tip / 2 * lean]) >= bed - 1e-6
+        free = above.copy()
+        for tree, other in placed:
+            at = np.flatnonzero(free)
+            if len(at):
+                near = tree.query(points[at], distance_upper_bound=(gap + other) / 2 - 1e-8)[0]
+                free[at[np.isfinite(near)]] = False
+        # A bristle grid is the brush: every place on it that fits is kept, within the strand budget.
+        limit = count + max(0, remaining) if style == "toothbrush" else count
+        cells = {}
         keep = []
-        for i, point in enumerate(points):
-            if not above[i]:
-                continue
-            x, y, z = np.floor(point / width).astype(np.int64)
-            if any(math.dist(point, other) < (gap + d) / 2 - 1e-8
+        for i in np.flatnonzero(free):
+            point = points[i]
+            x, y, z = np.floor(point / gap).astype(np.int64)
+            if any(math.dist(point, other) < gap - 1e-8
                    for dx, dy, dz in NEIGHBOURS
-                   for other, d in cells.get((x + dx, y + dy, z + dz), ())):
+                   for other in cells.get((x + dx, y + dy, z + dz), ())):
                 continue
-            cells.setdefault((x, y, z), []).append((point, gap))
+            cells.setdefault((x, y, z), []).append(point)
             keep.append(i)
-            if len(keep) == count:
+            if len(keep) == limit:
                 break
+        if style == "toothbrush":
+            remaining -= max(0, len(keep) - count)
+        if keep:
+            placed.append((cKDTree(points[keep]), gap))
         if not keep:
             if not above.any():
                 raise ValueError("Strands here would reach below the plate. Choose a side that faces up or sideways.")
@@ -152,6 +169,32 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=5000):
     if len({(p["layer_mm"], p["first_layer_mm"]) for p in hair}) > 1:
         raise ValueError("Use the same layer and first-layer heights for all hair areas.")
     return sorted(result + hair + fuzzy, key=lambda p: ids.index(p["id"]))
+
+
+def pieces(solid):
+    """The separate pieces of a Manifold solid, from its triangles' connections: each one's
+    bounds (2, 3) and volume. Manifold's decompose gives the same pieces but takes seconds to
+    minutes for a few thousand."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    out = solid.to_mesh()
+    vertices, tri = np.asarray(out.vert_properties)[:, :3].astype(np.float64), np.asarray(out.tri_verts)
+    if not len(tri):
+        return np.zeros((0, 2, 3)), np.zeros(0)
+    edges = (np.r_[tri[:, 0], tri[:, 1]], np.r_[tri[:, 1], tri[:, 2]])
+    graph = coo_matrix((np.ones(len(edges[0]), dtype=bool), edges), shape=(len(vertices),) * 2)
+    _, label = connected_components(graph, directed=False)
+    # Number only the pieces that have triangles, in order of first appearance.
+    _, piece = np.unique(label[tri[:, 0]], return_inverse=True)
+    count = piece.max() + 1
+    corners = vertices[tri]                                         # (T, 3, 3)
+    low, high = np.full((count, 3), np.inf), np.full((count, 3), -np.inf)
+    np.minimum.at(low, piece, corners.min(axis=1))
+    np.maximum.at(high, piece, corners.max(axis=1))
+    volume = np.bincount(piece, np.einsum("ij,ij->i", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])) / 6,
+                         minlength=count)
+    return np.stack([low, high], axis=1), volume
 
 
 def body_solid(mesh, unit_mm):

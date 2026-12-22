@@ -2,6 +2,30 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+
+**Fur and hair after a third look: faster with mixed areas and long hair, and the panel keeps your work.**
+
+### Fixed
+- **The Fur and hair panel keeps an unapplied draft through Repair, Simplify and colour changes.** Before, any
+  change to the model put the panel back to one new area, even the Repair it had just asked for. A turned,
+  moved or resized model still starts afresh, as the draft no longer fits it.
+- **Apply keeps the area you were editing selected**, instead of jumping back to the first.
+- **The density slider can be moved all the way down with the arrow keys**; it stuck at 13 per cm². Screen
+  readers now hear "10 strands per cm²" and "35% random" rather than bare numbers.
+- **Fur areas an assistant made from a part or a colour can be previewed and applied in the panel.** The
+  selection reads *Chosen by an assistant*; choosing a side there makes it that side of the whole model.
+- **Save fur 3MF checks everything it will build before asking for a file name**, so a strand that cannot be
+  joined is said at once, not after the name is chosen.
+- **A fur unit written as "MM" or " cm" no longer breaks Cost, Print check and filament changes.**
+- **Strands near the rim of a side that slopes down to the plate stay above it.** A cone could stand 0.2 mm
+  off the plate, and Print check warned of strands below the base.
+- **Long bridge hair is checked 30 times faster** (4,000 strands: 12 s → 0.4 s), and a dense area next to a
+  sparse, even one is placed in a tenth of a second instead of up to half a minute.
+- **A bristle grid is kept whole**, rather than a few bristles short along one edge.
+- **A malformed colour limit or a brush point far from the model is refused in plain words**, for assistants
+  as well as here.
+
 ## [2.30.1] - 2026-12-22
 
 **Bambu Studio opens Meshwright's painted 3MF without calling it an "old Bambu Studio" file.**

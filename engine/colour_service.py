@@ -9,6 +9,7 @@ the palette those numbers mean. The paint lives on the state beside the mesh, so
 is undone, redone and carried through repair like everything else, and it is what a
 colour export writes.
 """
+import math
 import os
 import time
 
@@ -200,6 +201,7 @@ class ColourServiceMixin:
                      uv=st.uv, rgb=st.rgb, paint=paint, gid=st.gid)
         new.maps = dict(self.materials.maps)            # so Undo back to here puts these maps back
         new.fur = st.fur
+        new.place = st.place or st.id
         new.letters = st.letters
         new.plates = st.plates
         self._next_id += 1
@@ -2201,13 +2203,21 @@ class ColourServiceMixin:
         paint = st.paint
         keep = np.ones(len(st.mesh.faces), dtype=bool)
 
+        def whole(value, low, high):
+            return (isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and float(value).is_integer() and low <= value <= high)
+
         def span(name, low, high):
             value = only.get(name)
             if value is None:
                 return None
             try:
+                if isinstance(value, (str, bytes, dict)) or len(value) != 2:
+                    raise TypeError
                 a, b = float(value[0]), float(value[1])
-            except (TypeError, ValueError, IndexError):
+            except (TypeError, ValueError, IndexError, KeyError):
+                _fail(f"The {name} range needs a start and an end.")
+            if not (math.isfinite(a) and math.isfinite(b)):
                 _fail(f"The {name} range needs a start and an end.")
             if name != "hue":
                 a, b = max(low, min(a, b)), min(high, max(a, b))
@@ -2219,12 +2229,17 @@ class ColourServiceMixin:
         if only.get("swatches") is not None:
             if "swatch" not in paint:
                 _fail("Reduce the colours again to get the colour list for this model.")
+            swatches = only["swatches"]
+            if not isinstance(swatches, (list, tuple)) or not all(whole(n, 1, 255) for n in swatches):
+                _fail("Give the swatches as a list of numbers from the colour list.")
             wanted = np.zeros(256, dtype=bool)
-            for number in list(only["swatches"])[:256]:
-                wanted[int(V.number(number, "swatch", 1, 255, 1))] = True
+            for number in swatches[:256]:
+                wanted[int(number)] = True
             keep &= wanted[paint["swatch"]]
         if only.get("filament") is not None:
-            keep &= paint["slots"] == int(V.number(only["filament"], "filament", 1, len(paint["palette"]), 1))
+            if not whole(only["filament"], 1, len(paint["palette"])):
+                _fail(f"Choose a filament from 1 to {len(paint['palette'])}.")
+            keep &= paint["slots"] == int(only["filament"])
         return keep
 
     @staticmethod

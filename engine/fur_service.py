@@ -49,7 +49,12 @@ class FurMixin:
                 from scipy.spatial import cKDTree
                 near = cKDTree(points).query(tree.data, distance_upper_bound=np.nextafter(radius, np.inf), workers=-1)[0]
                 stroke = np.isfinite(near)
-            stroke[tree.query(points)[1]] = True
+            # Each point also takes the face it is on, when its disc misses that face's centre (a big
+            # face), but not a face far away: a point off the model selects nothing.
+            gap, nearest = tree.query(points)
+            corners = st.mesh.vertices[st.mesh.faces[nearest]]
+            reach = np.linalg.norm(corners - tree.data[nearest][:, None], axis=2).max(axis=1)
+            stroke[nearest[gap <= radius + reach]] = True
             mask &= stroke
         if not mask.any():
             raise ValueError("No faces matched this fur area. Try another selection.")
@@ -65,6 +70,8 @@ class FurMixin:
                 raise ServiceError("The model changed. Check the fur areas and apply them again.")
             if not isinstance(areas, list):
                 raise ServiceError("Give between 1 and 31 fur areas.")
+            # Kept as Cost, Print check and Save look it up: "MM" or " cm" are read the same way.
+            scale_unit = self._unit_name(scale_unit)
             # Build what Cost, Print check and Save will build, so what they would refuse
             # (a body Manifold will not take) is refused here, while the areas are still in hand.
             measured = self._fur_run(areas, scale_unit, False, None, measure=True) if areas else None
@@ -93,7 +100,7 @@ class FurMixin:
 
         with self.lock:
             recipe = self._require().fur
-            if recipe and scale_unit and scale_unit != recipe["scale_unit"]:
+            if recipe and scale_unit and self._unit_name(scale_unit) != recipe["scale_unit"]:
                 raise ServiceError("Use the model unit shown by list_fur.")
             areas = list(recipe["areas"]) if recipe else []
             areas.append(area)
@@ -111,6 +118,10 @@ class FurMixin:
             areas.pop(index - 1)
             self.apply_fur(areas, recipe["scale_unit"])
             return self.list_fur()
+
+    def check_fur(self, areas=None, scale_unit="mm"):
+        """Build what Save builds, and measure it, without writing: what it would refuse, refused now."""
+        return self._fur_run(areas, scale_unit, False, None, measure=True)
 
     def fur_preview(self, areas=None, scale_unit="mm", shape=False):
         return self._fur_run(areas, scale_unit, shape, None)
@@ -139,7 +150,9 @@ class FurMixin:
 
         with self.lock:
             st = self._require()
-            if areas is None and st.fur:
+            if areas is None:
+                if not st.fur:
+                    raise ServiceError("No fur is applied to this model. Give the fur areas, or add some first.")
                 areas, scale_unit = st.fur["areas"], st.fur["scale_unit"]
             mm = self._unit_mm(scale_unit)
             if st.paint and st.paint.get("mode") == "full":

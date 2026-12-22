@@ -2040,7 +2040,7 @@ class ParkMixin:
                     "shells": shells_name(st.shells),
                     # Small, and lost with the step otherwise: the labels cut so far and
                     # where Lay out put the parts outlive the step that made them.
-                    "letters": sorted(st.letters), "plates": st.plates,
+                    "letters": sorted(st.letters), "plates": st.plates, "place": st.place,
                     "fields": self._live_fields(st, store) if live else dict(st._away)}
 
         displays = [{"gid": gid, "key": pack(key, store, "key"), "base": entry["tree"]}
@@ -2106,6 +2106,7 @@ class ParkMixin:
                 st.shells = shells[d["shells"]]
                 st.letters = frozenset(str(x) for x in d.get("letters") or ())
                 st.plates = d.get("plates") if isinstance(d.get("plates"), dict) else None
+                st.place = d.get("place") if type(d.get("place")) is int else None
                 st._away, st._store = dict(d["fields"]), store
                 tree = st._away.get("mesh")
                 if isinstance(tree, MeshRef) and st.shells._source is None:
