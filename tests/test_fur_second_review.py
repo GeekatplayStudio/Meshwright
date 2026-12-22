@@ -102,3 +102,14 @@ def test_save_is_checked_as_far_as_it_builds_before_asking_for_a_name(tmp_path):
     assert svc.check_fur([{"side": "+z", "style": "porcupine", "density": 2}])["rows"][0]["count"] > 0
     with pytest.raises(ServiceError, match="No fur is applied"):
         svc.check_fur()
+
+
+def test_a_paint_over_limit_that_leaves_nothing_says_so(tmp_path):
+    mesh = standing_box()
+    mesh.visual.face_colors = np.where(mesh.triangles_center[:, :1] > 0, [200, 30, 30, 255], [30, 30, 200, 255])
+    svc = service(tmp_path, mesh, "painted.ply")
+    svc.reduce_colours(2)
+    right = svc.current.mesh.face_normals[:, 0] > .99
+    other = 3 - int(np.bincount(svc.current.paint["slots"][right]).argmax())
+    with pytest.raises(ServiceError, match="Only paint over to Everything"):
+        svc.fur_preview([{"side": "+x", "style": "porcupine", "density": 2, "only": {"filament": other}}])

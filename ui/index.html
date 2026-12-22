@@ -438,6 +438,13 @@
                 <button type="button" id="btnBrushStop" class="btn small">Stop painting</button>
             </div>
 
+            <!-- Shown while the fur brush is on (fur.js), as the colour brush's banner is -->
+            <div class="brush-banner hidden" id="furBanner" role="status">
+                <span class="brush-banner-dot" id="furBannerDot"></span>
+                <span id="furBannerText">Painting fur</span>
+                <button type="button" id="furBannerStop" class="btn small">Stop painting</button>
+            </div>
+
             <!-- Shown while a cut is being drawn (draw_cuts.js): what to click next, where the eyes are -->
             <div class="brush-banner hidden" id="drawBanner">
                 <span id="drawBannerText" aria-hidden="true">Click one side of the limb</span>
@@ -1605,97 +1612,126 @@
                     <details id="furFold" data-fold="fur">
                         <summary><h2>Fur and hair <span class="card-sub">experimental 3MF</span></h2></summary>
                         <div class="fold-body">
-                            <p class="hint">Each area uses its own filament. The last stroke wins where areas overlap. Apply areas to keep them in model history. Repair, Simplify and other fixes that leave the model in place keep the fur. Cutting, turning, moving or resizing the model removes it (Undo brings it back), so do those first.</p>
-                            <label class="colour-inline">Fur area <select id="furArea"></select></label>
+                            <p class="hint">Grow spikes, bumps, bristles or hair on parts of the model, each area in a filament of its own. Turn and size the model first: Repair and Simplify keep the fur, but turning, moving or resizing removes it (Undo brings it back).</p>
+
+                            <span class="colour-label" id="furAreasLabel">Fur areas</span>
+                            <div class="filament-pick" id="furAreas" role="radiogroup" aria-labelledby="furAreasLabel"></div>
                             <div class="seg full">
                                 <button type="button" class="btn" id="furAdd">Add area</button>
                                 <button type="button" class="btn" id="furRemove">Remove area</button>
                             </div>
+
                             <div id="furEditor">
-                            <label class="colour-inline">Name <input id="furName" type="text" maxlength="80" value="Fur 1"></label>
-                            <label class="colour-inline">Style <select id="furStyle">
-                                <option value="porcupine">Porcupine</option><option value="bumps">Bumps</option>
-                                <option value="toothbrush">Toothbrush (flat only)</option>
-                                <option value="hair">Hair (bridge to removable wall)</option>
-                                <option value="fuzzy">Fuzzy (slicer texture)</option>
-                            </select></label>
-                            <label class="colour-inline">Selection <select id="furSide">
-                                <option value="+z">Top (+Z)</option><option value="brush">Brush</option>
-                                <option value="" hidden>Chosen by an assistant</option>
-                                <option value="+x">Right side (+X)</option><option value="-x">Left side (-X)</option><option value="+y">Back (+Y)</option><option value="-y">Front (-Y)</option><option value="-z">Underside (-Z)</option>
-                            </select></label>
-                            <div id="furBrushTools" class="hidden">
-                                <label class="colour-inline">Brush radius (mm) <input id="furRadius" type="number" min="0.1" max="1000" step="0.1" value="3"></label>
-                                <button type="button" class="btn wide" id="furBrush">Start painting</button>
-                                <button type="button" class="btn wide" id="furUndo">Undo stroke</button>
-                                <p class="hint">Drag on the model. Esc stops painting. A stroke selects whole triangles and can reach through thin walls.</p>
-                            </div>
-                            <p id="furFuzzyGuide" class="hint hidden">Choose a side wall for a felt-like finish. The grain is a preview. Your slicer sets the texture spacing and thickness. Check the sliced layers and use fuzzy skin painting on the coloured area if needed.</p>
-                            <label class="colour-inline" id="furLengthRow">Length (mm) <input id="furLength" type="number" min="0.2" max="30" step="0.1" value="6"></label>
-                            <div id="furDiameters">
-                            <label class="colour-inline">Root diameter (mm) <input id="furRoot" type="number" min="0.2" max="10" step="0.1" value="1.2"></label>
-                            <label class="colour-inline">Tip diameter (mm) <input id="furTip" type="number" min="0.1" max="10" step="0.1" value="0.4"></label>
-                            <p class="hint" id="furSizing"></p>
-                            <button type="button" id="furFit" class="btn wide">Adjust this area for nozzle</button>
-                            </div>
-                            <div id="furHairSettings" class="hidden">
-                                <p class="hint">Brush an upright side or choose X or Y. Length is the longest span to the flat wall. Other strands may be shorter.</p>
-                                <label class="colour-inline">Bridge sample <select id="furSample">
-                                    <option value="">Load settings&hellip;</option>
-                                    <option value="10">10 mm span</option>
-                                    <option value="20">20 mm span</option>
-                                    <option value="30">30 mm span</option>
+                                <label class="colour-inline">Name <input id="furName" type="text" maxlength="80" value="Fur 1"></label>
+                                <label class="colour-inline">Colour <input id="furColour" type="color" value="#975d3b"></label>
+                                <label class="colour-inline">Where <select id="furSide">
+                                    <option value="brush">Where you paint it</option>
+                                    <option value="+z">Top (+Z)</option>
+                                    <option value="+x">Right side (+X)</option><option value="-x">Left side (-X)</option>
+                                    <option value="+y">Back (+Y)</option><option value="-y">Front (-Y)</option>
+                                    <option value="-z">Underside (-Z)</option>
+                                    <option value="" hidden>Chosen by an assistant</option>
                                 </select></label>
-                                <p class="hint">Loads this span, 25 strands per cm&sup2;, 0.4 mm lines and 0.2 mm layers including the first. Try the shortest span first.</p>
-                                <label class="colour-inline">Line width (mm) <input id="furLine" type="number" min="0.2" max="1.5" step="0.01" value="0.45"></label>
-                                <label class="colour-inline">Layer height (mm) <input id="furLayer" type="number" min="0.05" max="0.6" step="0.01" value="0.2"></label>
-                                <label class="colour-inline">First layer (mm) <input id="furFirst" type="number" min="0.05" max="0.8" step="0.01" value="0.2"></label>
+
+                                <details class="colour-sub" id="furBrushFold" open>
+                                    <summary>Brush</summary>
+                                    <p class="hint">Paint where this area grows. Painting over another area takes that part over.</p>
+                                    <button type="button" id="furBrush" class="btn wide" aria-pressed="false">Paint on model</button>
+                                    <div class="colour-inline colour-brush-size">
+                                        <label for="furBrushSize">Brush size</label>
+                                        <input type="range" id="furBrushSize" min="0.5" max="15" step="0.5" value="2">
+                                        <span class="mono" id="furBrushSizeValue">2%</span>
+                                    </div>
+                                    <label class="colour-inline" id="furLimitRow" for="furLimit"><span>Only paint over</span>
+                                        <select id="furLimit"></select></label>
+                                    <button type="button" class="btn wide" id="furUndo">Undo stroke</button>
+                                    <p class="hint">Drag on the model to paint; each stroke is one Undo stroke. [ and ] or Shift + mouse wheel change the size, and the ring shows it. Drag on empty space to turn the view. Esc stops painting.</p>
+                                </details>
+
+                                <details class="colour-sub" id="furLookFold" open>
+                                    <summary>How it looks</summary>
+                                    <label class="colour-inline">Style <select id="furStyle">
+                                        <option value="porcupine">Porcupine</option><option value="bumps">Bumps</option>
+                                        <option value="toothbrush">Toothbrush (flat only)</option>
+                                        <option value="hair">Hair (bridge to removable wall)</option>
+                                        <option value="fuzzy">Fuzzy (slicer texture)</option>
+                                    </select></label>
+                                    <p id="furFuzzyGuide" class="hint hidden">Choose a side wall for a felt-like finish. The grain is a preview. Your slicer sets the texture spacing and thickness. Check the sliced layers and use fuzzy skin painting on the coloured area if needed.</p>
+                                    <label class="colour-inline" id="furLengthRow">Length (mm) <input id="furLength" type="number" min="0.2" max="30" step="0.1" value="6"></label>
+                                    <div id="furDiameters">
+                                        <label class="colour-inline">Root diameter (mm) <input id="furRoot" type="number" min="0.2" max="10" step="0.1" value="1.2"></label>
+                                        <label class="colour-inline">Tip diameter (mm) <input id="furTip" type="number" min="0.1" max="10" step="0.1" value="0.4"></label>
+                                        <p class="hint" id="furSizing"></p>
+                                        <button type="button" id="furFit" class="btn wide">Adjust this area for nozzle</button>
+                                    </div>
+                                    <div class="cut-field" id="furDensityRow">
+                                        <label for="furDensitySlide">How dense (strands per cm&sup2;)</label>
+                                        <div class="cut-slide">
+                                            <input type="range" id="furDensitySlide" min="0" max="100" step="1" value="60" aria-label="How dense, from few strands to many">
+                                            <input id="furDensity" type="number" min="0.01" max="1000" step="any" value="10" aria-label="Strands per square centimetre">
+                                        </div>
+                                    </div>
+                                    <div class="cut-field" id="furSpreadRow">
+                                        <label for="furSpread">Placement: <span id="furSpreadText">random</span></label>
+                                        <div class="cut-slide">
+                                            <span class="cut-unit" aria-hidden="true">Even</span>
+                                            <input type="range" id="furSpread" min="0" max="1" step="0.05" value="1" aria-describedby="furSpreadText">
+                                            <span class="cut-unit" aria-hidden="true">Random</span>
+                                        </div>
+                                    </div>
+                                    <div class="cut-field" id="furVaryRow">
+                                        <label for="furVary">Strand length: <span id="furVaryText">all the same</span></label>
+                                        <div class="cut-slide">
+                                            <span class="cut-unit" aria-hidden="true">Same</span>
+                                            <input type="range" id="furVary" min="0" max="1" step="0.05" value="0" aria-describedby="furVaryText">
+                                            <span class="cut-unit" aria-hidden="true">Varied</span>
+                                        </div>
+                                    </div>
+                                </details>
+
+                                <details class="colour-sub hidden" id="furHairSettings" open>
+                                    <summary>Hair bridges</summary>
+                                    <p class="hint">Brush an upright side or choose X or Y. Length is the longest span to the flat wall. Other strands may be shorter.</p>
+                                    <label class="colour-inline">Bridge sample <select id="furSample">
+                                        <option value="">Load settings&hellip;</option>
+                                        <option value="10">10 mm span</option>
+                                        <option value="20">20 mm span</option>
+                                        <option value="30">30 mm span</option>
+                                    </select></label>
+                                    <p class="hint">Loads this span, 25 strands per cm&sup2;, 0.4 mm lines and 0.2 mm layers including the first. Try the shortest span first.</p>
+                                    <label class="colour-inline">Line width (mm) <input id="furLine" type="number" min="0.2" max="1.5" step="0.01" value="0.45"></label>
+                                    <label class="colour-inline">Layer height (mm) <input id="furLayer" type="number" min="0.05" max="0.6" step="0.01" value="0.2"></label>
+                                    <label class="colour-inline">First layer (mm) <input id="furFirst" type="number" min="0.05" max="0.8" step="0.01" value="0.2"></label>
+                                </details>
+
+                                <details class="colour-sub" id="furSpool">
+                                    <summary>Filament and cost</summary>
+                                    <label class="colour-inline">Filament <select id="furMaterial">
+                                        <option value="">Same as body</option>
+                                        <option>PLA</option><option>PETG</option><option>ABS</option><option>ASA</option>
+                                        <option>TPU</option><option>PC</option><option>PA</option>
+                                    </select></label>
+                                    <label class="colour-inline">Price per kg <input id="furPrice" type="number" min="0" max="100000" step="0.01" placeholder="Body price"></label>
+                                    <p class="hint">For estimates only. Leave the price blank to use the body price. Apply areas before running Print check or Cost and time.</p>
+                                </details>
                             </div>
-                            <div class="cut-field" id="furDensityRow">
-                                <label for="furDensitySlide">How dense (strands per cm&sup2;)</label>
-                                <div class="cut-slide">
-                                    <input type="range" id="furDensitySlide" min="0" max="100" step="1" value="60" aria-label="How dense, from few strands to many">
-                                    <input id="furDensity" type="number" min="0.01" max="1000" step="any" value="10" aria-label="Strands per square centimetre">
-                                </div>
-                            </div>
-                            <div class="cut-field" id="furSpreadRow">
-                                <label for="furSpread">Placement: <span id="furSpreadText">random</span></label>
-                                <div class="cut-slide">
-                                    <span class="cut-unit" aria-hidden="true">Even</span>
-                                    <input type="range" id="furSpread" min="0" max="1" step="0.05" value="1" aria-describedby="furSpreadText">
-                                    <span class="cut-unit" aria-hidden="true">Random</span>
-                                </div>
-                            </div>
-                            <div class="cut-field" id="furVaryRow">
-                                <label for="furVary">Strand length: <span id="furVaryText">all the same</span></label>
-                                <div class="cut-slide">
-                                    <span class="cut-unit" aria-hidden="true">Same</span>
-                                    <input type="range" id="furVary" min="0" max="1" step="0.05" value="0" aria-describedby="furVaryText">
-                                    <span class="cut-unit" aria-hidden="true">Varied</span>
-                                </div>
-                            </div>
-                            <label class="colour-inline">Fur colour <input id="furColour" type="color" value="#975d3b"></label>
-                            <div id="furSpool">
-                                <label class="colour-inline">Filament <select id="furMaterial">
-                                    <option value="">Same as body</option>
-                                    <option>PLA</option><option>PETG</option><option>ABS</option><option>ASA</option>
-                                    <option>TPU</option><option>PC</option><option>PA</option>
-                                </select></label>
-                                <label class="colour-inline">Price per kg <input id="furPrice" type="number" min="0" max="100000" step="0.01" placeholder="Body price"></label>
-                                <p class="hint">For estimates only. Leave the price blank to use the body price. Apply areas before running Print check or Cost and time.</p>
-                            </div>
-                            </div>
-                            <div id="furHairGuide" class="hidden">
+
+                            <details class="colour-sub hidden" id="furHairGuide">
+                                <summary>Printing hair</summary>
                                 <label class="colour-inline">Hair preview <select id="furView">
                                     <option value="printed">As printed</option><option value="cut">After cutting</option>
                                 </select></label>
                                 <p class="hint"><strong>Before printing</strong> Keep the model upright at its original scale. Match the line width and both layer heights. Check cooling and look for continuous bridges with no supports in the gap.</p>
                                 <p class="hint"><strong>After printing</strong> Let the print cool. Cut strands close to the wall with sharp scissors, remove the wall and trim to shape. The bend shown here is illustrative. Export always includes the wall.</p>
+                            </details>
+
+                            <div class="colour-export">
+                                <button type="button" class="btn wide" id="furPreview">Preview fur</button>
+                                <button type="button" class="btn wide" id="furApply">Apply areas</button>
+                                <p class="hint">Apply keeps the areas with the model, as one Undo step. Where areas overlap, the last stroke wins.</p>
+                                <button type="button" class="btn btn-primary wide" id="furSave">Save fur 3MF&hellip;</button>
+                                <p class="hint" id="furNote" role="status"></p>
                             </div>
-                            <button type="button" class="btn wide" id="furApply">Apply areas</button>
-                            <button type="button" class="btn wide" id="furPreview">Preview fur</button>
-                            <button type="button" class="btn btn-primary wide" id="furSave">Save fur 3MF&hellip;</button>
-                            <p class="hint" id="furNote" role="status"></p>
                         </div>
                     </details>
                 </section>

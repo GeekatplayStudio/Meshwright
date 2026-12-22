@@ -383,13 +383,13 @@ Specks of colour smaller than the nozzle can print are folded into their surroun
 
 #### Fur and hair
 
-**Paint fur on, and print it in filament.** Brush an area or choose a side, and grow **bumps**, **porcupine spikes**, **toothbrush bristles**, **bridge hair** that you cut free and style with warm air, or slicer **fuzzy skin**. Each area is its own material with its own colour, so a mane and a tail can be two spools. Sliders set **how dense** it is, whether strands stand **evenly or at random**, and whether they are **all the same length or varied**. **Preview fur** shows the strands on the model; **Apply areas** puts them into the print check, the spool changes and the cost; **Save fur 3MF** saves the model and its fur as named parts, each with its filament. Plain exports keep the model only.
+**Paint fur on, and print it in filament.** Paint an area with the same brush as filament colours (size it with **[** and **]** while you paint, and the ring shows how big it is), or choose a side, and grow **bumps**, **porcupine spikes**, **toothbrush bristles**, **bridge hair** that you cut free and style with warm air, or slicer **fuzzy skin**. Each area is its own material with its own colour, so a mane and a tail can be two spools. Sliders set **how dense** it is, whether strands stand **evenly or at random**, and whether they are **all the same length or varied**. **Preview fur** shows the strands on the model; **Apply areas** puts them into the print check, the spool changes and the cost; **Save fur 3MF** saves the model and its fur as named parts, each with its filament. Plain exports keep the model only.
 
 The model must be a closed solid, so press **Repair** first. Repair and Simplify keep the fur; turning, resizing or cutting the model removes it (Undo brings it back), so do those first. Start with a small test print: bridge hair needs matching layer heights, and fuzzy skin depends on the slicer. See the [setup and calibration guide](docs/USER_GUIDE.md#fur-and-hair).
 
 <div align="center">
-<img src="docs/images/28-fur.png" width="900" alt="A chess knight with brown porcupine spikes, evenly spaced and of varied lengths, on its upward faces, with the Fur and hair card open showing the density, placement and strand length sliders">
-<br><em><strong>Fur and hair</strong>: porcupine spikes on every upward face, placed evenly, each up to 60% shorter than the longest, previewed on the model before saving.</em>
+<img src="docs/images/28-fur.png" width="900" alt="A chess knight with brown porcupine spikes painted along its mane, the brush ring on the model and a banner reading Painting Fur 1, beside the Fur and hair card with its Brush and How it looks sections">
+<br><em><strong>Fur and hair</strong>: porcupine spikes painted along the mane with the brush, placed evenly, each up to 60% shorter than the longest, previewed on the model while painting.</em>
 </div>
 
 ### Before you print

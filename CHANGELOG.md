@@ -4,7 +4,18 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
-**Fur and hair after a third look: faster with mixed areas and long hair, and the panel keeps your work.**
+**Fur painting works like the colour brush, the Fur and hair card is tidied, and a third look made fur faster and safer.**
+
+### Changed
+- **The fur brush is the Filament colours brush.** Pick the area to paint from its chip, size the brush
+  as a share of the model with the same slider, and change it while painting with **[** and **]** or
+  **Shift + mouse wheel**: the ring on the model shows the size. A banner over the view says which area
+  you are painting, as it does for colours. Click another chip to paint that area instead, and
+  **Only paint over** keeps the fur to one of the model's filaments. Painting an area that was on a side
+  makes it a painted one.
+- **The Fur and hair card is laid out as the colour card is:** the areas as chips, then **Where**, then
+  **Brush**, **How it looks**, **Hair bridges** and **Filament and cost** in their own folds, and
+  Preview, Apply and Save together at the bottom.
 
 ### Fixed
 - **The Fur and hair panel keeps an unapplied draft through Repair, Simplify and colour changes.** Before, any

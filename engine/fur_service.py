@@ -57,6 +57,9 @@ class FurMixin:
             stroke[nearest[gap <= radius + reach]] = True
             mask &= stroke
         if not mask.any():
+            if "only" in a:
+                raise ValueError("Nothing in this fur area is on the filament it may only cover. Paint over that "
+                                 "filament, or set Only paint over to Everything.")
             raise ValueError("No faces matched this fur area. Try another selection.")
         return mask
 

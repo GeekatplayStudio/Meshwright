@@ -1336,9 +1336,19 @@ line says so. **Stop using it** goes back to the published model.
 
 ## Fur and hair
 
-In **Surface & colour**, open **Fur and hair**. Choose a style, pick a side or brush faces,
-then use **Preview fur**. Add another area for a different colour. The last stroke wins.
-**Apply areas** keeps the selections in model history. Use **Save fur 3MF** to save the
+In **Surface & colour**, open **Fur and hair**. Each fur area is a chip at the top, in its own
+colour and filament; **Add area** makes another. Click a chip to change that area.
+
+**Where it grows.** Under **Where**, pick a side of the model (Top, a side or the underside), or
+paint it. To paint, open **Brush** and press **Paint on model**, then drag on the model. It works
+as the brush in *Filament colours* does: **Brush size** is a share of the model's largest side,
+**[** and **]** or **Shift + mouse wheel** change it while you paint, and the ring on the model
+shows how big it is. Click another area's chip while painting to paint that one instead. Painting
+over another area takes that part over. **Only paint over** keeps the fur to one of the model's
+filaments, when it has them. **Undo stroke** takes back the last stroke, and **Esc** stops.
+
+**How it looks** holds the style, length, thickness and the three sliders. **Preview fur** shows
+the strands. **Apply areas** keeps the areas in model history. Use **Save fur 3MF** to save the
 current settings for the slicer. Keep the editable session for changes.
 
 **Repair first.** Strands are joined to the model as one solid, so the model must be closed.

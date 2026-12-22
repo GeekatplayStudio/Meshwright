@@ -8,7 +8,7 @@
     const defaults = { porcupine: [6, 1.2, 0.4], bumps: [1, 1.6, 0.6], toothbrush: [5, 1, 1], hair: [20, 1, 1] };
     const spreads = { porcupine: 1, bumps: 1, toothbrush: 0 };
     const fields = { Name: 'name', Style: 'style', Side: 'side', Colour: 'colour', Length: 'length_mm',
-        Root: 'root_mm', Tip: 'tip_mm', Density: 'density', Radius: 'radius_mm',
+        Root: 'root_mm', Tip: 'tip_mm', Density: 'density',
         Line: 'line_mm', Layer: 'layer_mm', First: 'first_layer_mm', Material: 'material', Price: 'price_per_kg',
         Spread: 'spread', Vary: 'vary' };
     /* The density slider runs from 0.3 to 100 strands per cm², evenly in steps of ten: most fur
@@ -25,6 +25,16 @@
     // What the draft was made for: the tab, where the model is (engine/service.py, _State.place)
     // and the fur applied to it. While all three hold, an edit such as Repair leaves the draft alone.
     let tab, place, appliedKey;
+    /* The brush is sized as the colour brush is (colour.js): a share of the model's largest side,
+       0.5 to 15 %, and [ ] or Shift + wheel step it while painting. */
+    const colourLogic = () => window.meshwrightColour?.logic;
+    let brushSize = 2;
+    try { brushSize = Math.min(15, Math.max(0.5, Number(localStorage.getItem('meshwright.furBrushSize')) || 2)); } catch (e) { /* no storage */ }
+    const unitMm = () => ({ mm: 1, cm: 10, in: 25.4 }[unit()] || 1);
+    function brushRadius() {
+        const size = window.viewer?.modelSize?.() || 0;
+        return colourLogic()?.brushRadius ? colourLogic().brushRadius(brushSize, size) : size * brushSize / 100;
+    }
     const painting = () => window.viewer?.brush?.onStroke === stroke;
     const current = () => areas[selected];
 
@@ -33,7 +43,7 @@
         while (areas.some(a => a.name === 'Fur ' + i)) i++;
         return { name: 'Fur ' + i, side: areas.length ? 'brush' : '+z', style: 'porcupine',
             colour: ['#975d3b', '#d9ad69', '#495266', '#bb593e'][areas.length % 4],
-            length_mm: 6, root_mm: 1.2, tip_mm: 0.4, density: 10, spread: 1, vary: 0, radius_mm: 3, strokes: [], order: ++order,
+            length_mm: 6, root_mm: 1.2, tip_mm: 0.4, density: 10, spread: 1, vary: 0, strokes: [], order: ++order,
             line_mm: 0.45, layer_mm: 0.2, first_layer_mm: 0.2, material: '', price_per_kg: 0 };
     }
 
@@ -52,12 +62,90 @@
        a colour, points) is dropped, so "Top" means the top, not the top of that part. */
     function chosen(a) {
         a.order = ++order;
-        for (const key of ['part', 'only', 'points']) delete a[key];
+        for (const key of ['part', 'points']) delete a[key];
     }
 
     function stop() {
         if (painting()) window.viewer.setBrush(null);
-        $('furBrush').textContent = 'Start painting';
+        $('furBrush').textContent = 'Paint on model';
+        $('furBrush').setAttribute('aria-pressed', 'false');
+        $('furBanner').classList.add('hidden');
+    }
+
+    /* While painting: the banner over the view says which area, and the viewer gets the ring. */
+    function pushBrush() {
+        if (!painting()) return;
+        const area = current();
+        window.viewer.setBrush({ mode: 'paint', radius: brushRadius(), colour: area.colour, onStroke: stroke });
+        $('furBannerDot').style.background = area.colour;
+        $('furBannerText').textContent = 'Painting ' + (area.name || 'the fur area') + ': drag on the model \u00b7 [ ] resize \u00b7 Esc to stop';
+        $('furBanner').classList.remove('hidden');
+    }
+
+    function setBrushSize(percent) {
+        brushSize = Math.min(15, Math.max(0.5, Number(percent) || 2));
+        $('furBrushSize').value = brushSize;
+        $('furBrushSizeValue').textContent = brushSize + '%';
+        $('furBrushSize').title = brushSize + "% of the model's largest side. While painting, [ and ] or Shift + mouse wheel change it.";
+        pushBrush();
+    }
+
+    function stepBrushSize(direction) {
+        if (!painting()) return false;
+        const logic = colourLogic();
+        setBrushSize(logic?.brushStep ? logic.brushStep(brushSize, direction) : brushSize + direction * 0.5);
+        try { localStorage.setItem('meshwright.furBrushSize', String(brushSize)); } catch (e) { /* no storage */ }
+        window.meshwright?.setStatus?.('Brush size ' + brushSize + '%', 'ok', 1200);
+        return true;
+    }
+
+    /* "Only paint over": the body's filaments, as the colour brush offers them. */
+    function renderLimit(area, disabled) {
+        const filaments = window.meshwrightColour?.palette?.() || [];
+        const select = $('furLimit');
+        const limit = area?.only;
+        const own = limit && Object.keys(limit).length === 1 && Number.isInteger(limit.filament) ? 'f:' + limit.filament : limit ? 'other' : 'all';
+        const sig = filaments.map(e => e.slot + ':' + e.name).join(',') + '|' + (own === 'other');
+        if (select.dataset.sig !== sig) {
+            select.replaceChildren(new Option('Everything', 'all'),
+                ...filaments.map(e => new Option('What is now filament ' + e.slot + ' (' + e.name + ')', 'f:' + e.slot)),
+                ...(own === 'other' ? [new Option('Chosen by an assistant', 'other')] : []));
+            select.dataset.sig = sig;
+        }
+        select.value = own;
+        select.disabled = disabled;
+        $('furLimitRow').classList.toggle('hidden', !filaments.length && own === 'all');
+    }
+
+    /* The areas as chips, as the colour brush shows filaments: rebuilt only when they change. */
+    function renderAreas(disabled) {
+        const box = $('furAreas');
+        const sig = areas.map(a => a.name + '\u0001' + a.colour).join('\u0002');
+        if (box.dataset.sig !== sig) {
+            box.replaceChildren(...areas.map((a, i) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.dataset.index = String(i);
+                b.setAttribute('role', 'radio');
+                b.title = (a.name || 'Unnamed area') + ' (' + (a.style || 'porcupine') + ')';
+                const dot = document.createElement('span');
+                dot.className = 'fil-swatch';
+                dot.style.background = a.colour;
+                const num = document.createElement('span');
+                num.className = 'fil-num';
+                num.textContent = String(i + 1);
+                b.append(dot, num, document.createTextNode(a.name || 'Unnamed area'));
+                return b;
+            }));
+            box.dataset.sig = sig;
+        }
+        for (const b of box.children) {
+            const on = Number(b.dataset.index) === selected;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+            b.disabled = disabled;
+        }
     }
 
     function invalidate() {
@@ -118,9 +206,9 @@
         $('furLength').min = hair ? 10 : 0.2;
         $('furLength').max = hair ? 60 : 30;
         $('furEditor').classList.toggle('hidden', !area);
-        $('furBrushTools').classList.toggle('hidden', area?.side !== 'brush');
-        $('furArea').replaceChildren(...areas.map((a, i) => new Option(a.name || 'Unnamed area', String(i))));
-        $('furArea').value = String(selected);
+        renderAreas(disabled);
+        renderLimit(area, disabled || !area);
+        $('furBrushSize').disabled = disabled || !area;
         for (const [id, field] of Object.entries(fields)) {
             const input = $('fur' + id);
             input.disabled = disabled;
@@ -138,7 +226,7 @@
             $('furVaryText').textContent = varyWords(area.vary);
             $('furVary').setAttribute('aria-valuetext', varyWords(area.vary));
         }
-        for (const id of ['furPreview', 'furSave', 'furBrush', 'furArea', 'furRemove']) $(id).disabled = disabled || !area;
+        for (const id of ['furPreview', 'furSave', 'furBrush', 'furRemove']) $(id).disabled = disabled || !area;
         $('furApply').disabled = disabled;
         $('furAdd').disabled = disabled || areas.length >= 31;
         $('furUndo').disabled = disabled || !area?.strokes.length;
@@ -204,18 +292,28 @@
             note('This stroke exceeds 2,000 points. Use a larger brush or undo a stroke.');
             return;
         }
-        area.strokes.push({ points, radius_mm: area.radius_mm, order: ++order });
+        // Painting an area makes it a painted one: from a side, its strokes start here.
+        if (area.side !== 'brush') {
+            area.side = 'brush';
+            area.strokes = [];
+            chosen(area);
+        }
+        // The ring's radius, in the millimetres the engine reads.
+        const radius_mm = Number((brushRadius() * unitMm()).toPrecision(4));
+        area.strokes.push({ points, radius_mm, order: ++order });
         render();
         run('preview');
     }
 
     function start() {
         if (painting()) { stop(); return; }
-        if (!$('furRadius').checkValidity() || !current().radius_mm) { note('Enter a brush radius.'); return; }
+        if (!(brushRadius() > 0)) { note('Open a model to paint on.'); return; }
         window.meshwrightColour?.stopBrush();
-        const radius = current().radius_mm / ({ mm: 1, cm: 10, in: 25.4 }[unit()] || 1);
-        window.viewer.setBrush({ mode: 'paint', radius, colour: current().colour, onStroke: stroke });
+        invalidate();
+        window.viewer.setBrush({ mode: 'paint', radius: brushRadius(), colour: current().colour, onStroke: stroke });
         $('furBrush').textContent = 'Stop painting';
+        $('furBrush').setAttribute('aria-pressed', 'true');
+        pushBrush();
     }
 
     function recipe() {
@@ -353,7 +451,54 @@
             if (again) run('preview');
         });
         $('furView').addEventListener('change', () => { if (visible && preview) draw(preview); });
-        $('furArea').addEventListener('change', () => { stop(); selected = Number($('furArea').value); render(); });
+        // A chip picks the area to change and to paint: painting goes on, with that area's colour.
+        $('furAreas').addEventListener('click', e => {
+            const b = e.target.closest?.('button[data-index]');
+            if (!b || b.disabled) return;
+            selected = Number(b.dataset.index);
+            render();
+            pushBrush();
+        });
+        $('furAreas').addEventListener('keydown', e => {
+            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+            if (!step || !areas.length) return;
+            e.preventDefault();
+            selected = (selected + step + areas.length) % areas.length;
+            render();
+            pushBrush();
+            $('furAreas').children[selected]?.focus();
+        });
+        $('furBrushSize').addEventListener('input', () => setBrushSize($('furBrushSize').value));
+        $('furBrushSize').addEventListener('change', () => {
+            try { localStorage.setItem('meshwright.furBrushSize', String(brushSize)); } catch (e) { /* no storage */ }
+        });
+        $('furLimit').addEventListener('change', () => {
+            const value = $('furLimit').value;
+            if (value === 'other') return;
+            invalidate();
+            const a = current();
+            if (value === 'all') delete a.only;
+            else a.only = { filament: Number(value.slice(2)) };
+            render();
+        });
+        $('furBannerStop').addEventListener('click', stop);
+        // [ and ] and Shift + mouse wheel, while this brush is on (the colour brush has its own).
+        document.addEventListener('keydown', e => {
+            if ((e.key !== '[' && e.key !== ']') || e.ctrlKey || e.altKey || e.metaKey) return;
+            const t = e.target;
+            if (t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName)
+                || (t.tagName === 'INPUT' && !/^(range|radio|checkbox|button)$/.test(t.type)))) return;
+            if (stepBrushSize(e.key === ']' ? 1 : -1)) e.preventDefault();
+        });
+        $('dropZone')?.addEventListener('wheel', e => {
+            if (!e.shiftKey || !painting()) return;
+            const delta = e.deltaY || e.deltaX;
+            if (!delta) return;
+            e.preventDefault();
+            e.stopPropagation();
+            stepBrushSize(delta < 0 ? 1 : -1);
+        }, { capture: true, passive: false });
+        setBrushSize(brushSize);
         $('furAdd').addEventListener('click', () => {
             invalidate();
             stop();

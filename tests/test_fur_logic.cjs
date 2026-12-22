@@ -7,14 +7,16 @@ const path = require('node:path');
 function editor() {
     const read = name => fs.readFileSync(path.join(__dirname, '..', 'ui', name), 'utf8');
     const elements = {};
+    const make = (type = 'text', value = '') => ({
+        type, value, classList: { toggle() {}, add() {}, remove() {} }, style: {}, dataset: {}, children: [],
+        replaceChildren(...children) { this.children = children; this.options = children; },
+        append(...children) { this.children.push(...children); },
+        addEventListener(event, fn) { this[event] = fn; }, checkValidity() { return true; },
+        setAttribute(name, value) { this[name] = value; }, focus() {},
+    });
     for (const [, tag, id] of read('index.html').matchAll(/<([^>]*?id="(fur\w+|selUnit|printerUnit)"[^>]*)>/g)) {
-        elements[id] = {
-            type: tag.includes('type="number"') ? 'number' : tag.includes('type="range"') ? 'range' : 'text',
-            value: id === 'selUnit' ? 'mm' : '', classList: { toggle() {} },
-            replaceChildren(...options) { this.options = options; },
-            addEventListener(event, fn) { this[event] = fn; }, checkValidity() { return true; },
-            setAttribute(name, value) { this[name] = value; },
-        };
+        elements[id] = make(tag.includes('type="number"') ? 'number' : tag.includes('type="range"') ? 'range' : 'text',
+            id === 'selUnit' ? 'mm' : '');
     }
     const calls = [];
     const api = {
@@ -28,19 +30,29 @@ function editor() {
         },
     };
     const viewer = {
-        setBrush(b) { this.brush = b; }, clearBrushTrail() {},
+        setBrush(b) { this.brush = b; }, clearBrushTrail() {}, modelSize() { return 100; },
         showFur(shapes, hidden) { this.hideParts = hidden; return true; },
     };
-    const window = { viewer, pywebview: { api }, meshwright: { hasModel: true, showModel: res => window.meshwrightFur.refresh(res) } };
+    const window = { viewer, pywebview: { api }, meshwright: { hasModel: true, showModel: res => window.meshwrightFur.refresh(res), setStatus() {} },
+        meshwrightColour: { palette: () => [{ slot: 1, name: 'White' }, { slot: 2, name: 'Black' }], stopBrush() {} } };
     const document = {
         getElementById: id => elements[id],
-        addEventListener(event, fn) { if (event === 'DOMContentLoaded') this.ready = fn; },
+        createElement: () => make(), createTextNode: text => ({ textContent: text }),
+        listeners: {},
+        addEventListener(event, fn) {
+            if (event === 'DOMContentLoaded') this.ready = fn;
+            else (this.listeners[event] ||= []).push(fn);
+        },
     };
-    vm.runInNewContext(read('js/fur.js'), { document, window, structuredClone, Option: class {} });
+    vm.runInNewContext(read('js/fur.js'), { document, window, structuredClone,
+        Option: class { constructor(text, value) { this.textContent = text; this.value = value; } } });
     document.ready();
     window.meshwrightFur.refresh({ state_id: 7 });
     const change = (id, value) => { elements[id].value = value; elements[id].change(); };
-    return { el: elements, change, calls, viewer, fur: window.meshwrightFur, window };
+    // A click on the chip of area `i`, as the browser would deliver it.
+    const pick = i => elements.furAreas.click({ target: { closest: () => elements.furAreas.children[i] } });
+    const key = k => document.listeners.keydown.forEach(fn => fn({ key: k, target: null, preventDefault() {} }));
+    return { el: elements, change, pick, key, calls, viewer, fur: window.meshwrightFur, window };
 }
 
 test('placement and length sliders reach the engine as numbers, and each style starts as it prints', async () => {
@@ -133,7 +145,7 @@ test('two separate areas survive tab changes and Apply commits the intended stat
     change('furStyle', 'bumps');
     const draft = fur.snapshot();
     fur.refresh({ state_id: 8 });
-    assert.equal(el.furArea.options.length, 1);
+    assert.equal(el.furAreas.children.length, 1);
     fur.refresh({ state_id: 7 });
     fur.restore(draft);
     assert.equal(el.furName.value, 'Tail');
@@ -153,11 +165,14 @@ test('each stroke keeps its radius and returning to the brush preserves earlier 
     const settled = () => new Promise(resolve => setTimeout(resolve));   // previews run one at a time
     viewer.brush.onStroke([[1, 2, 3]]);
     await settled();
-    change('furRadius', '7');
+    el.furBrushSize.value = '7';                                    // 7 % of a model 100 mm across
+    el.furBrushSize.input();
+    assert.equal(viewer.brush.radius, 7);                           // the ring follows the slider at once
+    el.furBrush.click();
     el.furBrush.click();
     viewer.brush.onStroke([[4, 5, 6]]);
     await settled();
-    assert.deepEqual(calls[1][0].strokes.map(s => s.radius_mm), [3, 7]);
+    assert.deepEqual(calls[1][0].strokes.map(s => s.radius_mm), [2, 7]);
     el.furUndo.click();
     await settled();
     assert.equal(calls[2][0].strokes.length, 1);
@@ -328,11 +343,10 @@ test('a draft outlives an edit that leaves the model in place, but not a turn', 
 });
 
 test('apply keeps the area being edited selected', async () => {
-    const { el, fur } = editor();
+    const { el, fur, pick } = editor();
     el.furAdd.click();
     el.furAdd.click();
-    el.furArea.value = '2';
-    el.furArea.change();
+    pick(2);
     for (const area of fur.snapshot().areas) area.side = '+x';
     fur.restore({ ...fur.snapshot(), areas: fur.snapshot().areas.map(a => ({ ...a, side: '+x' })), selected: 2 });
     await el.furApply.click();
@@ -345,4 +359,46 @@ test('a double click on Preview places the strands once', async () => {
     await el.furPreview.click();
     await new Promise(resolve => setTimeout(resolve));
     assert.equal(calls.length, 1);
+});
+
+test('[ and ] resize the brush ring while painting, as the colour brush does, and only then', () => {
+    const { el, key, viewer } = editor();
+    key(']');
+    assert.equal(el.furBrushSizeValue.textContent, '2%');           // not painting: the keys are left alone
+    el.furBrush.click();
+    key(']');
+    key(']');
+    assert.equal(el.furBrushSizeValue.textContent, '3%');
+    assert.equal(viewer.brush.radius, 3);
+    key('[');
+    assert.equal(viewer.brush.radius, 2.5);
+});
+
+test('painting an area chosen by side makes it a painted one, and a chip changes what is painted', async () => {
+    const { el, change, pick, calls, viewer, fur } = editor();
+    el.furAdd.click();
+    change('furSide', '+x');                                        // Fur 2 on a side, for now
+    pick(0);                                                        // back to Fur 1, the top
+    assert.equal(el.furSide.value, '+z');
+    el.furBrush.click();
+    viewer.brush.onStroke([[1, 2, 3]]);
+    await new Promise(resolve => setTimeout(resolve));
+    assert.ok(!('side' in calls[0][0]));                            // a painted area: strokes, no side
+    assert.equal(calls[0][0].strokes.length, 1);
+    pick(1);
+    assert.equal(viewer.brush.colour, el.furColour.value);          // still painting, with Fur 2's colour
+    assert.equal(fur.snapshot().areas[1].name, 'Fur 2');
+    assert.equal(el.furBannerText.textContent.startsWith('Painting Fur 2'), true);
+});
+
+test('only paint over a filament of the body, or everything', async () => {
+    const { el, change, calls } = editor();
+    assert.deepEqual(el.furLimit.children.map(o => o.value), ['all', 'f:1', 'f:2']);
+    change('furLimit', 'f:2');
+    await el.furPreview.click();
+    assert.deepEqual(calls[0][0].only, { filament: 2 });
+    change('furLimit', 'all');
+    el.furPreview.click();                                          // the shown fur is put away first
+    await el.furPreview.click();
+    assert.ok(!('only' in calls.at(-1)[0]));
 });
