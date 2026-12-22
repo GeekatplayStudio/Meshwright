@@ -1630,8 +1630,23 @@
                                     <option value="+x">Right side (+X)</option><option value="-x">Left side (-X)</option>
                                     <option value="+y">Back (+Y)</option><option value="-y">Front (-Y)</option>
                                     <option value="-z">Underside (-Z)</option>
+                                    <option value="colour">All of one colour</option>
                                     <option value="" hidden>Chosen by an assistant</option>
                                 </select></label>
+                                <div id="furOnRow">
+                                    <span class="colour-label" id="furOnLabel">On colour</span>
+                                    <div class="filament-pick" id="furOn" role="radiogroup" aria-labelledby="furOnLabel"></div>
+                                    <button type="button" id="furFill" class="btn wide">Grow fur on all of this colour</button>
+                                    <p class="hint" id="furOnHint"></p>
+                                </div>
+                                <div class="cut-field" id="furDensityRow">
+                                    <label for="furDensitySlide">How dense (strands per cm&sup2;)</label>
+                                    <div class="cut-slide">
+                                        <input type="range" id="furDensitySlide" min="0" max="100" step="1" value="60" aria-label="How dense, from few strands to many">
+                                        <input id="furDensity" type="number" min="0.01" max="1000" step="any" value="10" aria-label="Strands per square centimetre">
+                                    </div>
+                                    <p class="hint" id="furCount" role="status">Up to 5,000 strands in all areas. Painting starts at a density that fits, and you can raise it after.</p>
+                                </div>
 
                                 <details class="colour-sub" id="furBrushFold" open>
                                     <summary>Brush</summary>
@@ -1642,8 +1657,6 @@
                                         <input type="range" id="furBrushSize" min="0.5" max="15" step="0.5" value="2">
                                         <span class="mono" id="furBrushSizeValue">2%</span>
                                     </div>
-                                    <label class="colour-inline" id="furLimitRow" for="furLimit"><span>Only paint over</span>
-                                        <select id="furLimit"></select></label>
                                     <button type="button" class="btn wide" id="furUndo">Undo stroke</button>
                                     <p class="hint">Drag on the model to paint; each stroke is one Undo stroke. [ and ] or Shift + mouse wheel change the size, and the ring shows it. Drag on empty space to turn the view. Esc stops painting.</p>
                                 </details>
@@ -1663,13 +1676,6 @@
                                         <label class="colour-inline">Tip diameter (mm) <input id="furTip" type="number" min="0.1" max="10" step="0.1" value="0.4"></label>
                                         <p class="hint" id="furSizing"></p>
                                         <button type="button" id="furFit" class="btn wide">Adjust this area for nozzle</button>
-                                    </div>
-                                    <div class="cut-field" id="furDensityRow">
-                                        <label for="furDensitySlide">How dense (strands per cm&sup2;)</label>
-                                        <div class="cut-slide">
-                                            <input type="range" id="furDensitySlide" min="0" max="100" step="1" value="60" aria-label="How dense, from few strands to many">
-                                            <input id="furDensity" type="number" min="0.01" max="1000" step="any" value="10" aria-label="Strands per square centimetre">
-                                        </div>
                                     </div>
                                     <div class="cut-field" id="furSpreadRow">
                                         <label for="furSpread">Placement: <span id="furSpreadText">random</span></label>

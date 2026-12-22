@@ -1589,8 +1589,9 @@ input[type=range].hue-slider { height: 6px; background: linear-gradient(90deg, h
 /* "Only paint over" stays on one line; the select gives up the room, not the label. */
 #cardColour #colourBrushLimit { flex: 0 1 170px; min-width: 0; max-width: 170px; }
 label[for="colourBrushLimit"] > span { white-space: nowrap; }
-#cardFur #furLimit { flex: 0 1 170px; min-width: 0; max-width: 170px; }
-label[for="furLimit"] > span { white-space: nowrap; }
+/* Fur's "On colour": the filament chips, then the fill button under them. */
+#furOnRow { margin: 8px 0 4px; }
+#furOnRow #furFill { margin-top: 6px; }
 #btnColourTidy { margin-top: 10px; }
 #btnColourClear { margin-top: 10px; }
 .colour-edit-note { margin-top: 8px; padding: 7px 10px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--info); color: var(--text); font-size: 12px; line-height: 1.5; }

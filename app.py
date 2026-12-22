@@ -960,8 +960,9 @@ class AppApi:
     @_guarded
     @_heavy("fur")
     def fur_preview(self, areas, scale_unit="mm"):
-        """The strands to draw for the draft areas, with counts and warnings."""
-        return self.svc.fur_preview(areas, scale_unit, shape=True)
+        """The strands to draw for the draft areas, with counts and warnings. An area denser than
+        the strand limit allows is shown at the density that fits (`fitted`), for the panel to take."""
+        return self.svc.fur_preview(areas, scale_unit, shape=True, fit=True)
 
     @_guarded
     def export_fur(self, areas, scale_unit="mm"):

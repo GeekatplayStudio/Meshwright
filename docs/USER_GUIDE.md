@@ -1344,8 +1344,16 @@ paint it. To paint, open **Brush** and press **Paint on model**, then drag on th
 as the brush in *Filament colours* does: **Brush size** is a share of the model's largest side,
 **[** and **]** or **Shift + mouse wheel** change it while you paint, and the ring on the model
 shows how big it is. Click another area's chip while painting to paint that one instead. Painting
-over another area takes that part over. **Only paint over** keeps the fur to one of the model's
-filaments, when it has them. **Undo stroke** takes back the last stroke, and **Esc** stops.
+over another area takes that part over. **Undo stroke** takes back the last stroke, and **Esc** stops.
+
+**On one colour.** When the model has filament colours, **On colour** shows them as chips, as
+*Replace colour* does in *Filament colours*. Pick one and the brush paints fur only on that colour.
+Or press **Grow fur on all of this colour** to cover every part of the model in that colour at once,
+with no painting (**Where** then reads *All of one colour*). **Any colour** lifts the limit.
+
+**How dense** sits under Where: strands per cm², up to 5,000 strands across all areas. If a stroke
+or a setting would ask for more, the preview shows the area at the highest density that fits, moves
+the slider there and says so. Paint a smaller area, or lower another area, to raise it again.
 
 **How it looks** holds the style, length, thickness and the three sliders. **Preview fur** shows
 the strands. **Apply areas** keeps the areas in model history. Use **Save fur 3MF** to save the

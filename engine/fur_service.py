@@ -58,8 +58,8 @@ class FurMixin:
             mask &= stroke
         if not mask.any():
             if "only" in a:
-                raise ValueError("Nothing in this fur area is on the filament it may only cover. Paint over that "
-                                 "filament, or set Only paint over to Everything.")
+                raise ValueError("Nothing in this fur area is on the colour it keeps to. Paint over that colour, "
+                                 "or choose Any colour under On colour.")
             raise ValueError("No faces matched this fur area. Try another selection.")
         return mask
 
@@ -126,8 +126,11 @@ class FurMixin:
         """Build what Save builds, and measure it, without writing: what it would refuse, refused now."""
         return self._fur_run(areas, scale_unit, False, None, measure=True)
 
-    def fur_preview(self, areas=None, scale_unit="mm", shape=False):
-        return self._fur_run(areas, scale_unit, shape, None)
+    def fur_preview(self, areas=None, scale_unit="mm", shape=False, fit=False):
+        """With `fit`, an area asking for more strands than the limit leaves it is shown at the
+        highest density that fits, and `fitted` says which and to what: painting starts from
+        settings that work, and the density is raised from there."""
+        return self._fur_run(areas, scale_unit, shape, None, fit=fit)
 
     def export_fur(self, path, areas=None, scale_unit="mm"):
         return self._fur_run(areas, scale_unit, False, V.output_path(path, ".3mf"))
@@ -147,7 +150,7 @@ class FurMixin:
             self._fur_measured = (st.id, st.fur, measurements)
         return self._fur_measured[2]
 
-    def _fur_run(self, areas, scale_unit, shape, path, measure=False):
+    def _fur_run(self, areas, scale_unit, shape, path, measure=False, fit=False):
         from engine import cost
         from engine.service import ServiceError
 
@@ -218,7 +221,15 @@ class FurMixin:
                     batches.append((owner, selection))
                 for owner, selection in batches:
                     owners[self._fur_selection(st, selection, mm)] = owner
-                plans = fur.plan(st.mesh, owners, specs, unit_mm=mm, max_strands=5000)
+                fitted = {}
+                while True:
+                    try:
+                        plans = fur.plan(st.mesh, owners, specs, unit_mm=mm)
+                        break
+                    except fur.TooManyStrands as exc:
+                        if not fit or exc.density is None or exc.area_id in fitted:
+                            raise
+                        specs[exc.area_id - 1]["density"] = fitted[exc.area_id] = exc.density
                 if not plans:
                     raise ValueError("Select faces with a non-zero surface area.")
                 # Said at the first preview, not after the areas are painted and applied:
@@ -229,6 +240,9 @@ class FurMixin:
                 if len(plans) + len(palette) > filament_colours.MAX_FILAMENTS:
                     raise ValueError("Too many filaments. Reduce the body palette or the number of fur areas.")
                 summary, shapes, warnings = [], [], []
+                for i, density in fitted.items():
+                    warnings.append(f'{specs[i - 1]["name"]} is set to {density:g} strands per cm\u00b2, the most '
+                                    f'that fits the {fur.MAX_STRANDS:,}-strand limit. Paint a smaller area to allow more.')
                 has_hair = any(p["style"] == "hair" for p in plans)
                 if has_hair:
                     warnings.append("Keep the exported orientation and scale. Check bridge cooling, continuous single "
@@ -282,7 +296,10 @@ class FurMixin:
                 if measure:
                     from engine.fur_print import measure_parts
                     return measure_parts(st, mm, specs, plans, summary, palette, added)
-                result = {"success": True, "state_id": st.id, "areas": summary, "warnings": list(dict.fromkeys(warnings))}
+                result = {"success": True, "state_id": st.id, "areas": summary, "warnings": list(dict.fromkeys(warnings)),
+                          "strands": sum(row.get("count", 0) for row in summary), "limit": fur.MAX_STRANDS}
+                if fitted:
+                    result["fitted"] = [{"index": i - 1, "density": d} for i, d in fitted.items()]
                 if shape:
                     result["shape"] = shapes
                 if path:

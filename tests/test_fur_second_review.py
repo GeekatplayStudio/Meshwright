@@ -111,5 +111,5 @@ def test_a_paint_over_limit_that_leaves_nothing_says_so(tmp_path):
     svc.reduce_colours(2)
     right = svc.current.mesh.face_normals[:, 0] > .99
     other = 3 - int(np.bincount(svc.current.paint["slots"][right]).argmax())
-    with pytest.raises(ServiceError, match="Only paint over to Everything"):
+    with pytest.raises(ServiceError, match="choose Any colour under On colour"):
         svc.fur_preview([{"side": "+x", "style": "porcupine", "density": 2, "only": {"filament": other}}])

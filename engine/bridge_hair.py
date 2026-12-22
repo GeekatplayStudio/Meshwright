@@ -3,10 +3,10 @@ import math
 
 import numpy as np
 
-from engine.fur import _number
+from engine.fur import MAX_STRANDS, TooManyStrands, _number
 
 
-def plan(mesh, indices, area, unit, budget):
+def plan(mesh, indices, area, unit, budget, limit=MAX_STRANDS):
     """Project the selected faces onto a vertical grid, then lift samples back to the skin."""
     import shapely
 
@@ -32,9 +32,10 @@ def plan(mesh, indices, area, unit, budget):
     tri[:, :, 0] *= sign
     bed = float(mesh.bounds[0, 2]) * unit
     lo, hi = tri.min(axis=(0, 1)), tri.max(axis=(0, 1))
-    requested = max(1, round(weights.sum() * unit**2 * density / 100))
+    cm2 = weights.sum() * unit**2 / 100
+    requested = max(1, round(cm2 * density))
     if requested > budget:
-        raise ValueError("Too many strands. Reduce hair density or select a smaller area.")
+        raise TooManyStrands(area, requested, budget, cm2, limit)
     # Leave at least one empty layer between rows and one line width between bars.
     pitch = math.sqrt(100 / density)
     step = max(2, round(pitch / height))

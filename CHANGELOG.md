@@ -2,6 +2,26 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+
+**Fur starts from settings that work, and can grow on one colour of the model.**
+
+### Added
+- **Grow fur on one colour.** Under **On colour**, the model's filaments are chips, as under *Replace
+  colour* in Filament colours. Pick one and the brush paints fur only on that colour, or press **Grow fur
+  on all of this colour** to cover all of it at once, with no painting. **Where** also offers *All of one
+  colour*. This replaces the *Only paint over* list.
+
+### Changed
+- **How dense is at the top of the card**, under Name, Colour and Where, and says how many of the 5,000
+  strands the preview uses.
+
+### Fixed
+- **The first stroke no longer stops at "Too many strands".** A new area starts at 10 strands per cm²,
+  which on a large model asks for more than the 5,000-strand limit. The preview now shows the area at the
+  highest density that fits, moves the slider there and says so, and the density is raised from there.
+  Apply and Save still refuse a draft over the limit, and now name the density that would fit.
+
 ## [2.30.2] - 2026-12-22
 
 **Fur painting works like the colour brush, the Fur and hair card is tidied, and a third look made fur faster and safer.**

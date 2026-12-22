@@ -391,14 +391,67 @@ test('painting an area chosen by side makes it a painted one, and a chip changes
     assert.equal(el.furBannerText.textContent.startsWith('Painting Fur 2'), true);
 });
 
-test('only paint over a filament of the body, or everything', async () => {
-    const { el, change, calls } = editor();
-    assert.deepEqual(el.furLimit.children.map(o => o.value), ['all', 'f:1', 'f:2']);
-    change('furLimit', 'f:2');
+const chip = (el, slot) => el.furOn.click({ target: { closest: () => el.furOn.children.find(b => b.dataset.slot === String(slot)) } });
+const tick = () => new Promise(resolve => setTimeout(resolve));
+
+test('a colour chip keeps the fur to that filament, and Any colour lets it go anywhere', async () => {
+    const { el, calls } = editor();
+    assert.deepEqual(el.furOn.children.map(b => b.dataset.slot), ['0', '1', '2']);
+    assert.equal(el.furFill.disabled, true);                        // no colour chosen yet
+    chip(el, 2);
+    assert.equal(el.furFill.disabled, false);
     await el.furPreview.click();
     assert.deepEqual(calls[0][0].only, { filament: 2 });
-    change('furLimit', 'all');
-    el.furPreview.click();                                          // the shown fur is put away first
-    await el.furPreview.click();
+    assert.equal(calls[0][0].side, '+z');                           // the top, where it is filament 2
+    chip(el, 0);                                                    // the shown fur is put away and shown again
+    await tick();
     assert.ok(!('only' in calls.at(-1)[0]));
+});
+
+test('grow fur on all of a colour: the area is that colour, and painting turns it back to strokes', async () => {
+    const { el, calls, viewer, fur } = editor();
+    chip(el, 1);
+    el.furFill.click();
+    await tick();
+    const sent = calls.at(-1)[0];
+    assert.deepEqual(sent.only, { filament: 1 });
+    assert.ok(!('side' in sent) && !('strokes' in sent));
+    assert.equal(el.furSide.value, 'colour');
+    assert.equal(el.furOn.children[0].disabled, true);              // Any colour would cover the whole model
+    assert.equal(el.furFill.disabled, true);
+    assert.match(el.furOnHint.textContent, /all of filament 1 \(White\)/);
+    el.furBrush.click();
+    assert.match(el.furBannerText.textContent, /^Painting Fur 1 on filament 1 \(White\)/);
+    viewer.brush.onStroke([[0, 0, 0]]);
+    await tick();
+    assert.deepEqual([calls.at(-1)[0].strokes.length, calls.at(-1)[0].only], [1, { filament: 1 }]);
+    assert.equal(fur.snapshot().areas[0].side, 'brush');
+});
+
+test('choosing All of one colour under Where starts on the first filament', () => {
+    const { el, change, fur } = editor();
+    change('furSide', 'colour');
+    assert.deepEqual(fur.snapshot().areas[0].only, { filament: 1 });
+});
+
+test('a colour area applied by an assistant reads back as All of one colour', () => {
+    const { el, fur } = editor();
+    fur.refresh({ state_id: 9, fur_recipe: { scale_unit: 'mm', areas: [{ only: { filament: 2 }, style: 'bumps' }] } });
+    assert.equal(el.furSide.value, 'colour');
+    assert.equal(el.furOn.children.find(b => b.dataset.slot === '2')['aria-checked'], 'true');
+    assert.equal(fur.snapshot().areas[0].side, 'colour');
+});
+
+test('a draft over the strand limit is previewed at the density that fits, and the slider shows it', async () => {
+    const { el, change, window, fur } = editor();
+    window.pywebview.api.fur_preview = async () => ({ success: true, shape: [], areas: [{ name: 'Fur 1', count: 4970, filament: 2 }],
+        warnings: ['Fur 1 is set to 6.2 strands per cm\u00b2, the most that fits the 5,000-strand limit.'],
+        fitted: [{ index: 0, density: 6.2 }], strands: 4970, limit: 5000 });
+    assert.match(el.furCount.textContent, /^Up to 5,000 strands/);
+    change('furDensity', '40');
+    await el.furPreview.click();
+    assert.equal(el.furDensity.value, 6.2);
+    assert.equal(el.furCount.textContent, '4,970 of 5,000 strands in all areas.');
+    assert.match(el.furNote.textContent, /6\.2 strands per cm/);
+    assert.equal(fur.snapshot().areas[0].density, 6.2);             // a snapshot puts the preview away: last
 });

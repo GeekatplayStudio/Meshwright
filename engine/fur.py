@@ -14,6 +14,38 @@ SPREAD = {"bumps": 1.0, "porcupine": 1.0, "toothbrush": 0.0}
 # about 0.55 of a plane with such discs, so 0.7 of the spacing still leaves room for every strand.
 EVEN_GAP = 0.7
 NEIGHBOURS = tuple(product((-1, 0, 1), repeat=3))
+# Strands across all areas of one model. More would take minutes to place and join.
+MAX_STRANDS = 5000
+
+
+def fitting_density(remaining, cm2):
+    """The highest density, to two figures and rounded down, that puts at most `remaining`
+    strands on `cm2` square centimetres. None when even 0.01 per cm² would not fit."""
+    if remaining < 1 or cm2 <= 0:
+        return None
+    exact = remaining / cm2
+    if exact < .01:
+        return None
+    step = 10 ** (math.floor(math.log10(exact)) - 1)
+    return float(f"{math.floor(exact / step + 1e-9) * step:.2g}")
+
+
+class TooManyStrands(ValueError):
+    """An area asks for more strands than the other areas leave it. `density` is the most it
+    may have (None when nothing fits), so a preview can start from settings that work."""
+
+    def __init__(self, area, requested, remaining, cm2, limit):
+        self.area_id = area["id"]
+        self.density = fitting_density(remaining, cm2)
+        name = area.get("name") or "This area"
+        if self.density is not None:
+            advice = f"Lower How dense to {self.density:g} or less, or paint a smaller area."
+        elif remaining < 1:
+            advice = "The areas before it use them all: lower their density first."
+        else:
+            advice = "Paint a smaller area."
+        super().__init__(f"Too many strands: {name} would have {requested:,}, and the limit is "
+                         f"{limit:,} across all areas. {advice}")
 
 
 def _number(value, label, low, high):
@@ -48,7 +80,7 @@ def _grid(triangles, normals, spacing, budget, jitter=0.0, rng=None):
     return points[hits] @ basis + triangles[0, 0], np.tile(n, (len(hits), 1))
 
 
-def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=5000):
+def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=MAX_STRANDS):
     """One face owner per triangle. Later areas get priority at crowded boundaries."""
     unit = _number(unit_mm, "Model scale", 1e-6, 1e6)
     owners = np.asarray(owners)
@@ -73,7 +105,7 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=5000):
             from engine import bridge_hair
             indices = np.flatnonzero(owners == a["id"])
             if len(indices):
-                patch = bridge_hair.plan(mesh, indices, a, unit, remaining)
+                patch = bridge_hair.plan(mesh, indices, a, unit, remaining, max_strands)
                 remaining -= patch["requested"]
                 hair.append(patch)
             continue
@@ -94,10 +126,11 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=5000):
         total = float(weights.sum())
         if not total:
             continue
-        count = max(1, round(total * unit**2 * density / 100))
+        cm2 = total * unit**2 / 100
+        count = max(1, round(cm2 * density))
+        if count > remaining:
+            raise TooManyStrands(a, count, remaining, cm2, max_strands)
         remaining -= count
-        if remaining < 0:
-            raise ValueError(f"Too many strands. Reduce density or area to stay within {max_strands:,}.")
         pitch = math.sqrt(100 / density)
         # How far apart strands keep: never closer than touching roots; nearer even, further apart.
         gap = root if style == "toothbrush" else max(root, (1 - spread) * EVEN_GAP * pitch)

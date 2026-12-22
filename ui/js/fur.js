@@ -16,6 +16,7 @@
     const toDensity = v => Number((10 ** (v / 40 - 0.5)).toPrecision(2));
     const toSlider = d => d > 0 ? Math.max(0, Math.min(100, Math.round((Math.log10(d) + 0.5) * 40))) : 0;
     const densityWords = d => d + ' strands per cm\u00b2';
+    const countWords = 'Up to 5,000 strands in all areas. Painting starts at a density that fits, and you can raise it after.';
     const spreadWords = v => v <= 0 ? 'even' : v >= 1 ? 'random' : Math.round(v * 100) + '% random';
     const varyWords = v => v <= 0 ? 'all the same' : 'up to ' + Math.round(v * 100) + '% shorter';
     let applied = false;
@@ -78,7 +79,9 @@
         const area = current();
         window.viewer.setBrush({ mode: 'paint', radius: brushRadius(), colour: area.colour, onStroke: stroke });
         $('furBannerDot').style.background = area.colour;
-        $('furBannerText').textContent = 'Painting ' + (area.name || 'the fur area') + ': drag on the model \u00b7 [ ] resize \u00b7 Esc to stop';
+        const slot = onSlot(area);
+        $('furBannerText').textContent = 'Painting ' + (area.name || 'the fur area') + (slot > 0 ? ' on ' + filamentWords(slot) : '')
+            + ': drag on the model \u00b7 [ ] resize \u00b7 Esc to stop';
         $('furBanner').classList.remove('hidden');
     }
 
@@ -99,22 +102,66 @@
         return true;
     }
 
-    /* "Only paint over": the body's filaments, as the colour brush offers them. */
-    function renderLimit(area, disabled) {
-        const filaments = window.meshwrightColour?.palette?.() || [];
-        const select = $('furLimit');
-        const limit = area?.only;
-        const own = limit && Object.keys(limit).length === 1 && Number.isInteger(limit.filament) ? 'f:' + limit.filament : limit ? 'other' : 'all';
-        const sig = filaments.map(e => e.slot + ':' + e.name).join(',') + '|' + (own === 'other');
-        if (select.dataset.sig !== sig) {
-            select.replaceChildren(new Option('Everything', 'all'),
-                ...filaments.map(e => new Option('What is now filament ' + e.slot + ' (' + e.name + ')', 'f:' + e.slot)),
-                ...(own === 'other' ? [new Option('Chosen by an assistant', 'other')] : []));
-            select.dataset.sig = sig;
+    /* The filament an area keeps to: 0 for any colour, -1 for a limit an assistant chose by
+       colour range or swatches (shown, not offered). */
+    function onSlot(area) {
+        const only = area?.only;
+        return only && Object.keys(only).length === 1 && Number.isInteger(only.filament) ? only.filament : only ? -1 : 0;
+    }
+    const filaments = () => window.meshwrightColour?.palette?.() || [];
+    const filamentWords = slot => {
+        const e = filaments().find(f => Number(f.slot) === slot);
+        return 'filament ' + slot + (e ? ' (' + e.name + ')' : '');
+    };
+
+    /* "On colour": the body's filaments as chips, as Replace colour shows them in Filament colours.
+       A chip keeps the brush to that colour; the button grows fur on all of it at once. */
+    function renderOn(area, disabled) {
+        const list = filaments();
+        const box = $('furOn');
+        const slot = onSlot(area);
+        const fill = area?.side === 'colour';
+        const sig = list.map(e => e.slot + ':' + e.hex + ':' + e.name).join(',') + '|' + (slot === -1);
+        if (box.dataset.sig !== sig) {
+            const chip = (value, hex, label, title) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.dataset.slot = String(value);
+                b.setAttribute('role', 'radio');
+                b.title = title;
+                if (hex) {
+                    const dot = document.createElement('span');
+                    dot.className = 'fil-swatch';
+                    dot.style.background = hex;
+                    const num = document.createElement('span');
+                    num.className = 'fil-num';
+                    num.textContent = String(value);
+                    b.append(dot, num);
+                }
+                b.append(document.createTextNode(label));
+                return b;
+            };
+            box.replaceChildren(...(list.length ? [chip(0, '', 'Any colour', 'Fur may grow on any colour')] : []),
+                ...list.map(e => chip(Number(e.slot), e.hex, e.name, 'Filament ' + e.slot + ': ' + e.name)),
+                ...(slot === -1 ? [chip(-1, '', 'Chosen by an assistant', 'A colour range an assistant chose')] : []));
+            box.dataset.sig = sig;
         }
-        select.value = own;
-        select.disabled = disabled;
-        $('furLimitRow').classList.toggle('hidden', !filaments.length && own === 'all');
+        for (const b of box.children) {
+            const value = Number(b.dataset.slot);
+            const on = value === slot;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+            // All of one colour needs a colour; an assistant's range is only shown.
+            b.disabled = disabled || value === -1 || (value === 0 && fill);
+        }
+        $('furFill').disabled = disabled || slot < 1 || fill;
+        const option = $('furSide').querySelector?.('option[value="colour"]');
+        if (option) option.disabled = !list.length;
+        $('furOnHint').textContent = !list.length
+            ? 'To grow fur on one colour, give the model filament colours first, in Filament colours.'
+            : fill ? 'This area covers all of ' + filamentWords(slot) + '. Paint on the model to keep only your strokes instead.'
+                : 'Pick a colour: the brush then paints only on it, or grow fur on all of it at once.';
     }
 
     /* The areas as chips, as the colour brush shows filaments: rebuilt only when they change. */
@@ -153,6 +200,7 @@
         preview = null;
         if (visible) window.viewer.hideParts();
         $('furPreview').textContent = 'Preview fur';
+        $('furCount').textContent = countWords;
         note('');
     }
 
@@ -207,7 +255,7 @@
         $('furLength').max = hair ? 60 : 30;
         $('furEditor').classList.toggle('hidden', !area);
         renderAreas(disabled);
-        renderLimit(area, disabled || !area);
+        renderOn(area, disabled || !area);
         $('furBrushSize').disabled = disabled || !area;
         for (const [id, field] of Object.entries(fields)) {
             const input = $('fur' + id);
@@ -268,7 +316,8 @@
             areas = [];
             order = 0;
             const initial = recipe ? recipe.areas.map((a, i) => ({ ...fresh(), ...engineDefaults(a, i), ...a,
-                side: a.strokes ? 'brush' : a.side || '' })) : [fresh()];
+                side: a.strokes ? 'brush' : a.side || (onSlot(a) > 0 && !('part' in a) && !('points' in a) ? 'colour' : '') }))
+                : [fresh()];
             for (const a of initial) {
                 order = Math.max(order, a.order, ...a.strokes.map(s => s.order || 0));
             }
@@ -321,8 +370,9 @@
             const a = { ...area };
             if (a.side === 'brush') delete a.side;
             else delete a.strokes;
-            // An area an assistant chose by part, colour or points has no side of its own.
-            if (!a.side) delete a.side;
+            // All of one colour is its `only` alone; an area an assistant chose by part, colour or
+            // points has no side of its own either.
+            if (!a.side || a.side === 'colour') delete a.side;
             if (a.style === 'fuzzy') { delete a.length_mm; delete a.density; }
             if (!a.material || a.style === 'fuzzy') delete a.material;
             if (!a.price_per_kg || a.style === 'fuzzy') delete a.price_per_kg;
@@ -366,11 +416,19 @@
                 note(list.length ? 'Areas applied. Use Undo to restore the previous settings.' : 'All fur removed.');
                 return;
             }
-            if (action === 'preview') draw(res.shape);
+            if (action === 'preview') {
+                // An area denser than the strand limit allows was shown at the most that fits:
+                // the draft takes that density, and the slider starts from there.
+                for (const f of res.fitted || []) if (areas[f.index]) areas[f.index].density = f.density;
+                if (res.fitted?.length) render();
+                if (res.limit) $('furCount').textContent = res.strands.toLocaleString('en-US') + ' of '
+                    + res.limit.toLocaleString('en-US') + ' strands in all areas.';
+                draw(res.shape);
+            }
             note([action === 'save' ? 'Saved ' + res.output_path : '',
                 ...res.areas.map(a => a.style === 'fuzzy'
                     ? a.name + ' covers ' + (a.area_mm2 / 100).toFixed(2) + ' cm\u00b2 on filament ' + a.filament + '.'
-                    : a.name + ' has ' + a.count + ' strands on filament ' + a.filament + '.'
+                    : a.name + ' has ' + a.count.toLocaleString('en-US') + ' strands on filament ' + a.filament + '.'
                     + (a.span_mm ? ' Span ' + a.span_mm.map(n => n.toFixed(1)).join(' to ') + ' mm.' : '')),
                 ...res.warnings].filter(Boolean).join(' '));
         } catch (err) {
@@ -429,7 +487,15 @@
                         chosen(a);
                     }
                 }
-                if (field === 'side') chosen(a);
+                if (field === 'side') {
+                    chosen(a);
+                    // All of one colour starts on the first filament, until a chip says which.
+                    if (a.side === 'colour' && onSlot(a) < 1) {
+                        const first = filaments()[0];
+                        if (first) a.only = { filament: Number(first.slot) };
+                        else a.side = '+z';
+                    }
+                }
                 render();
                 if (again) run('preview');
             });
@@ -472,14 +538,30 @@
         $('furBrushSize').addEventListener('change', () => {
             try { localStorage.setItem('meshwright.furBrushSize', String(brushSize)); } catch (e) { /* no storage */ }
         });
-        $('furLimit').addEventListener('change', () => {
-            const value = $('furLimit').value;
-            if (value === 'other') return;
+        $('furOn').addEventListener('click', e => {
+            const b = e.target.closest?.('button[data-slot]');
+            const slot = Number(b?.dataset.slot);
+            if (!b || b.disabled || slot < 0) return;
+            const again = visible || current().side === 'colour';
             invalidate();
             const a = current();
-            if (value === 'all') delete a.only;
-            else a.only = { filament: Number(value.slice(2)) };
+            if (slot) a.only = { filament: slot };
+            else delete a.only;
             render();
+            pushBrush();
+            if (again) run('preview');
+        });
+        // Grow fur on all of the chosen colour: the area becomes that colour, strokes and all.
+        $('furFill').addEventListener('click', () => {
+            const a = current();
+            if ($('furFill').disabled || onSlot(a) < 1) return;
+            invalidate();
+            stop();
+            a.side = 'colour';
+            a.strokes = [];
+            chosen(a);
+            render();
+            run('preview');
         });
         $('furBannerStop').addEventListener('click', stop);
         // [ and ] and Shift + mouse wheel, while this brush is on (the colour brush has its own).
