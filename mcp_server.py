@@ -1168,7 +1168,9 @@ async def fur_preview(ctx: Context, areas: list[dict] | None = None, scale_unit:
     Example [{"side":"+z","style":"porcupine","density":10,"length_mm":6,"colour":"#975D3B"}].
     Select with side (+x,-x,+y,-y,+z,-z), angle (degrees from side, default 45), part (1-based),
     only (colour range or filament as recolour), or points (model XYZ) with radius_mm. Omit selectors
-    for the whole model (strands that would reach below the plate are left off). Other fields: name, root_mm and tip_mm (diameters), seed. Styles: bumps,
+    for the whole model (strands that would reach below the plate are left off). Other fields: name, root_mm and tip_mm (diameters), seed,
+    spread (placement, 0 evenly spaced to 1 random; default 1, toothbrush 0) and vary (0 every strand
+    full length to 1, each strand between (1 - vary) and full length; default 0). Styles: bumps,
     porcupine, toothbrush (flat patch), fuzzy (slicer-painted skin, best on side walls),
     hair (upright patch, removable wall, needs manifold3d). Fuzzy uses slicer thickness and spacing.
     For hair use a horizontal side, length_mm 10-60, line_mm .45, layer_mm .2 and first_layer_mm

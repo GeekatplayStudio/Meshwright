@@ -1350,6 +1350,20 @@ says so. **Undo** brings them back. So turn and size the model first, then add t
 Strands that would reach below the model's lowest point are left off, so the model still
 stands on the plate. Fur for the underside is refused.
 
+**How it looks.** Three sliders shape bumps, spikes and bristles:
+
+- **How dense** sets the strands per square centimetre, from a few to 100. Type an exact
+  number in the box beside it.
+- **Placement** runs from **Even**, every strand about the same distance from its
+  neighbours, to **Random**, where some bunch up and some leave gaps. Spikes and bumps start
+  random; bristles start on an even grid, and moving the slider shakes them off it.
+- **Strand length** runs from **Same**, every strand the full length, to **Varied**, each
+  strand anywhere from the full length down to a little of it. Moving it never moves a strand.
+
+Let go of a slider while the fur is shown and it is shown again with the new setting. Hair
+and fuzzy skin have no placement or length sliders: hair lies in rows on the layers, and
+the slicer makes fuzzy skin.
+
 Apply the areas before checking printer fit, spool changes and cost. These checks use
 the saved model unit and include the removable wall. The estimate treats strands and
 walls as solid. Each area can use its own material and price per kg. Leave them blank

@@ -309,6 +309,7 @@ def fur_and_hair():
 ## Good to know
 
 - For **hair**, try a model with a clear upright side. Select +x or +y, set angle to 30 degrees and length to 20 mm. The strands bridge to a wall you cut away after printing.
+- **placement** runs from 0 (evenly spaced) to 1 (random); **length_variation** from 0 (every strand the same) to 1 (some much shorter). Here the bumps are even and a little uneven in height.
 - For a second area, connect **Make Printable** to both mesh inputs and connect **recipe** to **previous**. Each Add Fur saves its own 3MF.
 
 {NEEDS}""", 0.5)
@@ -317,7 +318,8 @@ def fur_and_hair():
         ("MeshwrightMakePrintable", 240, {"printer": "Bambu Lab P1S", "longest_mm": 60.0}, None),
         ("MeshwrightTextDisplay", 420, {}, "What was done")])
     fur, details = w.stage("Add fur or hair", 560, [("MeshwrightAddFur", 620, {
-        "style": "bumps", "side": "+z", "angle": 65.0, "length_mm": 1.2, "density": 8.0, "colour": "#975D3B", "body_colours": 3}, None),
+        "style": "bumps", "side": "+z", "angle": 65.0, "length_mm": 1.2, "density": 8.0, "colour": "#975D3B", "body_colours": 3,
+        "placement": 0.0, "length_variation": 0.3}, None),
         ("MeshwrightTextDisplay", 360, {}, "Filaments and print notes")])
     still, turn = w.stage("See it and save the preview", 620, [
         ("MeshwrightPreview3D", 620, {}, "Picture of it"),

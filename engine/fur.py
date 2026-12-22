@@ -7,6 +7,11 @@ from itertools import product
 import numpy as np
 
 DEFAULTS = {"bumps": (1, 1.6, .6), "porcupine": (6, 1.2, .4), "toothbrush": (5, 1, 1)}
+# Placement from 0 (even) to 1 (random): bumps and spikes start random, as before; bristles even.
+SPREAD = {"bumps": 1.0, "porcupine": 1.0, "toothbrush": 0.0}
+# At 0, strands keep this share of the even spacing apart. Random sequential placement fills
+# about 0.55 of a plane with such discs, so 0.7 of the spacing still leaves room for every strand.
+EVEN_GAP = 0.7
 NEIGHBOURS = tuple(product((-1, 0, 1), repeat=3))
 
 
@@ -17,8 +22,9 @@ def _number(value, label, low, high):
     return float(value)
 
 
-def _grid(triangles, normals, spacing, budget):
-    """A centred grid over a planar patch, including holes and disjoint islands."""
+def _grid(triangles, normals, spacing, budget, jitter=0.0, rng=None):
+    """A centred grid over a planar patch, including holes and disjoint islands. `jitter` (0 to 1)
+    moves each point up to half a spacing in the plane, from an even grid towards random places."""
     import shapely
 
     n = normals[0]
@@ -34,6 +40,8 @@ def _grid(triangles, normals, spacing, budget):
         raise ValueError("The grid covers too much empty space. Select a smaller patch.")
     grid = np.indices((nx, ny)).reshape(2, -1).T
     points = (grid - (np.array([nx, ny]) - 1) / 2) * spacing + (hi + lo) / 2
+    if jitter:
+        points = points + rng.uniform(-.5, .5, points.shape) * spacing * jitter
     tree = shapely.STRtree(shapely.polygons(xy))
     hits = np.unique(tree.query(shapely.points(points), predicate="covered_by")[0])
     return points[hits] @ basis + triangles[0, 0], np.tile(n, (len(hits), 1))
@@ -75,6 +83,8 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=5000):
         root = _number(a.get("root_mm", root), "Root diameter (mm)", .2, 10)
         tip = _number(a.get("tip_mm", min(root, tip)), "Tip diameter (mm)", .1, root)
         density = _number(a.get("density", 10), "Strands per square cm", .01, 1000)
+        spread = _number(a.get("spread", SPREAD[style]), "Placement (0 even to 1 random)", 0, 1)
+        vary = _number(a.get("vary", 0), "Length variation (0 same to 1 varied)", 0, 1)
         seed = a.get("seed", 0)
         if type(seed) is not int or not 0 <= seed < 2**32:
             raise ValueError("Use a non-negative 32-bit integer seed.")
@@ -87,39 +97,47 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=5000):
         remaining -= count
         if remaining < 0:
             raise ValueError(f"Too many strands. Reduce density or area to stay within {max_strands:,}.")
-        jobs.append((a, style, length, root, tip, density, seed, indices, weights / total, count))
+        pitch = math.sqrt(100 / density)
+        # How far apart strands keep: never closer than touching roots; nearer even, further apart.
+        gap = root if style == "toothbrush" else max(root, (1 - spread) * EVEN_GAP * pitch)
+        jobs.append((a, style, length, root, tip, pitch, spread, vary, gap, seed, indices, weights / total, count))
 
     cells = {}
-    width = max((j[3] for j in jobs), default=1)
+    width = max((j[8] for j in jobs), default=1)
     # The model stands on its lowest point. A strand reaching lower would lift it off the plate.
     bed = float(mesh.bounds[0, 2]) * unit
     result = []
-    for a, style, length, root, tip, density, seed, indices, probabilities, count in reversed(jobs):
+    for a, style, length, root, tip, pitch, spread, vary, gap, seed, indices, probabilities, count in reversed(jobs):
+        rng = np.random.default_rng(seed)
         if style == "toothbrush":
             if len(indices) > 200000:
                 raise ValueError("This patch is too finely detailed to fill. Brush a smaller patch, or Simplify the model first (the fur is kept).")
             points, normals = _grid(mesh.vertices[mesh.faces[indices]] * unit, mesh.face_normals[indices],
-                                    math.sqrt(100 / density), max_strands)
+                                    pitch, max_strands, spread, rng)
         else:
-            rng = np.random.default_rng(seed)
-            faces = rng.choice(indices, size=count * 4, p=probabilities)
+            # Even placement turns more candidates away, so it is offered more to choose from.
+            faces = rng.choice(indices, size=count * (4 if gap <= root else 12), p=probabilities)
             bary = rng.dirichlet(np.ones(3), len(faces))
             points = np.einsum("ij,ijk->ik", bary, mesh.vertices[mesh.faces[faces]]) * unit
             normals = mesh.face_normals[faces]
+        # Each strand's own length, from the full length down to (1 - vary) of it. A stream of its
+        # own, so changing the variation never moves the strands.
+        lengths = length * (1 - vary * np.random.default_rng([seed, 1]).random(len(points)))
+        lengths = np.maximum(lengths, min(length, .2))
         # The lowest point of each cone's end discs: its centre less the radius times the lean.
         lean = np.sqrt(np.clip(1 - normals[:, 2] ** 2, 0, 1))
         above = np.minimum(points[:, 2] - root / 2 * lean,
-                           points[:, 2] + normals[:, 2] * length - tip / 2 * lean) >= bed - 1e-6
+                           points[:, 2] + normals[:, 2] * lengths - tip / 2 * lean) >= bed - 1e-6
         keep = []
         for i, point in enumerate(points):
             if not above[i]:
                 continue
             x, y, z = np.floor(point / width).astype(np.int64)
-            if any(math.dist(point, other) < (root + d) / 2 - 1e-8
+            if any(math.dist(point, other) < (gap + d) / 2 - 1e-8
                    for dx, dy, dz in NEIGHBOURS
                    for other, d in cells.get((x + dx, y + dy, z + dz), ())):
                 continue
-            cells.setdefault((x, y, z), []).append((point, root))
+            cells.setdefault((x, y, z), []).append((point, gap))
             keep.append(i)
             if len(keep) == count:
                 break
@@ -128,7 +146,8 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=5000):
                 raise ValueError("Strands here would reach below the plate. Choose a side that faces up or sideways.")
             raise ValueError("No strands fit here. Increase the area or reduce the root diameter.")
         roots = points[keep]
-        result.append({"id": a["id"], "requested": count, "roots": roots, "tips": roots + normals[keep] * length,
+        result.append({"id": a["id"], "requested": count, "roots": roots,
+                       "tips": roots + normals[keep] * lengths[keep, None],
                        "root_mm": root, "tip_mm": tip, "style": style, "under": not above.all()})
     if len({(p["layer_mm"], p["first_layer_mm"]) for p in hair}) > 1:
         raise ValueError("Use the same layer and first-layer heights for all hair areas.")

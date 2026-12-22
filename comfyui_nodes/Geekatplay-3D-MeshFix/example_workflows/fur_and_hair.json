@@ -24,7 +24,7 @@
         "Node name for S&R": "MarkdownNote"
       },
       "widgets_values": [
-        "# Add fur or hair to a printable model\n\n**Geekatplay Studio - Vladimir Chopine**\n\n[geekatplay.com](https://geekatplay.com) · [YouTube](https://www.youtube.com/@geekatplay) · [Meshwright on GitHub](https://github.com/GeekatplayStudio/Meshwright)\n\nPrepare the sample rocket at 60 mm, add bumps to its upward-facing surfaces and save a multipart 3MF.\n\n## Do this\n\n1. Press **Run** to try it with the small rocket, or choose your own model in **Load 3D Model**.\n2. Adjust **Add Fur**. Use the 3MF for slicing. Find it in `output/Meshwright`.\n3. The preview stage also saves an extra GLB for turning and opening elsewhere.\n\n## Good to know\n\n- For **hair**, try a model with a clear upright side. Select +x or +y, set angle to 30 degrees and length to 20 mm. The strands bridge to a wall you cut away after printing.\n- For a second area, connect **Make Printable** to both mesh inputs and connect **recipe** to **previous**. Each Add Fur saves its own 3MF.\n\n## What you need\n\nMeshwright installed on this computer: these nodes run it in the background, with no window. Nothing to download besides it, and nothing leaves your computer."
+        "# Add fur or hair to a printable model\n\n**Geekatplay Studio - Vladimir Chopine**\n\n[geekatplay.com](https://geekatplay.com) · [YouTube](https://www.youtube.com/@geekatplay) · [Meshwright on GitHub](https://github.com/GeekatplayStudio/Meshwright)\n\nPrepare the sample rocket at 60 mm, add bumps to its upward-facing surfaces and save a multipart 3MF.\n\n## Do this\n\n1. Press **Run** to try it with the small rocket, or choose your own model in **Load 3D Model**.\n2. Adjust **Add Fur**. Use the 3MF for slicing. Find it in `output/Meshwright`.\n3. The preview stage also saves an extra GLB for turning and opening elsewhere.\n\n## Good to know\n\n- For **hair**, try a model with a clear upright side. Select +x or +y, set angle to 30 degrees and length to 20 mm. The strands bridge to a wall you cut away after printing.\n- **placement** runs from 0 (evenly spaced) to 1 (random); **length_variation** from 0 (every strand the same) to 1 (some much shorter). Here the bumps are even and a little uneven in height.\n- For a second area, connect **Make Printable** to both mesh inputs and connect **recipe** to **previous**. Each Add Fur saves its own 3MF.\n\n## What you need\n\nMeshwright installed on this computer: these nodes run it in the background, with no window. Nothing to download besides it, and nothing leaves your computer."
       ],
       "title": "How to use",
       "color": "#163742",
@@ -243,7 +243,9 @@
         0.2,
         0.2,
         3,
-        "Meshwright/fur"
+        "Meshwright/fur",
+        0.0,
+        0.3
       ],
       "color": "#154234",
       "bgcolor": "#1E5E4A"

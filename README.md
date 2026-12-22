@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.29.1-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.30.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-6ea8fe.svg)](#quick-start)
@@ -383,13 +383,13 @@ Specks of colour smaller than the nozzle can print are folded into their surroun
 
 #### Fur and hair
 
-**Paint fur on, and print it in filament.** Brush an area or choose a side, and grow **bumps**, **porcupine spikes**, **toothbrush bristles**, **bridge hair** that you cut free and style with warm air, or slicer **fuzzy skin**. Each area is its own material with its own colour, so a mane and a tail can be two spools. **Preview fur** shows the strands on the model; **Apply areas** puts them into the print check, the spool changes and the cost; **Save fur 3MF** saves the model and its fur as named parts, each with its filament. Plain exports keep the model only.
+**Paint fur on, and print it in filament.** Brush an area or choose a side, and grow **bumps**, **porcupine spikes**, **toothbrush bristles**, **bridge hair** that you cut free and style with warm air, or slicer **fuzzy skin**. Each area is its own material with its own colour, so a mane and a tail can be two spools. Sliders set **how dense** it is, whether strands stand **evenly or at random**, and whether they are **all the same length or varied**. **Preview fur** shows the strands on the model; **Apply areas** puts them into the print check, the spool changes and the cost; **Save fur 3MF** saves the model and its fur as named parts, each with its filament. Plain exports keep the model only.
 
 The model must be a closed solid, so press **Repair** first. Repair and Simplify keep the fur; turning, resizing or cutting the model removes it (Undo brings it back), so do those first. Start with a small test print: bridge hair needs matching layer heights, and fuzzy skin depends on the slicer. See the [setup and calibration guide](docs/USER_GUIDE.md#fur-and-hair).
 
 <div align="center">
-<img src="docs/images/28-fur.png" width="900" alt="A chess knight with brown porcupine spikes on its top-facing surfaces and blue bumps on one side, with the Fur and hair card open">
-<br><em><strong>Fur and hair</strong>: porcupine spikes on every upward face and bumps on one side, two areas in two colours, previewed on the model before saving.</em>
+<img src="docs/images/28-fur.png" width="900" alt="A chess knight with brown porcupine spikes, evenly spaced and of varied lengths, on its upward faces, with the Fur and hair card open showing the density, placement and strand length sliders">
+<br><em><strong>Fur and hair</strong>: porcupine spikes on every upward face, placed evenly, each up to 60% shorter than the longest, previewed on the model before saving.</em>
 </div>
 
 ### Before you print

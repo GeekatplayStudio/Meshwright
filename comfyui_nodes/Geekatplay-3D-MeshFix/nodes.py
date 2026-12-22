@@ -660,6 +660,14 @@ class MeshwrightAddFur:
                 "body_colours": ("INT", {"default": 1, "min": 1, "max": 31,
                                          "tooltip": "Use 1 for a plain body. Choose more to reduce a textured body to that many filaments."}),
                 "filename_prefix": ("STRING", {"default": "Meshwright/fur"}),
+                "placement": ("FLOAT", {"default": -1.0, "min": -1.0, "max": 1.0, "step": 0.05,
+                                        "tooltip": "Where strands stand, from 0 (evenly spaced) to 1 (random). "
+                                                   "-1 uses the style's own: random spikes and bumps, an even bristle grid. "
+                                                   "Not for hair or fuzzy."}),
+                "length_variation": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05,
+                                               "display": "slider",
+                                               "tooltip": "0 makes every strand the full length. 0.5 makes them between half and "
+                                                          "full length, each its own. Not for hair or fuzzy."}),
             },
             "hidden": NODE_ID,
         }
@@ -675,7 +683,8 @@ class MeshwrightAddFur:
 
     def add(self, mesh, style="bumps", side="+z", length_mm=0.0, density=10.0, colour="#975D3B",
             previous=None, area_name="", angle=45.0, root_mm=0.0, tip_mm=0.0, line_mm=0.45,
-            layer_mm=0.2, first_layer_mm=0.2, body_colours=1, filename_prefix="Meshwright/fur", unique_id=None):
+            layer_mm=0.2, first_layer_mm=0.2, body_colours=1, filename_prefix="Meshwright/fur",
+            placement=-1.0, length_variation=0.0, unique_id=None):
         base = os.path.realpath(M.output_dir())
         target = os.path.realpath(os.path.join(base, filename_prefix.strip() + ".3mf"))
         if os.path.isabs(filename_prefix.strip()) or not target.startswith(base + os.sep):
@@ -695,6 +704,10 @@ class MeshwrightAddFur:
                 area["root_mm"] = root_mm
             if tip_mm:
                 area["tip_mm"] = tip_mm
+            if placement >= 0:
+                area["spread"] = placement
+            if length_variation:
+                area["vary"] = length_variation
         areas = [*(previous or ()), area]
         with session(unique_id) as mw:
             load(mw, mesh)

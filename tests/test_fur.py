@@ -151,3 +151,57 @@ def test_later_stroke_only_replaces_repainted_faces(tmp_path):
     a["strokes"].pop()
     assert [row["name"] for row in svc.fur_preview([a, b])["areas"]] == ["B"]
     assert len(svc.fur_preview()["areas"]) == 2
+
+
+def _nearest(points):
+    from scipy.spatial import cKDTree
+    return cKDTree(points).query(points, k=2)[0][:, 1]
+
+
+def big_top():
+    mesh = trimesh.creation.box(extents=(60, 60, 10))
+    owners = np.zeros(len(mesh.faces), dtype=int)
+    owners[np.isclose(mesh.triangles_center[:, 2], 5)] = 1
+    return mesh, owners
+
+
+def test_even_placement_keeps_strands_apart_and_still_places_them_all():
+    mesh, owners = big_top()
+    spec = area(4, root_mm=.6, tip_mm=.4)                  # 144 strands, 5 mm apart on an even grid
+    even = plan(mesh, owners, [dict(spec, spread=0)])[0]
+    loose = plan(mesh, owners, [dict(spec, spread=1)])[0]
+    pitch = (100 / 4) ** .5
+    assert len(even["roots"]) == even["requested"] == len(loose["roots"])
+    assert _nearest(even["roots"]).min() >= .7 * pitch - 1e-6
+    assert _nearest(loose["roots"]).min() < .5 * pitch     # random ones bunch up somewhere
+    assert np.std(_nearest(even["roots"])) < np.std(_nearest(loose["roots"]))
+
+
+def test_length_variation_shortens_without_moving_any_strand():
+    mesh, owners = big_top()
+    same = plan(mesh, owners, [area(2)])[0]
+    varied = plan(mesh, owners, [area(2, vary=.5)])[0]
+    np.testing.assert_array_equal(same["roots"], varied["roots"])
+    lengths = np.linalg.norm(varied["tips"] - varied["roots"], axis=1)
+    assert lengths.max() <= 2 + 1e-9 and lengths.min() >= 1 - 1e-9
+    assert lengths.std() > .1
+    np.testing.assert_allclose(np.linalg.norm(same["tips"] - same["roots"], axis=1), 2)
+    again = plan(mesh, owners, [area(2, vary=.5)])[0]
+    np.testing.assert_array_equal(again["tips"], varied["tips"])
+
+
+def test_bristle_grid_jitters_off_the_grid_but_stays_on_the_patch():
+    mesh, owners = big_top()
+    spec = area(4, style="toothbrush", root_mm=1, tip_mm=1, length_mm=5)
+    grid = plan(mesh, owners, [spec])[0]["roots"]
+    loose = plan(mesh, owners, [dict(spec, spread=1)])[0]["roots"]
+    assert np.ptp(_nearest(grid)) < 1e-6                    # an even grid: every neighbour equally near
+    assert np.ptp(_nearest(loose)) > 1
+    assert np.all(np.abs(loose[:, :2]) <= 30 + 1e-6) and np.allclose(loose[:, 2], 5)
+
+
+@pytest.mark.parametrize("changes", [{"spread": -.1}, {"spread": 1.5}, {"vary": 2}, {"vary": "a"}])
+def test_placement_and_variation_out_of_range_are_refused(changes):
+    mesh, owners = fixture_mesh()
+    with pytest.raises(ValueError, match="Placement|Length variation"):
+        plan(mesh, owners, [area(**changes)])

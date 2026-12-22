@@ -2,6 +2,22 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.30.0] - 2026-12-22
+
+**Fur you can shape: how dense, how even, how varied.**
+
+### Added
+- **Three sliders in Fur and hair** for bumps, spikes and bristles:
+  - **How dense**: strands per square centimetre, from a few to 100, with the exact number in the box beside it.
+  - **Placement**, from **Even** (every strand about the same distance from its neighbours) to **Random**.
+    Spikes and bumps start random as before; bristles start on an even grid, and the slider shakes them off it.
+  - **Strand length**, from **Same** to **Varied**: each strand anywhere from the full length down to a little of
+    it. Changing it never moves a strand.
+  Let go of a slider while the fur is shown and it is shown again. Even placement of 5,000 strands takes under a
+  fifth of a second.
+- The same settings for AI assistants (`spread` and `vary` on a fur area) and on the ComfyUI **Add Fur** node
+  (`placement` and `length_variation`). The fur and hair workflow now makes even bumps a little uneven in height.
+
 ## [2.29.1] - 2026-12-22
 
 **Fur and hair, put right after a second review: fur stays through repairs, and problems are said at once.**

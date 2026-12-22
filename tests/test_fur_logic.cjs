@@ -9,7 +9,7 @@ function editor() {
     const elements = {};
     for (const [, tag, id] of read('index.html').matchAll(/<([^>]*?id="(fur\w+|selUnit|printerUnit)"[^>]*)>/g)) {
         elements[id] = {
-            type: tag.includes('type="number"') ? 'number' : 'text',
+            type: tag.includes('type="number"') ? 'number' : tag.includes('type="range"') ? 'range' : 'text',
             value: id === 'selUnit' ? 'mm' : '', classList: { toggle() {} },
             replaceChildren(...options) { this.options = options; },
             addEventListener(event, fn) { this[event] = fn; }, checkValidity() { return true; },
@@ -41,6 +41,39 @@ function editor() {
     const change = (id, value) => { elements[id].value = value; elements[id].change(); };
     return { el: elements, change, calls, viewer, fur: window.meshwrightFur, window };
 }
+
+test('placement and length sliders reach the engine as numbers, and each style starts as it prints', async () => {
+    const { el, change, calls, fur } = editor();
+    assert.deepEqual([fur.snapshot().areas[0].spread, fur.snapshot().areas[0].vary], [1, 0]);
+    change('furSpread', '0.25');
+    el.furSpread.input();
+    assert.equal(el.furSpreadText.textContent, '25% random');
+    change('furVary', '0.4');
+    assert.equal(el.furVaryText.textContent, 'up to 40% shorter');
+    await el.furPreview.click();
+    assert.deepEqual([calls[0][0].spread, calls[0][0].vary], [0.25, 0.4]);
+    change('furStyle', 'toothbrush');
+    assert.equal(fur.snapshot().areas[0].spread, 0);              // bristles start on an even grid
+    assert.equal(el.furSpreadText.textContent, 'even');
+    change('furStyle', 'hair');
+    await el.furPreview.click();
+    assert.ok(!('spread' in calls.at(-1)[0]) && !('vary' in calls.at(-1)[0]));   // hair lies in rows
+});
+
+test('the density slider runs from few to many in even steps of ten, and shows again when let go', async () => {
+    const { el, change, calls } = editor();
+    assert.equal(Number(el.furDensitySlide.value), 60);          // 10 per cm² sits at 60 of 100
+    change('furDensitySlide', '20');
+    assert.equal(calls.length, 0);                               // nothing shown yet, so nothing redrawn
+    await el.furPreview.click();
+    assert.equal(calls[0][0].density, 1);
+    change('furDensitySlide', '100');
+    await new Promise(resolve => setTimeout(resolve));
+    assert.equal(calls.at(-1)[0].density, 100);                  // the fur was shown: shown again
+    el.furDensitySlide.value = '0';
+    el.furDensitySlide.input();
+    assert.equal(el.furDensity.value, 0.32);
+});
 
 test('nozzle adjustment is opt-in, local to one draft and rounds up', async () => {
     const { el, change, calls, fur } = editor();

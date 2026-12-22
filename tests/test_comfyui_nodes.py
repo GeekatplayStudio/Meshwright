@@ -327,6 +327,7 @@ def test_add_fur_template_uses_the_exported_geometry(rocket):
     assert "filament 4" in report and "#975D3B" in report
     assert triangles(preview) > triangles(prepared)
     assert recipe[0]["style"] == "bumps" and recipe[0]["length_mm"] == 1.2
+    assert recipe[0]["spread"] == 0.0 and recipe[0]["vary"] == 0.3      # even, a little uneven in height
     picture, _, _ = run("MeshwrightPreview3D", glb, size=256)
     assert picture.shape == (1, 256, 256, 3)
 

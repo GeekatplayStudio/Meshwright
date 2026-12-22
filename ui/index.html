@@ -1650,7 +1650,29 @@
                                 <label class="colour-inline">Layer height (mm) <input id="furLayer" type="number" min="0.05" max="0.6" step="0.01" value="0.2"></label>
                                 <label class="colour-inline">First layer (mm) <input id="furFirst" type="number" min="0.05" max="0.8" step="0.01" value="0.2"></label>
                             </div>
-                            <label class="colour-inline" id="furDensityRow">Strands per cm&sup2; <input id="furDensity" type="number" min="0.01" max="1000" step="any" value="10"></label>
+                            <div class="cut-field" id="furDensityRow">
+                                <label for="furDensitySlide">How dense (strands per cm&sup2;)</label>
+                                <div class="cut-slide">
+                                    <input type="range" id="furDensitySlide" min="0" max="100" step="1" value="60" aria-label="How dense, from few strands to many">
+                                    <input id="furDensity" type="number" min="0.01" max="1000" step="any" value="10" aria-label="Strands per square centimetre">
+                                </div>
+                            </div>
+                            <div class="cut-field" id="furSpreadRow">
+                                <label for="furSpread">Placement: <span id="furSpreadText">random</span></label>
+                                <div class="cut-slide">
+                                    <span class="cut-unit" aria-hidden="true">Even</span>
+                                    <input type="range" id="furSpread" min="0" max="1" step="0.05" value="1" aria-describedby="furSpreadText">
+                                    <span class="cut-unit" aria-hidden="true">Random</span>
+                                </div>
+                            </div>
+                            <div class="cut-field" id="furVaryRow">
+                                <label for="furVary">Strand length: <span id="furVaryText">all the same</span></label>
+                                <div class="cut-slide">
+                                    <span class="cut-unit" aria-hidden="true">Same</span>
+                                    <input type="range" id="furVary" min="0" max="1" step="0.05" value="0" aria-describedby="furVaryText">
+                                    <span class="cut-unit" aria-hidden="true">Varied</span>
+                                </div>
+                            </div>
                             <label class="colour-inline">Fur colour <input id="furColour" type="color" value="#975d3b"></label>
                             <div id="furSpool">
                                 <label class="colour-inline">Filament <select id="furMaterial">

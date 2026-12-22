@@ -4,10 +4,19 @@
     const $ = id => document.getElementById(id);
     const unit = () => $('selUnit').value || 'mm';
     const note = text => { $('furNote').textContent = text; };
+    // Each style's length, root and tip (mm) and placement, 0 even to 1 random: as engine/fur.py.
     const defaults = { porcupine: [6, 1.2, 0.4], bumps: [1, 1.6, 0.6], toothbrush: [5, 1, 1], hair: [20, 1, 1] };
+    const spreads = { porcupine: 1, bumps: 1, toothbrush: 0 };
     const fields = { Name: 'name', Style: 'style', Side: 'side', Colour: 'colour', Length: 'length_mm',
         Root: 'root_mm', Tip: 'tip_mm', Density: 'density', Radius: 'radius_mm',
-        Line: 'line_mm', Layer: 'layer_mm', First: 'first_layer_mm', Material: 'material', Price: 'price_per_kg' };
+        Line: 'line_mm', Layer: 'layer_mm', First: 'first_layer_mm', Material: 'material', Price: 'price_per_kg',
+        Spread: 'spread', Vary: 'vary' };
+    /* The density slider runs from 0.3 to 100 strands per cm², evenly in steps of ten: most fur
+       is between 1 and 50, and a straight slider would spend most of its length on the dense end. */
+    const toDensity = v => Number((10 ** (v / 40 - 0.5)).toPrecision(2));
+    const toSlider = d => Math.max(0, Math.min(100, Math.round((Math.log10(d) + 0.5) * 40)));
+    const spreadWords = v => v <= 0 ? 'even' : v >= 1 ? 'random' : Math.round(v * 100) + '% random';
+    const varyWords = v => v <= 0 ? 'all the same' : 'up to ' + Math.round(v * 100) + '% shorter';
     let applied = false;
     let preview = null;
     let model, stateId, areas = [], selected = 0, order = 0, revision = 0, visible = false, busy = false;
@@ -20,7 +29,7 @@
         while (areas.some(a => a.name === 'Fur ' + i)) i++;
         return { name: 'Fur ' + i, side: areas.length ? 'brush' : '+z', style: 'porcupine',
             colour: ['#975d3b', '#d9ad69', '#495266', '#bb593e'][areas.length % 4],
-            length_mm: 6, root_mm: 1.2, tip_mm: 0.4, density: 10, radius_mm: 3, strokes: [], order: ++order,
+            length_mm: 6, root_mm: 1.2, tip_mm: 0.4, density: 10, spread: 1, vary: 0, radius_mm: 3, strokes: [], order: ++order,
             line_mm: 0.45, layer_mm: 0.2, first_layer_mm: 0.2, material: '', price_per_kg: 0 };
     }
 
@@ -31,6 +40,7 @@
         const [length_mm, root_mm, tip_mm] = defaults[style] || defaults.porcupine;
         return { name: 'Fur ' + (i + 1), style, colour: '#975D3B', length_mm, root_mm,
             tip_mm: Math.min(a.root_mm ?? root_mm, tip_mm), density: style === 'hair' ? 25 : 10,
+            spread: spreads[style] ?? 1, vary: 0,
             first_layer_mm: a.layer_mm ?? 0.2 };
     }
 
@@ -85,6 +95,9 @@
         $('furFuzzyGuide').classList.toggle('hidden', !fuzzy);
         $('furLengthRow').classList.toggle('hidden', fuzzy);
         $('furDensityRow').classList.toggle('hidden', fuzzy);
+        // Bridge hair lies in rows on the layers, and fuzzy skin is the slicer's: neither is placed or cut here.
+        $('furSpreadRow').classList.toggle('hidden', hair || fuzzy);
+        $('furVaryRow').classList.toggle('hidden', hair || fuzzy);
         $('furSpool').classList.toggle('hidden', fuzzy);
         $('furHairGuide').classList.toggle('hidden', !areas.some(a => a.style === 'hair'));
         $('furHairSettings').classList.toggle('hidden', !hair);
@@ -101,6 +114,12 @@
             const input = $('fur' + id);
             input.disabled = disabled;
             if (area) input.value = id === 'Price' && !area[field] ? '' : area[field];
+        }
+        $('furDensitySlide').disabled = disabled;
+        if (area) {
+            $('furDensitySlide').value = toSlider(area.density);
+            $('furSpreadText').textContent = spreadWords(area.spread);
+            $('furVaryText').textContent = varyWords(area.vary);
         }
         for (const id of ['furPreview', 'furSave', 'furBrush', 'furArea', 'furRemove']) $(id).disabled = disabled || !area;
         $('furApply').disabled = disabled;
@@ -174,7 +193,7 @@
             if (a.style === 'fuzzy') { delete a.length_mm; delete a.density; }
             if (!a.material || a.style === 'fuzzy') delete a.material;
             if (!a.price_per_kg || a.style === 'fuzzy') delete a.price_per_kg;
-            if (a.style === 'hair' || a.style === 'fuzzy') { delete a.root_mm; delete a.tip_mm; }
+            if (a.style === 'hair' || a.style === 'fuzzy') { delete a.root_mm; delete a.tip_mm; delete a.spread; delete a.vary; }
             if (a.style !== 'hair') { delete a.line_mm; delete a.layer_mm; delete a.first_layer_mm; }
             return a;
         });
@@ -263,18 +282,34 @@
         for (const [id, field] of Object.entries(fields)) {
             const input = $('fur' + id);
             input.addEventListener('change', () => {
+                // A slider let go while the fur was shown shows it again with the new setting.
+                const again = visible && input.type === 'range';
                 invalidate();
                 stop();
                 const a = current();
-                a[field] = input.type === 'number' ? Number(input.value) : input.value;
+                a[field] = ['number', 'range'].includes(input.type) ? Number(input.value) : input.value;
                 if (field === 'style') {
                     if (defaults[a.style]) [a.length_mm, a.root_mm, a.tip_mm] = defaults[a.style];
+                    if (a.style in spreads) a.spread = spreads[a.style];
                     if ((a.style === 'hair' || a.style === 'fuzzy') && (!a.side || a.side.endsWith('z'))) { a.side = '+x'; a.order = ++order; }
                 }
                 if (field === 'side') a.order = ++order;
                 render();
+                if (again) run('preview');
             });
         }
+        // The words beside a slider follow it while it moves; the draft changes when it is let go.
+        $('furSpread').addEventListener('input', () => { $('furSpreadText').textContent = spreadWords(Number($('furSpread').value)); });
+        $('furVary').addEventListener('input', () => { $('furVaryText').textContent = varyWords(Number($('furVary').value)); });
+        $('furDensitySlide').addEventListener('input', () => { $('furDensity').value = toDensity(Number($('furDensitySlide').value)); });
+        $('furDensitySlide').addEventListener('change', () => {
+            const again = visible;
+            invalidate();
+            stop();
+            current().density = toDensity(Number($('furDensitySlide').value));
+            render();
+            if (again) run('preview');
+        });
         $('furView').addEventListener('change', () => { if (visible && preview) draw(preview); });
         $('furArea').addEventListener('change', () => { stop(); selected = Number($('furArea').value); render(); });
         $('furAdd').addEventListener('click', () => {

@@ -151,7 +151,7 @@ class FurMixin:
             specs = []
             allowed = {"side", "angle", "part", "only", "points", "radius_mm", "name", "style",
                        "layer_mm", "first_layer_mm", "line_mm", "material", "price_per_kg",
-                       "length_mm", "root_mm", "tip_mm", "density", "seed", "colour", "strokes", "order"}
+                       "length_mm", "root_mm", "tip_mm", "density", "spread", "vary", "seed", "colour", "strokes", "order"}
             try:
                 passes = []
                 def queue(order, owner, selection):
