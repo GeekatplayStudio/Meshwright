@@ -11,6 +11,7 @@
     let applied = false;
     let preview = null;
     let model, stateId, areas = [], selected = 0, order = 0, revision = 0, visible = false, busy = false;
+    let previewing = false, again = false;
     const painting = () => window.viewer?.brush?.onStroke === stroke;
     const current = () => areas[selected];
 
@@ -21,6 +22,16 @@
             colour: ['#975d3b', '#d9ad69', '#495266', '#bb593e'][areas.length % 4],
             length_mm: 6, root_mm: 1.2, tip_mm: 0.4, density: 10, radius_mm: 3, strokes: [], order: ++order,
             line_mm: 0.45, layer_mm: 0.2, first_layer_mm: 0.2, material: '', price_per_kg: 0 };
+    }
+
+    /* What the engine uses for a setting an area leaves out (engine/fur.py, bridge_hair.py):
+       a recipe applied by an assistant must read here as it prints, and apply again unchanged. */
+    function engineDefaults(a, i) {
+        const style = a.style || 'porcupine';
+        const [length_mm, root_mm, tip_mm] = defaults[style] || defaults.porcupine;
+        return { name: 'Fur ' + (i + 1), style, colour: '#975D3B', length_mm, root_mm,
+            tip_mm: Math.min(a.root_mm ?? root_mm, tip_mm), density: style === 'hair' ? 25 : 10,
+            first_layer_mm: a.layer_mm ?? 0.2 };
     }
 
     function stop() {
@@ -117,9 +128,10 @@
             applied = !!recipe?.areas.length;
             areas = [];
             order = 0;
-            const initial = recipe ? recipe.areas.map(a => ({ ...fresh(), ...a, side: a.strokes ? 'brush' : a.side })) : [fresh()];
+            const initial = recipe ? recipe.areas.map((a, i) => ({ ...fresh(), ...engineDefaults(a, i), ...a,
+                side: a.strokes ? 'brush' : a.side || '' })) : [fresh()];
             for (const a of initial) {
-                order = Math.max(order, a.order, ...a.strokes.map(s => s.order));
+                order = Math.max(order, a.order, ...a.strokes.map(s => s.order || 0));
             }
             restore({ areas: initial, selected: 0, order });
             if (recipe && recipe.scale_unit !== unit()) note('Applied in ' + recipe.scale_unit + '. Check the model unit before saving.');
@@ -127,6 +139,7 @@
     }
 
     function snapshot() {
+        again = false;
         stop();
         invalidate();
         return structuredClone({ areas, selected, order });
@@ -178,18 +191,22 @@
 
     async function run(action) {
         if (busy) return;
+        // One preview at a time: strokes made while one is counted are drawn together by the next.
+        if (action === 'preview' && previewing) { again = true; return; }
         const empty = areas.find(a => a.side === 'brush' && !a.strokes.length);
         if (empty) { note('Paint ' + empty.name + ' or choose a side first.'); return; }
         invalidate();
         const token = revision;
         const list = recipe();
-        if (action !== 'preview') { stop(); busy = true; render(); }
+        if (action === 'preview') previewing = true;
+        else { stop(); busy = true; render(); }
         note({ save: 'Saving fur...', apply: 'Applying areas...', preview: 'Placing strands...' }[action]);
         try {
             const api = window.pywebview.api;
             const res = action === 'apply' ? await api.apply_fur(list, unit(), stateId)
                 : action === 'save' ? await api.export_fur(list, unit()) : await api.fur_preview(list, unit());
-            if (revision !== token || res?.stale) return;
+            // An apply changed the model whatever became of the draft meanwhile: always shown.
+            if (res?.stale || (action !== 'apply' && revision !== token)) return;
             if (res?.canceled) { note(''); return; }
             if (!res?.success) { note(res?.error || 'Could not generate fur.'); return; }
             if (action === 'apply') {
@@ -205,9 +222,13 @@
                     + (a.span_mm ? ' Span ' + a.span_mm.map(n => n.toFixed(1)).join(' to ') + ' mm.' : '')),
                 ...res.warnings].filter(Boolean).join(' '));
         } catch (err) {
-            if (revision === token) note(err.message || 'Could not generate fur.');
+            if (revision === token || action === 'apply') note(err.message || 'Could not generate fur.');
         } finally {
             if (action !== 'preview') { busy = false; render(); }
+            else {
+                previewing = false;
+                if (again) { again = false; run('preview'); }
+            }
         }
     }
 
@@ -248,7 +269,7 @@
                 a[field] = input.type === 'number' ? Number(input.value) : input.value;
                 if (field === 'style') {
                     if (defaults[a.style]) [a.length_mm, a.root_mm, a.tip_mm] = defaults[a.style];
-                    if ((a.style === 'hair' || a.style === 'fuzzy') && a.side.endsWith('z')) { a.side = '+x'; a.order = ++order; }
+                    if ((a.style === 'hair' || a.style === 'fuzzy') && (!a.side || a.side.endsWith('z'))) { a.side = '+x'; a.order = ++order; }
                 }
                 if (field === 'side') a.order = ++order;
                 render();
@@ -270,7 +291,7 @@
             render();
         });
         $('furFold').addEventListener('toggle', () => {
-            if (!$('furFold').open) { stop(); invalidate(); }
+            if (!$('furFold').open) { stop(); invalidate(); again = false; }
             render();
         });
         $('selUnit').addEventListener('change', () => { invalidate(); stop(); });
@@ -287,5 +308,5 @@
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && painting()) stop(); });
         render();
     });
-    window.meshwrightFur = { refresh, snapshot, restore, applied: () => applied };
+    window.meshwrightFur = { refresh, snapshot, restore, applied: () => applied, stopBrush: stop };
 })();

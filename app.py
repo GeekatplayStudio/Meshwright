@@ -952,22 +952,29 @@ class AppApi:
         return self.svc.hollow_model(wall_mm, drain_mm, holes_per_cavity, plugs, scale_unit, price_per_litre)
 
     @_guarded
-    @_heavy("materials")
+    @_heavy("fur")
     def apply_fur(self, areas, scale_unit="mm", state_id=None):
+        """Keep the fur areas in the model's history, as one undo step."""
         return self.svc.apply_fur(areas, scale_unit, state_id)
 
     @_guarded
-    @_heavy("materials")
+    @_heavy("fur")
     def fur_preview(self, areas, scale_unit="mm"):
+        """The strands to draw for the draft areas, with counts and warnings."""
         return self.svc.fur_preview(areas, scale_unit, shape=True)
 
     @_guarded
     def export_fur(self, areas, scale_unit="mm"):
+        """Save the model with its fur as a 3MF, a filament for each area."""
         svc = self.svc
+        # What would be refused is refused before the Save dialog opens (an open model, full colour,
+        # a number out of range). The gate is held for the work only, not while the dialog waits.
+        with self.ws.heavy_op("fur", _bound_tab()):
+            svc.fur_preview(areas, scale_unit)
         path = self._save_dialog(svc.default_fixed_export_name(".3mf"), ("3MF (*.3mf)", "All files (*.*)"))
         if not path:
             return {"success": False, "canceled": True}
-        with self.ws.heavy_op("materials", _bound_tab()):
+        with self.ws.heavy_op("fur", _bound_tab()):
             return svc.export_fur(path, areas, scale_unit)
 
     @_guarded

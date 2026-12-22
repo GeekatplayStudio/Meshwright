@@ -3488,6 +3488,8 @@
         const v = viewer();
         if (brushOn || !paint() || !v || !v.setBrush) return;
         if (!bridge('brush_colours')) { showError(MISSING); return; }
+        // The viewer has one brush: the fur card's button must stop saying Stop painting.
+        if (window.meshwrightFur && window.meshwrightFur.stopBrush) window.meshwrightFur.stopBrush();
         showError('');
         brushOn = true;
         // The paint has to be on screen to paint on it, over any piece colours.

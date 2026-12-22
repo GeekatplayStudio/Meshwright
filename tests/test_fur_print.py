@@ -71,10 +71,10 @@ def test_top_grid_changes_once_and_bottom_blocks_print(model):
     estimate = svc.estimate_cost()["estimate"]
     assert estimate["layers"] == 75
     assert estimate["changes"] == 1
-    svc.apply_fur([dict(grid, side="-z")])
-    report = svc.printability()["report"]
-    assert not report["printable"]
-    assert "fur_bed" in {i["id"] for i in report["issues"]}
+    # Bristles under the model would lift it off the plate: they are refused, not printed.
+    with pytest.raises(ServiceError, match="below the plate"):
+        svc.apply_fur([dict(grid, side="-z")])
+    assert svc.list_fur()["areas"][0]["side"] == "+z"
 
 
 def test_grid_warning_depends_on_nozzle_and_spacing(model):

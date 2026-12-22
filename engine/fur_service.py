@@ -63,12 +63,17 @@ class FurMixin:
             st = self._require()
             if state_id is not None and st.id != state_id:
                 raise ServiceError("The model changed. Check the fur areas and apply them again.")
-            if areas != []:
-                self.fur_preview(areas, scale_unit)
+            if not isinstance(areas, list):
+                raise ServiceError("Give between 1 and 31 fur areas.")
+            # Build what Cost, Print check and Save will build, so what they would refuse
+            # (a body Manifold will not take) is refused here, while the areas are still in hand.
+            measured = self._fur_run(areas, scale_unit, False, None, measure=True) if areas else None
             recipe = {"areas": copy.deepcopy(areas), "scale_unit": scale_unit} if areas else None
             if recipe != st.fur:
                 st = self._push_paint(st, st.paint, "apply_fur", {"areas": len(areas)})
                 st.fur = recipe
+                if measured is not None:
+                    self._fur_measured = (st.id, st.fur, measured)
             return self._result(st, preview=False)
 
     def list_fur(self):
@@ -115,9 +120,16 @@ class FurMixin:
 
     def _fur_metrics(self, st):
         """Cache only the last applied recipe's measurements, never the generated meshes."""
+        from engine.service import ServiceError
+
         cached = getattr(self, "_fur_measured", None)
         if not cached or cached[0] != st.id or cached[1] is not st.fur:
-            measurements = self._fur_run(None, st.fur["scale_unit"], False, None, measure=True)
+            try:
+                measurements = self._fur_run(None, st.fur["scale_unit"], False, None, measure=True)
+            except ServiceError as exc:
+                # Fur kept through a repair or a simplify can stop fitting the changed model.
+                raise ServiceError(f"The applied fur does not fit the model as it is now: {exc} "
+                                   "Open Fur and hair to change the areas, or Undo.") from exc
             self._fur_measured = (st.id, st.fur, measurements)
         return self._fur_measured[2]
 
@@ -193,6 +205,11 @@ class FurMixin:
                 plans = fur.plan(st.mesh, owners, specs, unit_mm=mm, max_strands=5000)
                 if not plans:
                     raise ValueError("Select faces with a non-zero surface area.")
+                # Said at the first preview, not after the areas are painted and applied:
+                # Save, Cost and Print check all need a closed body to join the strands to.
+                if any(p["style"] != "fuzzy" for p in plans) and not st.mesh.is_watertight:
+                    raise ValueError("This model is not a closed solid yet, and strands can only be joined to a "
+                                     "closed one. Press Repair first, then add the fur.")
                 if len(plans) + len(palette) > filament_colours.MAX_FILAMENTS:
                     raise ValueError("Too many filaments. Reduce the body palette or the number of fur areas.")
                 summary, shapes, warnings = [], [], []
@@ -232,6 +249,9 @@ class FurMixin:
                                         f'{p["first_layer_mm"]:g} mm first layer and {p["line_mm"]:g} mm lines.')
                     elif p["tip_mm"] < .8:
                         warnings.append("Tips below 0.8 mm may be shortened with a 0.4 mm nozzle.")
+                    if p.get("under"):
+                        warnings.append("Strands that would reach below the plate were left off, "
+                                        "so the model still stands on it.")
                     if len(p["roots"]) < p["requested"]:
                         warnings.append("Spacing limited the number of strands.")
                     if shape:

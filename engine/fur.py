@@ -39,7 +39,7 @@ def _grid(triangles, normals, spacing, budget):
     return points[hits] @ basis + triangles[0, 0], np.tile(n, (len(hits), 1))
 
 
-def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=50000):
+def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=5000):
     """One face owner per triangle. Later areas get priority at crowded boundaries."""
     unit = _number(unit_mm, "Model scale", 1e-6, 1e6)
     owners = np.asarray(owners)
@@ -91,11 +91,13 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=50000):
 
     cells = {}
     width = max((j[3] for j in jobs), default=1)
+    # The model stands on its lowest point. A strand reaching lower would lift it off the plate.
+    bed = float(mesh.bounds[0, 2]) * unit
     result = []
     for a, style, length, root, tip, density, seed, indices, probabilities, count in reversed(jobs):
         if style == "toothbrush":
             if len(indices) > 200000:
-                raise ValueError("Select a smaller flat patch for the toothbrush grid (up to 200,000 faces).")
+                raise ValueError("This patch is too finely detailed to fill. Brush a smaller patch, or Simplify the model first (the fur is kept).")
             points, normals = _grid(mesh.vertices[mesh.faces[indices]] * unit, mesh.face_normals[indices],
                                     math.sqrt(100 / density), max_strands)
         else:
@@ -104,8 +106,14 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=50000):
             bary = rng.dirichlet(np.ones(3), len(faces))
             points = np.einsum("ij,ijk->ik", bary, mesh.vertices[mesh.faces[faces]]) * unit
             normals = mesh.face_normals[faces]
+        # The lowest point of each cone's end discs: its centre less the radius times the lean.
+        lean = np.sqrt(np.clip(1 - normals[:, 2] ** 2, 0, 1))
+        above = np.minimum(points[:, 2] - root / 2 * lean,
+                           points[:, 2] + normals[:, 2] * length - tip / 2 * lean) >= bed - 1e-6
         keep = []
         for i, point in enumerate(points):
+            if not above[i]:
+                continue
             x, y, z = np.floor(point / width).astype(np.int64)
             if any(math.dist(point, other) < (root + d) / 2 - 1e-8
                    for dx, dy, dz in NEIGHBOURS
@@ -116,10 +124,12 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=50000):
             if len(keep) == count:
                 break
         if not keep:
+            if not above.any():
+                raise ValueError("Strands here would reach below the plate. Choose a side that faces up or sideways.")
             raise ValueError("No strands fit here. Increase the area or reduce the root diameter.")
         roots = points[keep]
         result.append({"id": a["id"], "requested": count, "roots": roots, "tips": roots + normals[keep] * length,
-                           "root_mm": root, "tip_mm": tip, "style": style})
+                       "root_mm": root, "tip_mm": tip, "style": style, "under": not above.all()})
     if len({(p["layer_mm"], p["first_layer_mm"]) for p in hair}) > 1:
         raise ValueError("Use the same layer and first-layer heights for all hair areas.")
     return sorted(result + hair + fuzzy, key=lambda p: ids.index(p["id"]))
@@ -129,12 +139,18 @@ def body_solid(mesh, unit_mm):
     try:
         import manifold3d as m
     except ImportError as exc:
-        raise ValueError("Fur export and bridge hair need the optional manifold3d package.") from exc
+        raise ValueError("A part Meshwright needs for fur is missing (manifold3d). Run install.bat again.") from exc
 
-    body = m.Manifold(m.Mesh(vert_properties=np.ascontiguousarray(mesh.vertices * unit_mm, dtype=np.float32),
-                             tri_verts=np.array(mesh.faces, dtype=np.uint32)))
+    refused = ("This model is not a closed solid yet, and strands can only be joined to a closed one. "
+               "Press Repair first, then add the fur.")
+    try:
+        # Manifold 4 raises here for an open model, where Manifold 3 returns a status.
+        body = m.Manifold(m.Mesh(vert_properties=np.ascontiguousarray(mesh.vertices * unit_mm, dtype=np.float32),
+                                 tri_verts=np.array(mesh.faces, dtype=np.uint32)))
+    except Exception as exc:
+        raise ValueError(refused) from exc
     if body.status() != m.Error.NoError or body.is_empty() or body.volume() <= 0:
-        raise ValueError("Repair the body into a closed, outward-facing solid before adding fur.")
+        raise ValueError(refused)
     return body
 
 
@@ -169,10 +185,6 @@ def solid_parts(body, plans):
 def arrays(solid):
     out = solid.to_mesh()
     return out.vert_properties[:, :3], out.tri_verts
-
-
-def solids(mesh, plans, unit_mm):
-    return [arrays(s) for s in solid_parts(body_solid(mesh, unit_mm), plans)]
 
 
 def printable_parts(mesh, plans, unit_mm):

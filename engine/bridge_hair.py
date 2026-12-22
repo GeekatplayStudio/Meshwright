@@ -18,7 +18,7 @@ def plan(mesh, indices, area, unit, budget):
     if width <= height:
         raise ValueError("Hair line width must exceed the layer height.")
     if len(indices) > 200000:
-        raise ValueError("Select a smaller hair patch (up to 200,000 faces).")
+        raise ValueError("This patch is too finely detailed to fill. Brush a smaller patch, or Simplify the model first (the fur is kept).")
     normals = mesh.face_normals[indices]
     weights = mesh.area_faces[indices]
     vector = weights @ normals

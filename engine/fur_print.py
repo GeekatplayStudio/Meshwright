@@ -35,12 +35,32 @@ def measure_parts(st, mm, specs, plans, summary, palette, added):
             if index:
                 spans.append((slot, bounds[0, 2], bounds[1, 2]))
             elif p["style"] != "hair":
-                for piece in solid.decompose():
-                    bounds = piece.bounding_box()
-                    spans.append((slot, bounds[2], bounds[5]))
+                spans.extend((slot, bottom, top) for bottom, top in _heights(solid))
     return {"rows": rows, "slots": slots, "spans": spans, "mm": mm, "layer_mm": layer, "first_mm": first,
             "palette": [dict(entry, slot=i) for i, entry in enumerate(palette, 1)],
             "size_mm": (high - low).tolist(), "below_mm": float(body[0, 2] - low[2])}
+
+
+def _heights(solid):
+    """The lowest and highest point of each separate quill, from its triangles' connections.
+    Manifold's decompose gives the same pieces, but takes minutes for a few thousand."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    out = solid.to_mesh()
+    z, tri = np.asarray(out.vert_properties)[:, 2], np.asarray(out.tri_verts)
+    if not len(tri):
+        return []
+    edges = (np.r_[tri[:, 0], tri[:, 1]], np.r_[tri[:, 1], tri[:, 2]])
+    graph = coo_matrix((np.ones(len(edges[0]), dtype=bool), edges), shape=(len(z), len(z)))
+    count, label = connected_components(graph, directed=False)
+    used = np.zeros(len(z), dtype=bool)
+    used[tri.ravel()] = True
+    bottom, top = np.full(count, np.inf), np.full(count, -np.inf)
+    np.minimum.at(bottom, label[used], z[used])
+    np.maximum.at(top, label[used], z[used])
+    keep = np.isfinite(bottom)
+    return list(zip(bottom[keep].tolist(), top[keep].tolist()))
 
 
 def check(report, metrics, plan):

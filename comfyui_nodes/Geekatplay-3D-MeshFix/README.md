@@ -69,7 +69,7 @@ and typing *meshwright*.
 | **Make Printable** | Repair, real size, walls, flat base, print check and cost in one step, for your printer |
 | **Print Check** | Will it print on your printer, what it costs and how long it takes; can save a web page |
 | **Colour Print** | A coloured 3MF for your slicer: a few filament colours, or full colour mixed from a few spools. Connect the picture a model was made from and its colours are used |
-| **Add Fur** | Adds bumps, quills, a flat bristle grid bridge hair or fuzzy skin and exports a multipart 3MF |
+| **Add Fur** | Adds bumps, quills, a flat bristle grid, bridge hair or fuzzy skin and exports a multipart 3MF |
 | **Hollow** | Hollow for resin, with drain holes |
 | **Plinth** | A base under the figure, with a name on it |
 | **Compare** | Every measurement before and after, and both models side by side |

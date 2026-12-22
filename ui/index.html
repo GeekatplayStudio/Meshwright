@@ -1605,7 +1605,7 @@
                     <details id="furFold" data-fold="fur">
                         <summary><h2>Fur and hair <span class="card-sub">experimental 3MF</span></h2></summary>
                         <div class="fold-body">
-                            <p class="hint">Each area uses its own filament. The last stroke wins where areas overlap. Apply areas to keep them in model history before changing the model. Geometry edits start with bare faces.</p>
+                            <p class="hint">Each area uses its own filament. The last stroke wins where areas overlap. Apply areas to keep them in model history. Repair, Simplify and other fixes that leave the model in place keep the fur. Cutting, turning, moving or resizing the model removes it (Undo brings it back), so do those first.</p>
                             <label class="colour-inline">Fur area <select id="furArea"></select></label>
                             <div class="seg full">
                                 <button type="button" class="btn" id="furAdd">Add area</button>
@@ -1621,7 +1621,7 @@
                             </select></label>
                             <label class="colour-inline">Selection <select id="furSide">
                                 <option value="+z">Top (+Z)</option><option value="brush">Brush</option>
-                                <option>+x</option><option>-x</option><option>+y</option><option>-y</option><option>-z</option>
+                                <option value="+x">Right side (+X)</option><option value="-x">Left side (-X)</option><option value="+y">Back (+Y)</option><option value="-y">Front (-Y)</option><option value="-z">Underside (-Z)</option>
                             </select></label>
                             <div id="furBrushTools" class="hidden">
                                 <label class="colour-inline">Brush radius (mm) <input id="furRadius" type="number" min="0.1" max="1000" step="0.1" value="3"></label>

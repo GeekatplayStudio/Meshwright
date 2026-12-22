@@ -2,6 +2,39 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.29.1] - 2026-12-22
+
+**Fur and hair, put right after a second review: fur stays through repairs, and problems are said at once.**
+
+### Fixed
+- **Repair, Simplify and other fixes no longer delete the fur.** Fixes that leave the model in place
+  (Repair, Simplify, unwrapping, thickening walls) keep the applied areas. Turning, moving, resizing,
+  cutting and hollowing still remove them, as they no longer fit, and now the console says so. Undo
+  brings them back.
+- **A model that is not closed is refused at the first preview**, with what to do: press Repair, then
+  add the fur. Before, the fur could be applied, and then Save, Cost and Print check all failed.
+  Apply now builds the strands Save will build, so anything they would refuse is refused there, and
+  Save fur 3MF checks before the Save dialog opens.
+- **Fur on the underside no longer lifts the model off the plate.** Strands that would reach below
+  the model's lowest point are left off, and the card says so. Fur for the underside alone is refused.
+- **The first cost estimate or print check after Apply is quick with thousands of strands.** Sorting
+  2,400 strands by height took 11 seconds, and longer on big models; it now takes a hundredth of a second.
+- **Quick brush strokes are previewed one at a time.** Each stroke used to start its own full
+  preview, all waiting in line. The waiting notice now names Fur and hair, not Skins and inside.
+- An Apply that finished after the card was folded shut or the unit changed was not shown, and every
+  later Apply said "The model changed".
+- Fur areas added by an AI assistant show the numbers they print with, and apply again unchanged.
+- Starting the colour brush resets the fur card's **Stop painting** button.
+- A plain export (STL, 3MF, OBJ) of a model with fur applied says in the console that the file holds
+  the model without its fur.
+- Manifold 4 refusing an open model reads as "press Repair first", not as a program error.
+
+### Changed
+- The side list says **Right side (+X)**, **Front (-Y)**, **Underside (-Z)** and so on, not bare axes.
+- A hair or toothbrush patch too detailed to fill says to brush a smaller patch or simplify the model,
+  not a number of faces.
+- The guide explains how to make the six calibration prints from the ZIP install, step by step.
+
 ## [2.29.0] - 2026-12-21
 
 ### Added

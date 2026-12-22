@@ -1338,6 +1338,18 @@ then use **Preview fur**. Add another area for a different colour. The last stro
 **Apply areas** keeps the selections in model history. Use **Save fur 3MF** to save the
 current settings for the slicer. Keep the editable session for changes.
 
+**Repair first.** Strands are joined to the model as one solid, so the model must be closed.
+Most AI-made models are not when they open. If yours is not, the card says so at the first
+preview: press **Repair** in *Fix and shape*, then add the fur.
+
+**Which changes keep the fur.** Repair, Simplify, unwrapping and thickening walls leave the
+model where it is, so the applied areas stay and are placed again on the changed model.
+Turning, moving, resizing, cutting and hollowing the model remove them, and the console
+says so. **Undo** brings them back. So turn and size the model first, then add the fur.
+
+Strands that would reach below the model's lowest point are left off, so the model still
+stands on the plate. Fur for the underside is refused.
+
 Apply the areas before checking printer fit, spool changes and cost. These checks use
 the saved model unit and include the removable wall. The estimate treats strands and
 walls as solid. Each area can use its own material and price per kg. Leave them blank
@@ -1352,8 +1364,12 @@ two nozzle widths, rounding up to 0.1 mm. On a toothbrush grid it also lowers de
 if needed to leave one nozzle width between roots. Preview the draft before applying.
 Wider roots may reduce the strand count. This is a starting point for a test print.
 
-To compare tips on a 0.4 mm nozzle, run `python -m scripts.make_fur_samples samples`
-from the project root. The three 3MFs use 0.4, 0.8 and 1.2 mm tips. Each has 16 bristles
+To compare tips on a 0.4 mm nozzle, make the test files. This needs the ZIP install (the
+folder with `install.bat` in it); the Setup install cannot make them yet. Open that folder
+in File Explorer, click the address bar, type `cmd` and press Enter. In the black window,
+type `.venv\Scripts\python -m scripts.make_fur_samples samples` and press Enter. Six files
+appear in a new `samples` folder there.
+The three `fur-tip` 3MFs use 0.4, 0.8 and 1.2 mm tips. Each has 16 bristles
 on a 16 × 16 × 2 mm base. Assign both parts to the same spool, keep the base flat,
 use 0.2 mm layers including the first and turn off adaptive layers. Check for 16 tips
 at layer 40. After cooling, compare the height and separation of the printed bristles.
@@ -1369,7 +1385,7 @@ export and paint the patch by hand. GLB and STL do not carry fuzzy skin settings
 Match the layer heights and line width and check the bridge paths before printing.
 After cooling, cut the strands close to the wall with scissors.
 
-The same sample command creates `hair-bridge-10mm.3mf`, `hair-bridge-20mm.3mf` and
+The same command also makes `hair-bridge-10mm.3mf`, `hair-bridge-20mm.3mf` and
 `hair-bridge-30mm.3mf`. Start with 10 mm. Use one spool, 0.4 mm lines and 0.2 mm
 layers including the first. Keep supports out of the gap. In layer preview look for
 five separate lines reaching the wall on each of layers 5, 15, 25, 35 and 45.

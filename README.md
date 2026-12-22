@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.29.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.29.1-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-6ea8fe.svg)](#quick-start)
@@ -59,6 +59,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Will it print? | You find out after six hours | **Checked against your actual printer** — over 230 machines, resin and filament, plus your own — before you slice |
 | Getting it ready | A dozen buttons in the right order | **Make printable**: repair, size, walls, which way up, a flat base, cut to fit, hollow (each if you tick it), colours, print check, cost and open in your slicer (if you tick it) in one go, each step reported and undoable |
 | Colour from few spools | One filament per colour | **Full colour**: every colour of the model mixed from C, M, Y, white and black, exported as Bambu Studio mixed filaments, layer bands or dithered patches (flat tops mixed too) |
+| Fur, hair, spikes | Model every strand by hand | **Paint fur on**: bumps, porcupine spikes, bristles, bridge hair or fuzzy skin, each area its own colour and spool, previewed on the model and saved as one 3MF |
 | Several materials in one part | Cut a core out in another program | **Skins and inside**: a soft skin on a hard inside, several skins, or a coat added on the outside, saved as one 3MF with a filament for each |
 | Cost and time | Slice it to find out | **Grams, money and hours before you slice**, honest about how far off they may be |
 | Opening a file | A row of identical Windows icons | Meshwright's **own browser, with a picture of every model** and its triangle count |
@@ -346,16 +347,6 @@ Meshwright keeps whatever textures came with your model, and keeps them lined up
 <br><em>The 2D unfold view, with any channel as a backdrop. On a dense model it draws the island outlines rather than a field of specks.</em>
 </div>
 
-#### Fur and hair
-
-Brush an area or select a side, then preview bumps, spikes, toothbrush bristles, bridge hair or
-fuzzy skin. Give each area its own colour. **Apply areas** includes the current settings in print
-checks and cost estimates. **Save fur 3MF** exports the current draft with its filament assignments.
-Ordinary exports keep the body only.
-
-Start with a small test print. Bridge hair needs a removable wall and matching layer heights.
-Fuzzy skin depends on the slicer. See the [setup and calibration guide](docs/USER_GUIDE.md#fur-and-hair).
-
 #### Colour printing — your model in four spools, or seven
 
 Open a coloured model, say how many filaments the printer holds, and Meshwright gives every triangle to one of them. **Shades stay with their colour**: the light, dark and shadowed blues of a coat become one blue, not three, because the grouping is done by hue in a colour space built around what the eye sees (OKLab) — and the merge that costs least to look at is always the one taken, so a small red detail survives where a large near-duplicate grey does not. Prefer the *closest match* with no grouping, or *plain primary colours*, or *only the filaments I own*? Those are one click each. Anything from 2 to **32 filaments**, the most Bambu Studio and Orca Slicer can paint.
@@ -388,6 +379,17 @@ Specks of colour smaller than the nozzle can print are folded into their surroun
 <div align="center">
 <img src="docs/images/22-raccoon-colour-printer.png" width="900" alt="The seven tools of a Bambu Lab P3C beside the raccoon in its printed colours">
 <br><em>Made for colour printers: the <strong>tools</strong> of a Bambu Lab P3C, five of them holding cyan, magenta, yellow, white and black. Spools loaded in another order? Move each with the arrows to the tool it is in.</em>
+</div>
+
+#### Fur and hair
+
+**Paint fur on, and print it in filament.** Brush an area or choose a side, and grow **bumps**, **porcupine spikes**, **toothbrush bristles**, **bridge hair** that you cut free and style with warm air, or slicer **fuzzy skin**. Each area is its own material with its own colour, so a mane and a tail can be two spools. **Preview fur** shows the strands on the model; **Apply areas** puts them into the print check, the spool changes and the cost; **Save fur 3MF** saves the model and its fur as named parts, each with its filament. Plain exports keep the model only.
+
+The model must be a closed solid, so press **Repair** first. Repair and Simplify keep the fur; turning, resizing or cutting the model removes it (Undo brings it back), so do those first. Start with a small test print: bridge hair needs matching layer heights, and fuzzy skin depends on the slicer. See the [setup and calibration guide](docs/USER_GUIDE.md#fur-and-hair).
+
+<div align="center">
+<img src="docs/images/28-fur.png" width="900" alt="A chess knight with brown porcupine spikes on its top-facing surfaces and blue bumps on one side, with the Fur and hair card open">
+<br><em><strong>Fur and hair</strong>: porcupine spikes on every upward face and bumps on one side, two areas in two colours, previewed on the model before saving.</em>
 </div>
 
 ### Before you print

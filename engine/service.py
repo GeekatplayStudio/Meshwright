@@ -50,6 +50,9 @@ from engine.filament_fit_service import FilamentFitMixin
 MAX_SHELLS = 200
 REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it well enough without a bake
 UNDO_DEPTH = 30
+# Edits that leave the model where it is and the same size, so applied fur still fits it.
+FUR_KEEPING = frozenset({"repair", "fix_slivers", "simplify", "retopo", "refine_for_colour",
+                         "auto_unwrap", "unwrap_uv", "thicken_walls"})
 # How much wider (in mm) than its plate one plate's parts may spread and still be saved
 # as that plate's 3MF: corners land within a rounding of the layout's edges. The layout
 # itself keeps half its spacing (at least 0.5 mm) clear at every edge.
@@ -822,6 +825,14 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         st.plates = (detail or {}).get("plate_layout") if operation == "lay_out" else \
             None if operation in ("load", "revert") or prev_state is None or (detail or {}).get("cut_parts") \
             else prev_state.plates
+        if prev_state is not None and prev_state.fur and operation not in ("load", "revert"):
+            # The fur areas are kept by where they are (a side, brush points, a colour), not by face
+            # number, so they still fit an edit that leaves the model in place and the same size.
+            if operation in FUR_KEEPING:
+                st.fur = prev_state.fur
+            else:
+                self.log("The fur areas were made for the model before this change and were removed. "
+                         "Undo brings them back.", "warn")
         if part_of is not None and len(part_of) == len(incoming.faces):
             # Which part each face is (a figure split): faces renumbered with the mesh.
             part_of = np.asarray(part_of)
@@ -2604,6 +2615,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             new.maps = dict(self.materials.maps)        # so Undo back to here puts these maps back
             new.letters = st.letters
             new.plates = st.plates
+            if st.fur:
+                # Its sides and brush points belong to the old position.
+                self.log("The fur areas were made for the model before it was turned and were removed. "
+                         "Undo brings them back.", "warn")
             self._next_id += 1
             self._states.append(new)
             self._turn_display(st, new, m)
@@ -2732,6 +2747,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             st = self._require()
             fmt = V.choice(export_format, "export_format", tuple(EXPORT_FORMATS) + (QUAD_FORMAT, COLOUR_FORMAT), "stl")
+            if st.fur:
+                self.log("This file holds the model without its fur. Save fur 3MF in Fur and hair "
+                         "saves it with the fur.", "warn")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
             objects = plates = None
             if V.boolean(parts, False):

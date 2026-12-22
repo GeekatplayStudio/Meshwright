@@ -825,7 +825,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MeshwrightMakePrintable": "Meshwright Make Printable 🖨️",
     "MeshwrightPrintCheck": "Meshwright Print Check & Cost 📏",
     "MeshwrightColourPrint": "Meshwright Colour Print 🎨",
-    "MeshwrightAddFur": "Meshwright Add Fur",
+    "MeshwrightAddFur": "Meshwright Add Fur 🦔",
     "MeshwrightHollow": "Meshwright Hollow for Resin 💧",
     "MeshwrightPlinth": "Meshwright Plinth & Name 🏛️",
     "MeshwrightCompareMesh": "Meshwright Compare & Diagnose 🔍",

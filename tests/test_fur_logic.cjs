@@ -116,12 +116,16 @@ test('each stroke keeps its radius and returning to the brush preserves earlier 
     const { el, change, calls, viewer } = editor();
     change('furSide', 'brush');
     el.furBrush.click();
+    const settled = () => new Promise(resolve => setTimeout(resolve));   // previews run one at a time
     viewer.brush.onStroke([[1, 2, 3]]);
+    await settled();
     change('furRadius', '7');
     el.furBrush.click();
     viewer.brush.onStroke([[4, 5, 6]]);
+    await settled();
     assert.deepEqual(calls[1][0].strokes.map(s => s.radius_mm), [3, 7]);
     el.furUndo.click();
+    await settled();
     assert.equal(calls[2][0].strokes.length, 1);
     await el.furApply.click();
     assert.equal(el.furSide.value, 'brush');
@@ -196,4 +200,56 @@ test('fuzzy skin uses face paint and leaves the strand settings out of the recip
     change('furStyle', 'bumps');
     await el.furPreview.click();
     assert.equal(calls[2][0].length_mm, 1);
+});
+
+test('an apply that finishes after the card was closed is still shown', async () => {
+    const { el, fur, window } = editor();
+    let release;
+    window.pywebview.api.apply_fur = async (areas, scale_unit, id) => {
+        await new Promise(resolve => { release = resolve; });
+        return { success: true, state_id: id + 1, fur_recipe: { areas, scale_unit } };
+    };
+    const applying = el.furApply.click();
+    el.furFold.open = false;
+    el.furFold.toggle();
+    release();
+    await applying;
+    assert.equal(fur.applied(), true);
+    let sent;
+    window.pywebview.api.apply_fur = async (areas, scale_unit, id) => { sent = id; return { success: false, error: 'x' }; };
+    await el.furApply.click();
+    assert.equal(sent, 8);
+});
+
+test('quick strokes are previewed one at a time and the last draft is the one drawn', async () => {
+    const { el, change, viewer, window } = editor();
+    let running = 0, most = 0;
+    const sent = [];
+    window.pywebview.api.fur_preview = async areas => {
+        sent.push(areas[0].strokes.length);
+        most = Math.max(most, ++running);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        running--;
+        return { success: true, shape: [], areas: [], warnings: [] };
+    };
+    change('furSide', 'brush');
+    el.furBrush.click();
+    for (let i = 0; i < 6; i++) viewer.brush.onStroke([[i, 0, 0]]);
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(most, 1);
+    assert.deepEqual(sent, [1, 6]);
+});
+
+test('a recipe applied outside the window reads as the engine prints it', async () => {
+    const { el, change, calls, fur } = editor();
+    fur.refresh({ state_id: 9, fur_recipe: { scale_unit: 'mm', areas: [
+        { side: '+z', style: 'bumps' },
+        { part: 1, style: 'hair', strokes: [{ points: [[0, 0, 0]], radius_mm: 3 }] }] } });
+    assert.deepEqual([el.furLength.value, el.furRoot.value, el.furTip.value], [1, 1.6, 0.6]);
+    const [bumps, hair] = fur.snapshot().areas;
+    assert.deepEqual([bumps.name, hair.name, hair.length_mm, hair.density], ['Fur 1', 'Fur 2', 20, 25]);
+    el.furAdd.click();
+    change('furSide', '+x');
+    await el.furPreview.click();
+    assert.ok(calls.at(-1).every(a => Number.isInteger(a.order)));
 });

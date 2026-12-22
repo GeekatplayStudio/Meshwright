@@ -92,10 +92,11 @@ def test_brush_and_units(tmp_path):
 
 def test_solid_quills_meet_body_without_shared_volume():
     m = pytest.importorskip("manifold3d")
-    from engine.fur import solids
+    from engine.fur import arrays, printable_parts
     mesh, owners = fixture_mesh()
     plans = plan(mesh, owners, [area(12)])
-    [(vertices, faces)] = solids(mesh, plans, 1)
+    [[quill]] = printable_parts(mesh, plans, 1).values()
+    vertices, faces = arrays(quill)
     body = m.Manifold.cube((10, 10, 10), True)
     quills = m.Manifold(m.Mesh(vert_properties=vertices.copy(), tri_verts=faces.copy()))
     assert quills.volume() > 0
