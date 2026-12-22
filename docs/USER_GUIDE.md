@@ -1107,7 +1107,10 @@ Then **export as 3MF** with **Export colour 3MF** at the bottom of the card. Bam
 have selected there, using its filaments in the order shown in the card — *load these in this
 order: 1 blue, 2 white, 3 red*. If the slicer's colours look different, that is only its filament
 list: set them to match, or press **Sync** to read the real spools off the printer. Open the
-3MF in Meshwright again and it shows the colours you exported it with. OBJ keeps
+3MF in Meshwright again and it shows the colours you exported it with. Bambu Studio may note that
+*the 3mf is not from Bambu Lab* and loads *geometry data and color data only*: that is expected, as
+the file holds the model, its painting and which filament each part uses, and the print settings
+stay your own. OBJ keeps
 the colours for other programs. An STL saved here remembers its colours for Meshwright itself — open it again and they are back — but slicers do not read colour from an STL, so print from the 3MF.
 
 ### Full colour: mixing C, M, Y, white and black

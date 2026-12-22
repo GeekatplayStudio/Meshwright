@@ -79,8 +79,14 @@ def test_an_ordinary_3mf_still_holds_32_filaments_and_project_settings_never_cla
     with pytest.raises(ValueError, match="at most 32"):
         CE.write_3mf(mesh, np.ones(12, int), palette, str(tmp_path / "a.3mf"))
     with pytest.raises(ValueError, match="must not say it was made by Bambu Studio"):
-        CE.write_3mf(mesh, np.ones(12, int), palette[:2], str(tmp_path / "b.3mf"), project_settings={})
+        CE.write_3mf(mesh, np.ones(12, int), palette[:2], str(tmp_path / "b.3mf"), project_settings={},
+                     application="BambuStudio-01.10.00.00")
     assert not os.listdir(tmp_path)
+    # Meshwright's own label, the default, may carry them.
+    CE.write_3mf(mesh, np.ones(12, int), palette[:2], str(tmp_path / "c.3mf"), project_settings={})
+    with zipfile.ZipFile(tmp_path / "c.3mf") as archive:
+        assert CE.PROJECT_SETTINGS in archive.namelist()
+        assert f'name="Application">{CE.APPLICATION}<' in archive.read("3D/3dmodel.model").decode()
 
 
 # ====================================================================== fine recipes

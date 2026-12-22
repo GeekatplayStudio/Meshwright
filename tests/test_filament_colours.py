@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine import colour_export as CE
 from engine import filament_colours as FC
+from engine.version import __version__
 from engine.preview import build_mesh_preview
 from engine.service import MeshService, ServiceError
 
@@ -234,7 +235,9 @@ def test_the_3mf_paints_every_triangle_with_its_filament(tmp_path):
         assert sorted(archive.namelist()) == ["3D/3dmodel.model", CE.PALETTE_ENTRY,
                                               "[Content_Types].xml", "_rels/.rels"]
         xml = archive.read("3D/3dmodel.model").decode("utf-8")
-    assert '<metadata name="Application">BambuStudio-' in xml
+    # Says who made it: claiming Bambu Studio only made it warn of an "old Bambu Studio" file.
+    assert f'<metadata name="Application">Meshwright-{__version__}</metadata>' in xml
+    assert "BambuStudio-" not in xml
     assert 'name="Tom &amp; Jerry"' in xml
     painted = re.findall(r'<triangle v1="\d+" v2="\d+" v3="\d+"(?: paint_color="(\w+)")?/>', xml)
     assert len(painted) == len(mesh.faces)
@@ -244,6 +247,28 @@ def test_the_3mf_paints_every_triangle_with_its_filament(tmp_path):
     back = trimesh.load(path, force="mesh")
     assert len(back.faces) == len(mesh.faces) and back.is_watertight
     assert np.allclose(back.bounds, mesh.bounds, atol=1e-5)
+
+
+def test_every_painted_3mf_says_meshwright_made_it_and_still_names_each_part_filament(tmp_path):
+    # Bambu Studio reads paint_color and model_settings.config whoever wrote the file; the
+    # label only decides which notice it shows, and "old Bambu Studio" was the wrong one.
+    from engine import material_areas as MA
+    mesh = trimesh.creation.box((10.0, 10.0, 10.0))
+    part = {"vertices": mesh.vertices, "faces": mesh.faces, "states": np.full(12, 2), "name": "Shell",
+            "filament": 2, "hex": "#C9378C"}
+    paths = [tmp_path / "plain.3mf", tmp_path / "parts.3mf", tmp_path / "skins.3mf"]
+    CE.write_3mf(mesh, np.full(12, 2), [{"hex": "#009BC3"}, {"hex": "#C9378C"}], str(paths[0]))
+    CE.write_parts_3mf([part], [{"hex": "#009BC3"}, {"hex": "#C9378C"}], str(paths[1]))
+    MA.write_3mf([part], str(paths[2]))
+    for path in paths:
+        with zipfile.ZipFile(path) as archive:
+            model = archive.read("3D/3dmodel.model").decode("utf-8")
+            settings = archive.read("Metadata/model_settings.config").decode("utf-8") \
+                if "Metadata/model_settings.config" in archive.namelist() else ""
+        assert re.search(r'name="Application">([^<]*)<', model).group(1) == f"Meshwright-{__version__}", path.name
+        assert "BambuStudio-" not in model and CE.PROJECT_SETTINGS not in str(archive.namelist())
+        if path is not paths[0]:
+            assert 'key="extruder" value="2"' in settings, path.name
 
 
 def test_up_to_32_filaments_reduce_export_and_read_back(tmp_path):

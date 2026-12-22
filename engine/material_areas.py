@@ -525,7 +525,7 @@ def write_3mf(parts, path: str, name: str = "", whole=None) -> int:
                     '<model unit="millimeter" xml:lang="en-US" '
                     'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
                     'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">\n'
-                    f' <metadata name="Application">{CE.BAMBU_APPLICATION}</metadata>\n'
+                    f' <metadata name="Application">{CE.APPLICATION}</metadata>\n'
                     ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n'
                     f' <metadata name="Title">{quoteattr(name)[1:-1]}</metadata>\n'
                     ' <metadata name="Designer">Meshwright</metadata>\n'

@@ -31,6 +31,7 @@ from xml.sax.saxutils import quoteattr
 import numpy as np
 
 from engine import filament_colours as FC
+from engine.version import __version__
 
 # Triangles are written in blocks so a five-million-face model streams into the
 # archive instead of being built as one string of several hundred megabytes.
@@ -76,10 +77,12 @@ PRUSA_SPECTRUM = "Metadata/Prusa_Slicer_full_spectrum.json"
 # full-colour export, with the three keys Bambu Studio reads from a 3MF it did not make
 # itself (see write_3mf).
 PROJECT_SETTINGS = "Metadata/project_settings.config"
-# What the Application metadata says by default. "BambuStudio-" is what made older
-# builds treat paint_color as their own painting; a file that says it must not also
-# carry project settings, which Bambu Studio would then load as a whole project.
-BAMBU_APPLICATION = "BambuStudio-01.10.00.00"
+# What the Application metadata says: the program that really made the file. Bambu Studio
+# (1.8 to 2.9.2 at least) and Orca Slicer read paint_color and each part's filament from any
+# 3MF, whoever made it; claiming "BambuStudio-<version>" only made Bambu Studio warn that the
+# file came from an old Bambu Studio (bbs_3mf.cpp and Plater.cpp, read, not copied). A file
+# that does claim it must not carry project settings, which would load as a whole project.
+APPLICATION = f"Meshwright-{__version__}"
 
 
 def paint_code(slot: int) -> str:
@@ -258,7 +261,7 @@ class _Writer:
             raise self._error
 
 
-def _write_model(put, name, vertices, faces, slots, lines, application=BAMBU_APPLICATION, objects=None,
+def _write_model(put, name, vertices, faces, slots, lines, application=APPLICATION, objects=None,
                  prusa_version=0):
     """
     The model part's text, handed to `put` a block at a time. `objects`: optional
@@ -273,8 +276,6 @@ def _write_model(put, name, vertices, faces, slots, lines, application=BAMBU_APP
         'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
         'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"'
         + (' xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"' if prusa_version else '') + '>\n'
-        # The "BambuStudio-" prefix is what makes the slicer read paint_color
-        # as its own painting rather than ignore an attribute it does not know.
         f' <metadata name="Application">{quoteattr(application)[1:-1]}</metadata>\n'
         ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n'
         + (f' <metadata name="slic3rpe:MmPaintingVersion">{int(prusa_version)}</metadata>\n'
@@ -351,7 +352,7 @@ def write_3mf(mesh, slots, palette, path: str, name: str = "", paint_all: bool =
     `objects`: optional lists of face numbers, one per part, each written as an object
     of its own, so the slicer can place the parts on the plate (or plates) one by one.
     """
-    application = BAMBU_APPLICATION if application is None else str(application)
+    application = APPLICATION if application is None else str(application)
     if (project_settings is not None or prusa_spectrum is not None) and application.startswith("BambuStudio-"):
         raise ValueError("A 3MF with project settings must not say it was made by Bambu Studio.")
     if project_settings is not None and prusa_spectrum is not None:
@@ -445,7 +446,7 @@ def write_parts_3mf(parts, palette, path: str, name: str = "", mixed: dict | Non
     filaments, the rest being mixes, which a part cannot be given as its own). `whole` (part, faces): that part's first
     faces are the model as it was, so Meshwright opens the file as that model again.
     """
-    application = BAMBU_APPLICATION if application is None else str(application)
+    application = APPLICATION if application is None else str(application)
     if project_settings is not None and application.startswith("BambuStudio-"):
         raise ValueError("A 3MF with project settings must not say it was made by Bambu Studio.")
     if not parts:
