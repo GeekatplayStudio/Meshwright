@@ -2,7 +2,7 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
-## [Unreleased]
+## [2.30.3] - 2026-12-22
 
 **Fur starts from settings that work, and can grow on one colour of the model.**
 
