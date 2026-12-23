@@ -1167,7 +1167,8 @@ async def fur_preview(ctx: Context, areas: list[dict] | None = None, scale_unit:
     """Count solid strands without changing the model. Supply ordered areas, last wins. Omit areas to use applied fur.
     Example [{"side":"+z","style":"porcupine","density":10,"length_mm":6,"colour":"#975D3B"}].
     Select with side (+x,-x,+y,-y,+z,-z), angle (degrees from side, default 45), part (1-based),
-    only (colour range or filament as recolour), or points (model XYZ) with radius_mm. Omit selectors
+    only (colour range or filament as recolour), or points (model XYZ) with radius_mm. fill
+    ({"filament": n}) covers all of that filament, alone or with brush strokes. Omit selectors
     for the whole model (strands that would reach below the plate are left off). Other fields: name, root_mm and tip_mm (diameters), seed,
     spread (placement, 0 evenly spaced to 1 random; default 1, toothbrush 0) and vary (0 every strand
     full length to 1, each strand between (1 - vary) and full length; default 0). Styles: bumps,

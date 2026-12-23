@@ -57,6 +57,9 @@ class FurMixin:
             stroke[nearest[gap <= radius + reach]] = True
             mask &= stroke
         if not mask.any():
+            if a.get("filled"):
+                raise ValueError(f'No part of the model is filament {a["only"]["filament"]} now. '
+                                 "Pick another colour under On colour and grow the fur again.")
             if "only" in a:
                 raise ValueError("Nothing in this fur area is on the colour it keeps to. Paint over that colour, "
                                  "or choose Any colour under On colour.")
@@ -170,7 +173,8 @@ class FurMixin:
             specs = []
             allowed = {"side", "angle", "part", "only", "points", "radius_mm", "name", "style",
                        "layer_mm", "first_layer_mm", "line_mm", "material", "price_per_kg",
-                       "length_mm", "root_mm", "tip_mm", "density", "spread", "vary", "seed", "colour", "strokes", "order"}
+                       "length_mm", "root_mm", "tip_mm", "density", "spread", "vary", "seed", "colour", "strokes", "order",
+                       "fill"}
             try:
                 passes = []
                 def queue(order, owner, selection):
@@ -190,6 +194,13 @@ class FurMixin:
                     if a.get("material", "") not in ("", *cost.MATERIALS):
                         raise ValueError("Choose a known filament material or leave it empty to use the body material.")
                     fur._number(a.get("price_per_kg", 0), "Price per kg", 0, 100000)
+                    # All of one filament, kept as the area's own: brush strokes add to it.
+                    fill = a.get("fill")
+                    if fill is not None:
+                        if (not isinstance(fill, dict) or set(fill) != {"filament"} or type(fill["filament"]) is not int
+                                or any(key in a for key in ("side", "part", "points"))):
+                            raise ValueError('Give a fill as {"filament": n}, alone or with brush strokes.')
+                        queue(a.get("order", i), i, {"only": fill, "filled": True})
                     if "strokes" in a:
                         strokes = a["strokes"]
                         if (not isinstance(strokes, list) or not strokes or len(strokes) > 2000
@@ -206,7 +217,7 @@ class FurMixin:
                             if count > 2000:
                                 raise ValueError("Use at most 2,000 points per brush area.")
                             queue(stroke.get("order", i), i, {**a, **stroke})
-                    else:
+                    elif fill is None:
                         queue(a.get("order", i), i, a)
                     specs.append(dict(a, id=i, name=name, colour=colour))
                 # Each stroke only replaces the faces it touches, even when returning to an older area.

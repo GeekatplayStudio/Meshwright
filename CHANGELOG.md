@@ -2,6 +2,20 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+
+**The fur preview stays on screen, and a colour fill stays when you paint.**
+
+### Changed
+- **The fur you preview stays visible while you paint and change settings.** Starting the brush, a
+  stroke, the density slider, a chip or any setting used to put the strands away until the next preview
+  was ready. They now stay, and the new strands replace them when they are placed. Changing a setting
+  no longer stops the brush.
+- **Grow fur on all of this colour stays with the area.** Painting afterwards used to replace the fill with
+  just your strokes. Now strokes, made before or after, add to it, anywhere or on the colour a chip
+  picks, and Undo stroke leaves the fill. Choose another **Where** to take it away. Assistants can give
+  the same as `fill` (`{"filament": n}`) on a fur area.
+
 ## [2.30.3] - 2026-12-22
 
 **Fur starts from settings that work, and can grow on one colour of the model.**

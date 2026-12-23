@@ -408,38 +408,78 @@ test('a colour chip keeps the fur to that filament, and Any colour lets it go an
     assert.ok(!('only' in calls.at(-1)[0]));
 });
 
-test('grow fur on all of a colour: the area is that colour, and painting turns it back to strokes', async () => {
+test('grow fur on all of a colour: the fill stays, and strokes add to it anywhere', async () => {
     const { el, calls, viewer, fur } = editor();
     chip(el, 1);
     el.furFill.click();
     await tick();
-    const sent = calls.at(-1)[0];
-    assert.deepEqual(sent.only, { filament: 1 });
-    assert.ok(!('side' in sent) && !('strokes' in sent));
+    let sent = calls.at(-1)[0];
+    assert.deepEqual(sent.fill, { filament: 1 });
+    assert.ok(!('side' in sent) && !('strokes' in sent) && !('only' in sent));
     assert.equal(el.furSide.value, 'colour');
-    assert.equal(el.furOn.children[0].disabled, true);              // Any colour would cover the whole model
-    assert.equal(el.furFill.disabled, true);
-    assert.match(el.furOnHint.textContent, /all of filament 1 \(White\)/);
+    assert.equal(el.furOn.children[0]['aria-checked'], 'true');     // the brush is back on Any colour
+    assert.equal(el.furFill.disabled, true);                        // filament 1 is filled already
+    assert.match(el.furOnHint.textContent, /all of filament 1 \(White\)\. Paint on the model to add more anywhere/);
     el.furBrush.click();
-    assert.match(el.furBannerText.textContent, /^Painting Fur 1 on filament 1 \(White\)/);
+    assert.equal(el.furPreview.textContent, 'Hide fur');            // starting the brush leaves the fur shown
+    assert.match(el.furBannerText.textContent, /^Painting Fur 1:/);
+    viewer.brush.onStroke([[0, 0, 0]]);
+    assert.equal(el.furPreview.textContent, 'Hide fur');            // and so does a stroke while it is placed
+    await tick();
+    sent = calls.at(-1)[0];
+    assert.deepEqual([sent.fill, sent.strokes.length], [{ filament: 1 }, 1]);
+    assert.match(el.furOnHint.textContent, /and your strokes/);
+    el.furUndo.click();                                             // the last stroke back: the fill is left
+    await tick();
+    assert.deepEqual([calls.at(-1)[0].fill, 'strokes' in calls.at(-1)[0]], [{ filament: 1 }, false]);
+    assert.equal(fur.snapshot().areas[0].side, 'colour');
+});
+
+test('a fill made after painting keeps the strokes, and another Where takes the fill away', async () => {
+    const { el, change, calls, viewer, fur } = editor();
+    change('furSide', 'brush');
+    el.furBrush.click();
     viewer.brush.onStroke([[0, 0, 0]]);
     await tick();
-    assert.deepEqual([calls.at(-1)[0].strokes.length, calls.at(-1)[0].only], [1, { filament: 1 }]);
-    assert.equal(fur.snapshot().areas[0].side, 'brush');
+    chip(el, 2);
+    el.furFill.click();
+    await tick();
+    assert.deepEqual([calls.at(-1)[0].fill, calls.at(-1)[0].strokes.length], [{ filament: 2 }, 1]);
+    change('furSide', '+x');
+    assert.ok(!('fill' in fur.snapshot().areas[0]));
 });
 
-test('choosing All of one colour under Where starts on the first filament', () => {
+test('choosing All of one colour under Where fills the chosen colour, or the first', () => {
     const { el, change, fur } = editor();
     change('furSide', 'colour');
-    assert.deepEqual(fur.snapshot().areas[0].only, { filament: 1 });
+    assert.deepEqual(fur.snapshot().areas[0].fill, { filament: 1 });
+    change('furSide', '+z');
+    chip(el, 2);
+    change('furSide', 'colour');
+    const a = fur.snapshot().areas[0];
+    assert.deepEqual([a.fill, 'only' in a], [{ filament: 2 }, false]);
 });
 
-test('a colour area applied by an assistant reads back as All of one colour', () => {
+test('a colour fill reads back as All of one colour, also one saved as a filament limit', () => {
     const { el, fur } = editor();
     fur.refresh({ state_id: 9, fur_recipe: { scale_unit: 'mm', areas: [{ only: { filament: 2 }, style: 'bumps' }] } });
-    assert.equal(el.furSide.value, 'colour');
-    assert.equal(el.furOn.children.find(b => b.dataset.slot === '2')['aria-checked'], 'true');
-    assert.equal(fur.snapshot().areas[0].side, 'colour');
+    let a = fur.snapshot().areas[0];
+    assert.deepEqual([a.side, a.fill, 'only' in a], ['colour', { filament: 2 }, false]);
+    fur.refresh({ state_id: 10, fur_recipe: { scale_unit: 'mm', areas: [
+        { fill: { filament: 1 }, strokes: [{ points: [[0, 0, 0]], radius_mm: 3, order: 4 }] }] } });
+    a = fur.snapshot().areas[0];
+    assert.deepEqual([a.side, a.fill], ['brush', { filament: 1 }]);
+});
+
+test('a setting changed while the fur is shown places it again without putting it away or stopping the brush', async () => {
+    const { el, change, calls, viewer } = editor();
+    await el.furPreview.click();
+    el.furBrush.click();
+    change('furDensity', '20');
+    assert.equal(el.furPreview.textContent, 'Hide fur');
+    assert.equal(el.furBrush.textContent, 'Stop painting');
+    await tick();
+    assert.equal(calls.at(-1)[0].density, 20);
 });
 
 test('a draft over the strand limit is previewed at the density that fits, and the slider shows it', async () => {

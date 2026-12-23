@@ -1349,7 +1349,12 @@ over another area takes that part over. **Undo stroke** takes back the last stro
 **On one colour.** When the model has filament colours, **On colour** shows them as chips, as
 *Replace colour* does in *Filament colours*. Pick one and the brush paints fur only on that colour.
 Or press **Grow fur on all of this colour** to cover every part of the model in that colour at once,
-with no painting (**Where** then reads *All of one colour*). **Any colour** lifts the limit.
+with no painting (**Where** then reads *All of one colour*). The fill stays with the area: brush
+strokes, made before or after, add to it, anywhere or on the colour you pick. **Any colour** lifts
+the brush's limit, and choosing another **Where** takes the fill away.
+
+The fur you preview stays on screen while you paint and change settings: each stroke or change
+places the strands again, and the new ones replace the old when they are ready.
 
 **How dense** sits under Where: strands per cm², up to 5,000 strands across all areas. If a stroke
 or a setting would ask for more, the preview shows the area at the highest density that fits, moves

@@ -115,12 +115,13 @@
     };
 
     /* "On colour": the body's filaments as chips, as Replace colour shows them in Filament colours.
-       A chip keeps the brush to that colour; the button grows fur on all of it at once. */
+       A chip keeps the brush to that colour; the button grows fur on all of it at once, and that
+       fill stays the area's own while strokes add to it. */
     function renderOn(area, disabled) {
         const list = filaments();
         const box = $('furOn');
         const slot = onSlot(area);
-        const fill = area?.side === 'colour';
+        const fill = area?.fill?.filament;
         const sig = list.map(e => e.slot + ':' + e.hex + ':' + e.name).join(',') + '|' + (slot === -1);
         if (box.dataset.sig !== sig) {
             const chip = (value, hex, label, title) => {
@@ -152,15 +153,17 @@
             b.classList.toggle('active', on);
             b.setAttribute('aria-checked', on ? 'true' : 'false');
             b.tabIndex = on ? 0 : -1;
-            // All of one colour needs a colour; an assistant's range is only shown.
-            b.disabled = disabled || value === -1 || (value === 0 && fill);
+            // An assistant's range is only shown.
+            b.disabled = disabled || value === -1;
         }
-        $('furFill').disabled = disabled || slot < 1 || fill;
+        $('furFill').disabled = disabled || slot < 1 || fill === slot;
         const option = $('furSide').querySelector?.('option[value="colour"]');
         if (option) option.disabled = !list.length;
         $('furOnHint').textContent = !list.length
             ? 'To grow fur on one colour, give the model filament colours first, in Filament colours.'
-            : fill ? 'This area covers all of ' + filamentWords(slot) + '. Paint on the model to keep only your strokes instead.'
+            : fill ? 'This area covers all of ' + filamentWords(fill) + (area.strokes.length ? ', and your strokes' : '')
+                + '. Paint on the model to add more' + (slot > 0 ? ' on ' + filamentWords(slot) : ' anywhere')
+                + '. Choose another Where to take the fill away.'
                 : 'Pick a colour: the brush then paints only on it, or grow fur on all of it at once.';
     }
 
@@ -195,8 +198,11 @@
         }
     }
 
-    function invalidate() {
+    /* The draft changed. With `keep`, fur on screen stays there until the next preview replaces
+       it, so painting and settings never blink it away; without, it is put away now. */
+    function invalidate(keep) {
         revision++;
+        if (keep && visible) return;
         preview = null;
         if (visible) window.viewer.hideParts();
         $('furPreview').textContent = 'Preview fur';
@@ -315,9 +321,16 @@
             applied = !!recipe?.areas.length;
             areas = [];
             order = 0;
-            const initial = recipe ? recipe.areas.map((a, i) => ({ ...fresh(), ...engineDefaults(a, i), ...a,
-                side: a.strokes ? 'brush' : a.side || (onSlot(a) > 0 && !('part' in a) && !('points' in a) ? 'colour' : '') }))
-                : [fresh()];
+            const initial = recipe ? recipe.areas.map((a, i) => {
+                const area = { ...fresh(), ...engineDefaults(a, i), ...a };
+                // A colour area saved by 2.30.3 was its filament as `only`: the same faces as a fill.
+                if (!a.fill && !a.strokes && !a.side && !('part' in a) && !('points' in a) && onSlot(a) > 0) {
+                    area.fill = a.only;
+                    delete area.only;
+                }
+                area.side = a.strokes ? 'brush' : a.side || (area.fill ? 'colour' : '');
+                return area;
+            }) : [fresh()];
             for (const a of initial) {
                 order = Math.max(order, a.order, ...a.strokes.map(s => s.order || 0));
             }
@@ -341,8 +354,10 @@
             note('This stroke exceeds 2,000 points. Use a larger brush or undo a stroke.');
             return;
         }
-        // Painting an area makes it a painted one: from a side, its strokes start here.
-        if (area.side !== 'brush') {
+        // Painting an area makes it a painted one: from a side, its strokes start here. A colour
+        // fill stays, and the strokes add to it.
+        if (area.side === 'colour') area.side = 'brush';
+        else if (area.side !== 'brush') {
             area.side = 'brush';
             area.strokes = [];
             chosen(area);
@@ -358,7 +373,6 @@
         if (painting()) { stop(); return; }
         if (!(brushRadius() > 0)) { note('Open a model to paint on.'); return; }
         window.meshwrightColour?.stopBrush();
-        invalidate();
         window.viewer.setBrush({ mode: 'paint', radius: brushRadius(), colour: current().colour, onStroke: stroke });
         $('furBrush').textContent = 'Stop painting';
         $('furBrush').setAttribute('aria-pressed', 'true');
@@ -373,6 +387,7 @@
             // All of one colour is its `only` alone; an area an assistant chose by part, colour or
             // points has no side of its own either.
             if (!a.side || a.side === 'colour') delete a.side;
+            if (!a.fill) delete a.fill;
             if (a.style === 'fuzzy') { delete a.length_mm; delete a.density; }
             if (!a.material || a.style === 'fuzzy') delete a.material;
             if (!a.price_per_kg || a.style === 'fuzzy') delete a.price_per_kg;
@@ -396,8 +411,8 @@
         // One preview at a time: strokes made while one is counted are drawn together by the next.
         if (action === 'preview' && previewing) { again = true; return; }
         const empty = areas.find(a => a.side === 'brush' && !a.strokes.length);
-        if (empty) { note('Paint ' + empty.name + ' or choose a side first.'); return; }
-        invalidate();
+        if (empty) { invalidate(); note('Paint ' + empty.name + ' or choose a side first.'); return; }
+        invalidate(action === 'preview');
         const token = revision;
         const list = recipe();
         if (action === 'preview') { previewing = true; previewToken = token; }
@@ -410,7 +425,11 @@
             // An apply changed the model whatever became of the draft meanwhile: always shown.
             if (res?.stale || (action !== 'apply' && revision !== token)) return;
             if (res?.canceled) { note(''); return; }
-            if (!res?.success) { note(res?.error || 'Could not generate fur.'); return; }
+            if (!res?.success) {
+                if (action === 'preview') invalidate();     // the fur shown no longer matches the draft
+                note(res?.error || 'Could not generate fur.');
+                return;
+            }
             if (action === 'apply') {
                 window.meshwright.showModel(res, { keepView: true, paintOnly: true });
                 note(list.length ? 'Areas applied. Use Undo to restore the previous settings.' : 'All fur removed.');
@@ -432,7 +451,10 @@
                     + (a.span_mm ? ' Span ' + a.span_mm.map(n => n.toFixed(1)).join(' to ') + ' mm.' : '')),
                 ...res.warnings].filter(Boolean).join(' '));
         } catch (err) {
-            if (revision === token || action === 'apply') note(err.message || 'Could not generate fur.');
+            if (revision === token || action === 'apply') {
+                if (action === 'preview') invalidate();
+                note(err.message || 'Could not generate fur.');
+            }
         } finally {
             if (action !== 'preview') { busy = false; render(); }
             else {
@@ -473,10 +495,9 @@
         for (const [id, field] of Object.entries(fields)) {
             const input = $('fur' + id);
             input.addEventListener('change', () => {
-                // A slider let go while the fur was shown shows it again with the new setting.
-                const again = visible && input.type === 'range';
-                invalidate();
-                stop();
+                // A change while the fur is shown shows it again with the new setting, and painting goes on.
+                const again = visible;
+                invalidate(again);
                 const a = current();
                 a[field] = ['number', 'range'].includes(input.type) ? Number(input.value) : input.value;
                 if (field === 'style') {
@@ -489,14 +510,15 @@
                 }
                 if (field === 'side') {
                     chosen(a);
-                    // All of one colour starts on the first filament, until a chip says which.
-                    if (a.side === 'colour' && onSlot(a) < 1) {
-                        const first = filaments()[0];
-                        if (first) a.only = { filament: Number(first.slot) };
+                    if (a.side === 'colour') {
+                        // All of one colour: the chip's colour, or the first filament until a chip says which.
+                        const slot = onSlot(a) > 0 ? onSlot(a) : Number(filaments()[0]?.slot);
+                        if (slot > 0) { a.fill = { filament: slot }; delete a.only; }
                         else a.side = '+z';
-                    }
+                    } else delete a.fill;
                 }
                 render();
+                pushBrush();
                 if (again) run('preview');
             });
         }
@@ -510,8 +532,7 @@
         });
         $('furDensitySlide').addEventListener('change', () => {
             const again = visible;
-            invalidate();
-            stop();
+            invalidate(again);
             current().density = toDensity(Number($('furDensitySlide').value));
             render();
             if (again) run('preview');
@@ -542,8 +563,8 @@
             const b = e.target.closest?.('button[data-slot]');
             const slot = Number(b?.dataset.slot);
             if (!b || b.disabled || slot < 0) return;
-            const again = visible || current().side === 'colour';
-            invalidate();
+            const again = visible;
+            invalidate(again);
             const a = current();
             if (slot) a.only = { filament: slot };
             else delete a.only;
@@ -551,16 +572,19 @@
             pushBrush();
             if (again) run('preview');
         });
-        // Grow fur on all of the chosen colour: the area becomes that colour, strokes and all.
+        // Grow fur on all of the chosen colour. The fill is the area's own: strokes made before or
+        // after add to it, and the chips go back to Any colour, so painting can add anywhere.
         $('furFill').addEventListener('click', () => {
             const a = current();
-            if ($('furFill').disabled || onSlot(a) < 1) return;
-            invalidate();
-            stop();
-            a.side = 'colour';
-            a.strokes = [];
+            const slot = onSlot(a);
+            if ($('furFill').disabled || slot < 1) return;
+            invalidate(true);
             chosen(a);
+            a.fill = { filament: slot };
+            delete a.only;
+            a.side = a.strokes.length ? 'brush' : 'colour';
             render();
+            pushBrush();
             run('preview');
         });
         $('furBannerStop').addEventListener('click', stop);
@@ -588,11 +612,14 @@
             render();
         });
         $('furRemove').addEventListener('click', () => {
-            invalidate();
-            stop();
+            const again = visible && areas.length > 1;
+            invalidate(again);
             areas.splice(selected, 1);
             selected = Math.max(0, Math.min(selected, areas.length - 1));
+            if (!areas.length) stop();
             render();
+            pushBrush();
+            if (again) run('preview');
         });
         $('furFold').addEventListener('toggle', () => {
             if (!$('furFold').open) { stop(); invalidate(); again = false; }
@@ -601,10 +628,14 @@
         $('selUnit').addEventListener('change', () => { invalidate(); stop(); });
         $('furBrush').addEventListener('click', start);
         $('furUndo').addEventListener('click', () => {
-            current().strokes.pop();
-            invalidate();
+            const a = current();
+            a.strokes.pop();
+            // The last stroke taken back from a fill leaves the fill.
+            if (!a.strokes.length && a.fill) a.side = 'colour';
+            const again = a.strokes.length > 0 || !!a.fill;
+            invalidate(again);
             render();
-            if (current().strokes.length) run('preview');
+            if (again) run('preview');
         });
         // A second click while the same draft is being placed is not a second preview.
         $('furPreview').addEventListener('click', () => {
