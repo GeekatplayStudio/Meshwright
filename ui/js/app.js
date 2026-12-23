@@ -988,7 +988,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (ctrl && !e.shiftKey && k === 'z') { e.preventDefault(); fire('btnUndo'); }
         else if (ctrl && (k === 'y' || (e.shiftKey && k === 'z'))) { e.preventDefault(); fire('btnRedo'); }
-        else if (ctrl && k === 'o') { e.preventDefault(); fire('btnOpen'); }
+        else if (ctrl && k === 'o') { e.preventDefault(); if (!window.meshwrightDetached) fire('btnOpen'); }   // a model's own window opens nothing
         else if (ctrl && e.shiftKey && k === 's') { e.preventDefault(); fire('btnReport'); }
         else if (ctrl && k === 's') { e.preventDefault(); fire('btnExport'); }
         else if (ctrl && k === 'r') { e.preventDefault(); fire('btnRepair'); }

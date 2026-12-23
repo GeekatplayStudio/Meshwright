@@ -436,3 +436,15 @@ test('closing asks about cuts drawn and not made, and says how many', () => {
     assert.match(app, /target = keepingCuts\(target\);/, 'nor does another file take the place of a tab with cuts drawn on it');
     assert.match(app, /load_demo_model\(keepingCuts\('new'\)\)/);
 });
+
+/* ---------------------------------------------------------------- a window of its own */
+test('a tab dragged well above or below the strip, or out of the window, is torn off', () => {
+    const box = { top: 40, bottom: 71, left: 0, right: 1200 };
+    const view = { w: 1380, h: 860 };
+    assert.equal(logic.tornOff(box, 300, 60, view), false, 'along the strip: a reorder');
+    assert.equal(logic.tornOff(box, 300, 130, view), false, 'just below: still a reorder');
+    assert.equal(logic.tornOff(box, 300, 160, view), true, 'down into the view');
+    assert.equal(logic.tornOff(box, 300, -5, view), true, 'above the window');
+    assert.equal(logic.tornOff(box, 1400, 60, view), true, 'off the right edge');
+    assert.equal(logic.tornOff(null, 300, 500, view), false);
+});

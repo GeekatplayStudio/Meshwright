@@ -185,6 +185,20 @@ If one model's saved copy is damaged (for example a file in it was deleted or cu
 left out and a message names it, says which file is wrong and where its files are kept; the other
 tabs still come back. Its original file is untouched, so you can open it again.
 
+**A model in a window of its own.** Drag a tab down out of the row of tabs, or press the small **⧉**
+beside its **×** (or <kbd>Alt</kbd>+<kbd>↓</kbd> on a focused tab), and that model opens in a window of
+its own. Put the window on another screen and work on both models side by side: everything in that
+window, from the panels to Undo, is about its model only. Its tab stays in the main window, in
+italics; clicking it brings the window to the front. **Back to main window** in that window's top bar,
+<kbd>Ctrl</kbd>+<kbd>W</kbd>, or simply closing the window puts the model back among the tabs, with
+everything done to it. Models are opened, batch-fixed and watched for from the main window. A file
+dropped on a model's own window opens in the main window. Closing the main window closes them all; the
+models come back as tabs the next time.
+
+**The window opens where you left it.** Meshwright remembers the main window's size and place, and
+whether it was maximized, and opens the same way next time. A model's own window opens where the last
+one was. If a screen is no longer there (a monitor unplugged), the window opens on a screen that is.
+
 Closing a tab yourself always deletes its saved copy: only the tabs open when Meshwright closed come
 back. Cuts drawn in **Draw cuts** and not made yet are not kept: closing their tab asks first, but
 closing Meshwright does not, so press **Make**, or **Save these cuts…**, before you close it. Models from Meshwright 2.2.0 left behind by a crash are still offered back as before.
@@ -1435,6 +1449,26 @@ Check that the wall stays attached and the strands stay separate after cooling.
 Try longer spans only if the shorter ones print cleanly. Choose **Bridge sample**
 in the Hair editor to copy the settings to the selected draft area. The strand count
 on your model depends on the size and shape of the painted patch.
+
+**Slicer settings.** Open **Slicer settings** at the bottom of the card, choose your slicer and press
+**Show the settings**. Meshwright lists what the slicer must be told for the areas you have, each with
+the reason. Hair needs the exact layer height, first layer and line width it was made with, supports
+off (they would fill the gap under the hair) and **Avoid crossing walls** on. Spikes, bristles and
+fuzzy areas need no special setting, only a look at the sliced preview, and the list says what to look
+for.
+
+A 3MF cannot carry these settings into Bambu Studio: it opens a 3MF from another program as shapes and
+colours only. So for **Bambu Studio, OrcaSlicer, Creality Print** and the other slicers built on them,
+**Save settings file…** writes a small settings file (a *process preset*). It starts from the slicer's
+own settings for the printer chosen in **Print check**, read from the slicer on your PC, and changes
+only the settings in the list. Use it once:
+
+1. In the slicer, choose **File → Import → Import Configs…** and pick the file.
+2. Choose the new process, named after the one it starts from with **- Meshwright fur** added, for
+   example *0.20mm Standard @BBL P3C - Meshwright fur*.
+3. Open the fur 3MF and slice it.
+
+For PrusaSlicer and other slicers, set the listed settings by hand.
 
 ## Skins and inside — several materials in one model
 

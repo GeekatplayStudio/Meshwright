@@ -646,7 +646,7 @@ the installed program is its own server:
 } }
 ```
 
-118 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+120 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once, from a ZIP or a web link), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
 retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, skins and an inside in filaments of their own, printer check and your own printers, a filament and resin guide, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and

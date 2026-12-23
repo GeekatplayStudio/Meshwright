@@ -1,5 +1,7 @@
 """Non-destructive fur preview and multipart export for the current model."""
+import contextlib
 import copy
+import json
 import os
 import re
 
@@ -124,6 +126,81 @@ class FurMixin:
             areas.pop(index - 1)
             self.apply_fur(areas, recipe["scale_unit"])
             return self.list_fur()
+
+    # ------------------------------------------------------------------ slicer settings
+    def fur_slicer_settings(self, areas=None, scale_unit="mm", slicer_id=""):
+        """
+        The slicer settings these fur areas need (engine/fur_slicer.py), and whether a
+        settings file can be written for the slicer `slicer_id` (its id from list_slicers).
+        Changes nothing.
+        """
+        from engine import fur_slicer
+        from engine import slicers as SL
+        summary = self._fur_run(areas, scale_unit, False, None)["areas"]
+        found = SL.get(slicer_id) if slicer_id else None
+        family = found["slicer"] if found else str(slicer_id or "").split("-")[0]
+        out = fur_slicer.settings(summary, family)
+        out.update(success=True, slicer=found["name"] if found else "",
+                   preset=bool(found) and family in fur_slicer.PRESET_SLICERS and bool(out["rows"]))
+        return out
+
+    def fur_settings_preset(self, areas=None, scale_unit="mm", slicer_id="", printer_id=""):
+        """
+        The process preset for `slicer_id` and the printer `printer_id`, built on that
+        slicer's own process for the printer: what Save slicer settings writes. Refuses,
+        in words, what it cannot do (no such slicer, no printer chosen, no process found).
+        """
+        from engine import fur_slicer, printers
+        from engine import slicers as SL
+        from engine.service import ServiceError
+        found = SL.get(slicer_id) if slicer_id else None
+        if found is None:
+            raise ServiceError("Choose the slicer you print with. Meshwright looks for its own settings "
+                               "for your printer there.")
+        if found["slicer"] not in fur_slicer.PRESET_SLICERS:
+            raise ServiceError(f"{found['name']} does not read a settings file of this kind. Set the settings "
+                               "listed under Slicer settings by hand.")
+        out = fur_slicer.settings(self._fur_run(areas, scale_unit, False, None)["areas"], found["slicer"])
+        if out["conflict"]:
+            raise ServiceError(out["conflict"])
+        if not out["rows"]:
+            raise ServiceError("These fur areas need no special slicer settings: print with your usual ones.")
+        machine = printers.find_or_refuse(printer_id) if printer_id else None
+        if not machine or (machine.get("technology") or "fdm") != "fdm":
+            raise ServiceError("Choose your filament printer under Print check first: the settings are made "
+                               "for its own process in the slicer.")
+        maker, model = str(machine.get("maker") or ""), str(machine.get("model") or "")
+        nozzle = float(machine.get("nozzle_mm") or 0.4)
+        layer = next((float(r["value"]) for r in out["rows"] if r["key"] == "layer_height"), None)
+        base = fur_slicer.find_base(fur_slicer.profile_roots(found["exe"]), maker, model, nozzle, layer)
+        if base is None:
+            raise ServiceError(f"{found['name']} has no settings of its own for the {maker} {model} with a "
+                               f"{nozzle:g} mm nozzle. Add the printer in {found['name']} first, or set the "
+                               "settings listed under Slicer settings by hand.")
+        name = fur_slicer.preset_name(base["name"])
+        return {"success": True, "preset": fur_slicer.preset(base, out["rows"], name), "name": name,
+                "base": base["name"], "slicer": found["name"], "rows": out["rows"], "notes": out["notes"]}
+
+    def export_fur_settings(self, path, areas=None, scale_unit="mm", slicer_id="", printer_id=""):
+        """Write the process preset (fur_settings_preset) as a JSON file at `path`."""
+        from engine.service import ServiceError
+        built = self.fur_settings_preset(areas, scale_unit, slicer_id, printer_id)
+        path = V.output_path(path, ".json")
+        temp = f"{path}.part"
+        try:
+            with open(temp, "w", encoding="utf-8") as handle:
+                json.dump(built["preset"], handle, indent=4)
+            os.replace(temp, path)
+        except OSError as exc:
+            with contextlib.suppress(OSError):
+                os.remove(temp)
+            raise ServiceError(f"The settings file could not be saved ({exc}). Choose another folder.") from exc
+        slicer = built["slicer"]
+        steps = [f"In {slicer}: File > Import > Import Configs…, and choose {os.path.basename(path)}.",
+                 f"Pick \"{built['name']}\" as the process (it is listed under your own presets).",
+                 "Open the fur 3MF and slice. The settings it changes are listed in the Fur card."]
+        return {"success": True, "output_path": path, "name": built["name"], "base": built["base"],
+                "slicer": slicer, "steps": steps, "rows": built["rows"]}
 
     def check_fur(self, areas=None, scale_unit="mm"):
         """Build what Save builds, and measure it, without writing: what it would refuse, refused now."""

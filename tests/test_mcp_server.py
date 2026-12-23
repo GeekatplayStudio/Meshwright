@@ -44,11 +44,12 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
         "batch_fix_folder", "batch_status", "batch_control",
         "preview_cuts", "cuts_savings", "check_motion", "make_cuts", "fit_strip", "fit_strip_current",
         "fit_strip_answer", "find_materials", "material_details", "compare_materials", "materials_for_model",
-        "material_preview", "export_materials", "fur_preview", "export_fur", "add_fur", "list_fur", "remove_fur"}
+        "material_preview", "export_materials", "fur_preview", "export_fur", "add_fur", "list_fur", "remove_fur",
+        "fur_slicer_settings", "export_fur_settings"}
     for tool in tools.tools:
         assert tool.description and tool.annotations is not None, tool.name
     # docs/MCP.md and the README give this count; change them with it.
-    assert len(tools.tools) == 118
+    assert len(tools.tools) == 120
     looks = {t.name for t in tools.tools if t.annotations.read_only_hint}
     assert {"analyze", "snapshot", "check_printer", "check_walls", "colour_info", "states"} <= looks
     assert "list_fur" in looks and not looks & {"add_fur", "remove_fur"}

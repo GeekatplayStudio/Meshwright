@@ -133,7 +133,8 @@ def api(monkeypatch):
 
 def _calls(pushed, name):
     out = []
-    for script in pushed:
+    for item in pushed:
+        script = item[0] if isinstance(item, tuple) else item      # (script, the tab it is about)
         if f"window.meshwright.{name}(" in script:
             out.append(json.loads(script.split(f"window.meshwright.{name}(", 1)[1][:-1]))
     return out

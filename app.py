@@ -6,6 +6,7 @@ Desktop entry point. AppApi is a thin pywebview adapter over engine.service.Mesh
 all validation, state handling and autosave live in the service.
 """
 import contextlib
+import functools
 import inspect
 import json
 import os
@@ -14,6 +15,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
 
 import webview
 
@@ -32,14 +34,25 @@ WEBVIEW2_URL = "https://developer.microsoft.com/microsoft-edge/webview2/"
 
 _state = {'window': None}
 _eval_queue: queue.Queue = queue.Queue()
+# Models in a window of their own: tab id -> that window (pywebview Window).
+_tab_windows: dict = {}
+
+
+def _window_for(tab_id):
+    """The window a message about `tab_id` belongs in: its own, if it has one; else the main one."""
+    return _tab_windows.get(tab_id) if tab_id else None
+
+
+def _push(script: str, tab_id=None):
+    _eval_queue.put((script, tab_id))
 
 
 def _eval_worker():
     """Background worker draining JS evaluation tasks without blocking the engine."""
     while True:
         try:
-            script = _eval_queue.get()
-            win = _state['window']
+            script, tab_id = _eval_queue.get()
+            win = _window_for(tab_id) or _state['window']
             if win is not None:
                 try:
                     win.evaluate_js(script)
@@ -62,13 +75,14 @@ def log(message: str, level: str = "info", tab_id: str | None = None):
         print(line, flush=True)
     except (UnicodeEncodeError, OSError):
         print(line.encode("ascii", "replace").decode("ascii"), flush=True)
-    _eval_queue.put(f"window.meshwright && window.meshwright.log({json.dumps(message)}, {json.dumps(level)}, "
-                    f"{json.dumps(tab_id)})")
+    # A line said during a call from a model's own window goes to that window.
+    _push(f"window.meshwright && window.meshwright.log({json.dumps(message)}, {json.dumps(level)}, "
+          f"{json.dumps(tab_id)})", tab_id or getattr(_call, "fixed_tab", None))
 
 
 def progress(**event):
     """Forward a progress event to the UI (toast + progress bar). It names its tab (`tab_id`)."""
-    _eval_queue.put(f"window.meshwright && window.meshwright.progress({json.dumps(event)})")
+    _push(f"window.meshwright && window.meshwright.progress({json.dumps(event)})", event.get("tab_id"))
 
 
 def incoming(paths, source: str):
@@ -77,8 +91,8 @@ def incoming(paths, source: str):
     them, or ComfyUI / an AI assistant / "Open with" sent them. The page queues them
     and opens each in turn as if it had been dropped in (ui/js/incoming.js).
     """
-    _eval_queue.put("window.meshwright && window.meshwright.incoming && "
-                    f"window.meshwright.incoming({json.dumps({'paths': list(paths), 'source': source})})")
+    _push("window.meshwright && window.meshwright.incoming && "
+          f"window.meshwright.incoming({json.dumps({'paths': list(paths), 'source': source})})")
 
 
 def tab_event(event: dict):
@@ -86,8 +100,8 @@ def tab_event(event: dict):
     A tab opened, closed, was parked, came back or became active. The tab strip
     (Phase 3) listens for these; until the page defines `tabEvent` this does nothing.
     """
-    _eval_queue.put("window.meshwright && window.meshwright.tabEvent && "
-                    f"window.meshwright.tabEvent({json.dumps(event)})")
+    _push("window.meshwright && window.meshwright.tabEvent && "
+          f"window.meshwright.tabEvent({json.dumps(event)})")
 
 
 # The tab a call from the page is about, for the thread that runs it. pywebview runs
@@ -138,7 +152,8 @@ def _guarded(fn):
             # AppApi that was never fully built (the packaging test makes one bare).
             ws = getattr(self, "ws", None)
             if outer:
-                tab_id = ws.active_id if ws is not None else None
+                # From a model's own window: that model. From the main window: the one on screen.
+                tab_id = getattr(_call, "fixed_tab", None) or (ws.active_id if ws is not None else None)
                 _call.bound, _call.tab_id = True, tab_id
             else:
                 tab_id = _call.tab_id               # a call inside a call keeps the outer one's tab
@@ -338,7 +353,8 @@ class AppApi:
         even if the window has switched tabs since (see `_call`). Outside a call, the
         model on screen. With none open, an empty service: "No model loaded." as ever.
         """
-        bound = _bound_tab()
+        # A call from a model's own window that is not @_guarded still means that model.
+        bound = _bound_tab() or getattr(_call, "fixed_tab", None)
         if bound is not None:
             tab = self.ws.tabs.get(bound)
             if tab is None:
@@ -352,7 +368,8 @@ class AppApi:
 
     @property
     def _window(self):
-        return _state['window']
+        """The window the call came from (a model's own, or the main one): its dialogs open there."""
+        return getattr(_call, "window", None) or _state['window']
 
     # ------------------------------------------------------------------ dialogs
     #
@@ -980,6 +997,28 @@ class AppApi:
             return svc.export_fur(path, areas, scale_unit)
 
     @_guarded
+    @_heavy("fur")
+    def fur_slicer_settings(self, areas=None, scale_unit="mm", slicer_id=""):
+        """The slicer settings the fur areas need, and whether a settings file can be saved for `slicer_id`."""
+        return self.svc.fur_slicer_settings(areas, scale_unit, slicer_id)
+
+    @_guarded
+    def export_fur_settings(self, areas=None, scale_unit="mm", slicer_id="", printer_id=""):
+        """
+        Save the fur's slicer settings as a process preset for that slicer (engine/fur_slicer.py):
+        everything that would be refused is refused before the Save dialog opens.
+        """
+        svc = self.svc
+        with self.ws.heavy_op("fur", _bound_tab()):
+            built = svc.fur_settings_preset(areas, scale_unit, slicer_id, printer_id)
+        stem = os.path.splitext(svc.default_fixed_export_name(".3mf"))[0]
+        path = self._save_dialog(f"{stem} - fur settings.json", ("Slicer settings (*.json)", "All files (*.*)"))
+        if not path:
+            return {"success": False, "canceled": True, "name": built["name"]}
+        with self.ws.heavy_op("fur", _bound_tab()):
+            return svc.export_fur_settings(path, areas, scale_unit, slicer_id, printer_id)
+
+    @_guarded
     @_heavy("materials")
     def material_preview(self, skins=None, inside=None, add_outside: bool = False, scale_unit: str = "mm",
                          shape: bool = True) -> dict:
@@ -1128,7 +1167,7 @@ class AppApi:
 
     def _watch_note(self, text: str, kind: str):
         log(text, "warn" if kind == "error" else "info")
-        _eval_queue.put("window.meshwright && window.meshwright.incomingNote && "
+        _push("window.meshwright && window.meshwright.incomingNote && "
                         f"window.meshwright.incomingNote({json.dumps({'text': text, 'kind': kind, 'watch': self._watcher().status()})})")
         if kind == "error":
             self._remember_watch(on=False)
@@ -1183,7 +1222,7 @@ class AppApi:
         except WatchedElsewhere as exc:
             # Another window has it: said once, and remembered as it is for the next start.
             log(str(exc), "info")
-            _eval_queue.put("window.meshwright && window.meshwright.incomingNote && "
+            _push("window.meshwright && window.meshwright.incomingNote && "
                             f"window.meshwright.incomingNote({json.dumps({'text': str(exc), 'kind': 'info', 'watch': self._watcher().status()})})")
         except _VE as exc:
             self._watch_note(f"The watched folder could not be watched again: {exc}", "error")
@@ -1213,7 +1252,7 @@ class AppApi:
                 f"did not allow Meshwright to listen ({failure.strerror or failure}). Restart Meshwright to try "
                 "again; a security program may be blocking it.")
         log(text, "warn")
-        _eval_queue.put("window.meshwright && window.meshwright.incomingNote && "
+        _push("window.meshwright && window.meshwright.incomingNote && "
                         f"window.meshwright.incomingNote({json.dumps({'text': text, 'kind': 'info', 'title': 'Send to Meshwright is off'})})")
 
     def _stop_inbox(self, closing: bool = False):
@@ -1779,7 +1818,13 @@ class AppApi:
 
     @_guarded
     def tab_close(self, tab_id: str = "") -> dict:
-        return self.ws.close_tab(tab_id or None)
+        res = self.ws.close_tab(tab_id or None)
+        # Closed from the main window's strip while it had a window of its own: that goes too.
+        own = _tab_windows.pop(str(tab_id), None) if tab_id else None
+        if own is not None:
+            with contextlib.suppress(Exception):
+                own.destroy()
+        return res
 
     @_guarded
     def tab_reorder(self, ids) -> dict:
@@ -1788,6 +1833,52 @@ class AppApi:
     @_guarded
     def tab_thumbnail(self, tab_id: str, data: str) -> dict:
         return self.ws.set_thumbnail(tab_id, data)
+
+    # ------------------------------------------------------------------ a model in a window of its own
+    @_guarded
+    def window_role(self) -> dict:
+        """Which window is asking: the main one (`detached` None) or a model's own (its tab id)."""
+        return {"success": True, "detached": None}
+
+    @_guarded
+    def tab_undock(self, tab_id: str, x=None, y=None) -> dict:
+        """
+        Move a model into a window of its own, which can go on another screen. `x`, `y`:
+        where the tab was let go when it was dragged out (screen units); without them
+        the window opens where the last one was. If the model was on screen here, the
+        answer's `active` is the tab to show instead (None: none left in this window).
+        """
+        tab_id = str(tab_id or "")
+        if tab_id in _tab_windows:
+            _focus_tab_window(tab_id)
+            return {"success": True, "tab_id": tab_id, "active": self.ws.active_id, "already": True}
+        if len(_tab_windows) >= MAX_TAB_WINDOWS:
+            raise ServiceError(f"{MAX_TAB_WINDOWS} models already have windows of their own. "
+                               "Put one back first (its Back to main window button).")
+        res = self.ws.detach(tab_id)
+        at = None
+        with contextlib.suppress(TypeError, ValueError):
+            if x is not None and y is not None:
+                at = (int(float(x)), int(float(y)))
+        try:
+            _open_tab_window(self, tab_id, at)
+        except Exception:
+            self.ws.dock(tab_id)
+            raise
+        return res
+
+    @_guarded
+    def tab_view(self, tab_id: str, gpu_key=None) -> dict:
+        """A model's own window asks for its model (as tab_switch, without changing the main window)."""
+        return self.ws.view(tab_id, gpu_key=gpu_key)
+
+    @_guarded
+    def tab_focus_window(self, tab_id: str) -> dict:
+        """Bring a model's own window to the front (its tab was clicked in the main window)."""
+        if str(tab_id) not in _tab_windows:
+            raise ServiceError("That model is not in a window of its own any more.")
+        _focus_tab_window(str(tab_id))
+        return {"success": True, "tab_id": str(tab_id)}
 
     @_guarded
     def workspace_memory(self) -> dict:
@@ -1901,10 +1992,14 @@ def _bring_forward():
     Windows allows it (it usually lets only the program in front change that, so
     otherwise its taskbar button flashes). Never fatal.
     """
+    _bring_hwnd_forward(_own_window())
+
+
+def _bring_hwnd_forward(hwnd):
+    """`_bring_forward` for one window: restored if minimised, then in front (or flashing)."""
     try:
         import ctypes
         from ctypes import wintypes
-        hwnd = _own_window()
         if not hwnd:
             return
         u32 = ctypes.windll.user32
@@ -1918,6 +2013,230 @@ def _bring_forward():
             u32.FlashWindowEx(ctypes.byref(info))
     except Exception:                       # noqa: BLE001 - showing the window is a courtesy
         pass
+
+
+class _WindowPlace:
+    """
+    Puts a window back where it was when it last closed, and remembers where that is
+    (engine/window_place.py). Windows only; anywhere else, and on any failure, the
+    window just opens centred as before.
+
+    `before_show` runs on the window's own thread before it first appears, so the
+    window opens in its place rather than jumping there. Whether it was maximized is
+    followed through its events, since a window minimized from maximized reports only
+    "minimized" by the time it closes.
+    """
+
+    def __init__(self, window, key: str = "window", at=None):
+        # `at`: where to put the top left instead of the remembered place (screen units
+        # of the page, as a tab dragged out of the strip was let go); the size is kept.
+        self.window, self.key, self.maximized, self.at = window, key, False, at
+        if sys.platform != "win32":
+            return
+        window.events.before_show += self._restore
+        window.events.maximized += self._on_max
+        window.events.restored += self._on_restored
+
+    def _on_max(self):
+        self.maximized = True
+
+    def _on_restored(self):
+        self.maximized = False
+
+    def _restore(self):
+        try:
+            from engine import window_place
+            from System.Drawing import Rectangle                    # pythonnet, loaded by pywebview
+            from System.Windows.Forms import FormStartPosition, FormWindowState, Screen
+            form = self.window.native
+            screens = [(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height)
+                       for s in sorted(Screen.AllScreens, key=lambda s: not s.Primary)]
+            saved = window_place.saved(self.key)
+            if self.at is not None:
+                scale = float(getattr(form, "_scale", 1.0) or 1.0)
+                size = saved if isinstance(saved, dict) else {"w": form.Width, "h": form.Height}
+                saved = {"x": int(self.at[0] * scale), "y": int(self.at[1] * scale),
+                         "w": size.get("w", form.Width), "h": size.get("h", form.Height)}
+            place = window_place.placement(saved, screens,
+                                           (form.MinimumSize.Width, form.MinimumSize.Height))
+            if place is None:
+                return
+            form.StartPosition = FormStartPosition.Manual
+            form.Bounds = Rectangle(place["x"], place["y"], place["w"], place["h"])
+            if place["maximized"]:
+                form.WindowState = FormWindowState.Maximized
+                self.maximized = True
+        except Exception:                       # noqa: BLE001 - a window in the middle is fine
+            traceback.print_exc()
+
+    def keep(self):
+        """On closing: remember the normal place, and whether it was maximized."""
+        if sys.platform != "win32":
+            return
+        try:
+            from engine import window_place
+            from System.Windows.Forms import FormWindowState
+            form = self.window.native
+            if form is None:
+                return
+            state = form.WindowState
+            bounds = form.Bounds if state == FormWindowState.Normal else form.RestoreBounds
+            maximized = state == FormWindowState.Maximized or (
+                state == FormWindowState.Minimized and self.maximized)
+            window_place.remember((bounds.X, bounds.Y, bounds.Width, bounds.Height), maximized, self.key)
+        except Exception:                       # noqa: BLE001 - forgetting the place costs nothing
+            traceback.print_exc()
+
+
+# More windows than this, each with its own 3D view, would cost more graphics memory
+# than they are worth; the strip can always show the rest.
+MAX_TAB_WINDOWS = 8
+# Calls a model's own window does not make: they belong to the main window, which has
+# the tabs, the open dialogs, the batch and the folder watch.
+_MAIN_ONLY = frozenset({
+    "load_model_file", "load_demo_model", "unpack_zip", "fetch_link", "fetch_cancel", "close_model",
+    "recover_session", "discard_session", "tab_open", "tab_open_demo", "tab_reorder", "tab_undock",
+    "batch_choose_folder", "batch_scan", "batch_start", "batch_pause", "batch_resume", "batch_stop",
+    "watch_start", "watch_stop", "receive_set", "update_start", "update_cancel",
+})
+
+
+def _focus_tab_window(tab_id) -> None:
+    win = _tab_windows.get(str(tab_id))
+    if win is None:
+        return
+    with contextlib.suppress(Exception):
+        _bring_hwnd_forward(int(win.native.Handle.ToInt64()))
+
+
+def _tab_window_title(name: str) -> str:
+    return f"{name or 'Model'} — Meshwright™ Studio"
+
+
+def _open_tab_window(api, tab_id: str, at=None):
+    """
+    A window of its own for one model: the same page as the main window, told by its
+    address (#detached=<tab>) to show only that model, and answered by a `_TabWindowApi`
+    that ties every call to it. Closing it puts the model back in the main window.
+    """
+    main = _state['window']
+    if main is None:
+        raise ServiceError("The window is still starting. Try again in a moment.")
+    tab = api.ws._tab(tab_id)
+    base = ""
+    with contextlib.suppress(Exception):
+        base = main.get_current_url() or ""
+    if not base.startswith(("http://", "https://")):
+        base = getattr(main, "real_url", "") or ""
+    if not base.startswith(("http://", "https://")):
+        raise ServiceError("A window of its own needs the page served by Meshwright, and it is not.")
+    url = base.split("#", 1)[0] + "#detached=" + urllib.parse.quote(tab.id)
+    proxy = _TabWindowApi(api, tab.id)
+    kwargs = {}
+    if at is not None:
+        kwargs = {"x": max(0, at[0] - 160), "y": max(0, at[1] - 18)}
+    win = webview.create_window(title=_tab_window_title(tab.name), url=url, js_api=proxy,
+                                width=1200, height=820, min_size=(1024, 700),
+                                background_color='#111315', **kwargs)
+    if win is None:
+        raise ServiceError("Windows did not open a new window.")
+    proxy._win = win
+    _tab_windows[tab.id] = win
+    place = _WindowPlace(win, key="window.detached",
+                         at=(kwargs["x"], kwargs["y"]) if kwargs else None)
+
+    def loaded():
+        drop = _state.get('on_drop')
+        if drop is not None:
+            with contextlib.suppress(Exception):
+                win.dom.document.on('drop', drop)        # dropped files open in the main window
+        ico = _state.get('icon')
+        if ico:
+            _set_window_icon(win.title, ico)
+
+    def closing():
+        place.keep()
+        if _tab_windows.get(tab.id) is win:
+            del _tab_windows[tab.id]
+        if not _state.get('quitting'):
+            with contextlib.suppress(Exception):
+                api.ws.dock(tab.id)                     # back in the main window, which shows it
+            _bring_forward()
+
+    win.events.loaded += loaded
+    win.events.closing += closing
+    return win
+
+
+class _TabWindowApi:
+    """
+    What a model's own window calls (its pywebview js_api). Every method of AppApi,
+    each tied to this window's model and to this window (its dialogs open over it,
+    its messages come back to it), apart from the few that belong to the main
+    window (`_MAIN_ONLY`), and the tab methods, which see only this one tab.
+    """
+
+    def __init__(self, api, tab_id: str):
+        self._api, self._tab, self._win = api, str(tab_id), None
+
+    def __dir__(self):
+        cls = type(self)
+        return sorted(n for n in dir(cls) if not n.startswith("_") and inspect.isfunction(getattr(cls, n, None)))
+
+    def _in_here(self, fn, *args, **kwargs):
+        _call.fixed_tab, _call.window = self._tab, self._win
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _call.fixed_tab, _call.window = None, None
+
+    def window_role(self) -> dict:
+        tab = self._api.ws.tabs.get(self._tab)
+        return {"success": True, "detached": self._tab, "name": tab.name if tab is not None else ""}
+
+    def tabs_list(self) -> dict:
+        tab = self._api.ws.tabs.get(self._tab)
+        if tab is None:
+            return {"success": True, "tabs": [], "active": None}
+        info = dict(tab.info(self._tab), active=True, detached=False)   # here it is simply the model
+        return {"success": True, "tabs": [info], "active": self._tab}
+
+    def tab_switch(self, tab_id: str, gpu_key=None) -> dict:
+        if str(tab_id) != self._tab:
+            return {"success": False, "error": "This window shows one model. Use the main window for the others."}
+        return self._in_here(self._api.tab_view, self._tab, gpu_key)
+
+    def tab_close(self, tab_id: str = "") -> dict:
+        return self.tab_dock()
+
+    def tab_dock(self) -> dict:
+        """Back to the main window: this window closes, and its closing puts the model back."""
+        win = self._win
+        if win is not None:
+            threading.Thread(target=win.destroy, daemon=True).start()
+        return {"success": True, "tab_id": self._tab}
+
+    def tab_show_main(self) -> dict:
+        _bring_forward()
+        return {"success": True}
+
+
+def _bind_to_tab_window(name: str):
+    fn = getattr(AppApi, name)
+
+    @functools.wraps(fn)
+    def call(self, *args, **kwargs):
+        if name in _MAIN_ONLY:
+            return {"success": False, "error": "Do this in the main window. This window shows one model."}
+        return self._in_here(getattr(self._api, name), *args, **kwargs)
+    return call
+
+
+for _name in dir(AppApi):
+    if not _name.startswith("_") and inspect.isfunction(getattr(AppApi, _name, None)) \
+            and not hasattr(_TabWindowApi, _name):
+        setattr(_TabWindowApi, _name, _bind_to_tab_window(_name))
+del _name
 
 
 def _set_window_icon(title: str, ico_path: str):
@@ -2140,6 +2459,9 @@ def main(open_paths=()):
         background_color='#111315'
     )
     api.set_window(window)
+    place = _WindowPlace(window)                # where it was when it last closed
+    api.ws.on_focus_window = _focus_tab_window  # a file already open in a window of its own
+    _state['icon'] = os.path.join(ui_dir, 'assets', 'icon.ico')
 
     def _found_by_name(files):
         # pywebview matches a dropped file to its path by unquoting the file's name, so
@@ -2190,6 +2512,8 @@ def main(open_paths=()):
             traceback.print_exc()
             log(f"The dropped file could not be opened ({exc}). Use Open model instead.", "error")
 
+    _state['on_drop'] = on_drop                 # a model's own window takes drops too
+
     def on_loaded():
         # The whole page takes a drop, not just the 3D view: a file let go over the
         # panel or the toolbar opens as well (ui/js/app.js shows where it will go).
@@ -2212,6 +2536,13 @@ def main(open_paths=()):
             incoming(list(open_paths), "open-with")
 
     def on_closing():
+        place.keep()                            # first: the rest can take a while
+        # The models in windows of their own close with it; each stays a tab for next time.
+        _state['quitting'] = True
+        for own in list(_tab_windows.values()):
+            with contextlib.suppress(Exception):
+                own.destroy()
+        _tab_windows.clear()
         from engine import resources
         resources.stop_for(api)                 # the resource monitor's thread, if it ran
         api._stop_watching_all()                # the watched folder and Send to Meshwright

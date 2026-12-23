@@ -268,6 +268,7 @@
 
     /* ---------- on start ---------- */
     async function onStart() {
+        if (window.meshwrightDetached) return;      // a model's own window: the main one checks
         if (!api() || !api().update_check) return;
         try {
             const st = await api().update_status(true);

@@ -191,6 +191,15 @@
             return n;
         },
 
+        /* A tab dragged this far above or below the strip (or out of the window) is torn
+           off into a window of its own when it is let go. `box`: the strip's rectangle;
+           `view`: the page's width and height. */
+        tornOff(box, x, y, view) {
+            if (!box) return false;
+            const out = x < 0 || y < 0 || (view && (x >= view.w || y >= view.h));
+            return out || y < box.top - 40 || y > box.bottom + 70;
+        },
+
         /* Which tab is on screen after `closing` closes; the engine's rule
            (Workspace.close_tab): the one to its right, else the one to its left. */
         nextActive(order, closing, active) {
@@ -428,6 +437,11 @@
         ? new window.meshwrightSlots.SlotCache({ dispose: s => { if (window.ModelViewer) window.ModelViewer.disposeSlot(s); } })
         : null;
     let strip = null, track = null, plus = null, arrowL = null, arrowR = null, card = null;
+    // In a model's own window (index.html sets it from #detached=<id>): the id of its one tab.
+    const DETACHED = window.meshwrightDetached || null;
+    const isDetached = id => { const v = views.get(id); return !!(v && v.info && v.info.detached); };
+    // Tabs the main window can show: not opening, not in a window of their own.
+    const docked = () => order.filter(x => views.has(x) && !views.get(x).pending && !isDetached(x));
     const els = new Map();       // id -> tab element, reused (a strip rebuilt on every click loses the clicks)
 
     const STALE = () => ({ success: false, stale: true, canceled: true, error: '' });
@@ -726,6 +740,12 @@
             forget(ev.tab_id);
             return;
         }
+        if (ev.status === 'docked' && !DETACHED) {
+            // Its own window closed: the model is back here, and on screen.
+            if (v && v.info) v.info.detached = false;
+            refreshList().then(() => { if (views.has(ev.tab_id) && !isDetached(ev.tab_id)) switchTo(ev.tab_id); });
+            return;
+        }
         if (v) {
             if (ev.name) v.name = ev.name;
             if (v.info && ev.status && ev.status !== 'opened') v.info.status = ev.status;
@@ -971,6 +991,7 @@
 
     function switchTo(id) {
         if (!id || !views.has(id) || views.get(id).pending) return Promise.resolve();
+        if (isDetached(id) && !DETACHED) { focusWindow(id); return Promise.resolve(); }
         if (explainLock()) return Promise.resolve();
         return serial(async () => {
             if (!views.has(id)) return;
@@ -1121,13 +1142,13 @@
         order = order.filter(x => x !== id);
         const els1 = els.get(id);
         if (els1) { els1.remove(); els.delete(id); }
-        if (!order.filter(x => views.has(x) && !views.get(x).pending).length) {
+        if (!docked().length || (wasActive && res.active === null && !DETACHED)) {
             active = null;
             onScreen = null;
             if (slots) slots.clear();
             stopWaiting();
             if (app().clearWorkspace) app().clearWorkspace();
-            status('Workspace cleared — open a model to start', 'ok', 3000);
+            if (!order.length) status('Workspace cleared — open a model to start', 'ok', 3000);
             render();
             return;
         }
@@ -1163,8 +1184,13 @@
         if (!s) return false;
         if (dialogOpen()) return false;          // the dialog keeps its keys
         e.preventDefault();
+        if (DETACHED) {
+            // One model here: Ctrl+W puts it back in the main window; the rest are the main window's.
+            if (s.action === 'close') dockBack();
+            return true;
+        }
         if (s.action === 'new') { openNew(); return true; }
-        const real = order.filter(x => views.has(x) && !views.get(x).pending);
+        const real = docked();
         if (s.action === 'close') { if (active) close(active); return true; }
         let to = null;
         if (s.action === 'next') to = logic.neighbour(real, active, 1);
@@ -1238,6 +1264,7 @@
             + '<span class="tab-park" aria-hidden="true" title="Put away on disk to save memory">&#8681;</span>'
             + '<span class="tab-name"></span>'
             + '<span class="tab-dot" aria-hidden="true"></span>'
+            + '<button type="button" class="tab-pop" tabindex="-1" aria-label="Open in a window of its own">&#10697;</button>'
             + '<button type="button" class="tab-x" tabindex="-1" aria-label="Close">&times;</button>';
         els.set(id, el);
         return el;
@@ -1259,13 +1286,20 @@
         el.classList.toggle('modified', logic.needsConfirm(info));
         el.classList.toggle('parked', info.status === 'parked');
         el.classList.toggle('updated', !!v.updated && id !== active);
+        el.classList.toggle('detached', !!info.detached);
+        const pop = el.querySelector('.tab-pop');
+        if (pop) {
+            const words = info.detached ? `Show ${name}'s own window` : `Open ${name} in a window of its own (or drag the tab down out of the strip)`;
+            pop.title = words;
+            pop.setAttribute('aria-label', words);
+        }
         el.setAttribute('aria-selected', id === active ? 'true' : 'false');
         el.tabIndex = id === active ? 0 : -1;
         const x = el.querySelector('.tab-x');
         x.title = `Close ${name} (Ctrl+W, or middle-click the tab)`;
         x.setAttribute('aria-label', `Close ${name}`);
         const words = logic.describe(info, v.pending).lines.join('. ');
-        el.setAttribute('aria-label', `${name}${words ? `. ${words}` : ''}`);
+        el.setAttribute('aria-label', `${name}${info.detached ? '. In a window of its own' : ''}${words ? `. ${words}` : ''}`);
     }
 
     function render() {
@@ -1284,7 +1318,7 @@
             paint(id);
             prev = el;
         }
-        const any = shown.length > 0;
+        const any = shown.length > 0 && !DETACHED;
         strip.classList.toggle('hidden', !any);
         document.querySelector('.viewport') && document.querySelector('.viewport').classList.toggle('has-tabs', any);
         const why = lockReason();
@@ -1296,6 +1330,8 @@
             const v = active && views.get(active);
             fileName.textContent = v ? (v.name || '') : '';
             fileName.title = fileName.textContent;
+            // A model's own window: the page's title is the model's, as the window's is.
+            if (DETACHED && fileName.textContent) document.title = `${fileName.textContent} — Meshwright™ Studio`;
         }
         sizeTabs();
         arrows();
@@ -1402,8 +1438,9 @@
             const id = el.dataset.id;
             if (e.button === 1) { e.preventDefault(); drag = { id, el, middle: true }; return; }
             if (e.button !== 0) return;
-            const onX = !!e.target.closest('.tab-x');
-            drag = { id, el, x: e.clientX, onX, moved: false, pointer: e.pointerId };
+            const onX = !!e.target.closest('.tab-x, .tab-pop');
+            const onPop = !!e.target.closest('.tab-pop');
+            drag = { id, el, x: e.clientX, y: e.clientY, onX, onPop, moved: false, pointer: e.pointerId };
             // Captured, a drag keeps going outside the strip; not on the ×, so letting go
             // anywhere but on it does not close the tab.
             if (!onX) { try { el.setPointerCapture(e.pointerId); } catch { /* fine without */ } }
@@ -1411,13 +1448,19 @@
         track.addEventListener('pointermove', e => {
             if (!drag || drag.middle || drag.onX) return;
             const dx = e.clientX - drag.x;
-            if (!drag.moved && Math.abs(dx) < 6) return;
+            const dy = e.clientY - drag.y;
+            if (!drag.moved && Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
             if (!drag.moved) {
                 if (lockReason() || views.get(drag.id).pending) return;
                 drag.moved = true;
                 drag.el.classList.add('dragging');
                 strip.classList.add('reordering');
             }
+            // Far enough above or below the strip: let go there and it opens in a window of its own.
+            const sb = strip.getBoundingClientRect();
+            drag.out = !!(views.get(drag.id) && views.get(drag.id).info && !isDetached(drag.id))
+                && logic.tornOff(sb, e.clientX, e.clientY, { w: window.innerWidth, h: window.innerHeight });
+            drag.el.classList.toggle('tearing', drag.out);
             drag.el.style.transform = `translateX(${dx}px)`;
             const box = drag.el.getBoundingClientRect();
             const centre = box.left + box.width / 2;
@@ -1437,15 +1480,17 @@
             }
             try { d.el.releasePointerCapture(d.pointer); } catch { /* fine */ }
             if (d.moved) {
-                d.el.classList.remove('dragging');
+                d.el.classList.remove('dragging', 'tearing');
                 d.el.style.transform = '';
                 strip.classList.remove('reordering');
                 track.classList.remove('drop-end');
                 track.querySelectorAll('.drop-before').forEach(t => t.classList.remove('drop-before'));
+                if (e.type === 'pointerup' && d.out) { undock(d.id, e.screenX, e.screenY); return; }
                 if (e.type === 'pointerup' && d.to != null) moveTab(d.id, d.to);
                 return;
             }
             if (e.type !== 'pointerup') return;
+            if (d.onPop) { if (e.target.closest('.tab-pop')) undock(d.id); return; }
             if (d.onX) { if (e.target.closest('.tab-x')) close(d.id); return; }
             switchTo(d.id);
         };
@@ -1460,12 +1505,21 @@
             if (e.detail !== 0) return;          // mouse clicks are handled on pointerup
             const el = e.target.closest('.tab');
             if (!el) return;
-            if (e.target.closest('.tab-x')) close(el.dataset.id); else switchTo(el.dataset.id);
+            if (e.target.closest('.tab-x')) close(el.dataset.id);
+            else if (e.target.closest('.tab-pop')) undock(el.dataset.id);
+            else switchTo(el.dataset.id);
         });
         track.addEventListener('keydown', e => {
             const el = e.target.closest('.tab');
             if (!el) return;
             const real = order.filter(x => views.has(x) && !views.get(x).pending);
+            if (e.key === 'ArrowDown' && e.altKey) {
+                // Alt+Down on a tab: into a window of its own (as dragging it down out of the strip).
+                e.preventDefault();
+                e.stopPropagation();
+                undock(el.dataset.id);
+                return;
+            }
             if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1487,6 +1541,64 @@
             if (el && !drag) showCardSoon(el.dataset.id, el);
         });
         track.addEventListener('pointerleave', hideCard);
+    }
+
+    /* ---------- a model in a window of its own ---------- */
+    function focusWindow(id) {
+        const a = bridge();
+        if (a && typeof a.tab_focus_window === 'function') {
+            Promise.resolve(a.tab_focus_window(id)).then(res => {
+                if (res && res.success === false) scheduleList(0);
+            }).catch(() => {});
+        }
+    }
+
+    /* Into a window of its own; `sx`, `sy`: where it was let go after a drag (screen). */
+    function undock(id, sx, sy) {
+        if (DETACHED) return Promise.resolve();
+        const v = views.get(id);
+        if (!v || v.pending) return Promise.resolve();
+        if (isDetached(id)) { focusWindow(id); return Promise.resolve(); }
+        if (explainLock()) return Promise.resolve();
+        return serial(async () => {
+            const a = bridge();
+            if (!a || typeof a.tab_undock !== 'function' || !views.has(id)) return;
+            const wasActive = id === active;
+            if (wasActive && waiting !== id) leave(id);
+            let res;
+            const at = Number.isFinite(sx) && Number.isFinite(sy) ? [Math.round(sx), Math.round(sy)] : [null, null];
+            try { res = await a.tab_undock(id, at[0], at[1]); } catch (e) { res = { success: false, error: e.message }; }
+            if (!res || !res.success) {
+                toast('tab-undock', { kind: 'error', title: `Could not open ${nameOf(id)} in its own window`,
+                    body: (res && res.error) || 'Try again.', ms: 9000 });
+                await resync();
+                return;
+            }
+            if (v.info) v.info.detached = true;
+            forget(id);                           // its own window draws it now
+            status(`${nameOf(id)} is in a window of its own. Close that window to put it back.`, 'ok', 5000);
+            if (!wasActive) { render(); return; }
+            if (waiting === id) stopWaiting();
+            if (res.active && views.has(res.active)) {
+                onScreen = null;                  // not kept on the card: it belongs to the other window
+                active = res.active;
+                putUnit(active);
+                render();
+                revealActive();
+                await fetchTab(active);
+            } else {
+                active = null;
+                onScreen = null;
+                if (app().clearWorkspace) app().clearWorkspace();
+                render();
+            }
+        });
+    }
+
+    /* In a model's own window: back to the main window (this window closes). */
+    function dockBack() {
+        const a = bridge();
+        if (a && typeof a.tab_dock === 'function') Promise.resolve(a.tab_dock()).catch(() => {});
     }
 
     async function moveTab(id, to) {
@@ -1512,6 +1624,12 @@
     function start() {
         build();
         render();
+        if (DETACHED) {
+            const dock = $('btnDock');
+            if (dock) dock.addEventListener('click', dockBack);
+            const fileName = $('fileName');
+            if (fileName) fileName.removeAttribute('aria-hidden');
+        }
         if ($('selUnit')) $('selUnit').addEventListener('change', unitChosen);
         // Once the engine is there: its tabs, and if the page was reloaded with models
         // already open (F5), the one the engine has on screen is drawn again.
@@ -1589,7 +1707,8 @@
         count: () => order.filter(id => views.has(id) && !views.get(id).pending).length,
         nameOf,
         info: id => { const v = views.get(id || active); return v ? (v.info || null) : null; },
-        accepts, switchTo, close, openNew, shortcut, onEvent, beginOpen, endOpen, adopt,
+        accepts, switchTo, close, openNew, shortcut, onEvent, beginOpen, endOpen, adopt, undock, dockBack,
+        detached: DETACHED,
         // A job's toast title: the model named when it is not on screen or several are open.
         jobTitle: ev => {
             const id = ev && ev.tab_id ? String(ev.tab_id) : null;

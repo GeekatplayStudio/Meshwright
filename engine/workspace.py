@@ -363,6 +363,7 @@ class Tab:
         self.pins = 0                       # a heavy operation on this tab is running or queued
         self.park_dir = None                # None: the service's own park folder
         self._transient = None              # "parking" | "restoring" while that is happening
+        self.detached = False               # on screen in a window of its own (never parked)
 
     @property
     def status(self) -> str:
@@ -382,7 +383,7 @@ class Tab:
     @property
     def pinned(self) -> bool:
         """Must not be parked: busy, an operation queued for it, or a model pack being made."""
-        return self.pins > 0 or self.svc._pack is not None or self.busy
+        return self.pins > 0 or self.svc._pack is not None or self.busy or self.detached
 
     def has_model(self) -> bool:
         return bool(self.svc._states)
@@ -403,7 +404,7 @@ class Tab:
             "modified": _changed(self.svc), "undone": _undone(self.svc),
             "status": self.status, "busy": self.busy, "pinned": self.pinned,
             "active": self.id == active, "bytes": int(self.resident_bytes),
-            "has_thumb": self.thumb is not None,
+            "has_thumb": self.thumb is not None, "detached": self.detached,
         }
 
 
@@ -443,6 +444,8 @@ class Workspace:
         self._log_takes_tab = _accepts(self._raw_log, "tab_id")
         self._raw_progress = progress or (lambda **event: None)
         self._push = push or (lambda event: None)
+        # Bring a tab's own window forward (set by the window: app.py); None in scripts.
+        self.on_focus_window = None
         self.policy = policy or MemoryPolicy()
         self.heavy = HeavyGate()
         self.background = background
@@ -763,7 +766,8 @@ class Workspace:
             if found is not None:
                 return ("focus", found)
             if active is None:
-                return ("blank", None)
+                # Every model open is in a window of its own: a new tab, not the empty service.
+                return ("fresh", None) if self.tabs else ("blank", None)
             if target == "incoming":
                 same = _same_file(active.svc.file_path) == key and active.keep is None and keep is None
                 return ("into", active) if same and active.pristine() and not active.busy else ("fresh", None)
@@ -774,6 +778,11 @@ class Workspace:
     def _load(self, target: str, key, keep, operation: str, loader, name_hint: str) -> dict:
         target = V.choice(target, "target", ("new", "new_tab", "replace", "incoming"), "new")
         how, tab = self._target(target, key, keep)
+        if how == "focus" and tab.detached:
+            if self.on_focus_window is not None:
+                with contextlib.suppress(Exception):
+                    self.on_focus_window(tab.id)
+            raise ServiceError(f"{tab.name} is already open, in a window of its own.")
         if how == "focus":
             res = self.switch(tab.id)
             res["focused_existing"] = True
@@ -890,6 +899,8 @@ class Workspace:
         with self._lock:
             self._sync()
             tab = self._tab(tab_id)
+            if tab.detached:
+                raise ServiceError(f"{tab.name} is in a window of its own. Put it back first.")
             previous, self.active = self.active, tab.id
             tab.last_used = time.monotonic()
         if previous and previous != tab.id and previous in self.tabs:
@@ -941,7 +952,7 @@ class Workspace:
                 del self.tabs[tab.id]
                 self.order.remove(tab.id)
                 if self.active == tab.id:
-                    self.active = self.order[min(at, len(self.order) - 1)] if self.order else None
+                    self.active = self._nearest_docked(at)
                 last = not self.tabs
         if tab is None:
             return self.active_service().clear()
@@ -964,6 +975,74 @@ class Workspace:
             res = dict(res, active=self.active)
             if self.active in self.tabs:
                 self._emit(self.tabs[self.active])
+        return res
+
+    # ------------------------------------------------------------ windows of their own
+    def _nearest_docked(self, at: int) -> str | None:
+        """The tab to put on screen in the main window near position `at`: never one
+        that is in a window of its own. Under the lock."""
+        docked = [i for i in self.order if not self.tabs[i].detached]
+        if not docked:
+            return None
+        return min(docked, key=lambda i: (abs(self.order.index(i) - at), self.order.index(i) < at))
+
+    def detach(self, tab_id) -> dict:
+        """
+        Move a tab into a window of its own. It stays open, in the strip, and is never
+        put away on disk while it has its own window. If it was on screen in the main
+        window, the main window shows its nearest neighbour instead (`active`, or None).
+        """
+        with self._lock:
+            self._sync()
+            tab = self._tab(tab_id)
+            if tab.detached:
+                return {"success": True, "tab_id": tab.id, "active": self.active, "already": True}
+            if not tab.has_model():
+                raise ServiceError("Open a model in this tab first.")
+            tab.detached = True
+            if self.active == tab.id:
+                self.active = self._nearest_docked(self.order.index(tab.id))
+            active = self.active
+        self._emit(tab)
+        self._save_workspace()
+        return {"success": True, "tab_id": tab.id, "active": active}
+
+    def dock(self, tab_id) -> dict:
+        """Its own window closed: the tab is back in the main window's strip only."""
+        with self._lock:
+            tab = self.tabs.get(str(tab_id))
+            if tab is None:
+                return {"success": True, "closed": True}
+            tab.detached = False
+            tab.last_used = time.monotonic()
+        self._emit(tab, "docked")
+        return {"success": True, "tab_id": tab.id}
+
+    def view(self, tab_id, gpu_key=None) -> dict:
+        """
+        A tab's result for the window of its own it is in, as `switch` gives it to the
+        main window, without changing which tab the main window shows.
+        """
+        tab = self._tab(tab_id)
+        svc = tab.svc
+        lock = svc.lock
+        if not lock.acquire(timeout=0.05):
+            if tab._transient != "parking" and not svc._autosaving:
+                top = svc._states[-1] if svc._states else None
+                return {"success": True, "tab_id": tab.id, "busy": True, "status": tab.status,
+                        "state_id": top.id if top is not None else None}
+            lock.acquire()
+        try:
+            if svc._parked:
+                tab._transient = "restoring"
+                self._emit(tab)
+            res = svc.unpark(preview=not self._gpu_matches(gpu_key, svc))
+        finally:
+            tab._transient = None
+            lock.release()
+        tab.resident_bytes = svc.resident_bytes()
+        self._emit(tab)
+        res["tab_id"] = tab.id
         return res
 
     def reorder(self, ids) -> list:

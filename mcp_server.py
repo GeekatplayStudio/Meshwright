@@ -1189,6 +1189,24 @@ async def export_fur(path: str, ctx: Context, areas: list[dict] | None = None, s
     return await _run(ctx, service.export_fur, path, areas, scale_unit, heavy="fur")
 
 
+@mcp.tool(**_hints("Slicer settings for fur", **LOOK))
+async def fur_slicer_settings(ctx: Context, areas: list[dict] | None = None, scale_unit: str = "mm",
+                              slicer_id: str = "") -> str:
+    """The slicer settings the fur needs (rows: key, value, label, why; notes; conflict). Omit areas to
+    use applied fur. Hair prints as made only at its layer height, first layer and line width, with
+    supports off. slicer_id (from list_slicers) says whether export_fur_settings can write a preset for it."""
+    return await _run(ctx, service.fur_slicer_settings, areas, scale_unit, slicer_id, heavy="fur")
+
+
+@mcp.tool(**_hints("Save fur slicer settings as a preset", **SAVE))
+async def export_fur_settings(path: str, ctx: Context, slicer_id: str, printer_id: str,
+                              areas: list[dict] | None = None, scale_unit: str = "mm") -> str:
+    """Write a process preset (.json) for Bambu Studio, OrcaSlicer, Creality Print or another Orca-based
+    slicer: it inherits that slicer's own process for the printer and nozzle and changes only what the
+    fur needs. The person imports it once (File > Import > Import Configs) and picks it: tell them the steps."""
+    return await _run(ctx, service.export_fur_settings, path, areas, scale_unit, slicer_id, printer_id, heavy="fur")
+
+
 @mcp.tool(**_hints("Skins and inside in several filaments", **LOOK))
 async def material_preview(ctx: Context, skins: list[dict] | None = None, inside: dict | None = None,
                            add_outside: bool = False, scale_unit: str = "mm") -> str:

@@ -1789,6 +1789,25 @@ label[for="colourBrushLimit"] > span { white-space: nowrap; }
 .tab.parked:not(.busy) .tab-park { display: inline; }
 .tab.pending { cursor: default; font-style: italic; }
 .tab.pending .tab-x { display: none; }
+/* Into a window of its own: the button beside the ×, and the drag that tears a tab off. */
+.tab-pop {
+    flex: none; width: 18px; height: 18px; border: 0; border-radius: 4px; background: none; color: var(--muted);
+    font: inherit; font-size: 12px; line-height: 1; cursor: pointer; visibility: hidden;
+}
+.tab:hover .tab-pop, .tab.active .tab-pop { visibility: visible; }
+.tab-pop:hover { background: var(--line); color: var(--text); }
+.tab.pending .tab-pop { display: none; }
+.tab.tearing { opacity: .55; outline: 1px dashed var(--accent); outline-offset: -2px; }
+/* In a window of its own: still listed, in italics with a mark; a click brings that window forward. */
+.tab.detached { font-style: italic; }
+.tab.detached .tab-pop { visibility: visible; color: var(--accent); }
+/* A model's own window: one model, no tabs, nothing that opens another. */
+.dock-back { display: none; }
+.detached .dock-back { display: inline-flex; }
+.detached #tabStrip, .detached #btnNew, .detached #btnOpen, .detached #btnBatch, .detached #btnComfyUI,
+.detached #btnWatching, .detached #btnDemo { display: none !important; }
+.detached #fileName { display: inline-block !important; max-width: 320px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; color: var(--text); font-weight: 600; }
 .tab.dragging { z-index: 2; background: var(--bg-3); color: var(--text); cursor: grabbing; opacity: .92; }
 .tab.drop-before::before { content: ""; position: absolute; left: -2px; top: 5px; bottom: 5px; width: 2px; border-radius: 1px; background: var(--accent); }
 .tabs-track.drop-end::after { content: ""; flex: none; align-self: stretch; width: 2px; margin: 9px 0 4px; border-radius: 1px; background: var(--accent); }
@@ -2260,3 +2279,12 @@ body.tabs-waiting .panel-scroll { opacity: .55; }
 .print-alert-links .link:first-child { color: var(--accent-2); }
 .health-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
 .health-actions .btn { width: 100%; justify-content: center; }
+
+/* Fur: what the slicer must be told (fur.js showSettings). */
+.fur-settings { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 8px 0; font-size: 12px; }
+.fur-settings dt { color: var(--muted); }
+.fur-settings dd { margin: 0; display: flex; flex-direction: column; gap: 1px; }
+.fur-settings dd strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.fur-settings-why { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.fur-settings-notes { margin: 4px 0 8px; padding-left: 18px; }
+.fur-settings-notes li { margin: 2px 0; }

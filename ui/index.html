@@ -5,6 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Meshwright™ Studio — Geekatplay Studio</title>
     <link rel="icon" type="image/png" href="assets/icon.png">
+    <!-- A model in a window of its own (tabs.js, app.py _open_tab_window) is this page
+         with #detached=<tab id>: known before anything paints, so no tab strip or open
+         buttons flash up first. -->
+    <script>
+        (function () {
+            var m = /[#&]detached=([^&]+)/.exec(location.hash || '');
+            if (m) {
+                window.meshwrightDetached = decodeURIComponent(m[1]);
+                document.documentElement.classList.add('detached', 'nosplash');
+            }
+        })();
+    </script>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/knowledge.css">
     <!-- The start-up splash, styled here so it paints with the first frame: nothing in it
@@ -268,6 +280,8 @@
             <!-- The model's name is on its tab now (the strip over the 3D view); this stays,
                  hidden, for anything that still reads it. -->
             <span class="file-name hidden" id="fileName" aria-hidden="true"></span>
+            <!-- Only in a model's own window: puts the model back among the main window's tabs. -->
+            <button type="button" id="btnDock" class="btn dock-back" title="Put this model back in the main window's tabs (Ctrl+W). Closing this window does the same.">&#8617; Back to main window</button>
             <span class="state-badge" id="stateBadge" title="Current state number — every change creates a new numbered state"></span>
             <div class="seg small">
                 <button id="btnUndo" title="Undo (Ctrl+Z)" disabled>Undo</button>
@@ -1738,6 +1752,17 @@
                                 <button type="button" class="btn btn-primary wide" id="furSave">Save fur 3MF&hellip;</button>
                                 <p class="hint" id="furNote" role="status"></p>
                             </div>
+                            <!-- fur.js: what the slicer must be told (engine/fur_slicer.py), and a preset file that carries it. -->
+                            <details class="colour-sub" id="furSlicerFold">
+                                <summary>Slicer settings</summary>
+                                <p class="hint">Hair prints as made only with the layer height and line width it was made for, and with no supports under it. A 3MF cannot carry these settings, so Meshwright can save them as a settings file for your slicer, built on its own settings for your printer.</p>
+                                <label class="colour-inline">Slicer <select id="furSlicer" aria-describedby="furSlicerNote"></select></label>
+                                <button type="button" class="btn wide" id="furSlicerShow">Show the settings</button>
+                                <dl class="fur-settings hidden" id="furSlicerRows"></dl>
+                                <ul class="fur-settings-notes hint hidden" id="furSlicerNotes"></ul>
+                                <button type="button" class="btn wide" id="furSlicerSave" disabled>Save settings file&hellip;</button>
+                                <p class="hint" id="furSlicerNote" role="status"></p>
+                            </details>
                         </div>
                     </details>
                 </section>

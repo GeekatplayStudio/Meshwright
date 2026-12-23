@@ -243,6 +243,9 @@
     function render() {
         const disabled = busy || !window.meshwright?.hasModel;
         const area = current();
+        // Settings worked out for areas that have changed since are not shown as theirs.
+        if (shownFor !== null && shownFor !== revision) hideSettings();
+        $('furSlicerShow').disabled = disabled || !areas.length;
         const hair = area?.style === 'hair';
         const fuzzy = area?.style === 'fuzzy';
         $('furFuzzyGuide').classList.toggle('hidden', !fuzzy);
@@ -643,9 +646,112 @@
             else if (!(previewing && previewToken === revision)) return run('preview');
         });
         $('furSave').addEventListener('click', () => run('save'));
+        $('furSlicerFold').addEventListener('toggle', () => { if ($('furSlicerFold').open) loadSlicers(); });
+        $('furSlicer').addEventListener('change', () => { hideSettings(); slicerNote(''); });
+        $('furSlicerShow').addEventListener('click', () => slicerSettings(false));
+        $('furSlicerSave').addEventListener('click', () => slicerSettings(true));
         $('furApply').addEventListener('click', () => run('apply'));
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && painting()) stop(); });
         render();
     });
+    /* ---------- what the slicer must be told (engine/fur_slicer.py) ---------- */
+    const SLICER_KEY = 'meshwright.furSlicer';
+    let slicersAsked = false, shownFor = null, asking = false;
+    const slicerNote = text => { $('furSlicerNote').textContent = text; };
+
+    async function loadSlicers() {
+        const api = window.pywebview?.api;
+        if (slicersAsked || !api?.list_slicers) return;
+        slicersAsked = true;
+        let res = null;
+        try { res = await api.list_slicers(); } catch { /* none found: set by hand */ }
+        const sel = $('furSlicer');
+        const fdm = (res?.slicers || []).filter(s => s.kind === 'fdm');
+        sel.innerHTML = '';
+        for (const s of fdm) sel.add(new Option(s.name, s.id));
+        sel.add(new Option(fdm.length ? 'Another slicer (set by hand)' : 'My slicer (set by hand)', ''));
+        let kept = null;
+        try { kept = localStorage.getItem(SLICER_KEY); } catch { /* not kept */ }
+        if (kept !== null && [...sel.options].some(o => o.value === kept)) sel.value = kept;
+        else sel.value = fdm.length ? fdm[0].id : '';
+    }
+
+    function hideSettings() {
+        shownFor = null;
+        $('furSlicerRows').classList.add('hidden');
+        $('furSlicerNotes').classList.add('hidden');
+        $('furSlicerSave').disabled = true;
+    }
+
+    function showSettings(res) {
+        const rows = $('furSlicerRows'), notes = $('furSlicerNotes');
+        rows.innerHTML = '';
+        notes.innerHTML = '';
+        for (const r of res.rows || []) {
+            const dt = document.createElement('dt');
+            dt.textContent = r.label;
+            const dd = document.createElement('dd');
+            const value = r.value === '1' && !r.unit ? 'On' : r.value === '0' && !r.unit ? 'Off' : r.value + (r.unit ? ' ' + r.unit : '');
+            const strong = document.createElement('strong');
+            strong.textContent = value;
+            const why = document.createElement('span');
+            why.className = 'fur-settings-why';
+            why.textContent = r.why;
+            dd.append(strong, why);
+            rows.append(dt, dd);
+        }
+        for (const n of res.notes || []) {
+            const li = document.createElement('li');
+            li.textContent = n;
+            notes.append(li);
+        }
+        rows.classList.toggle('hidden', !(res.rows || []).length);
+        notes.classList.toggle('hidden', !(res.notes || []).length);
+        $('furSlicerSave').disabled = !res.preset || !!res.conflict;
+        shownFor = revision;
+        const where = res.slicer || 'your slicer';
+        slicerNote(res.conflict || ((res.rows || []).length
+            ? (res.preset ? `Save a settings file for ${where}, or set these by hand.` : `Set these in ${where} by hand.`)
+            : 'These fur areas need no special settings: print with your usual ones.'));
+    }
+
+    async function slicerSettings(save) {
+        if (asking || busy) return;
+        const empty = areas.find(a => a.side === 'brush' && !a.strokes.length);
+        if (empty) { slicerNote('Paint ' + empty.name + ' or choose a side first.'); return; }
+        const list = recipe();
+        if (!list.length) { slicerNote('Add a fur area first.'); return; }
+        const api = window.pywebview?.api;
+        if (!api?.fur_slicer_settings) return;
+        const slicer = $('furSlicer').value;
+        try { localStorage.setItem(SLICER_KEY, slicer); } catch { /* not kept */ }
+        const token = revision;
+        asking = true;
+        $('furSlicerShow').disabled = $('furSlicerSave').disabled = true;
+        slicerNote(save ? 'Looking for your printer\'s own settings in the slicer. The first time takes a few seconds.'
+            : 'Working out the settings...');
+        try {
+            if (save) {
+                const printer = window.meshwrightPrinter?.current?.();
+                const res = await api.export_fur_settings(list, unit(), slicer, printer?.id || '');
+                if (res?.canceled) { slicerNote(''); return; }
+                if (!res?.success) { slicerNote(res?.error || 'The settings file could not be saved.'); return; }
+                slicerNote('Saved ' + res.output_path + '. ' + (res.steps || []).join(' '));
+            } else {
+                const res = await api.fur_slicer_settings(list, unit(), slicer);
+                if (revision !== token) return;
+                if (!res?.success) { hideSettings(); slicerNote(res?.error || 'Could not work out the settings.'); return; }
+                showSettings(res);
+            }
+        } catch (err) {
+            slicerNote(err.message || 'Could not work out the settings.');
+        } finally {
+            asking = false;
+            $('furSlicerShow').disabled = !areas.length;
+            // After a save, Save is ready again for the settings still shown (a show set it itself).
+            if (save) $('furSlicerSave').disabled = shownFor !== revision;
+        }
+    }
+
     window.meshwrightFur = { refresh, snapshot, restore, applied: () => applied, stopBrush: stop };
 })();
