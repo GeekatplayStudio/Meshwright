@@ -1149,7 +1149,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const warn = a.issues.filter(i => i.severity === 'warning').length;
         $('verdictSub').textContent = a.issues.length === 0
             ? 'Closed, consistently oriented solid. Ready to slice.'
-            : `${crit} critical · ${warn} warnings · ${a.issues.length - crit - warn} notes`;
+            : `${crit} critical · ${warn} ${warn === 1 ? 'warning' : 'warnings'} · `
+              + `${a.issues.length - crit - warn} ${a.issues.length - crit - warn === 1 ? 'note' : 'notes'}`;
 
         // issues
         const list = $('issueList');
@@ -2171,6 +2172,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }).observe(tools);
     }
 
-    const light = () => window.viewer.setLight(+$('lightAz').value, +$('lightEl').value, +$('lightPow').value);
+    const light = () => {
+        $('valLightAz').textContent = `${$('lightAz').value}°`;
+        $('valLightEl').textContent = `${$('lightEl').value}°`;
+        $('valLightPow').textContent = (+$('lightPow').value).toFixed(1);
+        window.viewer.setLight(+$('lightAz').value, +$('lightEl').value, +$('lightPow').value);
+    };
     ['lightAz', 'lightEl', 'lightPow'].forEach(id => $(id).addEventListener('input', light));
 });

@@ -56,6 +56,11 @@ test('the printer is named the way a person says it', () => {
 
 test('the hint under the box says what to set', () => {
     assert.equal(logic.holdsHint({ ...X1C, technology: 'fdm' }), 'Two AMS units: 8. Add what you have.');
+    // A tool-changer is not a unit bought twice: say what it holds and how far it goes.
+    const P3C = { name: 'Bambu Lab P3C', technology: 'fdm', colour_system: '7 toolheads', filaments: 7,
+        filaments_max: 22, tools: { count: 7, change: { kind: 'toolchanger' } } };
+    assert.equal(logic.holdsHint(P3C), 'Holds 7 as sold, up to 22 with add-on units. Set it to what you have.');
+    assert.match(logic.holdsHint({ ...P3C, tools: undefined }), /^Holds 7 as sold, up to 22/);
     assert.match(logic.holdsHint(A1_MINI), /fewer than 4/);
     assert.match(logic.holdsHint(PLAIN), /holds one filament/);
     assert.equal(logic.holdsHint({ ...RESIN }), '');

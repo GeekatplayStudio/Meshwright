@@ -314,6 +314,10 @@
     function updateTextureButtons(hasTextures) {
         const enable = (id, on) => { const el = $(id); if (el) el.disabled = !on; };
         for (const id of ['btnExportTex', 'btnReloadTex', 'btnBakeGLB']) enable(id, hasTextures);
+        // The map views are shown only for a model with textures: without them every
+        // one is greyed, and the strip costs a toolbar row in a small window.
+        const strip = $('segPbrModes');
+        if (strip) strip.classList.toggle('hidden', !hasTextures);
         for (const id of ['btnViewUV', 'btnOpenUv']) enable(id, hasUv);
 
         // Displacement is only meaningful once a height map exists.
@@ -381,6 +385,7 @@
             const el = $(id);
             if (el) el.disabled = true;
         }
+        if ($('segPbrModes')) $('segPbrModes').classList.add('hidden');
 
         document.querySelectorAll('#uvChannelSeg button').forEach(b => b.classList.remove('active'));
         const noneTab = document.querySelector('#uvChannelSeg button[data-uvchannel="none"]');

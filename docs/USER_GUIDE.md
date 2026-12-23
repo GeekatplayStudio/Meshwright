@@ -221,6 +221,12 @@ Separate pieces start open; the others start shut, so the panel stays short. Wha
 stays open the next time you start Meshwright. A card opens by itself when a result arrives in it,
 so a repair started with <kbd>Ctrl</kbd>+<kbd>R</kbd> while Repair is shut still shows its report.
 
+**Number boxes.** Type a number, or press the **−** and **+** inside the box. Hold a button to keep
+going; <kbd>Shift</kbd>-click moves ten steps. With the box selected, <kbd>↑</kbd> and <kbd>↓</kbd>
+move one step, and <kbd>Shift</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> or <kbd>Page Up</kbd>/<kbd>Page Down</kbd>
+ten. The mouse wheel never changes a number: it scrolls the panel, so a value cannot change while you
+scroll past it. A button goes grey when the number has reached its end.
+
 ## When a model opens: the alert
 
 A model from an image or text generator often has open holes, faces turned the wrong way, or a base

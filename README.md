@@ -544,7 +544,7 @@ A few seconds after it starts, at most once a day, Meshwright asks GitHub whethe
 </div>
 
 - **Shading**: Shaded · Clay · Normals · X-ray
-- **PBR channels**: full material, or Albedo / Normal / Rough / Metal / AO / Height on their own
+- **PBR channels** (for a model with textures): full material, or Albedo / Normal / Rough / Metal / AO / Height on their own
 - **Detail slider** — how much of a dense model is drawn, without changing it
 - **Overlays**: wireframe, red open-edge highlight, build plate
 - **XYZ compass** and one-click **Top / Front / Right / Iso / Bottom / Back / Left**

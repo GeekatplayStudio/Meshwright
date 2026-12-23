@@ -156,6 +156,13 @@
                 return 'This printer holds one filament as sold. If you have added a multi-filament unit, '
                     + 'set how many it holds.';
             }
+            /* A tool-changer (the Bambu P3C's "7 toolheads") is not a unit you buy
+               twice: it holds what it holds, and add-on units take it further. */
+            const change = current.tools && current.tools.change;
+            const changer = (change && change.kind === 'toolchanger') || /toolhead/i.test(system);
+            if (most > base && changer) {
+                return `Holds ${base} as sold, up to ${most} with add-on units. Set it to what you have.`;
+            }
             if (most > base) {
                 return `Two ${system} units: ${Math.min(most, base * 2)}. Add what you have.`;
             }

@@ -419,7 +419,7 @@
                     <button data-mode="normals" title="Normals">Normals</button>
                     <button data-mode="xray" title="X-ray">X-ray</button>
                 </div>
-                <div class="seg" id="segPbrModes">
+                <div class="seg hidden" id="segPbrModes">
                     <button data-mode="pbr" title="Full PBR Shading">PBR</button>
                     <button data-mode="albedo" title="Albedo / Base Color">Albedo</button>
                     <button data-mode="normal_map" title="Normal Map">Normal</button>
@@ -1068,12 +1068,12 @@
                                 <select id="scaleFix" disabled></select>
                             </label>
                             <label class="colour-inline hidden" id="scaleFactorRow" for="scaleFactor"><span>Times larger</span>
-                                <input type="number" id="scaleFactor" class="mono" min="0.0001" max="10000" step="any" value="10" disabled>
+                                <input type="number" id="scaleFactor" class="mono" data-step="1" min="0.0001" max="10000" step="any" value="10" disabled>
                             </label>
                             <div class="scale-after mono" id="scaleAfter"></div>
                             <button type="button" id="btnFixScale" class="btn btn-primary wide" disabled>Fix scale</button>
                             <label class="colour-inline scale-longest" for="scaleLongest"><span>Or make the longest side (mm)</span>
-                                <input type="number" id="scaleLongest" class="mono" min="0.1" max="100000" step="any" disabled>
+                                <input type="number" id="scaleLongest" class="mono" data-num="wide" data-step="1" min="0.1" max="100000" step="any" disabled>
                             </label>
                             <button type="button" id="btnScaleLongest" class="btn wide" disabled>Set size</button>
                         </div>
@@ -1097,7 +1097,7 @@
                             </div>
                             <div class="row target">
                                 <span>Target</span>
-                                <input type="number" id="targetInput" class="mono" min="20" step="1" disabled>
+                                <input type="number" id="targetInput" class="mono" data-num="wide" data-step="1000" min="20" step="1" disabled>
                                 <span class="hint">faces</span>
                             </div>
                             <div class="presets">
@@ -1108,7 +1108,7 @@
                             </div>
                             <label class="check" id="rowSharp"><input type="checkbox" id="chkSharp" checked><span>Preserve sharp edges</span></label>
                             <label class="check" id="rowRebake" title="Gives the reduced model a fresh texture layout and paints a new texture for it from the detailed model, pixel by pixel. Use it for a heavy reduction of a textured model. The normal map is not carried over. Undo brings the old texture back."><input type="checkbox" id="chkRebake"><span>Re-bake the texture <span class="hint">for a textured model reduced a lot</span></span></label>
-                            <button id="btnReduce" class="btn wide" disabled>Reduce polygons</button>
+                            <button id="btnReduce" class="btn btn-primary wide" disabled>Reduce polygons</button>
                             <div class="hint" id="reduceResult"></div>
                         </div>
                     </details>
@@ -1183,10 +1183,10 @@
                                 <p class="colour-printer"><span id="colourPrinterName">No printer chosen yet.</span>
                                     <button type="button" class="link" id="btnColourPrinter">Change printer</button></p>
                                 <div class="holds-row" id="colourHoldsRow">
-                                    <div class="stepper" role="group" aria-labelledby="colourHoldsLabel">
-                                        <button type="button" class="btn small" id="btnHoldsLess" aria-label="One filament fewer" title="One fewer">&minus;</button>
-                                        <input type="number" id="colourHolds" min="1" max="64" step="1" value="1" aria-labelledby="colourHoldsLabel">
-                                        <button type="button" class="btn small" id="btnHoldsMore" aria-label="One filament more" title="One more">+</button>
+                                    <div class="num stepper" role="group" aria-labelledby="colourHoldsLabel">
+                                        <input type="number" id="colourHolds" data-num="off" min="1" max="64" step="1" value="1" aria-labelledby="colourHoldsLabel">
+                                        <button type="button" class="num-btn" id="btnHoldsLess" aria-label="One filament fewer" title="One fewer">&minus;</button>
+                                        <button type="button" class="num-btn" id="btnHoldsMore" aria-label="One filament more" title="One more">+</button>
                                     </div>
                                     <button type="button" class="link hidden" id="btnHoldsReset">Reset</button>
                                 </div>
@@ -1234,7 +1234,7 @@
                                     <small>Colours that look alike are combined first, so a small red is kept ahead of a second blue.</small></span></label>
                             </fieldset>
 
-                            <details class="colour-owned" id="colourOwnedFold">
+                            <details class="colour-sub colour-owned" id="colourOwnedFold">
                                 <summary>Only use filaments I own</summary>
                                 <label class="check"><input type="checkbox" id="chkColourOwned"><span>Choose only from these colours</span></label>
                                 <p class="hint">Add the spools you have. Meshwright then matches the model to them
@@ -1617,7 +1617,7 @@
                         <div class="colour-export">
                             <p class="hint colour-export-hint">Export as <strong>3MF</strong> to open it already painted
                             in Bambu Studio or Orca Slicer. OBJ keeps the colours for other programs. STL remembers them for Meshwright only: slicers do not read colour from an STL.</p>
-                            <button type="button" id="btnColourExport" class="btn wide" disabled>Export colour 3MF&hellip;</button>
+                            <button type="button" id="btnColourExport" class="btn btn-primary wide" disabled>Export colour 3MF&hellip;</button>
                         </div>
                     </details>
                 </section>
@@ -1630,9 +1630,9 @@
 
                             <span class="colour-label" id="furAreasLabel">Fur areas</span>
                             <div class="filament-pick" id="furAreas" role="radiogroup" aria-labelledby="furAreasLabel"></div>
-                            <div class="seg full">
-                                <button type="button" class="btn" id="furAdd">Add area</button>
-                                <button type="button" class="btn" id="furRemove">Remove area</button>
+                            <div class="row two fur-area-acts">
+                                <button type="button" class="btn small" id="furAdd">Add area</button>
+                                <button type="button" class="btn small" id="furRemove">Remove area</button>
                             </div>
 
                             <div id="furEditor">
@@ -1657,7 +1657,7 @@
                                     <label for="furDensitySlide">How dense (strands per cm&sup2;)</label>
                                     <div class="cut-slide">
                                         <input type="range" id="furDensitySlide" min="0" max="100" step="1" value="60" aria-label="How dense, from few strands to many">
-                                        <input id="furDensity" type="number" min="0.01" max="1000" step="any" value="10" aria-label="Strands per square centimetre">
+                                        <input id="furDensity" type="number" data-step="1" min="0.01" max="1000" step="any" value="10" aria-label="Strands per square centimetre">
                                     </div>
                                     <p class="hint" id="furCount" role="status">Up to 5,000 strands in all areas. Painting starts at a density that fits, and you can raise it after.</p>
                                 </div>
@@ -1731,7 +1731,7 @@
                                         <option>PLA</option><option>PETG</option><option>ABS</option><option>ASA</option>
                                         <option>TPU</option><option>PC</option><option>PA</option>
                                     </select></label>
-                                    <label class="colour-inline">Price per kg <input id="furPrice" type="number" min="0" max="100000" step="0.01" placeholder="Body price"></label>
+                                    <label class="colour-inline">Price per kg <input id="furPrice" type="number" data-num="wide" data-step="1" min="0" max="100000" step="0.01" placeholder="as body"></label>
                                     <p class="hint">For estimates only. Leave the price blank to use the body price. Apply areas before running Print check or Cost and time.</p>
                                 </details>
                             </div>
@@ -1770,7 +1770,7 @@
                 <!-- Skins and inside: materials.js. A filament for each skin, from the outside in, and the inside -->
                 <section class="card card-fold" id="cardMaterials">
                     <details id="materialsFold" data-fold="materials">
-                        <summary><h2>Skins and inside <span class="card-sub">several materials in one model</span></h2></summary>
+                        <summary><h2>Skins and inside <span class="card-sub">several materials</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">For a printer that holds two or more filaments. Print the outside of a model in one filament and the inside in another, such as a soft TPU skin on a hard PLA inside. Meshwright saves a 3MF with each as a part of its own, its filament already chosen.</p>
                             <p class="hint hollow-printer hidden" id="materialsPrinterNote" role="status"></p>
@@ -1945,7 +1945,7 @@
                                 <p class="hint">Changes what the file's numbers mean, for example metres into millimetres.
                                 Off, a wrong size is only pointed out.</p>
                                 <label class="colour-inline" for="flowLongest"><span>Longest side (mm)</span>
-                                    <input type="number" id="flowLongest" min="0" max="100000" step="any" placeholder="as it is"></label>
+                                    <input type="number" id="flowLongest" data-num="wide" data-step="1" min="0" max="100000" step="any" placeholder="as it is"></label>
                                 <p class="hint">Optional. Empty keeps the size; a number resizes the model so its
                                 longest side is that many millimetres, in place of Put the size right.</p>
                             </div>
@@ -2300,9 +2300,9 @@
                         <summary><h2>Lighting</h2></summary>
                         <div class="fold-body">
                             <p class="hint">Moves the light in the viewport, to show surface detail. It does not change the model or the file.</p>
-                            <div class="row"><span>Angle</span><input type="range" id="lightAz" min="0" max="360" value="45"></div>
-                            <div class="row"><span>Height</span><input type="range" id="lightEl" min="5" max="90" value="55"></div>
-                            <div class="row"><span>Power</span><input type="range" id="lightPow" min="0.2" max="2.5" step="0.1" value="1.2"></div>
+                            <div class="row"><span>Angle</span><input type="range" id="lightAz" min="0" max="360" value="45"><span class="mono" id="valLightAz">45°</span></div>
+                            <div class="row"><span>Height</span><input type="range" id="lightEl" min="5" max="90" value="55"><span class="mono" id="valLightEl">55°</span></div>
+                            <div class="row"><span>Power</span><input type="range" id="lightPow" min="0.2" max="2.5" step="0.1" value="1.2"><span class="mono" id="valLightPow">1.2</span></div>
                         </div>
                     </details>
                 </section>
@@ -2564,7 +2564,7 @@
                 <label class="batch-radio"><input type="radio" name="batchReduce" value="percent" id="radBatchReducePercent"><span>Keep</span>
                     <input type="number" id="numBatchPercent" min="1" max="99" step="1" value="50" aria-label="Percentage of the triangles to keep"><span>% of the triangles</span></label>
                 <label class="batch-radio"><input type="radio" name="batchReduce" value="faces" id="radBatchReduceFaces"><span>Reduce to</span>
-                    <input type="number" id="numBatchFaces" min="20" step="1000" value="100000" aria-label="Number of triangles to reduce each model to"><span>triangles</span></label>
+                    <input type="number" id="numBatchFaces" data-num="wide" min="20" step="1000" value="100000" aria-label="Number of triangles to reduce each model to"><span>triangles</span></label>
                 <p class="hint">Reducing makes smaller files and moves the surface a little. None changes only what is broken.</p>
             </fieldset>
 
@@ -2763,6 +2763,7 @@
 <script src="js/slots.js"></script>
 <script src="js/tabs.js"></script>
 <script src="js/panel.js"></script>
+<script src="js/numfield.js"></script>
 <script src="js/texture_ui.js"></script>
 <script src="js/filaments.js"></script>
 <script src="js/mix.js"></script>

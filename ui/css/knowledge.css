@@ -8,7 +8,6 @@
 .kn-tabs button { background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); font: inherit; padding: 5px 12px; cursor: pointer; }
 .kn-tabs button:hover { color: var(--text); }
 .kn-tabs button[aria-selected="true"] { background: var(--bg-3); border-color: var(--line); color: var(--text); }
-.kn-bar input[type=search], .kn-bar select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12.5px; min-width: 0; }
 .kn-bar input[type=search] { width: 220px; }
 .kn-bar select { max-width: 190px; }
 .kn-say { color: var(--warn); font-size: 12px; }
@@ -104,8 +103,7 @@
 .kf-form small a { color: var(--accent-2); }
 .kf-heat { justify-content: space-between; margin-top: 6px; }
 .kf-num { white-space: nowrap; color: var(--muted); }
-.kf-form input[type=text], .kf-form select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; font: inherit; font-size: 12.5px; }
-.kf-form input[type=text] { width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+.kf-form input[type=text] { width: 58px; padding: 0 7px; text-align: right; font-variant-numeric: tabular-nums; }
 .kf-form select { width: 158px; }
 .kf-limit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .kf-limit small { grid-column: 1 / -1; }

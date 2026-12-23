@@ -2,6 +2,51 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [2.31.0] - 2026-12-23
+
+**The window opens where you left it, a model can have a window of its own, fur comes with its slicer
+settings, and every field and button works the same way.**
+
+### Added
+- **The window remembers its place.** Meshwright™ Studio opens at the size and on the screen it was closed
+  on, maximized if it was. If that screen is gone, the window comes back on one that is there.
+- **A model in a window of its own.** Drag a tab out of the strip, press its ⧉ button, or press Alt+Down on
+  it, and the model opens in its own window, which you can move to another screen. Everything you do there
+  stays with that model; its tab in the main window brings the window forward. Close the window, or press
+  **Back to main window**, and the model is a tab again. Closing the main window closes them all, and they
+  come back as tabs next time.
+- **Fur: slicer settings.** Under **Slicer settings** in Fur and hair, pick your slicer and press **Show
+  the settings**: the layer height, line widths and other settings that hair prints best with, and what to
+  check by hand. **Save settings file…** writes a process preset for Bambu Studio, OrcaSlicer or Creality
+  Print, built on the slicer's own process for the printer chosen in Print check. Import it with
+  *File > Import > Import Configs*. A 3MF cannot carry these: Bambu Studio clears per-object settings from a
+  3MF it did not save itself. Assistants have `fur_slicer_settings` and `export_fur_settings` (120 tools).
+
+### Changed
+- **Number fields have real − and + buttons.** Every number box now has a − and a + button inside it, as
+  tall as the box, in place of the tiny arrows that showed only under the pointer. Hold one to keep going;
+  Shift-click, Shift+arrow or Page Up and Page Down move ten steps. The mouse wheel no longer changes a
+  number by accident while you scroll the panel.
+- **One look for every field and button.** Every text box, number box and list has the same fill, edge and
+  height, and every list shows its arrow (some in Fur, Fix scale, Cost and Skins had none, and the Model
+  pack name box was white). A gold button that cannot be pressed yet now looks grey, like any button that
+  cannot be pressed. Small buttons are one height. Links inside a card are underlined. Scrollbars are dark
+  everywhere, also in About, Open and the Console. Keyboard focus shows as a gold ring.
+- **Choices.** A row of options has as many columns as options, so Cut's *Join* strip no longer ends in an
+  empty box, and the chosen one has a gold bar under it. Fur's *Add area* and *Remove area* are buttons,
+  not a choice. *Reduce polygons* and *Export colour 3MF…* are the gold main button of their card, as in
+  the other cards. *Only use filaments I own* folds in a box like the other sections in Colour printing.
+- **Sliders are easier to grab**, and the three Lighting sliders show their values. Close buttons on tabs,
+  messages and About are bigger, and the busy spinner is easier to see.
+- **The texture map views (PBR, Albedo, Normal…) show only for a model with textures.** Without them every
+  one was greyed, and in a small window the strip cost the viewport a row of toolbar.
+
+### Fixed
+- Colour printing said "Two 7 toolheads units: 14" for the Bambu Lab P3C. A tool-changer now reads "Holds 7
+  as sold, up to 22 with add-on units."
+- The health summary said "1 warnings · 1 notes".
+- Fur's *Price per kg* hint was cut to "Body pr".
+
 ## [2.30.4] - 2026-12-22
 
 **The fur preview stays on screen, and a colour fill stays when you paint.**
