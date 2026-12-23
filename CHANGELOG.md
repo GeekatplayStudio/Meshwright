@@ -2,7 +2,7 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
-## [Unreleased]
+## [2.30.4] - 2026-12-22
 
 **The fur preview stays on screen, and a colour fill stays when you paint.**
 
