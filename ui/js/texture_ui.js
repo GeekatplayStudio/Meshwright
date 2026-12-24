@@ -297,8 +297,7 @@
             window.viewer.applyPBRTextures(textureMaps);
             // New maps are shown in full PBR, and the button says so — so the view must
             // be in PBR too. Left in a single-map view, a map the new set does not have
-            // (a re-bake drops the normal map) showed a blank white model under a
-            // highlighted PBR button.
+            // showed a blank white model under a highlighted PBR button.
             window.viewer.setMode('pbr');
             document.querySelectorAll('.viewport-tools button[data-mode]').forEach(b => b.classList.remove('active'));
             const pbrBtn = document.querySelector('.viewport-tools button[data-mode="pbr"]');
@@ -339,8 +338,8 @@
                 if (window.viewer) window.viewer.setDisplacement(0);
             }
         }
-        // Each map view is offered only while that map exists: a re-bake drops the
-        // normal map, and a view of a map that is not there shows a blank model.
+        // Each map view is offered only while that map exists: a view of a map that is
+        // not there shows a blank model.
         const views = { albedo: 'albedo', normal_map: 'normal', roughness_map: 'roughness',
                         metallic_map: 'metallic', ao_map: 'ao', height_map: 'height' };
         let lostActive = false;

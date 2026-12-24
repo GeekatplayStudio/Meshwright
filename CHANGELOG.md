@@ -5,6 +5,16 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Added
+- **Re-bake keeps the detail of a heavy model.** Ticking *Re-bake the texture* when reducing now also
+  bakes a normal map from the shape of the detailed model, so the light model looks like the detailed
+  one in the 3D view, in a game or on a web page. A wall thinner than the reduction moved it is read
+  from its own side, for the texture too. A normal map the detailed model already had is baked
+  into it rather than dropped, a model with no texture gets the normal map alone (it used to be
+  skipped), and one with colours but no texture gets them painted into a colour map. A GLB saved with a
+  normal map now carries the surface normals it was baked against, so it is not drawn faceted. A model
+  whose only map is a normal map counts as textured (`has_textures`), so the window shows it and
+  *Save baked GLB* is offered. For AI assistants: `info.rebake` adds `normal_from_shape`,
+  `old_normal_baked_in`, `colours_painted` and `detail_deg`; `dropped_normal` stays and is false.
 - **Choose the colour of the mesh lines.** With Wire on, five swatches appear beside it: white, grey,
   black, red and green. Grey lines on a grey or purple model were hard to see. The choice is remembered.
 

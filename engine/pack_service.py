@@ -164,14 +164,16 @@ class PackServiceMixin:
             with self._job("simplify", i18n.t("engine.pack_service.job_light", faces=CW.num(WEB_FACES, ","))):
                 reduced, _ = reduce_mesh(mesh, target_faces=WEB_FACES)
         uv, material = None, None
-        if st.uv is not None and self.materials.has_textures():
+        if st.uv is not None and self.materials.albedo is not None:      # a normal map alone colours nothing
             if reduced is mesh:
                 uv, maps = st.uv, self.materials.maps
             else:
                 from engine.texture import rebake as RB
                 with self._job("rebake", i18n.t("engine.pack_service.job_paint"), faces=len(reduced.faces)):
                     uv, _ = unwrap_corner_uv(reduced)
-                    maps, _ = RB.bake(mesh, st.uv, self.materials.maps, reduced, uv, size=WEB_TEXTURE)
+                    # The web copy carries the colour map alone, so no normal map is made for it.
+                    maps, _ = RB.bake(mesh, st.uv, self.materials.maps, reduced, uv, size=WEB_TEXTURE,
+                                      shape=False)
             albedo = maps.get("albedo")
             if albedo is not None:
                 if max(albedo.size) > WEB_TEXTURE:
