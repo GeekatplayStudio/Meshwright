@@ -528,6 +528,8 @@ async def remove_my_printer(ctx: Context, printer: str) -> str:
 async def check_printer(ctx: Context, printer_id: str = "", technology: str = "", nozzle_mm: float = 0.0,
                         pixel_um: float = 0.0, layer_mm: float = 0.0, thorough: bool = False) -> str:
     """Measure the model against one printer: what is too fine to print, and whether it fits.
+    unprintable_detail stands clear of what prints and is lost; small_detail (small_mm at most) is the
+    last of sharp edges and tips, which only come out blunter.
     Give a printer_id from list_printers, or technology ('fdm' or 'resin') with nozzle_mm or pixel_um."""
     return await _run(ctx, service.printability, printer_id, technology, pixel_um, nozzle_mm, layer_mm, thorough,
                       heavy="printability")

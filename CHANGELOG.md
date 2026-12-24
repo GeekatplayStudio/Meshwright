@@ -4,6 +4,24 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+- **Print check tells lost detail from softer detail.** Every sharp edge ends finer than a nozzle, so
+  nearly every figure was told *Some detail will be lost*, for 0.0% of the model. Now a detail is lost
+  only when it stands clear of what does print: a hair, a thin blade, a ring's prong. The end of a sharp
+  edge or a tip is a note instead, saying how much it is about: *Prints, with the finest detail softer*.
+  Fine relief all over a model still counts as lost. Of 12 AI-made chess pieces and statues, Make
+  printable now takes all 12 to the end on a Bambu Lab A1 mini; before it was 2.
+- **Make printable** no longer sends you to look at the walls when only the very ends of sharp edges are
+  thin. That was nearly every figure.
+
+### Fixed
+- **Some of Tripo's ZIPs would not open** ("the names inside are too long for Windows"): 20 of 186 real
+  ones, because of one texture with a 120-character name. The folder a ZIP is unpacked to now has a
+  shorter name when that is needed. If a texture still cannot fit, the model opens without it and the log
+  says so.
+- Print check offered *1.0×* the size, or 8× when even that was not enough, for detail that is a very
+  small part of the model, such as one hair. It now gives the size that keeps every detail, or none.
+
 ## [2.32.0] - 2026-12-24
 
 **Meshwright™ Studio speaks Russian. Fur looks like fur: hair all round the shape, five times as many

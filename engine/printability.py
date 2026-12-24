@@ -39,6 +39,14 @@ QUICK_LAYERS = 24                # a first answer in a couple of seconds
 THOROUGH_LAYERS = 400            # every layer that matters, for the real answer
 MAX_LAYER_PIXELS = 40_000_000    # a single layer larger than this is not rastered
 MIN_USABLE_LAYERS = 0.6          # below this share of layers readable, refuse to answer
+# How far a detail too fine for the printer may stand out from what does print and still be
+# called small: this share of the model's longest side, at most SMALL_MAX_MM and at least
+# SMALL_TOOLS times the finest feature, but never more than SMALL_CAP of the model: a model
+# only two lines across is all small detail, and none of it prints. The last of a sword's
+# edge is small; a hair is not.
+SMALL_SHARE, SMALL_MAX_MM, SMALL_TOOLS, SMALL_CAP = 0.02, 3.0, 2.0, 0.1
+SMALL_TOTAL = 0.01               # small details that together are more of the model than this are a loss
+SURE_LAYERS = 4                  # after this many layers with a real loss, the rest are not looked at twice
 
 
 def _num(x, digits: int) -> str:
@@ -55,6 +63,11 @@ def _share(x: float, digits: int = 0) -> str:
 def _size(v) -> str:
     """A length already rounded, as str() writes it ("220.0"), with a decimal comma in Russian."""
     return str(v) if i18n.language() == "en" else str(v).replace(".", ",")
+
+
+def share_words(x: float) -> str:
+    """A share of the model to a tenth of a percent, and never "0.0%" for something that is there."""
+    return i18n.t("engine.printability.share_tiny", share=_share(0.001, 1)) if 0 < x < 0.0005 else _share(x, 1)
 
 
 class NotMeasurable(Exception):
@@ -91,12 +104,71 @@ def _raster(section_2d, pixel, margin=4):
     return image, (minx - margin * pixel, miny - margin * pixel)
 
 
+def small_detail_mm(mesh, profile) -> float:
+    """The most a lost detail may stand out from what prints and still be a small one."""
+    longest = float(np.max(mesh.extents))
+    least = SMALL_TOOLS * profile["min_feature_mm"]
+    return min(max(least, min(SMALL_SHARE * longest, SMALL_MAX_MM)), SMALL_CAP * longest)
+
+
+def _survivors(mesh, z, pixel, tool):
+    """What the printer can lay down of the layer at `z`: (distance to it in mm, 3D -> pixels), or None."""
+    import cv2
+
+    try:
+        section = mesh.section(plane_origin=[0, 0, float(z)], plane_normal=[0, 0, 1])
+        if section is None:
+            return None
+        flat, to_3d = section.to_2D()
+        image, origin = _raster(flat, pixel)
+    except Exception:                                      # a torn layer says nothing either way
+        return None
+    if image is None:
+        return None
+    solid = cv2.morphologyEx((image > 0).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    made = cv2.morphologyEx(solid, cv2.MORPH_OPEN, tool)
+    if not made.any():
+        return None
+    return cv2.distanceTransform((made == 0).astype(np.uint8), cv2.DIST_L2, 5) * pixel, np.linalg.inv(to_3d), origin
+
+
+def _stands_out(mesh, spots, z, pixel, tool, limit):
+    """
+    How far each lost spot (its points in 3D, and their distance within the layer) stands out
+    from what the printer does make, looking also just above and below the layer. A blade or a
+    hair goes on past the limit; the tip of a cone, a sharp edge, or a slice that only grazes a
+    nearly flat top has solid model right beside it.
+    """
+    nearest = [np.asarray(far, float) for _points, far in spots]
+    for step in (0.5, -0.5, 0.9, -0.9):
+        if all(n.max() <= limit for n in nearest):
+            break
+        near = _survivors(mesh, z + step * limit, pixel, tool)
+        if near is None:
+            continue
+        distance, to_2d, origin = near
+        height, width = distance.shape
+        for k, (points, _far) in enumerate(spots):
+            if nearest[k].max() <= limit:
+                continue
+            flat = np.c_[points, np.ones(len(points))] @ to_2d.T
+            col = np.round((flat[:, 0] - origin[0]) / pixel).astype(int)
+            row = np.round((flat[:, 1] - origin[1]) / pixel).astype(int)
+            inside = (col >= 0) & (col < width) & (row >= 0) & (row < height)
+            across = np.full(len(points), np.inf)
+            across[inside] = distance[row[inside], col[inside]]
+            nearest[k] = np.minimum(nearest[k], np.hypot(across, step * limit))
+    return [float(n.max()) for n in nearest]
+
+
 def _scan_layers(mesh, profile, layer_count):
     """
     Slice the model and measure the width of every island of solid in every layer.
 
     Returns the islands that are narrower than the printer's finest feature, where
-    they are in 3D, and how much of the model they account for.
+    they are in 3D, and how much of the model they account for: `missing` those that
+    stand clear of what does print (a blade, a hair, a prong), `small` those that only
+    just do (the last of a sharp edge or a tip, a fine raised line).
     """
     import cv2
 
@@ -128,7 +200,10 @@ def _scan_layers(mesh, profile, layer_count):
 
     read = failed = 0
     missing_points, fragile_points = [], []
-    missing_area = fragile_area = solid_area = 0.0
+    small_points, small_sizes = [], []                     # too fine as well, but only just there
+    small_limit = small_detail_mm(mesh, profile)
+    sure = 0
+    missing_area = small_area = fragile_area = solid_area = 0.0
     widths = []
 
     for z in heights:
@@ -185,6 +260,7 @@ def _scan_layers(mesh, profile, layer_count):
             here = float(solid.sum())
             count, labels, stats, centroids = cv2.connectedComponentsWithStats(lost, 8)
             kept = 0.0
+            spots = []
             for island in range(1, count):
                 small = stats[island, cv2.CC_STAT_AREA]
                 # ...but a model printed so small that its whole cross-section is a
@@ -196,12 +272,47 @@ def _scan_layers(mesh, profile, layer_count):
                 kept += float(stats[island, cv2.CC_STAT_AREA])
                 cx, cy = centroids[island]
                 spot = np.array([origin[0] + cx * pixel, origin[1] + cy * pixel, 0.0, 1.0])
-                points.append((np.asarray(to_3d) @ spot)[:3])
+                place = (np.asarray(to_3d) @ spot)[:3]
+                if bucket == "fragile":
+                    points.append(place)
+                else:
+                    spots.append((island, place, float(small) * pixel * pixel))
             area = kept * pixel * pixel
             if bucket == "missing":
-                missing_area += area
+                if not spots:
+                    continue
+                if sure >= SURE_LAYERS:
+                    sizes = [np.inf] * len(spots)
+                else:
+                    far = (cv2.distanceTransform((survives == 0).astype(np.uint8), cv2.DIST_L2, 5) * pixel
+                           if survives.any() else None)
+                    seen = []
+                    for island, _place, _area in spots:
+                        x, y, w, h = stats[island, :4]
+                        rows, cols = np.nonzero(labels[y:y + h, x:x + w] == island)
+                        rows, cols = rows + y, cols + x
+                        flat_points = np.c_[origin[0] + cols * pixel, origin[1] + rows * pixel,
+                                            np.zeros(len(rows)), np.ones(len(rows))]
+                        seen.append(((flat_points @ np.asarray(to_3d).T)[:, :3],
+                                     far[rows, cols] if far is not None else np.full(len(rows), np.inf)))
+                    sizes = _stands_out(mesh, seen, float(z), pixel, tool, small_limit)
+                for (_island, place, spot_area), size_mm in zip(spots, sizes):
+                    if size_mm <= small_limit:
+                        small_points.append(place)
+                        small_sizes.append(size_mm)
+                        small_area += spot_area
+                    else:
+                        points.append(place)
+                        missing_area += spot_area
+                sure += any(s > small_limit for s in sizes)
             else:
                 fragile_area += area
+
+    if solid_area and small_area / solid_area > SMALL_TOTAL:
+        # Fine relief all over: each piece is small, but together it is how the model looks.
+        missing_points += small_points
+        missing_area += small_area
+        small_points, small_sizes, small_area = [], [], 0.0
 
     if read == 0:
         raise NotMeasurable(i18n.t("engine.printability.no_sections"))
@@ -213,7 +324,10 @@ def _scan_layers(mesh, profile, layer_count):
         "layers_read": read, "layers_failed": failed, "layers_total": total_layers,
         "missing": np.asarray(missing_points).reshape(-1, 3),
         "fragile": np.asarray(fragile_points).reshape(-1, 3),
+        "small": np.asarray(small_points).reshape(-1, 3),
+        "small_mm": max(small_sizes) if small_sizes else 0.0,
         "missing_share": missing_area / solid_area if solid_area else 0.0,
+        "small_share": small_area / solid_area if solid_area else 0.0,
         "fragile_share": fragile_area / solid_area if solid_area else 0.0,
         "narrowest_mm": float(min(widths)) if widths else None,
         "widest_mm": float(max(widths)) if widths else None,
@@ -302,28 +416,44 @@ def _fit(mesh, profile, part_sizes=None):
             "largest_scale": round(float(scales[worst]), 2)}
 
 
-def suggested_scale(mesh, profile, target_share=0.001, layers=12):
+def suggested_scale(mesh, profile, layers=12):
     """
     How much bigger the model has to be before nothing is lost.
 
     This is the answer people actually want and the only one that risks nothing:
-    it changes no geometry, and it is exact for the size it names.
+    it changes no geometry, and it is exact for the size it names. None when it would
+    take more than eight times, or cannot be told.
     """
-    low, high = 1.0, 8.0
+    def keeps_all(scale):
+        trial = mesh
+        if scale != 1.0:
+            trial = mesh.copy()
+            trial.apply_scale(scale)
+        return not len(_scan_layers(trial, profile, layers)["missing"])
+
+    low = 1.0
     try:
-        if _scan_layers(mesh, profile, layers)["missing_share"] <= target_share:
+        if keeps_all(low):
             return 1.0
     except NotMeasurable:
         return None
+    # Many times bigger can be too big to measure on a fine screen: then the most that can be.
+    for high in (8.0, 4.0, 2.0):
+        try:
+            if not keeps_all(high):
+                return None
+            break
+        except NotMeasurable:
+            continue
+    else:
+        return None
     for _ in range(6):
         middle = (low + high) / 2.0
-        trial = mesh.copy()
-        trial.apply_scale(middle)
         try:
-            share = _scan_layers(trial, profile, layers)["missing_share"]
+            kept = keeps_all(middle)
         except NotMeasurable:
             return None
-        if share <= target_share:
+        if kept:
             high = middle
         else:
             low = middle
@@ -387,14 +517,24 @@ def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
                                  walls=_share(agreed['share_of_surface'])))
 
     issues = []
-    if scan is not None and (scan["missing_share"] > 0 or len(scan["missing"])):
+    if scan is not None and len(scan["missing"]):
         issues.append({
             "id": "unprintable_detail", "severity": "critical",
             "title": i18n.t("engine.printability.missing_title"),
             "detail": i18n.t("engine.printability.missing_detail", count=len(scan['missing']),
                              n=i18n.number(len(scan['missing'])), mm=_num(smallest, 3),
-                             basis=profile['basis'], share=_share(scan['missing_share'], 1)),
+                             basis=profile['basis'], share=share_words(scan['missing_share'])),
             "count": int(len(scan["missing"])), "location": _locate(scan["missing"]),
+        })
+    small = scan is not None and len(scan["small"]) > 0
+    if small:
+        issues.append({
+            "id": "small_detail", "severity": "warning",
+            "title": i18n.t("engine.printability.small_title"),
+            "detail": i18n.t("engine.printability.small_detail", count=len(scan['small']),
+                             n=i18n.number(len(scan['small'])), mm=_num(smallest, 3), basis=profile['basis'],
+                             size=_num(max(scan['small_mm'], 0.1), 1)),
+            "count": int(len(scan["small"])), "location": _locate(scan["small"]),
         })
     if scan is not None and len(scan["fragile"]):
         issues.append({
@@ -417,7 +557,7 @@ def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
         })
 
     scale = (suggested_scale(mesh, profile)
-             if (with_scale and scan is not None and scan["missing_share"] > 0) else None)
+             if (with_scale and scan is not None and len(scan["missing"])) else None)
     # A scale that would not fit on the plate is still worth saying: "it would need
     # to be four times bigger, which your printer cannot hold" is an answer. Going
     # quiet instead leaves the person with a problem and no number.
@@ -427,6 +567,7 @@ def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
     return {
         "printer": profile,
         "verdict": (i18n.t("engine.printability.verdict_ok") if printable and not issues else
+                    i18n.t("engine.printability.verdict_small") if printable and small else
                     i18n.t("engine.printability.verdict_fragile") if printable else
                     i18n.t("engine.printability.verdict_lost")),
         "printable": printable,
@@ -434,6 +575,8 @@ def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
         "narrowest_mm": scan["narrowest_mm"] if scan else None,
         "widest_mm": scan["widest_mm"] if scan else None,
         "missing_share": scan["missing_share"] if scan else None,
+        "small_share": scan["small_share"] if scan else None,
+        "small_mm": round(scan["small_mm"], 2) if scan else None,
         "fragile_share": scan["fragile_share"] if scan else None,
         "layers_read": scan["layers_read"] if scan else 0,
         "layers_total": scan["layers_total"] if scan else 0,

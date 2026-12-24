@@ -1407,6 +1407,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return null;
         }
         if (models.length === 1) {
+            if (found.left_out) logLine(`${name}: ${window.t('link.zip_left_out', { count: Number(found.left_out), n: fmt(found.left_out) })}`, 'warn');
             if (found.skipped && linkMod) logLine(`${name}: ${linkMod.logic.skippedLine(found.skipped)}`, 'info');
             return models[0].path;
         }

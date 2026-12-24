@@ -228,3 +228,66 @@ def test_the_check_never_changes_the_model(cube_with_blade):
     P.check(cube_with_blade, printers.profile(technology="fdm", nozzle_mm=0.8))
     assert np.array_equal(cube_with_blade.vertices, before[0])
     assert np.array_equal(cube_with_blade.faces, before[1])
+
+
+# ------------------------------------------------------------ what is lost, and what only comes out softer
+def _on_block(shape, *where):
+    block = trimesh.creation.box((60, 60, 60))
+    shape.apply_translation(where)
+    return trimesh.util.concatenate([block, shape])
+
+
+def _ids(mesh, **options):
+    result = P.check(mesh, printers.profile(FDM), with_scale=False, **options)
+    return result, {i["id"]: i for i in result["issues"]}
+
+
+def test_a_hair_is_lost_however_small_a_share_of_the_model_it_is():
+    """0.26 mm across and 18 mm tall: a thousandth of a percent of the model, and it will not be there."""
+    result, issues = _ids(_on_block(trimesh.creation.cylinder(0.13, 20), 0, 0, 38))
+    assert result["missing_share"] < 0.0001
+    assert not result["printable"]
+    assert "less than 0.1%" in issues["unprintable_detail"]["detail"]          # never "0.0% of the model"
+
+
+def test_the_end_of_a_sharp_edge_is_softer_and_not_lost():
+    """A wedge 24 degrees sharp ends finer than the nozzle for its last millimetre or so."""
+    half = 30 * np.tan(np.radians(12))
+    wedge = trimesh.creation.extrude_triangulation([[0, -half], [30, 0], [0, half]], [[0, 1, 2]], 60)
+    wedge.apply_translation((29.9, 0, -30))
+    result, issues = _ids(trimesh.util.concatenate([trimesh.creation.box((60, 60, 60)), wedge]))
+    assert result["printable"] and set(issues) >= {"small_detail"} and "unprintable_detail" not in issues
+    assert 0.5 < result["small_mm"] <= P.small_detail_mm(trimesh.creation.box((90, 60, 60)), result["printer"])
+    assert issues["small_detail"]["location"]["points"]
+    assert "blunter" in issues["small_detail"]["detail"] and "finest detail" in result["verdict"]
+
+
+def test_a_fin_that_stands_well_clear_is_lost():
+    result, issues = _ids(_on_block(trimesh.creation.box((0.15, 20, 30)), 0, 39, 0))
+    assert not result["printable"] and "unprintable_detail" in issues and "small_detail" not in issues
+
+
+def test_what_counts_as_small_follows_the_model_and_the_printer():
+    fdm, resin = printers.profile(FDM), printers.profile(RESIN)
+    assert P.small_detail_mm(trimesh.creation.box((20, 20, 20)), resin) == pytest.approx(0.4)      # a ring's prong counts
+    assert P.small_detail_mm(trimesh.creation.box((20, 20, 20)), fdm) == pytest.approx(0.8)        # two lines of the nozzle
+    assert P.small_detail_mm(trimesh.creation.box((400, 20, 20)), fdm) == P.SMALL_MAX_MM
+    assert P.small_detail_mm(trimesh.creation.box((2, 2, 2)), fdm) == pytest.approx(0.2)           # a speck is not all "small"
+
+
+def test_fine_relief_all_over_is_a_loss():
+    """A plate of thin raised lines 1 mm tall: each is small, together they are what it shows."""
+    lines = [trimesh.creation.box((0.25, 1.4, 58)) for _ in range(29)]
+    for k, line in enumerate(lines):
+        line.apply_translation((-28 + 2 * k, 1.6, 0))
+    plate = trimesh.util.concatenate([trimesh.creation.box((60, 2, 60)), *lines])
+    result, issues = _ids(plate)
+    assert not result["printable"] and "unprintable_detail" in issues
+
+
+def test_no_size_is_offered_when_none_would_do():
+    """A 0.01 mm hair needs forty times the size: saying "8x" would be a wrong promise."""
+    mesh = _on_block(trimesh.creation.cylinder(0.005, 20), 0, 0, 38)
+    result = P.check(mesh, printers.profile(FDM))
+    if not result["printable"]:
+        assert result["suggested_scale"] is None

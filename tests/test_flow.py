@@ -443,3 +443,12 @@ def test_walls_stop_when_a_pass_does_not_help(svc, monkeypatch):
                                                  {"thin_share": 0.01, "thinnest_mm": 0.5},
                                                  {"thin_share": 0.0, "thinnest_mm": 0.8}])
     assert svc._flow_walls({"technology": "fdm", "unit_mm": 0.4})["status"] == "done" and len(calls) == 3
+
+
+def test_the_ends_of_sharp_edges_send_nobody_to_look_at_walls(svc, monkeypatch):
+    """Under a ten-thousandth of the surface: the walls are fine, and it says what the rest is."""
+    svc.load_demo()
+    monkeypatch.setattr(svc, "wall_check", lambda **_: {"walls": {
+        "available": True, "min_wall_mm": 0.8, "thinnest_mm": 0.0, "thin_share": 0.00006}})
+    step = svc.make_printable("bambu lab|a1 mini", steps=["walls"])["flow"]["steps"][0]
+    assert step["status"] == "skipped" and "sharp edges" in step["detail"] and "0.00" not in step["detail"]

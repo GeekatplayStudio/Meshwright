@@ -408,6 +408,36 @@ def test_names_too_long_for_windows_are_explained(tmp_path):
     assert not [n for n in os.listdir(fetch.imports_folder()) if "part" in n]
 
 
+def _imports_of_length(monkeypatch, tmp_path, length):
+    """An imports folder whose path is `length` characters: what is left for the names follows from it."""
+    pad = length - len(str(tmp_path)) - 1
+    if pad < 1:
+        pytest.skip("the test folder's own path is too long")
+    folder = tmp_path / ("i" * pad)
+    folder.mkdir()
+    monkeypatch.setattr(fetch, "imports_folder", lambda: str(folder))
+
+
+def test_a_tripo_zip_with_a_very_long_texture_name_opens(tmp_path, monkeypatch):
+    """20 of 186 real ZIPs were refused: a texture's 120-character name beside the ZIP's own."""
+    _imports_of_length(monkeypatch, tmp_path, 160)
+    long = "tripo.fbm/" + "n" * 36 + "_Metallic.jpg"                     # 59 characters
+    z = _zip(tmp_path / ("a figure with quite a long name of its own 3d model" + ".zip"), {"m.stl": _stl_bytes(), long: b"x"})
+    found = fetch.unpack(z)
+    assert found["left_out"] == 0 and os.path.isfile(os.path.join(found["folder"], *long.split("/")))
+    assert all(len(os.path.join(root, f)) <= fetch.PATH_LIMIT for root, _, files in os.walk(found["folder"]) for f in files)
+    assert fetch.unpack(z)["folder"] == found["folder"]                    # the same place the second time
+
+
+def test_a_texture_that_cannot_fit_is_left_out_and_said(tmp_path, monkeypatch):
+    _imports_of_length(monkeypatch, tmp_path, 160)
+    z = _zip(tmp_path / "f.zip", {"m.stl": _stl_bytes(), "t.fbm/" + "n" * 100 + ".jpg": b"x", "t.fbm/a.jpg": b"x"})
+    found = fetch.unpack(z)
+    assert [m["name"] for m in found["models"]] == ["m.stl"] and found["left_out"] == 1
+    assert os.path.isfile(os.path.join(found["folder"], "t.fbm", "a.jpg"))
+    assert fetch.unpack(z)["left_out"] == 1
+
+
 def test_tidy_removes_old_leftovers_but_not_lookalikes(appdata):
     d = fetch.downloads_folder()
     old = time.time() - 3 * 86400

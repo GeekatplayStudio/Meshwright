@@ -167,6 +167,9 @@ def tidy(keep=(), now: float | None = None) -> int:
 
 
 # ---------------------------------------------------------------------- names
+PATH_LIMIT = 250                 # Windows' 260 with room to spare: a longer path cannot be opened
+PART_ROOM = 13                   # ".part-1234567", while it is being unpacked
+PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".tga", ".bmp", ".tif", ".tiff"}
 _BAD = re.compile(r'[<>:"|?*\x00-\x1f]')
 _LEFTOVER = re.compile(r"\.part(-\d+)*$")
 _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", *(f"COM{i}" for i in range(1, 10)),
@@ -228,8 +231,31 @@ def _stamp(path: str) -> str:
     return hashlib.blake2b(key.encode("utf-8"), digest_size=5).hexdigest()
 
 
+def _folder_for(stem: str, stamp: str, longest: int) -> str:
+    """
+    The folder a ZIP is unpacked to: named after it, with as much of the name as leaves room
+    for its longest file. Tripo's ZIPs hold a texture named after two others, 180 characters
+    with its folder, and that did not fit beside a long ZIP name.
+    """
+    room = PATH_LIMIT - len(imports_folder()) - 1 - len(stamp) - 1 - PART_ROOM - 1 - longest
+    stem = stem[:max(room, 0)].rstrip(". ")
+    return os.path.join(imports_folder(), f"{stem}-{stamp}" if stem else stamp)
+
+
+def _done(folder: str) -> dict | None:
+    """What is in a folder already unpacked, or None."""
+    if not os.path.isfile(os.path.join(folder, DONE_MARK)):
+        return None
+    found = _listing(folder)
+    if not found["models"]:
+        return None
+    with contextlib.suppress(OSError):
+        os.utime(folder)               # in use again: the tidy keeps it
+    return found
+
+
 def _listing(folder: str) -> dict:
-    models, skipped = [], 0
+    models, skipped, left_out = [], 0, 0
     for root, _, files in os.walk(folder):
         for name in files:
             if name == DONE_MARK:
@@ -240,8 +266,9 @@ def _listing(folder: str) -> dict:
     models.sort(key=_rank)
     with contextlib.suppress(OSError, ValueError):
         with open(os.path.join(folder, DONE_MARK), encoding="utf-8") as fh:
-            skipped = int(json.load(fh).get("skipped", 0))
-    return {"folder": folder, "skipped": skipped,
+            mark = json.load(fh)
+            skipped, left_out = int(mark.get("skipped", 0)), int(mark.get("left_out", 0))
+    return {"folder": folder, "skipped": skipped, "left_out": left_out,
             "models": [{"path": p, "name": os.path.relpath(p, folder).replace(os.sep, "/"),
                         "size": os.path.getsize(p)} for p in models],
             "suggested": suggest(models)}
@@ -250,7 +277,8 @@ def _listing(folder: str) -> dict:
 def unpack(zip_path: str) -> dict:
     """
     Take the models (and what they read) out of a ZIP into a folder of their own.
-    Returns {folder, models: [{path, name, size}], suggested, skipped}. The same ZIP,
+    Returns {folder, models: [{path, name, size}], suggested, skipped, left_out (pictures whose
+    names are too long for Windows)}. The same ZIP,
     unchanged, unpacks to the same folder, so opening it twice finds the open tab.
     Raises FetchError with what to do.
     """
@@ -280,13 +308,10 @@ def _unpack(zip_path: str) -> dict:
     if not os.path.isfile(zip_path):
         raise FetchError(i18n.t("engine.fetch.zip_missing", path=zip_path))
     stem = _safe_part(os.path.splitext(name)[0])[:40] or "zip"
-    final = os.path.join(imports_folder(), f"{stem}-{_stamp(zip_path)}")
-    if os.path.isfile(os.path.join(final, DONE_MARK)):
-        found = _listing(final)
-        if found["models"]:
-            with contextlib.suppress(OSError):
-                os.utime(final)        # in use again: the tidy keeps it
-            return found
+    stamp = _stamp(zip_path)
+    found = _done(_folder_for(stem, stamp, 0))
+    if found:
+        return found
     try:
         archive = zipfile.ZipFile(zip_path)
     except zipfile.BadZipFile as exc:
@@ -328,6 +353,11 @@ def _unpack(zip_path: str) -> dict:
         if total > MAX_TOTAL_BYTES:
             raise FetchError(i18n.t("engine.fetch.all_too_big", name=name, gb=_n(total / 1e9, ".1f"),
                                     limit=_n(MAX_TOTAL_BYTES / 1024 ** 3, ".0f")))
+        final = _folder_for(stem, stamp, max(len(os.path.join(*parts)) for _, parts in wanted))
+        found = _done(final)
+        if found:
+            return found
+        left_out = 0
         # Per process: the window and an AI assistant's Meshwright may unpack the same ZIP.
         work = f"{final}.part-{os.getpid()}"
         with contextlib.suppress(FileNotFoundError):
@@ -337,7 +367,10 @@ def _unpack(zip_path: str) -> dict:
             seen = set()
             for info, parts in wanted:
                 target = os.path.join(work, *parts)
-                if len(target) > 250:
+                if len(target) > PATH_LIMIT:
+                    if os.path.splitext(target)[1].lower() in PICTURES:
+                        left_out += 1   # the model opens without one of its pictures, and says so
+                        continue
                     raise FetchError(i18n.t("engine.fetch.long_names", name=name))
                 key = os.path.normcase(target)
                 if key in seen:
@@ -355,7 +388,8 @@ def _unpack(zip_path: str) -> dict:
                             raise FetchError(i18n.t("engine.fetch.damaged_inside", name=name))
                         out.write(block)
             with open(os.path.join(work, DONE_MARK), "w", encoding="utf-8") as fh:
-                json.dump({"zip": os.path.abspath(zip_path), "skipped": skipped, "time": time.time()}, fh)
+                json.dump({"zip": os.path.abspath(zip_path), "skipped": skipped, "left_out": left_out,
+                           "time": time.time()}, fh)
             if os.path.isfile(os.path.join(final, DONE_MARK)) and _listing(final)["models"]:
                 shutil.rmtree(work, ignore_errors=True)       # another Meshwright finished it first
                 return _listing(final)

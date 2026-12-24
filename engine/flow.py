@@ -32,6 +32,10 @@ WALL_PASSES = 3
 # 5M-face figure took two passes and eight minutes, and moved nothing (measured 2026-12-18).
 # The Walls card still shows where they are.
 WALL_TRACE = 0.001
+# Thinner than this share, it is only where faces meet in a sharp edge: nearly every figure has
+# some, and nobody needs to go and look (16 of 16 real models, 2026-12-24). A hair on a 150 mm
+# figure is five times as much, and the print check looks for those as well.
+WALL_EDGES = 0.0001
 # A pass that takes off less than this share of the thin surface, and thickens the thinnest wall
 # by less than WALL_GAIN_MM, is the last: the next one costs as long and would do as little.
 WALL_GAIN_SHARE = 0.1
@@ -266,6 +270,8 @@ class FlowMixin:
         if not check.get("thin_share"):
             return {"status": "skipped", "detail": _t("walls.fine", least=least, thinnest=thinnest)}
         start = check["thin_share"]
+        if start < WALL_EDGES:
+            return {"status": "skipped", "detail": _t("walls.edges", least=least)}
         if start < WALL_TRACE:
             # Your call, not "nothing needed": a few spots can be a tip or a prong that snaps.
             return {"status": "advice", "detail": _t("walls.trace", share=_share(start), least=least, thinnest=thinnest)}

@@ -3934,7 +3934,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     raise ServiceError(str(why))
             lost = report.get("missing_share")
             self.log(f"{profile['name']}: {report['verdict']}"
-                     + (_t("log.finer_than", share=_share1(lost), size=_dec(profile['min_feature_mm'], 3))
+                     + (_t("log.finer_than", share=PA.share_words(lost), size=_dec(profile['min_feature_mm'], 3))
                         if lost else ""),
                      "warn" if not report["printable"] else "ok")
             for doubt in report["doubts"]:
