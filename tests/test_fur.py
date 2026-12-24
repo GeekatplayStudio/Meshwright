@@ -108,7 +108,7 @@ def test_invalid_selection_does_not_write(tmp_path):
     from engine.service import ServiceError
     svc = service(tmp_path)
     path = tmp_path / "bad.3mf"
-    for spec in [{"side": "back"}, {"style": "hair"}, {"part": 0}, {"only": {"filament": 1}},
+    for spec in [{"side": "back"}, {"style": "hair", "side": "+z"}, {"part": 0}, {"only": {"filament": 1}},
                  {"style": "toothbrush"}, {"root_mm": 0}, {"denisty": 3}]:
         with pytest.raises(ServiceError):
             svc.export_fur(str(path), [spec])
@@ -143,9 +143,9 @@ def test_later_stroke_only_replaces_repainted_faces(tmp_path):
     svc = service(tmp_path)
     mesh = svc.current.mesh
     top = mesh.triangles_center[mesh.face_normals[:, 2] > .99].tolist()
-    a = {"name": "A", "strokes": [{"points": top, "radius_mm": .1, "order": 1},
-                                  {"points": top[:1], "radius_mm": .1, "order": 3}]}
-    b = {"name": "B", "side": "+z", "order": 2}
+    a = {"name": "A", "density": 10, "strokes": [{"points": top, "radius_mm": .1, "order": 1},
+                                                 {"points": top[:1], "radius_mm": .1, "order": 3}]}
+    b = {"name": "B", "side": "+z", "order": 2, "density": 10}
     svc.apply_fur([a, b])
     assert [row["requested"] for row in svc.fur_preview()["areas"]] == [5, 5]
     a["strokes"].pop()

@@ -1090,6 +1090,34 @@ async def tidy_colours(ctx: Context, min_detail_mm: float = 0.8) -> str:
     return await _run(ctx, service.tidy_colours, min_detail_mm, heavy="tidy_colours")
 
 
+@mcp.tool(**_hints("Find raised and carved details", **LOOK))
+async def find_details(ctx: Context, steep_deg: float = 40.0, only_slot: int = 0, smallest: int = 12) -> str:
+    """Count the raised and carved details on a painted model (letters, ornament, grooves).
+    steep_deg: how steep a side must be to count as a detail's edge (20-75). only_slot: only
+    details mostly in that filament now (0 any). smallest: fewer triangles is roughness."""
+    return await _run(ctx, service.find_details, steep_deg, only_slot, smallest, heavy="find_details")
+
+
+@mcp.tool(**_hints("Colour raised and carved details", **EDIT))
+async def colour_details(ctx: Context, raised_slot: int = 0, carved_slot: int = 0, only_slot: int = 0,
+                         steep_deg: float = 40.0, smallest: int = 12) -> str:
+    """Print the raised details in filament raised_slot and the carved ones in carved_slot, sides
+    included (0 leaves that kind alone). only_slot limits it to details mostly in that filament,
+    e.g. purple letters on a purple body. One undo step."""
+    return await _run(ctx, service.colour_details, raised_slot, carved_slot, only_slot, steep_deg, smallest,
+                      heavy="colour_details")
+
+
+@mcp.tool(**_hints("Fix stray colours", **EDIT))
+async def fix_stray_colours(ctx: Context, max_faces: int = 20, follow_shape: bool = True, sides: bool = True,
+                            steep_deg: float = 40.0) -> str:
+    """Repaint stray patches of up to max_faces triangles. follow_shape: a patch takes the colour
+    round it on the same surface, so colour edges sit on the shape's edges. sides: a detail's
+    steep sides take the detail's colour. One undo step."""
+    return await _run(ctx, service.fix_stray_colours, max_faces, follow_shape, sides, steep_deg,
+                      heavy="fix_stray_colours")
+
+
 @mcp.tool(**_hints("Count filament changes", **LOOK))
 async def filament_changes(ctx: Context, holds: int = 0, layer_mm: float = 0.2, scale_unit: str = "mm",
                            printer_id: str = "") -> str:
@@ -1165,17 +1193,20 @@ async def remove_fur(ctx: Context, index: int) -> str:
 @mcp.tool(**_hints("Preview solid fur", **LOOK))
 async def fur_preview(ctx: Context, areas: list[dict] | None = None, scale_unit: str = "mm") -> str:
     """Count solid strands without changing the model. Supply ordered areas, last wins. Omit areas to use applied fur.
-    Example [{"side":"+z","style":"porcupine","density":10,"length_mm":6,"colour":"#975D3B"}].
+    Example [{"side":"+z","style":"porcupine","density":40,"length_mm":6,"lift":.5,"colour":"#975D3B"}].
     Select with side (+x,-x,+y,-y,+z,-z), angle (degrees from side, default 45), part (1-based),
     only (colour range or filament as recolour), or points (model XYZ) with radius_mm. fill
     ({"filament": n}) covers all of that filament, alone or with brush strokes. Omit selectors
     for the whole model (strands that would reach below the plate are left off). Other fields: name, root_mm and tip_mm (diameters), seed,
-    spread (placement, 0 evenly spaced to 1 random; default 1, toothbrush 0) and vary (0 every strand
-    full length to 1, each strand between (1 - vary) and full length; default 0). Styles: bumps,
-    porcupine, toothbrush (flat patch), fuzzy (slicer-painted skin, best on side walls),
-    hair (upright patch, removable wall, needs manifold3d). Fuzzy uses slicer thickness and spacing.
-    For hair use a horizontal side, length_mm 10-60, line_mm .45, layer_mm .2 and first_layer_mm
-    matching the slicer. Density is strands per square cm. Limit 5,000 across all areas.
+    spread (placement, 0 evenly spaced to 1 random; default 0.3 porcupine, 1 bumps, 0 toothbrush), vary (0 every strand
+    full length to 1, each strand between (1 - vary) and full length; default 0) and lift (0 straight
+    out of the skin to 1 tilted towards straight up, at most 60 degrees; default 0; side strands then
+    print without supports). Styles: bumps, porcupine (default 6 mm, 0.8 mm root, 0.4 mm tip, 40 per cm2),
+    toothbrush (flat patch), fuzzy (slicer-painted skin on side walls; fuzz "felt", "fur" (default) or
+    "shaggy" sets fuzzy skin thickness and point distance in fur_slicer_settings),
+    hair (bridges from the painted upright skin all round to a removable wall that follows the shape;
+    needs manifold3d; default density 150). For hair, length_mm 10-60, line_mm .45, layer_mm .2 and
+    first_layer_mm matching the slicer. Density is strands per square cm. Limit 25,000 across all areas.
     For solid strands and hair, optional material and price_per_kg override the body defaults
     in estimate_cost after add_fur. Zero price inherits the body rate."""
     return await _run(ctx, service.fur_preview, areas, scale_unit, heavy="fur")

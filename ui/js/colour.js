@@ -52,8 +52,10 @@
     const DEFAULTS = {
         count: 4, mode: 'families', detail: 0.8, ownedOnly: false, owned: [], ownedOpen: false,
         range: RANGE, brushSize: 2, brushMode: 'paint', brushLimit: 'all',
-        open: { swatches: false, range: false, brush: false, tools: false, picture: false },
+        open: { swatches: false, range: false, brush: false, tools: false, picture: false, shape: false },
         way: 'filaments', fullCount: 0,
+        // Follow the shape: edge steepness, the largest stray patch, and its two boxes.
+        shape: { steep: 40, maxFaces: 20, follow: true, sides: true },
         // Colours from a picture: 0 is "As in the picture".
         pictureCount: 0,
     };
@@ -162,12 +164,19 @@
     let pictureDrawn = '';
     // The hand tools.
     // The filament each tool sends to; 0 = put back. `replace` is the one Replace colour takes away.
-    const target = { swatch: 1, range: 1, brush: 1, replace: 2 };
+    // `raised` and `carved` are Follow the shape's; 0 there is "Leave as is".
+    const target = { swatch: 1, range: 1, brush: 1, replace: 2, raised: 0, carved: 0 };
     let picked = new Set();   // ids of the model colours selected in the list
     let pickedFrom = '';      // which colour list those ids belong to
     let brushOn = false;
     let painting = false;     // brush strokes are with the engine
     const strokes = [];       // strokes made while an earlier one is still being painted
+    // Follow the shape.
+    let detailOnly = 0;       // Only details now in: a filament, or 0 for any colour
+    let shapeFor = null;      // the filaments the choices above were made for
+    let shapeTouched = false; // chosen by hand since, so kept while they still name a filament
+    const detailsTabs = new Set();   // the tabs whose details were coloured, so one can be clicked out
+    let pickOn = false;       // a click on the model leaves a detail out or puts it back
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -320,6 +329,92 @@
                 sat: pair(src.sat, 0, 100, RANGE.sat),
                 bright: pair(src.bright, 0, 100, RANGE.bright),
             };
+        },
+
+        /* ---- Follow the shape ---- */
+
+        /* The remembered settings, made safe to use: how steep a side counts as a detail's
+           edge (20-75°), the largest stray patch to fix (1-100,000 triangles), and the two
+           boxes, both on unless turned off. `sides` is kept as chosen even while `follow`
+           is off; it is only sent, and shown ticked, with `follow` on. */
+        cleanShape(s) {
+            const src = s && typeof s === 'object' ? s : {};
+            return {
+                steep: clampInt(src.steep, 20, 75, 40),
+                maxFaces: clampInt(src.maxFaces, 1, 100000, 20),
+                follow: src.follow !== false,
+                sides: src.sides !== false,
+            };
+        },
+
+        /* Where Colour the details starts: details now in the filament covering the most
+           (the body), raised ones in the next most (the grey of the letters on a purple
+           demon), carved ones left as they are. With one filament there is nothing to
+           tell them apart by, so raised is left as is too. */
+        shapeDefaults(palette) {
+            const list = (Array.isArray(palette) ? palette : [])
+                .filter(e => e && Number(e.slot) > 0)
+                .slice()
+                .sort((a, b) => (Number(b.share) || 0) - (Number(a.share) || 0) || Number(a.slot) - Number(b.slot));
+            return {
+                only: list[0] ? Number(list[0].slot) : 0,
+                raised: list[1] ? Number(list[1].slot) : 0,
+                carved: 0,
+            };
+        },
+
+        /* The choices to show: each one kept while it still names a filament of this
+           palette (0, "Any colour" or "Leave as is", always does), else its default.
+           `kept` null: all defaults, for a model or a painting that is new. */
+        shapeChoices(palette, kept) {
+            const d = logic.shapeDefaults(palette);
+            if (!kept || typeof kept !== 'object') return d;
+            const slots = new Set((Array.isArray(palette) ? palette : []).map(e => Number(e && e.slot)));
+            const pick = key => {
+                const n = Math.round(Number(kept[key]));
+                return Number.isFinite(n) && (n === 0 || slots.has(n)) ? n : d[key];
+            };
+            return { only: pick('only'), raised: pick('raised'), carved: pick('carved') };
+        },
+
+        /* Colour the details needs a filament for one kind at least. */
+        detailsReady(raised, carved) {
+            return Number(raised) > 0 || Number(carved) > 0;
+        },
+
+        /* After these the details coloured before belong to another painting (or none),
+           so clicking one to leave it out is no longer offered. */
+        detailsGone(operation, hasPaint) {
+            return !hasPaint
+                || /^(load|recover|revert|reduce_colours|colours_from_picture|full_colour|clear_colours)/
+                    .test(String(operation || ''));
+        },
+
+        /* What Fix stray colours says when it changed something. */
+        strayDone(res) {
+            const r = res || {};
+            const stray = r.stray || {};
+            const faces = Number(r.repainted) || Number(stray.faces) || 0;
+            const sides = Number(stray.sides) > 0 ? ' and on detail sides' : '';
+            return `Fixed ${faces.toLocaleString('en-US')} face${faces === 1 ? '' : 's'} in stray patches${sides}. `
+                + 'Undo takes it back.';
+        },
+
+        /* What Colour the details says when it changed something. */
+        detailsDone(res) {
+            const r = res || {};
+            const n = Number(r.details) || 0;
+            const faces = Number(r.repainted) || 0;
+            const many = n === 1 ? 'detail' : 'details';
+            return `Coloured ${n.toLocaleString('en-US')} ${many} (${faces.toLocaleString('en-US')} face${faces === 1 ? '' : 's'}). `
+                + 'Click Pick details on the model to leave one out. Undo takes it all back.';
+        },
+
+        /* What a click on a detail says: left out, or coloured again. */
+        toggleDone(res) {
+            return res && res.left_out
+                ? 'That detail is back to how it was. Click it again to colour it. Undo takes the click back.'
+                : 'That detail is coloured again. Undo takes the click back.';
         },
 
         /* ---- Colours from a picture ---- */
@@ -478,7 +573,9 @@
         if (!['all', 'range', 'swatches'].includes(prefs.brushLimit)) prefs.brushLimit = 'all';
         const open = prefs.open && typeof prefs.open === 'object' ? prefs.open : {};
         prefs.open = { swatches: !!open.swatches, range: !!open.range, brush: !!open.brush, tools: !!open.tools,
-            picture: !!open.picture };
+            picture: !!open.picture, shape: !!open.shape };
+        // Follow the shape. Its filaments are not kept: a number means something only in one painting.
+        prefs.shape = logic.cleanShape(prefs.shape);
         prefs.pictureCount = logic.cleanPictureCount(prefs.pictureCount);
         // How to print the colours (One filament per colour unless Full colour was chosen)
         // and how many colours Full colour makes (0 = Auto).
@@ -1277,7 +1374,8 @@
         $('colourAddHint').textContent = full
             ? `That is ${MAX_COUNT} filaments, the most Meshwright can make. Merge two to make room.`
             : 'For a colour the model barely has, such as a red mouth.';
-        document.querySelectorAll('#colourSwatchTarget button, #colourRangeTarget button, #colourBrushTarget button')
+        document.querySelectorAll('#colourSwatchTarget button, #colourRangeTarget button, #colourBrushTarget button, '
+            + '#colourDetailRaised button, #colourDetailCarved button')
             .forEach(b => { b.disabled = !p; });
         $('colourSwatches').querySelectorAll('button').forEach(b => { b.disabled = !p; });
 
@@ -1301,6 +1399,7 @@
         $('btnColourBrush').setAttribute('aria-pressed', brushOn ? 'true' : 'false');
         $('btnColourBrush').textContent = brushOn ? 'Stop painting' : 'Paint on model';
         $('btnColourTidy').disabled = !ready || !p;
+        updateShapeButtons(has, ready, p);
         // Export full colour waits while the paint is being changed.
         renderMixExport();
     }
@@ -3105,7 +3204,9 @@
 
     /* ---------- choosing by hand: shared pieces ---------- */
     const PICKERS = { swatch: 'colourSwatchTarget', range: 'colourRangeTarget', brush: 'colourBrushTarget',
-                      replace: 'colourReplaceFrom' };
+                      replace: 'colourReplaceFrom', raised: 'colourDetailRaised', carved: 'colourDetailCarved' };
+    // Follow the shape's pickers end in "Leave as is", not "Put back".
+    const LEAVE = new Set(['raised', 'carved']);
     const swatches = () => (paint() && Array.isArray(paint().swatches) ? paint().swatches : []);
     const paletteKey = () => palette().map(e => `${e.slot}:${e.hex}:${e.name}`).join(',');
     const entryOf = slot => palette().find(e => Number(e.slot) === Number(slot)) || null;
@@ -3153,8 +3254,9 @@
                 erase.type = 'button';
                 erase.dataset.slot = '0';
                 erase.setAttribute('role', 'radio');
-                erase.title = 'Put it back as Meshwright first painted it, before any changes by hand';
-                erase.innerHTML = '<span class="fil-erase"></span>Put back';
+                erase.title = LEAVE.has(key) ? 'Leave these details the colour they are now'
+                    : 'Put it back as Meshwright first painted it, before any changes by hand';
+                erase.innerHTML = `<span class="fil-erase"></span>${LEAVE.has(key) ? 'Leave as is' : 'Put back'}`;
                 box.appendChild(erase);
             }
             box.dataset.sig = sig;
@@ -3169,6 +3271,7 @@
 
     function choose(key, slot, focus) {
         target[key] = slot;
+        if (LEAVE.has(key)) shapeTouched = true;
         renderPicker(key);
         if (focus) {
             const b = $(PICKERS[key]).querySelector(`button[data-slot="${slot}"]`);
@@ -3248,8 +3351,9 @@
             if (added) {
                 // Whatever comes next is most likely about this new colour. Not the colour to
                 // replace, though: a brand-new filament covers nothing yet, so it is the "With".
+                // Nor Raised in and Carved in: "Leave as is" there is a choice, not a gap to fill.
                 for (const key of Object.keys(target)) {
-                    if (key !== 'replace') target[key] = Number(added.slot);
+                    if (key !== 'replace' && !LEAVE.has(key)) target[key] = Number(added.slot);
                 }
                 if (app().setStatus) {
                     app().setStatus(`Filament ${added.slot} (${added.name}) added. Paint with it using the brush, `
@@ -3447,7 +3551,16 @@
 
     function renderBanner() {
         const banner = $('brushBanner');
-        banner.classList.toggle('hidden', !brushOn);
+        banner.classList.toggle('hidden', !brushOn && !pickOn);
+        $('btnBrushStop').textContent = pickOn ? 'Stop picking' : 'Stop painting';
+        if (pickOn) {
+            $('brushBannerDot').style.background = 'transparent';
+            $('brushBannerDot').style.borderStyle = 'dashed';
+            const waiting = strokes.length ? ` · ${strokes.length} more waiting` : '';
+            $('brushBannerText').textContent = 'Picking details: click one to leave it out or put it back'
+                + (painting ? ` · applying…${waiting}` : ' · Esc to stop');
+            return;
+        }
         if (!brushOn) return;
         const slot = target.brush;
         const e = entryOf(slot);
@@ -3491,6 +3604,7 @@
         // The viewer has one brush: the fur card's button must stop saying Stop painting.
         if (window.meshwrightFur && window.meshwrightFur.stopBrush) window.meshwrightFur.stopBrush();
         showError('');
+        stopPick();
         brushOn = true;
         // The paint has to be on screen to paint on it, over any piece colours.
         $('chkColourShow').checked = true;
@@ -3502,7 +3616,13 @@
         if (app().setStatus) app().setStatus('Brush on: drag on the model to paint. Esc stops.', 'ok', 4000);
     }
 
+    /* Everything that uses the viewer's one brush stops: painting, and picking details. */
     function stopBrush() {
+        stopPick();
+        stopPaintBrush();
+    }
+
+    function stopPaintBrush() {
         if (!brushOn) return;
         brushOn = false;
         const v = viewer();
@@ -3518,7 +3638,7 @@
         if (busy && !painting) {
             const v = viewer();
             if (v && v.clearBrushTrail) v.clearBrushTrail();
-            note('Meshwright is still busy with the last change. Paint again once it finishes.');
+            note(job.wait || 'Meshwright is still busy with the last change. Paint again once it finishes.');
             return;
         }
         strokes.push(job);
@@ -3553,7 +3673,8 @@
                 if (res.unchanged) { if (res.colours) colours = res.colours; note(res.reason || 'Nothing needed to change.'); continue; }
                 if (strokes.length) { held = res; continue; }
                 held = null;
-                takeEdit(res, job.done);
+                // `done` may depend on the answer (a detail left out or put back).
+                takeEdit(res, typeof job.done === 'function' ? job.done(res) : job.done);
             }
             if (held) takeEdit(held, null);
         } finally {
@@ -3624,8 +3745,159 @@
         });
     }
 
+    /* ---------- follow the shape ---------- */
+    /* The filaments for Colour the details: the defaults (logic.shapeDefaults) for new
+       filaments, unless chosen by hand and still there. */
+    function chooseShape() {
+        const sig = paletteKey();
+        if (shapeFor === sig) return;
+        const c = logic.shapeChoices(palette(),
+            shapeTouched ? { only: detailOnly, raised: target.raised, carved: target.carved } : null);
+        detailOnly = c.only;
+        target.raised = c.raised;
+        target.carved = c.carved;
+        shapeFor = sig;
+    }
+
+    const detailsMade = () => detailsTabs.has(tabNow || '');
+
+    function renderShape() {
+        const s = prefs.shape;
+        $('colourShapeSteep').value = s.steep;
+        $('colourShapeSteepValue').textContent = `${s.steep}°`;
+        const max = $('colourStrayMax');
+        if (document.activeElement !== max) max.value = s.maxFaces;
+        $('chkStrayFollow').checked = s.follow;
+        // Without the first box the sides have no detail to follow: shown off, kept as chosen.
+        $('chkStraySides').checked = s.follow && s.sides;
+        $('chkStraySidesRow').classList.toggle('off', !s.follow);
+        $('chkStraySidesRow').title = s.follow ? ''
+            : 'Turn on "Keep colour edges on the shape\'s edges" to use this.';
+
+        const select = $('colourDetailOnly');
+        const sig = paletteKey();
+        if (select.dataset.sig !== sig) {
+            select.innerHTML = '<option value="0">Any colour</option>'
+                + palette().map(e => `<option value="${text(e.slot)}">Filament ${text(e.slot)} (${text(e.name)})</option>`).join('');
+            select.dataset.sig = sig;
+        }
+        if (![...select.options].some(o => o.value === String(detailOnly))) detailOnly = 0;
+        select.value = String(detailOnly);
+        const chosen = select.selectedOptions[0];
+        select.title = chosen ? chosen.textContent : '';
+    }
+
+    function updateShapeButtons(has, ready, p) {
+        ['colourShapeSteep', 'colourStrayMax', 'chkStrayFollow', 'colourDetailOnly'].forEach(id => { $(id).disabled = !p; });
+        $('chkStraySides').disabled = !p || !prefs.shape.follow;
+        $('btnColourStray').disabled = !ready || !p;
+        const can = logic.detailsReady(target.raised, target.carved);
+        $('btnColourDetails').disabled = !ready || !p || !can;
+        $('btnColourDetails').title = can ? ''
+            : 'Choose a filament under Raised in, Carved in, or both. "Leave as is" for both changes nothing.';
+        $('colourDetailPickRow').classList.toggle('hidden', !p || !detailsMade());
+        $('btnColourDetailPick').disabled = !has || !p || !viewer();
+        $('btnColourDetailPick').setAttribute('aria-pressed', pickOn ? 'true' : 'false');
+        $('btnColourDetailPick').textContent = pickOn ? 'Stop picking details' : 'Pick details on the model';
+    }
+
+    /* The box's number, kept inside its limits and remembered. */
+    function readStrayMax() {
+        const max = $('colourStrayMax');
+        prefs.shape = logic.cleanShape({ ...prefs.shape, maxFaces: max.value === '' ? prefs.shape.maxFaces : max.value });
+        max.value = prefs.shape.maxFaces;
+        savePrefs();
+    }
+
+    function fixStray() {
+        const fn = bridge('fix_stray_colours');
+        if (!fn) { showError(MISSING); return; }
+        if (busy || !paint()) return;
+        showError('');
+        note('');
+        readStrayMax();
+        const s = prefs.shape;
+        return run($('btnColourStray'), 'Fixing…', async () => {
+            const res = await fn(s.maxFaces, s.follow, s.follow && s.sides, s.steep);
+            takeEdit(res, res && !res.stale && res.success && !res.unchanged ? logic.strayDone(res) : null);
+        });
+    }
+
+    function colourDetails() {
+        const fn = bridge('colour_details');
+        if (!fn) { showError(MISSING); return; }
+        if (busy || !paint() || !logic.detailsReady(target.raised, target.carved)) return;
+        showError('');
+        note('');
+        const tab = tabNow || '';
+        if (app().setStatus) {
+            app().setStatus('Finding the raised and carved details. The first time on a big model can take a while.', 'ok', 6000);
+        }
+        return run($('btnColourDetails'), 'Finding details…', async () => {
+            const res = await fn(target.raised, target.carved, detailOnly, prefs.shape.steep, 12);
+            const made = res && !res.stale && res.success && !res.unchanged;
+            if (made) detailsTabs.add(tab);
+            takeEdit(res, made ? logic.detailsDone(res) : null);
+        });
+    }
+
+    /* Picking details uses the viewer's brush in its click-a-patch form: a click (not a
+       drag) on the model sends the point, the same as Fill patch. */
+    function pushPick() {
+        const v = viewer();
+        if (!pickOn || !v || !v.setBrush) return;
+        v.setBrush({
+            mode: 'fill',
+            radius: logic.brushRadius(1, v.modelSize ? v.modelSize() : 0),
+            colour: '#e6e8eb',
+            onStroke: null,
+            onFill: point => toggleDetailAt(point),
+        });
+    }
+
+    function startPick() {
+        const v = viewer();
+        if (pickOn || !paint() || !v || !v.setBrush) return;
+        if (!bridge('toggle_detail')) { showError(MISSING); return; }
+        // The viewer has one brush: painting, here or in the fur card, stops first.
+        stopPaintBrush();
+        if (window.meshwrightFur && window.meshwrightFur.stopBrush) window.meshwrightFur.stopBrush();
+        showError('');
+        pickOn = true;
+        // The details have to be on screen to be clicked, over any piece colours.
+        $('chkColourShow').checked = true;
+        syncViewport(true);
+        if (!pickOn) return;   // the paint could not be shown
+        if (v.clearHighlight) v.clearHighlight();
+        pushPick();
+        renderBanner();
+        updateButtons();
+        if (app().setStatus) app().setStatus('Click a detail on the model to leave it out or put it back. Esc stops.', 'ok', 4000);
+    }
+
+    function stopPick() {
+        if (!pickOn) return;
+        pickOn = false;
+        const v = viewer();
+        if (v && v.setBrush) v.setBrush(null);
+        renderBanner();
+        if ($('btnColourDetailPick')) updateButtons();
+    }
+
+    function toggleDetailAt(point) {
+        const fn = bridge('toggle_detail');
+        if (!fn) { showError(MISSING); return; }
+        queueStroke({ send: () => fn(point), done: res => logic.toggleDone(res),
+            wait: 'Meshwright is still busy with the last change. Click the detail again once it finishes.' });
+    }
+
+    function togglePick() {
+        if (pickOn) stopPick(); else startPick();
+    }
+
     function renderTools() {
         if (!paint()) { stopBrush(); return; }
+        chooseShape();
         clampTargets();
         Object.keys(PICKERS).forEach(renderPicker);
         renderSwatches();
@@ -3633,6 +3905,7 @@
         renderLimit();
         renderBrushMode();
         renderBanner();
+        renderShape();
         renderTidyHint();
     }
 
@@ -3870,6 +4143,14 @@
         // shows them, even if a shading mode had been chosen over the last ones.
         // Leaving it alone otherwise respects the switch.
         if (res && logic.showsAfter(res.operation, had, now)) $('chkColourShow').checked = true;
+        // A new painting (or none): the details coloured before are not this one's to click
+        // out, and its filaments are new, so Follow the shape starts from its defaults again.
+        if (logic.detailsGone(res && res.operation, now)) {
+            detailsTabs.delete(tabNow || '');
+            stopPick();
+            shapeTouched = false;
+            shapeFor = null;
+        }
         const claim = takeOver || (!had && now);
         takeOver = false;
         // A full-colour 3MF Meshwright saved opens painted in full colour: the card shows it
@@ -4112,8 +4393,10 @@
         $('btnColourAddFilament').addEventListener('click', addFilament);
         Object.keys(PICKERS).forEach(wirePicker);
 
-        // Each section remembers being opened; shutting the brush's, or the card, ends painting.
-        const subs = { swatches: 'colourSwatchFold', range: 'colourRangeFold', brush: 'colourBrushFold' };
+        // Each section remembers being opened; shutting the brush's, or the card, ends painting,
+        // and shutting Follow the shape ends picking details.
+        const subs = { swatches: 'colourSwatchFold', range: 'colourRangeFold', brush: 'colourBrushFold',
+            shape: 'colourShapeFold' };
         for (const [key, id] of Object.entries(subs)) {
             const sub = $(id);
             sub.open = !!prefs.open[key];
@@ -4121,7 +4404,8 @@
                 prefs.open[key] = sub.open;
                 savePrefs();
                 if (key === 'range') markSwatches();
-                if (key === 'brush' && !sub.open) stopBrush();
+                if (key === 'brush' && !sub.open) stopPaintBrush();
+                if (key === 'shape' && !sub.open) stopPick();
             });
         }
         fold.addEventListener('toggle', () => { if (!fold.open) stopBrush(); });
@@ -4222,17 +4506,46 @@
             if (['all', 'range', 'swatches'].includes(prefs.brushLimit)) savePrefs();
             renderLimit();
         });
-        // Esc leaves the brush, unless something on top of it (a menu, a dialog) is what it closes.
+        // Esc leaves the brush, or picking details, unless something on top of it (a menu,
+        // a dialog) is what it closes.
         document.addEventListener('keydown', e => {
-            if (e.key !== 'Escape' || !brushOn) return;
+            if (e.key !== 'Escape' || (!brushOn && !pickOn)) return;
             if (document.querySelector('.ctx-menu')) return;
             const open = id => { const el = $(id); return el && !el.classList.contains('hidden'); };
             if (open('modal') || open('about')) return;
             e.preventDefault();
             e.stopPropagation();
+            const was = pickOn ? 'Picking details off' : 'Brush off';
             stopBrush();
-            if (app().setStatus) app().setStatus('Brush off', 'ok', 2000);
+            if (app().setStatus) app().setStatus(was, 'ok', 2000);
         }, true);
+
+        // Follow the shape.
+        $('colourShapeSteep').addEventListener('input', () => {
+            prefs.shape = logic.cleanShape({ ...prefs.shape, steep: $('colourShapeSteep').value });
+            $('colourShapeSteepValue').textContent = `${prefs.shape.steep}°`;
+        });
+        $('colourShapeSteep').addEventListener('change', savePrefs);
+        $('colourStrayMax').addEventListener('change', readStrayMax);
+        $('chkStrayFollow').addEventListener('change', () => {
+            prefs.shape = logic.cleanShape({ ...prefs.shape, follow: $('chkStrayFollow').checked });
+            savePrefs();
+            renderShape();
+            updateButtons();
+        });
+        $('chkStraySides').addEventListener('change', () => {
+            if (!prefs.shape.follow) return;
+            prefs.shape = logic.cleanShape({ ...prefs.shape, sides: $('chkStraySides').checked });
+            savePrefs();
+        });
+        $('btnColourStray').addEventListener('click', fixStray);
+        $('colourDetailOnly').addEventListener('change', () => {
+            detailOnly = Math.max(0, Math.round(Number($('colourDetailOnly').value)) || 0);
+            shapeTouched = true;
+            renderShape();
+        });
+        $('btnColourDetails').addEventListener('click', colourDetails);
+        $('btnColourDetailPick').addEventListener('click', togglePick);
 
         $('btnColourTidy').addEventListener('click', tidy);
         $('colourDetail').addEventListener('change', renderTidyHint);

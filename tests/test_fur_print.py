@@ -28,12 +28,16 @@ def model(tmp_path, monkeypatch):
 def test_hair_wall_and_spool_price(model):
     svc = model()
     svc.apply_fur([dict(HAIR, material="PETG", price_per_kg=400)])
-    wall = svc.fur_preview()["areas"][0]["wall_mm3"]
+    shown = svc.fur_preview()["areas"][0]
+    wall = shown["wall_mm3"]
     estimate = svc.estimate_cost(infill_percent=100, holds=2, price_per_kg=20, purge_g=0)["estimate"]
     json.dumps(estimate)
     fur = estimate["fur"]
     area, = fur["areas"]
-    volume = wall + 25 * .45 * .2 * 20
+    # The wall is the stretch in front of the painted side, not its bounding box: its outline's
+    # area times its height. Each bar runs 20 mm from the skin and half a line on into the wall.
+    assert 0 < wall < 20 * 2 * .45 * 10
+    volume = wall + shown["count"] * .45 * .2 * (20 + .45 / 2)
     assert fur["volume_mm3"] == pytest.approx(volume, abs=.001)
     assert area["wall_g"] == pytest.approx(wall * .00127, abs=.0001)
     assert area["grams"] == pytest.approx(volume * .00127, abs=.0001)
@@ -152,7 +156,8 @@ def test_bridge_samples_slice_as_five_rows(tmp_path):
                         and abs(abs(end - x) - span) < 1):
                     rows[number] = rows.get(number, 0) + 1
                 x = end
-        assert rows == dict.fromkeys([5, 15, 25, 35, 45], 5)
+        # Alternate rows have one bar fewer, staggered by half a gap.
+        assert rows == {5: 5, 15: 4, 25: 5, 35: 4, 45: 5}
 
 
 @pytest.mark.skipif(not os.environ.get("MESHWRIGHT_BAMBU_CLI"), reason="Optional local Bambu Studio integration")
@@ -161,7 +166,7 @@ def test_hair_sliced_layers_and_spans(model, tmp_path):
     svc.remember_saves = False
     svc.apply_fur([dict(HAIR, line_mm=.4)])
     path = tmp_path / "hair.3mf"
-    svc.export_fur(str(path))
+    count = svc.export_fur(str(path))["areas"][0]["count"]
     estimate = svc.estimate_cost()["estimate"]
     subprocess.run([os.environ["MESHWRIGHT_BAMBU_CLI"], "--slice", "0", "--outputdir", str(tmp_path), str(path)],
                    cwd=tmp_path, check=True, timeout=45, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -175,4 +180,4 @@ def test_hair_sliced_layers_and_spans(model, tmp_path):
         if x is not None and " E" in move[2] and 18 < abs(end - x) < 22:
             spans += 1
         x = end
-    assert spans >= HAIR["density"]
+    assert spans >= count

@@ -245,7 +245,8 @@
         3,
         "Meshwright/fur",
         0.0,
-        0.3
+        0.3,
+        0.0
       ],
       "color": "#154234",
       "bgcolor": "#1E5E4A"

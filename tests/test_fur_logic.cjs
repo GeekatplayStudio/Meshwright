@@ -57,7 +57,7 @@ function editor() {
 
 test('placement and length sliders reach the engine as numbers, and each style starts as it prints', async () => {
     const { el, change, calls, fur } = editor();
-    assert.deepEqual([fur.snapshot().areas[0].spread, fur.snapshot().areas[0].vary], [1, 0]);
+    assert.deepEqual([fur.snapshot().areas[0].spread, fur.snapshot().areas[0].vary], [0.3, 0.3]);
     change('furSpread', '0.25');
     el.furSpread.input();
     assert.equal(el.furSpreadText.textContent, '25% random');
@@ -69,13 +69,14 @@ test('placement and length sliders reach the engine as numbers, and each style s
     assert.equal(fur.snapshot().areas[0].spread, 0);              // bristles start on an even grid
     assert.equal(el.furSpreadText.textContent, 'even');
     change('furStyle', 'hair');
+    change('furSide', '+x');
     await el.furPreview.click();
     assert.ok(!('spread' in calls.at(-1)[0]) && !('vary' in calls.at(-1)[0]));   // hair lies in rows
 });
 
 test('the density slider runs from few to many in even steps of ten, and shows again when let go', async () => {
     const { el, change, calls } = editor();
-    assert.equal(Number(el.furDensitySlide.value), 60);          // 10 per cm² sits at 60 of 100
+    assert.equal(Number(el.furDensitySlide.value), 84);          // 40 per cm² sits at 84 of 119
     change('furDensitySlide', '20');
     assert.equal(calls.length, 0);                               // nothing shown yet, so nothing redrawn
     await el.furPreview.click();
@@ -181,7 +182,7 @@ test('each stroke keeps its radius and returning to the brush preserves earlier 
     assert.equal(el.furUndo.disabled, false);
 });
 
-test('hair uses an upright side and preview mode changes reuse the same placement', async () => {
+test('hair on an upright side keeps it, and preview mode changes reuse the same placement', async () => {
     const { el, calls, change, viewer } = editor();
     const views = [];
     viewer.showFur = (shapes, hidden, cut) => {
@@ -191,6 +192,7 @@ test('hair uses an upright side and preview mode changes reuse the same placemen
         return true;
     };
     change('furStyle', 'hair');
+    change('furSide', '+x');
     change('furLayer', '0.16');
     change('furFirst', '0.24');
     change('furLine', '0.48');
@@ -222,7 +224,7 @@ test('bridge samples preserve brush strokes and spool, and leave other areas alo
         change('furSample', String(span));
         await el.furPreview.click();
         const [a] = calls.at(-1);
-        assert.deepEqual([a.length_mm, a.density, a.line_mm, a.layer_mm, a.first_layer_mm], [span, 25, .4, .2, .2]);
+        assert.deepEqual([a.length_mm, a.density, a.line_mm, a.layer_mm, a.first_layer_mm], [span, 150, .4, .2, .2]);
         assert.equal(a.material, 'PETG');
         assert.deepEqual(a.strokes[0].points, [[4, 5, 6]]);
     }
@@ -296,7 +298,9 @@ test('a recipe applied outside the window reads as the engine prints it', async 
         { part: 1, style: 'hair', strokes: [{ points: [[0, 0, 0]], radius_mm: 3 }] }] } });
     assert.deepEqual([el.furLength.value, el.furRoot.value, el.furTip.value], [1, 1.6, 0.6]);
     const [bumps, hair] = fur.snapshot().areas;
-    assert.deepEqual([bumps.name, hair.name, hair.length_mm, hair.density], ['Fur 1', 'Fur 2', 20, 25]);
+    assert.deepEqual([bumps.name, hair.name, hair.length_mm, hair.density], ['Fur 1', 'Fur 2', 20, 150]);
+    // Left out, the engine leans nothing and mixes no lengths: so it reads here, not as a new area would.
+    assert.deepEqual([bumps.lift, bumps.vary, bumps.spread, bumps.density], [0, 0, 1, 40]);
     el.furAdd.click();
     change('furSide', '+x');
     await el.furPreview.click();
@@ -487,11 +491,140 @@ test('a draft over the strand limit is previewed at the density that fits, and t
     window.pywebview.api.fur_preview = async () => ({ success: true, shape: [], areas: [{ name: 'Fur 1', count: 4970, filament: 2 }],
         warnings: ['Fur 1 is set to 6.2 strands per cm\u00b2, the most that fits the 5,000-strand limit.'],
         fitted: [{ index: 0, density: 6.2 }], strands: 4970, limit: 5000 });
-    assert.match(el.furCount.textContent, /^Up to 5,000 strands/);
+    assert.match(el.furCount.textContent, /^Up to 25,000 strands/);
     change('furDensity', '40');
     await el.furPreview.click();
     assert.equal(el.furDensity.value, 6.2);
     assert.equal(el.furCount.textContent, '4,970 of 5,000 strands in all areas.');
     assert.match(el.furNote.textContent, /6\.2 strands per cm/);
     assert.equal(fur.snapshot().areas[0].density, 6.2);             // a snapshot puts the preview away: last
+});
+
+test('the density slider reaches 300 strands per cm², and each position reads back to itself', () => {
+    const { el, fur } = editor();
+    const { toDensity, toSlider, SLIDER_MAX } = fur.logic;
+    const page = fs.readFileSync(path.join(__dirname, '..', 'ui', 'index.html'), 'utf8');
+    assert.equal(Number(page.match(/id="furDensitySlide"[^>]*max="(\d+)"/)[1]), SLIDER_MAX);   // the page and the script agree
+    assert.equal(toDensity(SLIDER_MAX), 300);
+    assert.equal(toSlider(300), SLIDER_MAX);
+    assert.equal(toSlider(1000), SLIDER_MAX);                       // typed past the end: the slider sits at the end
+    assert.equal(toDensity(0), 0.32);
+    for (let v = 0; v <= SLIDER_MAX; v++) {
+        const d = toDensity(v);
+        assert.equal(toDensity(toSlider(d)), d, 'position ' + v);   // a density's own position shows that density
+    }
+    for (const d of [0.5, 1, 10, 40, 150, 300]) assert.ok(Math.abs(toDensity(toSlider(d)) - d) / d < 0.04, String(d));
+});
+
+test('the density slider walks all the way up with the arrow keys', () => {
+    const { el, fur } = editor();
+    const slide = el.furDensitySlide;
+    for (let v = Number(slide.value); v < fur.logic.SLIDER_MAX; v = Number(slide.value)) {
+        slide.value = String(v + 1);                               // one press of the Right arrow
+        slide.input();
+        slide.change();
+        assert.equal(Number(slide.value), v + 1, 'the slider stayed where the arrow put it');
+    }
+    assert.equal(el.furDensity.value, 300);
+    assert.equal(slide['aria-valuetext'], '300 strands per cm\u00b2');
+});
+
+test('a new spike area starts fine, dense, mixed and leaning up; hair starts denser still', async () => {
+    const { el, change, calls, fur } = editor();
+    const [a] = fur.snapshot().areas;
+    assert.deepEqual([a.style, a.length_mm, a.root_mm, a.tip_mm, a.density, a.spread, a.vary, a.lift],
+        ['porcupine', 6, 0.8, 0.4, 40, 0.3, 0.3, 0.5]);
+    assert.equal(el.furLiftText.textContent, 'leaning up 50%');
+    assert.equal(el.furLift['aria-valuetext'], 'leaning up 50%');
+    await el.furPreview.click();
+    assert.equal(calls[0][0].lift, 0.5);
+    assert.ok(!('fuzz' in calls[0][0]));                            // a drawn spike has no fuzzy texture
+    change('furStyle', 'hair');
+    assert.equal(fur.snapshot().areas[0].density, 150);
+    change('furStyle', 'porcupine');
+    assert.equal(fur.snapshot().areas[0].density, 40);              // back to spikes: spike density again
+});
+
+test('Stand up follows the slider in words and reaches the engine for spikes only', async () => {
+    const { el, change, calls, fur } = editor();
+    const { liftWords } = fur.logic;
+    assert.deepEqual([liftWords(0), liftWords(0.25), liftWords(1)], ['straight out', 'leaning up 25%', 'standing up']);
+    el.furLift.value = '1';
+    el.furLift.input();
+    assert.equal(el.furLiftText.textContent, 'standing up');
+    change('furLift', '0');
+    await el.furPreview.click();
+    assert.equal(calls[0][0].lift, 0);
+    for (const style of ['bumps', 'toothbrush']) {
+        change('furStyle', style);
+        await el.furPreview.click();
+        assert.equal(calls.at(-1)[0].lift, 0, style);
+    }
+    change('furStyle', 'fuzzy');
+    await el.furPreview.click();
+    assert.ok(!('lift' in calls.at(-1)[0]));
+});
+
+test('each style sends only its own settings: lean for spikes, texture for fuzzy', () => {
+    const { fur } = editor();
+    const { clean } = fur.logic;
+    const area = { name: 'Fur 1', side: '+x', strokes: [], length_mm: 6, root_mm: 0.8, tip_mm: 0.4, density: 40,
+        spread: 0.3, vary: 0.3, lift: 0.5, fuzz: 'shaggy', line_mm: 0.45, layer_mm: 0.2, first_layer_mm: 0.2 };
+    const spike = clean({ ...area, style: 'bumps' });
+    assert.equal(spike.lift, 0.5);
+    for (const key of ['fuzz', 'line_mm', 'strokes']) assert.ok(!(key in spike), key);
+    const hair = clean({ ...area, style: 'hair' });
+    for (const key of ['lift', 'spread', 'vary', 'fuzz', 'root_mm', 'tip_mm']) assert.ok(!(key in hair), key);
+    assert.deepEqual([hair.density, hair.line_mm], [40, 0.45]);
+    const fuzzy = clean({ ...area, style: 'fuzzy' });
+    assert.equal(fuzzy.fuzz, 'shaggy');
+    for (const key of ['lift', 'spread', 'vary', 'length_mm', 'density', 'root_mm']) assert.ok(!(key in fuzzy), key);
+    assert.equal(clean({ ...area, style: 'fuzzy', fuzz: undefined }).fuzz, 'fur');   // none given means Fur
+    assert.deepEqual([area.lift, area.fuzz, area.strokes], [0.5, 'shaggy', []]);   // the draft itself is left alone
+});
+
+test('fuzzy texture is chosen with the style, starts at Fur and is kept through Apply', async () => {
+    const { el, change, calls, fur } = editor();
+    change('furStyle', 'fuzzy');
+    assert.equal(el.furFuzz.value, 'fur');
+    change('furFuzz', 'felt');
+    await el.furApply.click();
+    assert.equal(calls[0].areas[0].fuzz, 'felt');
+    assert.equal(el.furFuzz.value, 'felt');                         // the applied recipe reads back as Felt
+    fur.refresh({ state_id: 20, fur_recipe: { scale_unit: 'mm', areas: [{ side: '+x', style: 'fuzzy' }] } });
+    assert.equal(el.furFuzz.value, 'fur');                          // saved before textures: Fur
+});
+
+test('hair goes all round: a painted area stays painted, and the top becomes a painted area', async () => {
+    const { el, change, calls, viewer, fur } = editor();
+    change('furStyle', 'hair');                                     // Fur 1 was on the top
+    assert.match(el.furNote.textContent, /Paint the sides of the shape, not its top/);
+    assert.equal(el.furSide.value, 'brush');
+    await el.furPreview.click();
+    assert.equal(calls.length, 0);
+    assert.match(el.furNote.textContent, /Paint the sides of Fur 1/);
+    el.furBrush.click();
+    viewer.brush.onStroke([[1, 2, 3]]);
+    await tick();
+    assert.equal(calls.at(-1)[0].strokes.length, 1);
+    assert.ok(!('side' in calls.at(-1)[0]));
+    change('furStyle', 'porcupine');
+    change('furStyle', 'hair');
+    assert.equal(fur.snapshot().areas[0].side, 'brush');            // a painted area is never moved to one side
+    assert.equal(fur.snapshot().areas[0].strokes.length, 1);
+    fur.refresh({ state_id: 21, fur_recipe: { scale_unit: 'mm', areas: [{ part: 1, style: 'bumps' }] } });
+    change('furStyle', 'hair');
+    assert.equal(el.furSide.value, '');                             // a part an assistant chose: any upright skin in it
+});
+
+test('the strand limit shown is the engine\'s once a preview has told it', async () => {
+    const { el, change, window, fur } = editor();
+    assert.equal(fur.logic.countWords(0), 'Up to 25,000 strands in all areas. Painting starts at a density that fits, and you can raise it after.');
+    assert.match(fur.logic.countWords(30000), /^Up to 30,000 strands/);
+    window.pywebview.api.fur_preview = async () => ({ success: true, shape: [], areas: [], warnings: [], strands: 900, limit: 40000 });
+    await el.furPreview.click();
+    assert.equal(el.furCount.textContent, '900 of 40,000 strands in all areas.');
+    change('furStyle', 'bumps');                                    // the shown fur no longer matches: put away
+    el.furPreview.click();                                          // hide
+    assert.match(el.furCount.textContent, /^Up to 40,000 strands/);
 });

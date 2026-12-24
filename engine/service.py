@@ -40,6 +40,7 @@ from engine.orient_service import OrientMixin
 from engine.plinth_service import PlinthMixin
 from engine.hollow_service import HollowMixin
 from engine.fur_service import FurMixin
+from engine.relief_service import ReliefMixin
 from engine.material_service import MaterialMixin
 from engine.part_printers import PartPrinterMixin
 from engine.split_service import FigureSplitMixin
@@ -474,7 +475,7 @@ class _State:
             yield from self._store.pending(tree)
 
 
-class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, MaterialMixin, FurMixin, PartPrinterMixin, FigureSplitMixin, DrawCutMixin, FitStripMixin, FilamentFitMixin, ParkMixin):
+class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, BatchServiceMixin, FlowMixin, OrientMixin, PlinthMixin, HollowMixin, MaterialMixin, FurMixin, ReliefMixin, PartPrinterMixin, FigureSplitMixin, DrawCutMixin, FitStripMixin, FilamentFitMixin, ParkMixin):
     # Whether files this service saves go into the Open dialog's history. A batch
     # fix and the self-test turn it off: what they write was never the person's choice.
     remember_saves = True
@@ -535,6 +536,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         self._own_cache = None
         self._hsv_cache = None
         self._centre_cache = None
+        self._relief_cache = None          # engine/relief_service.py: (mesh, steepness, pieces)
+        self._detail_session = None        # what a click on a coloured detail goes back to
         self._snapshot_cache = None
         # The faces-only half of the last analysis and the pieces it found, keyed on a
         # fingerprint of the faces (see `_prepare`).
@@ -1105,10 +1108,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         """Drop identity-keyed caches whose mesh or state has left the history (or memory)."""
         meshes = {id(m) for m in (st.peek("mesh") for st in held) if m is not None}
         states = {id(st) for st in held}
-        for name, position in (("_own_cache", 1), ("_hsv_cache", 0), ("_centre_cache", 0)):
+        for name, position in (("_own_cache", 1), ("_hsv_cache", 0), ("_centre_cache", 0), ("_relief_cache", 0)):
             kept = getattr(self, name, None)
             if kept is not None and id(kept[position]) not in meshes:
                 setattr(self, name, None)
+        session = getattr(self, "_detail_session", None)
+        if session is not None and id(session["mesh"]) not in meshes:
+            self._detail_session = None
         kept = getattr(self, "_snapshot_cache", None)
         if kept is not None and id(kept[0]) not in states:
             self._snapshot_cache = None
@@ -1180,6 +1186,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         self._own_cache = None
         self._hsv_cache = None
         self._centre_cache = None
+        self._relief_cache = None
+        self._detail_session = None
         self._snapshot_cache = None
         self._topo_cache = None
         self._orient_cache = None

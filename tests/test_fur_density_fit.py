@@ -8,6 +8,12 @@ from engine.service import MeshService, ServiceError
 
 pytest.importorskip("manifold3d")
 
+
+@pytest.fixture(autouse=True)
+def five_thousand(monkeypatch):
+    """These tests were measured against a 5,000-strand limit; the rule is the same at any limit."""
+    monkeypatch.setattr(fur, "MAX_STRANDS", 5000)
+
 DENSE = {"style": "bumps", "root_mm": .3, "tip_mm": .2, "length_mm": .5}
 
 

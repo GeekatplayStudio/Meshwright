@@ -2,6 +2,41 @@
 
 All notable changes to Meshwright. Format based on [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+
+**Fur that looks like fur: hair all round the shape, five times as many strands, strands that stand
+up, and fuzzy skin you can turn up. And colours that follow the shape: stray triangles fixed along a
+detail's edge, and raised or carved details coloured in one step.**
+
+### Added
+- **Fix stray colours** (colour card, *Follow the shape*). A texture's colour edge rarely sits on the
+  model's edge: purple triangles creep up the sides of a grey letter, grey teeth stick out onto the flat
+  purple. Set how many triangles together count as a stray patch (20 to start) and press *Fix stray
+  colours*. A patch takes the colour round it on the same surface, never the colour over the edge, and a
+  detail's steep sides take the detail's colour. Bigger patches are kept. On a 5-million-triangle Tripo
+  figure it takes about 15 seconds the first time and a second after that. One Undo.
+- **Colour the details.** Meshwright finds the raised and carved details on a model (letters, ornament,
+  grooves) by their steep sides and by how far each stands above or below the surface round it, also a
+  detail on a detail, such as a letter on a raised disc. Print the raised ones in one filament and the
+  carved ones in another, or only those now in one colour, such as the purple letters on a purple body.
+  Then click a detail on the model to leave it out, and again to put it back.
+- For AI assistants: `find_details`, `colour_details` and `fix_stray_colours` (123 tools).
+- **Hair all round the shape.** Hair used to grow on one flat side only, in sparse rows, so it looked
+  like a few spikes. Now paint the sides of a head, a tail or a mushroom's fringe and the strands go
+  straight out from the skin all round it, one line wide and one layer tall, to a thin wall that
+  follows the shape and is cut away after printing (the "Hairy Lion" way). A new hair area starts at 150
+  strands per cm², and the preview shows the real wall.
+- **Direction** slider for spikes and bristles, from *Straight out* to *Stand up*: strands lean up like
+  fur brushed upwards, so strands on the sides print without supports.
+- **Texture** for fuzzy areas: *Felt*, *Fur* or *Shaggy*. It goes into the slicer settings file as the
+  fuzzy skin thickness and point distance, with fuzzy skin turned on for painted areas.
+
+### Changed
+- Up to 25,000 strands across all areas (was 5,000), and **How dense** goes up to 300 per cm² (was 100).
+  Strands are placed about 50 times faster.
+- A new spike area starts as a thick coat: 40 strands per cm², 0.8 mm roots, nearly even placement,
+  varied lengths and leaning up, instead of 10 thick spikes per cm² scattered at random.
+
 ## [2.31.0] - 2026-12-23
 
 **The window opens where you left it, a model can have a window of its own, fur comes with its slicer

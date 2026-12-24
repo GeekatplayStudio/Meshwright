@@ -1117,6 +1117,20 @@ original colours** (the last button in that section) and start again, and every 
   the yellow around each patch, and every other colour under the brush, stays exactly as it
   is. A stroke that passes over none of that colour says so and changes nothing. Each stroke
   is one Undo.
+- **Follow the shape** — for models with raised or carved details: letters, ornament, grooves.
+  Meshwright finds each detail by its steep side (*Edge steepness* says how steep a side must be)
+  and by how far it stands above or sinks below the surface round it, also for a detail on a
+  detail, such as a letter on a raised disc.
+  - *Fix stray colours* repaints small patches, up to the number of triangles you set, that a
+    texture leaves across a detail's edge: purple teeth up the side of a grey letter, grey
+    teeth out on the flat purple. With *Keep colour edges on the shape's edges*, a patch takes
+    the colour round it on the same surface, never the colour over the edge. With *Sides take
+    the colour of their detail*, a grey letter gets grey sides. Bigger patches are kept, so
+    raise the number for wider strays.
+  - *Colour the details* prints the raised details in one filament and the carved ones in
+    another (or leaves either as it is). *Only details now in* picks, for example, the purple
+    letters on a purple body. Then *Pick details on the model*: click a detail to leave it out,
+    click again to put it back. Each click is one Undo.
 
 Finish with **Tidy specks and edges** to remove stray dots the printer could not lay down.
 
@@ -1376,7 +1390,7 @@ the brush's limit, and choosing another **Where** takes the fill away.
 The fur you preview stays on screen while you paint and change settings: each stroke or change
 places the strands again, and the new ones replace the old when they are ready.
 
-**How dense** sits under Where: strands per cm², up to 5,000 strands across all areas. If a stroke
+**How dense** sits under Where: strands per cm², up to 25,000 strands across all areas. If a stroke
 or a setting would ask for more, the preview shows the area at the highest density that fits, moves
 the slider there and says so. Paint a smaller area, or lower another area, to raise it again.
 
@@ -1398,15 +1412,23 @@ pressing Repair when the panel asks for it loses nothing.
 Strands that would reach below the model's lowest point are left off, so the model still
 stands on the plate. Fur for the underside is refused.
 
-**How it looks.** Three sliders shape bumps, spikes and bristles:
+**How it looks.** These sliders shape bumps, spikes and bristles:
 
-- **How dense** sets the strands per square centimetre, from a few to 100. Type an exact
-  number in the box beside it.
+- **How dense** sets the strands per square centimetre, from a few to 300. Type an exact
+  number in the box beside it. A new area starts at 40, with strands 0.8 mm thick at the
+  root: a thick coat. Thinner strands fit closer together.
 - **Placement** runs from **Even**, every strand about the same distance from its
-  neighbours, to **Random**, where some bunch up and some leave gaps. Spikes and bumps start
-  random; bristles start on an even grid, and moving the slider shakes them off it.
+  neighbours, to **Random**, where some bunch up and some leave gaps. Spikes start nearly even,
+  bumps random; bristles start on an even grid, and moving the slider shakes them off it.
 - **Strand length** runs from **Same**, every strand the full length, to **Varied**, each
   strand anywhere from the full length down to a little of it. Moving it never moves a strand.
+- **Direction** runs from **Straight out**, each strand standing straight out of the skin, to
+  **Stand up**, each strand leaning towards straight up, like fur brushed upwards. Strands on the
+  sides then lean up instead of sticking out flat, so they print without supports. A new area
+  starts halfway.
+
+Spikes are solid strands, so they look like a brush or a pelt of quills. For soft fur, use
+**Hair** (long strands you cut free) or **Fuzzy** (a fluffy surface the slicer makes).
 
 Let go of a slider while the fur is shown and it is shown again with the new setting. Hair
 and fuzzy skin have no placement or length sliders: hair lies in rows on the layers, and
@@ -1437,20 +1459,39 @@ use 0.2 mm layers including the first and turn off adaptive layers. Check for 16
 at layer 40. After cooling, compare the height and separation of the printed bristles.
 
 **Fuzzy** adds a filament colour and fuzzy skin marks to the selected body faces. Try an
-upright side first. The preview grain is a guide. The slicer sets thickness and spacing.
-Leave global fuzzy skin off and check the outer walls in layer preview. The marked face
+upright side first. The preview grain is a guide. **Texture** sets how strong it is: **Felt** is
+the slicer's usual fine texture, **Fur** shakes the walls further with closer points, and **Shaggy**
+is the strongest, for a fluffy, brush-like look (it also asks for three walls, so the shake does not
+open holes). These are starting points: print a small test piece and adjust the fuzzy skin thickness
+to taste. The texture goes into the slicer through **Slicer settings** (below). The settings file
+sets fuzzy skin to *None* (painted areas only); OrcaSlicer's *Disabled* would ignore the painting.
+Check the outer walls in layer preview. The marked face
 should be rough and the other walls smooth. If the marks are missing, use the slicer's
 fuzzy skin brush on the coloured patch. If the file will not open, import a regular body
 export and paint the patch by hand. GLB and STL do not carry fuzzy skin settings.
 
-**Hair** uses horizontal bridges to a removable wall. Preserve orientation and scale.
-Match the layer heights and line width and check the bridge paths before printing.
-After cooling, cut the strands close to the wall with scissors.
+**Hair** is the way to soft, real-looking fur, as on the well-known "Hairy Lion" print. Paint the
+sides of the shape where the hair should grow (not its top). Each strand is one line wide and one
+layer tall, and goes straight out from the skin, all round the shape, to a thin wall that follows the
+shape at the hair length and stands on the plate. The slicer prints the strands as bridges, with an
+empty layer between rows, starting at least 2 mm above the plate so the lowest strands cannot sag onto
+it. A new hair area starts at 150 strands per cm². Strands that would cross another, run back into the
+model, pass a layer away from it, or reach over 60 mm are left out, and the card says how many.
+
+The wall is a closed ring round the model when the hair goes most of the way round, or when a piece
+of wall would stand tall and narrow. Hair on one side only gets a piece of wall with a short leg at
+each end; print it with a brim so it stays on the plate. Two hair areas next to each other share one
+wall, printed in the first area's colour, so give them the same length, line width and layers.
+**Preview fur** shows the hair as printed with the see-through wall; the after-cutting view shows it
+free. Keep the orientation and scale, match the layer heights and line width, and check the bridges in
+the slicer's layer preview. After cooling, cut the wall away close to it with sharp scissors (a knife
+pulls strands out), then brush the hair and shape it with a hair dryer, or a heat gun on low.
 
 The same command also makes `hair-bridge-10mm.3mf`, `hair-bridge-20mm.3mf` and
 `hair-bridge-30mm.3mf`. Start with 10 mm. Use one spool, 0.4 mm lines and 0.2 mm
 layers including the first. Keep supports out of the gap. In layer preview look for
-five separate lines reaching the wall on each of layers 5, 15, 25, 35 and 45.
+separate lines reaching the wall: five on each of layers 5, 25 and 45, and four, set half a gap
+across, on layers 15 and 35.
 Check that the wall stays attached and the strands stay separate after cooling.
 Try longer spans only if the shorter ones print cleanly. Choose **Bridge sample**
 in the Hair editor to copy the settings to the selected draft area. The strand count
@@ -1459,9 +1500,9 @@ on your model depends on the size and shape of the painted patch.
 **Slicer settings.** Open **Slicer settings** at the bottom of the card, choose your slicer and press
 **Show the settings**. Meshwright lists what the slicer must be told for the areas you have, each with
 the reason. Hair needs the exact layer height, first layer and line width it was made with, supports
-off (they would fill the gap under the hair) and **Avoid crossing walls** on. Spikes, bristles and
-fuzzy areas need no special setting, only a look at the sliced preview, and the list says what to look
-for.
+off (they would fill the gap under the hair) and **Avoid crossing walls** on. Fuzzy areas need fuzzy
+skin turned on for painted areas, at the area's **Texture**. Spikes and bristles need no special
+setting, only a look at the sliced preview, and the list says what to look for.
 
 A 3MF cannot carry these settings into Bambu Studio: it opens a 3MF from another program as shapes and
 colours only. So for **Bambu Studio, OrcaSlicer, Creality Print** and the other slicers built on them,

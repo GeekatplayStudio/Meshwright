@@ -637,11 +637,13 @@ class MeshwrightAddFur:
                 "style": (["bumps", "porcupine", "toothbrush", "hair", "fuzzy"],
                           {"tooltip": "Toothbrush needs a flat patch. Hair and fuzzy work best on upright sides. Fuzzy uses slicer settings."}),
                 "side": (["+z", "+x", "-x", "+y", "-y", "-z"],
-                         {"tooltip": "Print coordinates. +Z is up. Hair needs an X or Y side."}),
+                         {"tooltip": "Print coordinates. +Z is up. Hair grows from upright skin: choose an X or Y side, "
+                                     "and the strands go out to a cut-away wall that follows the shape."}),
                 "length_mm": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 60.0, "step": 0.1,
                                          "tooltip": "0 uses the style default. Hair spans 10 to 60 mm. Other styles up to 30 mm."}),
-                "density": ("FLOAT", {"default": 10.0, "min": 0.01, "max": 1000.0, "step": 0.1,
-                                       "tooltip": "Strands per square centimetre. Limit 5,000 across all areas."}),
+                "density": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1000.0, "step": 0.1,
+                                       "tooltip": "Strands per square centimetre. 0 uses the style default "
+                                                  "(40, or 150 for hair). Limit 25,000 across all areas."}),
                 "colour": ("STRING", {"default": "#975D3B", "tooltip": "Filament colour in #RRGGBB format."}),
             },
             "optional": {
@@ -662,12 +664,16 @@ class MeshwrightAddFur:
                 "filename_prefix": ("STRING", {"default": "Meshwright/fur"}),
                 "placement": ("FLOAT", {"default": -1.0, "min": -1.0, "max": 1.0, "step": 0.05,
                                         "tooltip": "Where strands stand, from 0 (evenly spaced) to 1 (random). "
-                                                   "-1 uses the style's own: random spikes and bumps, an even bristle grid. "
-                                                   "Not for hair or fuzzy."}),
+                                                   "-1 uses the style's own: nearly even spikes, random bumps, an even "
+                                                   "bristle grid. Not for hair or fuzzy."}),
                 "length_variation": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05,
                                                "display": "slider",
                                                "tooltip": "0 makes every strand the full length. 0.5 makes them between half and "
                                                           "full length, each its own. Not for hair or fuzzy."}),
+                "stand_up": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "display": "slider",
+                                       "tooltip": "0 points each strand straight out of the skin. 1 leans it towards "
+                                                  "straight up, so strands on the sides print without supports. "
+                                                  "Not for hair or fuzzy."}),
             },
             "hidden": NODE_ID,
         }
@@ -684,19 +690,21 @@ class MeshwrightAddFur:
     def add(self, mesh, style="bumps", side="+z", length_mm=0.0, density=10.0, colour="#975D3B",
             previous=None, area_name="", angle=45.0, root_mm=0.0, tip_mm=0.0, line_mm=0.45,
             layer_mm=0.2, first_layer_mm=0.2, body_colours=1, filename_prefix="Meshwright/fur",
-            placement=-1.0, length_variation=0.0, unique_id=None):
+            placement=-1.0, length_variation=0.0, stand_up=0.0, unique_id=None):
         base = os.path.realpath(M.output_dir())
         target = os.path.realpath(os.path.join(base, filename_prefix.strip() + ".3mf"))
         if os.path.isabs(filename_prefix.strip()) or not target.startswith(base + os.sep):
             raise MeshwrightError("Choose a filename prefix inside the ComfyUI output folder.")
-        area = {"style": style, "side": side, "angle": angle, "density": density, "colour": colour.strip()}
+        area = {"style": style, "side": side, "angle": angle, "colour": colour.strip()}
+        if density:
+            area["density"] = density
         if area_name.strip():
             area["name"] = area_name.strip()
         if length_mm:
             area["length_mm"] = length_mm
         if style == "fuzzy":
             area.pop("length_mm", None)
-            area.pop("density")
+            area.pop("density", None)
         elif style == "hair":
             area.update(line_mm=line_mm, layer_mm=layer_mm, first_layer_mm=first_layer_mm)
         else:
@@ -708,6 +716,8 @@ class MeshwrightAddFur:
                 area["spread"] = placement
             if length_variation:
                 area["vary"] = length_variation
+            if stand_up:
+                area["lift"] = stand_up
         areas = [*(previous or ()), area]
         with session(unique_id) as mw:
             load(mw, mesh)

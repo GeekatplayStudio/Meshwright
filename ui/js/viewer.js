@@ -1876,16 +1876,24 @@ class ModelViewer {
                 group.add(new THREE.Mesh(ModelViewer.partGeometry(area), material));
                 continue;
             }
-            const hair = !!area.wall;
+            const hair = !!(area.wall || area.wall_mesh);
             const segments = hair && cut ? 6 : 1;
             if (hair && !cut) {
-                const low = new THREE.Vector3().fromArray(area.wall[0]);
-                const high = new THREE.Vector3().fromArray(area.wall[1]);
-                const size = high.clone().sub(low);
-                const wall = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z),
-                    new THREE.MeshStandardMaterial({ color: area.colour, transparent: true, opacity: 0.32, depthWrite: false }));
-                wall.position.lerpVectors(low, high, 0.5);
-                group.add(wall);
+                const material = new THREE.MeshStandardMaterial({ color: area.colour, transparent: true, opacity: 0.32, depthWrite: false });
+                if (area.wall_mesh) {
+                    // A wall that follows the shape all round, as the engine builds it (model units).
+                    const geometry = ModelViewer.partGeometry(area.wall_mesh);
+                    geometry.computeVertexNormals();
+                    material.side = THREE.DoubleSide;
+                    group.add(new THREE.Mesh(geometry, material));
+                } else {
+                    const low = new THREE.Vector3().fromArray(area.wall[0]);
+                    const high = new THREE.Vector3().fromArray(area.wall[1]);
+                    const size = high.clone().sub(low);
+                    const wall = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), material);
+                    wall.position.lerpVectors(low, high, 0.5);
+                    group.add(wall);
+                }
             }
             const geometry = hair ? new THREE.BoxGeometry(area.width, 1, area.height)
                 : new THREE.CylinderGeometry(area.tip / 2, area.root / 2, 1, 8);

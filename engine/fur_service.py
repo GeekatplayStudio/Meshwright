@@ -7,7 +7,7 @@ import re
 
 import numpy as np
 
-from engine import colour_export, filament_colours, fur
+from engine import colour_export, filament_colours, fur, fur_slicer
 from engine import validation as V
 from engine.version import __version__
 
@@ -250,8 +250,8 @@ class FurMixin:
             specs = []
             allowed = {"side", "angle", "part", "only", "points", "radius_mm", "name", "style",
                        "layer_mm", "first_layer_mm", "line_mm", "material", "price_per_kg",
-                       "length_mm", "root_mm", "tip_mm", "density", "spread", "vary", "seed", "colour", "strokes", "order",
-                       "fill"}
+                       "length_mm", "root_mm", "tip_mm", "density", "spread", "vary", "lift", "seed", "colour", "strokes",
+                       "order", "fill", "fuzz"}
             try:
                 passes = []
                 def queue(order, owner, selection):
@@ -271,6 +271,9 @@ class FurMixin:
                     if a.get("material", "") not in ("", *cost.MATERIALS):
                         raise ValueError("Choose a known filament material or leave it empty to use the body material.")
                     fur._number(a.get("price_per_kg", 0), "Price per kg", 0, 100000)
+                    if "fuzz" in a and (a.get("style") != "fuzzy" or not isinstance(a["fuzz"], str)
+                                        or a["fuzz"] not in fur_slicer.FUZZ):
+                        raise ValueError("Fuzz is for fuzzy areas: felt, fur or shaggy.")
                     # All of one filament, kept as the area's own: brush strokes add to it.
                     fill = a.get("fill")
                     if fill is not None:
@@ -347,7 +350,8 @@ class FurMixin:
                     summary.append({"name": spec["name"], "colour": spec["colour"], "filament": len(palette),
                                     "style": p["style"]})
                     if p["style"] == "fuzzy":
-                        summary[-1].update(faces=len(p["faces"]), area_mm2=p["area_mm2"])
+                        summary[-1].update(faces=len(p["faces"]), area_mm2=p["area_mm2"],
+                                           fuzz=spec.get("fuzz", "fur"))
                         warnings.append("Check fuzzy skin in the sliced layers. If the marks are missing, use the "
                                         "slicer's fuzzy skin brush over the indicated filament colour.")
                         if np.all(np.abs(st.mesh.face_normals[p["faces"], 2]) > .95):
@@ -362,22 +366,65 @@ class FurMixin:
                         warnings.append("Downward strands may need supports.")
                     if p["style"] == "hair":
                         summary[-1].update({k: p[k] for k in ("span_mm", "line_mm", "layer_mm", "first_layer_mm")})
-                        summary[-1]["wall_mm3"] = float(np.prod(p["wall"][1] - p["wall"][0]))
+                        # The wall follows the shape: its outline's area times its height, not its box.
+                        summary[-1]["wall_mm3"] = float(p["wall_area_mm2"] * (p["wall"][1, 2] - p["wall"][0, 2]))
+                        summary[-1].update(rows=p["rows"], per_cm2=p["per_cm2"], dropped=dict(p["dropped"]),
+                                           wall_closed=p["wall_closed"])
                         warnings.append(f'{spec["name"]} needs {p["layer_mm"]:g} mm layers, '
                                         f'{p["first_layer_mm"]:g} mm first layer and {p["line_mm"]:g} mm lines.')
+                        left = p["dropped"]
+
+                        def strands(n):
+                            return "1 strand was" if n == 1 else f"{n:,} strands were"
+                        if left["crossing"]:
+                            warnings.append(f'{spec["name"]}: {strands(left["crossing"])} left out where they '
+                                            "would cross each other, where the skin curves inwards.")
+                        if left["body"]:
+                            warnings.append(f'{spec["name"]}: {strands(left["body"])} left out because they '
+                                            "would run into the model on the way to the wall, or lie a layer "
+                                            "above or below it and be printed onto it.")
+                        if left.get("areas"):
+                            warnings.append(f'{spec["name"]}: {strands(left["areas"])} left out because another '
+                                            "fur area is in their way to the wall.")
+                        if left.get("wall"):
+                            warnings.append(f'{spec["name"]}: {strands(left["wall"])} left out where their stretch '
+                                            "of the cut-away wall would be too short to stand on its own.")
+                        if not p["wall_closed"]:
+                            warnings.append(f'{spec["name"]}: the cut-away wall goes only part of the way round, '
+                                            "with a leg at each end so it stands. Print with a brim so it stays "
+                                            "on the plate.")
+                        if p.get("wall_with") and not p["wall_rings"]:
+                            owner = specs[p["wall_with"][0] - 1]["name"]
+                            warnings.append(f'{spec["name"]} is next to {owner}, so their strands share one cut-away '
+                                            f'wall, printed in {owner}\'s colour.')
+                        if left["long"]:
+                            warnings.append(f'{spec["name"]}: {strands(left["long"])} left out because they would '
+                                            "reach more than 60 mm. The wall stands on the bed, so it goes round "
+                                            "anything wider below the hair.")
+                        if left["flat"]:
+                            worth = "1 strand's" if left["flat"] == 1 else f"{left['flat']:,} strands'"
+                            warnings.append(f'{spec["name"]}: some of the painted area faces up or down (about '
+                                            f"{worth} worth) and has no hair. Hair grows only from the upright sides.")
                     elif p["tip_mm"] < .8:
                         warnings.append("Tips below 0.8 mm may be shortened with a 0.4 mm nozzle.")
                     if p.get("under"):
                         warnings.append("Strands that would reach below the plate were left off, "
                                         "so the model still stands on it.")
-                    if len(p["roots"]) < p["requested"]:
+                    if len(p["roots"]) < p["requested"] and p["style"] != "hair":
                         warnings.append("Spacing limited the number of strands.")
                     if shape:
                         item = {"roots": (p["roots"] / mm).tolist(), "tips": (p["tips"] / mm).tolist(),
                                 "colour": spec["colour"]}
                         if p["style"] == "hair":
+                            # `wall` stays the wall's box for older viewers; `wall_mesh` is the wall itself,
+                            # which follows the shape, in the form material_areas.shape gives.
+                            from engine import material_areas
+                            # An area sharing another's wall has none of its own: an empty one is drawn.
+                            solids = added[p["id"]]
+                            v, f = fur.arrays(solids[1]) if len(solids) > 1 else (np.zeros((0, 3)), np.zeros((0, 3), int))
                             item.update(wall=(p["wall"] / mm).tolist(), width=p["line_mm"] / mm,
-                                        height=p["layer_mm"] / mm)
+                                        height=p["layer_mm"] / mm,
+                                        wall_mesh=material_areas.shape((np.asarray(v, dtype=np.float64) / mm, f)))
                         else:
                             item.update(root=p["root_mm"] / mm, tip=p["tip_mm"] / mm)
                         shapes.append(item)

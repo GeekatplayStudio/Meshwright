@@ -5,20 +5,32 @@
     const unit = () => $('selUnit').value || 'mm';
     const note = text => { $('furNote').textContent = text; };
     // Each style's length, root and tip (mm) and placement, 0 even to 1 random: as engine/fur.py.
-    const defaults = { porcupine: [6, 1.2, 0.4], bumps: [1, 1.6, 0.6], toothbrush: [5, 1, 1], hair: [20, 1, 1] };
-    const spreads = { porcupine: 1, bumps: 1, toothbrush: 0 };
+    const defaults = { porcupine: [6, 0.8, 0.4], bumps: [1, 1.6, 0.6], toothbrush: [5, 1, 1], hair: [20, 1, 1] };
+    const spreads = { porcupine: 0.3, bumps: 1, toothbrush: 0 };
     const fields = { Name: 'name', Style: 'style', Side: 'side', Colour: 'colour', Length: 'length_mm',
         Root: 'root_mm', Tip: 'tip_mm', Density: 'density',
         Line: 'line_mm', Layer: 'layer_mm', First: 'first_layer_mm', Material: 'material', Price: 'price_per_kg',
-        Spread: 'spread', Vary: 'vary' };
-    /* The density slider runs from 0.3 to 100 strands per cm², evenly in steps of ten: most fur
-       is between 1 and 50, and a straight slider would spend most of its length on the dense end. */
+        Spread: 'spread', Vary: 'vary', Lift: 'lift', Fuzz: 'fuzz' };
+    // Strands per cm² an area starts with when the engine is given none (engine/fur.py DENSITY,
+    // bridge_hair.py): hair lies in close rows, so it starts far denser than spikes.
+    const DENSITY = 40, HAIR_DENSITY = 150;
+    // Strands in all areas together, until a preview says what the engine allows (engine/fur.py MAX_STRANDS).
+    const STRAND_LIMIT = 25000;
+    /* The density slider runs from 0.3 to 300 strands per cm², evenly in steps of ten (40 steps
+       each): most fur is between 1 and 150, and a straight slider would spend most of its length
+       on the dense end. Position 119 is 300. */
+    const SLIDER_MAX = 119;
     const toDensity = v => Number((10 ** (v / 40 - 0.5)).toPrecision(2));
-    const toSlider = d => d > 0 ? Math.max(0, Math.min(100, Math.round((Math.log10(d) + 0.5) * 40))) : 0;
+    const toSlider = d => d > 0 ? Math.max(0, Math.min(SLIDER_MAX, Math.round((Math.log10(d) + 0.5) * 40))) : 0;
     const densityWords = d => d + ' strands per cm\u00b2';
-    const countWords = 'Up to 5,000 strands in all areas. Painting starts at a density that fits, and you can raise it after.';
+    const countWords = limit => 'Up to ' + (limit > 0 ? limit : STRAND_LIMIT).toLocaleString('en-US')
+        + ' strands in all areas. Painting starts at a density that fits, and you can raise it after.';
     const spreadWords = v => v <= 0 ? 'even' : v >= 1 ? 'random' : Math.round(v * 100) + '% random';
     const varyWords = v => v <= 0 ? 'all the same' : 'up to ' + Math.round(v * 100) + '% shorter';
+    const liftWords = v => v <= 0 ? 'straight out' : v >= 1 ? 'standing up' : 'leaning up ' + Math.round(v * 100) + '%';
+    const FUZZ = ['felt', 'fur', 'shaggy'];
+    // The engine's strand limit, once a preview has told it.
+    let limit = 0;
     let applied = false;
     let preview = null;
     let model, stateId, areas = [], selected = 0, order = 0, revision = 0, visible = false, busy = false;
@@ -44,7 +56,9 @@
         while (areas.some(a => a.name === 'Fur ' + i)) i++;
         return { name: 'Fur ' + i, side: areas.length ? 'brush' : '+z', style: 'porcupine',
             colour: ['#975d3b', '#d9ad69', '#495266', '#bb593e'][areas.length % 4],
-            length_mm: 6, root_mm: 1.2, tip_mm: 0.4, density: 10, spread: 1, vary: 0, strokes: [], order: ++order,
+            // Fine, close spikes of mixed length, leaning up so the ones on the sides print without supports.
+            length_mm: 6, root_mm: 0.8, tip_mm: 0.4, density: DENSITY, spread: 0.3, vary: 0.3, lift: 0.5, fuzz: 'fur',
+            strokes: [], order: ++order,
             line_mm: 0.45, layer_mm: 0.2, first_layer_mm: 0.2, material: '', price_per_kg: 0 };
     }
 
@@ -54,10 +68,39 @@
         const style = a.style || 'porcupine';
         const [length_mm, root_mm, tip_mm] = defaults[style] || defaults.porcupine;
         return { name: 'Fur ' + (i + 1), style, colour: '#975D3B', length_mm, root_mm,
-            tip_mm: Math.min(a.root_mm ?? root_mm, tip_mm), density: style === 'hair' ? 25 : 10,
-            spread: spreads[style] ?? 1, vary: 0,
+            tip_mm: Math.min(a.root_mm ?? root_mm, tip_mm), density: style === 'hair' ? HAIR_DENSITY : DENSITY,
+            spread: spreads[style] ?? 1, vary: 0, lift: 0, fuzz: 'fur',
             first_layer_mm: a.layer_mm ?? 0.2 };
     }
+
+    /* What one area sends to the engine: only the settings its style uses. Fuzzy skin is the
+       slicer's texture (how rough, no strands); hair lies in rows to its wall (no placement,
+       length spread or lean); a drawn spike has no fuzzy texture. */
+    function clean(area) {
+        const a = { ...area };
+        if (a.side === 'brush') delete a.side;
+        else delete a.strokes;
+        // All of one colour is its `only` alone; an area an assistant chose by part, colour or
+        // points has no side of its own either.
+        if (!a.side || a.side === 'colour') delete a.side;
+        if (!a.fill) delete a.fill;
+        if (a.style === 'fuzzy') {
+            delete a.length_mm; delete a.density;
+            if (!FUZZ.includes(a.fuzz)) a.fuzz = 'fur';
+        } else delete a.fuzz;
+        if (!a.material || a.style === 'fuzzy') delete a.material;
+        if (!a.price_per_kg || a.style === 'fuzzy') delete a.price_per_kg;
+        if (a.style === 'hair' || a.style === 'fuzzy') {
+            delete a.root_mm; delete a.tip_mm; delete a.spread; delete a.vary; delete a.lift;
+        }
+        if (a.style !== 'hair') { delete a.line_mm; delete a.layer_mm; delete a.first_layer_mm; }
+        return a;
+    }
+
+    // What to say when an area is to be painted but has no strokes yet.
+    const unpainted = a => a.style === 'hair'
+        ? 'Paint the sides of ' + a.name + ' on the model (not its top), or choose a side.'
+        : 'Paint ' + a.name + ' or choose a side first.';
 
     /* A side chosen here is the whole selection: what an assistant chose the area by (a part,
        a colour, points) is dropped, so "Top" means the top, not the top of that part. */
@@ -206,7 +249,7 @@
         preview = null;
         if (visible) window.viewer.hideParts();
         $('furPreview').textContent = 'Preview fur';
-        $('furCount').textContent = countWords;
+        $('furCount').textContent = countWords(limit);
         note('');
     }
 
@@ -251,9 +294,11 @@
         $('furFuzzyGuide').classList.toggle('hidden', !fuzzy);
         $('furLengthRow').classList.toggle('hidden', fuzzy);
         $('furDensityRow').classList.toggle('hidden', fuzzy);
-        // Bridge hair lies in rows on the layers, and fuzzy skin is the slicer's: neither is placed or cut here.
+        // Bridge hair lies in rows on the layers, and fuzzy skin is the slicer's: neither is placed, cut or leant here.
         $('furSpreadRow').classList.toggle('hidden', hair || fuzzy);
         $('furVaryRow').classList.toggle('hidden', hair || fuzzy);
+        $('furLiftRow').classList.toggle('hidden', hair || fuzzy);
+        $('furFuzzRow').classList.toggle('hidden', !fuzzy);
         $('furSpool').classList.toggle('hidden', fuzzy);
         $('furHairGuide').classList.toggle('hidden', !areas.some(a => a.style === 'hair'));
         $('furHairSettings').classList.toggle('hidden', !hair);
@@ -282,6 +327,8 @@
             $('furSpread').setAttribute('aria-valuetext', spreadWords(area.spread));
             $('furVaryText').textContent = varyWords(area.vary);
             $('furVary').setAttribute('aria-valuetext', varyWords(area.vary));
+            $('furLiftText').textContent = liftWords(area.lift);
+            $('furLift').setAttribute('aria-valuetext', liftWords(area.lift));
         }
         for (const id of ['furPreview', 'furSave', 'furBrush', 'furRemove']) $(id).disabled = disabled || !area;
         $('furApply').disabled = disabled;
@@ -383,21 +430,7 @@
     }
 
     function recipe() {
-        return areas.map(area => {
-            const a = { ...area };
-            if (a.side === 'brush') delete a.side;
-            else delete a.strokes;
-            // All of one colour is its `only` alone; an area an assistant chose by part, colour or
-            // points has no side of its own either.
-            if (!a.side || a.side === 'colour') delete a.side;
-            if (!a.fill) delete a.fill;
-            if (a.style === 'fuzzy') { delete a.length_mm; delete a.density; }
-            if (!a.material || a.style === 'fuzzy') delete a.material;
-            if (!a.price_per_kg || a.style === 'fuzzy') delete a.price_per_kg;
-            if (a.style === 'hair' || a.style === 'fuzzy') { delete a.root_mm; delete a.tip_mm; delete a.spread; delete a.vary; }
-            if (a.style !== 'hair') { delete a.line_mm; delete a.layer_mm; delete a.first_layer_mm; }
-            return a;
-        });
+        return areas.map(clean);
     }
 
     function draw(shape) {
@@ -414,7 +447,7 @@
         // One preview at a time: strokes made while one is counted are drawn together by the next.
         if (action === 'preview' && previewing) { again = true; return; }
         const empty = areas.find(a => a.side === 'brush' && !a.strokes.length);
-        if (empty) { invalidate(); note('Paint ' + empty.name + ' or choose a side first.'); return; }
+        if (empty) { invalidate(); note(unpainted(empty)); return; }
         invalidate(action === 'preview');
         const token = revision;
         const list = recipe();
@@ -443,8 +476,11 @@
                 // the draft takes that density, and the slider starts from there.
                 for (const f of res.fitted || []) if (areas[f.index]) areas[f.index].density = f.density;
                 if (res.fitted?.length) render();
-                if (res.limit) $('furCount').textContent = res.strands.toLocaleString('en-US') + ' of '
-                    + res.limit.toLocaleString('en-US') + ' strands in all areas.';
+                if (res.limit) {
+                    limit = res.limit;
+                    $('furCount').textContent = res.strands.toLocaleString('en-US') + ' of '
+                        + res.limit.toLocaleString('en-US') + ' strands in all areas.';
+                }
                 draw(res.shape);
             }
             note([action === 'save' ? 'Saved ' + res.output_path : '',
@@ -481,7 +517,7 @@
             }
             invalidate();
             stop();
-            Object.assign(current(), { length_mm: span, density: 25, line_mm: .4, layer_mm: .2, first_layer_mm: .2 });
+            Object.assign(current(), { length_mm: span, density: HAIR_DENSITY, line_mm: .4, layer_mm: .2, first_layer_mm: .2 });
             render();
             note('Loaded ' + span + ' mm bridge settings. Preview the wall and check the slicer profile before printing.');
         });
@@ -502,13 +538,26 @@
                 const again = visible;
                 invalidate(again);
                 const a = current();
+                const was = a[field];
                 a[field] = ['number', 'range'].includes(input.type) ? Number(input.value) : input.value;
+                let told = '';
                 if (field === 'style') {
                     if (defaults[a.style]) [a.length_mm, a.root_mm, a.tip_mm] = defaults[a.style];
                     if (a.style in spreads) a.spread = spreads[a.style];
-                    if ((a.style === 'hair' || a.style === 'fuzzy') && (!a.side || a.side.endsWith('z'))) {
+                    // Hair lies in close rows and spikes stand apart: each starts at a density of its own.
+                    if (a.style === 'hair' && was !== 'hair') a.density = HAIR_DENSITY;
+                    else if (was === 'hair' && a.style in spreads) a.density = DENSITY;
+                    if (!FUZZ.includes(a.fuzz)) a.fuzz = 'fur';
+                    // Fuzzy skin roughens the walls as they print, so it goes on a side wall.
+                    if (a.style === 'fuzzy' && (!a.side || a.side.endsWith('z'))) {
                         a.side = '+x';
                         chosen(a);
+                    }
+                    // Hair grows out all round from upright skin, never from a top or an underside.
+                    if (a.style === 'hair' && a.side?.endsWith('z')) {
+                        a.side = 'brush';
+                        chosen(a);
+                        told = 'Hair grows from the sides. Paint the sides of the shape, not its top.';
                     }
                 }
                 if (field === 'side') {
@@ -522,12 +571,14 @@
                 }
                 render();
                 pushBrush();
+                if (told) note(told);
                 if (again) run('preview');
             });
         }
         // The words beside a slider follow it while it moves; the draft changes when it is let go.
         $('furSpread').addEventListener('input', () => { $('furSpreadText').textContent = spreadWords(Number($('furSpread').value)); });
         $('furVary').addEventListener('input', () => { $('furVaryText').textContent = varyWords(Number($('furVary').value)); });
+        $('furLift').addEventListener('input', () => { $('furLiftText').textContent = liftWords(Number($('furLift').value)); });
         $('furDensitySlide').addEventListener('input', () => {
             const density = toDensity(Number($('furDensitySlide').value));
             $('furDensity').value = density;
@@ -718,7 +769,7 @@
     async function slicerSettings(save) {
         if (asking || busy) return;
         const empty = areas.find(a => a.side === 'brush' && !a.strokes.length);
-        if (empty) { slicerNote('Paint ' + empty.name + ' or choose a side first.'); return; }
+        if (empty) { slicerNote(unpainted(empty)); return; }
         const list = recipe();
         if (!list.length) { slicerNote('Add a fur area first.'); return; }
         const api = window.pywebview?.api;
@@ -753,5 +804,8 @@
         }
     }
 
-    window.meshwrightFur = { refresh, snapshot, restore, applied: () => applied, stopBrush: stop };
+    window.meshwrightFur = { refresh, snapshot, restore, applied: () => applied, stopBrush: stop,
+        // Pure helpers, for tests/test_fur_logic.cjs.
+        logic: { toDensity, toSlider, SLIDER_MAX, densityWords, countWords, liftWords, clean, engineDefaults,
+            DENSITY, HAIR_DENSITY, STRAND_LIMIT } };
 })();

@@ -33,6 +33,11 @@ PRESET_SLICERS = ("bambu", "orca", "creality", "snapmaker", "elegoo", "anycubic"
 # nozzle tall unless told not to: hair bars a layer tall need flat ones.
 _ROUND_BRIDGES = {"orca", "creality", "snapmaker", "elegoo", "anycubic", "flashforge"}
 _FILLER = {"nozzle", "lab", "the", "mm"}
+# How strong fuzzy fur is: fuzzy skin thickness and point distance in mm, and the fewest walls
+# that hold it (the shake should stay within the walls). The slicers' own default is 0.3 and 0.8,
+# a fine felt; the rest are starting points to try on a test print, not measured values.
+FUZZ = {"felt": (0.3, 0.8, 0), "fur": (0.6, 0.4, 0), "shaggy": (1.0, 0.3, 3)}
+FUZZ_WORDS = {"felt": "Felt", "fur": "Fur", "shaggy": "Shaggy"}
 
 
 def _num(v: float) -> str:
@@ -83,6 +88,29 @@ def settings(areas, slicer: str = "") -> dict:
                   "Turn off adaptive (variable) layer height for this model.",
                   "Fans at full speed for bridges help the bars stay straight (a filament setting).",
                   "Cut the thin wall away after printing, as the print guide shows."]
+    fuzzy = [a for a in areas if a.get("style") == "fuzzy"]
+    if fuzzy:
+        strengths = {a.get("fuzz") or "fur" for a in fuzzy}
+        strength = max(strengths, key=list(FUZZ).index) if strengths <= set(FUZZ) else "fur"
+        if len(strengths) > 1 and conflict is None:
+            conflict = ("The fuzzy areas ask for different Fuzz, and a print has one fuzzy skin setting. "
+                        "Give every fuzzy area the same Fuzz.")
+        thickness, distance, walls = FUZZ[strength]
+        rows += [
+            {"key": "fuzzy_skin", "value": "none", "label": "Fuzzy skin (none = on painted areas only)", "unit": "",
+             "why": "Only where the 3MF paints it. In OrcaSlicer, Disabled would ignore the painting too."},
+            {"key": "fuzzy_skin_thickness", "value": _num(thickness), "label": "Fuzzy skin thickness", "unit": "mm",
+             "why": f"How far the wall shakes in and out: {FUZZ_WORDS[strength]}."},
+            {"key": "fuzzy_skin_point_distance", "value": _num(distance), "label": "Fuzzy skin point distance",
+             "unit": "mm", "why": "Closer points make a finer, hairier texture, and a slower print."},
+            {"key": "fuzzy_skin_first_layer", "value": "0", "label": "Fuzzy skin on the first layer", "unit": "",
+             "why": "A shaking first layer holds the plate less well."},
+        ]
+        if walls:
+            rows.append({"key": "wall_loops", "value": str(walls), "label": "Wall loops", "unit": "",
+                         "why": f"A {_num(thickness)} mm shake needs walls at least that thick, or it opens holes."})
+        notes.append(f"The {FUZZ_WORDS[strength]} texture is a starting point: print a small test piece first, "
+                     "and raise or lower the fuzzy skin thickness to taste.")
     if styles & {"bumps", "porcupine", "toothbrush"}:
         notes.append("Spikes and bristles need no special setting. Check the tips in the sliced preview: "
                      "tips thinner than the nozzle print shorter.")

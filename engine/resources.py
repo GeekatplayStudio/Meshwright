@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import dataclasses
 import os
 import re
 import threading
@@ -516,6 +517,8 @@ def held_bytes(service) -> int:
             return sum(loose_bytes(v) for v in list(value.values()))
         if isinstance(value, (list, tuple)):
             return sum(loose_bytes(v) for v in value)
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            return loose_bytes(vars(value))            # engine/relief.py's Relief: its arrays
         held = _array_bytes(value, seen)
         if not held:              # a cKDTree keeps its points and index; a sparse matrix its three arrays
             for name in ("data", "indices", "indptr"):
@@ -573,7 +576,7 @@ def held_bytes(service) -> int:
         for name in ("_original_uv", "_original_rgb", "_original_maps"):
             total += loose_bytes(getattr(service, name, None))
     for name in ("_preview_cache", "_own_cache", "_hsv_cache", "_centre_cache", "_snapshot_cache", "_topo_cache",
-                 "_material_cache"):
+                 "_material_cache", "_relief_cache", "_detail_session"):
         total += loose_bytes(getattr(service, name, None))
     drawn = getattr(service, "_draw_arrays", None)
     if callable(drawn):

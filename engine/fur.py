@@ -2,20 +2,27 @@
 from __future__ import annotations
 
 import math
-from itertools import product
 
 import numpy as np
 from scipy.spatial import cKDTree
 
-DEFAULTS = {"bumps": (1, 1.6, .6), "porcupine": (6, 1.2, .4), "toothbrush": (5, 1, 1)}
-# Placement from 0 (even) to 1 (random): bumps and spikes start random, as before; bristles even.
-SPREAD = {"bumps": 1.0, "porcupine": 1.0, "toothbrush": 0.0}
+DEFAULTS = {"bumps": (1, 1.6, .6), "porcupine": (6, .8, .4), "toothbrush": (5, 1, 1)}
+# Placement from 0 (even) to 1 (random): bumps start random, spikes nearly even (no clumps or bald
+# patches), bristles even.
+SPREAD = {"bumps": 1.0, "porcupine": 0.3, "toothbrush": 0.0}
 # At 0, strands keep this share of the even spacing apart. Random sequential placement fills
 # about 0.55 of a plane with such discs, so 0.7 of the spacing still leaves room for every strand.
 EVEN_GAP = 0.7
-NEIGHBOURS = tuple(product((-1, 0, 1), repeat=3))
-# Strands across all areas of one model. More would take minutes to place and join.
-MAX_STRANDS = 5000
+# Strands across all areas of one model. 25,000 thin strands place in seconds and join in
+# about half a minute; many more would take minutes.
+MAX_STRANDS = 25000
+# A new area's density when it gives none, in strands per square centimetre.
+DENSITY = 40
+# How far "Stand up" (lift 1) may tilt a strand from straight out of the skin, towards straight up.
+# Further, and a strand on a steep side would lie along the skin or run back into it.
+MAX_TILT_DEG = 60
+# Candidates tested against the kept strands at a time, when strands are thinned out by spacing.
+BATCH = 4096
 
 
 def fitting_density(remaining, cm2):
@@ -80,8 +87,105 @@ def _grid(triangles, normals, spacing, budget, jitter=0.0, rng=None):
     return points[hits] @ basis + triangles[0, 0], np.tile(n, (len(hits), 1))
 
 
-def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=MAX_STRANDS):
-    """One face owner per triangle. Later areas get priority at crowded boundaries."""
+def standing(normals, lift):
+    """Each strand's direction: its face's normal tilted towards straight up by `lift` (0 to 1) of
+    the angle between them, and never more than MAX_TILT_DEG. Strands on sides lean up, as fur
+    combed upwards does, and need no supports; on top they stay straight up."""
+    normals = np.asarray(normals, dtype=np.float64)
+    if not lift:
+        return normals
+    up = np.clip(normals[:, 2], -1, 1)
+    angle = np.arccos(up)
+    tilt = np.minimum(angle * lift, math.radians(MAX_TILT_DEG))
+    flat = np.hypot(normals[:, 0], normals[:, 1])
+    across = np.zeros((len(normals), 2))
+    across[:, 0] = 1                                    # straight down: any side will do
+    side = flat > 1e-9
+    across[side] = normals[side, :2] / flat[side, None]
+    left = angle - tilt                                 # the angle from straight up that remains
+    out = np.empty_like(normals)
+    out[:, :2] = across * np.sin(left)[:, None]
+    out[:, 2] = np.cos(left)
+    return out
+
+
+# Along each strand, from a little above the root to the tip, where neighbours are compared.
+ALONG = np.linspace(.25, 1, 10)
+
+
+def _clash(points, axes, a, b, root, tip):
+    """For strand pairs (a[i], b[i]): whether they come closer than their thickness there, plus
+    0.05 mm, anywhere from a quarter of the way up to the tips. Roots may touch."""
+    if not len(a):
+        return np.zeros(0, dtype=bool)
+    width = root + (tip - root) * ALONG + .05
+    out = np.zeros(len(a), dtype=bool)
+    for lo in range(0, len(a), 50000):
+        i, j = a[lo:lo + 50000], b[lo:lo + 50000]
+        on_i = points[i, None, :] + axes[i, None, :] * ALONG[None, :, None]
+        on_j = points[j, None, :] + axes[j, None, :] * ALONG[None, :, None]
+        gaps = np.linalg.norm(on_i[:, :, None, :] - on_j[:, None, :, :], axis=3)      # every point on i to every point on j
+        out[lo:lo + 50000] = np.any(gaps < (width[:, None] + width[None, :]) / 2, axis=(1, 2))
+    return out
+
+
+def _thin(points, candidates, gap, limit, axes=None, root=0.0, tip=0.0):
+    """The candidates, in order, that keep `gap` from every one kept before them, up to `limit`:
+    the same strands as testing one at a time, tested a batch at once against those kept. With
+    `axes` (each strand's root-to-tip vector), strands must also keep their thickness apart along
+    their length, so strands that lean together (Stand up, a crease) do not fuse; within a batch
+    that is tested after the root spacing, so it is close to one at a time, not the same."""
+    reach = gap - 1e-8
+    # Strands whose roots are further apart than this are taken not to meet along their length:
+    # leaning up to 60 degrees, two strands side by side come within half their root spacing.
+    near = max(gap, 2 * root + .1)
+    keep = []
+    for start in range(0, len(candidates), BATCH):
+        batch = candidates[start:start + BATCH]
+        if keep:
+            kept = cKDTree(points[keep])
+            batch = batch[~np.isfinite(kept.query(points[batch], distance_upper_bound=reach)[0])]
+            if axes is not None and len(batch):
+                pairs = cKDTree(points[batch]).sparse_distance_matrix(kept, near, output_type="ndarray")
+                if len(pairs):
+                    hit = _clash(points, axes, batch[pairs["i"]], np.asarray(keep)[pairs["j"]], root, tip)
+                    blocked = np.zeros(len(batch), dtype=bool)
+                    blocked[pairs["i"][hit]] = True
+                    batch = batch[~blocked]
+        if not len(batch):
+            continue
+        chosen = _greedy(cKDTree(points[batch]).query_pairs(reach, output_type="ndarray"), len(batch))
+        if axes is not None and len(chosen) > 1:
+            # Along the length only among those the root spacing keeps: they are spread out, so
+            # each has few neighbours to compare with however crowded the candidates were.
+            wide = cKDTree(points[batch[chosen]]).query_pairs(near, output_type="ndarray")
+            if len(wide):
+                wide = wide[_clash(points, axes, batch[chosen][wide[:, 0]], batch[chosen][wide[:, 1]], root, tip)]
+            chosen = chosen[_greedy(wide, len(chosen))]
+        for j in batch[chosen]:
+            keep.append(j)
+            if len(keep) == limit:
+                return keep
+    return keep
+
+
+def _greedy(pairs, count):
+    """Of `count` items in order, those kept when each is turned away by an earlier kept one it
+    is paired with."""
+    earlier = [[] for _ in range(count)]
+    for x, y in pairs:
+        earlier[max(x, y)].append(min(x, y))
+    taken = np.zeros(count, dtype=bool)
+    for j, before in enumerate(earlier):
+        taken[j] = not taken[before].any()
+    return np.flatnonzero(taken)
+
+
+def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=None):
+    """One face owner per triangle. Later areas get priority at crowded boundaries.
+    `max_strands` defaults to MAX_STRANDS as it is when called."""
+    if max_strands is None:
+        max_strands = MAX_STRANDS
     unit = _number(unit_mm, "Model scale", 1e-6, 1e6)
     owners = np.asarray(owners)
     if owners.shape != (len(mesh.faces),) or owners.dtype.kind not in "iu":
@@ -106,7 +210,9 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=MAX_STRANDS):
             indices = np.flatnonzero(owners == a["id"])
             if len(indices):
                 patch = bridge_hair.plan(mesh, indices, a, unit, remaining, max_strands)
-                remaining -= patch["requested"]
+                # Later areas get what this one does not make: it is refused on what it asks for
+                # (so a fitted density fits), but hair makes fewer strands than it asks.
+                remaining -= len(patch["roots"])
                 hair.append(patch)
             continue
         if not isinstance(style, str) or style not in DEFAULTS:
@@ -115,9 +221,10 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=MAX_STRANDS):
         length = _number(a.get("length_mm", length), "Length (mm)", .2, 30)
         root = _number(a.get("root_mm", root), "Root diameter (mm)", .2, 10)
         tip = _number(a.get("tip_mm", min(root, tip)), "Tip diameter (mm)", .1, root)
-        density = _number(a.get("density", 10), "Strands per square cm", .01, 1000)
+        density = _number(a.get("density", DENSITY), "Strands per square cm", .01, 1000)
         spread = _number(a.get("spread", SPREAD[style]), "Placement (0 even to 1 random)", 0, 1)
         vary = _number(a.get("vary", 0), "Length variation (0 same to 1 varied)", 0, 1)
+        lift = _number(a.get("lift", 0), "Stand up (0 straight out to 1 up)", 0, 1)
         seed = a.get("seed", 0)
         if type(seed) is not int or not 0 <= seed < 2**32:
             raise ValueError("Use a non-negative 32-bit integer seed.")
@@ -134,7 +241,13 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=MAX_STRANDS):
         pitch = math.sqrt(100 / density)
         # How far apart strands keep: never closer than touching roots; nearer even, further apart.
         gap = root if style == "toothbrush" else max(root, (1 - spread) * EVEN_GAP * pitch)
-        jobs.append((a, style, length, root, tip, pitch, spread, vary, gap, seed, indices, weights / total, count))
+        jobs.append((a, style, length, root, tip, pitch, spread, vary, lift, gap, seed, indices, weights / total, count, cm2))
+    if hair:
+        # Hair areas side by side print one wall between them (bridge_hair.share).
+        from engine import bridge_hair
+        made = sum(len(p["roots"]) for p in hair)
+        hair = bridge_hair.share(hair)
+        remaining -= sum(len(p["roots"]) for p in hair) - made
 
     # Areas placed already, each as a tree of its roots and its own spacing. A grid sized for
     # the widest spacing would put a dense area's strands a thousand to a cell.
@@ -142,7 +255,7 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=MAX_STRANDS):
     # The model stands on its lowest point. A strand reaching lower would lift it off the plate.
     bed = float(mesh.bounds[0, 2]) * unit
     result = []
-    for a, style, length, root, tip, pitch, spread, vary, gap, seed, indices, probabilities, count in reversed(jobs):
+    for a, style, length, root, tip, pitch, spread, vary, lift, gap, seed, indices, probabilities, count, cm2 in reversed(jobs):
         rng = np.random.default_rng(seed)
         if style == "toothbrush":
             if len(indices) > 200000:
@@ -150,11 +263,16 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=MAX_STRANDS):
             points, normals = _grid(mesh.vertices[mesh.faces[indices]] * unit, mesh.face_normals[indices],
                                     pitch, max_strands, spread, rng)
         else:
-            # Even placement turns more candidates away, so it is offered more to choose from.
-            faces = rng.choice(indices, size=count * (4 if gap <= root else 12), p=probabilities)
+            # Even placement turns more candidates away, so it is offered more to choose from; so is
+            # an area crowded with roots (random placement fills at most about 0.55 of the skin).
+            crowded = count * math.pi * gap * gap / 4 / (cm2 * 100) > .3
+            faces = rng.choice(indices, size=count * (4 if gap <= root and not crowded else 12), p=probabilities)
             bary = rng.dirichlet(np.ones(3), len(faces))
             points = np.einsum("ij,ijk->ik", bary, mesh.vertices[mesh.faces[faces]]) * unit
             normals = mesh.face_normals[faces]
+        # Roots stay where the skin is; only the way each strand points leans up.
+        skin = normals[:, 2].copy()
+        normals = standing(normals, lift)
         # Each strand's own length, from the full length down to (1 - vary) of it. A stream of its
         # own, so changing the variation never moves the strands.
         lengths = length * (1 - vary * np.random.default_rng([seed, 1]).random(len(points)))
@@ -165,6 +283,7 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=MAX_STRANDS):
         embed = min(.3, root / 4)
         above = np.minimum.reduce([points[:, 2] - root / 2 * lean,
                                    points[:, 2] - normals[:, 2] * embed - root / 2 * lean,
+                                   points[:, 2] - skin * embed - root / 2 * lean,
                                    points[:, 2] + normals[:, 2] * lengths - tip / 2 * lean]) >= bed - 1e-6
         free = above.copy()
         for tree, other in placed:
@@ -174,19 +293,11 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=MAX_STRANDS):
                 free[at[np.isfinite(near)]] = False
         # A bristle grid is the brush: every place on it that fits is kept, within the strand budget.
         limit = count + max(0, remaining) if style == "toothbrush" else count
-        cells = {}
-        keep = []
-        for i in np.flatnonzero(free):
-            point = points[i]
-            x, y, z = np.floor(point / gap).astype(np.int64)
-            if any(math.dist(point, other) < gap - 1e-8
-                   for dx, dy, dz in NEIGHBOURS
-                   for other in cells.get((x + dx, y + dy, z + dz), ())):
-                continue
-            cells.setdefault((x, y, z), []).append(point)
-            keep.append(i)
-            if len(keep) == limit:
-                break
+        # Along its length a strand keeps its own thickness from the others: roots may touch, but
+        # strands that lean together (Stand up, or a crease in the skin) must not run into one another.
+        # A flat bristle grid standing straight up is parallel, so its spacing is enough.
+        axes = normals * lengths[:, None] if lift or style != "toothbrush" else None
+        keep = _thin(points, np.flatnonzero(free), gap, limit, axes, root, tip)
         if style == "toothbrush":
             remaining -= max(0, len(keep) - count)
         if keep:
@@ -300,9 +411,18 @@ def printable_parts(mesh, plans, unit_mm):
             if solid.bounding_box()[2] < mesh.bounds[0, 2] * unit_mm - .0001:
                 raise ValueError("Fur extends below the bed and would shift the hair layers. Change the selection.")
             occupied = occupied + solid
-    for i, p in enumerate(hair):
-        strands, wall = bridge_hair.build(p, body, occupied)
-        parts[p["id"]] = [strands, wall]
-        if i + 1 < len(hair):
-            occupied = occupied + strands + wall
+    # Hair areas side by side share one wall, printed by the first of them (bridge_hair.share): the
+    # others' strands end in it, so for them it is not in the way.
+    built = []
+    for p in hair:
+        shared = next((w for i, _, w in built if i in p.get("wall_with", ()) and w is not None), None)
+        others = [s for _, strands, w in built for s in (strands, w) if s is not None and s is not shared]
+        if others:
+            import manifold3d as m
+            around = occupied + (others[0] if len(others) == 1 else m.Manifold.batch_boolean(others, m.OpType.Add))
+        else:
+            around = occupied
+        strands, wall = bridge_hair.build(p, body, around, shared)
+        parts[p["id"]] = [strands] if shared is not None else [strands, wall]
+        built.append((p["id"], strands, None if shared is not None else wall))
     return parts

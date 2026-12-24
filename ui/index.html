@@ -1606,6 +1606,49 @@
                                     to turn the view. Right-drag, the wheel and Shift-drag work as usual. Esc stops painting.</p>
                                 </details>
 
+                                <details class="colour-sub" id="colourShapeFold">
+                                    <summary>Follow the shape</summary>
+                                    <p class="hint">Fixes colour that does not follow the model's shape, and colours raised or
+                                    carved details such as letters.</p>
+                                    <div class="colour-inline colour-shape-steep">
+                                        <label for="colourShapeSteep">Edge steepness</label>
+                                        <input type="range" id="colourShapeSteep" min="20" max="75" step="1" value="40">
+                                        <span class="mono" id="colourShapeSteepValue">40&deg;</span>
+                                    </div>
+                                    <p class="hint">How steep a side must be to count as the edge of a detail. Lower finds
+                                    gentler edges.</p>
+
+                                    <div class="shape-group" id="colourStrayGroup" role="group" aria-labelledby="colourStrayHead">
+                                        <h4 id="colourStrayHead">Stray colours</h4>
+                                        <div class="colour-inline">
+                                            <label for="colourStrayMax">Patches up to</label>
+                                            <span class="shape-num"><input type="number" id="colourStrayMax" class="mono" data-num="wide" data-step="1"
+                                                   min="1" max="100000" step="1" value="20" aria-describedby="colourStrayUnit">
+                                            <span id="colourStrayUnit">triangles</span></span>
+                                        </div>
+                                        <label class="check"><input type="checkbox" id="chkStrayFollow" checked><span>Keep colour edges on the shape's edges</span></label>
+                                        <label class="check" id="chkStraySidesRow"><input type="checkbox" id="chkStraySides" checked><span>Sides take the colour of their detail</span></label>
+                                        <button type="button" id="btnColourStray" class="btn wide" disabled>Fix stray colours</button>
+                                    </div>
+
+                                    <div class="shape-group" id="colourDetailGroup" role="group" aria-labelledby="colourDetailHead">
+                                        <h4 id="colourDetailHead">Raised and carved details</h4>
+                                        <label class="colour-inline" for="colourDetailOnly"><span>Only details now in</span>
+                                            <select id="colourDetailOnly"></select></label>
+                                        <span class="colour-label" id="colourDetailRaisedLabel">Raised in</span>
+                                        <div class="filament-pick" id="colourDetailRaised" role="radiogroup" aria-labelledby="colourDetailRaisedLabel"></div>
+                                        <span class="colour-label" id="colourDetailCarvedLabel">Carved in</span>
+                                        <div class="filament-pick" id="colourDetailCarved" role="radiogroup" aria-labelledby="colourDetailCarvedLabel"></div>
+                                        <button type="button" id="btnColourDetails" class="btn btn-primary wide" disabled>Colour the details</button>
+                                        <div class="hidden" id="colourDetailPickRow">
+                                            <button type="button" id="btnColourDetailPick" class="btn wide" aria-pressed="false"
+                                                    aria-describedby="colourDetailPickHint">Pick details on the model</button>
+                                            <p class="hint" id="colourDetailPickHint">Click a detail to leave it out; click it again to
+                                            put it back. Each click is one Undo.</p>
+                                        </div>
+                                    </div>
+                                </details>
+
                                 <button type="button" id="btnColourTidy" class="btn wide" disabled>Tidy specks and edges</button>
                                 <p class="hint" id="colourTidyHint"></p>
                                 <p class="colour-edit-note hidden" id="colourEditNote" role="status"></p>
@@ -1656,10 +1699,10 @@
                                 <div class="cut-field" id="furDensityRow">
                                     <label for="furDensitySlide">How dense (strands per cm&sup2;)</label>
                                     <div class="cut-slide">
-                                        <input type="range" id="furDensitySlide" min="0" max="100" step="1" value="60" aria-label="How dense, from few strands to many">
-                                        <input id="furDensity" type="number" data-step="1" min="0.01" max="1000" step="any" value="10" aria-label="Strands per square centimetre">
+                                        <input type="range" id="furDensitySlide" min="0" max="119" step="1" value="84" aria-label="How dense, from few strands to many">
+                                        <input id="furDensity" type="number" data-step="1" min="0.01" max="1000" step="any" value="40" aria-label="Strands per square centimetre">
                                     </div>
-                                    <p class="hint" id="furCount" role="status">Up to 5,000 strands in all areas. Painting starts at a density that fits, and you can raise it after.</p>
+                                    <p class="hint" id="furCount" role="status">Up to 25,000 strands in all areas. Painting starts at a density that fits, and you can raise it after.</p>
                                 </div>
 
                                 <details class="colour-sub" id="furBrushFold" open>
@@ -1683,42 +1726,59 @@
                                         <option value="hair">Hair (bridge to removable wall)</option>
                                         <option value="fuzzy">Fuzzy (slicer texture)</option>
                                     </select></label>
-                                    <p id="furFuzzyGuide" class="hint hidden">Choose a side wall for a felt-like finish. The grain is a preview. Your slicer sets the texture spacing and thickness. Check the sliced layers and use fuzzy skin painting on the coloured area if needed.</p>
+                                    <p id="furFuzzyGuide" class="hint hidden">Fuzzy skin roughens the outside walls as they print, so choose a side wall, not the top. The grain here is only a preview: your slicer makes the texture. Check the sliced layers, and use the slicer's fuzzy skin brush on the coloured area if the texture is missing.</p>
+                                    <div id="furFuzzRow">
+                                        <label class="colour-inline">Texture <select id="furFuzz" aria-describedby="furFuzzHint">
+                                            <option value="felt">Felt (fine texture)</option>
+                                            <option value="fur">Fur</option>
+                                            <option value="shaggy">Shaggy (strongest, brush-like fluff)</option>
+                                        </select></label>
+                                        <p class="hint" id="furFuzzHint">How rough the skin prints. Show the slicer settings below to see what each one sets.</p>
+                                    </div>
                                     <label class="colour-inline" id="furLengthRow">Length (mm) <input id="furLength" type="number" min="0.2" max="30" step="0.1" value="6"></label>
                                     <div id="furDiameters">
-                                        <label class="colour-inline">Root diameter (mm) <input id="furRoot" type="number" min="0.2" max="10" step="0.1" value="1.2"></label>
+                                        <label class="colour-inline">Root diameter (mm) <input id="furRoot" type="number" min="0.2" max="10" step="0.1" value="0.8"></label>
                                         <label class="colour-inline">Tip diameter (mm) <input id="furTip" type="number" min="0.1" max="10" step="0.1" value="0.4"></label>
                                         <p class="hint" id="furSizing"></p>
                                         <button type="button" id="furFit" class="btn wide">Adjust this area for nozzle</button>
                                     </div>
                                     <div class="cut-field" id="furSpreadRow">
-                                        <label for="furSpread">Placement: <span id="furSpreadText">random</span></label>
+                                        <label for="furSpread">Placement: <span id="furSpreadText">30% random</span></label>
                                         <div class="cut-slide">
                                             <span class="cut-unit" aria-hidden="true">Even</span>
-                                            <input type="range" id="furSpread" min="0" max="1" step="0.05" value="1" aria-describedby="furSpreadText">
+                                            <input type="range" id="furSpread" min="0" max="1" step="0.05" value="0.3" aria-describedby="furSpreadText">
                                             <span class="cut-unit" aria-hidden="true">Random</span>
                                         </div>
                                     </div>
                                     <div class="cut-field" id="furVaryRow">
-                                        <label for="furVary">Strand length: <span id="furVaryText">all the same</span></label>
+                                        <label for="furVary">Strand length: <span id="furVaryText">up to 30% shorter</span></label>
                                         <div class="cut-slide">
                                             <span class="cut-unit" aria-hidden="true">Same</span>
-                                            <input type="range" id="furVary" min="0" max="1" step="0.05" value="0" aria-describedby="furVaryText">
+                                            <input type="range" id="furVary" min="0" max="1" step="0.05" value="0.3" aria-describedby="furVaryText">
                                             <span class="cut-unit" aria-hidden="true">Varied</span>
                                         </div>
+                                    </div>
+                                    <div class="cut-field" id="furLiftRow">
+                                        <label for="furLift">Direction: <span id="furLiftText">leaning up 50%</span></label>
+                                        <div class="cut-slide">
+                                            <span class="cut-unit" aria-hidden="true">Straight out</span>
+                                            <input type="range" id="furLift" min="0" max="1" step="0.05" value="0.5" aria-describedby="furLiftText furLiftHint">
+                                            <span class="cut-unit" aria-hidden="true">Stand up</span>
+                                        </div>
+                                        <p class="hint" id="furLiftHint">Strands that lean up look like fur combed upward, and the ones on the sides print without supports.</p>
                                     </div>
                                 </details>
 
                                 <details class="colour-sub hidden" id="furHairSettings" open>
                                     <summary>Hair bridges</summary>
-                                    <p class="hint">Brush an upright side or choose X or Y. Length is the longest span to the flat wall. Other strands may be shorter.</p>
+                                    <p class="hint">Paint the sides of the shape, not its top. The strands go out all round to a thin wall that follows the shape, and you cut the wall away after printing. Length is the longest strand to the wall; others may be shorter.</p>
                                     <label class="colour-inline">Bridge sample <select id="furSample">
                                         <option value="">Load settings&hellip;</option>
                                         <option value="10">10 mm span</option>
                                         <option value="20">20 mm span</option>
                                         <option value="30">30 mm span</option>
                                     </select></label>
-                                    <p class="hint">Loads this span, 25 strands per cm&sup2;, 0.4 mm lines and 0.2 mm layers including the first. Try the shortest span first.</p>
+                                    <p class="hint">Loads this span, 150 strands per cm&sup2;, 0.4 mm lines and 0.2 mm layers including the first. Try the shortest span first.</p>
                                     <label class="colour-inline">Line width (mm) <input id="furLine" type="number" min="0.2" max="1.5" step="0.01" value="0.45"></label>
                                     <label class="colour-inline">Layer height (mm) <input id="furLayer" type="number" min="0.05" max="0.6" step="0.01" value="0.2"></label>
                                     <label class="colour-inline">First layer (mm) <input id="furFirst" type="number" min="0.05" max="0.8" step="0.01" value="0.2"></label>

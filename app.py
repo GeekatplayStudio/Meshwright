@@ -723,6 +723,29 @@ class AppApi:
         return self.svc.tidy_colours(min_detail_mm=min_detail_mm)
 
     @_guarded
+    @_heavy("find_details")
+    def find_details(self, steep_deg: float = 40.0, only_slot: int = 0, smallest: int = 12) -> dict:
+        return self.svc.find_details(steep_deg=steep_deg, only_slot=only_slot, smallest=smallest)
+
+    @_guarded
+    @_heavy("colour_details")
+    def colour_details(self, raised_slot: int = 0, carved_slot: int = 0, only_slot: int = 0,
+                       steep_deg: float = 40.0, smallest: int = 12) -> dict:
+        return self.svc.colour_details(raised_slot=raised_slot, carved_slot=carved_slot, only_slot=only_slot,
+                                       steep_deg=steep_deg, smallest=smallest)
+
+    @_guarded
+    def toggle_detail(self, point) -> dict:
+        return self.svc.toggle_detail(point)
+
+    @_guarded
+    @_heavy("fix_stray_colours")
+    def fix_stray_colours(self, max_faces: int = 20, follow_shape: bool = True, sides: bool = True,
+                          steep_deg: float = 40.0) -> dict:
+        return self.svc.fix_stray_colours(max_faces=max_faces, follow_shape=follow_shape, sides=sides,
+                                          steep_deg=steep_deg)
+
+    @_guarded
     @_heavy("wall_check")
     def wall_check(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> dict:
         return self.svc.wall_check(min_wall_mm=min_wall_mm, nozzle_mm=nozzle_mm)

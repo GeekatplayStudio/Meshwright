@@ -2377,6 +2377,9 @@ class ParkMixin:
                 return 0
             before = self.resident_bytes()
             self._centre_cache = None
+            self._relief_cache = None          # found again in seconds; a click session keeps its own
+            from engine import bridge_hair
+            bridge_hair._KEPT.clear()          # hair slices, made again on the next preview
             self._hsv_cache = None
             self._snapshot_cache = None
             self._topo_cache = None

@@ -468,6 +468,8 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .cut-inline input[type=text] { width: 120px; flex-shrink: 0; }
 .cut-slide { display: flex; align-items: center; gap: 8px; }
 .cut-unit { color: var(--muted); }
+/* Fur's Direction slider has two-word ends ("Straight out", "Stand up"): kept on one line each. */
+#furLiftRow .cut-unit { white-space: nowrap; }
 .cut-line { margin: 2px 0 0; padding: 6px 9px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--line); color: var(--text); font-size: 12px; line-height: 1.45; }
 .cut-line.warn { border-left-color: var(--warn); }
 .cut-line.pending { opacity: .55; }
@@ -1632,6 +1634,21 @@ input[type=range].hue-slider::-webkit-slider-runnable-track { height: 6px; backg
 /* "Only paint over" stays on one line; the select gives up the room, not the label. */
 #cardColour #colourBrushLimit { flex: 0 1 170px; min-width: 0; max-width: 170px; }
 label[for="colourBrushLimit"] > span { white-space: nowrap; }
+/* Follow the shape: the shared steepness, then two groups, each under a thin line. */
+.colour-shape-steep { gap: 8px; }
+.colour-shape-steep label { white-space: nowrap; }
+.colour-shape-steep input[type=range] { flex: 1; }
+.colour-shape-steep .mono { min-width: 34px; text-align: right; color: var(--text); }
+.shape-group { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.shape-group > h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
+.shape-group .colour-label { margin: 2px 0 0; }
+.shape-group .colour-inline { margin-bottom: 0; }
+.shape-num { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.shape-group .check.off { opacity: .45; cursor: default; }
+#cardColour #colourDetailOnly { flex: 0 1 170px; min-width: 0; max-width: 170px; }
+label[for="colourDetailOnly"] > span { white-space: nowrap; }
+#colourDetailPickRow { display: flex; flex-direction: column; gap: 6px; }
+#btnColourDetailPick[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-2); background: var(--bg); }
 /* Fur's "On colour": the filament chips, then the fill button under them. */
 #furOnRow { margin: 8px 0 4px; }
 #furOnRow #furFill { margin-top: 6px; }

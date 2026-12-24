@@ -28,9 +28,25 @@ def test_hair_fixes_layer_line_supports_and_travel():
     assert "thick_bridges" in orca
 
 
-def test_spikes_and_fuzzy_need_no_setting_only_checks():
-    out = F.settings([{"style": "porcupine"}, {"style": "fuzzy"}], "bambu")
-    assert out["rows"] == [] and len(out["notes"]) == 3 and out["conflict"] is None
+def test_spikes_need_no_setting_only_checks():
+    out = F.settings([{"style": "porcupine"}], "bambu")
+    assert out["rows"] == [] and len(out["notes"]) == 2 and out["conflict"] is None
+
+
+def test_fuzzy_turns_painted_fuzzy_skin_on_at_its_strength():
+    rows = {r["key"]: r["value"] for r in F.settings([{"style": "fuzzy"}], "orca")["rows"]}
+    # "none" is painted-only; OrcaSlicer's "disabled_fuzzy" would ignore the painting.
+    assert rows == {"fuzzy_skin": "none", "fuzzy_skin_thickness": "0.6", "fuzzy_skin_point_distance": "0.4",
+                    "fuzzy_skin_first_layer": "0"}
+    shaggy = {r["key"]: r["value"] for r in F.settings([{"style": "fuzzy", "fuzz": "shaggy"}], "bambu")["rows"]}
+    assert shaggy["fuzzy_skin_thickness"] == "1" and shaggy["wall_loops"] == "3"
+    felt = {r["key"]: r["value"] for r in F.settings([{"style": "fuzzy", "fuzz": "felt"}])["rows"]}
+    assert (felt["fuzzy_skin_thickness"], felt["fuzzy_skin_point_distance"]) == ("0.3", "0.8")
+
+
+def test_fuzzy_areas_of_different_fuzz_are_a_conflict():
+    out = F.settings([{"style": "fuzzy", "fuzz": "felt"}, {"style": "fuzzy", "fuzz": "shaggy"}])
+    assert out["conflict"] and "same Fuzz" in out["conflict"]
 
 
 def test_hair_areas_made_for_different_layers_are_a_conflict():
@@ -120,3 +136,13 @@ def test_what_cannot_be_done_is_said_in_words(furry, tmp_path, monkeypatch):
         furry.fur_settings_preset([HAIR], "mm", "bambu", "creality|k1")
     with pytest.raises(ServiceError, match="need no special slicer settings"):
         furry.fur_settings_preset([{"style": "bumps", "side": "+z"}], "mm", "bambu", P3C)
+
+
+def test_fuzz_reaches_the_settings_and_only_on_fuzzy_areas(furry):
+    rows = {r["key"]: r["value"] for r in
+            furry.fur_slicer_settings([{"style": "fuzzy", "side": "+x", "fuzz": "shaggy"}], "mm", "bambu")["rows"]}
+    assert rows["fuzzy_skin_thickness"] == "1"
+    with pytest.raises(ServiceError, match="Fuzz is for fuzzy areas"):
+        furry.fur_preview([{"style": "porcupine", "side": "+z", "fuzz": "fur"}])
+    with pytest.raises(ServiceError, match="felt, fur or shaggy"):
+        furry.fur_preview([{"style": "fuzzy", "side": "+x", "fuzz": "wild"}])
