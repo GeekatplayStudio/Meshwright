@@ -891,11 +891,11 @@ def _contours(region):
 
 def wall_solid(p):
     """The wall as a solid: its outline from above, standing on the bed up to above the top row."""
-    import manifold3d as m
+    from engine.text_mesh import filled        # manifold3d 3 and 4 name the fill rule differently
 
     low, high = p["wall"]
     contours = [np.asarray(c, dtype=np.float64) for c in p["wall_rings"]]
-    return m.CrossSection(contours, m.FillRule.EvenOdd).extrude(float(high[2] - low[2])).translate([0, 0, float(low[2])])
+    return filled(contours, "even_odd").extrude(float(high[2] - low[2])).translate([0, 0, float(low[2])])
 
 
 def _boxes(starts, axes, lengths, half, height, tall=None):
@@ -938,7 +938,12 @@ def _boxes(starts, axes, lengths, half, height, tall=None):
         together.append(box.transform(np.column_stack((axes[k], side[k], [0, 0, 1.0], starts[k]))))
     if together:
         solids.append(m.Manifold.batch_boolean(together, m.OpType.Add))
-    return m.Manifold.compose(solids) if len(solids) > 1 else solids[0]
+    if len(solids) == 1:
+        return solids[0]
+    # The bars standing alone never touch the ones joined together, so they can be put side by side;
+    # manifold3d 4 took compose away, and a union gives the same solid there.
+    compose = getattr(m.Manifold, "compose", None)
+    return compose(solids) if compose else m.Manifold.batch_boolean(solids, m.OpType.Add)
 
 
 def _split(solid):

@@ -14,16 +14,30 @@ LOCALAPPDATA themselves (the session-store tests) still do, and get this sandbox
 import contextlib
 import os
 import shutil
+import sys
 import tempfile
 
 import pytest
 
 _SANDBOX = tempfile.mkdtemp(prefix="meshwright-tests-")
 os.environ["LOCALAPPDATA"] = _SANDBOX
+# Every test reads Meshwright in English, whatever language this computer's Windows uses
+# (engine/i18n.py reads this at import; helper processes inherit it).
+os.environ["MESHWRIGHT_LANG"] = "en"
 
 
 def pytest_sessionfinish(session, exitstatus):
     shutil.rmtree(_SANDBOX, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _english_again():
+    """A test that switches the language cannot leave the next one in another."""
+    yield
+    i18n = sys.modules.get("engine.i18n")
+    if i18n is not None and i18n.language() != "en":
+        i18n.set_language("en")
+    os.environ["MESHWRIGHT_LANG"] = "en"
 
 
 @pytest.fixture

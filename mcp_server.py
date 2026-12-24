@@ -33,11 +33,15 @@ except ImportError as missing:                       # pragma: no cover - depend
         f"({missing})\n")
     raise SystemExit(1)
 
-from engine import filament_fit, knowledge
+from engine import filament_fit, i18n, knowledge
 from engine.service import ServiceError
 from engine.validation import ValidationError
 from engine.version import __version__
 from engine.workspace import Workspace
+
+# Always English, whatever language the window speaks: an AI assistant reads every word
+# here and answers the person in their own language. Helper processes follow it.
+i18n.set_language("en")
 
 INSTRUCTIONS = """\
 Meshwright checks and fixes 3D models for printing, and saves them for printers, games and the web.

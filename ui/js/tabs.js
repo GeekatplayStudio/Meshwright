@@ -55,6 +55,8 @@
         'fit_strip', 'fit_strip_current', 'fit_strip_answer',
         // What this engine can do with a curved cut: the same for every model.
         'loop_features',
+        // The window's language: about the window, never one model.
+        'i18n', 'set_language',
     ]);
 
     // Quick looks that change nothing, which the card asks for again whenever its tab is

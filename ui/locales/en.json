@@ -1,0 +1,21 @@
+{
+    "language.label": "Language",
+    "language.auto": "Same as Windows",
+    "language.restart_note": "The new language is used the next time Meshwright starts.",
+
+    "common.ok": "OK",
+    "common.cancel": "Cancel",
+    "common.close": "Close",
+
+    "unit.mm": "mm",
+    "unit.min": "min",
+    "unit.h": "h",
+    "unit.d": "d",
+    "format.mm": "{value} mm",
+    "format.percent": "{value}%",
+
+    "count.models": {"one": "{count} model", "other": "{count} models"},
+    "count.parts": {"one": "{count} part", "other": "{count} parts"},
+    "count.colours": {"one": "{count} colour", "other": "{count} colours"},
+    "count.triangles": {"one": "{count} triangle", "other": "{count} triangles"}
+}

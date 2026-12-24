@@ -22,6 +22,7 @@ import webview
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from engine import fetch, filament_fit, knowledge
+from engine import i18n as _i18n
 from engine import preview as PV
 from engine.preview_server import LOOPBACK_ORIGIN, PreviewServer
 from engine.runtime import resource_path
@@ -176,7 +177,13 @@ def _guarded(fn):
             return result
         except (ServiceError, ValidationError) as e:
             log(str(e), "error")
-            return {"success": False, "error": str(e)}
+            failed = {"success": False, "error": str(e)}
+            # Which message it is, for the window to say in the person's language. Only a
+            # ServiceError's: other errors' `code` (a cut's LoopError) means something else.
+            if isinstance(e, ServiceError) and e.code:
+                failed["error_code"] = e.code
+                failed["error_params"] = dict(e.params)
+            return failed
         except OSError as e:
             # A file the system would not read or write: say which, in words, without the
             # function name or the raw "[Errno 13]" that means nothing to the person.
@@ -1471,6 +1478,38 @@ class AppApi:
         return {"success": True, "version": __version__, "python": platform.python_version(),
                 "platform": f"{platform.system()} {platform.release()}", "libraries": libs, "three": _three_revision()}
 
+    # ------------------------------------------------------------------ language
+    @_guarded
+    def i18n(self) -> dict:
+        """
+        The window's words: the language in use and its catalogue, with English as the
+        fallback (empty when the language is English). One call, at pywebviewready.
+        `choice` is what the person picked ("" for the same as Windows) and `next` the
+        language the next start will use.
+        """
+        lang = _i18n.language()
+        return {"success": True, "language": lang, "catalogue": _i18n.catalogue(lang),
+                "fallback": {} if lang == _i18n.DEFAULT else _i18n.catalogue(_i18n.DEFAULT),
+                "choice": _i18n.saved_choice(), "next": _i18n.startup_language(),
+                "system": _i18n.system_language(),
+                "languages": [{"id": k, "name": v} for k, v in _i18n.LANGUAGES.items()]}
+
+    @_guarded
+    def set_language(self, language: str = "") -> dict:
+        """
+        The language for the window from its next start: "en", "ru", or "" (or "auto")
+        for the same as Windows. It takes effect when Meshwright starts again.
+        """
+        wanted = str(language or "").strip()
+        if wanted.lower() not in ("", "auto") and _i18n.known(wanted) is None:
+            raise ServiceError(f"Meshwright does not speak \"{wanted}\". "
+                               f"Choose one of: {', '.join(_i18n.LANGUAGES.values())}.")
+        choice = _i18n.save_choice(wanted)
+        upcoming = _i18n.startup_language()
+        restart = upcoming != _i18n.language()
+        return {"success": True, "choice": choice, "language": _i18n.language(), "next": upcoming,
+                "restart": restart, "message": _i18n.t("language.restart_note") if restart else ""}
+
     @_guarded
     def open_url(self, url: str) -> dict:
         """Open a whitelisted URL in the system browser."""
@@ -2461,6 +2500,12 @@ def main(open_paths=()):
     if _webview2_missing():
         _explain_window_failure("the WebView2 runtime is not installed")
         return 1
+    # The window's language for this run: the person's choice, else Windows's. Helper
+    # processes inherit it (MESHWRIGHT_LANG). A change waits for the next start.
+    try:
+        _i18n.set_language(_i18n.startup_language())
+    except Exception:                           # noqa: BLE001 - English is always there
+        traceback.print_exc()
     api = AppApi()
     # The tabs of last time, as a browser's come back (docs/design/MODEL_TABS.md §5f):
     # put away on disk, so this reads only each one's description. Never fatal.

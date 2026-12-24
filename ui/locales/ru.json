@@ -1,0 +1,21 @@
+{
+    "language.label": "Язык",
+    "language.auto": "Как в Windows",
+    "language.restart_note": "Новый язык включится при следующем запуске Meshwright.",
+
+    "common.ok": "OK",
+    "common.cancel": "Отмена",
+    "common.close": "Закрыть",
+
+    "unit.mm": "мм",
+    "unit.min": "мин",
+    "unit.h": "ч",
+    "unit.d": "д",
+    "format.mm": "{value}\u00a0мм",
+    "format.percent": "{value}\u00a0%",
+
+    "count.models": {"one": "{count} модель", "few": "{count} модели", "many": "{count} моделей", "other": "{count} модели"},
+    "count.parts": {"one": "{count} деталь", "few": "{count} детали", "many": "{count} деталей", "other": "{count} детали"},
+    "count.colours": {"one": "{count} цвет", "few": "{count} цвета", "many": "{count} цветов", "other": "{count} цвета"},
+    "count.triangles": {"one": "{count} треугольник", "few": "{count} треугольника", "many": "{count} треугольников", "other": "{count} треугольника"}
+}

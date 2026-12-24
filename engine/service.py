@@ -116,7 +116,16 @@ _INHERIT = object()
 
 
 class ServiceError(Exception):
-    pass
+    """
+    What went wrong, in words for the person (`str(e)`, always English: logs, the MCP
+    server and the tests read it). `code`, when given, says which message it is, with
+    `params` to fill it, so the window can say it in the person's language.
+    """
+
+    def __init__(self, *args, code: str | None = None, params: dict | None = None):
+        super().__init__(*args)
+        self.code = code
+        self.params = dict(params) if params else {}
 
 
 def trim_mesh_cache(mesh, keep=frozenset(), rays: bool = True) -> None:
