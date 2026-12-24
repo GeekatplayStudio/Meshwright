@@ -96,6 +96,7 @@ def test_one_step_failing_does_not_end_make_printable(monkeypatch, why, says):
     flow = svc.make_printable(printer_id="bambu lab|a1 mini", longest_mm=60.0)["flow"]
     steps = {e["id"]: e for e in flow["steps"]}
     assert steps["walls"]["status"] == "failed" and says in steps["walls"]["detail"]
+    assert "It changed nothing" in steps["walls"]["detail"]
     assert steps["scale"]["status"] == "done"
     assert steps["check"]["status"] in ("done", "advice")   # the steps after it still ran
     assert svc._flow_step is None
@@ -123,3 +124,22 @@ def test_no_room_to_thicken_is_said_before_any_work(monkeypatch):
         with pytest.raises(MemoryError):
             work(box, 0.8)
     assert asked == [12 * WT.MEASURE_BYTES, 12 * WT.THICKEN_BYTES]
+
+
+def test_a_step_that_fails_after_changing_the_model_says_so(monkeypatch):
+    svc = MeshService(autosave=False)
+    svc.load_demo()
+    said = []
+    svc.log = lambda message, level="info": said.append(message)
+    scaled = svc.set_size
+
+    def half_done(*a, **k):
+        scaled(*a, **k)
+        raise MemoryError
+
+    monkeypatch.setattr(svc, "set_size", half_done)
+    flow = svc.make_printable(printer_id="bambu lab|a1 mini", steps=["scale"], longest_mm=60.0)["flow"]
+    step = flow["steps"][0]
+    assert step["status"] == "failed" and "already done is kept" in step["detail"]
+    assert step["changes"] == 1
+    assert any("(part of it)" in line for line in said)

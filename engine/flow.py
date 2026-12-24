@@ -81,9 +81,10 @@ def _t(_id: str, **params) -> str:
     return i18n.t(_IDS + _id, **params)
 
 
-def _broke(why: Exception) -> str:
-    """What to say about a step that stopped on an error of its own."""
-    return _t("no_memory") if MEM.ran_out(why) else _t("broke", kind=type(why).__name__, why=why)
+def _broke(why: Exception, partway: bool) -> str:
+    """What to say about a step that stopped on an error of its own. `partway`: after changing the model."""
+    said = _t("no_memory") if MEM.ran_out(why) else _t("broke", kind=type(why).__name__, why=why)
+    return f"{said} {_t('broke_kept' if partway else 'broke_left')}"
 
 
 def _fig(text: str) -> str:
@@ -210,7 +211,7 @@ class FlowMixin:
                         raise
                     except Exception as why:         # noqa: BLE001 - one step's fault must not lose the others
                         traceback.print_exc()
-                        entry.update(status="failed", detail=_broke(why))
+                        entry.update(status="failed", detail=_broke(why, self.current.id != before["state_id"]))
                         self.log(f"{_title(step)}: {entry['detail']}", "error")
                     MEM.let_go()
                     entry["after"] = _summary(self.current)
@@ -229,7 +230,9 @@ class FlowMixin:
             changed = [e["title"] for e in report if e.get("status") == "done" and e["before"]["state_id"] != e["after"]["state_id"]]
             # Stopped between two passes of a step (walls): what it had done is kept.
             partway = bool(stopped) and last["state_id"] != (report[-1]["after"] if report else first)["state_id"]
-            said = changed + ([_t("part_of", step=_title(stopped))] if partway else [])
+            said = changed + [_t("part_of", step=e["title"]) for e in report if e.get("status") == "failed"
+                              and e["before"]["state_id"] != e["after"]["state_id"]]
+            said += [_t("part_of", step=_title(stopped))] if partway else []
             self.log(_t("log.finished", steps=", ".join(said)) if said else _t("log.finished_nothing"), "ok")
             out = self._result(self.current, {
                 "flow": {"printer": profile["name"], "steps": report, "before": first, "after": last,
