@@ -175,6 +175,11 @@ hiddenimports += collect_submodules("skimage", filter=lambda name: name.startswi
 hiddenimports += collect_submodules("fontTools.ttLib", on_error="ignore")
 hiddenimports += collect_submodules("fontTools.pens", on_error="ignore")
 
+# Embree's parts load one another from compiled code, which static analysis cannot follow.
+# Without embreex.rtcore every ray is cast by trimesh in Python: a wall check of a 350,000
+# triangle model took over eight minutes and 40 GB instead of two seconds.
+hiddenimports += collect_submodules("embreex")
+
 excludes = [
     "tkinter", "matplotlib", "IPython", "jupyter", "notebook",
     "pytest", "_pytest", "ruff", "sphinx", "docutils",

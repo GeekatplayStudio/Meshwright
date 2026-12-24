@@ -20,6 +20,11 @@ check tells detail that is lost from detail that is only softer.**
   thin. That was nearly every figure.
 
 ### Fixed
+- **Print check and walls are as fast in the installed program as they should be.** One file of the
+  ray-caster was missing from the installer, so the installed Meshwright measured walls the slow way:
+  on a 350,000-triangle chess queen Print check was still running after 8 minutes, using 40 GB. It takes
+  about 2 seconds. Running from the source ZIP was not affected.
+- **The printer list could stay empty** after a start, until the next one.
 - **Very big figures no longer run the computer out of memory.** Meshwright held on to copies of a model
   it had finished with: every attempt of Thicken walls, and models already closed. On a 5-million-triangle
   figure that could reach 20 GB. They are now given back straight away, and Thicken walls itself needs

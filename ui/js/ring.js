@@ -214,7 +214,7 @@
         $('btnRingFix').addEventListener('click', fix);
 
         const ready = setInterval(() => {
-            if (!api()) return;
+            if (!api() || typeof api().blender_status !== 'function') return;
             clearInterval(ready);
             refreshBlender();
         }, 300);

@@ -647,7 +647,7 @@
         sync();
 
         const ready = setInterval(() => {
-            if (api()) { clearInterval(ready); resumeIfRunning(); }
+            if (api() && typeof api().batch_status === 'function') { clearInterval(ready); resumeIfRunning(); }
         }, 300);
     });
 })();

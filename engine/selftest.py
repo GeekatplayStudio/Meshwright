@@ -250,6 +250,10 @@ def run(out_path=None) -> int:
         from engine import printability as PA
         from engine import printers
 
+        # The blade alone proves nothing: trimesh measures it without Embree too, only so
+        # slowly that a real model never finishes.
+        assert trimesh.ray.has_embree, f"Embree did not load: {trimesh.ray.ray_pyembree}"
+        assert "pyembree" in type(trimesh.creation.box().ray).__module__, "rays are not cast by Embree"
         listed = printers.catalogue()
         assert len(listed["machines"]) > 100, f"printer table missing: {len(listed['machines'])}"
         blade = trimesh.creation.box(extents=(10, 0.6, 18))

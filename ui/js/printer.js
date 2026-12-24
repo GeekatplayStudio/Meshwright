@@ -417,8 +417,9 @@
             renderHolds();
         }
 
+        // The bridge object arrives before its functions: asked too early, the list stayed empty.
         const ready = setInterval(() => {
-            if (api()) { clearInterval(ready); load(); }
+            if (api() && typeof api().list_printers === 'function') { clearInterval(ready); load(); }
         }, 300);
     });
 

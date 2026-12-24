@@ -249,3 +249,34 @@ def test_the_self_test_passes_from_source(tmp_path):
     assert code == 0 and not failed, failed
     assert report["version"] == __version__
     assert any(s["status"] == "passed" for s in report["steps"])
+
+
+# ------------------------------------------------------------------ the ray-caster ships whole
+def test_every_part_of_embree_is_named_for_the_build():
+    """
+    Embree's parts load one another from compiled code, which the build cannot see. Without
+    embreex.rtcore the program still runs, and casts every ray in Python: Print check of a
+    350,000-triangle model took over eight minutes and 40 GB.
+    """
+    spec = os.path.join(os.path.dirname(app.__file__), "packaging", "meshwright.spec")
+    with open(spec, encoding="utf-8") as handle:
+        assert 'collect_submodules("embreex")' in handle.read()
+
+
+def test_the_self_test_fails_a_program_without_embree(monkeypatch, tmp_path):
+    import json
+
+    import trimesh
+
+    from engine import selftest
+
+    monkeypatch.setattr(trimesh.ray, "has_embree", False)
+    # Only the step in question: the others start helper processes and take a minute.
+    monkeypatch.setattr(selftest._Run, "step", lambda self, name, fn, needs=None, present=None, _real=selftest._Run.step:
+                        _real(self, name, fn, needs, present) if name.startswith("printer check") else None)
+    out = tmp_path / "selftest.json"
+    selftest.run(str(out))
+    result = json.loads(out.read_text(encoding="utf-8"))
+    step = next(s for s in result["steps"] if s["name"].startswith("printer check"))
+    assert step["status"] == "FAILED" and "Embree did not load" in step["detail"]
+    assert not result["ok"]
