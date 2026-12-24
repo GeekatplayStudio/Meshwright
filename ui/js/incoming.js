@@ -16,6 +16,7 @@
  *
  * window.meshwrightIncoming.logic is the part without a page (tests/test_incoming_logic.cjs).
  */
+/* global t */   // i18n.js: the window's words in the language in use
 (function () {
     'use strict';
 
@@ -58,6 +59,10 @@
         return out;
     }
 
+    // English writes its numbers as it always has; another language through i18n.js.
+    const whole = n => (typeof window !== 'undefined' && window.meshwrightI18n && window.meshwrightI18n.language() !== 'en'
+        ? window.meshwrightI18n.number(n) : Number(n).toLocaleString());
+
     /* Why a model cannot open now, or '' when it can. `lock` is tabs.js's lockReason(). */
     function blockedBy({ bridge = true, dialog = false, lock = '', opening = false } = {}) {
         if (!bridge) return 'bridge';
@@ -71,29 +76,29 @@
     function waitingText(count, reason) {
         const n = Math.max(0, Math.floor(Number(count) || 0));
         if (!n) return null;
-        const one = n === 1;
-        const title = one ? '1 model waiting to open' : `${n.toLocaleString()} models waiting to open`;
-        const they = one ? 'It opens' : 'They open, one after another,';
-        const body = {
-            bridge: `${they} once Meshwright has finished starting.`,
-            pack: `${they} when the model pack is finished.`,
-            batch: `${they} when you close the batch fix panel.`,
-            dialog: `${they} when you close this dialog.`,
-            opening: `${they} when this one has finished opening.`,
-        }[reason] || `${they} when this finishes.`;
+        const title = t('incoming.waiting', { count: n, n: whole(n) });
+        const one = n === 1 ? 1 : 0;        // "it" or "they": one model, or several
+        const when = {
+            bridge: () => t('incoming.when.bridge', { count: one }),
+            pack: () => t('incoming.when.pack', { count: one }),
+            batch: () => t('incoming.when.batch', { count: one }),
+            dialog: () => t('incoming.when.dialog', { count: one }),
+            opening: () => t('incoming.when.opening', { count: one }),
+        }[reason];
+        const body = when ? when() : t('incoming.when.other', { count: one });
         return { title, body };
     }
 
     /* Where a model came from, said as it opens; '' for "Open with" (the person chose it). */
     function arrivalText(source, name) {
-        const what = name || 'a model';
+        const what = name || t('incoming.a_model');
         switch (source) {
-            case 'watch': return `New in the watched folder: ${what}`;
-            case 'comfyui': return `From ComfyUI: ${what}`;
-            case 'assistant': return `From your AI assistant: ${what}`;
+            case 'watch': return t('incoming.from.watch', { name: what });
+            case 'comfyui': return t('incoming.from.comfyui', { name: what });
+            case 'assistant': return t('incoming.from.assistant', { name: what });
             case 'open-with': return '';
             case 'drop': case 'drop-tab': return '';     // dropped in by the person: nothing to explain
-            default: return `Sent to Meshwright: ${what}`;
+            default: return t('incoming.from.other', { name: what });
         }
     }
 
@@ -105,8 +110,7 @@
     function droppedText(n, cap = CAP) {
         const k = Math.max(0, Math.floor(Number(n) || 0));
         if (!k) return '';
-        return `${k === 1 ? '1 more model' : `${k.toLocaleString()} more models`} arrived while ${cap} were already `
-            + `waiting, and ${k === 1 ? 'was' : 'were'} not opened. Open ${k === 1 ? 'it' : 'them'} with Open model once these have opened.`;
+        return t('incoming.dropped', { count: k, n: whole(k), cap });
     }
 
     /* The top bar's chip: {show, label, title}. */
@@ -115,8 +119,8 @@
         if (!s.watching || !s.folder) return { show: false, label: '', title: '' };
         return {
             show: true,
-            label: `Watching: ${baseName(s.folder)}`,
-            title: `Watching ${s.folder}${s.subfolders ? ' and its subfolders' : ''} for new models. Click to change or stop.`,
+            label: t('incoming.chip', { name: baseName(s.folder) }),
+            title: s.subfolders ? t('incoming.chip_title_sub', { folder: s.folder }) : t('incoming.chip_title', { folder: s.folder }),
         };
     }
 
@@ -125,23 +129,24 @@
         const s = status || {};
         if (s.watching && s.folder) {
             const n = Math.max(0, Math.floor(Number(s.opened) || 0));
-            const sofar = n ? `${n === 1 ? '1 model' : `${n.toLocaleString()} models`} opened from it so far.`
-                : 'New models saved there open here by themselves.';
-            return `Watching ${s.folder}${s.subfolders ? ' and its subfolders' : ''}. ${sofar}`;
+            const sofar = n ? t('incoming.opened_so_far', { count: n, n: whole(n) })
+                : t('incoming.open_by_themselves');
+            return s.subfolders ? t('incoming.watching_sub', { folder: s.folder, sofar })
+                : t('incoming.watching', { folder: s.folder, sofar });
         }
-        if (s.stopped_because) return `Not watching. ${s.stopped_because} Choose the folder again, or another, and press Watch.`;
-        return 'Not watching a folder.';
+        if (s.stopped_because) return t('incoming.stopped_because', { reason: s.stopped_because });
+        return t('incoming.not_watching');
     }
 
     /* Send to Meshwright's state: {state, note}. */
     function receiveText(status) {
         const s = status || {};
         if (s.receive_on == null) return { state: '', note: '' };
-        if (!s.receive_on) return { state: 'Off', note: '' };
-        if (s.receiving) return { state: 'Listening', note: '' };
+        if (!s.receive_on) return { state: t('incoming.receive_off'), note: '' };
+        if (s.receiving) return { state: t('incoming.receive_listening'), note: '' };
         return {
-            state: 'Off',
-            note: 'Not listening this time: Windows did not allow it. Close Meshwright and start it again to try once more, or watch ComfyUI\'s output folder instead.',
+            state: t('incoming.receive_off'),
+            note: t('incoming.receive_refused'),
         };
     }
 
@@ -233,7 +238,8 @@
             return blockedBy({
                 bridge: !!api() && typeof api().load_model_file === 'function',
                 dialog: anyDialog(),
-                lock: tabsMod && tabsMod.lockReason ? tabsMod.lockReason() : '',
+                // What holds the view, not its words: those are in the language in use.
+                lock: tabsMod && tabsMod.lockKind ? tabsMod.lockKind() : (tabsMod && tabsMod.lockReason ? tabsMod.lockReason() : ''),
                 opening: !!app().opening,
             });
         },
@@ -247,7 +253,7 @@
             else if (!w && mw.dismissToast) mw.dismissToast('incoming-wait');
         },
         note: text => {
-            if (app().toast) app().toast('incoming-dropped', { kind: 'warn', title: 'Some models were not opened', body: text, ms: 14000 });
+            if (app().toast) app().toast('incoming-dropped', { kind: 'warn', title: t('incoming.dropped_title'), body: text, ms: 14000 });
         },
         later: (fn, ms) => setTimeout(fn, ms),
     });
@@ -264,7 +270,7 @@
             btn.classList.toggle('hidden', !chip.show);
             $('watchingLabel').textContent = chip.label;
             btn.title = chip.title;
-            if (chip.show) btn.setAttribute('aria-label', `${chip.label}. Change or stop watching`);
+            if (chip.show) btn.setAttribute('aria-label', t('incoming.chip_aria', { label: chip.label }));
             else btn.removeAttribute('aria-label');
         }
         if (watchUp()) drawDialog();
@@ -299,7 +305,7 @@
         const r = receiveText(last);
         $('receiveOn').checked = last.receive_on !== false;
         $('receiveState').textContent = r.state;
-        $('receiveState').classList.toggle('on', r.state === 'Listening');
+        $('receiveState').classList.toggle('on', !!(last.receive_on && last.receiving));
         $('receiveNote').textContent = r.note;
         $('receiveNote').classList.toggle('hidden', !r.note);
     }
@@ -312,7 +318,7 @@
 
     /* The dialog, with `prefill` in the folder box (else the folder watched, or last chosen). */
     function openWatch(prefill) {
-        if (!api()) { if (app().setStatus) app().setStatus('Desktop bridge not available', 'error', 4000); return; }
+        if (!api()) { if (app().setStatus) app().setStatus(t('app.no_bridge'), 'error', 4000); return; }
         if (window.meshwrightBrowser && window.meshwrightBrowser.isOpen()) window.meshwrightBrowser.close();
         const active = document.activeElement;
         opener = active && active !== document.body ? active : null;
@@ -356,21 +362,21 @@
         if (calling) return;
         const folder = $('watchPath').value.trim();
         watchError('');
-        if (!folder) { watchError('Type the folder\'s path, or press Choose… to pick it.'); $('watchPath').focus(); return; }
+        if (!folder) { watchError(t('incoming.type_folder')); $('watchPath').focus(); return; }
         const a = api();
-        if (!a) { watchError('The window has lost touch with Meshwright. Close it and start Meshwright again.'); return; }
+        if (!a) { watchError(t('link.lost_touch')); return; }
         busy(true);
         let res;
         try {
             res = await a.watch_start(folder, $('watchSub').checked);
         } catch (e) {
-            res = { success: false, error: `Watching could not start (${e.message}). Try again.` };
+            res = { success: false, error: t('incoming.start_failed_because', { error: e.message }) };
         } finally {
             busy(false);
         }
         if (!res || !res.success) {
             // The engine words its refusals for the person: shown as they are.
-            watchError((res && res.error) || 'Watching could not start. Check the folder and try again.');
+            watchError((res && res.error) || t('incoming.start_failed'));
             $('watchPath').focus();
             return;
         }
@@ -379,8 +385,8 @@
         const mw = app();
         if (mw.toast) {
             mw.toast('watch-on', {
-                kind: 'ok', title: `Watching ${baseName(res.folder)}`,
-                body: 'New models saved there open here by themselves while Meshwright is open. Click "Watching" at the top to stop.',
+                kind: 'ok', title: t('incoming.watching_title', { name: baseName(res.folder) }),
+                body: t('incoming.watching_body'),
                 ms: 8000,
             });
         }
@@ -389,21 +395,21 @@
     async function stopWatch() {
         if (calling) return;
         const a = api();
-        if (!a) { watchError('The window has lost touch with Meshwright. Close it and start Meshwright again.'); return; }
+        if (!a) { watchError(t('link.lost_touch')); return; }
         const was = last.folder;
         busy(true);
         let res;
         try {
             res = await a.watch_stop();
         } catch (e) {
-            res = { success: false, error: `Watching could not be stopped (${e.message}). Try again.` };
+            res = { success: false, error: t('incoming.stop_failed_because', { error: e.message }) };
         } finally {
             busy(false);
         }
-        if (!res || !res.success) { watchError((res && res.error) || 'Watching could not be stopped. Try again.'); return; }
+        if (!res || !res.success) { watchError((res && res.error) || t('incoming.stop_failed')); return; }
         apply(res);
         closeWatch();
-        if (app().setStatus) app().setStatus(was ? `Stopped watching ${baseName(was)}` : 'Not watching a folder', 'ok', 4000);
+        if (app().setStatus) app().setStatus(was ? t('incoming.stopped_watching', { name: baseName(was) }) : t('incoming.not_watching_short'), 'ok', 4000);
     }
 
     async function setReceive() {
@@ -415,13 +421,13 @@
         try {
             res = await a.receive_set(want);
         } catch (e) {
-            res = { success: false, error: `That could not be changed (${e.message}). Try again.` };
+            res = { success: false, error: t('incoming.change_failed_because', { error: e.message }) };
         } finally {
             busy(false);
         }
         if (!res || !res.success) {
             $('receiveOn').checked = !want;
-            $('receiveNote').textContent = (res && res.error) || 'That could not be changed. Try again.';
+            $('receiveNote').textContent = (res && res.error) || t('incoming.change_failed');
             $('receiveNote').classList.remove('hidden');
             return;
         }
@@ -447,13 +453,13 @@
             if (watchUp()) watchError(text);
             if (mw.toast) {
                 mw.toast('watch-note', {
-                    kind: 'error', title: 'Stopped watching the folder',
-                    body: `${text} To watch a folder again, click Open model, then Watch a folder…`,
+                    kind: 'error', title: t('incoming.stopped_title'),
+                    body: t('incoming.stopped_body', { text }),
                     ms: 16000,
                 });
             }
         } else if (mw.toast) {
-            mw.toast('watch-note', { kind: 'info', title: String(m.title || 'Watched folder'), body: text, ms: 12000 });
+            mw.toast('watch-note', { kind: 'info', title: String(m.title || t('incoming.watched_folder')), body: text, ms: 12000 });
         }
     }
 

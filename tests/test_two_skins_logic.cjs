@@ -11,9 +11,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+// The window's words: English, as in the window with no other language chosen.
+const i18n = require('../ui/js/i18n.js');
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(read('ui/js/mix.js'), context);
 const { logic } = context.window.meshwrightMix;
 const plain = v => JSON.parse(JSON.stringify(v));

@@ -10,9 +10,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const { t } = require('../ui/js/i18n.js');
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/js/tabs.js'), 'utf8');
-const context = vm.createContext({ window: {}, document: { addEventListener() {} }, console, setTimeout, clearTimeout });
+const context = vm.createContext({ window: {}, document: { addEventListener() {} }, console, t, setTimeout, clearTimeout });
 vm.runInContext(source, context);
 const logic = context.window.meshwrightTabs.logic;
 const plain = (v) => JSON.parse(JSON.stringify(v));

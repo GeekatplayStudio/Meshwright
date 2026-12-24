@@ -32,10 +32,20 @@
     const UNITS = ['mm', 'cm', 'in'];
 
     const trim = text => text.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-    const group = (n, digits = 0) => Number(n).toLocaleString('en-GB',
-        { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    const group = (n, digits = 0) => (window.meshwrightI18n ? window.meshwrightI18n.number(n, digits)
+        : Number(n).toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
     const empty = value => value == null || String(value).trim() === '';
-    const inSentence = name => (name === 'Inside' ? 'the inside' : name === 'Coat' ? 'the coat' : name === 'Skin' ? 'the skin' : name);
+    /* The engine's part names ('Coat', 'Skin', 'Skin 2', 'Inside') stay the names in the
+       code; these are the words shown for them. `form`: 'part' as a name, 'of' inside a
+       sentence ("for the skin"), 'acc' as what is acted on ("Remove the skin"). */
+    const partKey = name => (name === 'Inside' ? 'inside' : name === 'Coat' ? 'coat' : name === 'Skin' ? 'skin'
+        : /^Skin \d+$/.test(String(name)) ? 'skin_n' : '');
+    const say = (name, form) => {
+        const key = partKey(name);
+        return key ? window.t(`materials.${form}.${key}`, { n: String(name).replace(/^Skin /, '') }) : String(name);
+    };
+    const label = name => say(name, 'part');
+    const inSentence = name => say(name, 'of');
 
     const logic = {
         SKIN, FILAMENT, MAX_SKINS, MATERIALS, NOZZLES, COLOURS,
@@ -76,20 +86,20 @@
             if (name !== 'Inside') {
                 const mm = empty(r.mm) ? SKIN.fallback : logic.parse(r.mm);
                 if (!(mm >= SKIN.min - 1e-9 && mm <= SKIN.max + 1e-9)) {
-                    return bad(`Choose a thickness for ${of} from ${SKIN.min} to ${SKIN.max} mm.`);
+                    return bad(window.t('materials.error.thickness', { part: of, min: SKIN.min, max: SKIN.max }));
                 }
                 value.mm = Math.round(mm * 100) / 100;
             }
             const filament = empty(r.filament) ? place + 1 : logic.parse(r.filament);
             if (!Number.isInteger(filament) || filament < FILAMENT.min || filament > FILAMENT.max) {
-                return bad(`The filament number for ${of} is a whole number from ${FILAMENT.min} to ${FILAMENT.max}.`);
+                return bad(window.t('materials.error.filament', { part: of, min: FILAMENT.min, max: FILAMENT.max }));
             }
             value.filament = filament;
             value.material = logic.material(r.material);
             value.colour = logic.colour(r.colour, place);
             value.nozzle_mm = logic.nozzle(r.nozzle_mm);
             value.infill = empty(r.infill) ? null : logic.parse(r.infill);
-            if (value.infill !== null && !(value.infill >= 0 && value.infill <= 100)) return bad(`Choose an infill for ${of} from 0 to 100 %.`);
+            if (value.infill !== null && !(value.infill >= 0 && value.infill <= 100)) return bad(window.t('materials.error.infill', { part: of }));
             return { ok: true, value, error: '' };
         },
 
@@ -117,15 +127,15 @@
         /* The note under the hint when the chosen printer cannot print it as it is set, or ''. */
         printerNote({ technology = '', holds = 0, filaments = [1, 2] } = {}) {
             if (String(technology).toLowerCase() === 'resin') {
-                return 'The printer chosen in Print check is a resin printer, which prints one material at a time. This is for a filament printer that holds two or more filaments.';
+                return window.t('materials.printer.resin');
             }
             const n = Number(holds) || 0;
             const used = new Set(filaments.map(Number).filter(Number.isFinite));
             if (n === 1 && used.size > 1) {
-                return 'The printer chosen in Print check holds one filament. To print more in one part it needs a filament changer or a second nozzle.';
+                return window.t('materials.printer.one');
             }
             const most = Math.max(0, ...used);
-            if (n > 1 && most > n) return `The printer chosen in Print check holds ${n} filaments, so it has no filament ${most}.`;
+            if (n > 1 && most > n) return window.t('materials.printer.too_few', { count: n, most });
             return '';
         },
 
@@ -133,37 +143,35 @@
         summary(m) {
             const r = m || {};
             const parts = Array.isArray(r.parts) ? r.parts : [];
-            const lines = parts.filter(p => p.made).map(p => `${p.name}: ${p.cm3 < 0.05 ? 'under 0.1' : group(p.cm3, 1)} cm³ (${p.share < 0.005 ? 'under 1' : p.share > 0.995 && p.share < 1 ? 'over 99' : Math.round(p.share * 100)} %)`);
-            if (r.add_outside && parts.length) lines.push(`The coat makes the model ${logic.mm(parts[0].mm * 2)} mm bigger in every direction.`);
-            if (Number(r.pieces) > 1) lines.push(`The inside is in ${r.pieces} separate places. They all print in the same filament.`);
-            if (Number(r.buried) > 0) {
-                lines.push(Number(r.buried) === 1 ? 'One piece hidden wholly inside another is left out: its place is filled.'
-                    : `${r.buried} pieces hidden wholly inside others are left out: their places are filled.`);
-            }
-            if (r.painted) lines.push('The filament colours painted on this model are not used in this file.');
+            const lines = parts.filter(p => p.made).map(p => window.t('materials.line', { name: label(p.name),
+                cm3: p.cm3 < 0.05 ? window.t('materials.under_cm3') : group(p.cm3, 1),
+                share: p.share < 0.005 ? window.t('materials.under_share') : p.share > 0.995 && p.share < 1 ? window.t('materials.over_share') : Math.round(p.share * 100) }));
+            if (r.add_outside && parts.length) lines.push(window.t('materials.coat_bigger', { mm: logic.mm(parts[0].mm * 2) }));
+            if (Number(r.pieces) > 1) lines.push(window.t('materials.inside_places', { count: Number(r.pieces) }));
+            if (Number(r.buried) > 0) lines.push(window.t('materials.buried', { count: Number(r.buried) }));
+            if (r.painted) lines.push(window.t('materials.painted'));
             const warnings = [];
             if (r.note) warnings.push(r.note);
-            if (Number(r.closed) > 0) warnings.push('The coat closes over an opening in the model and shuts air inside. A thinner coat may leave it open.');
+            if (Number(r.closed) > 0) warnings.push(window.t('materials.closed'));
             for (const p of parts) {
                 if (p.made && p.mm && p.thinnest_mm && p.thinnest_mm < p.mm * (1 - TOLERANCE)) {
-                    warnings.push(`In its thinnest place ${inSentence(p.name)} is ${logic.mm(p.thinnest_mm)} mm, not ${logic.mm(p.mm)} mm.`);
+                    warnings.push(window.t('materials.thinnest', { part: inSentence(p.name), thin: logic.mm(p.thinnest_mm), mm: logic.mm(p.mm) }));
                 }
             }
-            if (Number(r.overlap_cm3) > 0) lines.push('Pieces of this model run into each other, so they are made one in the file. Your model is not changed.');
-            if (r.overlap_unknown) {
-                warnings.push('Meshwright could not tell whether pieces of this model run into each other. If they do, two parts would claim the same place. Make them one first: select them in Separate pieces, right-click one and choose Merge into one solid.');
-            }
+            if (Number(r.overlap_cm3) > 0) lines.push(window.t('materials.overlap'));
+            if (r.overlap_unknown) warnings.push(window.t('materials.overlap_unknown'));
             for (const d of r.doubts || []) warnings.push(String(d));
-            return { lines, warnings, nothing: r.can_save === false ? r.note || 'There is nothing to save.' : '',
-                status: r.can_save === false ? r.note : 'The parts are shown cut open' };
+            return { lines, warnings, nothing: r.can_save === false ? r.note || window.t('materials.nothing') : '',
+                status: r.can_save === false ? r.note : window.t('materials.shown') };
         },
 
         /* What is said once the file is saved: {lines, steps, status}. */
         saved(res) {
             const r = res || {};
-            const parts = (r.parts || []).map(p => `${p.name}: filament ${p.filament}`).join('. ');
-            return { lines: [`Saved ${r.filename || 'the 3MF'}.`].concat(parts ? [`${parts}.`] : []),
-                steps: Array.isArray(r.advice) ? r.advice.map(String) : [], status: `Saved ${r.filename || 'the 3MF'}` };
+            const parts = (r.parts || []).map(p => window.t('materials.saved_part', { name: label(p.name), filament: p.filament })).join('. ');
+            const file = r.filename || window.t('materials.the_3mf');
+            return { lines: [window.t('materials.saved_line', { file })].concat(parts ? [`${parts}.`] : []),
+                steps: Array.isArray(r.advice) ? r.advice.map(String) : [], status: window.t('materials.saved_status', { file }) };
         },
 
         errorText(res, fallback) {
@@ -207,8 +215,7 @@
         },
     };
 
-    const MISSING_TEXT = 'This copy of Meshwright cannot do this yet: its desktop part is older than this window. '
-        + 'Close Meshwright and run install.bat again to bring both up to date.';
+    const missingText = () => window.t('materials.missing');
 
     /* ================================================================ the card */
     if (typeof document === 'undefined') {
@@ -303,17 +310,17 @@
         const colour = el('input', 'materials-colour');
         colour.type = 'color';
         colour.value = row.colour.toLowerCase();
-        colour.title = 'The colour this part is shown in. The printed colour is the filament you load.';
-        colour.setAttribute('aria-label', `${name}: colour shown`);
+        colour.title = window.t('materials.colour_tip');
+        colour.setAttribute('aria-label', window.t('materials.colour_aria', { name: label(name) }));
         colour.addEventListener('change', () => { row.colour = logic.colour(colour.value, place); changed('colour'); });
         controls.push(colour);
         head.appendChild(colour);
-        head.appendChild(el('strong', null, name));
-        if (name === 'Inside') head.appendChild(el('span', 'materials-rest', 'all the rest'));
+        head.appendChild(el('strong', null, label(name)));
+        if (name === 'Inside') head.appendChild(el('span', 'materials-rest', window.t('materials.all_the_rest')));
         else if (choice.skins.length > 1) {
-            const remove = el('button', 'link materials-remove', 'Remove');
+            const remove = el('button', 'link materials-remove', window.t('materials.remove'));
             remove.type = 'button';
-            remove.setAttribute('aria-label', `Remove ${inSentence(name)}`);
+            remove.setAttribute('aria-label', window.t('materials.remove_aria', { part: say(name, 'acc') }));
             remove.addEventListener('click', () => {
                 choice.skins.splice(place, 1);
                 rebuild();
@@ -326,11 +333,13 @@
         }
         box.appendChild(head);
         const grid = el('div', 'materials-grid');
-        if (name !== 'Inside') grid.appendChild(field(row, 'mm', 'Thickness (mm)', name, decimal(String(SKIN.fallback))));
-        grid.appendChild(field(row, 'material', 'Material', name, select([['', 'Not said'], ...MATERIALS.map(m => [m, m])])));
-        grid.appendChild(field(row, 'filament', 'Filament no.', name, number(FILAMENT.min, FILAMENT.max, 1)));
-        grid.appendChild(field(row, 'infill', 'Infill (%)', name, number(0, 100, 5, 'slicer')));
-        grid.appendChild(field(row, 'nozzle_mm', 'Nozzle (mm)', name, select([['', 'Any'], ...NOZZLES.map(n => [n, String(n)])])));
+        const shown = label(name);
+        if (name !== 'Inside') grid.appendChild(field(row, 'mm', window.t('materials.field.thickness'), shown, decimal(String(SKIN.fallback))));
+        grid.appendChild(field(row, 'material', window.t('materials.field.material'), shown,
+            select([['', window.t('materials.field.not_said')], ...MATERIALS.map(m => [m, m === 'Other' ? window.t('materials.field.other') : m])])));
+        grid.appendChild(field(row, 'filament', window.t('materials.field.filament'), shown, number(FILAMENT.min, FILAMENT.max, 1)));
+        grid.appendChild(field(row, 'infill', window.t('materials.field.infill'), shown, number(0, 100, 5, window.t('materials.field.slicer'))));
+        grid.appendChild(field(row, 'nozzle_mm', window.t('materials.field.nozzle'), shown, select([['', window.t('materials.field.any')], ...NOZZLES.map(n => [n, String(n)])])));
         box.appendChild(grid);
         return box;
     }
@@ -396,8 +405,8 @@
             $(id).tabIndex = on ? 0 : -1;
         }
         $('materialsWhereHint').textContent = choice.outside
-            ? 'The first skin is a coat round the model, which grows by it on every side.'
-            : 'Every skin is taken from the model itself, so its size stays the same.';
+            ? window.t('materials.where.outside')
+            : window.t('materials.where.within');
         $('btnMaterialsAdd').disabled = !can || !!busy || choice.skins.length >= MAX_SKINS;
 
         const p = (window.meshwrightPrinter && window.meshwrightPrinter.current ? window.meshwrightPrinter.current() : null) || {};
@@ -406,25 +415,27 @@
         $('materialsPrinterNote').textContent = note;
         $('materialsPrinterNote').classList.toggle('hidden', !note);
 
-        const state = !hasModel() ? 'Open a model first.' : bridge('export_materials') ? '' : MISSING_TEXT;
+        const state = !hasModel() ? window.t('materials.open_first') : bridge('export_materials') ? '' : missingText();
         $('materialsState').textContent = state;
         $('materialsState').classList.toggle('hidden', !state);
 
         const nothing = shown ? shown.nothing : '';
         $('btnMaterialsShow').disabled = !can || !!busy;
-        $('btnMaterialsShow').textContent = busy === 'preview' ? 'Finding the parts…' : drawn ? 'Hide the parts' : 'Show the parts';
+        $('btnMaterialsShow').textContent = busy === 'preview' ? window.t('materials.finding') : drawn ? window.t('materials.hide') : window.t('materials.show');
         $('btnMaterialsShow').setAttribute('aria-pressed', drawn ? 'true' : 'false');
         $('btnMaterialsShow').classList.toggle('active', !!drawn);
         $('btnMaterialsSave').disabled = !can || !!busy || !!nothing;
-        $('btnMaterialsSave').textContent = busy === 'save' ? 'Saving…' : 'Save 3MF…';
-        $('btnMaterialsSave').title = nothing || 'Saves the skins and the inside as one model in parts, each with its filament. The model here is not changed.';
+        $('btnMaterialsSave').textContent = busy === 'save' ? window.t('materials.saving') : window.t('materials.save');
+        $('btnMaterialsSave').title = nothing || window.t('materials.save_tip');
     }
 
     function showError(message) {
         const box = $('materialsError');
         box.replaceChildren(el('span', null, message));
-        if (/\bRepair\b/.test(message) && $('btnRepair')) {
-            const b = el('button', 'btn small', 'Go to Repair');
+        // The engine says "Repair" in English; in another language its own word for the card.
+        const word = window.t('materials.repair_word');
+        if ((/\bRepair\b/.test(message) || (word !== 'Repair' && message.includes(word))) && $('btnRepair')) {
+            const b = el('button', 'btn small', window.t('materials.go_repair'));
             b.type = 'button';
             b.addEventListener('click', () => {
                 const card = $('cardRepair');
@@ -454,8 +465,8 @@
     function showResult(said, kind, key) {
         const box = $('materialsResult');
         box.replaceChildren(...said.lines.map(line => el('div', 'cut-result-line', line)));
-        if (said.warnings && said.warnings.length) box.appendChild(noteBox('Check this', said.warnings));
-        if (said.steps && said.steps.length) box.appendChild(noteBox('Then, in your slicer', said.steps));
+        if (said.warnings && said.warnings.length) box.appendChild(noteBox(window.t('materials.check_this'), said.warnings));
+        if (said.steps && said.steps.length) box.appendChild(noteBox(window.t('materials.then_slicer'), said.steps));
         box.classList.remove('hidden');
         shown = { kind, key, nothing: said.nothing || '' };
         if (window.meshwrightPanel && window.meshwrightPanel.reveal) window.meshwrightPanel.reveal(box);
@@ -486,14 +497,14 @@
 
     async function showParts() {
         if (busy || !hasModel()) return;
-        if (!bridge('material_preview')) { showError(MISSING_TEXT); return; }
+        if (!bridge('material_preview')) { showError(missingText()); return; }
         const v = logic.previewArgs(choice, unitNow());
         clearError();
         clearResult();
         if (!v.ok) { showError(v.error); return; }
         const key = keyNow();
-        setStatus('Finding the parts…');
-        const res = await ask('preview', 'material_preview', v.args, key, 'The parts could not be found.');
+        setStatus(window.t('materials.finding'));
+        const res = await ask('preview', 'material_preview', v.args, key, window.t('materials.error.find'));
         if (!res) return;
         if (keyNow() !== key) { setStatus('', 'ok'); return; }      // the model or a thickness moved on meanwhile
         const said = logic.summary(res.materials);
@@ -507,12 +518,12 @@
 
     async function save() {
         if (busy || !hasModel()) return;
-        if (!bridge('export_materials')) { showError(MISSING_TEXT); return; }
+        if (!bridge('export_materials')) { showError(missingText()); return; }
         const v = logic.exportArgs(choice, unitNow(), $('chkAlign') ? $('chkAlign').checked : true);
         clearError();
         if (!v.ok) { showError(v.error); return; }
         const key = keyNow();
-        const res = await ask('save', 'export_materials', v.args, key, 'The file could not be saved.');
+        const res = await ask('save', 'export_materials', v.args, key, window.t('materials.error.save'));
         if (!res) return;
         const said = logic.saved(res);
         if (keyNow() === key) {

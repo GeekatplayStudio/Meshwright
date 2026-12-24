@@ -9,9 +9,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const { t } = require('../ui/js/i18n.js');
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
-const context = vm.createContext({ window: {}, document: { addEventListener() {} }, console });
+const context = vm.createContext({ window: {}, document: { addEventListener() {} }, console, t });
 vm.runInContext(read('ui/js/link.js'), context);
 const { logic } = context.window.meshwrightLink;
 
@@ -87,7 +88,7 @@ test('the download line follows the engine\'s progress', () => {
 
 /* ---------------------------------------------------------------- around it */
 test('the ZIP and download calls are about no model: tabs pass them through', () => {
-    const ctx = vm.createContext({ window: {}, document: { addEventListener() {} }, console, setTimeout, clearTimeout });
+    const ctx = vm.createContext({ window: {}, document: { addEventListener() {} }, console, t, setTimeout, clearTimeout });
     vm.runInContext(read('ui/js/tabs.js'), ctx);
     const tabs = ctx.window.meshwrightTabs.logic;
     for (const name of ['unpack_zip', 'fetch_link', 'fetch_cancel']) assert.ok(tabs.isGlobal(name), name);

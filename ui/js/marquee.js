@@ -13,6 +13,7 @@
  * The band is drawn as a plain element over the viewport rather than in the scene,
  * so it stays crisp at any zoom and costs the renderer nothing while it is dragged.
  */
+/* global t */   // i18n.js: the window's words in the language in use
 (function () {
     'use strict';
 
@@ -64,7 +65,7 @@
             if (!band || !drag) return;
             const caught = window.viewer.piecesInBox(box.left, box.top, box.right, box.bottom);
             label.textContent = caught.size
-                ? `${caught.size} piece${caught.size === 1 ? '' : 's'}${drag.add ? ' to add' : ''}`
+                ? t(drag.add ? 'marquee.count_add' : 'marquee.count', { count: caught.size })
                 : '';
         });
     }
@@ -96,8 +97,8 @@
                 pieces().choose([...keep]);
                 const status = app().setStatus || (() => {});
                 status(caught.size
-                    ? `${caught.size} piece${caught.size === 1 ? '' : 's'} selected`
-                    : 'Nothing inside the box', caught.size ? 'ok' : 'busy', 2500);
+                    ? t('marquee.selected', { count: caught.size })
+                    : t('marquee.nothing'), caught.size ? 'ok' : 'busy', 2500);
             }
         }
         drag = null;

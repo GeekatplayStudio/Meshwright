@@ -7,8 +7,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');     // English, as the window starts
 
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/js/knowledge.js'), 'utf8'), context);
 const { logic } = context.window.meshwrightKnowledge;
 const value = (...a) => logic.value(...a).replace(/\u00a0/g, ' ');      // the unit never wraps onto its own line

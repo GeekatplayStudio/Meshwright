@@ -45,7 +45,10 @@
     // A number as a person would type it: 0.4, 22, 0.05; '' for none.
     const shown = v => (v == null || v === '' || !Number.isFinite(Number(v)) ? ''
         : String(Math.round(Number(v) * 10000) / 10000));
-    const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || `${one}s`)}`;
+    const L = () => window.meshwrightI18n;
+    const t = (key, params) => L().t(key, params);
+    // A number from shown() as it is read: 0.4, or 0,4 in Russian.
+    const dec = s => (L().language() === 'en' ? s : s.replace('.', L().number(0.5, 1).replace(/[05]/g, '')));
 
     const logic = {
         PREFIX, HEADING, LIMITS, MATERIALS,
@@ -92,7 +95,7 @@
            made themselves "Your own design". */
         machineOf(machine) {
             if (!machine) return '';
-            return machine.based_on_name || (machine.based_on ? machine.based_on : 'Your own design');
+            return machine.based_on_name || (machine.based_on ? machine.based_on : t('myp.own_design'));
         },
 
         /* The machine, for the small text beside a nickname: '' when the nickname already
@@ -108,7 +111,7 @@
             const makers = [...new Set(all.filter(m => !logic.isMine(m)).map(m => m.maker))]
                 .sort((a, b) => String(a).localeCompare(String(b)));
             const out = makers.map(m => ({ value: m, label: m }));
-            if (all.some(m => logic.isMine(m))) out.unshift({ value: HEADING, label: `★ ${HEADING}` });
+            if (all.some(m => logic.isMine(m))) out.unshift({ value: HEADING, label: `★ ${t('check.my_printers')}` });
             return out;
         },
 
@@ -123,7 +126,7 @@
                 });
             }
             return all.filter(m => !logic.isMine(m) && m.maker === maker)
-                .map(m => ({ value: m.id, label: `${m.model}${m.installed ? ' — on this PC' : ''}` }));
+                .map(m => ({ value: m.id, label: m.installed ? t('myp.on_this_pc', { model: m.model }) : m.model }));
         },
 
         /* The chips above the list: one per printer of mine, the chosen one pressed. */
@@ -139,9 +142,11 @@
             if (!machine) return '';
             const parts = [logic.machineOf(machine)];
             if (machine.technology === 'resin') {
-                if (finite(Number(machine.pixel_um))) parts.push(`${shown(machine.pixel_um)} µm pixels`);
-            } else if (finite(Number(machine.nozzle_mm))) parts.push(`${shown(machine.nozzle_mm)} mm nozzle`);
-            if (Array.isArray(machine.build_mm) && machine.build_mm.some(Number)) parts.push(`plate ${machine.build_mm.map(shown).join(' × ')} mm`);
+                if (finite(Number(machine.pixel_um))) parts.push(t('myp.spec.pixels', { um: dec(shown(machine.pixel_um)) }));
+            } else if (finite(Number(machine.nozzle_mm))) parts.push(t('printer.spec.nozzle', { mm: dec(shown(machine.nozzle_mm)) }));
+            if (Array.isArray(machine.build_mm) && machine.build_mm.some(Number)) {
+                parts.push(t('printer.spec.plate', { size: machine.build_mm.map(v => dec(shown(v))).join(' × ') }));
+            }
             return parts.join(', ');
         },
 
@@ -253,8 +258,8 @@
             const own = !String(f.printer_id || '').trim();
             const resin = f.technology === 'resin';
             const name = String(f.nickname == null ? '' : f.nickname).trim();
-            if (own && !name) return bad('nickname', 'Give your printer a name, such as "Workshop Ender".');
-            if (name.length > LIMITS.name) return bad('nickname', `Keep the name to ${LIMITS.name} characters or fewer.`);
+            if (own && !name) return bad('nickname', t('myp.error.name'));
+            if (name.length > LIMITS.name) return bad('nickname', t('myp.error.name_long', { count: LIMITS.name }));
 
             const payload = { printer_id: own ? '' : String(f.printer_id).trim(), nickname: name };
             if (f.id) payload.id = String(f.id);
@@ -274,7 +279,7 @@
                     const v = logic.parse(f[key]);
                     const [lo, hi] = LIMITS.build;
                     if (!finite(v) || v < lo || v > hi) {
-                        return bad(key, `Type the build ${word} in millimetres, from ${lo} to ${hi}. It is in the printer's specifications.`);
+                        return bad(key, t(`myp.error.build_${word}`, { lo, hi }));
                     }
                     build.push(v);
                 }
@@ -286,42 +291,42 @@
                     const v = logic.parse(f.pixel);
                     const [lo, hi] = LIMITS.pixel;
                     if (!finite(v) || v < lo || v > hi) {
-                        return bad('pixel', `Type the pixel size in µm, from ${lo} to ${hi}. The specifications give it, often as "XY resolution".`);
+                        return bad('pixel', t('myp.error.pixel', { lo, hi }));
                     }
                     payload.pixel_um = v;
                 }
             } else {
                 const n = optional(f.nozzle, LIMITS.nozzle, 'nozzle',
-                    `Type the nozzle fitted in millimetres, from ${LIMITS.nozzle[0]} to ${LIMITS.nozzle[1]}. Most printers come with 0.4.`);
+                    t('myp.error.nozzle', { lo: dec(String(LIMITS.nozzle[0])), hi: LIMITS.nozzle[1], usual: dec('0.4') }));
                 if (n.error) return n.error;
                 payload.nozzle_mm = n.value;
             }
 
             const layer = optional(f.layer, LIMITS.layer, 'layer',
-                `Type a layer height from ${LIMITS.layer[0]} to ${LIMITS.layer[1]} mm, or leave it empty for the usual one.`);
+                t('myp.error.layer', { lo: dec(String(LIMITS.layer[0])), hi: LIMITS.layer[1] }));
             if (layer.error) return layer.error;
             payload.layer_mm = layer.value;
 
             const spools = resin ? [] : (Array.isArray(f.spools) ? f.spools : []);
-            if (spools.length > LIMITS.spools) return bad('spools', `Up to ${LIMITS.spools} spools per printer. Remove the ones not loaded.`);
+            if (spools.length > LIMITS.spools) return bad('spools', t('myp.error.spools', { count: LIMITS.spools }));
             payload.spools = [];
             for (let i = 0; i < spools.length; i++) {
                 const s = spools[i] || {};
                 const hex = logic.hex(s.hex);
-                if (!hex) return bad(`spool-${i}-hex`, `Spool ${i + 1}: type its colour as a hex code such as #FF8800, or pick it from the swatch.`);
+                if (!hex) return bad(`spool-${i}-hex`, t('myp.error.spool_hex', { n: i + 1 }));
                 const spool = { hex };
                 const material = String(s.material || '').trim();
-                if (material.length > LIMITS.material) return bad(`spool-${i}-material`, `Spool ${i + 1}: keep the material to ${LIMITS.material} characters.`);
+                if (material.length > LIMITS.material) return bad(`spool-${i}-material`, t('myp.error.spool_material', { n: i + 1, count: LIMITS.material }));
                 if (material) spool.material = material;
                 const p = optional(s.price, LIMITS.price, `spool-${i}-price`,
-                    `Spool ${i + 1}: type its price as a number from 0 to ${LIMITS.price[1]}, or leave it empty.`);
+                    t('myp.error.spool_price', { n: i + 1, hi: LIMITS.price[1] }));
                 if (p.error) return p.error;
                 if (p.value != null) spool.price = p.value;
                 payload.spools.push(spool);
             }
 
             const price = optional(f.price, LIMITS.price, 'price',
-                `Type the price as a number from 0 to ${LIMITS.price[1]}, or leave it empty.`);
+                t('myp.error.price', { hi: LIMITS.price[1] }));
             if (price.error) return price.error;
             payload.price_per_kg = resin ? null : price.value;
             payload.price_per_litre = resin ? price.value : null;
@@ -345,30 +350,26 @@
             const parts = [];
             const build = Array.isArray(e.build_mm) ? e.build_mm : null;
             parts.push(e.printer_id ? (e.machine || e.printer_id)
-                : `Your own design${build ? `, ${build.map(shown).join(' × ')} mm` : ''}`);
-            if (resin) { if (e.pixel_um != null) parts.push(`${shown(e.pixel_um)} µm pixels`); }
-            else if (e.nozzle_mm != null) parts.push(`${shown(e.nozzle_mm)} mm nozzle`);
-            if (e.layer_mm != null) parts.push(`${shown(e.layer_mm)} mm layers`);
+                : (build ? t('myp.own_design_size', { size: build.map(v => dec(shown(v))).join(' × ') }) : t('myp.own_design')));
+            if (resin) { if (e.pixel_um != null) parts.push(t('myp.spec.pixels', { um: dec(shown(e.pixel_um)) })); }
+            else if (e.nozzle_mm != null) parts.push(t('printer.spec.nozzle', { mm: dec(shown(e.nozzle_mm)) }));
+            if (e.layer_mm != null) parts.push(t('myp.spec.layers', { mm: dec(shown(e.layer_mm)) }));
             if (!resin) {
                 const n = (e.spools || []).length;
-                if (n) parts.push(plural(n, 'spool'));
+                if (n) parts.push(t('myp.spools', { count: n }));
             }
             const per = resin ? e.price_per_litre : e.price_per_kg;
-            if (per != null && per !== '') parts.push(`${logic.money(per, symbol)} ${resin ? 'a litre' : 'a kg'}`);
+            if (per != null && per !== '') parts.push(t(resin ? 'myp.per_litre' : 'myp.per_kg', { money: logic.money(per, symbol) }));
             return parts.join(' · ');
         },
 
         /* The question before removing, and what it means. */
         removeQuestion(nickname) {
-            return `Remove ${nickname || 'this printer'} from My printers?`;
+            return t('myp.remove_q', { name: nickname || t('myp.this_printer') });
         },
         /* `own`: a printer they made themselves (not from the list). */
         removeDetail(own = false) {
-            return own
-                ? 'This printer you made yourself is forgotten, with its sizes, spools and prices. Your models are '
-                    + 'not changed. This cannot be undone.'
-                : 'Its nickname, nozzle, spools and prices are forgotten. The printer itself stays in the printer '
-                    + 'list, so you can add it again. Your models are not changed. This cannot be undone.';
+            return own ? t('myp.remove_own') : t('myp.remove_listed');
         },
 
         /* The price kept for one of mine, for Cost and time: {value, nickname, id} or null. */
@@ -470,24 +471,24 @@
         const box = $('myPrinterStar');
         if (!box) return;
         const s = logic.star(chosenNow(), machines, order);
-        const create = '<button type="button" class="link myp-create" data-act="create">Not in the list? Create your own</button>';
+        const create = `<button type="button" class="link myp-create" data-act="create">${text(t('myp.create_link'))}</button>`;
         const full = entries.length >= LIMITS.printers;
-        const fullNote = `My printers holds up to ${LIMITS.printers}. Remove one you no longer have first.`;
+        const fullNote = t('myp.full_note', { count: LIMITS.printers });
         let html = '';
         if (s.state === 'add') {
             html = `<button type="button" class="btn small myp-add" data-act="add"${full ? ' disabled' : ''}`
-                + ` title="${text(full ? fullNote : 'Puts this printer at the top of the list, under My printers, where you can give it a name, its nozzle, spools and prices')}">`
-                + `${adding ? 'Adding…' : '☆ Add to My printers'}</button>`;
+                + ` title="${text(full ? fullNote : t('myp.add_tip'))}">`
+                + `${text(adding ? t('myp.adding') : t('myp.add'))}</button>`;
         } else if (s.state === 'mine') {
-            html = '<span class="myp-on"><span aria-hidden="true">★</span> One of My printers</span>'
+            html = `<span class="myp-on"><span aria-hidden="true">★</span> ${text(t('myp.one_of_mine'))}</span>`
                 + `<button type="button" class="btn small" data-act="edit" data-id="${text(s.id)}"`
-                + ` aria-label="Edit ${text(s.nickname)}">Edit…</button>`;
+                + ` aria-label="${text(t('myp.edit_name', { name: s.nickname }))}">${text(t('myp.edit_more'))}</button>`;
         } else if (s.state === 'owned') {
-            html = `<span class="myp-on"><span aria-hidden="true">★</span> In My printers as `
-                + `<button type="button" class="link myp-twin" data-act="use" data-id="${text(s.twin.id)}"`
-                + ` title="Choose ${text(s.twin.nickname)}">${text(s.twin.nickname)}</button></span>`
+            const twin = `<button type="button" class="link myp-twin" data-act="use" data-id="${text(s.twin.id)}"`
+                + ` title="${text(t('myp.choose_name', { name: s.twin.nickname }))}">${text(s.twin.nickname)}</button>`;
+            html = `<span class="myp-on"><span aria-hidden="true">★</span> ${t('myp.owned_as', { name: twin })}</span>`
                 + `<button type="button" class="btn small" data-act="add"${full ? ' disabled' : ''}`
-                + ` title="${text(full ? fullNote : 'You have two of these? The second one is numbered, such as "Creality K1 (2)"')}">${adding ? 'Adding…' : '☆ Add another'}</button>`;
+                + ` title="${text(full ? fullNote : t('myp.add_another_tip'))}">${text(adding ? t('myp.adding') : t('myp.add_another'))}</button>`;
         }
         box.innerHTML = s.state === 'none' ? create : html + create;
     }
@@ -518,14 +519,14 @@
         adding = false;
         if (!res || !res.success) {
             renderStar();
-            toast('myp-add', { kind: 'error', title: 'Not added to My printers',
-                body: (res && res.error) || 'The printer could not be kept. Try again; if it keeps failing, restart Meshwright.', ms: 10000 });
+            toast('myp-add', { kind: 'error', title: t('myp.toast.not_added'),
+                body: (res && res.error) || t('myp.not_kept'), ms: 10000 });
             return;
         }
         const id = logic.machineId(res.printer.id);
         await reloadPrinters({ choose: id, keepReport: true });
-        toast('myp-add', { kind: 'ok', title: `${res.printer.nickname} is in My printers`,
-            body: 'It is at the top of the printer list now. Press Edit to give it your own name, spools and prices.', ms: 7000 });
+        toast('myp-add', { kind: 'ok', title: t('myp.toast.added', { name: res.printer.nickname }),
+            body: t('myp.toast.added_body'), ms: 7000 });
         const edit = document.querySelector('#myPrinterStar [data-act="edit"]');
         if (edit) edit.focus({ preventScroll: true });
     }
@@ -563,7 +564,7 @@
     function open() {
         openDialog();
         form = null;
-        $('mypTitle').textContent = HEADING;
+        $('mypTitle').textContent = t('check.my_printers');
         show('list');
         renderList();
         fetchEntries();
@@ -587,15 +588,15 @@
                 + `<small>${text(logic.summary(e, sym))}</small>`
                 + (dots ? `<span class="myp-dots" aria-hidden="true">${dots}</span>` : '') + '</div>'
                 + '<div class="myp-item-acts">'
-                + (using ? '<span class="myp-using">In use</span>'
-                    : `<button type="button" class="btn small" data-act="use" aria-label="Choose ${text(e.nickname)} in Print check">Choose</button>`)
-                + `<button type="button" class="btn small" data-act="edit" aria-label="Edit ${text(e.nickname)}">Edit</button>`
-                + `<button type="button" class="btn small myp-remove" data-act="remove" aria-label="Remove ${text(e.nickname)} from My printers">Remove</button>`
+                + (using ? `<span class="myp-using">${text(t('myp.in_use'))}</span>`
+                    : `<button type="button" class="btn small" data-act="use" aria-label="${text(t('myp.choose_in_check', { name: e.nickname }))}">${text(t('myp.choose'))}</button>`)
+                + `<button type="button" class="btn small" data-act="edit" aria-label="${text(t('myp.edit_name', { name: e.nickname }))}">${text(t('myp.edit'))}</button>`
+                + `<button type="button" class="btn small myp-remove" data-act="remove" aria-label="${text(t('myp.remove_name', { name: e.nickname }))}">${text(t('myp.remove'))}</button>`
                 + '</div></li>';
         }).join('');
         $('btnMypCreate').disabled = entries.length >= LIMITS.printers;
         $('btnMypCreate').title = entries.length >= LIMITS.printers
-            ? `My printers holds up to ${LIMITS.printers}. Remove one you no longer have first.` : '';
+            ? t('myp.full_note', { count: LIMITS.printers }) : '';
     }
 
     /* ---------- the form ---------- */
@@ -603,14 +604,14 @@
         if (!entries.length || !entry(machineId)) await fetchEntries();
         const e = entry(machineId);
         if (!e) {
-            toast('myp-edit', { kind: 'warn', title: 'That printer is no longer in My printers',
-                body: 'It may have been removed. Choose another one, or add it again.' });
+            toast('myp-edit', { kind: 'warn', title: t('myp.toast.gone'),
+                body: t('myp.toast.gone_body') });
             return;
         }
         openDialog();
         fromList = back;
         form = logic.formFrom(e, machines.find(m => m.id === logic.machineId(e.id)));
-        $('mypTitle').textContent = `Edit ${e.nickname}`;
+        $('mypTitle').textContent = t('myp.edit_name', { name: e.nickname });
         fillForm();
         show('form');
         $('mypName').focus({ preventScroll: true });
@@ -619,14 +620,14 @@
 
     function create({ back = false } = {}) {
         if (entries.length >= LIMITS.printers) {
-            toast('myp-full', { kind: 'warn', title: 'My printers is full',
-                body: `It holds up to ${LIMITS.printers} printers. Remove one you no longer have first.` });
+            toast('myp-full', { kind: 'warn', title: t('myp.toast.full'),
+                body: t('myp.toast.full_body', { count: LIMITS.printers }) });
             return;
         }
         openDialog();
         fromList = back;
         form = logic.blankForm('fdm');
-        $('mypTitle').textContent = 'Create your own printer';
+        $('mypTitle').textContent = t('myp.create_title');
         fillForm();
         show('form');
         $('mypName').focus({ preventScroll: true });
@@ -637,10 +638,10 @@
         const own = !f.printer_id;
         const resin = f.technology === 'resin';
         $('mypBased').textContent = own
-            ? 'For a printer that is not in the list. Its build size and nozzle (or pixel size) are in its specifications or manual.'
-            : `A ${f.machine}. Its build size comes from the printer list; the rest is yours to set.`;
+            ? t('myp.based_own')
+            : t('myp.based_on', { machine: f.machine });
         $('mypName').value = f.nickname;
-        $('mypName').placeholder = own ? 'For example: Workshop Ender' : f.machine;
+        $('mypName').placeholder = own ? t('myp.name_example') : f.machine;
         $('mypKind').classList.toggle('hidden', !own);
         $('mypBuild').classList.toggle('hidden', !own);
         $('mypTechFdm').checked = !resin;
@@ -652,8 +653,8 @@
         $('mypPixel').value = f.pixel;
         $('mypLayer').value = f.layer;
         $('mypPrice').value = f.price;
-        $('btnMypSave').textContent = f.id ? 'Save' : 'Create printer';
-        $('btnMypBack').textContent = fromList ? 'Back' : 'Cancel';
+        $('btnMypSave').textContent = f.id ? t('cost.save') : t('myp.create_button');
+        $('btnMypBack').textContent = fromList ? t('myp.back') : t('common.cancel');
         error('');
         syncKind();
         renderSpools();
@@ -667,13 +668,13 @@
         // A catalogue resin printer's pixel is the catalogue's; one made here needs one typed.
         $('mypPixelField').classList.toggle('hidden', !resin || !own);
         $('mypSpoolsField').classList.toggle('hidden', resin);
-        $('mypLayer').placeholder = `usual: ${shown(form.usualLayer || (resin ? 0.05 : 0.2))}`;
+        $('mypLayer').placeholder = t('myp.usual_layer', { mm: dec(shown(form.usualLayer || (resin ? 0.05 : 0.2))) });
         const sym = symbol();
-        $('mypPriceLabel').textContent = resin ? `Price of 1 litre of resin${sym ? ` (${sym})` : ''}`
-            : `Price of a 1 kg spool${sym ? ` (${sym})` : ''}`;
+        const priceLabel = resin ? t('cost.price.litre') : t('cost.price.kg');
+        $('mypPriceLabel').textContent = `${priceLabel}${sym ? ` (${sym})` : ''}`;
         $('mypUnitHint').textContent = resin
-            ? (own ? 'Pixel size sets the finest detail it can print. Layer height is optional.' : 'Layer height is optional: empty uses the usual one.')
-            : 'The nozzle fitted now sets the finest detail it can print. Layer height is optional.';
+            ? (own ? t('myp.unit_hint.pixel') : t('myp.unit_hint.layer'))
+            : t('myp.unit_hint.nozzle');
     }
 
     function renderSpools() {
@@ -683,11 +684,11 @@
             const n = i + 1;
             const hex = logic.hex(s.hex);
             return `<li class="myp-spool" data-i="${i}">`
-                + `<input type="color" class="myp-swatch" data-f="pick" value="${text((hex || '#FFFFFF').toLowerCase())}" aria-label="Spool ${n} colour" title="Pick the colour">`
-                + `<input type="text" class="mono myp-hex" data-f="hex" id="myp-spool-${i}-hex" value="${text(s.hex)}" maxlength="7" spellcheck="false" aria-label="Spool ${n} colour as a hex code"${hex ? '' : ' aria-invalid="true"'}>`
-                + `<input type="text" class="myp-mat" data-f="material" id="myp-spool-${i}-material" value="${text(s.material)}" maxlength="${LIMITS.material}" list="mypMaterials" placeholder="Material" aria-label="Spool ${n} material">`
-                + `<input type="text" class="myp-sprice" data-f="price" id="myp-spool-${i}-price" value="${text(s.price)}" inputmode="decimal" placeholder="Price" aria-label="Spool ${n} price of a 1 kg spool">`
-                + `<button type="button" class="myp-x" data-f="remove" aria-label="Remove spool ${n}" title="Remove this spool">×</button>`
+                + `<input type="color" class="myp-swatch" data-f="pick" value="${text((hex || '#FFFFFF').toLowerCase())}" aria-label="${text(t('myp.spool.colour', { n }))}" title="${text(t('myp.spool.pick'))}">`
+                + `<input type="text" class="mono myp-hex" data-f="hex" id="myp-spool-${i}-hex" value="${text(s.hex)}" maxlength="7" spellcheck="false" aria-label="${text(t('myp.spool.hex', { n }))}"${hex ? '' : ' aria-invalid="true"'}>`
+                + `<input type="text" class="myp-mat" data-f="material" id="myp-spool-${i}-material" value="${text(s.material)}" maxlength="${LIMITS.material}" list="mypMaterials" placeholder="${text(t('cost.material'))}" aria-label="${text(t('myp.spool.material', { n }))}">`
+                + `<input type="text" class="myp-sprice" data-f="price" id="myp-spool-${i}-price" value="${text(s.price)}" inputmode="decimal" placeholder="${text(t('myp.spool.price_short'))}" aria-label="${text(t('myp.spool.price', { n }))}">`
+                + `<button type="button" class="myp-x" data-f="remove" aria-label="${text(t('myp.spool.remove', { n }))}" title="${text(t('myp.spool.remove_tip'))}">×</button>`
                 + '</li>';
         }).join('');
         $('mypSpoolsNone').classList.toggle('hidden', spools.length > 0);
@@ -731,7 +732,7 @@
         const checked = logic.validate(form);
         if (!checked.ok) { error(checked.error, checked.field); return; }
         const fn = bridge('save_my_printer');
-        if (!fn) { error('Meshwright is still starting. Wait a moment and press Save again.'); return; }
+        if (!fn) { error(t('myp.starting')); return; }
         const isNew = !form.id;
         saving = true;
         $('btnMypSave').disabled = true;
@@ -744,7 +745,7 @@
         saving = false;
         $('btnMypSave').disabled = false;
         if (!res || !res.success) {
-            error((res && res.error) || 'The printer could not be kept. Try again; if it keeps failing, restart Meshwright.');
+            error((res && res.error) || t('myp.not_kept'));
             return;
         }
         if (Array.isArray(res.printers)) entries = res.printers;
@@ -754,14 +755,14 @@
         await reloadPrinters(isNew ? { choose: id } : {});
         const renamed = res.printer.nickname !== checked.payload.nickname && checked.payload.nickname;
         toast('myp-save', { kind: 'ok',
-            title: isNew ? `${res.printer.nickname} is in My printers` : `${res.printer.nickname} saved`,
-            body: (isNew ? 'It is at the top of the printer list, and chosen in Print check.'
-                : (now && now.id === id ? 'Print check uses it as changed.' : ''))
-                + (renamed ? ` You already have one called ${checked.payload.nickname}, so this one is numbered.` : ''),
+            title: isNew ? t('myp.toast.added', { name: res.printer.nickname }) : t('myp.toast.saved', { name: res.printer.nickname }),
+            body: (isNew ? t('myp.toast.new_body')
+                : (now && now.id === id ? t('myp.toast.changed_body') : ''))
+                + (renamed ? ` ${t('myp.toast.numbered', { name: checked.payload.nickname })}` : ''),
             ms: 6000 });
         if (isNew || !fromList) { close(); return; }
         form = null;
-        $('mypTitle').textContent = HEADING;
+        $('mypTitle').textContent = t('check.my_printers');
         show('list');
         renderList();
         const item = $('mypItems').querySelector(`li[data-id="${CSS.escape(id)}"] [data-act="edit"]`);
@@ -771,7 +772,7 @@
     function back() {
         if (!fromList) { close(); return; }
         form = null;
-        $('mypTitle').textContent = HEADING;
+        $('mypTitle').textContent = t('check.my_printers');
         show('list');
         renderList();
         const first = $('mypItems').querySelector('button') || $('btnMypCreate');
@@ -784,7 +785,7 @@
         if (!e) return;
         const ask = app().confirm;
         const go = () => remove(machineId, e.nickname);
-        if (ask) ask(logic.removeQuestion(e.nickname), `<p>${text(logic.removeDetail(!e.printer_id))}</p>`, 'Remove', go);
+        if (ask) ask(logic.removeQuestion(e.nickname), `<p>${text(logic.removeDetail(!e.printer_id))}</p>`, t('myp.remove'), go);
         else if (window.confirm(logic.removeQuestion(e.nickname))) go();
     }
 
@@ -800,15 +801,15 @@
             res = { success: false, error: e && e.message };
         }
         if (!res || !res.success) {
-            toast('myp-remove', { kind: 'error', title: `${nickname} was not removed`,
-                body: (res && res.error) || 'Try again; if it keeps failing, restart Meshwright.', ms: 10000 });
+            toast('myp-remove', { kind: 'error', title: t('myp.toast.not_removed', { name: nickname }),
+                body: (res && res.error) || t('myp.try_again'), ms: 10000 });
             return;
         }
         if (Array.isArray(res.printers)) entries = res.printers;
         renderList();
         await reloadPrinters({});
-        toast('myp-remove', { kind: 'ok', title: `${nickname} removed from My printers`,
-            body: 'The printer itself is still in the printer list.', ms: 5000 });
+        toast('myp-remove', { kind: 'ok', title: t('myp.toast.removed', { name: nickname }),
+            body: t('myp.toast.removed_body'), ms: 5000 });
         // Focus to the printer that took its place, else Create.
         if (isOpen()) {
             const left = [...$('mypItems').querySelectorAll('li')];

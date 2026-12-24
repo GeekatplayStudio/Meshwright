@@ -145,7 +145,8 @@ test('a new palette repaints the same geometry; reset forgets everything', () =>
  * through the viewer the way a click would, and expect the same point back.
  */
 const colourSource = fs.readFileSync(path.join(__dirname, '../ui/js/colour.js'), 'utf8');
-const colourContext = vm.createContext({ window: {}, document: { addEventListener() {} }, console });
+const i18n = require('../ui/js/i18n.js');   // the words, in English
+const colourContext = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, document: { addEventListener() {} }, console });
 vm.runInContext(colourSource, colourContext);
 const logic = colourContext.window.meshwrightColour.logic;
 
@@ -661,7 +662,7 @@ test('the bands go into the shipped Three.js shader where it expects them', () =
 // the very texture the viewer wrote: texel reads, the layer coordinate, the sublayer loop,
 // the first layer, and a cycle's mod. Held against mix.js printedInkAt below.
 const mixSource = fs.readFileSync(path.join(__dirname, '../ui/js/mix.js'), 'utf8');
-const mixContext = vm.createContext({ window: {}, console });
+const mixContext = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(mixSource, mixContext);
 const mixLogic = mixContext.window.meshwrightMix.logic;
 // The GLSL helpers, line for line (viewer.js PRINTED_FRAGMENT_HEAD).

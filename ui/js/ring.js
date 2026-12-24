@@ -23,7 +23,9 @@
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const mm = v => (v == null ? '–' : `${Number(v).toFixed(2)} mm`);
+    const mm = v => (v == null ? '–' : window.meshwrightI18n.mm(Number(v), 2));
+    /* A number as it comes, with the language's own decimal mark: "54,4" in Russian. */
+    const local = v => String(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
 
     /* ---------- Blender ---------- */
     async function refreshBlender() {
@@ -37,11 +39,11 @@
         const label = $('ringBlenderState');
         blenderReady = !!(state && state.found);
         if (blenderReady) {
-            label.textContent = `Blender: ${state.path.split(/[\\/]/).pop()}`;
+            label.textContent = window.t('ring.blender_found', { name: state.path.split(/[\\/]/).pop() });
             label.title = state.path;
             label.className = 'ring-blender-state ok';
         } else {
-            label.textContent = 'Blender not found — fixing needs it';
+            label.textContent = window.t('ring.blender_missing');
             label.title = (state && state.reason) || '';
             label.className = 'ring-blender-state missing';
         }
@@ -52,7 +54,7 @@
         const has = !!app().hasModel;
         $('btnRingMeasure').disabled = !has;
         $('btnRingFix').disabled = !has || !blenderReady;
-        $('btnRingFix').title = blenderReady ? '' : 'This needs Blender. Use “Find Blender…”.';
+        $('btnRingFix').title = blenderReady ? '' : window.t('ring.needs_blender');
     }
 
     /* ---------- showing what was measured ---------- */
@@ -66,32 +68,29 @@
                 us: +(7 + (ring.circumference_mm / (scale / 100) - 54.4) / 2.55).toFixed(2) }
             : null;
         const rows = [
-            ['Bore', `${mm(ring.bore_min_mm)} – ${mm(ring.bore_max_mm)}`],
-            [cast ? 'Size as printed' : 'Size', `ISO ${ring.iso_size} · US ${ring.us_size}`],
-            ['Band width', mm(ring.band_width_mm)],
-            ['Outer', mm(ring.outer_diameter_mm)],
-            ['Thinnest wall', ring.thinnest_wall_mm == null
-                ? 'not measurable on this mesh' : mm(ring.thinnest_wall_mm)],
+            [window.t('ring.bore'), `${mm(ring.bore_min_mm)} – ${mm(ring.bore_max_mm)}`],
+            [cast ? window.t('ring.size_printed') : window.t('ring.size'), `ISO ${local(ring.iso_size)} · US ${local(ring.us_size)}`],
+            [window.t('ring.band_width'), mm(ring.band_width_mm)],
+            [window.t('ring.outer'), mm(ring.outer_diameter_mm)],
+            [window.t('ring.thinnest_wall'), ring.thinnest_wall_mm == null
+                ? window.t('ring.wall_unmeasurable') : mm(ring.thinnest_wall_mm)],
         ];
-        if (cast) rows.splice(2, 0, ['Size once cast', `ISO ${cast.iso} · US ${cast.us}`]);
+        if (cast) rows.splice(2, 0, [window.t('ring.size_cast'), `ISO ${local(cast.iso)} · US ${local(cast.us)}`]);
         const trouble = [];
         if (ring.out_of_round) {
-            trouble.push(`The bore is <strong>${mm(ring.ovality_mm)} out of round</strong>. `
-                + `A finger needs a circle; this is an oval.`);
+            trouble.push(window.t('ring.out_of_round', { mm: mm(ring.ovality_mm) }));
         }
         if (ring.too_thin) {
-            trouble.push(`The band is <strong>${mm(ring.thinnest_wall_mm)}</strong> at its thinnest. `
-                + `A ring band wants at least ${mm(ring.rules && ring.rules.band_min_mm || 1.0)} `
-                + `to fill in casting and to survive being worn.`);
+            trouble.push(window.t('ring.too_thin', { mm: mm(ring.thinnest_wall_mm),
+                min: mm(ring.rules && ring.rules.band_min_mm || 1.0) }));
         }
         if (ring.thinnest_wall_mm == null) {
-            trouble.push('Wall thickness could not be measured: the mesh is not a closed, '
-                + 'consistently wound solid. Repair it first and it becomes exact.');
+            trouble.push(window.t('ring.wall_not_measured'));
         }
 
         into.innerHTML =
             `<div class="ring-verdict ${trouble.length ? 'warn' : 'good'}">`
-            + (trouble.length ? 'Not ready to cast' : 'Measures like a wearable ring') + '</div>'
+            + (trouble.length ? window.t('ring.not_ready') : window.t('ring.wearable')) + '</div>'
             + `<table class="ring-facts">${rows.map(([k, v]) =>
                 `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>`
             + trouble.map(t => `<div class="ring-note">${t}</div>`).join('');
@@ -101,13 +100,13 @@
         const button = $('btnRingMeasure');
         button.disabled = true;
         const was = button.textContent;
-        button.textContent = 'Measuring…';
+        button.textContent = window.t('ring.measuring');
         try {
             const res = await api().measure_ring();
             if (res && res.stale) return;          // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 $('ringReport').innerHTML = `<div class="ring-note">${text((res && res.error)
-                    || 'This could not be measured.')}</div>`;
+                    || window.t('ring.measure_failed'))}</div>`;
                 return;
             }
             showMeasurement(res.ring, $('ringReport'), 100);
@@ -126,7 +125,7 @@
         const button = $('btnRingFix');
         button.disabled = true;
         const was = button.textContent;
-        button.textContent = 'Fixing…';
+        button.textContent = window.t('ring.fixing');
         const system = $('ringSizeSystem').value;
         const size = parseFloat($('ringSize').value) || 0;
         try {
@@ -141,7 +140,7 @@
             if (res && res.stale) return;          // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 $('ringResult').innerHTML = `<div class="ring-note">${text((res && res.error)
-                    || 'The ring could not be fixed.')}</div>`;
+                    || window.t('ring.fix_failed'))}</div>`;
                 return;
             }
             if (app().showModel) app().showModel(res);
@@ -151,24 +150,19 @@
             const got = res.ring;
             const extra = [];
             if (got.out_of_round) {
-                extra.push(`Still ${mm(got.ovality_mm)} out of round. Cutting a bore can only take `
-                    + `metal away, and this one was already wider than the size asked for in places. `
-                    + `<strong>ISO ${got.round_from_iso} (US ${got.round_from_us})</strong> or larger `
-                    + `comes out truly round.`);
+                extra.push(window.t('ring.still_oval', { mm: mm(got.ovality_mm),
+                    iso: local(got.round_from_iso), us: local(got.round_from_us) }));
             }
             const scale = parseFloat($('ringScale').value) || 100;
             if (Math.abs(scale - 100) > 0.001) {
                 const finished = (got.circumference_mm / (scale / 100)).toFixed(1);
-                extra.push(`The model on screen is the <strong>wax</strong>, printed at ${scale}% `
-                    + `and measuring ISO ${got.iso_size}. Allowing for what the wax and the metal `
-                    + `lose, the finished ring should come out at <strong>ISO ${finished}</strong>. `
-                    + `That percentage is yours to dial in with a test cast.`);
+                extra.push(window.t('ring.wax_note', { scale: local(scale), iso: local(got.iso_size), finished: local(finished) }));
             }
             if (extra.length) {
                 $('ringResult').innerHTML += extra.map(t =>
                     `<div class="ring-note">${t}</div>`).join('');
             }
-            if (app().setStatus) app().setStatus(`Ring corrected to ISO ${got.iso_size}`, 'ok', 4000);
+            if (app().setStatus) app().setStatus(window.t('ring.corrected', { iso: local(got.iso_size) }), 'ok', 4000);
         } catch (e) {
             $('ringResult').innerHTML = `<div class="ring-note">${text(e.message)}</div>`;
         } finally {
@@ -188,9 +182,14 @@
             if (fold.open) refreshBlender();
         });
 
+        const sizeLabel = () => {
+            $('ringSizeLabel').textContent = $('ringSizeSystem').value === 'iso'
+                ? window.t('ring.inner_circumference') : window.t('ring.us_size');
+        };
+        sizeLabel();             // the page writes it in English
         $('ringSizeSystem').addEventListener('change', () => {
             const iso = $('ringSizeSystem').value === 'iso';
-            $('ringSizeLabel').textContent = iso ? 'Inner circumference (mm)' : 'US size';
+            sizeLabel();
             const box = $('ringSize');
             box.step = iso ? 0.5 : 0.25;
             box.min = iso ? 35 : 1;

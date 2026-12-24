@@ -11,7 +11,8 @@ const path = require('node:path');
 const test = require('node:test');
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/js/resources.js'), 'utf8');
-const context = vm.createContext({ window: {}, document: { addEventListener() {} }, console, setTimeout, clearTimeout });
+const { t } = require('../ui/js/i18n.js');
+const context = vm.createContext({ window: {}, document: { addEventListener() {} }, console, t, setTimeout, clearTimeout });
 vm.runInContext(source, context);
 const logic = context.window.meshwrightResources.logic;
 const T = logic.THRESHOLDS;

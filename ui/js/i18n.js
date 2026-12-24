@@ -127,7 +127,26 @@
        languages: [{id, name}]}, or null before it has answered (or without it). */
     const choices = () => (state.choices ? { ...state.choices, languages: [...state.choices.languages] } : null);
 
-    const api = { t, number, mm, percent, pluralForm, language, has, choices, setCatalogue, applyStatic, ready: null };
+    /* The language and its words, kept in the page's storage for the next start: the
+       engine answers only once pywebview is ready, and the scripts write their text long
+       before that. With this they write it in the right language from the first moment.
+       set_language's answer brings the next start's words, so a change is right at once. */
+    const KEPT = 'mw.i18n';
+    function kept() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(KEPT) || 'null');
+            if (saved && typeof saved.language === 'string' && saved.catalogue && typeof saved.catalogue === 'object') return saved;
+        } catch { /* no storage, or not ours: English until the engine answers */ }
+        return null;
+    }
+    function remember(language, catalogue) {
+        try {
+            if (!language || language === EN) localStorage.removeItem(KEPT);
+            else if (catalogue && typeof catalogue === 'object') localStorage.setItem(KEPT, JSON.stringify({ language, catalogue }));
+        } catch { /* storage full or off: the next start waits for the engine, as before */ }
+    }
+
+    const api = { t, number, mm, percent, pluralForm, language, has, choices, setCatalogue, applyStatic, remember, ready: null };
 
     /* English, from the page's own folder, before anything else runs: the scripts after
        this one can say things at once, long before pywebview is ready. A small file from
@@ -147,6 +166,16 @@
     if (typeof window !== 'undefined') {
         const base = readEnglish();
         if (base) setCatalogue(EN, base);
+        const before = typeof localStorage !== 'undefined' ? kept() : null;
+        if (before && before.language !== EN) {
+            setCatalogue(before.language, before.catalogue, base || {});
+            if (typeof document !== 'undefined' && document.documentElement) {
+                document.documentElement.setAttribute('lang', before.language);
+                // Now, not at DOMContentLoaded: this script comes after the page's markup and
+                // before the others, which then write their own text over it in this language.
+                applyStatic(document);
+            }
+        }
         let settle;
         api.ready = new Promise((resolve) => { settle = resolve; });
         let asked = false;
@@ -159,6 +188,14 @@
                 if (res && res.success) {
                     const fallback = res.fallback && Object.keys(res.fallback).length ? res.fallback : base;
                     setCatalogue(res.language, res.catalogue, fallback);
+                    remember(res.language, res.catalogue);
+                    if (before && before.language !== EN && state.language === EN && typeof location !== 'undefined') {
+                        // Kept words of another language, but this start is in English (Windows
+                        // changed language under "Same as Windows"): the page has its English back
+                        // only from the file, so read it again, once; nothing is kept now.
+                        location.reload();
+                        return;
+                    }
                     state.choices = {
                         choice: typeof res.choice === 'string' ? res.choice : '',
                         next: typeof res.next === 'string' ? res.next : state.language,
@@ -170,7 +207,11 @@
                         // English leaves the page's own lang="en" as written.
                         const html = document.documentElement;
                         if (html && state.language !== EN) html.setAttribute('lang', state.language);
-                        applyStatic(document);
+                        // The kept words were these: the page has them already, and tagging again
+                        // would put back text the scripts have changed since (a status, a count).
+                        const same = before && before.language === res.language
+                            && JSON.stringify(before.catalogue) === JSON.stringify(res.catalogue);
+                        if (!same) applyStatic(document);
                     }
                 }
             } catch (err) {

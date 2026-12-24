@@ -289,7 +289,7 @@
             </div>
             <button id="btnNew" class="btn" title="Open a model in a new tab (Ctrl+N). Close a tab with its &times; or Ctrl+W" data-i18n-title="chrome.new_tip" data-i18n="chrome.new">New</button>
             <!-- Shown only while a folder is watched (incoming.js); a click opens the watch dialog. -->
-            <button type="button" id="btnWatching" class="watch-chip hidden"><span class="watch-dot" aria-hidden="true"></span><span id="watchingLabel">Watching</span></button>
+            <button type="button" id="btnWatching" class="watch-chip hidden"><span class="watch-dot" aria-hidden="true"></span><span id="watchingLabel" data-i18n="static.watching">Watching</span></button>
             <button id="btnComfyUI" class="btn" title="Install custom nodes into ComfyUI" data-i18n-title="chrome.comfyui_tip" data-i18n="chrome.comfyui">ComfyUI Nodes</button>
             <button id="btnHelp" class="btn" title="Help: filament and resin guide, keyboard shortcuts (?)" data-i18n-title="chrome.help_tip">?</button>
             <button id="btnConsole" class="btn" title="Show activity log (Ctrl+`)" data-i18n-title="chrome.console_tip" data-i18n="chrome.console">Console</button>
@@ -318,7 +318,7 @@
                         <button type="button" class="link" id="resClose" title="Hide resource use (Esc)" data-i18n-title="res.hide_tip" data-i18n="res.hide">Hide</button>
                     </div>
                     <p class="hint" data-i18n="res.hint">What Meshwright and its 3D view are using on this computer right now.</p>
-                    <p class="resmon-level" id="resLevel" role="status" aria-live="polite">Measuring…</p>
+                    <p class="resmon-level" id="resLevel" role="status" aria-live="polite" data-i18n="resources.measuring">Measuring…</p>
 
                     <div class="resmon-row" id="resRowCpu">
                         <span class="resmon-label" data-i18n="res.cpu">Processor (CPU)</span>
@@ -448,20 +448,20 @@
             <!-- Shown while the colour brush is on, so it is clear why a drag paints -->
             <div class="brush-banner hidden" id="brushBanner" role="status">
                 <span class="brush-banner-dot" id="brushBannerDot"></span>
-                <span id="brushBannerText">Painting</span>
-                <button type="button" id="btnBrushStop" class="btn small">Stop painting</button>
+                <span id="brushBannerText" data-i18n="static.painting">Painting</span>
+                <button type="button" id="btnBrushStop" class="btn small" data-i18n="colour.brush.stop">Stop painting</button>
             </div>
 
             <!-- Shown while the fur brush is on (fur.js), as the colour brush's banner is -->
             <div class="brush-banner hidden" id="furBanner" role="status">
                 <span class="brush-banner-dot" id="furBannerDot"></span>
-                <span id="furBannerText">Painting fur</span>
+                <span id="furBannerText" data-i18n="static.painting_fur">Painting fur</span>
                 <button type="button" id="furBannerStop" class="btn small" data-i18n="fur.stop_painting">Stop painting</button>
             </div>
 
             <!-- Shown while a cut is being drawn (draw_cuts.js): what to click next, where the eyes are -->
             <div class="brush-banner hidden" id="drawBanner">
-                <span id="drawBannerText" aria-hidden="true">Click one side of the limb</span>
+                <span id="drawBannerText" aria-hidden="true" data-i18n="draw.banner.one">Click one side of the limb</span>
                 <button type="button" id="btnDrawBannerDone" class="btn small hidden" disabled title="Close the loop and make a cut of it (Enter)" data-i18n-title="draw.done_tip" data-i18n="draw.done">Done</button>
                 <button type="button" id="btnDrawStop" class="btn small" title="Stop drawing (Esc)" data-i18n-title="draw.stop_tip" data-i18n="common.cancel">Cancel</button>
             </div>
@@ -493,11 +493,11 @@
             <div class="batch-cover hidden" id="batchCover" role="region" aria-labelledby="batchCoverTitle">
                 <div class="batch-panel">
                     <div class="batch-head">
-                        <h2 id="batchCoverTitle">Batch fix</h2>
+                        <h2 id="batchCoverTitle" data-i18n="batch.dlg.title">Batch fix</h2>
                         <span class="batch-state" id="batchState" aria-live="polite"></span>
                     </div>
                     <p class="batch-folder mono" id="batchCoverFolder"></p>
-                    <div class="batch-bar" id="batchBar" role="progressbar" aria-label="Models finished"
+                    <div class="batch-bar" id="batchBar" role="progressbar" aria-label="Models finished" data-i18n-aria-label="batch.dlg.bar_label"
                          aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><i id="batchBarFill"></i></div>
                     <div class="batch-numbers">
                         <span class="batch-count" id="batchCount"></span>
@@ -505,12 +505,12 @@
                     </div>
                     <p class="batch-now" id="batchNow"></p>
                     <p class="batch-summary hidden" id="batchSummary" role="status"></p>
-                    <ol class="batch-list" id="batchList" aria-label="Models in this batch" tabindex="0"></ol>
+                    <ol class="batch-list" id="batchList" aria-label="Models in this batch" data-i18n-aria-label="batch.dlg.list_label" tabindex="0"></ol>
                     <div class="batch-actions">
-                        <button type="button" class="btn" id="btnBatchPause">Pause</button>
-                        <button type="button" class="btn" id="btnBatchStop">Stop</button>
-                        <button type="button" class="btn hidden" id="btnBatchOpenFolder">Open the folder</button>
-                        <button type="button" class="btn btn-primary hidden" id="btnBatchClose">Close</button>
+                        <button type="button" class="btn" id="btnBatchPause" data-i18n="batch.pause">Pause</button>
+                        <button type="button" class="btn" id="btnBatchStop" data-i18n="flow.stop">Stop</button>
+                        <button type="button" class="btn hidden" id="btnBatchOpenFolder" data-i18n="batch.dlg.open_folder">Open the folder</button>
+                        <button type="button" class="btn btn-primary hidden" id="btnBatchClose" data-i18n="common.close">Close</button>
                     </div>
                 </div>
             </div>
@@ -538,8 +538,8 @@
                     <div class="health">
                         <div class="ring" id="scoreRing"><span id="scoreValue">–</span></div>
                         <div>
-                            <div class="health-verdict" id="verdict">No model loaded</div>
-                            <div class="health-sub" id="verdictSub">Open a file to run diagnostics. Drag to orbit, scroll to zoom, right-drag to pan.</div>
+                            <div class="health-verdict" id="verdict" data-i18n="app.verdict.none">No model loaded</div>
+                            <div class="health-sub" id="verdictSub" data-i18n="app.verdict.none_sub">Open a file to run diagnostics. Drag to orbit, scroll to zoom, right-drag to pan.</div>
                         </div>
                     </div>
                     <div class="health-actions">
@@ -597,13 +597,13 @@
                             <p class="hint" data-i18n="pieces.hint">Click a piece in the view to select it. Shift-click adds or removes a piece; click empty space to clear. Selected pieces turn red. Remove selected deletes them; Weld selected attaches a loose detail to the piece it belongs to.</p>
                             <ul class="shells" id="shellList"></ul>
                             <div class="row two">
-                                <button id="btnShellsAll" class="btn">Select all</button>
+                                <button id="btnShellsAll" class="btn" data-i18n="app.pieces.select_all">Select all</button>
                                 <button id="btnShellsHighlight" class="btn active" data-i18n="pieces.highlight">Highlight</button>
                             </div>
                             <div class="row two shells-act">
                                 <button id="btnShellsWeld" class="btn" disabled
-                                        title="Select the loose detail and the piece it belongs to (Shift-click adds a piece)" data-i18n-title="pieces.weld_tip">Weld selected</button>
-                                <button id="btnShellsRemove" class="btn" disabled>Remove selected</button>
+                                        title="Select the loose detail and the piece it belongs to (Shift-click adds a piece)" data-i18n-title="pieces.weld_tip" data-i18n="app.pieces.weld_selected">Weld selected</button>
+                                <button id="btnShellsRemove" class="btn" disabled data-i18n="app.pieces.remove_selected">Remove selected</button>
                             </div>
 
                             <!-- Weld selected: weld.js. Opened here or by right-click, Weld together… -->
@@ -723,8 +723,8 @@
                                 <div class="cut-field" role="radiogroup" aria-labelledby="cutKeepLabel">
                                     <span id="cutKeepLabel" data-i18n="cut.keep">Keep</span>
                                     <label class="check"><input type="radio" name="cutKeep" value="both" id="cutKeepBoth" checked disabled><span data-i18n="cut.keep_both">Both parts</span></label>
-                                    <label class="check"><input type="radio" name="cutKeep" value="above" id="cutKeepAbove" disabled><span id="cutKeepAboveText">Top part only</span></label>
-                                    <label class="check"><input type="radio" name="cutKeep" value="below" id="cutKeepBelow" disabled><span id="cutKeepBelowText">Bottom part only</span></label>
+                                    <label class="check"><input type="radio" name="cutKeep" value="above" id="cutKeepAbove" disabled><span id="cutKeepAboveText" data-i18n="cut.across.above">Top part only</span></label>
+                                    <label class="check"><input type="radio" name="cutKeep" value="below" id="cutKeepBelow" disabled><span id="cutKeepBelowText" data-i18n="cut.across.below">Bottom part only</span></label>
                                 </div>
 
                                 <div class="cut-gap" id="cutGapRow">
@@ -749,7 +749,7 @@
                                             <button type="button" data-join="ball" role="radio" aria-checked="false" tabindex="-1" disabled
                                                     title="A ball that clicks into a socket, so the part turns and tilts: for a posable arm, leg or head" data-i18n-title="cut.join.ball_tip" data-i18n="cut.join.ball">Ball</button>
                                         </div>
-                                        <p class="hint" id="cutJoinHint">Pins: a peg on one part fits a hole in the other. Dowels: holes in both parts, and separate dowels to push in. Snap pins click and hold. A ball joint turns.</p>
+                                        <p class="hint" id="cutJoinHint" data-i18n="cut.hint.none">Pins: a peg on one part fits a hole in the other. Dowels: holes in both parts, and separate dowels to push in. Snap pins click and hold. A ball joint turns.</p>
                                     </div>
                                     <div class="cut-join-more hidden" id="cutJoinMore">
                                         <label class="cut-inline" for="cutJoinSize"><span data-i18n="cut.join_size">Size across (mm)</span>
@@ -759,13 +759,13 @@
                                             <input type="number" id="cutJoinClear" min="0" max="1" step="0.05" placeholder="0.2" disabled
                                                    aria-describedby="cutJoinMoreHint"></label>
                                         <p class="hint" id="cutJoinMoreHint" data-i18n="cut.join_more_hint">Leave Size empty and Meshwright picks one to suit the cut face (2 to 20 mm). Clearance is the room left round each one so it slides in: leave it empty for the gap you kept from a Fit test strip (below), or the usual for the printer chosen in Print check: 0.2 mm for filament, 0.1 mm for resin. Make it bigger if the parts came out too tight.</p>
-                                        <label class="check"><input type="checkbox" id="cutJoinKey" checked disabled><span id="cutJoinKeyText">Add a smaller key pin so they only fit one way</span></label>
+                                        <label class="check"><input type="checkbox" id="cutJoinKey" checked disabled><span id="cutJoinKeyText" data-i18n="cut.join.key_pin">Add a smaller key pin so they only fit one way</span></label>
                                     </div>
                                 </div>
 
                                 <div class="cut-label" id="cutLabelRow">
                                     <label class="check"><input type="checkbox" id="cutLabel" disabled aria-describedby="cutLabelHint"><span data-i18n="cut.label">Label both cut faces</span></label>
-                                    <p class="hint" id="cutLabelHint">The same letters are cut into both faces, so you can tell which go together. They are cut in, not raised, so the faces still meet flat.</p>
+                                    <p class="hint" id="cutLabelHint" data-i18n="cut.label_hint.both">The same letters are cut into both faces, so you can tell which go together. They are cut in, not raised, so the faces still meet flat.</p>
                                     <div class="cut-label-more hidden" id="cutLabelMore">
                                         <label class="cut-inline" for="cutLabelText"><span data-i18n="cut.label_text">Label</span>
                                             <input type="text" id="cutLabelText" maxlength="8" placeholder="Auto: A, B, C…" disabled
@@ -789,12 +789,12 @@
                                     <summary><span data-i18n="card.cut_draw.title">Draw cuts</span> <span class="card-sub" data-i18n="card.cut_draw.sub">across a wrist, a neck or a waist</span></summary>
                                     <p class="hint" data-i18n="draw.hint">Draw a line across a limb to cut it there, or let Meshwright suggest where. Each cut gets a joint, so the parts go back together. Change them as you like first: nothing is cut until you press Make.</p>
                                     <button type="button" id="btnDrawSuggest" class="btn wide hidden" disabled
-                                            title="Finds the narrow places where this model parts well: its base, head, arms, legs, or whatever stands out from it. They go in the list below, for you to keep, change or remove." data-i18n-title="draw.suggest_tip">Suggest cuts</button>
+                                            title="Finds the narrow places where this model parts well: its base, head, arms, legs, or whatever stands out from it. They go in the list below, for you to keep, change or remove." data-i18n-title="draw.suggest_tip" data-i18n="draw.btn.suggest">Suggest cuts</button>
                                     <label class="check hidden" id="drawPosableBox" title="Where there is room for one. The other cuts get a locking tab or a pin." data-i18n-title="draw.posable_tip"><input type="checkbox" id="drawPosable"><span data-i18n="draw.posable">Posable balls for the head, arms and legs</span></label>
                                     <button type="button" id="btnDrawCut" class="btn wide" disabled aria-pressed="false"
-                                            title="Click one side of a limb, then the other" data-i18n-title="draw.cut_tip">Draw a cut</button>
+                                            title="Click one side of a limb, then the other" data-i18n-title="draw.cut_tip" data-i18n="draw.btn.cut">Draw a cut</button>
                                     <button type="button" id="btnDrawCurve" class="btn wide hidden" disabled aria-pressed="false"
-                                            title="Click points round a limb, turning the model as you go. The cut follows them, so it can curve round a shoulder or a collar." data-i18n-title="draw.curve_tip">Draw a curved cut</button>
+                                            title="Click points round a limb, turning the model as you go. The cut follows them, so it can curve round a shoulder or a collar." data-i18n-title="draw.curve_tip" data-i18n="draw.btn.curve">Draw a curved cut</button>
                                     <button type="button" id="btnDrawLevel" class="link dc-level" disabled
                                             title="Adds a level cut through the middle of the model, to move and tilt by typing. Handy without a mouse." data-i18n-title="draw.level_tip" data-i18n="draw.level">Or add a level cut without drawing</button>
                                     <div class="dc-files">
@@ -818,12 +818,12 @@
                                         <ul class="fs-list dc-list" id="drawList" aria-label="Cuts drawn on the model" data-i18n-aria-label="draw.list_aria"></ul>
                                         <p class="dc-parts" id="drawParts"></p>
                                         <button type="button" id="btnDrawSavings" class="btn small dc-save" disabled
-                                                title="Compares the model as it is with the parts these cuts make, each laid its best way up. Changes nothing." data-i18n-title="draw.savings_tip">Work out the savings</button>
+                                                title="Compares the model as it is with the parts these cuts make, each laid its best way up. Changes nothing." data-i18n-title="draw.savings_tip" data-i18n="draw.btn.savings">Work out the savings</button>
                                         <div id="drawSavings" aria-live="polite"></div>
                                         <p class="dc-ready" id="drawReady" role="status"></p>
                                         <button type="button" id="btnDrawAgain" class="btn small hidden" data-i18n="draw.again">Check again</button>
                                         <button type="button" id="btnDrawMake" class="btn btn-primary wide" disabled
-                                                title="Makes every ticked cut in one step. Undo puts the model back." data-i18n-title="draw.make_tip">Make the cuts</button>
+                                                title="Makes every ticked cut in one step. Undo puts the model back." data-i18n-title="draw.make_tip" data-i18n="draw.make_all">Make the cuts</button>
                                     </div>
                                     <div class="cut-result hidden" id="drawResult"></div>
                                     <button type="button" id="btnDrawStoreMade" class="link dc-level hidden"
@@ -838,18 +838,18 @@
                                     <summary><span data-i18n="card.cut_strip.title">Fit test strip</span> <span class="card-sub" data-i18n="card.cut_strip.sub">find the right gap</span></summary>
                                     <p class="hint" data-i18n="strip.hint">How tight a joint turns out depends on your printer. Print one small strip that has the same joint at several gaps, try each one, and say which number fits best. Meshwright then uses that gap for that joint on that printer.</p>
                                     <label class="cut-inline"><span data-i18n="strip.joint">Joint</span><select id="stripKind"></select></label>
-                                    <div class="ft-printer"><span id="stripPrinter">No printer chosen yet.</span>
-                                        <button type="button" id="btnStripPrinter" class="link">Choose printer</button></div>
+                                    <div class="ft-printer"><span id="stripPrinter" data-i18n="pick.no_printer">No printer chosen yet.</span>
+                                        <button type="button" id="btnStripPrinter" class="link" data-i18n="mix.source.choose_printer">Choose printer</button></div>
                                     <p class="hint" id="stripGap"></p>
                                     <button type="button" id="btnStripUsual" class="link hidden"
                                             title="Forgets the gap kept from your test strip, for this joint on this printer." data-i18n-title="strip.usual_tip" data-i18n="strip.usual">Use the usual gap again</button>
                                     <button type="button" id="btnStripMake" class="btn btn-primary wide" disabled
-                                            title="Makes the strip and opens it in a tab of its own. The model on screen is not changed." data-i18n-title="strip.make_tip">Make the strip</button>
+                                            title="Makes the strip and opens it in a tab of its own. The model on screen is not changed." data-i18n-title="strip.make_tip" data-i18n="strip.make">Make the strip</button>
                                     <p class="hint fs-state" id="stripState" role="status"></p>
                                     <div class="cut-error print-doubt hidden" id="stripError" role="alert"></div>
                                     <div class="ft-print hidden" id="stripPrint"></div>
                                     <div class="ft-answer hidden" id="stripAnswer">
-                                        <h4 id="stripAnswerTitle">I have printed it</h4>
+                                        <h4 id="stripAnswerTitle" data-i18n="strip.printed_it">I have printed it</h4>
                                         <p class="ft-about" id="stripAbout"></p>
                                         <div id="stripAsk">
                                             <p class="hint" id="stripWhich"></p>
@@ -862,7 +862,7 @@
                                         <div class="hidden" id="stripSaid">
                                             <p class="cut-line" id="stripMessage" role="status"></p>
                                             <button type="button" id="btnStripNext" class="btn btn-primary wide hidden"
-                                                    title="Makes a strip with the next gaps to try, in a tab of its own." data-i18n-title="strip.next_tip">Make the next strip</button>
+                                                    title="Makes a strip with the next gaps to try, in a tab of its own." data-i18n-title="strip.next_tip" data-i18n="strip.make_next">Make the next strip</button>
                                             <button type="button" id="btnStripAgain" class="link" data-i18n="strip.change">Change my answer</button>
                                         </div>
                                     </div>
@@ -878,7 +878,7 @@
                                     <summary><span data-i18n="card.cut_split.title">Split a figure</span> <span class="card-sub" data-i18n="card.cut_split.sub">head, arms and legs</span></summary>
                                     <p class="hint" data-i18n="figure.hint">For a character: Meshwright finds the head, arms and legs, and cuts each one off with a join, so you can print the parts on their own and put the figure back together.</p>
                                     <button type="button" id="btnFigureFind" class="btn wide" disabled
-                                            title="Look over the model for a head, arms and legs to cut off. Nothing is changed yet." data-i18n-title="figure.find_tip">Find the head, arms and legs</button>
+                                            title="Look over the model for a head, arms and legs to cut off. Nothing is changed yet." data-i18n-title="figure.find_tip" data-i18n="figure.find">Find the head, arms and legs</button>
                                     <p class="hint fs-state" id="figureState" role="status"></p>
                                     <div class="cut-error print-doubt hidden" id="figureError" role="alert"></div>
                                     <div class="fs-body hidden" id="figureBody">
@@ -886,7 +886,7 @@
                                         <p class="cut-note hidden" id="figureNote"></p>
                                         <ul class="fs-list" id="figureList" aria-label="Places to cut the figure" aria-describedby="figureHint" data-i18n-aria-label="figure.list_aria"></ul>
                                         <button type="button" id="btnFigureSplit" class="btn btn-primary wide" disabled
-                                                title="Cut off every ticked part in one step. Undo puts the figure back together." data-i18n-title="figure.split_tip">Split into parts</button>
+                                                title="Cut off every ticked part in one step. Undo puts the figure back together." data-i18n-title="figure.split_tip" data-i18n="figure.split_parts">Split into parts</button>
                                     </div>
                                     <div class="cut-result hidden" id="figureResult"></div>
                                 </details>
@@ -917,7 +917,7 @@
                                 <div class="cut-field">
                                     <p class="cut-line hidden" id="cutFitLine"></p>
                                     <p class="cut-note hidden" id="cutFitNote"></p>
-                                    <button type="button" class="link cut-fit-printer hidden" id="btnFitPrinter">Change printer</button>
+                                    <button type="button" class="link cut-fit-printer hidden" id="btnFitPrinter" data-i18n="common.change_printer">Change printer</button>
                                 </div>
                                 <label class="check cut-fit-label"><input type="checkbox" id="cutFitLabel" disabled><span data-i18n="fit.label">Label the cut faces A, B, C… so you know which go together</span></label>
                                 <div class="cut-error print-doubt hidden" id="cutFitError" role="alert"></div>
@@ -998,17 +998,17 @@
                                 <h3 id="plinthFilamentsTitle" data-i18n="plinth.filaments">Filaments</h3>
                                 <label class="colour-inline" for="plinthSlot"><span data-i18n="plinth.plinth">Plinth</span>
                                     <span class="plinth-pick"><i class="plinth-swatch none" id="plinthSlotSwatch" aria-hidden="true"></i>
-                                        <select id="plinthSlot" disabled><option value="0">The model's colour</option></select></span></label>
+                                        <select id="plinthSlot" disabled><option value="0" data-i18n="plinth.slot.model">The model's colour</option></select></span></label>
                                 <label class="colour-inline hidden" id="plinthTextSlotRow" for="plinthTextSlot"><span data-i18n="plinth.name_slot">Name</span>
                                     <span class="plinth-pick"><i class="plinth-swatch none" id="plinthTextSlotSwatch" aria-hidden="true"></i>
-                                        <select id="plinthTextSlot" disabled><option value="0">Same as the plinth</option></select></span></label>
+                                        <select id="plinthTextSlot" disabled><option value="0" data-i18n="plinth.slot.same">Same as the plinth</option></select></span></label>
                                 <p class="hint" data-i18n="plinth.slots_hint">From the filaments chosen in Colour printing. The model's colour is the one at its foot.</p>
                             </div>
 
                             <p class="hint plinth-state hidden" id="plinthState" role="status"></p>
                             <div class="cut-error print-doubt hidden" id="plinthError" role="alert"></div>
                             <button type="button" id="btnPlinth" class="btn btn-primary wide" disabled
-                                    title="Stands the model on the plinth. Undo takes it off.">Add plinth</button>
+                                    title="Stands the model on the plinth. Undo takes it off." data-i18n="plinth.add">Add plinth</button>
                             <div class="cut-result hidden" id="plinthResult" aria-live="polite"></div>
                         </div>
                     </details>
@@ -1047,11 +1047,11 @@
                             <p class="hint plinth-state hidden" id="hollowState" role="status"></p>
                             <div class="cut-error print-doubt hidden" id="hollowError" role="alert"></div>
                             <button type="button" id="btnHollowPreview" class="btn wide" disabled
-                                    title="Works out how much resin hollowing would save. Changes nothing.">Work out saving</button>
+                                    title="Works out how much resin hollowing would save. Changes nothing." data-i18n="hollow.btn.preview">Work out saving</button>
                             <button type="button" id="btnHollow" class="btn btn-primary wide" disabled
-                                    title="Hollows the model, with its drain holes. Undo puts it back solid.">Hollow</button>
+                                    title="Hollows the model, with its drain holes. Undo puts it back solid." data-i18n="hollow.btn.hollow">Hollow</button>
                             <button type="button" id="btnHollowDrain" class="btn wide" disabled aria-pressed="false"
-                                    title="Then click on the model where you want another drain hole.">Add a drain hole</button>
+                                    title="Then click on the model where you want another drain hole." data-i18n="hollow.btn.add_hole">Add a drain hole</button>
                             <div class="cut-result hidden" id="hollowResult" aria-live="polite"></div>
                         </div>
                     </details>
@@ -1063,7 +1063,7 @@
                         <summary><h2><span data-i18n="card.scale.title">Fix scale</span> <span class="card-sub" id="scaleSub"></span></h2></summary>
                         <div class="fold-body">
                             <p class="hint" data-i18n="scale.hint">A model file does not say which units its numbers are in, so Meshwright reads them as millimetres, as slicers do. If the model came in far too small or too large, say how it was made.</p>
-                            <div class="scale-now" id="scaleNow" role="status">Open a model to see its size.</div>
+                            <div class="scale-now" id="scaleNow" role="status" data-i18n="scale.open_model">Open a model to see its size.</div>
                             <label class="colour-inline" for="scaleFix"><span data-i18n="scale.model">The model</span>
                                 <select id="scaleFix" disabled></select>
                             </label>
@@ -1137,7 +1137,7 @@
                             <label class="check"><input type="checkbox" id="chkTileable"><span title="Tick for a repeating material, leave off for a photo or a texture painted for this model" data-i18n-title="texture.tileable_tip" data-i18n="texture.tileable">Image tiles seamlessly</span></label>
                             <div class="row"><span data-i18n="texture.roughness">Roughness</span><input type="range" id="pbrRoughness" min="0.0" max="1.0" step="0.05" value="0.5"><span class="mono" id="valRoughness">0.5</span></div>
                             <div class="row"><span data-i18n="texture.metallic">Metallic</span><input type="range" id="pbrMetallic" min="0.0" max="1.0" step="0.05" value="0.0"><span class="mono" id="valMetallic">0.0</span></div>
-                            <div class="row"><span title="Push the surface out along the height map. Needs a dense mesh to show detail." data-i18n-title="texture.displace_tip" data-i18n="texture.displace">Displace</span><input type="range" id="pbrDisplace" min="0" max="5" step="0.1" value="0" disabled><span class="mono" id="valDisplace">off</span></div>
+                            <div class="row"><span title="Push the surface out along the height map. Needs a dense mesh to show detail." data-i18n-title="texture.displace_tip" data-i18n="texture.displace">Displace</span><input type="range" id="pbrDisplace" min="0" max="5" step="0.1" value="0" disabled><span class="mono" id="valDisplace" data-i18n="texture.off">off</span></div>
 
                             <h3 data-i18n="texture.ps_title">Edit in Photoshop</h3>
                             <div class="row two">
@@ -1169,10 +1169,10 @@
                                 <small id="colourWayFullHint" data-i18n="colour.way_full_hint">Prints almost any colour of the model by mixing thin layers of cyan, magenta, yellow, white and black.</small></span></label>
                         </fieldset>
 
-                        <p class="colour-source" id="colourSource" role="status">Open a model to start.</p>
+                        <p class="colour-source" id="colourSource" role="status" data-i18n="colour.source.open">Open a model to start.</p>
                         <!-- The one switch for colours in the viewport: the filaments once reduced,
                              the model's own colours before that. colour.js names it for which. -->
-                        <label class="check colour-show hidden"><input type="checkbox" id="chkColourShow" checked><span>Show filament colours in the viewport</span></label>
+                        <label class="check colour-show hidden"><input type="checkbox" id="chkColourShow" checked><span data-i18n="colour.show_filaments">Show filament colours in the viewport</span></label>
 
                         <!-- One filament per colour: what the printer holds, how many, and how to choose them. -->
                         <div class="colour-way-filaments" id="colourWayFilaments">
@@ -1180,15 +1180,15 @@
                                  printer.js runs this box and remembers it for each printer. -->
                             <div class="colour-field colour-holds" id="colourHoldsField">
                                 <span class="colour-label" id="colourHoldsLabel" data-i18n="colour.holds">Filaments your printer holds</span>
-                                <p class="colour-printer"><span id="colourPrinterName">No printer chosen yet.</span>
-                                    <button type="button" class="link" id="btnColourPrinter">Change printer</button></p>
+                                <p class="colour-printer"><span id="colourPrinterName" data-i18n="pick.no_printer">No printer chosen yet.</span>
+                                    <button type="button" class="link" id="btnColourPrinter" data-i18n="common.change_printer">Change printer</button></p>
                                 <div class="holds-row" id="colourHoldsRow">
                                     <div class="num stepper" role="group" aria-labelledby="colourHoldsLabel">
                                         <input type="number" id="colourHolds" data-num="off" min="1" max="64" step="1" value="1" aria-labelledby="colourHoldsLabel">
                                         <button type="button" class="num-btn" id="btnHoldsLess" aria-label="One filament fewer" title="One fewer" data-i18n-aria-label="colour.holds_less" data-i18n-title="colour.holds_less_tip">&minus;</button>
                                         <button type="button" class="num-btn" id="btnHoldsMore" aria-label="One filament more" title="One more" data-i18n-aria-label="colour.holds_more" data-i18n-title="colour.holds_more_tip">+</button>
                                     </div>
-                                    <button type="button" class="link hidden" id="btnHoldsReset">Reset</button>
+                                    <button type="button" class="link hidden" id="btnHoldsReset" data-i18n="static.reset">Reset</button>
                                 </div>
                                 <p class="hint hidden" id="colourHoldsResin" data-i18n="colour.holds_resin">This is a resin printer. It prints in one
                                 material at a time, so there are no filaments to count. Choose a filament printer to
@@ -1206,7 +1206,7 @@
                                             title="One more filament than offered. More than your printer holds means swapping spools by hand." data-i18n-aria-label="colour.count_more">+</button>
                                 </div>
                                 <p class="hint colour-count-warn hidden" id="colourCountWarn" role="status"></p>
-                                <p class="hint" id="colourCountHint">Up to what your printer holds. + offers more, if you
+                                <p class="hint" id="colourCountHint" data-i18n="filaments.count_hint">Up to what your printer holds. + offers more, if you
                                 will swap spools by hand.</p>
                             </div>
 
@@ -1245,7 +1245,7 @@
                                 <!-- After the list was replaced by the spools: a way back, while it is as replaced. -->
                                 <p class="hint colour-owned-undo hidden" id="colourOwnedUndo">
                                     <span id="colourOwnedUndoText"></span>
-                                    <button type="button" class="link" id="btnColourOwnedUndo" aria-describedby="colourOwnedUndoText">Put my list back</button>
+                                    <button type="button" class="link" id="btnColourOwnedUndo" aria-describedby="colourOwnedUndoText" data-i18n="colour.owned.put_back">Put my list back</button>
                                 </p>
                                 <ul class="colour-owned-list" id="colourOwnedList"></ul>
                                 <button type="button" id="btnColourAddOwned" class="btn small" data-i18n="colour.owned_add">Add a colour</button>
@@ -1259,7 +1259,7 @@
                                  Colour are what is mixed (mix.js has the words, colour.js runs it). -->
                             <div class="mix-tools hidden" id="colourTools">
                                 <div class="mix-tools-head">
-                                    <span class="colour-label" id="colourToolsLabel">Tools on your printer</span>
+                                    <span class="colour-label" id="colourToolsLabel" data-i18n="static.tools_on_printer">Tools on your printer</span>
                                     <button type="button" class="link mix-tools-printer" data-i18n="common.change_printer">Change printer</button>
                                 </div>
                                 <div class="mix-tools-summary" id="colourToolsSummary"></div>
@@ -1306,8 +1306,8 @@
                         </div>
 
                         <div class="colour-actions" id="colourActions">
-                            <button type="button" id="btnColourReduce" class="btn btn-primary" disabled>Reduce colours</button>
-                            <button type="button" id="btnColourFull" class="btn btn-primary hidden" disabled>Make full colour</button>
+                            <button type="button" id="btnColourReduce" class="btn btn-primary" disabled data-i18n="colour.reduce.go">Reduce colours</button>
+                            <button type="button" id="btnColourFull" class="btn btn-primary hidden" disabled data-i18n="colour.full.make">Make full colour</button>
                         </div>
                         <div id="colourError"></div>
                         <p class="hint hidden" id="colourFullBefore" role="status"></p>
@@ -1351,7 +1351,7 @@
                             <ul class="colour-notes" id="colourNotes"></ul>
 
                             <!-- One filament per colour: mixing is the other way, chosen above. -->
-                            <p class="hint colour-full-pointer" id="colourFullPointer">To print many more colours by mixing
+                            <p class="hint colour-full-pointer" id="colourFullPointer" data-i18n="colour.pointer.cmyk">To print many more colours by mixing
                             cyan, magenta, yellow, white and black, choose Full colour above.</p>
 
                             <!-- Full colour's result: the views, the stats, Export full colour, calibrating
@@ -1375,7 +1375,7 @@
                                     <div class="mix-distance hidden" id="colourMixDistance">
                                         <div class="mix-distance-head">
                                             <label for="colourMixDistanceRange" data-i18n="colour.seen_from">Seen from</label>
-                                            <span id="colourMixDistanceValue" aria-hidden="true">As you zoom</span>
+                                            <span id="colourMixDistanceValue" aria-hidden="true" data-i18n="colour.as_zoom">As you zoom</span>
                                         </div>
                                         <input type="range" id="colourMixDistanceRange" min="0" max="7" step="1" value="0"
                                                aria-describedby="colourMixViewHint">
@@ -1429,7 +1429,7 @@
                                         </div>
                                         <p class="hint" id="colourMixExportSettingsHint"></p>
                                         <div class="mix-export-actions">
-                                            <button type="button" class="btn btn-primary small" id="btnFullExport" aria-describedby="colourMixExportNote" disabled>Export full-colour 3MF…</button>
+                                            <button type="button" class="btn btn-primary small" id="btnFullExport" aria-describedby="colourMixExportNote" disabled data-i18n="colour.export.go">Export full-colour 3MF…</button>
                                         </div>
                                         <div id="colourMixExportError" role="alert"></div>
                                         <div class="mix-export-result hidden" id="colourMixExportResult" role="status" aria-live="polite"></div>
@@ -1441,7 +1441,7 @@
                                             <span class="colour-label mix-export-head" id="colourMixCalLabel" data-i18n="colour.calibrate">Calibrate to your printer</span>
                                             <div class="mix-cal-status" id="colourMixCalStatus" role="status" aria-live="polite"></div>
                                             <div class="mix-export-actions">
-                                                <button type="button" class="btn small" id="btnMixCard" aria-describedby="colourMixExportNote" disabled>Make calibration card…</button>
+                                                <button type="button" class="btn small" id="btnMixCard" aria-describedby="colourMixExportNote" disabled data-i18n="colour.card.go">Make calibration card…</button>
                                                 <button type="button" class="btn small" id="btnMixCalOpen"
                                                         title="Open the -card.json saved beside your calibration card's 3MF, then type in the colours of its printed tiles" data-i18n-title="colour.cal_open_tip" data-i18n="colour.cal_open">Calibrate from your printed card…</button>
                                                 <button type="button" class="link hidden" id="btnMixCalForget"
@@ -1479,7 +1479,7 @@
                                                 <p class="hint" id="colourMixCalCount" aria-live="polite"></p>
                                                 <div class="mix-export-actions">
                                                     <button type="button" class="btn btn-primary small" id="btnMixCalFit"
-                                                            aria-describedby="colourMixCalCount" disabled>Fit</button>
+                                                            aria-describedby="colourMixCalCount" disabled data-i18n="colour.cal.fit">Fit</button>
                                                     <button type="button" class="link" id="btnMixCalClear" data-i18n="colour.cal_clear">Clear the measurements</button>
                                                 </div>
                                                 <p class="hint mix-cal-stale hidden" id="colourMixCalStale" data-i18n="colour.cal_stale">You changed a measurement since
@@ -1487,7 +1487,7 @@
                                                 <div class="mix-cal-result hidden" id="colourMixCalResult" role="status" aria-live="polite"></div>
                                                 <div class="mix-export-actions">
                                                     <button type="button" class="btn btn-primary small hidden" id="btnMixCalUse"
-                                                            aria-describedby="colourMixCalUseNote">Use this calibration</button>
+                                                            aria-describedby="colourMixCalUseNote" data-i18n="colour.cal.use">Use this calibration</button>
                                                 </div>
                                                 <p class="hint hidden" id="colourMixCalUseNote"></p>
                                             </div>
@@ -1508,7 +1508,7 @@
                                 <div class="colour-add">
                                     <input type="color" id="colourAddHex" value="#d22b2b" aria-label="Colour of the filament to add" data-i18n-aria-label="colour.add_hex">
                                     <button type="button" id="btnColourAddFilament" class="btn small" data-i18n="colour.add_filament">Add filament</button>
-                                    <span class="hint" id="colourAddHint">For a colour the model barely has, such as a red mouth.</span>
+                                    <span class="hint" id="colourAddHint" data-i18n="colour.add.hint">For a colour the model barely has, such as a red mouth.</span>
                                 </div>
 
                                 <details class="colour-sub" id="colourSwatchFold">
@@ -1525,7 +1525,7 @@
                                             <button type="button" id="btnColourSwatchClear" class="link" disabled data-i18n="colour.swatch_clear">Clear selection</button>
                                         </div>
                                         <div class="filament-pick" id="colourSwatchTarget" role="radiogroup" aria-labelledby="colourSwatchTargetLabel"></div>
-                                        <button type="button" id="btnColourSwatchApply" class="btn btn-primary" disabled>Print the selected colours</button>
+                                        <button type="button" id="btnColourSwatchApply" class="btn btn-primary" disabled data-i18n="colour.swatch.apply">Print the selected colours</button>
                                     </div>
                                 </details>
 
@@ -1582,7 +1582,7 @@
                                     <summary data-i18n="colour.brush">Brush</summary>
                                     <p class="hint" data-i18n="colour.brush_hint">Paint straight onto the model, for the places no colour range can
                                     find on its own.</p>
-                                    <button type="button" id="btnColourBrush" class="btn wide" aria-pressed="false" disabled>Paint on model</button>
+                                    <button type="button" id="btnColourBrush" class="btn wide" aria-pressed="false" disabled data-i18n="colour.brush.start">Paint on model</button>
                                     <div class="seg colour-brush-mode" id="colourBrushMode" role="radiogroup" aria-label="What a click on the model does" data-i18n-aria-label="colour.brush_mode_aria">
                                         <button type="button" data-mode="paint" role="radio" data-i18n="colour.brush">Brush</button>
                                         <button type="button" data-mode="replace" role="radio" data-i18n="colour.brush_replace">Replace colour</button>
@@ -1593,7 +1593,7 @@
                                         <span class="colour-label" id="colourReplaceFromLabel" data-i18n="colour.replace">Replace</span>
                                         <div class="filament-pick" id="colourReplaceFrom" role="radiogroup" aria-labelledby="colourReplaceFromLabel"></div>
                                     </div>
-                                    <span class="colour-label" id="colourBrushTargetLabel">Paint with</span>
+                                    <span class="colour-label" id="colourBrushTargetLabel" data-i18n="colour.brush.paint_with">Paint with</span>
                                     <div class="filament-pick" id="colourBrushTarget" role="radiogroup" aria-labelledby="colourBrushTargetLabel"></div>
                                     <div class="colour-inline colour-brush-size">
                                         <label for="colourBrushSize" data-i18n="colour.brush_size">Brush size</label>
@@ -1642,7 +1642,7 @@
                                         <button type="button" id="btnColourDetails" class="btn btn-primary wide" disabled data-i18n="colour.details_go">Colour the details</button>
                                         <div class="hidden" id="colourDetailPickRow">
                                             <button type="button" id="btnColourDetailPick" class="btn wide" aria-pressed="false"
-                                                    aria-describedby="colourDetailPickHint">Pick details on the model</button>
+                                                    aria-describedby="colourDetailPickHint" data-i18n="colour.details.pick">Pick details on the model</button>
                                             <p class="hint" id="colourDetailPickHint" data-i18n="colour.pick_hint">Click a detail to leave it out; click it again to
                                             put it back. Each click is one Undo.</p>
                                         </div>
@@ -1708,7 +1708,7 @@
                                 <details class="colour-sub" id="furBrushFold" open>
                                     <summary data-i18n="colour.brush">Brush</summary>
                                     <p class="hint" data-i18n="fur.brush_hint">Paint where this area grows. Painting over another area takes that part over.</p>
-                                    <button type="button" id="furBrush" class="btn wide" aria-pressed="false">Paint on model</button>
+                                    <button type="button" id="furBrush" class="btn wide" aria-pressed="false" data-i18n="fur.paint_on_model">Paint on model</button>
                                     <div class="colour-inline colour-brush-size">
                                         <label for="furBrushSize" data-i18n="colour.brush_size">Brush size</label>
                                         <input type="range" id="furBrushSize" min="0.5" max="15" step="0.5" value="2">
@@ -1806,7 +1806,7 @@
                             </details>
 
                             <div class="colour-export">
-                                <button type="button" class="btn wide" id="furPreview">Preview fur</button>
+                                <button type="button" class="btn wide" id="furPreview" data-i18n="fur.preview">Preview fur</button>
                                 <button type="button" class="btn wide" id="furApply" data-i18n="fur.apply">Apply areas</button>
                                 <p class="hint" data-i18n="fur.apply_hint">Apply keeps the areas with the model, as one Undo step. Where areas overlap, the last stroke wins.</p>
                                 <button type="button" class="btn btn-primary wide" id="furSave" data-i18n="fur.save">Save fur 3MF&hellip;</button>
@@ -1852,8 +1852,8 @@
                             <p class="hint plinth-state hidden" id="materialsState" role="status"></p>
                             <div class="cut-error print-doubt hidden" id="materialsError" role="alert"></div>
                             <button type="button" id="btnMaterialsShow" class="btn wide" disabled aria-pressed="false"
-                                    title="Shows the model cut open, each part in its colour. Changes nothing." data-i18n-title="skins.show_tip">Show the parts</button>
-                            <button type="button" id="btnMaterialsSave" class="btn btn-primary wide" disabled>Save 3MF&hellip;</button>
+                                    title="Shows the model cut open, each part in its colour. Changes nothing." data-i18n-title="skins.show_tip" data-i18n="materials.show">Show the parts</button>
+                            <button type="button" id="btnMaterialsSave" class="btn btn-primary wide" disabled data-i18n="materials.save">Save 3MF&hellip;</button>
                             <div class="cut-result hidden" id="materialsResult" aria-live="polite"></div>
                         </div>
                     </details>
@@ -1891,7 +1891,7 @@
                             <div class="myp-star" id="myPrinterStar"></div>
                             <p class="hint" id="printerSpec">–</p>
                             <div class="row two" id="printerTune">
-                                <label><span id="printerUnitLabel">Nozzle (mm)</span>
+                                <label><span id="printerUnitLabel" data-i18n="materials.field.nozzle">Nozzle (mm)</span>
                                     <input type="number" id="printerUnit" step="0.01" min="0.01" max="500"></label>
                                 <label><span data-i18n="check.layer">Layer (mm)</span>
                                     <input type="number" id="printerLayer" step="0.01" min="0.01" max="2"></label>
@@ -1909,12 +1909,12 @@
                      Printer recommendations are to come here later, as a card of their own. -->
                 <section class="card card-fold" id="cardFilament">
                     <details id="filamentFold" data-fold="filament">
-                        <summary><h2><span id="pickTitle">Pick the right filament</span> <span class="card-sub" data-i18n="card.pick.sub">what suits this part</span></h2></summary>
+                        <summary><h2><span id="pickTitle" data-i18n="pick.title_filament">Pick the right filament</span> <span class="card-sub" data-i18n="card.pick.sub">what suits this part</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint" data-i18n="pick.hint">The material decides whether a part bends, softens in a hot car or snaps,
                             and which colours you can get. Choose it before you slice.</p>
-                            <p class="colour-printer"><span id="pickPrinterName">No printer chosen yet.</span>
-                                <button type="button" class="link" id="btnPickPrinter">Change printer</button></p>
+                            <p class="colour-printer"><span id="pickPrinterName" data-i18n="pick.no_printer">No printer chosen yet.</span>
+                                <button type="button" class="link" id="btnPickPrinter" data-i18n="common.change_printer">Change printer</button></p>
 
                             <h3 class="pick-head" id="pickNeedsTitle" data-i18n="pick.needs">What matters most?</h3>
                             <div class="pick-list" id="pickNeeds" role="group" aria-labelledby="pickNeedsTitle"></div>
@@ -1929,7 +1929,7 @@
                                 <h3 class="pick-head" data-i18n="pick.spools">The colours you have</h3>
                                 <div class="pick-spools hidden" id="pickSpoolList" role="list" aria-label="Spools loaded on this printer" data-i18n-aria-label="pick.spools_aria"></div>
                                 <p class="hint" id="pickSpoolsHint"></p>
-                                <p class="pick-links"><button type="button" class="link" id="btnPickSpools">Add your spools…</button>
+                                <p class="pick-links"><button type="button" class="link" id="btnPickSpools" data-i18n="static.add_spools">Add your spools…</button>
                                     <button type="button" class="link" id="btnPickColours" data-i18n="pick.match">Match the model to my spools</button></p>
                             </div>
                         </div>
@@ -1947,8 +1947,8 @@
                             <p class="hint" data-i18n="stand.hint">A surface that faces down and leans out too far prints on thin air, so
                             your slicer holds it up with supports. Supports cost time and plastic and leave marks
                             where they touch. Turning the model often needs fewer of them.</p>
-                            <p class="colour-printer"><span id="standPrinterName">No printer chosen yet.</span>
-                                <button type="button" class="link" id="btnStandPrinter">Change printer</button></p>
+                            <p class="colour-printer"><span id="standPrinterName" data-i18n="pick.no_printer">No printer chosen yet.</span>
+                                <button type="button" class="link" id="btnStandPrinter" data-i18n="common.change_printer">Change printer</button></p>
 
                             <label class="check"><input type="checkbox" id="standShow" disabled aria-describedby="standShowHint"><span data-i18n="stand.show">Show overhangs</span></label>
                             <p class="hint" id="standShowHint" data-i18n="stand.show_hint">Colours what would need supports on the model. While it is on,
@@ -1961,7 +1961,7 @@
                             <div class="stand-now hidden" id="standNow" role="status" aria-live="polite"></div>
 
                             <button type="button" id="btnStandFind" class="btn btn-primary wide" disabled
-                                    title="Tries many ways to stand the model and offers the three best. Changes nothing until you choose one." data-i18n-title="stand.find_tip">Find the best ways up</button>
+                                    title="Tries many ways to stand the model and offers the three best. Changes nothing until you choose one." data-i18n-title="stand.find_tip" data-i18n="stand.find_button">Find the best ways up</button>
                             <p class="hint stand-state hidden" id="standState" role="status"></p>
                             <div class="print-doubt hidden" id="standError" role="alert"></div>
                             <div class="cut-result hidden" id="standResult" aria-live="polite"></div>
@@ -1983,8 +1983,8 @@
                             change is kept as its own step, so Undo can take any of them back. Stand for printing
                             is off until you tick it, because which side faces up is your call. So is Hollow, which
                             is for resin printers only and puts drain holes through the model.</p>
-                            <p class="colour-printer"><span id="flowPrinterName">No printer chosen yet.</span>
-                                <button type="button" class="link" id="btnFlowPrinter">Change printer</button></p>
+                            <p class="colour-printer"><span id="flowPrinterName" data-i18n="pick.no_printer">No printer chosen yet.</span>
+                                <button type="button" class="link" id="btnFlowPrinter" data-i18n="common.change_printer">Change printer</button></p>
 
                             <div class="flow-steps" id="flowSteps" role="group" aria-label="Steps to run" data-i18n-aria-label="flow.steps">
                                 <label class="check"><input type="checkbox" id="flowStep_repair" checked><span data-i18n="card.repair.title">Repair</span></label>
@@ -2010,7 +2010,7 @@
                                 longest side is that many millimetres, in place of Put the size right.</p>
                             </div>
 
-                            <button type="button" id="btnFlowRun" class="btn btn-primary wide flow-run" disabled>Make printable</button>
+                            <button type="button" id="btnFlowRun" class="btn btn-primary wide flow-run" disabled data-i18n="card.flow.title">Make printable</button>
                             <button type="button" id="btnFlowStop" class="btn wide hidden" data-i18n="flow.stop">Stop</button>
                             <p class="hint flow-state hidden" id="flowState" role="status"></p>
                             <div class="flow-report hidden" id="flowReport" aria-live="polite"></div>
@@ -2027,8 +2027,8 @@
                             <p class="hint" data-i18n="cost.hint">How much filament or resin this model takes, what that costs and roughly
                             how long it prints. Your slicer gives the exact figures; this is for deciding before you
                             get that far.</p>
-                            <p class="colour-printer"><span id="costPrinterName">No printer chosen yet.</span>
-                                <button type="button" class="link" id="btnCostPrinter">Change printer</button></p>
+                            <p class="colour-printer"><span id="costPrinterName" data-i18n="pick.no_printer">No printer chosen yet.</span>
+                                <button type="button" class="link" id="btnCostPrinter" data-i18n="common.change_printer">Change printer</button></p>
 
                             <label class="colour-inline" id="costMaterialRow" for="costMaterial"><span data-i18n="cost.material">Material</span>
                                 <select id="costMaterial"></select></label>
@@ -2039,14 +2039,14 @@
                                 stronger and heavier.</p>
                             </div>
                             <div class="colour-inline cost-price">
-                                <label for="costPrice" id="costPriceLabel">Price of a 1 kg spool</label>
+                                <label for="costPrice" id="costPriceLabel" data-i18n="cost.price.kg">Price of a 1 kg spool</label>
                                 <span class="cost-money">
                                     <input type="text" id="costCurrency" maxlength="4" spellcheck="false" autocomplete="off"
                                            aria-label="Currency symbol" title="Currency symbol: type your own" data-i18n-aria-label="cost.currency" data-i18n-title="cost.currency_tip">
                                     <input type="number" id="costPrice" min="0" step="0.5" placeholder="optional">
                                 </span>
                             </div>
-                            <p class="hint"><span id="costPriceHint">What a 1 kg spool of this filament costs. Leave it empty to skip the money.</span>
+                            <p class="hint"><span id="costPriceHint" data-i18n="cost.price_hint.kg">What a 1 kg spool of this filament costs. Leave it empty to skip the money.</span>
                                 <button type="button" class="link hidden" id="btnCostMyPrice" data-i18n="cost.my_price">Change it in My printers</button></p>
                             <div class="hidden" id="costPurgeField">
                                 <label class="colour-inline" for="costPurge"><span data-i18n="cost.purge">Purged at each filament change (g)</span>
@@ -2056,7 +2056,7 @@
                                 <button type="button" class="link hidden" id="btnCostPurgeReset" data-i18n="cost.purge_reset">Back to the usual amount</button></p>
                             </div>
 
-                            <p class="hint cost-state" id="costState" role="status">Open a model to see how much it takes to print.</p>
+                            <p class="hint cost-state" id="costState" role="status" data-i18n="cost.state.no_model">Open a model to see how much it takes to print.</p>
                             <div id="costError"></div>
                             <div class="cost-result hidden" id="costResult" role="status" aria-live="polite"></div>
 
@@ -2064,9 +2064,9 @@
                                 <summary data-i18n="cost.match">Match my slicer</summary>
                                 <p class="hint" data-i18n="cost.match_hint">Slice this model once in your slicer and type what it says. Later
                                 estimates on this printer then come much closer.</p>
-                                <label class="colour-inline" for="costCalAmount"><span id="costCalAmountLabel">Filament for the model (g)</span>
+                                <label class="colour-inline" for="costCalAmount"><span id="costCalAmountLabel" data-i18n="cost.cal.label">Filament for the model (g)</span>
                                     <input type="number" id="costCalAmount" min="0" step="0.1"></label>
-                                <p class="hint" id="costCalAmountHint">The model's own weight. Leave out the purge or
+                                <p class="hint" id="costCalAmountHint" data-i18n="cost.cal.hint">The model's own weight. Leave out the purge or
                                 flushing your slicer lists on a line of its own.</p>
                                 <div class="colour-inline cost-cal-time">
                                     <span id="costCalTimeLabel" data-i18n="cost.print_time">Print time</span>
@@ -2094,7 +2094,7 @@
                             <p class="hint" data-i18n="compare.hint">This model on several printers side by side: whether it fits, how much of
                             its detail each can make, the colours, the material, the cost and the time. Then which one
                             to use, and why. Nothing on the model is changed.</p>
-                            <p class="compare-which" id="compareWhich">Compares all of My printers.</p>
+                            <p class="compare-which" id="compareWhich" data-i18n="compare.which.all">Compares all of My printers.</p>
 
                             <details class="colour-sub compare-choose" id="compareChooseFold">
                                 <summary data-i18n="compare.choose">Choose the printers</summary>
@@ -2109,7 +2109,7 @@
                             <p class="hint compare-settings" id="compareSettings"><span id="compareSettingsText"></span>
                                 <button type="button" class="link" id="btnCompareCost" data-i18n="compare.change">Change</button></p>
                             <button type="button" id="btnCompare" class="btn btn-primary wide" disabled
-                                    title="Works out how this model would print on each printer. Changes nothing." data-i18n-title="compare.go_tip">Compare</button>
+                                    title="Works out how this model would print on each printer. Changes nothing." data-i18n-title="compare.go_tip" data-i18n="compare.go">Compare</button>
                             <p class="hint compare-state hidden" id="compareState" role="status"></p>
                             <div class="print-doubt hidden" id="compareError" role="alert"></div>
                             <div class="compare-result hidden" id="compareResult"></div>
@@ -2150,7 +2150,7 @@
                         bore and edges taken off without losing the engraving.</p>
 
                         <div class="ring-blender" id="ringBlender">
-                            <span class="ring-blender-state" id="ringBlenderState">Looking for Blender&hellip;</span>
+                            <span class="ring-blender-state" id="ringBlenderState" data-i18n="static.looking_blender">Looking for Blender&hellip;</span>
                             <button id="btnFindBlender" class="btn small" data-i18n="ring.find_blender">Find Blender&hellip;</button>
                         </div>
 
@@ -2163,7 +2163,7 @@
                                     <option value="us">US</option>
                                     <option value="iso" data-i18n="ring.iso">ISO / EU (mm)</option>
                                 </select></label>
-                            <label><span id="ringSizeLabel">US size</span>
+                            <label><span id="ringSizeLabel" data-i18n="ring.us_size">US size</span>
                                 <input type="number" id="ringSize" step="0.25" min="1" max="20" value="7"></label>
                         </div>
                         <div class="row two">
@@ -2227,9 +2227,9 @@
                                 <div class="slicer-row" id="slicerRow">
                                     <label for="selSlicer" data-i18n="export.open_in">Open in</label>
                                     <select id="selSlicer" disabled></select>
-                                    <button type="button" id="btnOpenSlicer" class="btn" disabled data-i18n="flow.step.slicer">Open in slicer</button>
+                                    <button type="button" id="btnOpenSlicer" class="btn" disabled data-i18n="export.open_slicer">Open in slicer</button>
                                 </div>
-                                <p class="hint" id="slicerHint">Looking for slicers on this PC&hellip;</p>
+                                <p class="hint" id="slicerHint" data-i18n="slicer.looking">Looking for slicers on this PC&hellip;</p>
                                 <p class="slicer-status hidden" id="slicerStatus" role="status"></p>
                                 <div id="slicerError"></div>
                                 <button type="button" class="link" id="btnSlicerRescan" data-i18n="export.rescan">Look again</button>
@@ -2248,7 +2248,7 @@
                                     <ol class="pp-list" id="partPrintersList" aria-label="The parts and the printer for each" data-i18n-aria-label="pp.list"></ol>
                                     <p class="pp-summary" id="partPrintersSummary" aria-live="polite"></p>
                                     <button type="button" id="btnPartPrinters" class="btn btn-primary wide" disabled
-                                            title="Asks where to save, then writes one file for each printer chosen, named after the model and the printer" data-i18n-title="pp.save_tip">Save one file per printer</button>
+                                            title="Asks where to save, then writes one file for each printer chosen, named after the model and the printer" data-i18n-title="pp.save_tip" data-i18n="partp.save">Save one file per printer</button>
                                     <p class="hint pp-state hidden" id="partPrintersState" role="status"></p>
                                     <div class="print-doubt hidden" id="partPrintersError" role="alert"></div>
                                     <div class="pp-result hidden" id="partPrintersResult"></div>
@@ -2299,9 +2299,9 @@
                                 <div class="pack-pick hidden" id="packBgPick">
                                     <img class="pack-thumb empty" id="packBgThumb" alt="">
                                     <div class="pack-pick-body">
-                                        <span class="pack-pick-name" id="packBgName">No picture yet</span>
+                                        <span class="pack-pick-name" id="packBgName" data-i18n="pack.brand.no_picture">No picture yet</span>
                                         <div class="pack-pick-buttons">
-                                            <button type="button" class="btn small" id="btnPackBgChoose">Choose picture…</button>
+                                            <button type="button" class="btn small" id="btnPackBgChoose" data-i18n="pack.brand.choose_picture">Choose picture…</button>
                                             <button type="button" class="btn small" id="btnPackBgRemove" disabled data-i18n="pack.remove">Remove</button>
                                         </div>
                                     </div>
@@ -2313,9 +2313,9 @@
                                     <div class="pack-pick">
                                         <img class="pack-thumb logo empty" id="packLogoThumb" alt="">
                                         <div class="pack-pick-body">
-                                            <span class="pack-pick-name" id="packLogoName">No logo yet</span>
+                                            <span class="pack-pick-name" id="packLogoName" data-i18n="pack.brand.no_logo">No logo yet</span>
                                             <div class="pack-pick-buttons">
-                                                <button type="button" class="btn small" id="btnPackLogoChoose">Choose logo…</button>
+                                                <button type="button" class="btn small" id="btnPackLogoChoose" data-i18n="pack.brand.choose_logo">Choose logo…</button>
                                                 <button type="button" class="btn small" id="btnPackLogoRemove" disabled data-i18n="pack.remove">Remove</button>
                                             </div>
                                         </div>
@@ -2330,7 +2330,7 @@
                                                 <button type="button" data-corner="bottom-left" role="radio" aria-checked="false" title="Bottom left" aria-label="Bottom left" disabled data-i18n-aria-label="pack.bl" data-i18n-title="pack.bl"></button>
                                                 <button type="button" data-corner="bottom-right" role="radio" aria-checked="true" title="Bottom right" aria-label="Bottom right" disabled data-i18n-aria-label="pack.br" data-i18n-title="pack.br"></button>
                                             </div>
-                                            <span class="pack-corner-name" id="packCornerName">Bottom right</span>
+                                            <span class="pack-corner-name" id="packCornerName" data-i18n="pack.br">Bottom right</span>
                                         </div>
                                         <div class="pack-ranges">
                                             <label for="packLogoSize" title="How big the logo is, against the picture's shorter side" data-i18n-title="pack.size_tip" data-i18n="pack.size">Size</label>
@@ -2394,7 +2394,7 @@
             <h3 data-i18n="language.label">Language</h3>
             <div class="language-row">
                 <select id="selLanguage" aria-label="Language" data-i18n-aria-label="language.label">
-                    <option value="">Same as Windows</option>
+                    <option value="" data-i18n="language.auto">Same as Windows</option>
                     <option value="en">English</option>
                     <option value="ru">Русский</option>
                 </select>
@@ -2478,28 +2478,28 @@
 <!-- The filament and resin guide (knowledge.js), opened from ? (Help). It reads only, so there is no undo. -->
 <div class="modal hidden" id="knowledge" role="dialog" aria-modal="true" aria-labelledby="knTitle">
     <div class="modal-card kn-card">
-        <button type="button" class="about-close" id="btnKnClose" title="Close (Esc)" aria-label="Close the guide">&times;</button>
+        <button type="button" class="about-close" id="btnKnClose" title="Close (Esc)" data-i18n-title="common.close_esc" aria-label="Close the guide" data-i18n-aria-label="help.dlg.close_label">&times;</button>
         <div class="kn-head">
-            <h2 id="knTitle">Filament and resin guide</h2>
+            <h2 id="knTitle" data-i18n="help.dlg.title">Filament and resin guide</h2>
             <p id="knCoverage"></p>
             <div class="kn-bar">
-                <div class="kn-tabs" id="knTabs" role="tablist" aria-label="What to show">
-                    <button type="button" role="tab" data-view="guide" aria-selected="true">Guide</button>
-                    <button type="button" role="tab" data-view="products" aria-selected="false" tabindex="-1">Products</button>
-                    <button type="button" role="tab" data-view="compare" id="knTabCompare" aria-selected="false" tabindex="-1">Compare<span id="knCount"></span></button>
-                    <button type="button" role="tab" data-view="fit" id="knTabFit" aria-selected="false" tabindex="-1">For my model</button>
+                <div class="kn-tabs" id="knTabs" role="tablist" aria-label="What to show" data-i18n-aria-label="help.dlg.tabs_label">
+                    <button type="button" role="tab" data-view="guide" aria-selected="true" data-i18n="help.dlg.tab_guide">Guide</button>
+                    <button type="button" role="tab" data-view="products" aria-selected="false" tabindex="-1" data-i18n="help.dlg.tab_products">Products</button>
+                    <button type="button" role="tab" data-view="compare" id="knTabCompare" aria-selected="false" tabindex="-1"><span data-i18n="help.dlg.tab_compare">Compare</span><span id="knCount"></span></button>
+                    <button type="button" role="tab" data-view="fit" id="knTabFit" aria-selected="false" tabindex="-1" data-i18n="help.dlg.tab_fit">For my model</button>
                 </div>
-                <input type="search" id="knSearch" placeholder="Search, such as outdoor or TPU" aria-label="Search the guide">
-                <select id="knForm" aria-label="Filament or resin"><option value="">Filament and resin</option><option value="filament">Filament</option><option value="resin">Resin</option></select>
-                <select id="knType" class="hidden" aria-label="Kind of material"></select>
-                <select id="knMaker" class="hidden" aria-label="Maker"></select>
-                <label class="check hidden" id="knFairBox"><input type="checkbox" id="knFair"><span>Only what can be compared</span></label>
-                <button type="button" class="btn small hidden" id="btnKnClear">Clear</button>
+                <input type="search" id="knSearch" placeholder="Search, such as outdoor or TPU" data-i18n-placeholder="help.dlg.search" aria-label="Search the guide" data-i18n-aria-label="help.dlg.search_label">
+                <select id="knForm" aria-label="Filament or resin" data-i18n-aria-label="help.dlg.form_label"><option value="" data-i18n="help.dlg.form_both">Filament and resin</option><option value="filament" data-i18n="fur.filament">Filament</option><option value="resin" data-i18n="help.dlg.resin">Resin</option></select>
+                <select id="knType" class="hidden" aria-label="Kind of material" data-i18n-aria-label="help.dlg.type_label"></select>
+                <select id="knMaker" class="hidden" aria-label="Maker" data-i18n-aria-label="check.maker"></select>
+                <label class="check hidden" id="knFairBox"><input type="checkbox" id="knFair"><span data-i18n="help.dlg.fair">Only what can be compared</span></label>
+                <button type="button" class="btn small hidden" id="btnKnClear" data-i18n="view.clear">Clear</button>
                 <span class="kn-say" id="knSay" role="status"></span>
             </div>
         </div>
         <div class="kn-browse" id="knBrowse">
-            <nav class="kn-list" id="knList" aria-label="Materials"></nav>
+            <nav class="kn-list" id="knList" aria-label="Materials" data-i18n-aria-label="help.dlg.list_label"></nav>
             <div class="kn-page" id="knPage" tabindex="-1"></div>
         </div>
         <div class="kn-compare hidden" id="knCompare" tabindex="-1"></div>
@@ -2515,73 +2515,73 @@
      undo: Remove asks first, through #modal, which comes after this so it shows on top. -->
 <div class="modal hidden" id="myPrinters" role="dialog" aria-modal="true" aria-labelledby="mypTitle">
     <div class="modal-card myp-card">
-        <button type="button" class="about-close" id="btnMypClose" title="Close (Esc)" aria-label="Close My printers">&times;</button>
-        <h2 id="mypTitle">My printers</h2>
+        <button type="button" class="about-close" id="btnMypClose" title="Close (Esc)" data-i18n-title="common.close_esc" aria-label="Close My printers" data-i18n-aria-label="myprinters.dlg.close_label">&times;</button>
+        <h2 id="mypTitle" data-i18n="check.my_printers">My printers</h2>
 
         <div id="mypListView">
-            <p class="hint">The printers you own, at the top of the printer list in Print check, each with the
+            <p class="hint" data-i18n="myprinters.dlg.hint">The printers you own, at the top of the printer list in Print check, each with the
             nozzle fitted, the spools loaded and what they cost you. Kept on this PC, for every model.</p>
-            <ul class="myp-items" id="mypItems" aria-label="My printers"></ul>
-            <p class="myp-empty hidden" id="mypEmpty">None yet. In Print check, choose the printer you own and press
-                <strong>&#9734; Add to My printers</strong>. If it is not in the list, create it here.</p>
+            <ul class="myp-items" id="mypItems" aria-label="My printers" data-i18n-aria-label="check.my_printers"></ul>
+            <p class="myp-empty hidden" id="mypEmpty"><span data-i18n="myprinters.dlg.empty_1">None yet. In Print check, choose the printer you own and press</span>
+                <strong data-i18n="myprinters.dlg.empty_button">&#9734; Add to My printers</strong><span data-i18n="myprinters.dlg.empty_2">. If it is not in the list, create it here.</span></p>
             <div class="modal-actions">
-                <button type="button" class="btn" id="btnMypCreate">Create your own printer…</button>
-                <button type="button" class="btn btn-primary" id="btnMypDone">Done</button>
+                <button type="button" class="btn" id="btnMypCreate" data-i18n="myprinters.dlg.create">Create your own printer…</button>
+                <button type="button" class="btn btn-primary" id="btnMypDone" data-i18n="draw.done">Done</button>
             </div>
         </div>
 
         <form class="myp-form hidden" id="mypForm" novalidate autocomplete="off">
             <p class="hint" id="mypBased"></p>
-            <label class="myp-field" for="mypName"><span>Name</span>
+            <label class="myp-field" for="mypName"><span data-i18n="pack.name">Name</span>
                 <input type="text" id="mypName" maxlength="40" spellcheck="false" aria-describedby="mypNameHint"></label>
-            <p class="hint" id="mypNameHint">What you call it, so you can tell your printers apart.</p>
+            <p class="hint" id="mypNameHint" data-i18n="myprinters.dlg.name_hint">What you call it, so you can tell your printers apart.</p>
 
             <fieldset class="myp-set" id="mypKind">
-                <legend>Kind of printer</legend>
+                <legend data-i18n="myprinters.dlg.kind">Kind of printer</legend>
                 <div class="myp-kind">
-                    <label class="check"><input type="radio" name="mypTech" value="fdm" id="mypTechFdm"><span>Filament (FDM)</span></label>
-                    <label class="check"><input type="radio" name="mypTech" value="resin" id="mypTechResin"><span>Resin</span></label>
+                    <label class="check"><input type="radio" name="mypTech" value="fdm" id="mypTechFdm"><span data-i18n="myprinters.dlg.fdm">Filament (FDM)</span></label>
+                    <label class="check"><input type="radio" name="mypTech" value="resin" id="mypTechResin"><span data-i18n="help.dlg.resin">Resin</span></label>
                 </div>
             </fieldset>
 
             <fieldset class="myp-set" id="mypBuild">
-                <legend>Build size (mm)</legend>
+                <legend data-i18n="myprinters.dlg.build">Build size (mm)</legend>
                 <div class="myp-grid three">
-                    <label for="mypWidth"><span>Width</span><input type="text" id="mypWidth" inputmode="decimal" placeholder="220"></label>
-                    <label for="mypDepth"><span>Depth</span><input type="text" id="mypDepth" inputmode="decimal" placeholder="220"></label>
-                    <label for="mypHeight"><span>Height</span><input type="text" id="mypHeight" inputmode="decimal" placeholder="250"></label>
+                    <label for="mypWidth"><span data-i18n="myprinters.dlg.width">Width</span><input type="text" id="mypWidth" inputmode="decimal" placeholder="220"></label>
+                    <label for="mypDepth"><span data-i18n="myprinters.dlg.depth">Depth</span><input type="text" id="mypDepth" inputmode="decimal" placeholder="220"></label>
+                    <label for="mypHeight"><span data-i18n="view.mode.height_map">Height</span><input type="text" id="mypHeight" inputmode="decimal" placeholder="250"></label>
                 </div>
-                <p class="hint">The biggest print it can make, from its specifications.</p>
+                <p class="hint" data-i18n="myprinters.dlg.build_hint">The biggest print it can make, from its specifications.</p>
             </fieldset>
 
             <div class="myp-grid">
-                <label id="mypNozzleField" for="mypNozzle"><span>Nozzle fitted (mm)</span>
+                <label id="mypNozzleField" for="mypNozzle"><span data-i18n="myprinters.dlg.nozzle">Nozzle fitted (mm)</span>
                     <input type="text" id="mypNozzle" inputmode="decimal" placeholder="0.4"></label>
-                <label id="mypPixelField" for="mypPixel"><span>Pixel size (µm)</span>
+                <label id="mypPixelField" for="mypPixel"><span data-i18n="myprinters.dlg.pixel">Pixel size (µm)</span>
                     <input type="text" id="mypPixel" inputmode="decimal" placeholder="22"></label>
-                <label for="mypLayer"><span>Layer height (mm)</span>
+                <label for="mypLayer"><span data-i18n="fur.layer">Layer height (mm)</span>
                     <input type="text" id="mypLayer" inputmode="decimal"></label>
             </div>
             <p class="hint" id="mypUnitHint"></p>
 
             <fieldset class="myp-set" id="mypSpoolsField">
-                <legend>Spools loaded</legend>
-                <p class="hint">The filaments in the printer now. Price is what a 1 kg spool of it costs; leave it empty
+                <legend data-i18n="myprinters.dlg.spools">Spools loaded</legend>
+                <p class="hint" data-i18n="myprinters.dlg.spools_hint">The filaments in the printer now. Price is what a 1 kg spool of it costs; leave it empty
                 to use the printer's price below.</p>
-                <ul class="myp-spools" id="mypSpools" aria-label="Spools loaded"></ul>
-                <p class="hint" id="mypSpoolsNone">No spools listed.</p>
-                <button type="button" class="btn small" id="btnMypSpoolAdd">+ Add a spool</button>
+                <ul class="myp-spools" id="mypSpools" aria-label="Spools loaded" data-i18n-aria-label="myprinters.dlg.spools"></ul>
+                <p class="hint" id="mypSpoolsNone" data-i18n="myprinters.dlg.no_spools">No spools listed.</p>
+                <button type="button" class="btn small" id="btnMypSpoolAdd" data-i18n="myprinters.dlg.add_spool">+ Add a spool</button>
                 <datalist id="mypMaterials"></datalist>
             </fieldset>
 
-            <label class="myp-field" for="mypPrice"><span id="mypPriceLabel">Price of a 1 kg spool</span>
-                <input type="text" id="mypPrice" inputmode="decimal" placeholder="optional" aria-describedby="mypPriceHint"></label>
-            <p class="hint" id="mypPriceHint">Used by Cost and time when its price box is empty.</p>
+            <label class="myp-field" for="mypPrice"><span id="mypPriceLabel" data-i18n="cost.price.kg">Price of a 1 kg spool</span>
+                <input type="text" id="mypPrice" inputmode="decimal" placeholder="optional" data-i18n-placeholder="myprinters.dlg.optional" aria-describedby="mypPriceHint"></label>
+            <p class="hint" id="mypPriceHint" data-i18n="myprinters.dlg.price_hint">Used by Cost and time when its price box is empty.</p>
 
             <p class="myp-error hidden" id="mypError" role="alert"></p>
             <div class="modal-actions">
-                <button type="button" class="btn" id="btnMypBack">Back</button>
-                <button type="submit" class="btn btn-primary" id="btnMypSave">Save</button>
+                <button type="button" class="btn" id="btnMypBack" data-i18n="myp.back">Back</button>
+                <button type="submit" class="btn btn-primary" id="btnMypSave" data-i18n="cost.save">Save</button>
             </div>
         </form>
     </div>
@@ -2598,8 +2598,8 @@
 <!-- Batch fix: which models in a folder, and what to do to each (batch.js) -->
 <div class="modal hidden" id="batchDialog" role="dialog" aria-modal="true" aria-labelledby="batchDialogTitle">
     <div class="modal-card batch-card">
-        <button type="button" class="about-close" id="btnBatchDialogClose" title="Close (Esc)">&times;</button>
-        <h2 id="batchDialogTitle">Batch fix</h2>
+        <button type="button" class="about-close" id="btnBatchDialogClose" title="Close (Esc)" data-i18n-title="common.close_esc">&times;</button>
+        <h2 id="batchDialogTitle" data-i18n="batch.dlg.title">Batch fix</h2>
         <p class="batch-folder mono" id="batchDialogFolder"></p>
 
         <!-- Nothing in the folder to fix -->
@@ -2607,46 +2607,46 @@
             <p class="batch-lead" id="batchNoneText"></p>
             <p class="hint" id="batchNoneHint"></p>
             <div class="modal-actions">
-                <button type="button" class="btn" id="btnBatchNoneClose">Close</button>
-                <button type="button" class="btn btn-primary" id="btnBatchNoneAgain">Choose another folder…</button>
+                <button type="button" class="btn" id="btnBatchNoneClose" data-i18n="common.close">Close</button>
+                <button type="button" class="btn btn-primary" id="btnBatchNoneAgain" data-i18n="batch.dlg.choose_again">Choose another folder…</button>
             </div>
         </div>
 
         <!-- The folder has subfolders with models in them -->
         <div class="batch-step hidden" id="batchScope">
-            <h3>Include subfolders?</h3>
+            <h3 data-i18n="batch.dlg.scope_title">Include subfolders?</h3>
             <p class="batch-lead" id="batchCounts"></p>
             <p class="hint" id="batchScopeNote"></p>
             <div class="modal-actions">
-                <button type="button" class="btn" id="btnBatchScopeCancel">Cancel</button>
-                <button type="button" class="btn" id="btnBatchHere">Only this folder</button>
-                <button type="button" class="btn btn-primary" id="btnBatchAll">Include subfolders</button>
+                <button type="button" class="btn" id="btnBatchScopeCancel" data-i18n="common.cancel">Cancel</button>
+                <button type="button" class="btn" id="btnBatchHere" data-i18n="batch.dlg.only_here">Only this folder</button>
+                <button type="button" class="btn btn-primary" id="btnBatchAll" data-i18n="batch.dlg.with_subfolders">Include subfolders</button>
             </div>
         </div>
 
         <!-- What to do to every model -->
         <div class="batch-step hidden" id="batchOptions">
             <p class="batch-lead" id="batchChosen"></p>
-            <p class="batch-always"><span class="batch-tick" aria-hidden="true">✓</span><span>Repair: holes, wrong-way faces, broken edges <span class="hint">(always)</span></span></p>
-            <label class="check"><input type="checkbox" id="chkBatchSlivers" checked><span>Fix small (sliver) triangles</span></label>
-            <label class="check"><input type="checkbox" id="chkBatchStrict" checked><span>Force watertight as a last resort (softens fine detail)</span></label>
+            <p class="batch-always"><span class="batch-tick" aria-hidden="true">✓</span><span><span data-i18n="batch.dlg.repair">Repair: holes, wrong-way faces, broken edges</span> <span class="hint" data-i18n="batch.dlg.always">(always)</span></span></p>
+            <label class="check"><input type="checkbox" id="chkBatchSlivers" checked><span data-i18n="batch.dlg.slivers">Fix small (sliver) triangles</span></label>
+            <label class="check"><input type="checkbox" id="chkBatchStrict" checked><span data-i18n="batch.dlg.strict">Force watertight as a last resort (softens fine detail)</span></label>
 
             <fieldset class="batch-field">
-                <legend>Reduce polygons</legend>
-                <label class="batch-radio"><input type="radio" name="batchReduce" value="none" id="radBatchReduceNone"><span>None: keep every triangle</span></label>
-                <label class="batch-radio"><input type="radio" name="batchReduce" value="percent" id="radBatchReducePercent"><span>Keep</span>
-                    <input type="number" id="numBatchPercent" min="1" max="99" step="1" value="50" aria-label="Percentage of the triangles to keep"><span>% of the triangles</span></label>
-                <label class="batch-radio"><input type="radio" name="batchReduce" value="faces" id="radBatchReduceFaces"><span>Reduce to</span>
-                    <input type="number" id="numBatchFaces" data-num="wide" min="20" step="1000" value="100000" aria-label="Number of triangles to reduce each model to"><span>triangles</span></label>
-                <p class="hint">Reducing makes smaller files and moves the surface a little. None changes only what is broken.</p>
+                <legend data-i18n="simplify.go">Reduce polygons</legend>
+                <label class="batch-radio"><input type="radio" name="batchReduce" value="none" id="radBatchReduceNone"><span data-i18n="batch.dlg.reduce_none">None: keep every triangle</span></label>
+                <label class="batch-radio"><input type="radio" name="batchReduce" value="percent" id="radBatchReducePercent"><span data-i18n="batch.dlg.keep">Keep</span>
+                    <input type="number" id="numBatchPercent" min="1" max="99" step="1" value="50" aria-label="Percentage of the triangles to keep" data-i18n-aria-label="batch.dlg.percent_label"><span data-i18n="batch.dlg.percent_unit">% of the triangles</span></label>
+                <label class="batch-radio"><input type="radio" name="batchReduce" value="faces" id="radBatchReduceFaces"><span data-i18n="batch.dlg.reduce_to">Reduce to</span>
+                    <input type="number" id="numBatchFaces" data-num="wide" min="20" step="1000" value="100000" aria-label="Number of triangles to reduce each model to" data-i18n-aria-label="batch.dlg.faces_label"><span data-i18n="batch.dlg.faces_unit">triangles</span></label>
+                <p class="hint" data-i18n="batch.dlg.reduce_hint">Reducing makes smaller files and moves the surface a little. None changes only what is broken.</p>
             </fieldset>
 
-            <label class="check"><input type="checkbox" id="chkBatchQuads"><span>Save as quads (OBJ)</span></label>
+            <label class="check"><input type="checkbox" id="chkBatchQuads"><span data-i18n="batch.dlg.quads">Save as quads (OBJ)</span></label>
             <p class="hint batch-sub" id="batchQuadsHint"></p>
             <div class="batch-format">
-                <label for="selBatchFormat">Save as</label>
+                <label for="selBatchFormat" data-i18n="batch.dlg.save_as">Save as</label>
                 <select id="selBatchFormat">
-                    <option value="same">Same as the original</option>
+                    <option value="same" data-i18n="batch.dlg.same_format">Same as the original</option>
                     <option value="stl">STL</option>
                     <option value="3mf">3MF</option>
                     <option value="obj">OBJ</option>
@@ -2654,11 +2654,11 @@
                 </select>
             </div>
             <p class="hint batch-sub" id="batchFormatHint"></p>
-            <p class="batch-note" id="batchNameNote">Saved next to each original as <span class="mono">name-GS-date-time-fixed</span>. Originals are never changed.</p>
+            <p class="batch-note" id="batchNameNote"><span data-i18n="batch.dlg.name_1">Saved next to each original as</span> <span class="mono" data-i18n="batch.dlg.name_pattern">name-GS-date-time-fixed</span><span data-i18n="batch.dlg.name_2">. Originals are never changed.</span></p>
             <p class="batch-error hidden" id="batchStartError" role="alert"></p>
             <div class="modal-actions">
-                <button type="button" class="btn" id="btnBatchCancel">Cancel</button>
-                <button type="button" class="btn btn-primary" id="btnBatchStart">Start</button>
+                <button type="button" class="btn" id="btnBatchCancel" data-i18n="common.cancel">Cancel</button>
+                <button type="button" class="btn btn-primary" id="btnBatchStart" data-i18n="batch.dlg.start">Start</button>
             </div>
         </div>
     </div>
@@ -2666,16 +2666,16 @@
 
 <div class="modal hidden" id="parts">
     <div class="modal-card parts-card">
-        <button class="about-close" id="btnPartsClose" title="Close (Esc)">&times;</button>
+        <button class="about-close" id="btnPartsClose" title="Close (Esc)" data-i18n-title="common.close_esc">&times;</button>
         <h2 id="partsTitle">This file holds several objects</h2>
         <p class="hint" id="partsHint">Choose what to open.</p>
         <div class="parts-list" id="partsList"></div>
         <div class="parts-foot">
-            <button id="btnPartsAll" class="btn small">Select all</button>
+            <button id="btnPartsAll" class="btn small" data-i18n="parts.dlg.select_all">Select all</button>
             <span class="muted" id="partsCount"></span>
             <span class="browser-spacer"></span>
-            <button id="btnPartsCancel" class="btn">Cancel</button>
-            <button id="btnPartsOpen" class="btn btn-primary">Open these</button>
+            <button id="btnPartsCancel" class="btn" data-i18n="common.cancel">Cancel</button>
+            <button id="btnPartsOpen" class="btn btn-primary" data-i18n="parts.dlg.open">Open these</button>
         </div>
     </div>
 </div>
@@ -2686,8 +2686,8 @@
      show it (colour.js openPictureFit). Esc, the close button or a click outside closes it. -->
 <div class="modal hidden" id="pictureFit" role="dialog" aria-modal="true" aria-labelledby="pictureFitTitle" aria-describedby="pictureFitCaption">
     <div class="modal-card picture-fit-card">
-        <button type="button" class="about-close" id="btnPictureFitClose" title="Close (Esc)" aria-label="Close">&times;</button>
-        <h2 id="pictureFitTitle">The model's outline over the picture</h2>
+        <button type="button" class="about-close" id="btnPictureFitClose" title="Close (Esc)" data-i18n-title="common.close_esc" aria-label="Close" data-i18n-aria-label="common.close">&times;</button>
+        <h2 id="pictureFitTitle" data-i18n="colour.picture.over">The model's outline over the picture</h2>
         <img id="pictureFitImage" alt="">
         <p class="hint" id="pictureFitCaption"></p>
     </div>
@@ -2695,15 +2695,15 @@
 
 <div class="modal hidden" id="zipPick" role="dialog" aria-modal="true" aria-labelledby="zipPickTitle" aria-describedby="zipPickHint">
     <div class="modal-card parts-card zip-card">
-        <button type="button" class="about-close" id="btnZipPickClose" title="Close (Esc)" aria-label="Close">&times;</button>
+        <button type="button" class="about-close" id="btnZipPickClose" title="Close (Esc)" data-i18n-title="common.close_esc" aria-label="Close" data-i18n-aria-label="common.close">&times;</button>
         <h2 id="zipPickTitle">This ZIP holds several models</h2>
-        <p class="hint" id="zipPickHint">Choose the one to open.</p>
+        <p class="hint" id="zipPickHint" data-i18n="zip.dlg.hint">Choose the one to open.</p>
         <div class="parts-list zip-list" id="zipPickList" role="radiogroup" aria-labelledby="zipPickTitle"></div>
         <p class="hint zip-skipped hidden" id="zipPickSkipped"></p>
         <div class="parts-foot">
             <span class="browser-spacer"></span>
-            <button type="button" id="btnZipPickCancel" class="btn">Cancel</button>
-            <button type="button" id="btnZipPickOpen" class="btn btn-primary">Open</button>
+            <button type="button" id="btnZipPickCancel" class="btn" data-i18n="common.cancel">Cancel</button>
+            <button type="button" id="btnZipPickOpen" class="btn btn-primary" data-i18n="browser.dlg.open">Open</button>
         </div>
     </div>
 </div>
@@ -2712,18 +2712,18 @@
      and waits here: nothing is downloaded until Open is pressed. -->
 <div class="modal hidden" id="linkOpen" role="dialog" aria-modal="true" aria-labelledby="linkOpenTitle" aria-describedby="linkHint">
     <div class="modal-card link-card">
-        <button type="button" class="about-close" id="btnLinkClose" title="Close (Esc)" aria-label="Close">&times;</button>
-        <h2 id="linkOpenTitle">Open from a link</h2>
-        <label class="link-label" for="linkUrl">Link</label>
+        <button type="button" class="about-close" id="btnLinkClose" title="Close (Esc)" data-i18n-title="common.close_esc" aria-label="Close" data-i18n-aria-label="common.close">&times;</button>
+        <h2 id="linkOpenTitle" data-i18n="link.dlg.title">Open from a link</h2>
+        <label class="link-label" for="linkUrl" data-i18n="link.dlg.label">Link</label>
         <input type="text" id="linkUrl" class="link-url" inputmode="url" placeholder="https://…"
                spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="linkHint linkError">
-        <p class="hint" id="linkHint">A model file or a ZIP of models. On Printables or Thingiverse, right-click the Download button and copy its link.</p>
+        <p class="hint" id="linkHint" data-i18n="link.dlg.hint">A model file or a ZIP of models. On Printables or Thingiverse, right-click the Download button and copy its link.</p>
         <div class="link-bar hidden" id="linkBar" aria-hidden="true"><i></i></div>
         <p class="hint link-progress hidden" id="linkProgress"></p>
         <p class="batch-error hidden" id="linkError" role="alert"></p>
         <div class="modal-actions">
-            <button type="button" class="btn" id="btnLinkCancel">Cancel</button>
-            <button type="button" class="btn btn-primary" id="btnLinkOpen">Open</button>
+            <button type="button" class="btn" id="btnLinkCancel" data-i18n="common.cancel">Cancel</button>
+            <button type="button" class="btn btn-primary" id="btnLinkOpen" data-i18n="browser.dlg.open">Open</button>
         </div>
     </div>
 </div>
@@ -2732,34 +2732,34 @@
      folder box starts watching; Esc closes. -->
 <div class="modal hidden" id="watchFolder" role="dialog" aria-modal="true" aria-labelledby="watchFolderTitle" aria-describedby="watchHint">
     <div class="modal-card link-card watch-card">
-        <button type="button" class="about-close" id="btnWatchClose" title="Close (Esc)" aria-label="Close">&times;</button>
-        <h2 id="watchFolderTitle">Watch a folder</h2>
-        <p class="hint watch-lead" id="watchHint">Every new model saved in this folder while Meshwright is open opens in a tab of its own — point it at ComfyUI's output folder, or where Blender exports.</p>
-        <label class="link-label" for="watchPath">Folder</label>
+        <button type="button" class="about-close" id="btnWatchClose" title="Close (Esc)" data-i18n-title="common.close_esc" aria-label="Close" data-i18n-aria-label="common.close">&times;</button>
+        <h2 id="watchFolderTitle" data-i18n="watch.dlg.title">Watch a folder</h2>
+        <p class="hint watch-lead" id="watchHint" data-i18n="watch.dlg.hint">Every new model saved in this folder while Meshwright is open opens in a tab of its own — point it at ComfyUI's output folder, or where Blender exports.</p>
+        <label class="link-label" for="watchPath" data-i18n="watch.dlg.folder">Folder</label>
         <div class="watch-row">
-            <input type="text" id="watchPath" class="link-url" placeholder="e.g. D:\ComfyUI\output"
+            <input type="text" id="watchPath" class="link-url" placeholder="e.g. D:\ComfyUI\output" data-i18n-placeholder="watch.dlg.folder_placeholder"
                    spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="watchState watchError">
-            <button type="button" class="btn" id="btnWatchChoose" title="Pick the folder in Windows' folder dialog">Choose…</button>
+            <button type="button" class="btn" id="btnWatchChoose" title="Pick the folder in Windows' folder dialog" data-i18n-title="watch.dlg.choose_tip" data-i18n="watch.dlg.choose">Choose…</button>
         </div>
-        <label class="check watch-sub"><input type="checkbox" id="watchSub"><span>Include subfolders (3 levels)</span></label>
+        <label class="check watch-sub"><input type="checkbox" id="watchSub"><span data-i18n="watch.dlg.subfolders">Include subfolders (3 levels)</span></label>
         <p class="hint watch-state" id="watchState" aria-live="polite"></p>
         <p class="batch-error hidden" id="watchError" role="alert"></p>
         <div class="modal-actions">
-            <button type="button" class="btn hidden" id="btnWatchStop">Stop watching</button>
+            <button type="button" class="btn hidden" id="btnWatchStop" data-i18n="watch.dlg.stop">Stop watching</button>
             <span class="browser-spacer"></span>
-            <button type="button" class="btn" id="btnWatchCancel">Close</button>
-            <button type="button" class="btn btn-primary" id="btnWatchStart">Watch</button>
+            <button type="button" class="btn" id="btnWatchCancel" data-i18n="common.close">Close</button>
+            <button type="button" class="btn btn-primary" id="btnWatchStart" data-i18n="watch.dlg.start">Watch</button>
         </div>
 
         <section class="watch-send" aria-labelledby="receiveTitle">
-            <h3 id="receiveTitle">Send to Meshwright from ComfyUI</h3>
+            <h3 id="receiveTitle" data-i18n="watch.dlg.receive_title">Send to Meshwright from ComfyUI</h3>
             <div class="watch-receive">
-                <label class="check"><input type="checkbox" id="receiveOn"><span>Let ComfyUI and AI assistants send models to this window</span></label>
+                <label class="check"><input type="checkbox" id="receiveOn"><span data-i18n="watch.dlg.receive_on">Let ComfyUI and AI assistants send models to this window</span></label>
                 <span class="watch-receive-state" id="receiveState" aria-live="polite"></span>
             </div>
             <p class="hint" id="receiveNote"></p>
-            <p class="hint">Add the Send to Meshwright 📤 node to your workflow. Installed the ComfyUI nodes before 2.11? Install them again to get it.</p>
-            <button type="button" class="btn small" id="btnReceiveInstall">Install the ComfyUI nodes…</button>
+            <p class="hint" data-i18n="watch.dlg.receive_hint">Add the Send to Meshwright 📤 node to your workflow. Installed the ComfyUI nodes before 2.11? Install them again to get it.</p>
+            <button type="button" class="btn small" id="btnReceiveInstall" data-i18n="watch.dlg.install">Install the ComfyUI nodes…</button>
         </section>
     </div>
 </div>
@@ -2767,21 +2767,21 @@
 <div class="modal hidden" id="browser">
     <div class="modal-card browser-card">
         <div class="browser-head">
-            <h2>Open model</h2>
-            <p class="hint browse-hint-folder">Pick a file to see what is in it before it is opened.</p>
-            <p class="hint browse-hint-history">Click a model to open it again. Folders and drives are on the left.</p>
+            <h2 data-i18n="browser.dlg.title">Open model</h2>
+            <p class="hint browse-hint-folder" data-i18n="browser.dlg.hint_folder">Pick a file to see what is in it before it is opened.</p>
+            <p class="hint browse-hint-history" data-i18n="browser.dlg.hint_history">Click a model to open it again. Folders and drives are on the left.</p>
             <div class="browser-head-actions">
-                <button id="btnBrowseLink" class="btn small" title="Download a model, or a ZIP of models, from a web link">From a link…</button>
-                <button id="btnBrowseWatch" class="btn small" title="Open every new model saved in a folder by itself, such as ComfyUI's output folder">Watch a folder…</button>
-                <button id="btnBrowseWindows" class="btn small" title="Use the standard Windows file dialog instead">Windows dialog…</button>
-                <button class="about-close" id="btnBrowserClose" title="Close (Esc)">&times;</button>
+                <button id="btnBrowseLink" class="btn small" title="Download a model, or a ZIP of models, from a web link" data-i18n-title="chrome.empty_link_tip" data-i18n="browser.dlg.link">From a link…</button>
+                <button id="btnBrowseWatch" class="btn small" title="Open every new model saved in a folder by itself, such as ComfyUI's output folder" data-i18n-title="browser.dlg.watch_tip" data-i18n="browser.dlg.watch">Watch a folder…</button>
+                <button id="btnBrowseWindows" class="btn small" title="Use the standard Windows file dialog instead" data-i18n-title="browser.dlg.windows_tip" data-i18n="browser.dlg.windows">Windows dialog…</button>
+                <button class="about-close" id="btnBrowserClose" title="Close (Esc)" data-i18n-title="common.close_esc">&times;</button>
             </div>
         </div>
 
         <div class="browser-bar">
-            <button id="btnBrowseUp" class="btn small" title="Up one folder (Backspace)">&uarr;</button>
+            <button id="btnBrowseUp" class="btn small" title="Up one folder (Backspace)" data-i18n-title="browser.dlg.up_tip">&uarr;</button>
             <div class="crumbs" id="browserCrumbs"></div>
-            <input type="text" id="browserFilter" class="browser-filter" placeholder="Filter by name" spellcheck="false">
+            <input type="text" id="browserFilter" class="browser-filter" placeholder="Filter by name" data-i18n-placeholder="browser.dlg.filter" spellcheck="false">
         </div>
 
         <div class="browser-body">
@@ -2791,33 +2791,33 @@
         </div>
 
         <div class="browser-foot">
-            <label class="check"><input type="checkbox" id="browserShowAll"><span>Show every file</span></label>
+            <label class="check"><input type="checkbox" id="browserShowAll"><span data-i18n="browser.dlg.show_all">Show every file</span></label>
             <span class="muted" id="browserCount"></span>
-            <button id="btnBrowserClearHistory" class="btn small hidden" title="Empties this list. Your files are not touched.">Clear history</button>
+            <button id="btnBrowserClearHistory" class="btn small hidden" title="Empties this list. Your files are not touched." data-i18n-title="browser.dlg.clear_tip" data-i18n="browser.clear_history">Clear history</button>
             <span class="browser-spacer"></span>
-            <button id="btnBrowserCancel" class="btn">Cancel</button>
-            <button id="btnBrowserOpen" class="btn btn-primary" disabled>Open</button>
+            <button id="btnBrowserCancel" class="btn" data-i18n="common.cancel">Cancel</button>
+            <button id="btnBrowserOpen" class="btn btn-primary" data-i18n="browser.dlg.open" disabled>Open</button>
         </div>
     </div>
 </div>
 
 <div class="modal hidden" id="uvModal">
     <div class="modal-card uv-card">
-        <button class="about-close" id="btnUvClose" title="Close (Esc)">&times;</button>
+        <button class="about-close" id="btnUvClose" title="Close (Esc)" data-i18n-title="common.close_esc">&times;</button>
         <div class="uv-modal-head">
-            <h2>2D UV Island Unfold View</h2>
-            <p class="hint">Inspect UV coordinates, seam borders, and channel overlays. Scroll to zoom, drag to pan, double-click to reset.</p>
+            <h2 data-i18n="view.uv_tip">2D UV Island Unfold View</h2>
+            <p class="hint" data-i18n="uv.dlg.hint">Inspect UV coordinates, seam borders, and channel overlays. Scroll to zoom, drag to pan, double-click to reset.</p>
         </div>
         <div class="uv-toolbar">
             <div class="seg small" id="uvChannelSeg">
-                <button data-uvchannel="none" class="active">Grid</button>
-                <button data-uvchannel="albedo">Albedo</button>
-                <button data-uvchannel="normal">Normal</button>
-                <button data-uvchannel="roughness">Roughness</button>
-                <button data-uvchannel="metallic">Metallic</button>
+                <button data-uvchannel="none" class="active" data-i18n="uv.dlg.grid">Grid</button>
+                <button data-uvchannel="albedo" data-i18n="view.mode.albedo">Albedo</button>
+                <button data-uvchannel="normal" data-i18n="view.mode.normal_map">Normal</button>
+                <button data-uvchannel="roughness" data-i18n="texture.roughness">Roughness</button>
+                <button data-uvchannel="metallic" data-i18n="texture.metallic">Metallic</button>
                 <button data-uvchannel="ao">AO</button>
             </div>
-            <button id="btnExportUvWireframe" class="btn small">Export UV Guide PNG</button>
+            <button id="btnExportUvWireframe" class="btn small" data-i18n="uv.dlg.export">Export UV Guide PNG</button>
         </div>
         <p class="hint uv-hint hidden" id="uvHint"></p>
         <div class="uv-canvas-box">

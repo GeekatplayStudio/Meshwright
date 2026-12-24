@@ -26,22 +26,29 @@
     const KEEP_MAX = 40;        // strips remembered: the newest ones
     const STEPS_MAX = 20, SAID_MAX = 12;
     const LOOSE = 'all loose', TIGHT = 'all tight';
-    // As fit_strip names them. `best`: how to tell which one it is, in the hand.
-    const PUSH = 'Press the number of the one that goes together with a push of the hand and does not wobble.';
-    const CLICK = 'Press the number of the one that clicks in without forcing it and is not loose once it is in.';
+    const t = (key, params) => window.t(key, params);
+    // As fit_strip names them. `best`: how to tell which one it is, in the hand. `one`: the
+    // joint after "the strip for the…" (in Russian the form that follows «для»). Getters, so
+    // they are said in the language in use whenever they are read.
+    const PUSH = () => t('strip.best_push');
+    const CLICK = () => t('strip.best_click');
     const JOINTS = {
-        tab: { label: 'Locking tab', one: 'locking tab', best: PUSH },
-        pin: { label: 'Pin', one: 'pin', best: PUSH },
-        dowel: { label: 'Dowel', one: 'dowel', best: PUSH },
-        snap: { label: 'Snap pin', one: 'snap pin', best: CLICK },
-        ball: { label: 'Ball joint', one: 'ball joint', best: CLICK },
-        posable_hold: { label: 'Posable ball: Poseable', one: 'posable ball (Poseable fit)',
-            best: 'Press the number of the one that still turns by hand and stays best where you leave it.' },
-        posable_free: { label: 'Posable ball: Free', one: 'posable ball (Free fit)',
-            best: 'Press the number of the one that swings easily and does not come out by itself.' },
+        tab: { get label() { return t('strip.joint_tab'); }, get one() { return t('strip.one_tab'); }, get best() { return PUSH(); } },
+        pin: { get label() { return t('strip.joint_pin'); }, get one() { return t('strip.one_pin'); }, get best() { return PUSH(); } },
+        dowel: { get label() { return t('strip.joint_dowel'); }, get one() { return t('strip.one_dowel'); }, get best() { return PUSH(); } },
+        snap: { get label() { return t('strip.joint_snap'); }, get one() { return t('strip.one_snap'); }, get best() { return CLICK(); } },
+        ball: { get label() { return t('strip.joint_ball'); }, get one() { return t('strip.one_ball'); }, get best() { return CLICK(); } },
+        posable_hold: { get label() { return t('strip.joint_posable_hold'); }, get one() { return t('strip.one_posable_hold'); },
+            get best() { return t('strip.best_posable_hold'); } },
+        posable_free: { get label() { return t('strip.joint_posable_free'); }, get one() { return t('strip.one_posable_free'); },
+            get best() { return t('strip.best_posable_free'); } },
     };
     const KINDS = Object.keys(JOINTS);
-    const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const MONTHS = () => [t('strip.month_1'), t('strip.month_2'), t('strip.month_3'), t('strip.month_4'),
+        t('strip.month_5'), t('strip.month_6'), t('strip.month_7'), t('strip.month_8'), t('strip.month_9'),
+        t('strip.month_10'), t('strip.month_11'), t('strip.month_12')];
+    /* logic.num as the person reads it, with the language's own decimal mark. */
+    const shown = v => logic.num(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
 
     const words = s => (typeof s === 'string' ? s.trim() : '');
     const length = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -118,16 +125,16 @@
 
         /* What to do with the printed strip: the engine's own words, from what the strip has on it
            (that it is to be printed is said above), or, for a strip made before they were kept, ours. */
-        howTo(strip) { return strip.how.replace(/^Print .+?\. (?=It has )/, '') || `Try each joint on the strip. ${JOINTS[strip.kind].best}`; },
+        howTo(strip) { return strip.how.replace(/^Print .+?\. (?=It has )/, '') || t('strip.try_each', { best: JOINTS[strip.kind].best }); },
 
         /* What to know about printing it. One peg for all the holes is already in `how`. */
         printNotes(strip) { return strip.notes.filter(n => !(strip.how && /^There is one peg for all the holes/.test(n))); },
 
         fallback(strip, answer, res) {
             if (length(res.clearance_mm)) {
-                return `${logic.num(res.clearance_mm)} mm is now the gap for the ${JOINTS[strip.kind].one} on this printer.`;
+                return t('strip.gap_now_for', { mm: shown(res.clearance_mm), joint: JOINTS[strip.kind].one });
             }
-            return gaps(res.next_steps) ? 'None of these gaps suits. Try the next strip.' : 'Your answer is kept.';
+            return gaps(res.next_steps) ? t('strip.none_suits') : t('strip.answer_kept');
         },
 
         /* What fit_strip is to put in the middle: the middle of the gaps to try next; those of the
@@ -148,13 +155,14 @@
             const at = `${String(a.getHours()).padStart(2, '0')}:${String(a.getMinutes()).padStart(2, '0')}`;
             const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
             const days = Math.round((day(b) - day(a)) / 86400000);
-            if (days === 0) return `today at ${at}`;
-            if (days === 1) return `yesterday at ${at}`;
-            return `on ${a.getDate()} ${MONTHS[a.getMonth()]}${a.getFullYear() === b.getFullYear() ? '' : ` ${a.getFullYear()}`} at ${at}`;
+            if (days === 0) return t('strip.today_at', { at });
+            if (days === 1) return t('strip.yesterday_at', { at });
+            const date = { day: a.getDate(), month: MONTHS()[a.getMonth()], year: a.getFullYear(), at };
+            return a.getFullYear() === b.getFullYear() ? t('strip.on_day_at', date) : t('strip.on_day_year_at', date);
         },
 
         about(strip, now) {
-            return `This is about the ${JOINTS[strip.kind].one} strip for ${strip.name || 'this printer'}, made ${logic.when(strip.made, now)}.`;
+            return t('strip.about', { joint: JOINTS[strip.kind].one, printer: strip.name || t('strip.this_printer'), when: logic.when(strip.made, now) });
         },
 
         /* The gap used now: what the engine says is in use (fit_strip_current), or, until it has said,
@@ -162,28 +170,28 @@
         gapLine(strip, kind, inUse) {
             const joint = JOINTS[kind].one;
             if (inUse && length(inUse.mm)) {
-                return `Gap used now for the ${joint}: ${logic.num(inUse.mm)} mm on each side${inUse.remembered ? ', from your test strip' : ', the usual one'}.`;
+                return inUse.remembered ? t('strip.gap_used_strip', { joint, mm: shown(inUse.mm) })
+                    : t('strip.gap_used_usual', { joint, mm: shown(inUse.mm) });
             }
-            return strip && strip.gap !== null ? `Gap used now for the ${joint}: ${logic.num(strip.gap)} mm on each side.`
-                : `Gap used now for the ${joint}: the usual one, until a strip tells what suits your printer.`;
+            return strip && strip.gap !== null ? t('strip.gap_used', { joint, mm: shown(strip.gap) })
+                : t('strip.gap_used_none', { joint });
         },
 
-        numbers(strip) { return strip.steps.map((mm, i) => ({ answer: i + 1, gap: `${logic.num(mm)} mm` })); },
+        numbers(strip) { return strip.steps.map((mm, i) => ({ answer: i + 1, gap: t('strip.gap_mm', { mm: shown(mm) }) })); },
 
         answerWords(strip) {
-            if (strip.answer === LOOSE) return 'You said: all too loose.';
-            if (strip.answer === TIGHT) return 'You said: all too tight.';
-            return `You said: number ${strip.answer}, ${logic.num(strip.steps[strip.answer - 1])} mm.`;
+            if (strip.answer === LOOSE) return t('strip.said_loose');
+            if (strip.answer === TIGHT) return t('strip.said_tight');
+            return t('strip.said_number', { n: strip.answer, mm: shown(strip.steps[strip.answer - 1]) });
         },
 
         makeLabel(strip) {
-            return !strip ? 'Make the strip' : strip.answer === null ? 'Make this strip again' : 'Make another strip';
+            return !strip ? t('strip.make') : strip.answer === null ? t('strip.make_again') : t('strip.make_another');
         },
 
         openedLine(file) {
             const name = words(file).split(/[\\/]/).pop();
-            return `The strip is open in its own tab${name ? `, ${name}` : ''}. Save it or open it in your slicer like any model. `
-                + 'When it is printed, come back here: this is kept, even after you close Meshwright.';
+            return name ? t('strip.opened_named', { name }) : t('strip.opened');
         },
 
         /* Strips not answered yet, other than the one shown: the newest first, three at most.
@@ -194,8 +202,8 @@
                 .filter(s => !listed || !listed.length || s.printer === printerId || listed.includes(s.printer))
                 .sort((a, b) => b.made - a.made).slice(0, 3)
                 .map(s => ({ kind: s.kind, here: s.printer === printerId,
-                    text: `Also waiting for an answer: the ${JOINTS[s.kind].one} strip for ${s.name || 'another printer'}, made ${logic.when(s.made, now)}.`
-                        + (s.printer === printerId ? '' : ' Choose that printer to answer.') }));
+                    text: t('strip.also_waiting', { joint: JOINTS[s.kind].one, printer: s.name || t('strip.another_printer'), when: logic.when(s.made, now) })
+                        + (s.printer === printerId ? '' : ' ' + t('strip.choose_that_printer')) }));
         },
     };
 
@@ -215,7 +223,7 @@
         const p = window.meshwrightPrinter && window.meshwrightPrinter.current ? window.meshwrightPrinter.current() : null;
         return p && p.id ? p : null;
     };
-    const MISSING = 'This needs a newer version of Meshwright. Close Meshwright and open it again to finish the update.';
+    const MISSING = () => t('strip.missing');
 
     let kept = logic.read(null);
     let busy = '';              // 'make' or 'answer'
@@ -271,9 +279,9 @@
 
         $('stripKind').value = kept.kind;
         $('stripKind').disabled = !!busy;
-        putText($('stripPrinter'), printer ? `For your ${printer.name}` : 'No printer chosen yet.');
-        putText($('btnStripPrinter'), printer ? 'Change printer' : 'Choose printer');
-        putText($('stripGap'), printer ? logic.gapLine(strip, kept.kind, inUse.printer === printer.id ? inUse.gaps[kept.kind] : null) : 'Choose your printer in Print check first: the gap is kept for that printer.');
+        putText($('stripPrinter'), printer ? t('strip.for_printer', { printer: printer.name }) : t('strip.no_printer'));
+        putText($('btnStripPrinter'), printer ? t('common.change_printer') : t('strip.choose_printer'));
+        putText($('stripGap'), printer ? logic.gapLine(strip, kept.kind, inUse.printer === printer.id ? inUse.gaps[kept.kind] : null) : t('strip.choose_printer_first'));
 
         const used = printer && inUse.printer === printer.id ? inUse.gaps[kept.kind] : null;
         $('btnStripUsual').classList.toggle('hidden', !used || !used.remembered || !ready);
@@ -284,8 +292,8 @@
         make.disabled = !printer || !ready || !!busy;
         make.classList.toggle('hidden', next || asking);
         make.classList.toggle('btn-primary', !strip);
-        putText(make, busy === 'make' ? 'Making the strip…' : logic.makeLabel(strip));
-        putText($('stripState'), message || (hasApi && !ready ? MISSING : ''));
+        putText(make, busy === 'make' ? t('strip.making') : logic.makeLabel(strip));
+        putText($('stripState'), message || (hasApi && !ready ? MISSING() : ''));
         putText($('stripError'), error);
         $('stripError').classList.toggle('hidden', !error);
 
@@ -304,13 +312,13 @@
         if (box.dataset.sign === sign) return;
         box.dataset.sign = sign;
         const html = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-        box.innerHTML = warnings.map(w => `<div class="print-doubt cut-result-note"><strong>Check this. </strong>${html(w)}</div>`).join('')
-            + (notes.length ? `<ul aria-label="Printing the strip">${notes.map(n => `<li>${html(n)}</li>`).join('')}</ul>` : '');
+        box.innerHTML = warnings.map(w => `<div class="print-doubt cut-result-note"><strong>${html(t('strip.check_this'))} </strong>${html(w)}</div>`).join('')
+            + (notes.length ? `<ul aria-label="${html(t('strip.printing_aria'))}">${notes.map(n => `<li>${html(n)}</li>`).join('')}</ul>` : '');
     }
 
     function renderAnswer(strip, next, now) {
         const ask = strip.answer === null || asking;
-        putText($('stripAnswerTitle'), ask ? 'I have printed it' : 'Your answer');
+        putText($('stripAnswerTitle'), ask ? t('strip.printed_it') : t('strip.your_answer'));
         putText($('stripAbout'), logic.about(strip, now));
         $('stripAsk').classList.toggle('hidden', !ask);
         $('stripSaid').classList.toggle('hidden', ask);
@@ -318,7 +326,7 @@
         const list = $('stripNumbers'), sign = JSON.stringify(strip.steps);
         if (list.dataset.sign !== sign) {
             list.dataset.sign = sign;
-            list.innerHTML = logic.numbers(strip).map(n => `<button type="button" class="btn" data-answer="${n.answer}" aria-label="Number ${n.answer}, ${n.gap}">`
+            list.innerHTML = logic.numbers(strip).map(n => `<button type="button" class="btn" data-answer="${n.answer}" aria-label="${t('strip.number_aria', { n: n.answer, gap: n.gap })}">`
                 + `<strong>${n.answer}</strong><span>${n.gap}</span></button>`).join('');
         }
         $('stripAsk').querySelectorAll('button[data-answer]').forEach(b => {
@@ -329,7 +337,7 @@
         putText($('stripMessage'), `${logic.answerWords(strip)} ${logic.answerSaid(strip.message)}`);
         $('btnStripNext').classList.toggle('hidden', !next);
         $('btnStripNext').disabled = !!busy || !bridge('fit_strip');
-        putText($('btnStripNext'), busy === 'make' ? 'Making the strip…' : 'Make the next strip');
+        putText($('btnStripNext'), busy === 'make' ? t('strip.making') : t('strip.make_next'));
         $('btnStripAgain').disabled = !!busy;
     }
 
@@ -350,7 +358,7 @@
                 b.type = 'button';
                 b.className = 'link';
                 b.dataset.kind = row.kind;
-                b.textContent = 'Answer it';
+                b.textContent = t('strip.answer_it');
                 li.append(' ', b);
             }
             list.append(li);
@@ -373,13 +381,13 @@
         try {
             const res = await fn(kind, printer.id, centre);
             if (!res || !res.success || !gaps(res.steps) || !words(res.file)) {
-                fail(words(res && res.error) || 'The strip could not be made. Try again.');
+                fail(words(res && res.error) || t('strip.make_failed'));
                 return;
             }
             // A tab of its own whatever is on screen, and always in millimetres, whatever that model is made in.
             const opened = await app().load(res.file, 'incoming', { unit: 'mm' });
             if (!opened || !opened.opened) {
-                fail(`The strip was made but could not be opened. ${words(opened && opened.error) || 'Try again.'}`);
+                fail(t('strip.open_failed', { error: words(opened && opened.error) || t('strip.try_again') }));
                 return;
             }
             // A printer that was only a guess is theirs now: they made a strip for it.
@@ -390,7 +398,7 @@
             save(logic.key(printer.id, kind));
             if (here() === logic.key(printer.id, kind)) say(logic.openedLine(res.file));
         } catch (e) {
-            fail(`The strip could not be made: ${e && e.message ? e.message : e}. Try again.`);
+            fail(t('strip.make_error', { error: e && e.message ? e.message : e }));
         } finally {
             busy = '';
             render();
@@ -425,9 +433,9 @@
                 inUse = { printer: '', gaps: {} };
                 askInUse();
                 gapsChanged(kind);
-            } else wrong = words(res && res.error) || 'The gap could not be changed. Try again.';
+            } else wrong = words(res && res.error) || t('strip.gap_failed');
         } catch (e) {
-            wrong = `The gap could not be changed: ${e && e.message ? e.message : e}. Try again.`;
+            wrong = t('strip.gap_error', { error: e && e.message ? e.message : e });
         } finally {
             busy = '';
             if (here() === key) say(wrong || text, !!wrong);
@@ -454,9 +462,9 @@
                 inUse = { printer: '', gaps: {} };
                 askInUse();
                 if (length(res.clearance_mm)) gapsChanged(strip.kind);
-            } else wrong = words(res && res.error) || 'Your answer could not be kept. Press the number again.';
+            } else wrong = words(res && res.error) || t('strip.answer_failed');
         } catch (e) {
-            wrong = `Your answer could not be kept: ${e && e.message ? e.message : e}. Press the number again.`;
+            wrong = t('strip.answer_error', { error: e && e.message ? e.message : e });
         } finally {
             busy = '';
             if (wrong) { if (here() === key) say(wrong, true); else if (app().setStatus) app().setStatus(wrong, 'error', 8000); }

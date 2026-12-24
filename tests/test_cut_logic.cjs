@@ -10,9 +10,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');   // the words, in English
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/js/cut.js'), 'utf8');
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightCut;
 const plain = v => JSON.parse(JSON.stringify(v));   // out of the vm context, so arrays compare as arrays
@@ -797,7 +798,7 @@ test('every element the card uses is on the page, and Fit your printer sits unde
     // model is open, its boxes put away until it is ticked.
     assert.ok(inSplit('id="cutJoinRow"') < inSplit('id="cutLabelRow"') && inSplit('id="cutLabelRow"') < inSplit('id="btnCut"'));
     assert.match(split, /<input type="checkbox" id="cutLabel" disabled[^>]*><span[^>]*>Label both cut faces<\/span>/);
-    assert.match(split, /id="cutLabelHint">The same letters are cut into both faces, so you can tell which go together\. They are cut in, not raised, so the faces still meet flat\.</);
+    assert.match(split, /id="cutLabelHint"[^>]*>The same letters are cut into both faces, so you can tell which go together\. They are cut in, not raised, so the faces still meet flat\.</);
     assert.match(split, /class="cut-label-more hidden" id="cutLabelMore"/);
     assert.match(split, /<span[^>]*>Label<\/span>\s*<input type="text" id="cutLabelText" maxlength="8" placeholder="Auto: A, B, C…" disabled/);
     assert.match(split, /<span[^>]*>Letter size \(mm\)<\/span>\s*<input type="number" id="cutLabelSize"[^>]*placeholder="Auto" disabled/);

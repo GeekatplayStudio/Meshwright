@@ -18,8 +18,12 @@
 
     const MOST = 8;                       // engine/knowledge.py MAX_COMPARED
     const KEPT = 'meshwright.knowledge';
-    const DIRECTION = { flat: 'printed lying flat', 'on edge': 'printed on its long edge', upright: 'printed standing: pulls the layers apart' };
-    const SOURCE = { 'maker sheet': "the maker's data sheet", 'maker page': "the maker's web page", 'copy of maker sheet': "a shop's copy of the maker's data sheet" };
+    // The engine's words for how a piece was printed and where a figure comes from: the message for each.
+    const DIRECTION = { flat: 'kn.direction.flat', 'on edge': 'kn.direction.edge', upright: 'kn.direction.upright' };
+    const SOURCE = { 'maker sheet': 'kn.source.sheet', 'maker page': 'kn.source.page', 'copy of maker sheet': 'kn.source.copy' };
+    const L = () => window.meshwrightI18n;
+    const t = (key, params) => L().t(key, params);
+    const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
     const logic = {
         MOST,
@@ -31,9 +35,11 @@
             if (Math.abs(n) >= 1e6) {
                 const p = Math.floor(Math.log10(Math.abs(n)));
                 const m = Math.round((n / 10 ** p) * 10) / 10;
-                return m === 1 ? `10^${p}` : `${m} × 10^${p}`;
+                const lang = L().language();
+                return m === 1 ? `10^${p}` : `${lang === 'en' ? m : m.toLocaleString(lang)} × 10^${p}`;
             }
-            return n.toLocaleString('en-GB', { maximumFractionDigits: 3 });
+            const lang = L().language();
+            return n.toLocaleString(lang === 'en' ? 'en-GB' : lang, { maximumFractionDigits: 3 });
         },
 
         /* A figure as a person reads it: "49.8 ± 0.4 MPa", "190 to 230 °C", "over 700 %". */
@@ -43,9 +49,9 @@
             // Words may name their unit themselves: "1.75, 2.85" needs one, "1.75 mm only" does not.
             if (fig.text != null) return /\d$/.test(fig.text) && !fig.text.includes(unit.trim() || '\n') ? `${fig.text}${unit}` : String(fig.text);
             const n = logic.number;
-            if (fig.min != null && fig.max != null) return `${n(fig.min)} to ${n(fig.max)}${unit}`;
-            if (fig.min != null) return `${n(fig.min)}${unit} or more`;
-            if (fig.max != null) return `${n(fig.max)}${unit} or less`;
+            if (fig.min != null && fig.max != null) return t('kn.range', { min: n(fig.min), max: n(fig.max), unit });
+            if (fig.min != null) return t('kn.or_more', { value: `${n(fig.min)}${unit}` });
+            if (fig.max != null) return t('kn.or_less', { value: `${n(fig.max)}${unit}` });
             return `${n(fig.value)}${fig.pm != null ? ` ± ${n(fig.pm)}` : ''}${unit}`;
         },
 
@@ -53,8 +59,8 @@
         how(fig, field) {
             if (!fig) return '';
             const parts = [];
-            if (field && field.test) parts.push(fig.test || 'test not named');
-            if (fig.direction) parts.push(DIRECTION[fig.direction] || fig.direction);
+            if (field && field.test) parts.push(fig.test || t('kn.untested'));
+            if (fig.direction) parts.push(own(DIRECTION, fig.direction) ? t(DIRECTION[fig.direction]) : fig.direction);
             else if (fig.specimen) parts.push(fig.specimen);
             if (fig.state) parts.push(fig.state);
             if (fig.load) parts.push(fig.load);
@@ -140,12 +146,16 @@
         coverage(c) {
             if (!c) return '';
             const n = logic.number;
-            return `${n(c.products)} products (${n(c.filaments)} filaments, ${n(c.resins)} resins) from ${n(c.makers)} makers, with ${n(c.figures)} figures, each with its source.`;
+            const count = (key, v) => t(key, { count: Number(v), n: n(v) });
+            return t('kn.coverage', { products: count('kn.count.products', c.products), filaments: count('kn.count.filaments', c.filaments),
+                resins: count('kn.count.resins', c.resins), makers: count('kn.count.makers', c.makers),
+                figures: count('kn.count.figures', c.figures) });
         },
 
         source(s) {
             if (!s) return '';
-            return [SOURCE[s.kind] || s.kind, s.version ? `version ${s.version}` : '', s.checked ? `read ${s.checked}` : ''].filter(Boolean).join(', ');
+            return [own(SOURCE, s.kind) ? t(SOURCE[s.kind]) : s.kind, s.version ? t('kn.version', { version: s.version }) : '',
+                s.checked ? t('kn.checked', { date: s.checked }) : ''].filter(Boolean).join(', ');
         },
     };
 
@@ -176,13 +186,13 @@
     const filters = () => ({ search: $('knSearch').value, form: $('knForm').value, type: $('knType').value, maker: $('knMaker').value });
 
     function link(url, words) {
-        return `<a href="${text(url)}" data-url="${text(url)}" title="Opens in your web browser: ${text(url)}">${text(words)}</a>`;
+        return `<a href="${text(url)}" data-url="${text(url)}" title="${text(t('common.opens_in_browser'))}: ${text(url)}">${text(words)}</a>`;
     }
     const list = (title, items, cls = '') => (items && items.length
-        ? `<section class="${cls}"><h4>${title}</h4><ul>${items.map(x => `<li>${text(x)}</li>`).join('')}</ul></section>` : '');
+        ? `<section class="${cls}"><h4>${text(title)}</h4><ul>${items.map(x => `<li>${text(x)}</li>`).join('')}</ul></section>` : '');
 
     function tick(p) {
-        return `<label class="check kn-tick"><input type="checkbox" data-compare="${text(p.id)}" ${chosen.includes(p.id) ? 'checked' : ''}><span>Compare</span></label>`;
+        return `<label class="check kn-tick"><input type="checkbox" data-compare="${text(p.id)}" ${chosen.includes(p.id) ? 'checked' : ''}><span>${text(t('kn.compare'))}</span></label>`;
     }
 
     /* ---------------------------------------------------------------- the guide */
@@ -190,30 +200,30 @@
         const families = logic.families(data.types, filters());
         $('knList').innerHTML = families.map(f => `<h4>${text(f.name)}</h4>${f.types.map(t =>
             `<button type="button" data-kind="${text(t.id)}" ${t.id === kind ? 'aria-current="true"' : ''}>${text(t.name)}</button>`).join('')}`).join('')
-            || '<p class="kn-none">Nothing matches. Try a shorter word, or clear the search.</p>';
+            || `<p class="kn-none">${text(t('kn.none_kinds'))}</p>`;
     }
 
     function drawKind() {
-        const t = types[kind];
-        if (!t) return;
-        const made = data.products.filter(p => p.type === t.id);
-        const spread = data.typical[t.id] || [];
+        const type = types[kind];
+        if (!type) return;
+        const made = data.products.filter(p => p.type === type.id);
+        const spread = data.typical[type.id] || [];
         const range = s => { const f = fields[s.field]; return logic.value(s.low === s.high ? { value: s.low } : { min: s.low, max: s.high }, f); };
         $('knPage').innerHTML = `
-            <h3>${text(t.name)}</h3>
-            ${(t.also || []).length ? `<p class="kn-also">Also sold as: ${t.also.map(text).join(', ')}</p>` : ''}
-            <p class="kn-lead">${text(t.summary)}</p>
-            <div class="kn-pair">${list('Good for', t.good_for)}${list('Not for', t.avoid_for)}</div>
-            <div class="kn-pair">${list('Benefits', t.benefits, 'kn-plus')}${list('Drawbacks', t.drawbacks, 'kn-minus')}</div>
-            ${list('How to print it', t.how_to_print)}
-            ${list('Safety', t.safety, 'kn-safety')}
-            ${spread.length ? `<section><h4>What our products of this kind show</h4>
+            <h3>${text(type.name)}</h3>
+            ${(type.also || []).length ? `<p class="kn-also">${text(t('kn.also', { list: type.also.join(', ') }))}</p>` : ''}
+            <p class="kn-lead">${text(type.summary)}</p>
+            <div class="kn-pair">${list(t('kn.good_for'), type.good_for)}${list(t('kn.not_for'), type.avoid_for)}</div>
+            <div class="kn-pair">${list(t('kn.benefits'), type.benefits, 'kn-plus')}${list(t('kn.drawbacks'), type.drawbacks, 'kn-minus')}</div>
+            ${list(t('kn.how_to_print'), type.how_to_print)}
+            ${list(t('kn.safety'), type.safety, 'kn-safety')}
+            ${spread.length ? `<section><h4>${text(t('kn.spread'))}</h4>
                 <table class="kn-spread"><tbody>${spread.map(s => `<tr><th scope="row">${text(fields[s.field].label)}</th>
-                <td>${shown(range(s))}</td><td class="kn-how">${text([s.test, `${s.products} products`].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table></section>` : ''}
-            <section><h4>Products of this kind</h4>${made.length ? `<ul class="kn-products">${made.map(p =>
+                <td>${shown(range(s))}</td><td class="kn-how">${text([s.test, t('kn.count.products', { count: Number(s.products), n: s.products })].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table></section>` : ''}
+            <section><h4>${text(t('kn.of_this_kind'))}</h4>${made.length ? `<ul class="kn-products">${made.map(p =>
                 `<li><button type="button" class="kn-link" data-product="${text(p.id)}">${text(makerName(p))} ${text(p.name)}</button>${tick(p)}</li>`).join('')}</ul>`
-                : '<p class="kn-none">We hold no product of this kind yet.</p>'}</section>
-            ${(t.sources || []).length ? `<p class="kn-sources">Written from: ${t.sources.map(s => link(data.guides[s].url, data.guides[s].title)).join(', ')}.</p>` : ''}`;
+                : `<p class="kn-none">${text(t('kn.none_of_kind'))}</p>`}</section>
+            ${(type.sources || []).length ? `<p class="kn-sources">${t('kn.written_from', { list: type.sources.map(s => link(data.guides[s].url, data.guides[s].title)).join(', ') })}</p>` : ''}`;
         $('knPage').scrollTop = 0;
     }
 
@@ -221,33 +231,33 @@
     function drawProducts() {
         const found = logic.products(data.products, types, makers, filters());
         if (found.length && !found.some(p => p.id === product)) product = found[0].id;
-        $('knList').innerHTML = `<p class="kn-count" role="status">${found.length} of ${data.products.length} products</p>${found.map(p =>
-            `<div class="kn-item"><input type="checkbox" data-compare="${text(p.id)}" ${chosen.includes(p.id) ? 'checked' : ''} aria-label="Compare ${text(makerName(p))} ${text(p.name)}" title="Tick to compare">
+        $('knList').innerHTML = `<p class="kn-count" role="status">${text(t('kn.found', { count: data.products.length, found: found.length, total: data.products.length }))}</p>${found.map(p =>
+            `<div class="kn-item"><input type="checkbox" data-compare="${text(p.id)}" ${chosen.includes(p.id) ? 'checked' : ''} aria-label="${text(t('kn.compare_aria', { name: `${makerName(p)} ${p.name}` }))}" title="${text(t('kn.tick_tip'))}">
              <button type="button" data-product="${text(p.id)}" ${p.id === product ? 'aria-current="true"' : ''}><span>${text(p.name)}</span><small>${text(makerName(p))} · ${text(types[p.type].name)}</small></button></div>`).join('')
-            || '<p class="kn-none">Nothing matches. Clear a filter or the search.</p>'}`;
+            || `<p class="kn-none">${text(t('kn.none_products'))}</p>`}`;
         if (found.length) drawProduct(); else $('knPage').innerHTML = '';
     }
 
     function figureHtml(fig, field, sources) {
         const s = sources[fig.source];
         const how = logic.how(fig, field);
-        const given = fig.as_given ? ` · the sheet says ${fig.as_given}` : '';
+        const given = fig.as_given ? ` · ${t('kn.as_given', { value: fig.as_given })}` : '';
         return `<div class="kn-fig"><span class="kn-val">${shown(logic.value(fig, field))}</span>${how || given ? `<span class="kn-how">${shown(how + given)}</span>` : ''}${
-            Object.keys(sources).length > 1 && s ? `<span class="kn-how">from ${text(logic.source(s))}</span>` : ''}</div>`;
+            Object.keys(sources).length > 1 && s ? `<span class="kn-how">${text(t('kn.from', { source: logic.source(s) }))}</span>` : ''}</div>`;
     }
 
     function drawProduct() {
         const p = data.products.find(x => x.id === product);
         if (!p) return;
-        const t = types[p.type];
+        const type = types[p.type];
         const sheet = logic.sheet(p, data.fields, data.groups);
         $('knPage').innerHTML = `
             <div class="kn-title"><div><h3>${text(makerName(p))} ${text(p.name)}</h3>
-            <p class="kn-also">Kind: <button type="button" class="kn-link" data-kind="${text(t.id)}">${text(t.name)}</button>${p.discontinued ? ' · no longer sold' : ''}</p></div>${tick(p)}</div>
+            <p class="kn-also">${text(t('kn.kind'))} <button type="button" class="kn-link" data-kind="${text(type.id)}">${text(type.name)}</button>${p.discontinued ? ` · ${text(t('kn.discontinued'))}` : ''}</p></div>${tick(p)}</div>
             ${p.note ? `<p class="kn-lead">${text(p.note)}</p>` : ''}
             ${sheet.map(g => `<section><h4>${text(g.group)}</h4><table class="kn-sheet"><tbody>${g.rows.map(r =>
                 `<tr><th scope="row">${label(r.field)}</th><td>${r.figures.map(f => figureHtml(f, r.field, p.sources)).join('')}</td></tr>`).join('')}</tbody></table></section>`).join('')}
-            <p class="kn-sources">Figures from ${Object.values(p.sources).map(s => `${link(s.url, s.title || 'the source')} (${text(logic.source(s))})`).join('; ')}. They describe the maker's test pieces. Your print depends on your printer and settings.</p>`;
+            <p class="kn-sources">${t('kn.figures_from', { list: Object.values(p.sources).map(s => `${link(s.url, s.title || t('kn.the_source'))} (${text(logic.source(s))})`).join('; ') })}</p>`;
         $('knPage').scrollTop = 0;
     }
 
@@ -259,17 +269,17 @@
         const page = $('knCompare');
         const chips = chosen.map(id => data.products.find(p => p.id === id)).filter(Boolean);
         if (chips.length < 2) {
-            page.innerHTML = `<div class="kn-empty"><h3>Compare side by side</h3><p>Tick <strong>Compare</strong> on ${chips.length ? 'one more product' : 'two or more products'}, under Guide or Products. Up to ${MOST} at a time.</p>${
-                chips.length ? `<p>Ticked so far: ${text(makerName(chips[0]))} ${text(chips[0].name)}.</p>` : ''}<button type="button" class="btn" data-go="products">Choose products</button></div>`;
+            page.innerHTML = `<div class="kn-empty"><h3>${text(t('kn.side_by_side'))}</h3><p>${t(chips.length ? 'kn.tick_one_more' : 'kn.tick_two', { compare: `<strong>${text(t('kn.compare'))}</strong>`, count: MOST })}</p>${
+                chips.length ? `<p>${text(t('kn.ticked_so_far', { name: `${makerName(chips[0])} ${chips[0].name}` }))}</p>` : ''}<button type="button" class="btn" data-go="products">${text(t('kn.choose_products'))}</button></div>`;
             return;
         }
         const key = chosen.join(',');
         if (comparedFor !== key) {
-            page.innerHTML = '<p class="kn-none">Comparing…</p>';
+            page.innerHTML = `<p class="kn-none">${text(t('compare.comparing'))}</p>`;
             const result = await api().knowledge_compare(chosen);
             if (chosen.join(',') !== key) return;           // ticked another one meanwhile
             if (!result || !result.success) {
-                page.innerHTML = `<p class="kn-none">${text((result && result.error) || 'The comparison did not work.')}</p>`;
+                page.innerHTML = `<p class="kn-none">${text((result && result.error) || t('kn.compare_failed'))}</p>`;
                 return;
             }
             compared = result;
@@ -277,17 +287,17 @@
         }
         const groups = logic.table(compared, data.fields, data.groups, $('knFair').checked);
         const cell = (c, r) => {
-            if (c.state === 'unknown') return '<td class="kn-unknown"><span title="The maker does not give this figure, or we did not find it">no figure</span></td>';
+            if (c.state === 'unknown') return `<td class="kn-unknown"><span title="${text(t('kn.no_figure_tip'))}">${text(t('kn.no_figure'))}</span></td>`;
             const [first, ...rest] = c.figures;
             const one = f => `<span class="kn-val">${shown(logic.value(f, r.def))}</span>${logic.how(f, r.def) ? `<span class="kn-how">${shown(logic.how(f, r.def))}</span>` : ''}`;
-            return `<td class="${c.state === 'different' ? 'kn-different' : ''}">${one(first)}${c.state === 'different' ? '<span class="kn-badge warn">different test</span>' : ''}${
-                c.highest ? '<span class="kn-badge">highest</span>' : ''}${rest.length ? `<details class="kn-more"><summary>${rest.length} more</summary>${rest.map(f => `<div>${one(f)}</div>`).join('')}</details>` : ''}</td>`;
+            return `<td class="${c.state === 'different' ? 'kn-different' : ''}">${one(first)}${c.state === 'different' ? `<span class="kn-badge warn">${text(t('kn.different'))}</span>` : ''}${
+                c.highest ? `<span class="kn-badge">${text(t('kn.highest'))}</span>` : ''}${rest.length ? `<details class="kn-more"><summary>${text(t('kn.more', { count: rest.length }))}</summary>${rest.map(f => `<div>${one(f)}</div>`).join('')}</details>` : ''}</td>`;
         };
         page.innerHTML = `<table class="kn-table" style="--kn-n:${compared.products.length}"><thead><tr><td></td>${compared.products.map(p =>
-            `<th scope="col"><button type="button" class="kn-x" data-drop="${text(p.id)}" title="Take out" aria-label="Take out ${text(p.maker)} ${text(p.name)}">&times;</button><small>${text(p.maker)}</small><button type="button" class="kn-link" data-product="${text(p.id)}">${text(p.name)}</button><small>${text(types[p.type].name)}</small></th>`).join('')}</tr></thead>
+            `<th scope="col"><button type="button" class="kn-x" data-drop="${text(p.id)}" title="${text(t('kn.take_out'))}" aria-label="${text(t('kn.take_out_aria', { name: `${p.maker} ${p.name}` }))}">&times;</button><small>${text(p.maker)}</small><button type="button" class="kn-link" data-product="${text(p.id)}">${text(p.name)}</button><small>${text(types[p.type].name)}</small></th>`).join('')}</tr></thead>
             ${groups.map(g => `<tbody><tr class="kn-group"><th colspan="${compared.products.length + 1}" scope="colgroup">${text(g.group)}</th></tr>${g.rows.map(r =>
                 `<tr><th scope="row">${label(r.def)}${r.note ? `<small class="kn-note">${text(r.note)}</small>` : ''}</th>${r.cells.map(c => cell(c, r)).join('')}</tr>`).join('')}</tbody>`).join('')}</table>
-            ${groups.length ? '' : '<p class="kn-none">No figure of these products was tested the same way. Untick “Only what can be compared” to see them all.</p>'}`;
+            ${groups.length ? '' : `<p class="kn-none">${text(t('kn.none_comparable'))}</p>`}`;
     }
 
     /* ------------------------------------------------------------- the window */
@@ -315,7 +325,7 @@
 
     function choose(id) {
         const next = logic.toggle(chosen, id);
-        if (next.full) say(`You can compare up to ${MOST} products. Take one out first.`);
+        if (next.full) say(t('kn.full', { count: MOST }));
         else say('');
         chosen = next.ids;
         try { localStorage.setItem(KEPT, JSON.stringify(chosen)); } catch { /* not kept */ }
@@ -341,8 +351,8 @@
         fields = Object.fromEntries(data.fields.map(f => [f.key, f]));
         const used = new Set(data.products.map(p => p.maker));
         const kinds = new Set(data.products.map(p => p.type));
-        $('knType').innerHTML = option('', 'Every kind') + data.types.filter(t => kinds.has(t.id)).map(t => option(t.id, t.name)).join('');
-        $('knMaker').innerHTML = option('', 'Every maker') + data.makers.filter(m => used.has(m.id)).map(m => option(m.id, m.name)).join('');
+        $('knType').innerHTML = option('', t('kn.every_kind')) + data.types.filter(t => kinds.has(t.id)).map(t => option(t.id, t.name)).join('');
+        $('knMaker').innerHTML = option('', t('kn.every_maker')) + data.makers.filter(m => used.has(m.id)).map(m => option(m.id, m.name)).join('');
         $('knCoverage').textContent = logic.coverage(data.coverage);
         let raw = null;
         try { raw = localStorage.getItem(KEPT); } catch { /* nothing kept */ }
@@ -355,7 +365,7 @@
         $('knowledge').classList.remove('hidden');
         let ready = false;
         try { ready = await load(); } catch { /* said below */ }
-        if (!ready) { $('knPage').innerHTML = '<p class="kn-none">The guide could not be opened. Please restart Meshwright.</p>'; return; }
+        if (!ready) { $('knPage').innerHTML = `<p class="kn-none">${text(t('kn.not_opened'))}</p>`; return; }
         if (where.view) view = where.view;
         if (where.kind && types[where.kind]) {
             kind = where.kind;

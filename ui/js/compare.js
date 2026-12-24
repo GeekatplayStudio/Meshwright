@@ -41,7 +41,10 @@
         : (m.mine === true || String(m.id || '').toLowerCase().startsWith(PREFIX)));
     const uniq = list => [...new Set(list)];
     const ids = v => (Array.isArray(v) ? uniq(v.map(x => String(x == null ? '' : x).trim().slice(0, 120)).filter(Boolean)) : []);
-    const plural = (n, one, many) => `${n} ${Number(n) === 1 ? one : (many || `${one}s`)}`;
+    const L = () => window.meshwrightI18n;
+    const t = (key, params) => L().t(key, params);
+    // A number as String() writes it, with the language's decimal mark (0.4, or 0,4 in Russian).
+    const dec = s => (L().language() === 'en' ? s : s.replace('.', L().number(0.5, 1).replace(/[05]/g, '')));
     const num = v => (v == null || v === '' ? NaN : Number(v));
 
     const logic = {
@@ -93,7 +96,7 @@
                 loaded: all.length > 0, custom: !!p.custom, mineCount: mine.length, ticked,
                 rows: listed.map(m => {
                     const mineToo = isMine(m);
-                    const what = mineToo ? String(m.based_on_name || (m.based_on ? m.based_on : 'Your own design')) : '';
+                    const what = mineToo ? String(m.based_on_name || (m.based_on ? m.based_on : t('myp.own_design'))) : '';
                     const name = logic.nameOf(m);
                     return { id: m.id, name, mine: mineToo, extra: !mineToo, ticked: on.has(m.id),
                         machine: what && what.toLowerCase() !== name.toLowerCase() ? what : '',
@@ -108,7 +111,7 @@
             let now = (sel && sel.ticked ? sel.ticked : []).slice();
             if (on) {
                 if (now.includes(id)) return { prefs: p };
-                if (now.length >= MAX) return { prefs: p, error: `Compare up to ${MAX} printers at a time. Untick one first.` };
+                if (now.length >= MAX) return { prefs: p, error: t('compare.error.max', { count: MAX }) };
                 now.push(id);
             } else {
                 now = now.filter(x => x !== id);
@@ -120,10 +123,10 @@
         add(prefs, sel, id, machines) {
             const p = logic.cleanPrefs(prefs);
             const machine = (machines || []).find(m => m.id === id);
-            if (!machine) return { prefs: p, error: 'That printer is not in the list any more. Choose another.' };
+            if (!machine) return { prefs: p, error: t('compare.error.gone') };
             const ticked = (sel && sel.ticked ? sel.ticked : []).slice();
             if (ticked.includes(id)) return { prefs: p };
-            if (ticked.length >= MAX) return { prefs: p, error: `Compare up to ${MAX} printers at a time. Untick one first.` };
+            if (ticked.length >= MAX) return { prefs: p, error: t('compare.error.max', { count: MAX }) };
             const extra = isMine(machine) ? p.extra : [...p.extra.filter(x => x !== id), id];
             return { prefs: { extra, custom: [...ticked, id] } };
         },
@@ -141,45 +144,45 @@
             const groups = new Map();
             for (const m of machines || []) {
                 if (isMine(m) || listed.has(m.id)) continue;
-                const maker = String(m.maker || 'Other');
+                const maker = String(m.maker || t('partp.other_maker'));
                 if (!groups.has(maker)) groups.set(maker, []);
                 const model = String(m.model || m.id);
-                groups.get(maker).push({ value: m.id, label: `${model}${m.installed ? ' (on this PC)' : ''}` });
+                groups.get(maker).push({ value: m.id, label: `${model}${m.installed ? ` (${t('partp.word.on_pc')})` : ''}` });
             }
             return [...groups.keys()].sort((a, b) => a.localeCompare(b)).map(maker => ({ maker, options: groups.get(maker) }));
         },
 
         /* The line under the hint: which printers Compare uses. */
         whichLine(sel) {
-            if (!sel || !sel.loaded) return 'Compares all of My printers.';
-            if (!sel.rows.length) return 'No printers to compare yet.';
+            if (!sel || !sel.loaded) return t('compare.which.all');
+            if (!sel.rows.length) return t('compare.which.none');
             const names = sel.rows.filter(r => r.ticked).map(r => r.name);
-            if (!names.length) return 'No printers ticked.';
-            const shown = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : logic.and(names);
+            if (!names.length) return t('compare.which.unticked');
+            const shown = names.length > 3 ? t('compare.which.more', { names: names.slice(0, 2).join(', '), count: names.length - 2 })
+                : logic.and(names);
             if (!sel.custom) {
-                return sel.mineCount > MAX ? `The first ${MAX} of My printers: ${shown}.` : `My printers: ${shown}.`;
+                return sel.mineCount > MAX ? t('compare.which.first', { count: MAX, names: shown }) : t('compare.which.mine', { names: shown });
             }
             return `${shown}.`;
         },
 
         and(list) {
             if (list.length <= 1) return list.join('');
-            return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+            return t('partp.and', { list: list.slice(0, -1).join(', '), last: list[list.length - 1] });
         },
 
         /* Whether Compare can be pressed, and what to say when it cannot. */
         ready({ sel, hasModel, hasBridge, busy } = {}) {
-            if (!hasModel) return { can: false, state: 'Open a model to compare printers for it.' };
+            if (!hasModel) return { can: false, state: t('compare.state.no_model') };
             if (!hasBridge) return { can: false, state: '' };
             if (busy) return { can: false, state: '' };
             // Until the printer list arrives, the printers ticked are not known yet.
-            if (sel && !sel.loaded) return { can: false, state: 'Reading the printer list…' };
+            if (sel && !sel.loaded) return { can: false, state: t('printer.reading_list') };
             if (sel && sel.loaded && !sel.rows.length) {
-                return { can: false, state: 'You have no printers in My printers yet. Add the printers to compare under '
-                    + 'Choose the printers, or add your own in Print check with ☆ Add to My printers.' };
+                return { can: false, state: t('compare.state.none_mine') };
             }
             if (sel && sel.loaded && !sel.ticked.length) {
-                return { can: false, state: 'Tick at least one printer under Choose the printers.' };
+                return { can: false, state: t('compare.state.none_ticked') };
             }
             return { can: true, state: '' };
         },
@@ -201,8 +204,8 @@
         settingsLine({ material, infill, unit, anyFilament = true } = {}) {
             const a = logic.args({ material, infill, unit });
             const parts = [];
-            if (anyFilament) parts.push(`Filament counted as ${a[1]} at ${a[2]} % infill, as set in Cost and time.`);
-            if (UNIT_WORDS[a[3]]) parts.push(`Sized as made in ${UNIT_WORDS[a[3]]}, as set in Export file.`);
+            if (anyFilament) parts.push(t('compare.settings.filament', { material: a[1], infill: a[2] }));
+            if (UNIT_WORDS[a[3]]) parts.push(t(`cost.sized.${a[3]}`));
             return parts.join(' ');
         },
 
@@ -210,12 +213,12 @@
         pct(share) {
             const p = (Number(share) || 0) * 100;
             if (p >= 1) return `${Math.round(p)} %`;
-            return `${Math.max(0.1, Math.round(p * 10) / 10)} %`;
+            return `${dec(String(Math.max(0.1, Math.round(p * 10) / 10)))} %`;
         },
 
         mm(value) {
             const v = Number(value);
-            return Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : '?';
+            return Number.isFinite(v) ? dec(String(Math.round(v * 1000) / 1000)) : '?';
         },
 
         dims(list) {
@@ -224,64 +227,64 @@
 
         /* How far off an estimate may be, beside it; or that it follows the slicer. */
         band(fraction, calibrated) {
-            if (calibrated) return { text: 'matched to your slicer', tone: 'good' };
+            if (calibrated) return { text: t('compare.band.matched'), tone: 'good' };
             const p = Math.round((Number(fraction) || 0) * 100);
-            return p > 0 ? { text: `give or take ${p} %`, tone: 'warn' } : null;
+            return p > 0 ? { text: t('compare.band.give_or_take', { pct: p }), tone: 'warn' } : null;
         },
 
         /* ---------- one printer's figures, each {key, label, value, tone, sub, band, title} ---------- */
         fitCell(fit) {
-            const cell = { key: 'fit', label: 'Fits', sub: '', band: null, title: '' };
-            if (!fit) return { ...cell, value: 'plate size not known', tone: 'muted' };
+            const cell = { key: 'fit', label: t('compare.fit.label'), sub: '', band: null, title: '' };
+            if (!fit) return { ...cell, value: t('compare.fit.unknown'), tone: 'muted' };
             const parts = Number(fit.parts) || 1;
-            const where = `${logic.dims(fit.size_mm)} mm on a ${logic.dims(fit.build_mm)} mm plate`;
+            const where = t('compare.fit.where', { size: logic.dims(fit.size_mm), build: logic.dims(fit.build_mm) });
             if (fit.fits) {
-                return { ...cell, value: '✓ fits', tone: 'good', sub: parts > 1 ? `all ${parts} parts` : '',
-                    title: `${parts > 1 ? 'Its largest part is ' : ''}${where}` };
+                return { ...cell, value: t('compare.fit.fits'), tone: 'good', sub: parts > 1 ? t('compare.fit.all_parts', { count: parts }) : '',
+                    title: parts > 1 ? t('compare.fit.largest_is', { where }) : where };
             }
             const scale = Math.min(0.99, Math.max(0.01, Number(fit.largest_scale) || 0));
-            return { ...cell, value: `too big: fits at ${scale.toFixed(2)}×`, tone: 'bad',
-                sub: `${parts > 1 ? 'largest part ' : ''}${where}`,
-                title: `Printed at ${Math.round(scale * 100)} % of this size it fits. Or cut it into parts (Cut card).` };
+            return { ...cell, value: t('compare.fit.too_big', { scale: L().number(scale, 2) }), tone: 'bad',
+                sub: parts > 1 ? t('compare.fit.largest', { where }) : where,
+                title: t('compare.fit.scale_tip', { pct: Math.round(scale * 100) }) };
         },
 
         detailCell(d, fit) {
-            const cell = { key: 'detail', label: 'Detail', band: null,
-                title: 'A quick measurement for choosing between printers. Print check measures the one you choose exactly.' };
-            if (!d) return { ...cell, value: 'not measured', tone: 'muted', sub: '' };
+            const cell = { key: 'detail', label: t('compare.detail.label'), band: null,
+                title: t('compare.detail.tip') };
+            if (!d) return { ...cell, value: t('compare.detail.not_measured'), tone: 'muted', sub: '' };
             // Measured at the model's size, which this printer cannot hold: say so, or
             // "keeps all detail" next to "too big" reads as a contradiction.
             if (fit && fit.fits === false) {
-                return { ...cell, value: 'not judged', tone: 'muted', sub: 'the model does not fit at this size' };
+                return { ...cell, value: t('compare.detail.not_judged'), tone: 'muted', sub: t('compare.detail.no_fit') };
             }
             const lost = Number(d.lost_share) || 0;
             const fragile = Number(d.fragile_share) || 0;
             if (!d.keeps_all && lost >= NOISE) {
-                return { ...cell, value: `about ${logic.pct(lost)} too fine`, tone: 'bad',
-                    sub: `finer than the ${logic.mm(d.min_feature_mm)} mm it can make` };
+                return { ...cell, value: t('compare.detail.too_fine', { pct: logic.pct(lost) }), tone: 'bad',
+                    sub: t('compare.detail.finer', { mm: logic.mm(d.min_feature_mm) }) };
             }
             if (fragile >= NOISE) {
-                return { ...cell, value: `about ${logic.pct(fragile)} fragile`, tone: 'warn', sub: 'thin enough to break' };
+                return { ...cell, value: t('compare.detail.fragile', { pct: logic.pct(fragile) }), tone: 'warn', sub: t('compare.detail.thin') };
             }
-            return { ...cell, value: 'keeps all detail', tone: 'good', sub: `down to ${logic.mm(d.min_feature_mm)} mm` };
+            return { ...cell, value: t('compare.detail.keeps'), tone: 'good', sub: t('compare.detail.down_to', { mm: logic.mm(d.min_feature_mm) }) };
         },
 
         coloursCell(c) {
             if (!c) return null;
-            const cell = { key: 'colours', label: 'Colours', band: null, title: '' };
-            if (c.note) return { ...cell, value: 'one colour', tone: 'muted', sub: 'paint it afterwards', title: String(c.note) };
+            const cell = { key: 'colours', label: t('compare.colours.label'), band: null, title: '' };
+            if (c.note) return { ...cell, value: t('compare.colours.one_colour'), tone: 'muted', sub: t('compare.colours.paint'), title: String(c.note) };
             const used = Math.max(0, Math.round(Number(c.used) || 0));
             const holds = Math.max(0, Math.round(Number(c.holds) || 0));
             const byHand = Math.max(0, Math.round(Number(c.by_hand) || 0));
             const changes = Math.max(0, Math.round(Number(c.changes) || 0));
-            if (used <= 1) return { ...cell, value: 'one filament', tone: 'good', sub: '' };
+            if (used <= 1) return { ...cell, value: t('compare.colours.one_filament'), tone: 'good', sub: '' };
             if (!byHand) {
-                return { ...cell, value: `holds all ${used}`, tone: 'good',
-                    sub: changes ? plural(changes, 'filament change') : '' };
+                return { ...cell, value: t('compare.colours.holds_all', { count: used }), tone: 'good',
+                    sub: changes ? t('compare.colours.changes', { count: changes }) : '' };
             }
-            return { ...cell, value: plural(byHand, 'swap', 'swaps') + ' by hand', tone: 'warn',
-                sub: `${used} filaments, it holds ${holds}`,
-                title: 'You stop the print and change the spool yourself this many times.' };
+            return { ...cell, value: t('compare.colours.by_hand', { count: byHand }), tone: 'warn',
+                sub: t('compare.colours.used', { count: used, holds }),
+                title: t('compare.colours.by_hand_tip') };
         },
 
         materialCell(e) {
@@ -291,17 +294,18 @@
             const purge = Number(e.purge_g) || 0;
             const band = logic.band(e.band && e.band.material, e.calibrated);
             if (resin) {
-                return { key: 'material', label: 'Resin', value: c ? c.ml(e.ml) : `${e.ml} ml`, tone: '', sub: '', band, title: '' };
+                return { key: 'material', label: t('cost.label.resin'), value: c ? c.ml(e.ml) : t('cost.unit.ml', { value: e.ml }),
+                    tone: '', sub: '', band, title: '' };
             }
             const grams = (Number(e.grams) || 0) + purge;
-            return { key: 'material', label: 'Filament', value: c ? c.grams(grams) : `${Math.round(grams)} g`, tone: '',
-                sub: purge > 0 ? `${c ? c.grams(purge) : `${purge} g`} of it purged` : '', band, title: '' };
+            return { key: 'material', label: t('cost.label.filament'), value: c ? c.grams(grams) : t('cost.unit.g', { value: Math.round(grams) }), tone: '',
+                sub: purge > 0 ? t('compare.material.purged', { grams: c ? c.grams(purge) : t('cost.unit.g', { value: purge }) }) : '', band, title: '' };
         },
 
         costCell(e, symbol) {
             if (!e || e.cost == null || e.cost === '') return null;
             const c = costLogic();
-            return { key: 'cost', label: 'Cost', value: c ? c.money(e.cost, symbol) : String(e.cost), tone: '', sub: '',
+            return { key: 'cost', label: t('cost.label.cost'), value: c ? c.money(e.cost, symbol) : String(e.cost), tone: '', sub: '',
                 band: logic.band(e.band && e.band.material, e.calibrated), title: '' };
         },
 
@@ -309,21 +313,21 @@
             if (!e) return null;
             const c = costLogic();
             const value = e.duration || (c ? c.duration(e.seconds) : '');
-            return { key: 'time', label: 'Time', value: value || '?', tone: '', sub: '',
+            return { key: 'time', label: t('cost.label.time'), value: value || '?', tone: '', sub: '',
                 band: logic.band(e.band && e.band.time, e.calibrated), title: '' };
         },
 
         /* One printer in words. `ctx`: {symbol, best (id), current (id chosen in Print check)}. */
         describeRow(row, ctx = {}) {
             const r = row || {};
-            const base = { id: String(r.id || ''), name: String(r.name || r.id || 'Printer'), mine: isMine(r),
+            const base = { id: String(r.id || ''), name: String(r.name || r.id || t('compare.printer')), mine: isMine(r),
                 best: !!ctx.best && ctx.best === r.id, current: !!ctx.current && ctx.current === r.id };
             if (r.error) return { ...base, error: String(r.error), cells: [], note: '' };
             const e = r.estimate || null;
             const cells = [logic.fitCell(r.fit), logic.detailCell(r.detail, r.fit), logic.coloursCell(r.colours),
                 logic.materialCell(e), logic.costCell(e, ctx.symbol), logic.timeCell(e)].filter(Boolean);
             return { ...base, error: '', cells, resin: r.technology === 'resin',
-                note: e ? '' : String(r.estimate_error || 'Material, cost and time could not be estimated on this printer.') };
+                note: e ? '' : String(r.estimate_error || t('compare.no_estimate')) };
         },
 
         /* The status line once the printers are compared: the outcome in one sentence. */
@@ -333,11 +337,10 @@
             const best = r.best ? rows.find(x => x && x.id === r.best) : null;
             const usable = rows.filter(x => x && !x.error).length;
             if (best) {
-                return `Printers compared: the ${String(best.name || best.id)} suits this model`
-                    + `${usable > 1 ? ' best' : ''}.`;
+                return t(usable > 1 ? 'compare.done.best' : 'compare.done.suits', { name: String(best.name || best.id) });
             }
-            if (r.best) return 'Printers compared.';
-            return 'Printers compared: none of them suits as it is.';
+            if (r.best) return t('compare.done.plain');
+            return t('compare.done.none');
         },
 
         /* The whole answer in words: the recommendation, one block per printer (the best
@@ -353,9 +356,7 @@
             const notes = (Array.isArray(r.notes) ? r.notes : []).map(String).filter(Boolean);
             let costHint = '';
             if (usable.length && priced.length < usable.length) {
-                costHint = priced.length
-                    ? 'Cost shows only for printers with a price: kept in My printers, or typed in Cost and time (a 1 kg spool for filament, a litre for resin).'
-                    : 'Type what your filament or resin costs in Cost and time, or keep it in My printers, to compare money too.';
+                costHint = priced.length ? t('compare.cost_hint.some') : t('compare.cost_hint.none');
             }
             return {
                 why: String(r.why || ''), tone: r.best ? 'good' : 'warn', rows: ordered, notes, costHint,
@@ -381,8 +382,7 @@
     const app = () => window.meshwright || {};
     const setStatus = (...a) => (app().setStatus || (() => {}))(...a);
     const REMEMBER = 'meshwright.compare';
-    const MISSING = 'This copy of Meshwright cannot compare printers yet: its desktop part is older than this '
-        + 'window. Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING = () => t('compare.missing');
     const CACHE = 8;                   // answers kept for models looked at before (another tab)
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -474,15 +474,15 @@
 
         $('compareList').innerHTML = sel.rows.map(r => `<div class="compare-pick">`
             + `<label class="check"><input type="checkbox" data-id="${text(r.id)}"${r.ticked ? ' checked' : ''}>`
-            + `<span>${r.mine ? '<i class="compare-star" role="img" aria-label="One of My printers">★</i> ' : ''}${text(r.name)}`
-            + `${r.machine ? ` <small>${text(r.machine)}</small>` : ''}${r.resin ? ' <small>resin</small>' : ''}</span></label>`
+            + `<span>${r.mine ? star() : ''}${text(r.name)}`
+            + `${r.machine ? ` <small>${text(r.machine)}</small>` : ''}${r.resin ? ` <small>${text(t('partp.word.resin'))}</small>` : ''}</span></label>`
             + (r.extra ? `<button type="button" class="link compare-drop" data-id="${text(r.id)}" `
-                + `title="Take it off this list" aria-label="Take ${text(r.name)} off this list">✕</button>` : '')
+                + `title="${text(t('compare.drop_tip'))}" aria-label="${text(t('compare.drop_aria', { name: r.name }))}">✕</button>` : '')
             + '</div>').join('');
         $('compareList').classList.toggle('hidden', !sel.rows.length);
 
         const groups = logic.addOptions(machines(), sel.rows.map(r => r.id));
-        $('compareAdd').innerHTML = '<option value="">Add a printer…</option>'
+        $('compareAdd').innerHTML = `<option value="">${text(t('compare.add_option'))}</option>`
             + groups.map(g => `<optgroup label="${text(g.maker)}">`
                 + g.options.map(o => `<option value="${text(o.value)}">${text(o.label)}</option>`).join('')
                 + '</optgroup>').join('');
@@ -516,9 +516,9 @@
         const sel = selectionNow();
         const ready = logic.ready({ sel, hasModel: hasModel(), hasBridge: !!bridge('compare_printers'), busy });
         $('btnCompare').disabled = !ready.can;
-        $('btnCompare').textContent = busy ? 'Comparing…' : 'Compare';
+        $('btnCompare').textContent = busy ? t('compare.comparing') : t('compare.go');
         const missing = hasModel() && api() && !bridge('compare_printers');
-        state(missing ? MISSING : ready.state);
+        state(missing ? MISSING() : ready.state);
         const rows = sel.rows.length ? sel.rows.filter(r => r.ticked) : [];
         const line = logic.settingsLine({ material: material(), infill: infill(), unit: unit(),
             anyFilament: !sel.loaded || !rows.length || rows.some(r => !r.resin) });
@@ -561,10 +561,13 @@
     function useButton(r) {
         return r.current
             ? '<button type="button" class="btn small compare-use" disabled aria-pressed="true" '
-                + `data-use="${text(r.id)}">Chosen in Print check</button>`
+                + `data-use="${text(r.id)}">${text(t('compare.use.chosen'))}</button>`
             : `<button type="button" class="btn small compare-use" data-use="${text(r.id)}" `
-                + `title="Choose the ${text(r.name)} in Print check">Use this printer</button>`;
+                + `title="${text(t('compare.use.tip', { name: r.name }))}">${text(t('compare.use.go'))}</button>`;
     }
+
+    /* The star before one of My printers. */
+    const star = () => `<i class="compare-star" role="img" aria-label="${text(t('myp.one_of_mine'))}">★</i> `;
 
     function show(res, key, model) {
         shown = { res, key, model };
@@ -575,16 +578,15 @@
         const html = [];
         if (d.why) {
             html.push(`<div class="compare-why ${d.tone}"><span class="cost-label">`
-                + `${d.tone !== 'good' ? 'No clear choice'
-                    : (d.rows.filter(x => !x.error).length > 1 ? 'Best for this model' : 'For this model')}</span>`
+                + `${text(d.tone !== 'good' ? t('compare.why.unclear')
+                    : (d.rows.filter(x => !x.error).length > 1 ? t('compare.why.best') : t('compare.why.only')))}</span>`
                 + `<span>${text(d.why)}</span></div>`);
         }
-        html.push('<p class="hint compare-outdated-note hidden" id="compareOutdated">Your choices have changed since this '
-            + 'was worked out. Press Compare again to see them.</p>');
+        html.push(`<p class="hint compare-outdated-note hidden" id="compareOutdated">${text(t('compare.outdated'))}</p>`);
         for (const r of d.rows) {
             const head = `<div class="compare-head"><span class="compare-name">`
-                + `${r.mine ? '<i class="compare-star" role="img" aria-label="One of My printers">★</i> ' : ''}${text(r.name)}</span>`
-                + (r.best ? '<span class="compare-badge">Best</span>' : '') + '</div>';
+                + `${r.mine ? star() : ''}${text(r.name)}</span>`
+                + (r.best ? `<span class="compare-badge">${text(t('compare.best'))}</span>` : '') + '</div>';
             if (r.error) {
                 html.push(`<div class="compare-row failed" data-row="${text(r.id)}">${head}`
                     + `<p class="compare-row-error">${text(r.error)}</p></div>`);
@@ -599,11 +601,11 @@
             html.push('<ul class="cost-notes compare-notes">'
                 + d.notes.map(n => `<li>${text(n)}</li>`).join('')
                 + (d.costHint ? `<li>${text(d.costHint)} <button type="button" class="link" id="btnCompareMyPrinters">`
-                    + 'Open My printers</button></li>' : '')
+                    + `${text(t('compare.open_mine'))}</button></li>` : '')
                 + '</ul>');
         }
         if (d.notes.some(n => /\bRepair\b/.test(n)) && $('btnRepair')) {
-            html.push('<button type="button" class="btn small compare-to-repair" id="btnCompareRepair">Go to Repair</button>');
+            html.push(`<button type="button" class="btn small compare-to-repair" id="btnCompareRepair">${text(t('compare.to_repair'))}</button>`);
         }
         const box = $('compareResult');
         box.innerHTML = html.join('');
@@ -628,7 +630,7 @@
             const on = b.dataset.use === now;
             b.disabled = on;
             b.setAttribute('aria-pressed', on ? 'true' : 'false');
-            b.textContent = on ? 'Chosen in Print check' : 'Use this printer';
+            b.textContent = on ? t('compare.use.chosen') : t('compare.use.go');
         });
     }
 
@@ -658,12 +660,12 @@
         showError('');
         chooseNote('');
         renderReady();
-        setStatus('Comparing printers…');
+        setStatus(t('compare.status.comparing'));
         let res = null;
         try {
             res = await fn(...a);
         } catch (e) {
-            res = { success: false, error: `The printers could not be compared: ${e && e.message ? e.message : e}. Try again.` };
+            res = { success: false, error: t('compare.failed_why', { why: e && e.message ? e.message : e }) };
         } finally {
             busy = false;
         }
@@ -671,11 +673,11 @@
         if (res && res.stale) { setStatus('', 'ok'); return; }       // its tab was left: compare again there
         if (model !== modelKey()) {
             setStatus('', 'ok');
-            if (hasModel()) state('The model changed while the printers were compared. Press Compare again.');
+            if (hasModel()) state(t('compare.state.changed'));
             return;
         }
         if (!res || !res.success) {
-            const why = logic.errorText(res, 'The printers could not be compared. Try again.');
+            const why = logic.errorText(res, t('compare.failed'));
             showError(why);
             setStatus(why, 'error', 9000);
             return;
@@ -697,13 +699,13 @@
     function usePrinter(id, button) {
         const p = window.meshwrightPrinter;
         const row = shown && (shown.res.rows || []).find(r => r.id === id);
-        const name = row ? row.name : 'printer';
+        const name = row ? row.name : t('compare.printer_word');
         if (!p || !p.choose || !p.choose(id)) {
-            setStatus(`The ${name} is not in the printer list any more. Choose it in Print check.`, 'error', 9000);
+            setStatus(t('compare.status.gone', { name }), 'error', 9000);
             return;
         }
         markCurrent();
-        setStatus(`Print check now uses the ${name}.`, 'ok', 5000);
+        setStatus(t('compare.status.used', { name }), 'ok', 5000);
         if (button) button.focus({ preventScroll: true });
     }
 

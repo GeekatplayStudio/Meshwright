@@ -8,9 +8,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');   // the words, in English
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/js/weld.js'), 'utf8');
-const context = vm.createContext({ window: {}, document: { addEventListener() {} }, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, document: { addEventListener() {} }, console });
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightWeld;
 const plain = v => JSON.parse(JSON.stringify(v));   // out of the vm context, so arrays compare as arrays

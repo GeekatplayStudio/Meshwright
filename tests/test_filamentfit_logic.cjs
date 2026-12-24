@@ -7,8 +7,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+// The window's words: English, as in the window with no other language chosen.
+const i18n = require('../ui/js/i18n.js');
 
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/js/filamentfit.js'), 'utf8'), context);
 const { logic } = context.window.meshwrightFilamentFit;
 const same = (actual, expected) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected);

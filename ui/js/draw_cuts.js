@@ -39,41 +39,34 @@
 (function () {
     'use strict';
 
+    const t = (key, params) => window.t(key, params);
+    // A number as the language writes it: "1.5" or "1,5".
+    const local = v => String(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
+    // Words looked up when they are said, so they follow the language chosen.
+    const lookedUp = (keys) => Object.defineProperties({}, Object.fromEntries(Object.entries(keys)
+        .map(([k, id]) => [k, { get: () => t(id), enumerable: true }])));
+
     // The joints, in the order the boxes list them: one and many of them in a sentence, the name
     // in a box (one joint, and Auto's), and `peg`, the side of it that goes into the other part.
     const KINDS = ['tab', 'pin', 'dowel', 'snap', 'ball', 'posable'];
     const JOINT = {
-        tab: { one: 'locking tab', many: 'locking tabs', label: 'Locking tab', auto: 'Locking tab', peg: 'tab' },
-        pin: { one: 'pin', many: 'pins', label: 'Pin', auto: 'Pins', peg: 'pin' },
-        dowel: { one: 'dowel', many: 'dowels', label: 'Dowel', auto: 'Dowels', peg: 'dowel' },
-        snap: { one: 'snap pin', many: 'snap pins', label: 'Snap pin', auto: 'Snap pins', peg: 'snap pin' },
-        ball: { one: 'ball joint', many: 'ball joints', label: 'Ball joint', auto: 'Ball joint', peg: 'ball' },
-        posable: { one: 'posable ball', many: 'posable balls', label: 'Posable ball', auto: 'Posable ball', peg: 'ball' },
+        tab: { one: 'locking tab', many: 'locking tabs', get label() { return t('strip.joint_tab'); }, get auto() { return t('strip.joint_tab'); }, peg: 'tab' },
+        pin: { one: 'pin', many: 'pins', get label() { return t('strip.joint_pin'); }, get auto() { return t('cut.join.pin'); }, peg: 'pin' },
+        dowel: { one: 'dowel', many: 'dowels', get label() { return t('strip.joint_dowel'); }, get auto() { return t('cut.join.dowel'); }, peg: 'dowel' },
+        snap: { one: 'snap pin', many: 'snap pins', get label() { return t('strip.joint_snap'); }, get auto() { return t('figure.join.snap'); }, peg: 'snap pin' },
+        ball: { one: 'ball joint', many: 'ball joints', get label() { return t('strip.joint_ball'); }, get auto() { return t('figure.join.ball'); }, peg: 'ball' },
+        posable: { one: 'posable ball', many: 'posable balls', get label() { return t('figure.join.posable'); }, get auto() { return t('figure.join.posable'); }, peg: 'ball' },
     };
     // A posable ball's two fits: made to stay where it is put, or to swing.
-    const FITS = { hold: 'Poseable', free: 'Free' };
-    const FIT_WHAT = { hold: 'A close fit, meant to hold a pose.', free: 'A loose fit, so the limb swings.' };
+    const FITS = lookedUp({ hold: 'draw.fit.hold', free: 'draw.fit.free' });
+    const FIT_WHAT = lookedUp({ hold: 'draw.fit.hold_what', free: 'draw.fit.free_what' });
     const TURNS = ['ball', 'posable'];       // what turns needs a flat cut: not offered on a curved one
     const AUTO = [...KINDS, 'none'];
-    const WHAT = {
-        tab: 'A flat tab that fits a slot in the other part. It goes in one way only and cannot turn.',
-        pin: 'Round pegs on one part that fit holes in the other.',
-        dowel: 'Holes in both parts, and loose dowels printed beside the model to push into them.',
-        snap: 'Pegs with a ridge that click into their holes and hold without glue.',
-        ball: 'A ball that clicks into a socket, so the part can turn.',
-        posable: 'For an arm, a head or a leg you want to pose. A ball on a neck, with both faces rounded so the limb can tilt and turn.',
-        none: 'Flat faces with nothing between them. Glue the parts together.',
-    };
-    const HOW = {
-        tab: 'Locking tabs: each goes in one way round only.',
-        pin: 'Pins: push the parts together, with a little glue if you like.',
-        dowel: 'Dowels: they are printed beside the model. Push them into the holes in both parts.',
-        snap: 'Snap pins: press the parts together until they click.',
-        ball: 'Ball joints: press the ball into its socket until it clicks.',
-        posable: 'Posable balls: the limb tilts and turns on the ball. To put it together, press the ball straight into its socket. '
-            + 'How firmly it goes in and stays in a pose depends on your printer, so try it with a test print first.',
-        none: 'No joint: glue the parts together where they were cut.',
-    };
+    const WHAT = lookedUp(Object.fromEntries(AUTO.map(k => [k, `draw.what.${k}`])));
+    const HOW = lookedUp(Object.fromEntries(AUTO.map(k => [k, `draw.how.${k}`])));
+    // What a number box is called in a sentence: the English words, and the message for them.
+    const NAMES = { 'a number': 'number', 'a distance': 'distance', 'an angle': 'angle', 'a width': 'width',
+        'a thickness': 'thickness', 'a size': 'size', 'a depth': 'depth', 'a clearance': 'clearance' };
     const UNIT_MM = { mm: 1, cm: 10, in: 25.4 };
     const NAME_MAX = 40;
     const TILT_MAX = 90;
@@ -120,21 +113,28 @@
         /* "A", "A and B", "A, B and C". */
         listWords(list) {
             const w = list.map(String);
-            return w.length < 2 ? w.join('') : `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}`;
+            return w.length < 2 ? w.join('') : t('cut.and', { list: w.slice(0, -1).join(', '), last: w[w.length - 1] });
         },
+
+        /* A length for a sentence, as the language writes it ("1,2" in Russian). */
+        shown(value) { return local(logic.num(value)); },
 
         count(n, one, many) { return `${n} ${n === 1 ? one : (many || `${one}s`)}`; },
 
         /* A number typed in a box. {ok, value, error}; an empty box is `empty` where there is one. */
         typed(text, { min = -Infinity, max = Infinity, empty, name = 'a number', unit: u = 'mm' } = {}) {
-            const t = String(text == null ? '' : text).trim().replace(',', '.');
-            if (t === '' && empty !== undefined) return { ok: true, value: empty, error: '' };
-            const v = t === '' ? NaN : Number(t);
-            const say = u === '°' ? 'degrees' : 'millimetres';
-            if (!Number.isFinite(v)) return { ok: false, value: null, error: `Type ${name} in ${say}, such as ${u === '°' ? '15' : '2.5'}.` };
+            const box = String(text == null ? '' : text).trim().replace(',', '.');
+            if (box === '' && empty !== undefined) return { ok: true, value: empty, error: '' };
+            const v = box === '' ? NaN : Number(box);
+            const deg = u === '°';
+            const what = NAMES[name] ? t(`draw.typed.${NAMES[name]}`) : name;
+            if (!Number.isFinite(v)) {
+                return { ok: false, value: null, error: t(deg ? 'draw.typed.type_deg' : 'draw.typed.type_mm', { what, eg: deg ? '15' : local('2.5') }) };
+            }
             if (v < min || v > max) {
-                const range = max === Infinity ? `more than ${logic.num(min)}` : `from ${logic.num(min)} to ${logic.num(max)}`;
-                return { ok: false, value: null, error: `Choose ${name} ${range} ${say}.` };
+                const error = max === Infinity ? t(deg ? 'draw.typed.more_deg' : 'draw.typed.more_mm', { what, min: logic.shown(min) })
+                    : t(deg ? 'draw.typed.range_deg' : 'draw.typed.range_mm', { what, min: logic.shown(min), max: logic.shown(max) });
+                return { ok: false, value: null, error };
             }
             return { ok: true, value: v, error: '' };
         },
@@ -193,8 +193,8 @@
         /* What the two tilt boxes are called: it depends on how the cut was drawn. */
         tiltWords(cut) {
             return logic.axes(cut.drawn.normal).level
-                ? { a: 'Tilt front to back (°)', b: 'Tilt side to side (°)' }
-                : { a: 'Tilt up or down (°)', b: 'Turn left or right (°)' };
+                ? { a: t('draw.tilt.front_back'), b: t('draw.tilt.side_side') }
+                : { a: t('draw.tilt.up_down'), b: t('draw.tilt.turn') };
         },
 
         /* How far a cut goes: one limb; everything but small bits, which stay on; everything. */
@@ -202,7 +202,7 @@
 
         newCut(id, number, found) {
             return {
-                id, name: `Cut ${number}`, ticked: true,
+                id, name: t('draw.cut_name', { n: number }), ticked: true,
                 drawn: { normal: unit(found.normal.map(Number)), at: found.at.map(Number) },
                 at: found.at.map(Number), moved: 0, tilt: { a: 0, b: 0 },
                 scope: 'limb', joint: { mode: 'auto', kind: 'tab', items: [] },
@@ -267,10 +267,10 @@
         },
 
         suggestedLine(added, had, res, left = 0) {
-            const again = had ? ` ${had === 1 ? 'One more is' : `${had} more are`} in the list already.` : '';
-            const spare = left ? [`Only ${CUTS_MAX} cuts can be made at once, so ${left === 1 ? '1 was' : `${left} were`} left unticked.`] : [];
-            return [`${added === 1 ? '1 cut' : `${added} cuts`} suggested.${again}`, ...spare, ...logic.notesOf(res),
-                'Keep, change or remove each one below. Nothing is cut yet.'].join(' ');
+            const again = had ? ` ${t('draw.more_in_list', { count: had })}` : '';
+            const spare = left ? [t('draw.only_max', { max: CUTS_MAX, count: left })] : [];
+            return [`${t('draw.suggested', { count: added })}${again}`, ...spare, ...logic.notesOf(res),
+                t('draw.keep_change')].join(' ');
         },
 
         /* Whether a cut from a file is in the list already: opened twice, or saved from it. */
@@ -294,10 +294,10 @@
         },
 
         openedLine(added, had, res, left = 0) {
-            const from = res.filename ? ` from ${res.filename}` : '';
-            const again = !had ? '' : had === 1 ? ' One is in the list already.' : ` ${had} are in the list already.`;
-            const spare = left ? [`Only ${CUTS_MAX} cuts can be made at once, so ${left === 1 ? '1 was' : `${left} were`} left unticked.`] : [];
-            return [`${added === 1 ? '1 cut' : `${added} cuts`} opened${from}.${again}`, ...spare, ...logic.notesOf(res), 'Nothing is cut yet.'].join(' ');
+            const from = res.filename ? ` ${t('draw.from_file', { file: res.filename })}` : '';
+            const again = !had ? '' : ` ${t('draw.in_list', { count: had })}`;
+            const spare = left ? [t('draw.only_max', { max: CUTS_MAX, count: left })] : [];
+            return [`${t('draw.opened', { count: added, from })}${again}`, ...spare, ...logic.notesOf(res), t('draw.nothing_yet')].join(' ');
         },
 
         notesOf(res) { return (Array.isArray(res.notes) ? res.notes : []).map(words).filter(Boolean); },
@@ -399,14 +399,14 @@
 
         /* What to do next while the points are being clicked, under the button and over the model. */
         loopLine(n) {
-            if (!n) return 'Click on the limb where the cut should start, then go on round it. Drag to turn the model between clicks. Esc stops.';
-            if (n < LOOP_MIN) return `${logic.count(n, 'point')}. Go on round the limb, turning the model as you go: at least ${LOOP_MIN - n} more.`;
-            if (n >= LOOP_MAX) return `${n} points, the most a curved cut can have. Click point 1 or press Done.`;
-            return `${n} points. Go on round the limb until you are back at the start, then click point 1 or press Done.`;
+            if (!n) return t('draw.loop.start');
+            if (n < LOOP_MIN) return t('draw.loop.few', { count: n, more: LOOP_MIN - n });
+            if (n >= LOOP_MAX) return t('draw.loop.most', { n });
+            return t('draw.loop.go_on', { count: n });
         },
         loopBanner(n) {
-            return !n ? 'Click where the cut should start' : n < LOOP_MIN ? `${logic.count(n, 'point')}: go on round the limb`
-                : n >= LOOP_MAX ? `${n} points: click point 1 to finish` : `${n} points: go on, or click point 1 to finish`;
+            return !n ? t('draw.banner.start') : n < LOOP_MIN ? t('draw.banner.few', { count: n })
+                : n >= LOOP_MAX ? t('draw.banner.most', { n }) : t('draw.banner.go_on', { count: n });
         },
 
         /* The numbered points on the model. While drawing they can be dragged too, and the first
@@ -415,8 +415,8 @@
             return points.map((p, i) => {
                 const closes = drawing && i === 0 && points.length >= LOOP_MIN;
                 return { id: `point:${i}`, look: 'point', kind: 'surface', at: p.slice(), label: String(i + 1), picked: closes || i === picked, live,
-                    title: closes ? 'Click to close the loop. Drag to move this point.' : drawing ? 'Drag to move this point'
-                        : `Point ${i + 1}: drag to move it, click to choose it` };
+                    title: closes ? t('draw.point.close_tip') : drawing ? t('draw.point.drag_tip')
+                        : t('draw.point.tip', { n: i + 1 }) };
             });
         },
 
@@ -513,10 +513,10 @@
 
         /* Why another joint cannot be added, or ''. */
         addProblem(cut, answer) {
-            if (logic.isPosable(cut)) return 'A posable ball has to be the only joint on its cut, so the limb can turn round it.';
-            if (!logic.isFresh(cut, answer) || !(answer.res.outline || []).length) return 'Wait until this cut has been checked, then add a joint.';
+            if (logic.isPosable(cut)) return t('draw.add.posable');
+            if (!logic.isFresh(cut, answer) || !(answer.res.outline || []).length) return t('draw.add.wait');
             const items = logic.items(cut, answer) || [];
-            return items.some(j => j.kind === 'ball') ? 'A ball joint has to be the only joint on its cut.' : '';
+            return items.some(j => j.kind === 'ball') ? t('draw.add.ball') : '';
         },
 
         /* Add one like the last, in the roomiest free place on the face. Its id, or ''. */
@@ -596,24 +596,23 @@
 
         /* Which way a joint's two place boxes move it, in words, from the face's own frame. */
         placeWords(frame) {
-            const NAMES = ['Side to side', 'Front to back', 'Up and down'];
+            const WAYS = ['cut.dir.side', 'cut.dir.front', 'draw.place.up'];
             const most = (v, not) => [0, 1, 2].filter(i => i !== not).reduce((a, b) => (Math.abs(v[b]) > Math.abs(v[a]) ? b : a));
-            if (!frame) return { u: 'Place, one way (mm)', v: 'Place, the other way (mm)' };
+            if (!frame) return { u: t('draw.place.one_way'), v: t('draw.place.other_way') };
             const u = most(frame.u, -1);
-            return { u: `${NAMES[u]} (mm)`, v: `${NAMES[most(frame.v, u)]} (mm)` };
+            return { u: t('cut.pos.label', { position: t(WAYS[u]) }), v: t('cut.pos.label', { position: t(WAYS[most(frame.v, u)]) }) };
         },
 
         /* Which part has the peg. */
         sideLine(joint) {
-            return joint.flip ? `The ${JOINT[joint.kind].peg} is on the part that moves away.`
-                : `The ${JOINT[joint.kind].peg} is on the part that stays.`;
+            const kind = JOINT[joint.kind] ? joint.kind : 'pin';
+            return t(`draw.side.${kind}_${joint.flip ? 'moves' : 'stays'}`);
         },
 
         /* Under a posable ball's "The ball is on": the side Auto picked, or the one chosen. */
         ballLine(flip, said) {
             if (flip != null) return logic.sideLine({ kind: 'posable', flip });
-            return said == null ? 'Auto picks the side that looks to have more room for it.'
-                : `Auto picked the part that ${said ? 'moves away' : 'stays'}: there looks to be more room for it that way.`;
+            return said == null ? t('draw.ball.auto') : t(said ? 'draw.ball.picked_moves' : 'draw.ball.picked_stays');
         },
 
         /* ---------------- asking the engine ---------------- */
@@ -739,7 +738,7 @@
             const list = (Array.isArray(r.problems) ? r.problems : []).filter(p => p && words(p.message))
                 .map(p => ({ level: p.level === 'stop' ? 'stop' : 'note', message: words(p.message), joint: p.joint_id || null }));
             if (r.ok === false && !list.some(p => p.level === 'stop')) {
-                list.push({ level: 'stop', message: 'This cut cannot be made here. Move it, or untick it.', joint: null });
+                list.push({ level: 'stop', message: t('draw.cannot_here'), joint: null });
             }
             return list;
         },
@@ -755,63 +754,64 @@
         jointTitle(items, i) {
             const kind = items[i].kind;
             const same = items.filter(j => j.kind === kind);
-            return same.length > 1 ? `${JOINT[kind].label} ${same.indexOf(items[i]) + 1}` : JOINT[kind].label;
+            return same.length > 1 ? t('draw.joint_n', { name: JOINT[kind].label, n: same.indexOf(items[i]) + 1 }) : JOINT[kind].label;
         },
 
         size(j) {
-            return j.kind === 'tab' ? (j.width_mm > 0 && j.thick_mm > 0 ? `${logic.num(j.width_mm)} × ${logic.num(j.thick_mm)} mm` : '')
-                : (j.diameter_mm > 0 ? `${logic.num(j.diameter_mm)} mm across` : '');
+            return j.kind === 'tab' ? (j.width_mm > 0 && j.thick_mm > 0 ? t('format.mm', { value: `${logic.shown(j.width_mm)} × ${logic.shown(j.thick_mm)}` }) : '')
+                : (j.diameter_mm > 0 ? t('cut.join.across_one', { a: logic.shown(j.diameter_mm) }) : '');
         },
 
         /* The line under a cut's name: its joint, and whether it goes through everything. */
         describe(cut, answer) {
-            const all = cut.loop ? ', curved cut' : cut.scope === 'all' ? ', through the whole model'
-                : cut.scope === 'main' ? ', through the whole model, small bits left on' : '';
+            const all = cut.loop ? t('draw.desc.curved') : cut.scope === 'all' ? t('draw.desc.all')
+                : cut.scope === 'main' ? t('draw.desc.main') : '';
             const hand = cut.joint.mode === 'hand';
             const items = logic.items(cut, answer);
-            if (!hand && cut.joint.kind === 'none') return `No joint${all}`;
-            if (hand && !items.length) return `No joint${all}`;
+            if (!hand && cut.joint.kind === 'none') return t('draw.desc.no_joint', { all });
+            if (hand && !items.length) return t('draw.desc.no_joint', { all });
             if (!items || !items.length) return `${JOINT[cut.joint.kind].auto}${all}`;
             const kinds = [...new Set(items.map(j => j.kind))];
             let text = logic.listWords(kinds.map(k => {
                 const n = items.filter(j => j.kind === k).length;
-                return n === 1 && kinds.length === 1 ? JOINT[k].label : logic.count(n, JOINT[k].one, JOINT[k].many);
+                return n === 1 && kinds.length === 1 ? JOINT[k].label : t(`draw.count.${k}`, { count: n });
             }));
-            if (logic.isPosable(cut) && logic.fitOf(cut) === 'free') text += ', free';
+            if (logic.isPosable(cut) && logic.fitOf(cut) === 'free') text += t('draw.desc.free');
             const said = (answer && logic.isFresh(cut, answer) && answer.res.joints) || [];
             const sizes = new Set(items.map(j => logic.size(j.diameter_mm ? j : { ...j, diameter_mm: (said.find(x => x.id === j.id) || {}).diameter_mm || 0 })));
             const size = kinds.length === 1 && sizes.size === 1 ? [...sizes][0] : '';
             if (size) text += `, ${size}`;
-            return `${text}${hand ? (logic.isPosable(cut) ? ', set by hand' : ', placed by hand') : ''}${all}`;
+            return `${text}${hand ? (logic.isPosable(cut) ? t('draw.desc.set_by_hand') : t('draw.desc.placed_by_hand')) : ''}${all}`;
         },
 
         /* Whether Make can be pressed, and what to say if not: {ok, line, kind}. */
         ready({ cuts = [], answers = {}, fresh = false, error = '', busy = false, typed = {}, pressed = false } = {}) {
             const ticked = cuts.filter(c => c.ticked);
             if (busy) return { ok: false, line: '', kind: '' };
-            if (!ticked.length) return { ok: false, line: cuts.length ? 'Tick at least one cut to make it.' : '', kind: '' };
+            if (!ticked.length) return { ok: false, line: cuts.length ? t('draw.tick_one') : '', kind: '' };
             const wrong = Object.values(typed).find(t => ticked.some(c => c.id === t.cut));
-            if (wrong) return { ok: false, line: `${ticked.find(c => c.id === wrong.cut).name} cannot be made yet. ${wrong.error}`, kind: 'stop' };
+            if (wrong) return { ok: false, line: t('draw.not_yet', { name: ticked.find(c => c.id === wrong.cut).name, why: wrong.error }), kind: 'stop' };
             const refused = ticked.find(c => c.draft && c.draft.error);
-            if (refused) return { ok: false, line: `${refused.name} cannot be made yet. ${refused.draft.error}`, kind: 'stop' };
-            if (ticked.some(c => c.draft)) return { ok: false, line: 'Working out the cut from its points…', kind: 'wait' };
+            if (refused) return { ok: false, line: t('draw.not_yet', { name: refused.name, why: refused.draft.error }), kind: 'stop' };
+            if (ticked.some(c => c.draft)) return { ok: false, line: t('draw.from_points'), kind: 'wait' };
             if (error) return { ok: false, line: error, kind: 'error' };
-            if (!fresh) return { ok: false, line: pressed ? 'Checking the cuts. They are made as soon as that is done.' : 'Checking the cuts…', kind: 'wait' };
+            if (!fresh) return { ok: false, line: pressed ? t('draw.checking_then_make') : t('draw.checking'), kind: 'wait' };
             const stopped = ticked.filter(c => !answers[c.id] || logic.problems(answers[c.id]).some(p => p.level === 'stop'));
             if (stopped.length === 1) {
                 const why = logic.problems(answers[stopped[0].id]).find(p => p.level === 'stop');
-                return { ok: false, line: `${stopped[0].name} cannot be made yet. ${why ? why.message : 'Move it, or untick it.'}`, kind: 'stop' };
+                return { ok: false, line: t('draw.not_yet', { name: stopped[0].name, why: why ? why.message : t('draw.move_or_untick') }), kind: 'stop' };
             }
             if (stopped.length) {
-                return { ok: false, line: `${logic.listWords(stopped.map(c => c.name))} cannot be made yet. See what to change beside each one, or untick them.`, kind: 'stop' };
+                return { ok: false, line: t('draw.not_yet_many', { list: logic.listWords(stopped.map(c => c.name)) }), kind: 'stop' };
             }
             return { ok: true, line: '', kind: '' };
         },
 
-        makeLabel(n) { return n > 0 ? `Make ${logic.count(n, 'cut')}` : 'Make the cuts'; },
+        makeLabel(n) { return n > 0 ? t('draw.make_n', { count: n }) : t('draw.make_all'); },
 
         partsLine(n, parts) {
-            return n > 0 && parts > 0 ? `${n === 1 ? 'This cut gives' : `These ${n} cuts give`} ${logic.count(parts, 'part')}.` : '';
+            if (!(n > 0 && parts > 0)) return '';
+            return n === 1 ? t('draw.parts_one', { count: parts }) : t('draw.parts_many', { n, parts: t('cut.parts', { count: parts }) });
         },
 
         /* ---------------- what the cuts save ---------------- */
@@ -825,16 +825,16 @@
             const before = res.before || {}, after = res.after || {};
             const was = Number(before.support_cm3), now = Number(after.support_cm3);
             const lines = [];
-            const cm = v => (v > 0 && v < 0.1 ? 'under 0.1' : String(Math.round(v * 10) / 10));
+            const cm = v => (v > 0 && v < 0.1 ? t('cut.area_under', { value: local('0.1') }) : local(String(Math.round(v * 10) / 10)));
             if (Number.isFinite(was) && Number.isFinite(now)) {
                 const p = res.saved_percent == null ? NaN : Math.round(Number(res.saved_percent));
-                const change = Number.isFinite(p) && p !== 0 ? `about ${Math.abs(p)}% ${p > 0 ? 'less' : 'more'}` : 'about the same';
-                lines.push(was > 0 || now > 0 ? `Space to support: ${change} (${cm(now)} cm³, was ${cm(was)} cm³).`
-                    : 'Space to support: none, before or after.');
+                const change = Number.isFinite(p) && p !== 0 ? t(p > 0 ? 'draw.sav.less' : 'draw.sav.more', { p: Math.abs(p) }) : t('draw.sav.same');
+                lines.push(was > 0 || now > 0 ? t('draw.sav.line', { change, now: cm(now), was: cm(was) })
+                    : t('draw.sav.none'));
             }
             const tall = Number(after.tallest_mm), height = Number(before.height_mm);
-            if (tall > 0 && height > 0) lines.push(`Tallest part: ${Math.round(tall)} mm (the model is ${Math.round(height)} mm tall now).`);
-            return { lines, note: words(res.note) || 'This is the space under overhangs, with each part laid its best way up. Your slicer\'s own figure will differ.' };
+            if (tall > 0 && height > 0) lines.push(t('draw.sav.tallest', { tall: Math.round(tall), height: Math.round(height) }));
+            return { lines, note: words(res.note) || t('draw.sav.note') };
         },
 
         /* ---------------- how far a posable ball moves ---------------- */
@@ -842,7 +842,7 @@
         /* "22 to 46 degrees", or "42 degrees every way" when it is the same all round. */
         tiltRange(least, most) {
             const a = Math.round(least), b = Math.round(most);
-            return a === b ? `${b} degrees every way` : `${a} to ${b} degrees`;
+            return a === b ? t('draw.tilt_every', { count: b }) : t('draw.tilt_range', { a, count: b });
         },
 
         /* What check_motion answered, as it is shown: {lines, pull: {text, stuck}, notes, rows}. */
@@ -851,13 +851,15 @@
             const lines = [];
             const least = Number(tilt.smallest_deg), most = Number(tilt.largest_deg);
             if (words(res.message)) lines.push(words(res.message));
-            else if (least >= 0 && most > 0) lines.push(`Tilts ${logic.tiltRange(least, most)}${Math.round(least) === Math.round(most) ? '' : ', depending on the way it leans'}.`);
+            else if (least >= 0 && most > 0) {
+                lines.push(t(Math.round(least) === Math.round(most) ? 'draw.motion.tilts' : 'draw.motion.tilts_lean', { range: logic.tiltRange(least, most) }));
+            }
             const gap = Number(res.gap_mm);
-            if (gap > 0) lines.push(`Widest gap at the edge when it is straight: ${logic.num(gap)} mm.`);
+            if (gap > 0) lines.push(t('draw.motion.gap', { gap: logic.shown(gap) }));
             return {
                 lines,
                 pull: pull && { stuck: pull.clear === false, text: words(pull.message) || (pull.clear === false
-                    ? 'The limb cannot be pulled straight off: something is in the way.' : 'The limb can be pulled straight off.') },
+                    ? t('draw.motion.stuck') : t('draw.motion.pulls')) },
                 notes: (Array.isArray(res.notes) ? res.notes : []).map(words).filter(Boolean),
                 rows: (Array.isArray(tilt.rows) ? tilt.rows : []).filter(r => r && point3(r.toward) && Number(r.deg) >= 0)
                     .map(r => ({ toward: unit(r.toward), deg: Number(r.deg) })),
@@ -898,26 +900,28 @@
             // A longer peg needs more room to come clear, so each cut has a gap of its own.
             const gaps = cuts.map(c => Number(c.gap_mm)).filter(g => g > 0);
             const gap = gaps.length ? Math.min(...gaps) : Number(m.gap_mm), most = gaps.length ? Math.max(...gaps) : gap;
-            const status = `Made ${logic.count(n, 'cut')}${parts ? `: ${logic.count(parts, 'part')}` : ''}.`;
-            const undo = 'Undo puts the model back as it was, and your list of cuts with it.';
-            const lines = [status + (gap > 0 ? ` They were moved ${logic.num(gap)}${logic.num(most) !== logic.num(gap) ? ` to ${logic.num(most)}` : ''} mm apart.` : '')];
+            const status = parts ? t('draw.made_parts', { count: n, parts: t('cut.parts', { count: parts }) }) : t('draw.made', { count: n });
+            const undo = t('draw.made_undo');
+            const apart = logic.num(most) !== logic.num(gap) ? t('draw.made_apart_range', { gap: logic.shown(gap), most: logic.shown(most) })
+                : t('draw.made_apart', { gap: logic.shown(gap) });
+            const lines = [status + (gap > 0 ? ` ${apart}` : '')];
             const notes = [], kinds = new Set(), moves = [];
             for (const c of cuts) {
                 const was = asked.find(a => a.id === c.id);
-                const name = words(c.name) || (was ? was.name : 'A cut');
+                const name = words(c.name) || (was ? was.name : t('draw.a_cut'));
                 for (const k of was && was.joint.mode === 'hand' ? was.joint.items.map(j => j.kind) : [was ? was.joint.kind : c.joint]) {
                     if (AUTO.includes(k)) kinds.add(k);
                 }
                 if (was && was.joint.mode === 'hand' && !was.joint.items.length) kinds.add('none');
                 const tilt = c.tilt || {}, edge = Number(c.gap_edge_mm);
-                const says = [Number(tilt.largest_deg) > 0 ? `tilts ${logic.tiltRange(tilt.smallest_deg, tilt.largest_deg)}` : '',
-                    edge > 0 ? `a gap of up to ${logic.num(edge)} mm shows at its edge` : ''].filter(Boolean);
-                if (says.length) moves.push(`${name}: ${says.join(', and ')}, worked out from the shapes.`);
+                const says = [Number(tilt.largest_deg) > 0 ? t('draw.made_tilts', { range: logic.tiltRange(tilt.smallest_deg, tilt.largest_deg) }) : '',
+                    edge > 0 ? t('draw.made_edge', { edge: logic.shown(edge) }) : ''].filter(Boolean);
+                if (says.length) moves.push(t('draw.made_moves', { name, says: says.join(t('draw.made_and')) }));
                 for (const note of Array.isArray(c.notes) ? c.notes : []) if (words(note)) notes.push(`${name}: ${words(note)}`);
             }
             lines.push(...moves);
             for (const k of AUTO) if (kinds.has(k)) lines.push(HOW[k]);
-            if ([...kinds].some(k => k !== 'none')) lines.push('Print one joint first to check the fit on your printer.');
+            if ([...kinds].some(k => k !== 'none')) lines.push(t('draw.made_print_one'));
             lines.push(undo);
             return { status, undo, lines, notes };
         },
@@ -926,7 +930,7 @@
         putAway(before, after) {
             const step = k => Number((/#(\d+)\D*$/.exec(String(k)) || [])[1]);
             const back = step(after) < step(before);
-            return `The model has changed, so the cuts you drew were put away. ${back ? 'Redo' : 'Undo'} brings them back.`;
+            return t(back ? 'draw.put_away_redo' : 'draw.put_away_undo');
         },
 
         /* ---------------- what the view shows ---------------- */
@@ -998,23 +1002,23 @@
             // A curved cut has its points in place of the move and the tilts.
             const out = cut.loop ? logic.pointHandles(logic.loopPoints(cut), { picked: point }) : [
                 { id: 'move', look: 'slide', kind: 'along', at: add(low, b.n, reach), from: low, along: b.n.map(v => v / per),
-                  title: 'Drag to move the cut' },
+                  title: t('draw.handle.move') },
                 { id: 'tilt-a', look: 'tilt', kind: 'along', at: high, from: add(sheet.at, b.k, sheet.half[1]),
-                  along: cross(logic.axes(cut.drawn.normal).h, sub(high, cut.at)).map(v => v * RAD), title: 'Drag to tilt the cut' },
+                  along: cross(logic.axes(cut.drawn.normal).h, sub(high, cut.at)).map(v => v * RAD), title: t('draw.handle.tilt') },
                 { id: 'tilt-b', look: 'tilt', kind: 'along', at: side, from: add(sheet.at, b.h, sheet.half[0]),
-                  along: cross(b.kAxis, sub(side, cut.at)).map(v => v * RAD), title: 'Drag to tilt the cut the other way' },
+                  along: cross(b.kAxis, sub(side, cut.at)).map(v => v * RAD), title: t('draw.handle.tilt_other') },
             ];
             const f = answer && answer.res.frame;
             for (const j of logic.movable(cut, answer)) {
                 const at = logic.jointAt(answer, j, per);
                 out.push({ id: `joint:${j.id}`, look: 'joint', kind: 'face', at, normal: f.n, picked: j.id === picked,
-                    title: `Drag to move the ${JOINT[j.kind].one}` });
+                    title: t(`draw.drag.${JOINT[j.kind] ? j.kind : 'pin'}`) });
                 if (j.kind === 'tab' && j.id === picked) {
                     // Clear of the sheet, so it is never on top of the handles at its edges.
                     const c = Math.cos(j.angle_deg * RAD), s = Math.sin(j.angle_deg * RAD);
                     const far = clear(Math.max(...sheet.half)) + Math.max(modelSize * 0.05, pixel * 34);
                     out.push({ id: `spin:${j.id}`, look: 'spin', kind: 'face', from: at,
-                        at: add(add(at, f.u, c * far), f.v, s * far), normal: f.n, title: 'Drag to turn the tab' });
+                        at: add(add(at, f.u, c * far), f.v, s * far), normal: f.n, title: t('draw.handle.spin') });
                 }
             }
             return out;
@@ -1122,14 +1126,12 @@
     const api = () => (window.pywebview && window.pywebview.api) || null;
     const app = () => window.meshwright || {};
     const setStatus = (...a) => (app().setStatus || (() => {}))(...a);
-    const NO_MOTION = 'This copy of Meshwright cannot check how far a joint moves yet: its desktop part is older than this window. '
-        + 'Close Meshwright and run install.bat again to bring both up to date.';
+    const NO_MOTION = () => t('draw.no_motion');
     const CALLS = ['cut_from_line', 'preview_cuts', 'cuts_savings', 'make_cuts'];
-    const MISSING = 'This copy of Meshwright cannot draw cuts yet: its desktop part is older than this window. '
-        + 'Close Meshwright and run install.bat again to bring both up to date.';
-    const FIRST = 'Click one side of the limb you want to cut. You can still turn and zoom the view. Esc stops.';
-    const SECOND = 'Now click the other side. The cut goes through where the line is. Esc stops.';
-    const REFUSED = 'Your points are still there. Drag one to move it, or take back the last one, then press Done. Esc stops.';
+    const MISSING = () => t('draw.missing');
+    const FIRST = () => t('draw.first');
+    const SECOND = () => t('draw.second');
+    const REFUSED = () => t('draw.refused');
 
     const html = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1217,11 +1219,11 @@
         cancel: t => clearTimeout(t),
         ask: async asked => {
             const fn = bridge('preview_cuts');
-            if (!fn) return { success: false, error: MISSING };
+            if (!fn) return { success: false, error: MISSING() };
             try {
                 return await fn(logic.sent(asked.cuts), asked.unit, printerId());
             } catch (e) {
-                return { success: false, error: `The cuts could not be checked: ${e && e.message ? e.message : e}. Press Check again.` };
+                return { success: false, error: t('draw.check_error', { error: e && e.message ? e.message : e }) };
             }
         },
         done: (key, res, asked) => {
@@ -1236,7 +1238,7 @@
                 list.answers = logic.take(list.answers, asked.cuts, res);
                 list.parts = Number(res.parts) || 0;
                 list.error = '';
-            } else list.error = words(res && res.error) || 'The cuts could not be checked. Press Check again.';
+            } else list.error = words(res && res.error) || t('draw.check_failed');
             list.freshKey = key;
             const rehomed = list.cuts.filter(c => logic.rehome(c, list.answers[c.id], per())).length;
             render();
@@ -1364,7 +1366,7 @@
         const v = viewer();
         if (!usable() || busy() || !v || !v.setPointPicker || !bridge(curved ? 'cut_from_loop' : 'cut_from_line')) return;
         if (v.brushActive && v.brushActive()) {
-            showError(`The colour brush is on, so a click would paint. Turn the brush off in Colour printing, then press ${curved ? 'Draw a curved cut' : 'Draw a cut'} again.`);
+            showError(t(curved ? 'draw.brush_on_curve' : 'draw.brush_on'));
             return;
         }
         clearError();
@@ -1373,7 +1375,7 @@
         front = true;
         pressed = null;
         drawing = curved ? { loop: [], asked: false, last: null } : { a: null, b: null, asked: false };
-        message = curved ? logic.loopLine(0) : FIRST;
+        message = curved ? logic.loopLine(0) : FIRST();
         v.setPointPicker(curved ? onLoopClick : onClick, () => { drawing = null; message = ''; hideBanner(); render(); paint(); });
         v.setLineHover(curved ? null : onHover);
         if (curved) askFeatures();
@@ -1411,14 +1413,14 @@
         const v = viewer();
         const p = pick ? pick.point : v.nearModelPoint(at[0], at[1]);
         if (!p) {
-            message = `That click missed the model. Click on the model itself, at ${drawing.a ? 'the other' : 'one'} side of the limb.`;
+            message = t(drawing.a ? 'draw.missed_other' : 'draw.missed_one');
             render();
             return;
         }
         if (!drawing.a) {
             drawing.a = p;
             drawing.b = null;
-            message = SECOND;
+            message = SECOND();
             clearError();
             render();
             paint();
@@ -1427,7 +1429,7 @@
         drawing.b = p;
         const { a, b } = drawing;
         drawing.asked = true;
-        message = 'Working out the cut…';
+        message = t('draw.working');
         render();
         paint();
         const forModel = modelKey();
@@ -1436,15 +1438,15 @@
         try {
             res = await bridge('cut_from_line')(a, b, v.lookAhead(), unitNow());
         } catch (e) {
-            res = { success: false, error: `The cut could not be worked out: ${e && e.message ? e.message : e}. Draw it again.` };
+            res = { success: false, error: t('draw.line_error', { error: e && e.message ? e.message : e }) };
         }
         mine.asked = false;
         if (drawing !== mine || forModel !== modelKey() || (res && res.stale)) { render(); paint(); return; }
         if (!res || !res.success || !point3(res.normal) || !point3(res.at)) {
             // Straight back to the first click: what was said is the reason to draw it differently.
             drawing.a = drawing.b = null;
-            message = FIRST;
-            showError(words(res && res.error) || 'The cut could not be worked out from that line. Draw it again, right across the limb.');
+            message = FIRST();
+            showError(words(res && res.error) || t('draw.line_failed'));
             render();
             paint();
             return;
@@ -1482,7 +1484,7 @@
         if (last && at && now - last.t < 500 && Math.hypot(at[0] - last.x, at[1] - last.y) < 8) return;
         const p = pick ? pick.point : at && viewer().nearModelPoint(at[0], at[1]);
         if (!p) {
-            message = 'That click missed the model. Click on the limb itself. Drag to turn the model.';
+            message = t('draw.missed_limb');
             render();
             return;
         }
@@ -1524,13 +1526,13 @@
         if (!looping() || mine.asked || drag || !usable()) return;
         const n = mine.loop.length;
         if (n < LOOP_MIN) {
-            message = `A curved cut needs at least ${LOOP_MIN} points round the limb. Click ${LOOP_MIN - n} more.`;
+            message = t('draw.loop.needs', { min: LOOP_MIN, more: LOOP_MIN - n });
             render();
             return;
         }
         mine.asked = true;
         clearError();
-        message = 'Working out the cut…';
+        message = t('draw.working');
         render();
         paint();
         const forModel = modelKey(), points = copy(mine.loop), follow = canCrease() && crease;
@@ -1538,13 +1540,13 @@
         try {
             res = await bridge('cut_from_loop')(points, follow, unitNow());
         } catch (e) {
-            res = { success: false, error: `The cut could not be worked out: ${e && e.message ? e.message : e}.` };
+            res = { success: false, error: t('draw.loop_error', { error: e && e.message ? e.message : e }) };
         }
         mine.asked = false;
         if (drawing !== mine || forModel !== modelKey() || (res && res.stale)) { render(); paint(); return; }
         if (!logic.isLoop(res, n)) {
-            message = REFUSED;
-            showError((res && !res.success && words(res.error)) || 'The cut could not be worked out from these points. Click them closer together, all the way round the limb.');
+            message = REFUSED();
+            showError((res && !res.success && words(res.error)) || t('draw.loop_failed'));
             render();
             paint();
             return;
@@ -1601,7 +1603,7 @@
         try {
             res = await fn(copy(draft.clicked), draft.crease, unitNow());
         } catch (e) {
-            res = { success: false, error: `The cut could not be worked out: ${e && e.message ? e.message : e}.` };
+            res = { success: false, error: t('draw.loop_error', { error: e && e.message ? e.message : e }) };
         }
         mine.settling = false;
         if (mine === list && then === visit && usable() && !(res && res.stale) && mine.cuts.includes(cut) && cut.draft === draft && waits(cut)) {
@@ -1609,7 +1611,7 @@
                 logic.settled(cut, mine.answers[cut.id], res, per());
                 changed(0);
             } else {
-                draft.error = (res && !res.success && words(res.error)) || 'The cut could not be worked out from these points.';
+                draft.error = (res && !res.success && words(res.error)) || t('draw.loop_refused');
                 setStatus(draft.error, 'error', 9000);
                 render();
                 paint();
@@ -1636,8 +1638,8 @@
         list.open = cut.id;
         unpick();
         changed(0);
-        message = `${cut.name} added. Change it below, or draw another. Nothing is cut yet.`;
-        setStatus(`${cut.name} added. Nothing is cut yet.`, 'ok', 4000);
+        message = t('draw.added', { name: cut.name });
+        setStatus(t('draw.added_status', { name: cut.name }), 'ok', 4000);
         render();
         // Only its name line, and at once: a slow slide would carry "Draw another cut" out from
         // under the pointer of someone drawing one cut after another.
@@ -1658,16 +1660,16 @@
         try {
             res = await fn(made ? null : logic.stored(list.cuts), unitNow());
         } catch (e) {
-            res = { success: false, error: `The cuts could not be saved: ${e && e.message ? e.message : e}. Try again.` };
+            res = { success: false, error: t('draw.save_error', { error: e && e.message ? e.message : e }) };
         }
         filing = false;
         if (!res || res.canceled || res.stale) { render(); return; }
         // Said even if the model changed meanwhile: that is why they were not saved.
-        if (!res.success) showError(words(res.error) || 'The cuts could not be saved. Try again.');
-        else if (mine !== listKey) setStatus(`Saved ${res.filename}.`, 'ok', 5000);
+        if (!res.success) showError(words(res.error) || t('draw.save_failed'));
+        else if (mine !== listKey) setStatus(t('draw.saved_status', { file: res.filename }), 'ok', 5000);
         else {
-            message = `${res.cuts === 1 ? '1 cut' : `${res.cuts} cuts`} saved to ${res.filename}. Open saved cuts puts ${res.cuts === 1 ? 'it' : 'them'} on a model again.`;
-            setStatus(`Saved ${res.filename}.`, 'ok', 5000);
+            message = t('draw.saved', { count: res.cuts, file: res.filename });
+            setStatus(t('draw.saved_status', { file: res.filename }), 'ok', 5000);
         }
         render();
     }
@@ -1684,20 +1686,20 @@
         try {
             res = await fn(unitNow());
         } catch (e) {
-            res = { success: false, error: `The saved cuts could not be opened: ${e && e.message ? e.message : e}. Try again.` };
+            res = { success: false, error: t('draw.open_error', { error: e && e.message ? e.message : e }) };
         }
         filing = false;
         if (!res || res.canceled || res.stale || mine !== listKey || !usable()) { render(); return; }
         const found = res.success && Array.isArray(res.cuts) ? res.cuts.filter(c => point3(c.normal) && point3(c.at)) : [];
         if (!found.length) {
             message = '';
-            showError(words(res.error) || 'The saved cuts could not be opened. Try another file.');
+            showError(words(res.error) || t('draw.open_failed'));
             render();
             return;
         }
         const { added, left } = addAll(found);
         if (!added.length) {
-            message = 'These cuts are in the list already.';
+            message = t('draw.already');
             render();
             return;
         }
@@ -1735,22 +1737,22 @@
         const mine = listKey;
         clearError();
         filing = suggesting = true;
-        message = 'Looking at the model from every side for places to cut. A large model can take a minute.';
+        message = t('draw.suggesting');
         render();
         let res;
         try {
             res = await fn($('drawPosable').checked, unitNow(), printerId());
         } catch (e) {
-            res = { success: false, error: `No cuts could be suggested: ${e && e.message ? e.message : e}. Try again.` };
+            res = { success: false, error: t('draw.suggest_error', { error: e && e.message ? e.message : e }) };
         }
         filing = suggesting = false;
         if (mine === listKey) message = '';
         if (res && res.success && mine !== listKey) {
-            setStatus('Another model is open now, so the cuts suggested for the last one are not shown. Press Suggest cuts again there.', 'rejected', 6000);
+            setStatus(t('draw.suggest_other_model'), 'rejected', 6000);
         }
         if (!res || res.canceled || res.stale || mine !== listKey || !usable()) { render(); return; }
         if (!res.success) {
-            showError(words(res.error) || 'No cuts could be suggested. Try again.');
+            showError(words(res.error) || t('draw.suggest_failed'));
             render();
             return;
         }
@@ -1764,9 +1766,9 @@
         }
         if (!added.length) changed(0);
         message = added.length ? logic.suggestedLine(added.length, found.length - added.length, res, left)
-            : found.length ? 'The cuts Meshwright suggests are in the list already.'
-                : logic.notesOf(res).join(' ') || 'No natural place to cut was found. Use Draw a cut where you want one.';
-        setStatus(added.length ? `${added.length === 1 ? '1 cut' : `${added.length} cuts`} suggested. Nothing is cut yet.` : message,
+            : found.length ? t('draw.suggest_already')
+                : logic.notesOf(res).join(' ') || t('draw.suggest_none');
+        setStatus(added.length ? t('draw.suggested_status', { count: added.length }) : message,
             added.length ? 'ok' : 'rejected', 6000);
         render();
     }
@@ -1857,53 +1859,53 @@
         return `<li class="fs-row dc-row${open ? ' open' : ''}" data-id="${cut.id}">`
             + '<div class="dc-head">'
             + '<input type="checkbox" data-f="ticked">'
-            + `<input type="text" class="dc-name" data-f="name" maxlength="${NAME_MAX}" autocomplete="off" spellcheck="false" aria-label="Name of this cut" title="Click to rename">`
+            + `<input type="text" class="dc-name" data-f="name" maxlength="${NAME_MAX}" autocomplete="off" spellcheck="false" aria-label="${html(t('draw.row.name_aria'))}" title="${html(t('draw.row.name_tip'))}">`
             + '</div>'
             + '<p class="dc-what"></p>'
             + '<div class="dc-acts">'
-            + `<button type="button" class="btn small" data-act="open" aria-expanded="${open}">${open ? 'Close' : 'Change'}</button>`
-            + '<button type="button" class="btn small" data-act="show" aria-pressed="false" title="Take the view to this cut. Press again, or Esc, to go back.">Show</button>'
-            + '<button type="button" class="btn small" data-act="remove">Remove</button>'
+            + `<button type="button" class="btn small" data-act="open" aria-expanded="${open}">${html(open ? t('common.close') : t('draw.row.change'))}</button>`
+            + `<button type="button" class="btn small" data-act="show" aria-pressed="false" title="${html(t('draw.row.show_tip'))}">${html(t('figure.row.show'))}</button>`
+            + `<button type="button" class="btn small" data-act="remove">${html(t('draw.row.remove'))}</button>`
             // What is wrong comes and goes as the engine answers: under the buttons, so they
             // never move from under the pointer of someone about to press one.
-            + `</div><p class="dc-unticked hidden">Not ticked, so it will not be made.</p><ul class="dc-problems" data-problems=""></ul>${open ? editorHtml(cut) : ''}</li>`;
+            + `</div><p class="dc-unticked hidden">${html(t('draw.row.unticked'))}</p><ul class="dc-problems" data-problems=""></ul>${open ? editorHtml(cut) : ''}</li>`;
     }
 
     /* In place of the move and tilt boxes of a straight cut: its points, as numbered on the model. */
     function loopHtml() {
-        const act = (name, label, title) => `<button type="button" class="btn small" data-act="${name}" title="${title}">${label}</button>`;
-        return '<div class="dc-loop"><p class="hint">Drag a numbered point on the model, or choose it here.</p>'
-            + '<div class="dc-points" role="group" aria-label="Points of this cut, in order round the limb"></div>'
+        const act = (name, label, title) => `<button type="button" class="btn small" data-act="${name}" title="${html(title)}">${html(label)}</button>`;
+        return `<div class="dc-loop"><p class="hint">${html(t('draw.loop.hint'))}</p>`
+            + `<div class="dc-points" role="group" aria-label="${html(t('draw.loop.points_aria'))}"></div>`
             + '<p class="hint dc-point-what" aria-live="polite"></p>'
             + '<div class="dc-point-acts hidden"><div class="dc-acts">'
-            + act('point-add', 'Add a point after it', 'Puts a new point half way to the next one')
-            + act('point-remove', 'Remove it', 'Takes this point away. A curved cut needs at least 4.')
+            + act('point-add', t('draw.point.add'), t('draw.point.add_tip'))
+            + act('point-remove', t('draw.point.remove'), t('draw.point.remove_tip', { min: LOOP_MIN }))
             + '</div><div class="dc-acts">'
-            + act('point-out', '1 mm towards the part that moves', 'Moves this point 1 mm along the limb')
-            + act('point-in', '1 mm towards the part that stays', 'Moves this point 1 mm back along the limb')
+            + act('point-out', t('draw.point.out'), t('draw.point.out_tip'))
+            + act('point-in', t('draw.point.in'), t('draw.point.in_tip'))
             + '</div></div>'
-            + `<div class="dc-acts dc-back hidden">${act('points-back', 'Put the points back', 'Back to the points as they were when the cut last worked')}</div>`
-            + '<label class="check dc-crease hidden"><input type="checkbox" data-f="crease"><span>Follow the crease</span></label></div>';
+            + `<div class="dc-acts dc-back hidden">${act('points-back', t('draw.point.back'), t('draw.point.back_tip'))}</div>`
+            + `<label class="check dc-crease hidden"><input type="checkbox" data-f="crease"><span>${html(t('draw.crease'))}</span></label></div>`;
     }
 
     function editorHtml(cut) {
-        const t = logic.tiltWords(cut);
+        const tilts = logic.tiltWords(cut);
         const radio = (value, label) => `<label class="check"><input type="radio" name="dcScope" data-f="scope" value="${value}"><span>${label}</span></label>`;
-        return `<div class="dc-edit" role="group" aria-label="Change this cut">`
-            + (cut.loop ? loopHtml() : '<p class="hint">Drag the round handles on the model, or type here.</p>'
-                + box('moved', 'Move from where it was drawn (mm)') + box('tilt-a', t.a, 'min="-90" max="90" ') + box('tilt-b', t.b, 'min="-90" max="90" ')
-                + `<div class="dc-scope" role="radiogroup" aria-label="How far the cut goes">${radio('limb', 'Through this limb only')}${radio('main', 'Through the whole model, small bits left on')}${radio('all', 'Through the whole model')}</div>`
-                + '<p class="hint dc-limb-only hidden">A posable ball joins one limb, so its cut goes through this limb only.</p>')
-            + '<label class="cut-inline"><span>Joint</span><select data-f="kind">'
-            + '<option value="hand" hidden>Placed by hand</option>'
-            + AUTO.filter(k => !cut.loop || !TURNS.includes(k)).map(k => `<option value="${k}">${k === 'none' ? 'None' : `Auto: ${JOINT[k].auto.toLowerCase()}`}</option>`).join('')
+        return `<div class="dc-edit" role="group" aria-label="${html(t('draw.edit.aria'))}">`
+            + (cut.loop ? loopHtml() : `<p class="hint">${html(t('draw.edit.hint'))}</p>`
+                + box('moved', t('draw.edit.moved')) + box('tilt-a', tilts.a, 'min="-90" max="90" ') + box('tilt-b', tilts.b, 'min="-90" max="90" ')
+                + `<div class="dc-scope" role="radiogroup" aria-label="${html(t('draw.edit.scope_aria'))}">${radio('limb', html(t('draw.edit.limb')))}${radio('main', html(t('draw.edit.main')))}${radio('all', html(t('draw.edit.all')))}</div>`
+                + `<p class="hint dc-limb-only hidden">${html(t('draw.edit.limb_only'))}</p>`)
+            + `<label class="cut-inline"><span>${html(t('strip.joint'))}</span><select data-f="kind">`
+            + `<option value="hand" hidden>${html(t('draw.edit.by_hand'))}</option>`
+            + AUTO.filter(k => !cut.loop || !TURNS.includes(k)).map(k => `<option value="${k}">${html(k === 'none' ? t('cut.join.none') : t(`draw.auto_option.${k}`))}</option>`).join('')
             + '</select></label>'
             + '<p class="hint dc-kind"></p>'
-            + '<ul class="dc-joints" aria-label="Joints on this cut"></ul>'
-            + '<div class="dc-motion hidden"><button type="button" class="btn small" data-act="motion" title="Measures how far the limb tilts each way before anything touches. Changes nothing.">Check how far it moves</button>'
+            + `<ul class="dc-joints" aria-label="${html(t('draw.edit.joints_aria'))}"></ul>`
+            + `<div class="dc-motion hidden"><button type="button" class="btn small" data-act="motion" title="${html(t('draw.edit.motion_tip'))}">${html(t('draw.edit.motion'))}</button>`
             + '<div class="dc-motion-out" aria-live="polite"></div></div>'
-            + '<div class="dc-acts"><button type="button" class="btn small" data-act="add">Add a joint</button>'
-            + '<button type="button" class="btn small hidden" data-act="auto" title="Let Meshwright place the joints again. Your own placing is dropped.">Back to Auto</button></div>'
+            + `<div class="dc-acts"><button type="button" class="btn small" data-act="add">${html(t('draw.edit.add'))}</button>`
+            + `<button type="button" class="btn small hidden" data-act="auto" title="${html(t('draw.edit.auto_tip'))}">${html(t('draw.edit.auto'))}</button></div>`
             + '<p class="hint dc-add-why hidden"></p></div>';
     }
 
@@ -1911,27 +1913,27 @@
         const j = items[i];
         const open = list.picked === j.id;
         const p = logic.placeWords(frame);
-        const J = JOINT[j.kind];
-        const size = (f, label) => `<label class="cut-inline"><span>${label} (mm) <small class="dc-fits" data-fits="${f}"></small></span>`
-            + `<input type="number" data-f="${f}" min="0" step="0.5" placeholder="Auto" autocomplete="off"></label>`;
+        const kindOf = JOINT[j.kind] ? j.kind : 'pin';
+        const size = (f, label) => `<label class="cut-inline"><span>${html(t('cut.pos.label', { position: label }))} <small class="dc-fits" data-fits="${f}"></small></span>`
+            + `<input type="number" data-f="${f}" min="0" step="0.5" placeholder="${html(t('cut.auto'))}" autocomplete="off"></label>`;
         return `<li class="dc-joint${open ? ' open' : ''}" data-joint="${html(j.id)}">`
             + `<button type="button" class="dc-joint-head" data-act="pick" aria-expanded="${open}"><span>${html(logic.jointTitle(items, i))}</span><span class="dc-joint-size"></span></button>`
             + `<ul class="dc-problems" data-problems="${html(j.id)}"></ul>`
             + (open ? '<div class="dc-joint-edit">'
-                + `<label class="cut-inline"><span>Kind</span><select data-f="j-kind">${KINDS.filter(k => !curved || !TURNS.includes(k)).map(k => `<option value="${k}">${JOINT[k].label}</option>`).join('')}</select></label>`
-                + (j.kind === 'posable' ? `<label class="cut-inline"><span>Fit</span><select data-f="fit">${Object.entries(FITS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><p class="hint dc-fit"></p>` : '')
+                + `<label class="cut-inline"><span>${html(t('draw.joint.kind'))}</span><select data-f="j-kind">${KINDS.filter(k => !curved || !TURNS.includes(k)).map(k => `<option value="${k}">${html(JOINT[k].label)}</option>`).join('')}</select></label>`
+                + (j.kind === 'posable' ? `<label class="cut-inline"><span>${html(t('draw.joint.fit'))}</span><select data-f="fit">${Object.entries(FITS).map(([k, l]) => `<option value="${k}">${html(l)}</option>`).join('')}</select></label><p class="hint dc-fit"></p>` : '')
                 + box('u', p.u) + box('v', p.v)
-                + (j.kind === 'tab' ? box('angle_deg', 'Turn (°)', 'min="-180" max="180" ') + size('width_mm', 'Width') + size('thick_mm', 'Thickness')
-                    : size('diameter_mm', j.kind === 'posable' ? 'Ball size' : 'Size across'))
-                + (j.kind === 'ball' || j.kind === 'posable' ? '' : size('depth_mm', 'Depth'))
-                + `<label class="cut-inline"><span>Clearance, each side (mm)</span><input type="number" data-f="clearance_mm" min="0" max="${logic.limit('clearance_mm', j.kind).max}" step="0.05" autocomplete="off" title="The room left round the ${J.peg} so it goes in. Empty: the gap a fit test strip gave for your printer, or the usual for its kind."></label>`
-                + '<button type="button" class="link dc-strip" data-act="strip">Find your gap with a test strip</button>'
-                + (j.kind === 'tab' ? '<label class="check"><input type="checkbox" data-f="ridge"><span>Click ridge, so it holds without glue</span></label>' : '')
-                + (j.kind === 'posable' ? '<label class="cut-inline"><span>The ball is on</span><select data-f="side"><option value="">Auto</option>'
-                    + '<option value="stays">Part that stays</option><option value="moves">Part that moves</option></select></label>' : '')
+                + (j.kind === 'tab' ? box('angle_deg', t('draw.joint.turn'), 'min="-180" max="180" ') + size('width_mm', t('draw.joint.width')) + size('thick_mm', t('draw.joint.thickness'))
+                    : size('diameter_mm', j.kind === 'posable' ? t('draw.joint.ball_size') : t('draw.joint.size_across')))
+                + (j.kind === 'ball' || j.kind === 'posable' ? '' : size('depth_mm', t('draw.joint.depth')))
+                + `<label class="cut-inline"><span>${html(t('draw.joint.clearance'))}</span><input type="number" data-f="clearance_mm" min="0" max="${logic.limit('clearance_mm', j.kind).max}" step="0.05" autocomplete="off" title="${html(t(`draw.clear_tip.${kindOf}`))}"></label>`
+                + `<button type="button" class="link dc-strip" data-act="strip">${html(t('draw.joint.strip'))}</button>`
+                + (j.kind === 'tab' ? `<label class="check"><input type="checkbox" data-f="ridge"><span>${html(t('draw.joint.ridge'))}</span></label>` : '')
+                + (j.kind === 'posable' ? `<label class="cut-inline"><span>${html(t('draw.joint.ball_on'))}</span><select data-f="side"><option value="">${html(t('cut.auto'))}</option>`
+                    + `<option value="stays">${html(t('draw.joint.stays'))}</option><option value="moves">${html(t('draw.joint.moves'))}</option></select></label>` : '')
                 + (j.kind === 'dowel' ? '' : `<p class="hint dc-side"></p>`)
-                + `<div class="dc-acts">${j.kind === 'dowel' || j.kind === 'posable' ? '' : `<button type="button" class="btn small" data-act="flip">Swap which part has the ${J.peg}</button>`}`
-                + `<button type="button" class="btn small" data-act="drop">Remove this ${J.one}</button></div></div>` : '')
+                + `<div class="dc-acts">${j.kind === 'dowel' || j.kind === 'posable' ? '' : `<button type="button" class="btn small" data-act="flip">${html(t(`draw.swap.${kindOf}`))}</button>`}`
+                + `<button type="button" class="btn small" data-act="drop">${html(t(`draw.drop.${kindOf}`))}</button></div></div>` : '')
             + '</li>';
     }
 
@@ -2014,7 +2016,7 @@
 
     function putProblems(node, problems, waiting) {
         if (!node) return;
-        const text = problems.map(p => `<li class="dc-${p.level}"><strong>${p.level === 'stop' ? 'Needs a change. ' : 'Good to know. '}</strong>${html(p.message)}</li>`).join('');
+        const text = problems.map(p => `<li class="dc-${p.level}"><strong>${html(t(p.level === 'stop' ? 'draw.needs_change' : 'draw.good_to_know'))} </strong>${html(p.message)}</li>`).join('');
         if (node.dataset.said !== text) { node.dataset.said = text; node.innerHTML = text; }
         node.classList.toggle('pending', waiting);
     }
@@ -2029,7 +2031,7 @@
                 holder.dataset.n = String(n);
                 keepFocus(row, () => {
                     holder.innerHTML = points.map((_, i) => `<button type="button" class="btn small" data-act="point" data-point="${i}" aria-pressed="false" `
-                        + `aria-label="Point ${i + 1} of ${n}">${i + 1}</button>`).join('');
+                        + `aria-label="${html(t('draw.point.of', { i: i + 1, n }))}">${i + 1}</button>`).join('');
                 });
             }
         }
@@ -2037,20 +2039,21 @@
         holder.querySelectorAll('[data-point]').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.point) === at ? 'true' : 'false'));
         const what = row.querySelector('.dc-point-what');
         what.classList.toggle('pending', !!draft && !draft.error);
-        putText(what, draft && draft.error ? 'Move, add or remove a point, or put them back as they were.'
-            : !chosen ? `${n} points. Choose one to move it, remove it, or add another after it.`
-            : n <= LOOP_MIN ? `Point ${at + 1} of ${n}. A curved cut needs at least ${LOOP_MIN}, so none can be removed.`
-            : n >= LOOP_MAX ? `Point ${at + 1} of ${n}, the most a curved cut can have.` : `Point ${at + 1} of ${n}.`);
+        putText(what, draft && draft.error ? t('draw.point.refused')
+            : !chosen ? t('draw.point.choose', { count: n })
+            : n <= LOOP_MIN ? t('draw.point.least', { i: at + 1, n, min: LOOP_MIN })
+            : n >= LOOP_MAX ? t('draw.point.most', { i: at + 1, n }) : t('draw.point.at', { i: at + 1, n }));
         row.querySelector('.dc-point-acts').classList.toggle('hidden', !chosen);
         const label = (act, text, off) => {
             const b = row.querySelector(`[data-act="${act}"]`);
             b.setAttribute('aria-label', text);
             b.disabled = off;
         };
-        label('point-add', `Add a point after it: point ${at + 1}`, !chosen || n >= LOOP_MAX);
-        label('point-remove', `Remove it: point ${at + 1}`, !chosen || n <= LOOP_MIN);
-        label('point-out', `1 mm towards the part that moves: point ${at + 1}`, !chosen);
-        label('point-in', `1 mm towards the part that stays: point ${at + 1}`, !chosen);
+        const named = (key) => t('draw.point.aria', { what: t(key), i: at + 1 });
+        label('point-add', named('draw.point.add'), !chosen || n >= LOOP_MAX);
+        label('point-remove', named('draw.point.remove'), !chosen || n <= LOOP_MIN);
+        label('point-out', named('draw.point.out'), !chosen);
+        label('point-in', named('draw.point.in'), !chosen);
         row.querySelector('.dc-back').classList.toggle('hidden', !draft || !draft.error);
         row.querySelector('.dc-crease').classList.toggle('hidden', !canCrease());
         put(row.querySelector('[data-f="crease"]'), logic.creaseOf(cut));
@@ -2076,12 +2079,12 @@
 
             row.classList.toggle('off', !cut.ticked);
             put(f('ticked'), cut.ticked);
-            f('ticked').setAttribute('aria-label', `Make ${cut.name}`);
+            f('ticked').setAttribute('aria-label', t('draw.row.make_aria', { name: cut.name }));
             put(f('name'), cut.name);
             putText(row.querySelector('.dc-what'), logic.describe(cut, answer));
             row.querySelector('.dc-unticked').classList.toggle('hidden', cut.ticked);
-            for (const [act, label] of [['open', open ? 'Close' : 'Change'], ['show', 'Show'], ['remove', 'Remove']]) {
-                row.querySelector(`[data-act="${act}"]`).setAttribute('aria-label', `${label} ${cut.name}`);
+            for (const [act, label] of [['open', open ? t('common.close') : t('draw.row.change')], ['show', t('figure.row.show')], ['remove', t('draw.row.remove')]]) {
+                row.querySelector(`[data-act="${act}"]`).setAttribute('aria-label', t('draw.row.act_aria', { act: label, name: cut.name }));
             }
             // A joint's problem is said beside the joint; with the row shut, here, with its name.
             const listed = new Set(open ? [...row.querySelectorAll('li[data-joint]')].map(n => n.dataset.joint) : []);
@@ -2101,10 +2104,10 @@
             const hand = cut.joint.mode === 'hand';
             put(f('kind'), hand ? 'hand' : cut.joint.kind);
             const waiting = !items && cut.ticked;
-            putText(row.querySelector('.dc-kind'), hand && posable ? 'You changed this joint. Boxes left empty are still worked out for you.'
-                : hand ? 'You placed these joints. They stay where you put them.'
-                : !cut.ticked && !fresh ? 'Tick this cut to have it checked and see its joints.'
-                    : waiting ? 'Placing the joints…' : WHAT[cut.joint.kind]);
+            putText(row.querySelector('.dc-kind'), hand && posable ? t('draw.kind.changed')
+                : hand ? t('draw.kind.placed')
+                : !cut.ticked && !fresh ? t('draw.kind.tick')
+                    : waiting ? t('draw.kind.placing') : WHAT[cut.joint.kind]);
             row.querySelector('[data-act="auto"]').classList.toggle('hidden', !hand);
             const why = waiting || !cut.ticked ? '' : logic.addProblem(cut, answer);
             const addButton = row.querySelector('[data-act="add"]');
@@ -2134,12 +2137,12 @@
                 for (const k of ['width_mm', 'thick_mm', 'diameter_mm', 'depth_mm']) {
                     if (!g(k)) continue;
                     putNumber(g(k), j.id, j[k] ? logic.num(j[k]) : '');
-                    g(k).placeholder = logic.num(said[k]) || 'Auto';
+                    g(k).placeholder = logic.shown(said[k]) || t('cut.auto');
                     const fit = said.limits && said.limits[k];
                     putText(li.querySelector(`[data-fits="${k}"]`), Array.isArray(fit) && fit[1] >= fit[0] ? `${logic.num(fit[0])} to ${logic.num(fit[1])} fits` : '');
                 }
                 putNumber(g('clearance_mm'), j.id, j.clearance_mm == null ? '' : logic.num(j.clearance_mm));
-                if (g('clearance_mm')) g('clearance_mm').placeholder = logic.num(said.clearance_mm) || 'Usual';
+                if (g('clearance_mm')) g('clearance_mm').placeholder = logic.shown(said.clearance_mm) || t('draw.joint.usual');
                 put(g('ridge'), j.ridge);
                 if (li.querySelector('.dc-side')) putText(li.querySelector('.dc-side'), j.kind === 'posable' ? logic.ballLine(j.flip, said.flip) : logic.sideLine(j));
                 putText(li.querySelector('.dc-fit'), FIT_WHAT[logic.fitOf(cut)]);
@@ -2183,13 +2186,13 @@
         if (list) list.typed = logic.typedLeft(list.typed, list.cuts, list.answers);
         const button = $('btnDrawCut'), curve = $('btnDrawCurve'), loop = looping();
         button.disabled = !ready || busy() || loop;
-        putText(button, drawing && !loop ? 'Stop drawing' : list && list.cuts.length ? 'Draw another cut' : 'Draw a cut');
+        putText(button, drawing && !loop ? t('draw.btn.stop') : list && list.cuts.length ? t('draw.btn.another') : t('draw.btn.cut'));
         button.setAttribute('aria-pressed', drawing && !loop ? 'true' : 'false');
         button.classList.toggle('active', !!drawing && !loop);
         // Not offered by an engine older than this window.
         curve.classList.toggle('hidden', !able || !bridge('cut_from_loop'));
         curve.disabled = !ready || busy() || (!!drawing && !loop);
-        putText(curve, loop ? 'Stop drawing' : 'Draw a curved cut');
+        putText(curve, loop ? t('draw.btn.stop') : t('draw.btn.curve'));
         curve.setAttribute('aria-pressed', loop ? 'true' : 'false');
         curve.classList.toggle('active', loop);
         // Not offered by an engine older than this window.
@@ -2197,7 +2200,7 @@
         $('drawPosableBox').classList.toggle('hidden', !able || !bridge('suggest_cuts'));
         $('btnDrawSuggest').disabled = !ready || busy() || loop || filing;
         $('drawPosable').disabled = suggesting;
-        putText($('btnDrawSuggest'), suggesting ? 'Looking for places to cut…' : 'Suggest cuts');
+        putText($('btnDrawSuggest'), suggesting ? t('draw.btn.suggesting') : t('draw.btn.suggest'));
         $('btnDrawLevel').disabled = !ready || busy() || loop;
         $('btnDrawOpen').classList.toggle('hidden', !able || !bridge('open_cuts'));
         $('btnDrawOpen').disabled = !ready || busy() || loop || filing;
@@ -2206,10 +2209,10 @@
         $('btnDrawStoreMade').classList.toggle('hidden', !bridge('save_cuts') || !resultKey || resultKey !== listKey);
         $('btnDrawStoreMade').disabled = !ready || busy() || loop || filing;
         renderTools(loop);
-        putText($('drawState'), message || (!hasModel() ? 'Open a model, then draw a cut on it.'
-            : api() && !able ? MISSING : ''));
+        putText($('drawState'), message || (!hasModel() ? t('draw.open_model')
+            : api() && !able ? MISSING() : ''));
         $('drawBanner').classList.toggle('hidden', !drawing);
-        putText($('drawBannerText'), drawing && drawing.asked ? 'Working out the cut…' : loop ? logic.loopBanner(drawing.loop.length) : drawing && drawing.a ? 'Now click the other side' : 'Click one side of the limb');
+        putText($('drawBannerText'), drawing && drawing.asked ? t('draw.working') : loop ? logic.loopBanner(drawing.loop.length) : drawing && drawing.a ? t('draw.banner.other') : t('draw.banner.one'));
 
         const some = !!list && list.cuts.length > 0;
         $('drawBody').classList.toggle('hidden', !some);
@@ -2223,11 +2226,11 @@
         putText($('drawParts'), n ? logic.partsLine(n, list.parts) : '');
         $('drawParts').classList.toggle('pending', !fresh);
         // Pressed for Done, Make would drop the points being clicked.
-        putText($('drawReady'), loop ? 'Finish the curved cut first: press Done, or Stop drawing.' : now.line);
+        putText($('drawReady'), loop ? t('draw.finish_first') : now.line);
         $('drawReady').className = `dc-ready${now.kind && !loop ? ` ${now.kind}` : ''}`;
         $('btnDrawAgain').classList.toggle('hidden', now.kind !== 'error' || loop);
         $('btnDrawMake').disabled = loop || !here || !now.ok || !bridge('make_cuts');
-        putText($('btnDrawMake'), making() ? 'Making the cuts…' : logic.makeLabel(n));
+        putText($('btnDrawMake'), making() ? t('draw.making') : logic.makeLabel(n));
         renderSavings(n, now);
     }
 
@@ -2248,8 +2251,8 @@
         const s = list.savings;
         const old = outOfDate(list, s);
         $('btnDrawSavings').disabled = !usable() || list.working || busy() || !now.ok;
-        putText($('btnDrawSavings'), list.working ? 'Working out the savings…' : s ? 'Work out the savings again' : 'Work out the savings');
-        const lines = !s ? '' : (old && !s.error ? '<p class="cut-note dc-old">Out of date: something has changed since. Work them out again.</p>' : '')
+        putText($('btnDrawSavings'), list.working ? t('draw.btn.savings_working') : s ? t('draw.btn.savings_again') : t('draw.btn.savings'));
+        const lines = !s ? '' : (old && !s.error ? `<p class="cut-note dc-old">${html(t('draw.savings_old'))}</p>` : '')
             + (s.error ? (old ? '' : `<p class="cut-note">${html(s.error)}</p>`)
                 : `<div class="cut-line${old ? ' pending' : ''}">${s.said.lines.map(l => `<div>${html(l)}</div>`).join('')}<div class="dc-said">${html(s.said.note)}</div></div>`);
         const out = $('drawSavings');
@@ -2273,14 +2276,14 @@
         try {
             res = await fn(logic.sent(mine.cuts), unitNow(), printerId());
         } catch (e) {
-            res = { success: false, error: `The savings could not be worked out: ${e && e.message ? e.message : e}. Try again.` };
+            res = { success: false, error: t('draw.savings_error', { error: e && e.message ? e.message : e }) };
         }
         mine.working = false;
-        if (ofAnotherStep(res, model)) res = { success: false, error: 'The model changed while the savings were being worked out. Work them out again.' };
+        if (ofAnotherStep(res, model)) res = { success: false, error: t('draw.savings_changed') };
         // Kept with the list it was asked for, whichever is on screen by now.
         if (res && !res.stale) {
             mine.savings = res.success ? { key, said: logic.savings(res) }
-                : { key: failed, error: words(res.error) || 'The savings could not be worked out. Try again.' };
+                : { key: failed, error: words(res.error) || t('draw.savings_failed') };
         }
         render();
     }
@@ -2302,18 +2305,18 @@
         const button = box.querySelector('[data-act="motion"]');
         button.disabled = !usable() || !!list.moving || busy() || !!cut.draft || Object.values(list.typed).some(t => t.cut === cut.id) || !cut.ticked || !fresh || !bridge('check_motion')
             || logic.problems(answer).some(p => p.level === 'stop');
-        putText(button, mine ? 'Checking how far it moves…' : m && m.said ? 'Check again how far it moves' : 'Check how far it moves');
+        putText(button, mine ? t('draw.motion.checking') : m && m.said ? t('draw.motion.again') : t('draw.edit.motion'));
         const old = outOfDate(list, m);
         let out = '';
-        if (!bridge('check_motion')) out = `<p class="cut-note">${html(NO_MOTION)}</p>`;
+        if (!bridge('check_motion')) out = `<p class="cut-note">${html(NO_MOTION())}</p>`;
         else if (m && m.error) out = old ? '' : `<p class="cut-note">${html(m.error)}</p>`;
         else if (m) {
             const s = m.said;
-            out = (old ? '<p class="cut-note dc-old">Out of date: something has changed since. Check it again.</p>' : '')
+            out = (old ? `<p class="cut-note dc-old">${html(t('draw.motion.old'))}</p>` : '')
                 + `<div class="cut-line${old ? ' pending' : ''}">${s.lines.map(l => `<div>${html(l)}</div>`).join('')}`
                 + (s.pull ? `<div${s.pull.stuck ? ' class="dc-stuck"' : ''}>${html(s.pull.text)}</div>` : '')
                 + s.notes.map(l => `<div class="dc-said">${html(l)}</div>`).join('')
-                + '<div class="dc-said">Worked out from the shapes, not from a print.</div></div>';
+                + `<div class="dc-said">${html(t('draw.motion.from_shapes'))}</div></div>`;
         }
         const node = box.querySelector('.dc-motion-out');
         if (node.dataset.said !== out) { node.dataset.said = out; node.innerHTML = out; }
@@ -2330,14 +2333,14 @@
         try {
             res = await fn(logic.sent(mine.cuts), cut.id, unitNow(), printerId());
         } catch (e) {
-            res = { success: false, error: `How far it moves could not be checked: ${e && e.message ? e.message : e}. Try again.` };
+            res = { success: false, error: t('draw.motion.error', { error: e && e.message ? e.message : e }) };
         }
         mine.moving = '';
         // Kept with the list it was asked for. An answer about the cuts as they were is dropped.
         if (res && !res.stale && mine.cuts.includes(cut) && list === mine) {
-            if (workedKey(mine) !== key) mine.motion[cut.id] = { key: failedKey(mine), error: 'Something changed while this was being checked. Check it again.' };
+            if (workedKey(mine) !== key) mine.motion[cut.id] = { key: failedKey(mine), error: t('draw.motion.changed') };
             else mine.motion[cut.id] = res.success ? { key, said: logic.motion(res) }
-                : { key: failed, error: words(res.error) || 'How far it moves could not be checked. Try again.' };
+                : { key: failed, error: words(res.error) || t('draw.motion.failed') };
         }
         render();
         paint();
@@ -2384,19 +2387,19 @@
         message = '';
         render();
         paint();
-        setStatus('Making the cuts…');
+        setStatus(t('draw.making'));
         let res;
         try {
             res = await fn(logic.sent(asked), null, null, unitNow(), printerId(), tab, step);
         } catch (e) {
-            res = { success: false, error: `Making the cuts stopped: ${e && e.message ? e.message : e}. Nothing was changed.` };
+            res = { success: false, error: t('draw.make_error', { error: e && e.message ? e.message : e }) };
         }
         stopChecking();
         // Its tab was left: tabs.js says what came of it, and the tab on screen is none of its business.
         if (res && res.stale) { mine.making = false; setStatus('', 'ok'); render(); paint(); return; }
         if (!res || !res.success) {
             mine.making = false;
-            showError(words(res && res.error) || 'The cuts could not be made. Nothing was changed. Untick one and try again.');
+            showError(words(res && res.error) || t('draw.make_failed'));
             render();
             paint();
             return;
@@ -2411,9 +2414,9 @@
         resultKey = listKey;
         message = `${said.status} ${said.undo}`;
         $('drawResult').innerHTML = said.lines.map((line, i) => `<div class="cut-result-line${i ? ' muted' : ''}">${html(line)}</div>`).join('')
-            + said.notes.map(note => `<div class="print-doubt cut-result-note"><strong>Check this. </strong>${html(note)}</div>`).join('');
+            + said.notes.map(note => `<div class="print-doubt cut-result-note"><strong>${html(t('figure.check_this'))} </strong>${html(note)}</div>`).join('');
         $('drawResult').classList.remove('hidden');
-        setStatus(`${said.status} Undo puts it back.`, said.notes.length ? 'rejected' : 'ok', said.notes.length ? 8000 : 5000);
+        setStatus(t('draw.status_undo', { status: said.status }), said.notes.length ? 'rejected' : 'ok', said.notes.length ? 8000 : 5000);
         render();
         paint();
         $('drawResult').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2442,7 +2445,7 @@
             message = '';
             const sameTab = before && key && before.split('#')[0] === key.split('#')[0];
             if (sameTab && !(had && had.making)) {
-                if (list && list.cuts.length) message = `Your ${list.cuts.length === 1 ? 'cut is' : `${list.cuts.length} cuts are`} back in the list.`;
+                if (list && list.cuts.length) message = t('draw.back_in_list', { count: list.cuts.length });
                 else if (had && had.cuts.length) message = logic.putAway(before, key);
             }
             const u = unitNow();
@@ -2559,7 +2562,7 @@
             delete list.motion[cut.id];
             if (list.open === cut.id) { list.open = ''; unpick(); }
             changed(0);
-            message = `${cut.name} removed.`;
+            message = t('draw.removed', { name: cut.name });
             render();
             const next = list.cuts[Math.min(at, list.cuts.length - 1)];
             const to = next ? $('drawList').querySelector(`li[data-id="${next.id}"] [data-act="remove"]`) : $('btnDrawCut');
@@ -2731,8 +2734,8 @@
             const ev = (e && e.detail) || {};
             if (!making() || ev.operation !== 'make_cuts' || (ev.tab_id && String(ev.tab_id) !== tabNow()) || ev.state !== 'done' || checking || !app().toast) return;
             checking = true;
-            app().toast('draw-after', { kind: 'busy', sticky: true, title: 'Checking the parts',
-                body: 'Measuring the model again and redrawing the view. A large model takes a little while.' });
+            app().toast('draw-after', { kind: 'busy', sticky: true, title: t('draw.checking_title'),
+                body: t('draw.checking_body') });
         });
         // A step of the model that comes by no model result (a filament added, say).
         if ($('stateBadge') && typeof MutationObserver === 'function') {

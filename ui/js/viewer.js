@@ -1,4 +1,5 @@
 /* Meshwright viewport — Geekatplay Studio */
+/* global t */   // i18n.js: the window's words in the language in use
 
 /* Every surface, line and light colour in this file was chosen by eye under
    Three.js r128, which used a hex value as-is and only converted on output. Since
@@ -440,9 +441,7 @@ class ModelViewer {
         const note = document.createElement('div');
         note.style.cssText = 'display:flex;align-items:center;justify-content:center;height:100%;box-sizing:border-box;' +
             'padding:24px;text-align:center;color:#e6e8eb;font:14px/1.5 sans-serif;';
-        note.textContent = 'The 3D view could not start: this computer\'s graphics driver does not offer WebGL 2. ' +
-            'Updating the graphics driver (from the Intel, AMD or NVIDIA website, or through Windows Update) ' +
-            'usually fixes it. Then close Meshwright and open it again.';
+        note.textContent = t('viewer.no_webgl');
         this.container.appendChild(note);
     }
 

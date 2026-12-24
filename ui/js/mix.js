@@ -115,15 +115,26 @@
     const BLACK_L = 35;
     // The slider: first "As you zoom" (0: the stripes show as long as the screen can
     // draw them), then viewing distances log spaced from 25 cm to 4 m.
+    // Every word is the catalogue's (ui/locales), read when it is shown: the labels and
+    // titles below are getters, so they are in the language in use.
+    const t = (key, params) => window.t(key, params);
+    const I18N = () => window.meshwrightI18n;
+    /* A number written with a point ("6.5") as the language writes it ("6,5"). */
+    const dot = v => {
+        const said = String(v);
+        const lang = I18N() ? I18N().language() : 'en';
+        return lang === 'en' ? said : said.replace('.', I18N().number(1.5, 1).charAt(1));
+    };
+    const word = (key, extra = {}) => ({ ...extra, get label() { return t(key); } });
     const DISTANCES = [
-        { mm: 0, label: 'As you zoom' },
-        { mm: 250, label: 'Up close' },
-        { mm: 400, label: 'In your hand' },
-        { mm: 600, label: 'Arm\'s length' },
-        { mm: 1000, label: 'Across a table' },
-        { mm: 1600, label: 'A few steps away' },
-        { mm: 2500, label: 'On a shelf' },
-        { mm: 4000, label: 'Across the room' },
+        word('mix.distance.zoom', { mm: 0 }),
+        word('mix.distance.close', { mm: 250 }),
+        word('mix.distance.hand', { mm: 400 }),
+        word('mix.distance.arm', { mm: 600 }),
+        word('mix.distance.table', { mm: 1000 }),
+        word('mix.distance.steps', { mm: 1600 }),
+        word('mix.distance.shelf', { mm: 2500 }),
+        word('mix.distance.room', { mm: 4000 }),
     ];
     const DEFAULT_DISTANCE_MM = 0;
     // Millimetres in one unit of the model, as engine/units.py UNITS has them.
@@ -131,50 +142,45 @@
     // Calibrating: engine/cmyk/calibrate.py MIN_MIXED, the fewest measured mixed tiles a
     // fit is made from.
     const MIN_MIXED = 6;
-    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     // What a printer's tool can hold (engine cmyk_tools): a colour to mix with, support
     // material, something else (a spare, such as TPU), or nothing in use.
     const ROLES = ['colour', 'support', 'spare', 'off'];
-    const ROLE_LABELS = { colour: 'Colour', support: 'Support', spare: 'Spare', off: 'Off' };
-    const ROLE_TITLES = {
-        colour: 'This tool holds a colour that is mixed with the others.',
-        support: 'This tool holds support material. It is not used for mixing.',
-        spare: 'This tool holds something else, such as TPU. It is not used for mixing.',
-        off: 'This tool is not used.',
-    };
+    const ROLE_LABELS = Object.fromEntries(ROLES.map(r => [r, null]));
+    const ROLE_TITLES = Object.fromEntries(ROLES.map(r => [r, null]));
+    for (const r of ROLES) {
+        Object.defineProperty(ROLE_LABELS, r, { enumerable: true, get: () => t(`mix.role.${r}`) });
+        Object.defineProperty(ROLE_TITLES, r, { enumerable: true, get: () => t(`mix.role.${r}_tip`) });
+    }
     // Export full colour (engine/cmyk/export.py): the layer heights offered, and the backing,
     // the one filament inside the walls. The export and the cost line count the same
     // layers: the first is `first_layer_mm`, every one after it `layer_mm`.
+    const titled = (key, extra) => ({ ...extra, get title() { return t(key); } });
     const LAYERS = [
-        { value: 0.08, title: 'The smoothest mixes, and the most changes of filament: the slowest print.' },
-        { value: 0.12, title: 'The usual height for mixing: the bands of colour blend at arm\'s length.' },
-        { value: 0.16, title: 'Fewer changes of filament. Up close you may see the bands of each colour.' },
-        { value: 0.2, title: 'The fewest changes, and the quickest print. The bands of colour are easier to see.' },
+        titled('mix.layer.008', { value: 0.08 }),
+        titled('mix.layer.012', { value: 0.12 }),
+        titled('mix.layer.016', { value: 0.16 }),
+        titled('mix.layer.020', { value: 0.2 }),
     ];
     const FIRST_LAYERS = [0.1, 0.15, 0.2, 0.25, 0.3];
+    const backing = value => ({ value, get label() { return t(`mix.backing.${value}`); }, get title() { return t(`mix.backing.${value}_tip`); } });
     const BACKINGS = [
-        { value: 'auto', label: 'Auto',
-            title: 'White inside a light model, black inside a dark one, chosen from the painted colours.' },
-        { value: 'white', label: 'White', title: 'White inside the walls: light colours stay bright.' },
-        { value: 'black', label: 'Black', title: 'Black inside the walls: dark colours stay deep.' },
-        { value: 'none', label: 'None',
-            title: 'Nothing chosen: the inside prints in the object\'s own filament in your slicer.' },
+        backing('auto'),
+        backing('white'),
+        backing('black'),
+        backing('none'),
         // Two skins (engine/cmyk/export.py "matched", MATCHED_METHODS): Full colour saved
         // for Bambu Studio's mixed filaments only, with a white tool and a black tool.
-        { value: 'matched', label: 'White or black under each colour',
-            title: 'A second skin under the colours: white under the light ones, black under the dark. '
-                + 'It can make pale colours a little brighter and dark ones a little deeper. Bambu Studio needs '
-                + 'one setting changed; the steps after saving say which.' },
+        backing('matched'),
     ];
-    const CARD_BACKING_NOTE = 'The calibration card is backed with Auto: white or black under each colour is for '
-        + 'the model only.';
+    const cardBackingNote = () => t('mix.backing.card_note');
     const EXPORT_DEFAULTS = { layer_mm: 0.12, first_layer_mm: 0.2, backing: 'auto', segment_mm: 4 };
     const SEGMENT_TITLES = {
-        2: 'The finest patches: the mix reads as one colour sooner, but the walls get more start and stop marks.',
-        4: 'The usual length: a balance between how soon the mix blends and how clean the walls print.',
-        8: 'The cleanest walls, with the fewest start and stop marks. Up close the patches are easier to see.',
+        get 2() { return t('mix.segment.2'); },
+        get 4() { return t('mix.segment.4'); },
+        get 8() { return t('mix.segment.8'); },
     };
-    const thousands = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const thousands = n => (I18N() ? I18N().number(Math.round(Number(n) || 0), 0)
+        : String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','));
     const baseName = p => String(p || '').split(/[\\/]/).pop();
     const sentence = s => {
         const t = String(s == null ? '' : s).trim();
@@ -184,30 +190,31 @@
 
     const HEX = /^#[0-9a-f]{6}$/i;
     const lower = h => String(h || '').toLowerCase();
-    const plural = (n, one, many) => `${n} ${Number(n) === 1 ? one : (many || `${one}s`)}`;
+    /* `key` a plural message, its number {count}. */
+    const plural = (n, key) => t(key, { count: Number(n) });
     const capital = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
-    const de = v => (Number.isFinite(Number(v)) ? Number(v).toFixed(1) : '?');
+    const de = v => (Number.isFinite(Number(v)) ? dot(Number(v).toFixed(1)) : '?');
     const num = v => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
     // 6 → "6", 6.5 → "6.5", 6.25 → "6.3": one decimal at most, none when it is whole.
-    const short = v => String(Math.round(Number(v) * 10) / 10);
+    const short = v => dot(String(Math.round(Number(v) * 10) / 10));
     // Each of 0..count-1 exactly once.
     const isOrder = (order, count) => Array.isArray(order) && count > 0 && order.length === count
         && new Set(order).size === count && order.every(v => Number.isInteger(v) && v >= 0 && v < count);
     const minutesText = m => {
         const whole = Math.round(m);
-        if (whole < 60) return `${whole} min`;
+        if (whole < 60) return `${whole} ${t('unit.min')}`;
         const h = Math.floor(whole / 60), rest = whole % 60;
-        return rest ? `${h} h ${rest} min` : `${h} h`;
+        return rest ? `${h} ${t('unit.h')} ${rest} ${t('unit.min')}` : `${h} ${t('unit.h')}`;
     };
     const gramsText = g => {
-        if (g >= 1000) return `${short(g / 1000)} kg`;
-        return g < 10 ? `${short(g)} g` : `${Math.round(g)} g`;
+        if (g >= 1000) return t('mix.kg', { v: short(g / 1000) });
+        return t('mix.g', { v: g < 10 ? short(g) : Math.round(g) });
     };
     const pct = share => {
         const p = Number(share || 0) * 100;
-        if (p === 0) return '0%';
-        if (p > 0 && p < 0.1) return 'under 0.1%';
-        return `${p < 10 ? p.toFixed(1) : Math.round(p)}%`;
+        if (p === 0) return t('format.percent', { value: 0 });
+        if (p > 0 && p < 0.1) return t('mix.under_pct');
+        return t('format.percent', { value: p < 10 ? dot(p.toFixed(1)) : Math.round(p) });
     };
 
     const smoothstep = (a, b, x) => {
@@ -292,12 +299,8 @@
         /* The Colours select, in order: [{value, label, title}]. */
         fullCountOptions() {
             return FULL_COUNTS.map(n => (n
-                ? { value: String(n), label: `${n}`,
-                    title: n === 16 ? 'Up to 16 colours: the quickest to slice, with broad patches of colour.'
-                        : n === 32 ? 'Up to 32 colours: finer shading, still quick to slice.'
-                            : 'Up to 64 colours, the most there can be: the finest shading.' }
-                : { value: '0', label: 'Auto',
-                    title: 'As few colours as keep the model looking like itself, up to 64.' }));
+                ? { value: String(n), label: `${n}`, title: t(`mix.full_count.${n}`) }
+                : { value: '0', label: t('mix.full_count.auto'), title: t('mix.full_count.auto_tip') }));
         },
 
         /* The export method, as remembered: 'mixed' (Bambu Studio mixed filaments, the
@@ -308,23 +311,7 @@
 
         /* The line under the method choice: which slicer each method is for. */
         methodHint(method) {
-            if (logic.cleanMethod(method) === 'bands') {
-                return 'For any slicer that paints by colour: each mixed colour is cut into thin bands, one filament a '
-                    + 'band. Set the same layer heights in your slicer, or the colours land in the wrong layers.';
-            }
-            if (logic.cleanMethod(method) === 'dither') {
-                return 'For any slicer that paints by colour: each mixed colour is cut into small patches of its '
-                    + 'filaments, scattered so they never line up, on the walls and on flat tops too (layer bands '
-                    + 'leave a flat top one filament). Set the same layer heights in your slicer.';
-            }
-            if (logic.cleanMethod(method) === 'prusa') {
-                return 'For PrusaSlicer 2.9.6 or later: each colour becomes one of its mixed extruders (ColorMix), '
-                    + 'printed as whole layers of each filament in turn. Open the file with File > Open Project, so '
-                    + 'the mixes come in; your printer settings stay as they are.';
-            }
-            return 'For Bambu Studio 2.9.2 or later (also Snapmaker Orca FullSpectrum): each colour becomes one of '
-                + 'its mixed filaments and the slicer mixes it as it prints. Open the file on its own, on an empty '
-                + 'plate, so the mixes come in; in Snapmaker Orca, import it as geometry instead.';
+            return t(`mix.method_hint.${logic.cleanMethod(method)}`);
         },
 
         /* How the Layers view draws a mix for an export method: 'sublayers' (Bambu's
@@ -350,16 +337,11 @@
             const white = labs.some(l => l[0] > WHITE_L && Math.hypot(l[1], l[2]) < WHITE_CHROMA);
             const black = list.some(i => String(i.code || '').toUpperCase() === 'K') || labs.some(l => l[0] < BLACK_L);
             if (!labs.length || (white && black)) return { white, black, text: '' };
-            const how = colour => (tools ? `Load ${colour} in a tool and set it to Colour` : `Add a ${colour} ink`);
+            const how = tools ? 'tools' : 'inks';
             let text;
-            if (!white && !black) {
-                text = 'There is no white and no black to mix with, so the colours will be weaker: no light tints and '
-                    + `no deep darks. ${how('white')}, and the same for black, to get them.`;
-            } else if (!white) {
-                text = `There is no white to mix with, so the colours will be weaker: no light tints or pastels. ${how('white')} to get them.`;
-            } else {
-                text = `There is no black to mix with, so the colours will be weaker: no deep darks or shadows. ${how('black')} to get them.`;
-            }
+            if (!white && !black) text = t(`mix.weak.both_${how}`);
+            else if (!white) text = t(`mix.weak.white_${how}`);
+            else text = t(`mix.weak.black_${how}`);
             return { white, black, text };
         },
 
@@ -367,10 +349,9 @@
         fullLead(count, inks) {
             const n = Math.max(0, Math.round(Number(count) || 0));
             const names = (Array.isArray(inks) ? inks : []).map(i => logic.inkName(i)).filter(Boolean);
-            const from = names.length ? ` from ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}`
-                : ' from your filaments';
-            return `${plural(n, 'colour')}, each mixed${from}. You load only those filaments; every colour is printed `
-                + 'by mixing them.';
+            const from = names.length > 1 ? t('mix.and_list', { first: names.slice(0, -1).join(', '), last: names[names.length - 1] })
+                : names[0];
+            return names.length ? t('mix.full_lead', { count: n, from }) : t('mix.full_lead_yours', { count: n });
         },
 
         /* ---------------------------------------------------------- the inks */
@@ -451,7 +432,11 @@
 
         /* An ink's name as a person reads it: "Cyan", "Light blue". */
         inkName(ink) {
-            return capital(String((ink && ink.name) || 'filament'));
+            const name = String((ink && ink.name) || '');
+            // The five shipped inks are named here; any other name is the engine's.
+            const shipped = DEFAULT_INKS.find(d => d.name.toLowerCase() === name.toLowerCase());
+            if (shipped) return capital(t(`mix.ink.${shipped.code.toLowerCase()}`));
+            return capital(name || t('mix.ink.filament'));
         },
 
         /* ---------------------------------------------------------- the answer */
@@ -473,17 +458,13 @@
         badge(deltaE, out, limit = LIMIT_DE) {
             const d = Number(deltaE);
             const far = out != null ? !!out : d > limit;
-            if (far) {
-                return { tone: 'far', word: 'out of reach', text: `out of reach, ΔE ${de(d)}`,
-                    title: `Can't be mixed from these filaments: the nearest mix is off by ΔE ${de(d)}, `
-                        + 'a difference anyone can see.' };
-            }
-            if (d <= MATCH_DE) {
-                return { tone: 'good', word: 'matches', text: `matches, ΔE ${de(d)}`,
-                    title: `The mix matches: ΔE ${de(d)} is too small for most people to see.` };
-            }
-            return { tone: 'near', word: 'close', text: `close, ΔE ${de(d)}`,
-                title: `The mix comes close: ΔE ${de(d)} is a small difference you may notice side by side.` };
+            const said = tone => {
+                const w = t(`mix.badge.${tone}`);
+                return { tone, word: w, text: t('mix.badge.text', { word: w, de: de(d) }), title: t(`mix.badge.${tone}_tip`, { de: de(d) }) };
+            };
+            if (far) return said('far');
+            if (d <= MATCH_DE) return said('good');
+            return said('near');
         },
 
         /* A recipe in words: "1 layer of Cyan, then 1 of Yellow, repeated." */
@@ -491,13 +472,13 @@
             const list = Array.isArray(parts) ? parts : [];
             const name = i => logic.inkName((inks || [])[Number(i)]);
             if (!list.length) return '';
-            if (list.length === 1) return `${name(list[0][0])} on its own, no mixing.`;
+            if (list.length === 1) return t('mix.recipe.alone', { name: name(list[0][0]) });
             const said = list.map(([i, layers], at) => {
                 const n = Math.max(1, Math.round(Number(layers) || 1));
-                const what = at === 0 ? `${plural(n, 'layer')} of ${name(i)}` : `${n} of ${name(i)}`;
-                return at === list.length - 1 ? `then ${what}` : what;
+                const what = at === 0 ? t('mix.recipe.first', { count: n, name: name(i) }) : t('mix.recipe.more', { count: n, name: name(i) });
+                return at === list.length - 1 ? t('mix.recipe.then', { what }) : what;
             });
-            return `${said.join(', ')}, repeated.`;
+            return t('mix.recipe.repeated', { list: said.join(', ') });
         },
 
         /* A recipe as shares: [[ink, share], ...] with whole percents summing to 100,
@@ -523,7 +504,7 @@
             const list = logic.partsPercent(parts);
             const name = i => logic.inkName((inks || [])[Number(i)]);
             if (!list.length) return '';
-            if (list.length === 1) return `${name(list[0][0])} on its own`;
+            if (list.length === 1) return t('mix.parts.alone', { name: name(list[0][0]) });
             return list.map(([i, p]) => `${name(i)} ${p} %`).join(' + ');
         },
 
@@ -556,15 +537,13 @@
         describeColour(colour, inks, limit = LIMIT_DE, fine = false) {
             if (!colour) return '';
             const b = logic.badge(colour.delta_e, colour.out_of_gamut, limit);
+            const hex = String(colour.hex || '').toUpperCase(), asked = String(colour.asked || '').toUpperCase();
             if (fine) {
+                const list = logic.partsPercent(colour.parts);
                 const words = logic.partsInWords(colour.parts, inks);
-                return `${words}${words.endsWith('own') ? ', no mixing' : ''}. `
-                    + `Prints as ${String(colour.hex || '').toUpperCase()} where the model has `
-                    + `${String(colour.asked || '').toUpperCase()}. ${b.title}`;
+                return t(list.length === 1 ? 'mix.describe.fine_alone' : 'mix.describe.fine', { words, hex, asked, badge: b.title });
             }
-            return `${colour.label}: ${logic.recipeInWords(colour.parts, inks)} `
-                + `Prints as ${String(colour.hex || '').toUpperCase()} where you asked for `
-                + `${String(colour.asked || '').toUpperCase()}. ${b.title}`;
+            return t('mix.describe.layers', { label: colour.label, recipe: logic.recipeInWords(colour.parts, inks), hex, asked, badge: b.title });
         },
 
         /* The one-line summary under the switch, from the answer and the model's
@@ -580,35 +559,34 @@
             const known = far.every(c => Number.isFinite(share.get(Number(c.slot))));
             const farShare = far.reduce((sum, c) => sum + (share.get(Number(c.slot)) || 0), 0);
             const worst = colours.reduce((w, c) => Math.max(w, Number(c.delta_e) || 0), 0);
-            const fil = plural(inks, 'filament');
-            const of = known ? ` (${pct(farShare)} of the surface)` : '';
+            const fil = plural(inks, 'mix.n_filaments');
+            const these = plural(inks, 'mix.these_filaments');
             let line, tone;
             if (!total) {
-                line = 'There are no filament colours to mix yet.';
+                line = t('mix.summary.none');
                 tone = 'near';
             } else if (!far.length) {
-                line = total === 1 ? `The one colour can be mixed from ${fil}.`
-                    : `All ${total} colours can be mixed from ${fil}.`;
+                line = total === 1 ? t('mix.summary.one_ok', { filaments: fil }) : t('mix.summary.all_ok', { total, filaments: fil });
                 tone = 'good';
             } else if (far.length === total) {
-                line = total === 1 ? `The one colour is out of reach of these ${fil}: the nearest mix is off by ΔE ${de(worst)}.`
-                    : `None of the ${total} colours can be mixed from these ${fil}; the nearest mixes are off by up to ΔE ${de(worst)}.`;
+                line = total === 1 ? t('mix.summary.one_far', { filaments: these, de: de(worst) })
+                    : t('mix.summary.all_far', { total, filaments: these, de: de(worst) });
                 tone = 'far';
             } else {
                 const ok = total - far.length;
-                line = `${ok} of ${total} colours can be mixed from ${fil}; `
-                    + `${far.length}${of} ${far.length === 1 ? 'is' : 'are'} out of reach.`;
+                line = t(known ? 'mix.summary.some_far_share' : 'mix.summary.some_far',
+                    { count: far.length, ok, total, filaments: fil, share: known ? pct(farShare) : '' });
                 tone = 'far';
             }
             const merged = Number(mix && mix.merged) || 0;
+            const deNote = t('mix.summary.de_note');
             if (mix && mix.ratios === 'fine') {
                 // Full colour: each colour has a mix of its own, in shares of 5 or 10 %.
-                return { tone, line, small: `Each colour is its own mix of these ${fil}, in shares of 5 % or 10 %. `
-                    + 'ΔE is how different two colours look: up to 2.3 hardly anyone can tell, over 6 anyone can.' };
+                return { tone, line, small: `${t('mix.summary.fine', { filaments: these })} ${deNote}` };
             }
-            const small = `${plural(recipes, 'recipe')} from these ${fil}`
-                + (merged ? ` (${merged} more looked the same as another, so ${merged === 1 ? 'it was' : 'they were'} left out).` : '.')
-                + ' ΔE is how different two colours look: up to 2.3 hardly anyone can tell, over 6 anyone can.';
+            const small = t('mix.summary.recipes', { count: recipes, filaments: these })
+                + (merged ? t('mix.summary.merged', { count: merged }) : '.')
+                + ` ${deNote}`;
             return { tone, line, small };
         },
 
@@ -632,15 +610,11 @@
         toolsSource(printer, { canAsk = true } = {}) {
             if (!canAsk) return { use: 'inks', note: '', link: '' };
             if (!printer) {
-                return { use: 'inks', link: 'Choose printer',
-                    note: 'Choose your printer in Print check, and mixing uses the tools it has. '
-                        + 'Until then, it uses the inks below.' };
+                return { use: 'inks', link: t('mix.source.choose_printer'), note: t('mix.source.no_printer') };
             }
             if (printer.technology === 'resin') {
-                const name = printer.name ? `the ${printer.name}` : 'a resin printer';
-                return { use: 'inks', link: 'Change printer',
-                    note: `Your printer in Print check, ${name}, prints in resin, so it has no filament tools. `
-                        + 'Mixing uses the inks below. Choose a filament printer to use its tools.' };
+                return { use: 'inks', link: t('common.change_printer'),
+                    note: printer.name ? t('mix.source.resin_named', { name: printer.name }) : t('mix.source.resin') };
             }
             return { use: 'tools', note: '', link: '' };
         },
@@ -798,21 +772,15 @@
             const best = Math.max(0, num(tops.best) || 0);
             const label = ink => ink.code || logic.inkName(ink);
             const names = order.map(i => label(inks[i]));
-            const line = 'A flat top shows only one filament of each mix: the one with the highest tool number. '
-                + `In the order ${names.join(', ')}, the tops come closer to the model's colours.`;
-            const title = `Average colour difference on tops facing up: ${short(now)} now, ${short(best)} in this order `
-                + '(below 2 is hard to see). The mixes stay the same; only which filament ends each layer changes. '
-                + 'Load your spools in this order, or use it and the export numbers them this way.';
+            const line = t('mix.tops.line', { order: names.join(', ') });
+            const title = t('mix.tops.title', { now: short(now), best: short(best) });
             return { line, title, order: order.slice(), names };
         },
 
         /* What to do after Use this order: the spools must follow the numbers. */
         topsDone(names, tools) {
             const order = (Array.isArray(names) ? names : []).join(', ');
-            return tools
-                ? `Tools renumbered ${order}. Before you print, move each spool on the printer to the tool now `
-                    + 'shown for it under What each tool holds.'
-                : `Filaments put in the order ${order}. Load your spools in this order before you print.`;
+            return tools ? t('mix.tops.done_tools', { order }) : t('mix.tops.done_inks', { order });
         },
 
         /* Tool `index` holds another colour. One of the shipped colours brings its name
@@ -833,31 +801,28 @@
            mistake is said at once and nothing is sent: {ok, error}. */
         checkTools(tools) {
             const t = tools && Array.isArray(tools.slots) ? tools : null;
-            if (!t) return { ok: false, error: 'The tools of this printer have not arrived yet. Wait a moment, then try again.' };
+            if (!t) return { ok: false, error: window.t('mix.check.not_arrived') };
             const count = num(t.count);
             if (count != null && count !== t.slots.length) {
-                return { ok: false, error: `This printer has ${plural(count, 'tool')}, but ${t.slots.length} are listed. `
-                    + 'Press "Reset to this printer\'s tools".' };
+                return { ok: false, error: window.t('mix.check.count', { count, listed: t.slots.length }) };
             }
             for (let i = 0; i < t.slots.length; i++) {
                 const s = t.slots[i] || {};
                 if (!ROLES.includes(s.role)) {
-                    return { ok: false, error: `Tool ${i + 1} has no role. Choose Colour, Support, Spare or Off for it.` };
+                    return { ok: false, error: window.t('mix.check.no_role', { n: i + 1 }) };
                 }
                 if (s.role === 'colour' && !HEX.test(String(s.hex || ''))) {
-                    return { ok: false, error: `Tool ${i + 1} has no colour. Click its swatch and pick the colour of its spool.` };
+                    return { ok: false, error: window.t('mix.check.no_colour', { n: i + 1 }) };
                 }
             }
             const colours = t.slots.filter(s => s.role === 'colour').length;
-            if (!colours) return { ok: false, error: 'Set at least one tool to Colour. Mixing needs colours to mix.' };
+            if (!colours) return { ok: false, error: window.t('mix.check.none') };
             // The engine's rule, said here so the row snaps back at once and nothing is sent.
             if (t.slots.length >= 2 && colours < 2) {
-                return { ok: false, error: 'Keep at least two colour tools: mixing needs two or more. '
-                    + 'To change this one, set another tool to Colour first.' };
+                return { ok: false, error: window.t('mix.check.two') };
             }
             if (colours > MAX_INKS) {
-                return { ok: false, error: `Mixing can use up to ${MAX_INKS} colour tools, and ${colours} are set to Colour. `
-                    + `Set ${colours - MAX_INKS} of them to Spare or Off.` };
+                return { ok: false, error: window.t('mix.check.too_many', { max: MAX_INKS, colours, over: colours - MAX_INKS }) };
             }
             return { ok: true, error: '' };
         },
@@ -873,27 +838,26 @@
         toolsSummary(tools) {
             const t = tools && Array.isArray(tools.slots) ? tools : null;
             if (!t) return { line: '', title: '', tone: '' };
-            const head = plural(t.slots.length, 'tool');
+            const head = window.t('mix.n_tools', { count: t.slots.length });
             const ch = t.change || {};
             const s = Math.max(0, num(ch.seconds) || 0);
             const g = Math.max(0, num(ch.purge_g) || 0);
-            const each = s >= 60 ? `${short(s / 60)} min` : `${short(s)} s`;
+            const each = s >= 60 ? `${short(s / 60)} ${window.t('unit.min')}` : window.t('mix.seconds', { v: short(s) });
             if (ch.kind === 'toolchanger') {
-                return { tone: 'good', line: `${head} · tool changer${s > 0 ? `, about ${each} a change` : ''}`,
-                    title: 'Each tool has its own nozzle, so a change of filament wastes no plastic.'
-                        + (s > 0 ? ` A change takes about ${each}.` : '') };
+                return { tone: 'good', line: s > 0 ? window.t('mix.tools.changer_each', { head, each }) : window.t('mix.tools.changer', { head }),
+                    title: window.t('mix.tools.changer_tip') + (s > 0 ? ` ${window.t('mix.tools.takes', { each })}` : '') };
             }
-            const title = ['All filaments share one nozzle, so the old one is pushed out at every change.'];
-            if (g > 0) title.push(`Each change purges about ${gramsText(g)} of plastic.`);
-            if (s > 0) title.push(`A change takes about ${each}.`);
-            return { tone: 'warn', line: `${head} · one nozzle, purges every change`, title: title.join(' ') };
+            const title = [window.t('mix.tools.single_tip')];
+            if (g > 0) title.push(window.t('mix.tools.purges', { grams: gramsText(g) }));
+            if (s > 0) title.push(window.t('mix.tools.takes', { each }));
+            return { tone: 'warn', line: window.t('mix.tools.single', { head }), title: title.join(' ') };
         },
 
         /* The fold's own short line: "5 of 7 hold colours". */
         toolsCount(tools) {
             const slots = tools && Array.isArray(tools.slots) ? tools.slots : [];
             const n = slots.filter(s => s && s.role === 'colour').length;
-            return `${n} of ${slots.length} ${n === 1 ? 'holds a colour' : 'hold colours'}`;
+            return t('mix.tools.count', { count: n, all: slots.length });
         },
 
         /* A tool's name in its row: the colour's name ("Cyan"), or what it holds. `ink`
@@ -903,11 +867,11 @@
             if (s.role === 'colour') {
                 if (ink && ink.name && lower(ink.hex) === lower(s.hex)) return logic.inkName(ink);
                 if (s.filament) return capital(s.filament);
-                return String(s.hex || '').toUpperCase() || 'Colour';
+                return String(s.hex || '').toUpperCase() || t('mix.role.colour');
             }
-            if (s.role === 'support') return 'Support material';
-            if (s.role === 'spare') return s.filament ? `Spare: ${String(s.filament).toUpperCase()}` : 'Spare, not mixed';
-            return 'Not used';
+            if (s.role === 'support') return t('mix.slot.support');
+            if (s.role === 'spare') return s.filament ? t('mix.slot.spare_named', { name: String(s.filament).toUpperCase() }) : t('mix.slot.spare');
+            return t('mix.slot.off');
         },
 
         /* The stats line under the recipes: "Up to 4 changes a layer · about 12 min extra
@@ -923,19 +887,17 @@
             const used = Math.max(0, Math.round(num(stats.colours_used) || 0));
             const layer = num(stats.layer_mm);
             const single = stats.change_kind === 'single_nozzle';
-            const over = layers ? ` over ${plural(layers, 'layer')}${layer ? ` of ${short(layer)} mm` : ''}` : '';
-            const usedText = used ? ` ${plural(used, 'colour tool')} ${used === 1 ? 'is' : 'are'} used.` : '';
+            const over = layers ? (layer ? t('mix.stats.over_of', { count: layers, mm: short(layer) }) : t('mix.stats.over', { count: layers })) : '';
+            const usedText = used ? ` ${t('mix.stats.used', { count: used })}` : '';
             if (!max || !changes) {
-                return { tone: 'good', line: 'No changes of filament: each layer prints in one filament.',
-                    title: `No filament changes${over}.${usedText}` };
+                return { tone: 'good', line: t('mix.stats.none'),
+                    title: `${t('mix.stats.none_tip', { over })}${usedText}` };
             }
-            const time = minutes < 1 ? 'under 1 min extra' : `about ${minutesText(minutes)} extra`;
-            const waste = purge <= 0 ? 'nothing purged' : (purge < 1 ? 'under 1 g purged' : `about ${gramsText(purge)} purged`);
-            const line = `Up to ${plural(max, 'change')} a layer · ${time} · ${waste}`;
-            const title = `${plural(changes, 'change')} of filament in all${over}.${usedText} `
-                + 'Worked out from the usual change time'
-                + (single ? ' and purge of this printer' : ' of this printer')
-                + '; your slicer may count a little differently.';
+            const time = minutes < 1 ? t('mix.stats.under_min') : t('mix.stats.about_min', { time: minutesText(minutes) });
+            const waste = purge <= 0 ? t('mix.stats.no_purge') : (purge < 1 ? t('mix.stats.under_g') : t('mix.stats.purged', { grams: gramsText(purge) }));
+            const line = t('mix.stats.line', { count: max, time, waste });
+            const title = `${t('mix.stats.all', { count: changes, over })}${usedText} `
+                + t(single ? 'mix.stats.worked_purge' : 'mix.stats.worked');
             return { tone: single && purge > 0 ? 'near' : '', line, title };
         },
 
@@ -951,7 +913,7 @@
         TOP_LAYER_STEP,
         DITHER_OPPOSED,
         EXPORT_DEFAULTS: { ...EXPORT_DEFAULTS },
-        CARD_BACKING_NOTE,
+        get CARD_BACKING_NOTE() { return cardBackingNote(); },
 
         /* The remembered export settings, made safe to send: a value not offered goes
            back to its default (0.12 mm, first layer 0.2 mm, Auto, 4 mm patches). */
@@ -972,18 +934,16 @@
 
         /* The patch lengths on the walls (dithered patches): [{value, label, title}]. */
         segmentOptions() {
-            return SEGMENTS.map(v => ({ value: String(v), label: `${v} mm`, title: SEGMENT_TITLES[v] }));
+            return SEGMENTS.map(v => ({ value: String(v), label: t('format.mm', { value: dot(v) }), title: SEGMENT_TITLES[v] }));
         },
 
         /* The choices for the three selects, in order: [{value, label, title}]. */
         layerOptions() {
-            return LAYERS.map(l => ({ value: String(l.value), label: `${l.value} mm`, title: l.title }));
+            return LAYERS.map(l => ({ value: String(l.value), label: t('format.mm', { value: dot(l.value) }), title: l.title }));
         },
         firstLayerOptions() {
-            return FIRST_LAYERS.map(v => ({ value: String(v), label: `${v} mm`,
-                title: v === EXPORT_DEFAULTS.first_layer_mm
-                    ? 'The first layer Bambu Studio and Orca Slicer use unless you change it.'
-                    : 'Only the first layer, the one on the plate. Set the same in your slicer.' }));
+            return FIRST_LAYERS.map(v => ({ value: String(v), label: t('format.mm', { value: dot(v) }),
+                title: v === EXPORT_DEFAULTS.first_layer_mm ? t('mix.first_layer.usual') : t('mix.first_layer.other') }));
         },
         backingOptions() {
             return BACKINGS.map(b => ({ ...b }));
@@ -1034,9 +994,9 @@
             const both = inks ? logic.whiteAndBlack(inks).both : false;
             const label = BACKINGS.find(b => b.value === 'matched').label;
             let why = '';
-            if (m !== 'mixed') why = 'Bambu Studio mixed filaments only';
-            else if (inks && !both) why = 'needs a white tool and a black tool';
-            else if (!inks) why = 'waiting for the printer\'s tools';
+            if (m !== 'mixed') why = t('mix.matched.only_mixed');
+            else if (inks && !both) why = t('mix.matched.needs_tools');
+            else if (!inks) why = t('mix.matched.waiting');
             const can = !why;
             const picked = !!chosen || (s !== 'auto' && s !== 'matched');
             let value;
@@ -1046,11 +1006,8 @@
             let note = '';
             if (s === 'matched' && picked && value !== 'matched') {
                 note = kind === 'card'
-                    ? CARD_BACKING_NOTE
-                    : (m !== 'mixed'
-                        ? 'White or black under each colour works with Bambu Studio mixed filaments only, so Auto is used.'
-                        : (inks ? 'White or black under each colour needs a tool holding white and one holding black, '
-                            + 'so Auto is used. Set them under What each tool holds.' : ''));
+                    ? cardBackingNote()
+                    : (m !== 'mixed' ? t('mix.matched.note_method') : (inks ? t('mix.matched.note_tools') : ''));
             }
             return { value, note, matched: { enabled: can, why, label: can ? label : `${label} (${why})` } };
         },
@@ -1061,15 +1018,14 @@
         skinsLine(skins) {
             if (!skins || typeof skins !== 'object') return '';
             const inside = skins.inside === 'black' ? 'black' : (skins.inside === 'white' ? 'white' : '');
-            if (!inside) return 'Saved with white under the light colours and black under the dark.';
+            if (!inside) return t('mix.skins.both');
             const share = num(skins.white_share);
             const zone = skins.zone === 'black' || skins.zone === 'white' ? skins.zone : '';
-            if (!zone || share == null) return `Saved as one part: ${inside} under all the colours and inside.`;
+            if (!zone || share == null) return t(`mix.skins.one_${inside}`);
             const white = Math.round(Math.min(1, Math.max(0, share)) * 100);
             const most = inside === 'white' ? white : 100 - white;
             const deep = (num(skins.colour_mm) ?? 0.8) + (num(skins.backing_mm) ?? 0.8);
-            return `Saved as two parts: ${inside} under ${most}% of the surface and all through the inside, `
-                + `and ${zone} ${+deep.toFixed(1)} mm deep under the other ${100 - most}%.`;
+            return t(`mix.skins.two_${inside}_${zone}`, { most, mm: dot(+deep.toFixed(1)), rest: 100 - most });
         },
 
         /* The line under the settings: what the heights mean, and what the backing is.
@@ -1079,20 +1035,12 @@
         exportSettingsHint(settings, method) {
             const s = logic.cleanExport(settings);
             const backing = BACKINGS.find(b => b.value === s.backing);
-            if (method === 'mixed') {
-                return `The layers are drawn and counted at ${s.layer_mm} mm, first layer ${s.first_layer_mm} mm; `
-                    + 'your slicer\'s own layer height decides the print. Bambu\'s guide suggests 0.2 mm layers with a '
-                    + `0.4 mm nozzle for mixed colours. Backing: ${backing.title}`;
-            }
-            if (method === 'prusa') {
-                return `The layers are drawn and counted at ${s.layer_mm} mm, first layer ${s.first_layer_mm} mm; `
-                    + 'your slicer\'s own layer height decides the print. Prusa\'s guide asks for 0.15 mm layers or '
-                    + `thinner, 0.1 mm for the smoothest mixes. Backing: ${backing.title}`;
-            }
+            const heights = { layer: dot(s.layer_mm), first: dot(s.first_layer_mm), backing: backing.title };
+            if (method === 'mixed') return t('mix.settings.mixed', heights);
+            if (method === 'prusa') return t('mix.settings.prusa', heights);
             const patches = method === 'dither'
-                ? ` Patches: ${s.segment_mm} mm long on the walls, ${CELL_TOP_MM} mm squares on flat tops.` : '';
-            return `Set the same heights in your slicer (${s.layer_mm} mm, first layer ${s.first_layer_mm} mm), `
-                + `or the colours land in the wrong layers.${patches} Backing: ${backing.title}`;
+                ? ` ${t('mix.settings.patches', { segment: dot(s.segment_mm), top: CELL_TOP_MM })}` : '';
+            return t('mix.settings.bands', { ...heights, patches });
         },
 
         /* Whether the Export full colour block shows, and what it says above its buttons.
@@ -1106,9 +1054,7 @@
             if (!printer) {
                 const own = Array.isArray(inks) && inks.length && !logic.isDefault(inks);
                 return { show: true, ready: true,
-                    note: own
-                        ? `No printer is chosen, so the 3MF has the ${inks.length} filaments above, in that order, as filaments 1 to ${inks.length}.`
-                        : 'No printer is chosen, so the 3MF has cyan, magenta, yellow, white and black as filaments 1 to 5.' };
+                    note: own ? t('mix.export.no_printer_own', { n: inks.length }) : t('mix.export.no_printer') };
             }
             if (printer.technology === 'resin' || !src) return hidden;
             const tools = src.tools && Array.isArray(src.tools.slots) ? src.tools : null;
@@ -1116,11 +1062,10 @@
             if (src.use === 'tools' || (src.use === 'wait' && tools)) {
                 if (colours < MIN_INKS) return hidden;
                 const n = tools.slots.length;
-                const name = printer.name ? `the ${printer.name}` : 'your printer';
                 return { show: true, ready: src.use === 'tools',
                     note: src.use === 'tools'
-                        ? `Filaments 1 to ${n} in the 3MF are the ${plural(n, 'tool')} of ${name}, in the same order.`
-                        : 'Waiting for the printer\'s tools…' };
+                        ? (printer.name ? t('mix.export.tools_named', { count: n, name: printer.name }) : t('mix.export.tools', { count: n }))
+                        : t('mix.export.waiting') };
             }
             return hidden;
         },
@@ -1128,12 +1073,12 @@
         /* The filaments in the order the slicer numbers them: "T1 Cyan, T2 Magenta, T6 Support". */
         filamentList(filaments) {
             const list = Array.isArray(filaments) ? filaments : [];
-            const said = { support: 'Support', spare: 'Spare', off: 'Not used' };
+            const said = { support: t('mix.role.support'), spare: t('mix.role.spare'), off: t('mix.slot.off') };
             return list.map((f, i) => {
                 const src = f && typeof f === 'object' ? f : {};
                 const n = num(src.tool) != null && num(src.tool) > 0 ? Math.round(num(src.tool)) : i + 1;
                 const name = typeof src.name === 'string' && src.name.trim() ? capital(src.name.trim())
-                    : (said[src.role] || String(src.hex || '').toUpperCase() || 'Colour');
+                    : (said[src.role] || String(src.hex || '').toUpperCase() || t('mix.role.colour'));
                 return `T${n} ${name}`;
             }).join(', ');
         },
@@ -1146,32 +1091,26 @@
                     : String(backing.hex || '').toUpperCase();
                 const who = n ? `T${n} ${name}`.trim() : name;
                 const why = sentence(backing.why);
-                return `Backing inside the walls: ${who}.${why ? ` ${why}` : ''}`;
+                return t('mix.backing_line', { who }) + (why ? ` ${why}` : '');
             }
-            return asked === 'none'
-                ? 'No backing, as you chose: the inside prints in the object\'s own filament in your slicer.'
-                : 'No backing: the inside prints in the object\'s own filament in your slicer.';
+            return asked === 'none' ? t('mix.backing_line.none_chosen') : t('mix.backing_line.none');
         },
 
         /* The result box after a save: {title, file, path, lines, steps, stepsLabel}.
            `kind` is 'full' (export_full_colour) or 'card' (mixing_card); 'mixed' is the
            layer-band lines 'full' is built on. `asked` the backing chosen. Every string the engine sent stays a
            string: the page escapes it. */
-        exportResult(res, kind, asked) {
+        exportResult(res, kind, asked, cutInto = 'bands') {
             const r = res && typeof res === 'object' ? res : {};
             if (kind === 'full') {
                 // Layer bands and dithered patches are cut here; mixed filaments are the slicer's.
                 const bands = r.method === 'bands' || r.method === 'dither';
                 const prusa = r.method === 'prusa';
                 const out = logic.exportResult(bands ? r : { ...r, faces_before: null, faces_after: null, layer_mm: null,
-                    first_layer_mm: null, layers: null }, 'mixed', asked);
+                    first_layer_mm: null, layers: null }, 'mixed', asked, r.method === 'dither' ? 'patches' : 'bands');
                 if (r.method === 'dither') {
-                    out.lines = out.lines.map(l => l.replace(' cut into bands, ', ' cut into patches, '));
                     const seg = num(r.segment_mm);
-                    if (seg) {
-                        out.lines.push(`Patches ${short(seg)} mm long on the walls and ${CELL_TOP_MM} mm squares on `
-                            + 'flat tops, each one filament.');
-                    }
+                    if (seg) out.lines.push(t('mix.result.patches', { segment: short(seg), top: CELL_TOP_MM }));
                 }
                 // Two skins: the parts in one line where the single backing's would be
                 // (there is no single backing, so that line would say "No backing").
@@ -1183,16 +1122,15 @@
                 }
                 const mixes = Array.isArray(r.mixes) ? r.mixes.length : 0;
                 if (!bands) {
-                    const at = out.lines.findIndex(l => l.startsWith('Filaments: ')) + 1;
+                    // After the filaments line, which the 'mixed' lines start with when there is one.
+                    const at = logic.filamentList(r.filaments) ? 1 : 0;
                     out.lines.splice(at, 0, mixes
-                        ? (prusa
-                            ? `${plural(mixes, 'mixed colour')}, each a mixed extruder: PrusaSlicer lists ${mixes === 1 ? 'it' : 'them'} after the extruders.`
-                            : `${plural(mixes, 'mixed colour')}, each a mixed filament: Bambu Studio lists ${mixes === 1 ? 'it' : 'them'} after the filaments.`)
-                        : 'No colour needed mixing: each prints in one filament.');
+                        ? t(prusa ? 'mix.result.mixes_prusa' : 'mix.result.mixes_bambu', { count: mixes })
+                        : t('mix.result.no_mixes'));
                 }
-                return { ...out, title: 'Full-colour 3MF saved',
-                    stepsLabel: bands ? 'Before you print, in your slicer:'
-                        : (prusa ? 'To print it, in PrusaSlicer:' : 'To print it, in Bambu Studio:') };
+                return { ...out, title: t('mix.result.full_title'),
+                    stepsLabel: bands ? t('mix.result.steps_slicer')
+                        : (prusa ? t('mix.result.steps_prusa') : t('mix.result.steps_bambu')) };
             }
             const lines = [];
             const fil = logic.filamentList(r.filaments);
@@ -1205,45 +1143,47 @@
                 const tiles = Math.max(0, Math.round(num(r.tiles) || 0));
                 const rows = Math.max(0, Math.round(num(r.rows) || 0)), cols = Math.max(0, Math.round(num(r.cols) || 0));
                 const size = Array.isArray(r.size_mm) ? r.size_mm.map(num).filter(v => v != null) : [num(r.size_mm)].filter(v => v != null);
-                const across = size.length >= 2 ? ` · ${short(size[0])} × ${short(size[1])} mm` : (size.length ? ` · ${short(size[0])} mm across` : '');
-                if (tiles) lines.push(`${plural(tiles, 'tile')}, one for each mix${rows && cols ? `, in ${plural(rows, 'row')} of ${cols}` : ''}${across}.`);
-                if (r.legend) {
-                    lines.push(`The legend is beside it: ${baseName(r.legend)}. Open it in your browser to see which `
-                        + 'tile is which mix, and note what each one really looks like.');
+                const across = size.length >= 2 ? ` · ${t('format.mm', { value: `${short(size[0])} × ${short(size[1])}` })}`
+                    : (size.length ? ` · ${t('mix.result.across', { mm: short(size[0]) })}` : '');
+                if (tiles) {
+                    lines.push(t('mix.result.tiles', { count: tiles })
+                        + (rows && cols ? t('mix.result.rows', { count: rows, cols }) : '') + `${across}.`);
                 }
-                if (fil) lines.push(`Filaments: ${fil}.`);
+                if (r.legend) lines.push(t('mix.result.legend', { file: baseName(r.legend) }));
+                if (fil) lines.push(t('mix.result.filaments', { list: fil }));
                 if (r.backing !== undefined) lines.push(logic.backingLine(r.backing, asked));
                 lines.push(...notes);
             } else {
-                if (fil) lines.push(`Filaments: ${fil}.`);
+                if (fil) lines.push(t('mix.result.filaments', { list: fil }));
                 lines.push(logic.backingLine(r.backing, asked));
                 lines.push(...notes);
                 const before = num(r.faces_before), after = num(r.faces_after);
                 const layers = Math.max(0, Math.round(num(r.layers) || 0));
                 const mixed = Math.max(0, Math.round(num(r.mixed_colours) || 0));
                 const cut = [];
-                if (layer) cut.push(`${layer} mm layers${first ? `, first layer ${first} mm` : ''}`);
-                if (layers) cut.push(`${plural(layers, 'layer')} in all`);
+                if (layer) cut.push(first ? t('mix.result.layers_first', { mm: dot(layer), first: dot(first) }) : t('mix.result.layers_mm', { mm: dot(layer) }));
+                if (layers) cut.push(t('mix.result.layers_all', { count: layers }));
                 if (before != null && after != null) {
-                    const what = mixed ? `${plural(mixed, 'mixed colour')} cut into bands` : 'nothing needed cutting';
+                    const what = mixed ? t(cutInto === 'patches' ? 'mix.result.cut_patches' : 'mix.result.cut_bands', { count: mixed })
+                        : t('mix.result.cut_none');
                     lines.push(`${capital(cut.join(', '))}${cut.length ? ': ' : ''}${what}, `
-                        + `${thousands(before)} triangles became ${thousands(after)}.`);
+                        + t('mix.result.triangles', { before: thousands(before), after: thousands(after) }));
                 } else if (cut.length) {
                     lines.push(`${capital(cut.join(', '))}.`);
                 }
                 // No readme: it could not be written, and a note says so.
                 const readme = r.readme || '';
-                if (readme) lines.push(`These steps are saved beside it too, in ${baseName(readme)}.`);
+                if (readme) lines.push(t('mix.result.readme', { file: baseName(readme) }));
             }
             const steps = (Array.isArray(r.slicer_steps) ? r.slicer_steps : [])
                 .filter(s => typeof s === 'string' && s.trim()).map(s => s.trim());
             return {
-                title: kind === 'card' ? 'Calibration card saved' : 'Mixed 3MF saved',
+                title: kind === 'card' ? t('mix.result.card_title') : t('mix.result.mixed_title'),
                 file: baseName(r.path),
                 path: String(r.path || ''),
                 lines,
                 steps,
-                stepsLabel: kind === 'card' ? 'Before you print the card, in your slicer:' : 'Before you print, in your slicer:',
+                stepsLabel: kind === 'card' ? t('mix.result.steps_card') : t('mix.result.steps_slicer'),
             };
         },
 
@@ -1272,8 +1212,7 @@
             const said = String((res && res.error) || '').trim();
             if (said) return said;
             const why = res && res.thrown ? ` (${res.thrown})` : '';
-            const what = kind === 'card' ? 'The calibration card' : (kind === 'full' ? 'The full-colour 3MF' : 'The mixed 3MF');
-            return `${what} could not be saved${why}. Try again. If it keeps happening, the Console has the details.`;
+            return t(`mix.export_error.${kind === 'card' ? 'card' : (kind === 'full' ? 'full' : 'mixed')}`, { why });
         },
 
         /* ---------------------------------------------------------- the viewport */
@@ -1320,20 +1259,10 @@
            {calibrated} when the predictions come from the person's own card, and for
            Printed {distance_mm, layer_mm, first_layer_mm}. */
         viewHint(view, outCount, opts = {}) {
-            if (view === 'ideal') {
-                return opts.calibrated
-                    ? 'The model shows what each colour would really print as when mixed from these filaments '
-                        + '(predicted from your own calibration card).'
-                    : 'The model shows what each colour would really print as when mixed from these filaments '
-                        + '(predicted from measured prints; your spools may differ a little).';
-            }
+            if (view === 'ideal') return opts.calibrated ? t('mix.view.ideal_calibrated') : t('mix.view.ideal');
             if (view === 'printed') return logic.printedHint(opts);
-            if (view === 'reach') {
-                return outCount
-                    ? `Red marks the ${plural(outCount, 'colour')} these filaments can't mix; the rest are greyed out.`
-                    : 'Every colour can be mixed from these filaments, so nothing is marked.';
-            }
-            return 'The model shows its own colours: the ones each mix aims for.';
+            if (view === 'reach') return outCount ? t('mix.view.reach', { count: outCount }) : t('mix.view.reach_none');
+            return t('mix.view.asked');
         },
 
         /* ---------------------------------------------------------- the Layers view */
@@ -1656,12 +1585,7 @@
             const v = Number(share);
             if (!(v >= MIX_SLOPE_SAY) || mode === 'dither') return '';
             const p = Math.max(5, Math.round(v * 20) * 5);
-            const what = mode === 'sublayers'
-                ? 'the filament printed last in each layer (or first, underneath)'
-                : 'rings of one filament, layer by layer';
-            return `About ${Math.min(p, 100)}% of the mixed colour is on tops, undersides or slopes more than 40° from `
-                + `upright. There the print shows ${what}, not the mix, as the model does here. Stand the model so `
-                + 'those faces are more upright, or give them a filament of their own.';
+            return t(mode === 'sublayers' ? 'mix.slope.sublayers' : 'mix.slope.rings', { share: Math.min(p, 100) });
         },
 
         /* The slider's stops: [{mm, label}], "As you zoom" (0) first, then nearest first. */
@@ -1693,7 +1617,7 @@
         distanceShort(mm) {
             const v = logic.cleanDistance(mm);
             if (!v) return '';
-            return v < 1000 ? `${Math.round(v / 10)} cm` : `${short(v / 1000)} m`;
+            return v < 1000 ? t('mix.cm', { v: Math.round(v / 10) }) : t('mix.m', { v: short(v / 1000) });
         },
 
         /* The slider's words: "Arm's length, 60 cm", or "As you zoom". */
@@ -1712,30 +1636,20 @@
             slope_share } = {}) {
             const d = logic.cleanDistance(distance_mm);
             const s = logic.cleanExport({ layer_mm, first_layer_mm, segment_mm });
-            const how = mode === 'sublayers'
-                ? ' Each layer is split into thin sublayers of its filaments, as Bambu Studio prints mixed colours with '
-                    + '"Mixed color sublayer" turned on, the higher tool on top; the first layer is one filament.'
-                : (mode === 'dither'
-                    ? ` Each mix is small patches of its filaments, as the dithered patches print: ${s.segment_mm} mm `
-                        + `long on the walls, ${CELL_TOP_MM} mm squares on flat tops.`
-                    : (method === 'prusa'
-                        ? ' Each layer is one filament, in turn, as PrusaSlicer\'s ColorMix prints a mix (it picks its own '
-                            + 'short repeat close to the shares).'
-                        : ' Each layer is one filament, in turn, as the layer bands print.'));
+            const how = ` ${mode === 'sublayers' ? t('mix.printed.sublayers')
+                : (mode === 'dither' ? t('mix.printed.dither', { segment: dot(s.segment_mm), top: CELL_TOP_MM })
+                    : (method === 'prusa' ? t('mix.printed.prusa') : t('mix.printed.bands')))}`;
             let seen;
             if (!d) {
-                seen = 'The model shows each mix as it really prints. Zoom in to see its layers; zoom out and they '
-                    + 'blend into the mixed colour. Choose a distance on the slider to see what your eye would make of '
-                    + 'them from there.';
+                seen = t('mix.printed.zoom');
             } else {
                 const label = DISTANCES[logic.distanceIndex(d)].label;
-                seen = `The model shows the layers of each mix as they print, seen from ${logic.distanceShort(d)} away `
-                    + `(${label.charAt(0).toLowerCase()}${label.slice(1)}), however far you zoom. Move the slider to see `
-                    + 'when the stripes blend.';
+                seen = t('mix.printed.from', { distance: logic.distanceShort(d), label: `${label.charAt(0).toLowerCase()}${label.slice(1)}` });
             }
             const slope = logic.slopeHint(slope_share, mode);
-            return `${seen}${how} Drawn at ${s.layer_mm} mm layers, first layer ${s.first_layer_mm} mm`
-                + (exportShown ? ', as chosen under Export full colour.' : '.') + (slope ? ` ${slope}` : '');
+            const heights = { layer: dot(s.layer_mm), first: dot(s.first_layer_mm) };
+            return `${seen}${how} ${t(exportShown ? 'mix.printed.drawn_export' : 'mix.printed.drawn', heights)}`
+                + (slope ? ` ${slope}` : '');
         },
 
         /* What viewer.showPrinted is handed for an answer: the bands in `mode` ('cycle',
@@ -1766,7 +1680,7 @@
         dateText(iso) {
             const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
             if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return '';
-            return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
+            return t('mix.date', { day: Number(m[3]), month: t(`mix.month.${Number(m[2])}`), year: m[1] });
         },
 
         /* The status line from the engine's `calibration`: {tone, text, forget}. `forget`
@@ -1774,23 +1688,19 @@
         calibrationLine(cal, { layer_mm } = {}) {
             const c = cal && typeof cal === 'object' ? cal : null;
             if (!c || !c.kept) {
-                return { tone: '', forget: false,
-                    text: 'Predictions use the published mixing model. Print the calibration card, measure its tiles, '
-                        + 'then calibrate here to match your printer.' };
+                return { tone: '', forget: false, text: t('mix.cal.published') };
             }
             if (!c.applies) {
-                return { tone: 'near', forget: true,
-                    text: sentence(c.why) || 'Your calibration is for other filaments. Load those again, or make and '
-                        + 'measure a new card.' };
+                return { tone: 'near', forget: true, text: sentence(c.why) || t('mix.cal.other_filaments') };
             }
             const when = logic.dateText(c.fitted);
             const after = num(c.after_median), before = num(c.before_median), check = num(c.check_median);
-            let text = `Calibrated to your card${when ? ` on ${when}` : ''}`;
+            let text = when ? t('mix.cal.calibrated_on', { when }) : t('mix.cal.calibrated');
             if (after != null) {
-                text += `: predictions are now ΔE ${de(after)} off on average`;
+                text += t('mix.cal.now_off', { de: de(after) });
                 const was = [];
-                if (before != null) was.push(`were ${de(before)}`);
-                if (check != null) was.push(`ΔE ${de(check)} on tiles it was not fitted to`);
+                if (before != null) was.push(t('mix.cal.were', { de: de(before) }));
+                if (check != null) was.push(t('mix.cal.check', { de: de(check) }));
                 text += was.length ? ` (${was.join('; ')}).` : '.';
             } else {
                 text += '.';
@@ -1799,9 +1709,7 @@
             // stripes that thick, and the engine does not refuse another height.
             const card = num(c.layer_mm), now = num(layer_mm);
             if (card != null && now != null && Math.abs(card - now) > 1e-6) {
-                text += ` Your card was printed at ${Math.round(card * 1000) / 1000} mm layers and Export full colour is set to `
-                    + `${now} mm, so the mixes may come out a little differently. Set ${Math.round(card * 1000) / 1000} mm `
-                    + 'to match the card.';
+                text += ` ${t('mix.cal.layer_differs', { card: dot(Math.round(card * 1000) / 1000), now: dot(now) })}`;
                 return { tone: 'near', forget: true, text };
             }
             return { tone: 'good', forget: true, text };
@@ -1830,15 +1738,14 @@
             String(text == null ? '' : text).split(/\r\n|\r|\n/).forEach((raw, i) => {
                 const line = raw.trim();
                 if (!line || line === '#' || line.startsWith('# ')) return;
-                const where = `Line ${i + 1}`;
+                const where = t('mix.paste.line', { n: i + 1 });
                 const shown = shownLine(line);
                 const fields = line.split(/[\s,;:=]+/).filter(Boolean);
                 const pos = String(fields[0] || '').toUpperCase();
                 if (!POSITION.test(pos)) {
                     // One header line ("Tile, Colour") may come first: no tile and no colour.
                     if (headerAllowed && !fields.some(f => HEX6.test(f))) { headerAllowed = false; return; }
-                    errors.push(`${where} (${shown}) does not start with a tile position such as A1. `
-                        + 'Write each tile as A1 #RRGGBB, one a line, then try again.');
+                    errors.push(t('mix.paste.no_position', { where, shown }));
                     return;
                 }
                 headerAllowed = false;
@@ -1854,27 +1761,21 @@
                     }
                     if (rgb && ok && n.every(v => v >= 0 && v <= 255)) hex = toHex(n);
                     if (!hex) {
-                        errors.push(lab
-                            ? `${where} (${shown}) is not a colour. Write it as ${pos} lab 52.1 -30.2 10.0 `
-                                + '(lightness from 0 to 100), then try again.'
-                            : `${where} (${shown}) is not a colour. Write it as ${pos} rgb 12 200 34 `
-                                + '(each from 0 to 255), then try again.');
+                        errors.push(t(lab ? 'mix.paste.not_lab' : 'mix.paste.not_rgb', { where, shown, pos }));
                         return;
                     }
                 } else if (rest.length === 1 && (HEX6.test(rest[0]) || HEX3.test(rest[0]))) {
                     hex = hexOf(rest[0]);
                 } else {
-                    errors.push(`${where} (${shown}) is not a colour. Write it as #RRGGBB, then try again.`);
+                    errors.push(t('mix.paste.not_hex', { where, shown }));
                     return;
                 }
                 if (known.size && !known.has(pos)) {
-                    errors.push(`${where} (${shown}) names tile ${pos}, which is not on this card. Check the position `
-                        + 'against the card\'s legend, then try again.');
+                    errors.push(t('mix.paste.unknown_tile', { where, shown, pos }));
                     return;
                 }
                 if (lineOf[pos]) {
-                    errors.push(`${where} (${shown}) gives tile ${pos} a second time (${lineOf[pos].toLowerCase()} gave it `
-                        + 'first). Keep one of them, then try again.');
+                    errors.push(t('mix.paste.twice', { where, shown, pos, first: lineOf[pos].toLowerCase() }));
                     return;
                 }
                 lineOf[pos] = where;
@@ -1891,10 +1792,10 @@
             const tiles = Object.keys(p.values || {}).length;
             if (!tiles && !p.errors.length) return '';
             const parts = [];
-            if (tiles) parts.push(`${plural(tiles, 'tile')} read.`);
+            if (tiles) parts.push(t('mix.paste.read', { count: tiles }));
             if (p.errors.length) {
-                parts.push(`${plural(p.errors.length, 'line')} could not be read: ${p.errors[0]}`);
-                if (p.errors.length > 1) parts.push(`(and ${p.errors.length - 1} more)`);
+                parts.push(t('mix.paste.unread', { count: p.errors.length, error: p.errors[0] }));
+                if (p.errors.length > 1) parts.push(t('mix.paste.more', { n: p.errors.length - 1 }));
             }
             return parts.join(' ');
         },
@@ -1941,22 +1842,20 @@
             const count = logic.measuredCount(tiles, typed);
             const least = Number(minMixed) >= 1 ? Math.round(Number(minMixed)) : MIN_MIXED;
             if (!canFit) {
-                return { enabled: false, count, why: 'This copy of Meshwright cannot fit a calibration yet. Close it and run '
-                    + 'install.bat again to bring it up to date.' };
+                return { enabled: false, count, why: t('mix.fit.old') };
             }
             if (count.invalid.length) {
                 const bad = count.invalid;
                 if (bad.length === 1) {
-                    return { enabled: false, count, why: `${bad[0]} is not a colour. Write it as #RRGGBB, or clear it.` };
+                    return { enabled: false, count, why: t('mix.fit.bad_one', { pos: bad[0] }) };
                 }
-                const named = bad.length > 3 ? `${bad.slice(0, 3).join(', ')} and ${bad.length - 3} more`
-                    : `${bad.slice(0, -1).join(', ')} and ${bad[bad.length - 1]}`;
-                return { enabled: false, count, why: `${named} are not colours. Write them as #RRGGBB, or clear them.` };
+                const named = bad.length > 3 ? t('mix.fit.and_more', { list: bad.slice(0, 3).join(', '), n: bad.length - 3 })
+                    : t('mix.and_list', { first: bad.slice(0, -1).join(', '), last: bad[bad.length - 1] });
+                return { enabled: false, count, why: t('mix.fit.bad_many', { list: named }) };
             }
             if (count.mixed < least) {
                 return { enabled: false, count,
-                    why: `Measure at least ${least} of the mixed tiles (the ones with two or three filaments); `
-                        + `${count.mixed} ${count.mixed === 1 ? 'is' : 'are'} filled in.` };
+                    why: t('mix.fit.least', { least, count: count.mixed }) };
             }
             return { enabled: !busy, count, why: '' };
         },
@@ -1967,8 +1866,7 @@
             const c = logic.measuredCount(list, typed);
             const mixedAll = list.filter(t => Number(t && t.inks) >= 2).length;
             const least = Number(minMixed) >= 1 ? Math.round(Number(minMixed)) : MIN_MIXED;
-            return `${c.total} of ${plural(list.length, 'tile')} measured: ${c.mixed} of the ${mixedAll} mixed, `
-                + `${c.pure} single filament. Fit needs ${least} mixed.`;
+            return window.t('mix.fit.count_line', { total: c.total, count: list.length, mixed: c.mixed, all: mixedAll, pure: c.pure, least });
         },
 
         /* The fit's result in words: {tone, lines, verdict}. Medians are the middle
@@ -1984,33 +1882,29 @@
             const lines = [];
             if (num(before.median) != null) {
                 const extra = [];
-                if (num(before.worst) != null) extra.push(`worst ${de(before.worst)}`);
-                if (num(before.count) != null) extra.push(plural(Math.round(num(before.count)), 'tile'));
-                lines.push(`Before: the card's own predictions were off by ΔE ${de(before.median)} on average`
-                    + `${extra.length ? ` (${extra.join(', ')})` : ''}.`);
+                if (num(before.worst) != null) extra.push(t('mix.fit.worst', { de: de(before.worst) }));
+                if (num(before.count) != null) extra.push(t('mix.n_tiles', { count: Math.round(num(before.count)) }));
+                lines.push(t('mix.fit.before', { de: de(before.median) }) + `${extra.length ? ` (${extra.join(', ')})` : ''}.`);
             }
             if (num(after.median) != null) {
-                lines.push(`Fitted: off by ΔE ${de(after.median)} on average`
-                    + (num(after.worst) != null ? ` (worst ${de(after.worst)})` : '') + ' on the tiles it was fitted to.');
+                lines.push(t('mix.fit.after', { de: de(after.median) })
+                    + (num(after.worst) != null ? ` (${t('mix.fit.worst', { de: de(after.worst) })})` : '') + ` ${t('mix.fit.after_on')}`);
             }
             if (check != null) {
-                lines.push(`On tiles it was not fitted to: ΔE ${de(check)}`
-                    + (mixedBefore != null ? `, where the card's own predictions were off by ΔE ${de(mixedBefore)}` : '')
-                    + '. This is the fairest guide to the colours you have not measured.');
+                lines.push(t('mix.fit.check', { de: de(check) })
+                    + (mixedBefore != null ? t('mix.fit.check_was', { de: de(mixedBefore) }) : '')
+                    + `. ${t('mix.fit.fairest')}`);
             }
             for (const ink of Array.isArray(r.inks) ? r.inks : []) {
                 if (!ink || !HEX.test(String(ink.printed_hex || '')) || lower(ink.printed_hex) === lower(ink.hex)) continue;
-                lines.push(`${logic.inkName(ink)} prints as ${String(ink.printed_hex).toUpperCase()} on its own `
-                    + `(entered as ${String(ink.hex || '').toUpperCase()}).`);
+                lines.push(t('mix.fit.ink', { name: logic.inkName(ink), printed: String(ink.printed_hex).toUpperCase(),
+                    entered: String(ink.hex || '').toUpperCase() }));
             }
             for (const n of Array.isArray(r.notes) ? r.notes : []) {
                 if (typeof n === 'string' && n.trim()) lines.push(sentence(n));
             }
             const better = !!r.better;
-            const verdict = better
-                ? 'The fit brings the predictions closer to how your printer really prints.'
-                : 'The fit is no closer than the card\'s own predictions on tiles it was not fitted to, so it is not offered. '
-                    + 'Check the measurements (a photo in uneven light can be well off), or fill in more tiles, then fit again.';
+            const verdict = better ? t('mix.fit.better') : t('mix.fit.not_better');
             return { tone: better ? 'good' : 'near', lines, verdict };
         },
 
@@ -2038,7 +1932,7 @@
             const off = judge.matches === false ? judge : null;
             if (off) {
                 return { show: false, enabled: false,
-                    why: sentence(off.why) || 'This card was printed with other filaments, so its calibration cannot be used for these.' };
+                    why: sentence(off.why) || t('mix.use.other_filaments') };
             }
             if (!canSave) return { show: false, enabled: false, why: '' };
             return { show: true, enabled: !busy, why: '' };
@@ -2049,7 +1943,7 @@
             const said = String((res && res.error) || '').trim();
             if (said) return said;
             const why = res && res.thrown ? ` (${res.thrown})` : '';
-            return `${capital(what || 'that')} did not work${why}. Try again. If it keeps happening, the Console has the details.`;
+            return t('mix.cal.error', { what: capital(what || t('mix.cal.that')), why });
         },
 
         /* Export file (the Export card's button) and a painted model: whether to ask
@@ -2079,31 +1973,25 @@
             const over = n > top;
             if (!full) {
                 return { ask: true, kind: 'over', colours: n, max: top,
-                    title: 'Too many colours for a 3MF',
-                    body: [`This model is painted with ${n} colours. A 3MF can hold at most ${top} filaments, one spool `
-                        + 'each, so it cannot be saved like this.',
-                    `Reduce to ${top} colours paints it again with ${top} filaments, under Colour printing. `
-                        + 'Then press Export again.'],
-                    actions: [{ id: 'reduce', label: `Reduce to ${top} colours`, primary: true },
-                        { id: 'cancel', label: 'Cancel' }] };
+                    title: t('mix.ask.over_title'),
+                    body: [t('mix.ask.over_body', { n, top }), t('mix.ask.over_reduce', { top })],
+                    actions: [{ id: 'reduce', label: t('mix.ask.reduce', { top }), primary: true },
+                        { id: 'cancel', label: t('common.cancel') }] };
             }
             const names = (paint && Array.isArray(paint.inks) ? paint.inks : [])
                 .map(i => String((i && i.name) || '').trim())
                 .filter(Boolean)
                 .map(s => (/^[A-Za-z]+$/.test(s) ? s.toLowerCase() : s));
-            const inks = names.length >= MIN_INKS
-                ? ` (${names.slice(0, -1).join(', ')} and ${names[names.length - 1]})` : '';
-            const lead = `This model is painted in full colour: ${plural(n, 'colour')}, each mixed from your filaments${inks}.`;
+            const lead = names.length >= MIN_INKS
+                ? t('mix.ask.full_lead_inks', { count: n, inks: t('mix.and_list', { first: names.slice(0, -1).join(', '), last: names[names.length - 1] }) })
+                : t('mix.ask.full_lead', { count: n });
             const body = over
-                ? [lead, `A plain 3MF needs one spool for every colour and holds at most ${top}, so it cannot take all ${n}. `
-                    + 'Export full colour saves it so the slicer mixes them.',
-                `Reduce to ${top} colours paints it with ${top} single filaments instead, which means ${top} spools.`]
-                : [lead, `A plain 3MF would ask for ${plural(n, 'separate spool')}. `
-                    + 'Export full colour saves it so the slicer mixes them.'];
-            return { ask: true, kind: 'full', colours: n, max: top, title: 'Save the full-colour model?', body,
-                actions: [{ id: 'full', label: 'Export full colour', primary: true },
-                    over ? { id: 'reduce', label: `Reduce to ${top} colours` } : { id: 'plain', label: 'Save a plain 3MF' },
-                    { id: 'cancel', label: 'Cancel' }] };
+                ? [lead, t('mix.ask.full_over', { top, n }), t('mix.ask.full_reduce', { top })]
+                : [lead, t('mix.ask.full_plain', { count: n })];
+            return { ask: true, kind: 'full', colours: n, max: top, title: t('mix.ask.full_title'), body,
+                actions: [{ id: 'full', label: t('colour.export_full'), primary: true },
+                    over ? { id: 'reduce', label: t('mix.ask.reduce', { top }) } : { id: 'plain', label: t('mix.ask.plain') },
+                    { id: 'cancel', label: t('common.cancel') }] };
         },
     };
 

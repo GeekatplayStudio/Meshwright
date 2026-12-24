@@ -29,18 +29,23 @@
     const THRESHOLD = { fdm: 45, resin: 30 };
     // What one model unit is, in millimetres (Export's "Model made in").
     const MM_PER = { mm: 1, cm: 10, in: 25.4 };
-    // Why each way is offered (engine/orient_print.py), in the card's words.
+    const t = (key, params) => window.t(key, params);
+    // Why each way is offered (engine/orient_print.py), in the card's words: read when
+    // said, so they come in the language in use.
     const REASONS = {
-        fewest_supports: { title: 'Fewest supports', why: 'The least to hold up.' },
-        balanced: { title: 'Balanced', why: 'A shorter, quicker print for a few more supports.' },
-        steadiest: { title: 'Steadiest', why: 'More of it on the plate, so it stays put while it prints.' },
-        gentlest_layers: { title: 'Gentlest layers', why: 'The smallest flat layers, so each one peels off the film gently.' },
+        fewest_supports: { get title() { return t('stand.reason.fewest'); }, get why() { return t('stand.reason.fewest_why'); } },
+        balanced: { get title() { return t('stand.reason.balanced'); }, get why() { return t('stand.reason.balanced_why'); } },
+        steadiest: { get title() { return t('stand.reason.steadiest'); }, get why() { return t('stand.reason.steadiest_why'); } },
+        gentlest_layers: { get title() { return t('stand.reason.gentlest'); }, get why() { return t('stand.reason.gentlest_why'); } },
     };
     // Two numbers closer than this share of the larger are the same, for better or worse.
     const SAME = 0.02;
 
     const finite = v => Number.isFinite(Number(v)) && v !== null && v !== '';
     const trim = text => text.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+    /* A number as toFixed wrote it, with the language's own decimal mark. */
+    const local = v => String(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
+    const group = n => window.meshwrightI18n.number(n, 0);
 
     const logic = {
         THRESHOLD, MM_PER, REASONS,
@@ -96,7 +101,7 @@
         useArgs(choice, asked) {
             const k = Number(choice);
             if (!Number.isInteger(k) || k < 1 || k > 3) {
-                return { ok: false, error: 'Choose one of the three ways shown.' };
+                return { ok: false, error: t('stand.err.choose_way') };
             }
             const a = asked || {};
             return { ok: true, args: [k, String(a.printerId || ''), 0, logic.unit(a.unit), Number(a.layer) || 0,
@@ -141,24 +146,25 @@
             const v = Number(value);
             let text;
             if (v === 0) text = '0';
-            else if (v < 0.01) text = 'under 0.01';
-            else if (v < 1) text = trim(v.toFixed(2));
-            else if (v < 100) text = trim(v.toFixed(1));
-            else text = String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-            return `${text} cm²`;
+            else if (v < 0.01) text = t('stand.under', { n: local('0.01') });
+            else if (v < 1) text = local(trim(v.toFixed(2)));
+            else if (v < 100) text = local(trim(v.toFixed(1)));
+            else text = group(Math.round(v));
+            return t('stand.cm2', { n: text });
         },
 
         /* "82.5 mm", "60 mm", "1,250 mm". */
         mm(value) {
             if (!finite(value)) return '?';
             const v = Number(value);
-            const text = Math.abs(v) >= 1000 ? String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : trim(v.toFixed(1));
-            return `${text} mm`;
+            const text = Math.abs(v) >= 1000 ? group(Math.round(v)) : local(trim(v.toFixed(1)));
+            return t('format.mm', { value: text });
         },
 
-        /* "no islands", "1 island", "3 islands". */
+        /* "no islands", "1 island", "3 islands". Islands are all the card counts. */
         count(n, word) {
             const k = Math.max(0, Math.round(Number(n) || 0));
+            if (word === 'island') return k === 0 ? t('stand.no_islands') : t('stand.islands', { count: k, n: group(k) });
             if (k === 0) return `no ${word}s`;
             return `${k.toLocaleString('en-GB')} ${word}${k === 1 ? '' : 's'}`;
         },
@@ -168,30 +174,31 @@
             const m = o || {};
             const area = Number(m.support_area_cm2) || 0;
             const islands = Number(m.islands) || 0;
-            const tall = `${logic.mm(m.height_mm)} tall`;
-            if (area <= 0 && islands <= 0) return `Nothing to support · ${tall}`;
+            const tall = t('stand.tall', { mm: logic.mm(m.height_mm) });
+            if (area <= 0 && islands <= 0) return t('stand.nothing_line', { tall });
             const parts = [];
             if (area > 0) parts.push(logic.cm2(area));
             parts.push(logic.count(islands, 'island'));
-            return `To support: ${parts.join(' · ')} · ${tall}`;
+            return t('stand.support_line', { parts: parts.join(' · '), tall });
         },
 
         /* The rule the numbers and the colours follow, said beside them. `chosen`: a
            printer is chosen in Print check (else filament is only assumed, and that is said). */
         thresholdLine(o, chosen) {
             const m = o || {};
-            const deg = finite(m.threshold_deg) ? trim(Number(m.threshold_deg).toFixed(1)) : String(logic.threshold(m.technology));
-            const kind = logic.kind(m.technology);
-            const rule = `Overhangs flatter than ${deg}° from level`;
-            if (m.printer) return `${rule}, for the ${m.printer}, a ${kind} printer.`;
-            if (!chosen) return `${rule}, for a ${kind} printer. No printer is chosen in Print check yet, so filament is assumed.`;
-            return `${rule}, for a ${kind} printer.`;
+            const deg = finite(m.threshold_deg) ? local(trim(Number(m.threshold_deg).toFixed(1))) : String(logic.threshold(m.technology));
+            const resin = logic.kind(m.technology) === 'resin';
+            const words = { deg, printer: m.printer };
+            if (m.printer) return resin ? t('stand.rule.printer_resin', words) : t('stand.rule.printer_fdm', words);
+            if (!chosen) return resin ? t('stand.rule.assumed_resin', words) : t('stand.rule.assumed_fdm', words);
+            return resin ? t('stand.rule.resin', words) : t('stand.rule.fdm', words);
         },
 
         /* The printer line at the top of the card. */
         printerLine(printer) {
-            if (!printer) return 'No printer chosen yet.';
-            return `${printer.name || 'Printer'} · ${logic.kind(printer.technology)}`;
+            if (!printer) return t('stand.no_printer');
+            const kind = logic.kind(printer.technology) === 'resin' ? t('stand.kind_resin') : t('stand.kind_fdm');
+            return `${printer.name || t('stand.printer')} · ${kind}`;
         },
 
         /* The islands as a finding, in the shape every finding has, so clicking it lights
@@ -204,12 +211,11 @@
                     .map(p => p.map(Number))
                 : [];
             if (!n) return null;
-            const marked = points.length && points.length < n ? ` The lowest ${points.length} are marked.` : '';
+            const marked = points.length && points.length < n ? ' ' + t('stand.islands_marked', { count: points.length }) : '';
             const finding = {
                 id: 'overhang_islands', severity: 'warning',
-                title: `${logic.count(n, 'island')} ${n === 1 ? 'starts' : 'start'} in mid-air`,
-                detail: 'Points lower than everything round them, such as the tip of a part pointing down. '
-                    + `Each needs a support of its own, however gentle the surface round it.${marked}`,
+                title: t('stand.islands_title', { count: n, n: group(n) }),
+                detail: t('stand.islands_detail') + marked,
                 count: n,
                 location: null,
             };
@@ -222,7 +228,7 @@
 
         /* ---------- the ways up ---------- */
         optionTitle(reason) {
-            return (REASONS[reason] || { title: 'Another way' }).title;
+            return REASONS[reason] ? REASONS[reason].title : t('stand.reason.other');
         },
 
         /* Why a way is offered. Balanced is always shorter than the fewest; it says so
@@ -232,16 +238,16 @@
                 const fewest = options.find(o => o && o.reason === 'fewest_supports');
                 const area = Number((option || {}).support_area_mm2);
                 if (fewest && Number.isFinite(area) && area <= Number(fewest.support_area_mm2) * (1 + SAME)) {
-                    return 'Just as few supports, and a shorter, quicker print.';
+                    return t('stand.reason.balanced_same');
                 }
             }
-            return (REASONS[reason] || { why: '' }).why;
+            return REASONS[reason] ? REASONS[reason].why : '';
         },
 
         /* Said when the way it stands now barely touches the plate (the engine's `held`). */
         toppleLine(current) {
             return current && current.held === false
-                ? 'As it stands now, very little of it touches the plate, so it could topple or come loose while it prints.'
+                ? t('stand.topple')
                 : '';
         },
 
@@ -259,18 +265,18 @@
         rows(option, current, technology) {
             const o = option || {}, c = current || {};
             const rows = [
-                { key: 'support', label: 'To support', value: logic.cm2(o.support_area_cm2), now: logic.cm2(c.support_area_cm2),
+                { key: 'support', label: t('stand.row.support'), value: logic.cm2(o.support_area_cm2), now: logic.cm2(c.support_area_cm2),
                     mark: logic.compare(o.support_area_cm2, c.support_area_cm2, true) },
-                { key: 'height', label: 'Height', value: logic.mm(o.height_mm), now: logic.mm(c.height_mm),
+                { key: 'height', label: t('stand.row.height'), value: logic.mm(o.height_mm), now: logic.mm(c.height_mm),
                     mark: logic.compare(o.height_mm, c.height_mm, true) },
-                { key: 'islands', label: 'Islands', hint: 'Points that start in mid-air, each needing a support of its own.', value: String(Math.round(Number(o.islands) || 0)),
+                { key: 'islands', label: t('stand.row.islands'), hint: t('stand.row.islands_tip'), value: String(Math.round(Number(o.islands) || 0)),
                     now: String(Math.round(Number(c.islands) || 0)), mark: logic.compare(o.islands, c.islands, true) },
             ];
             if (logic.technology(technology) === 'resin') {
-                rows.push({ key: 'flat', label: 'Flat layers', value: logic.cm2(o.flat_area_cm2), now: logic.cm2(c.flat_area_cm2),
+                rows.push({ key: 'flat', label: t('stand.row.flat'), value: logic.cm2(o.flat_area_cm2), now: logic.cm2(c.flat_area_cm2),
                     mark: logic.compare(o.flat_area_cm2, c.flat_area_cm2, true) });
             } else {
-                rows.push({ key: 'contact', label: 'On the plate', value: logic.cm2(o.contact_area_cm2), now: logic.cm2(c.contact_area_cm2),
+                rows.push({ key: 'contact', label: t('stand.row.contact'), value: logic.cm2(o.contact_area_cm2), now: logic.cm2(c.contact_area_cm2),
                     mark: logic.compare(o.contact_area_cm2, c.contact_area_cm2, false) });
             }
             return rows;
@@ -281,27 +287,28 @@
             const o = orient || {};
             const n = Array.isArray(o.options) ? o.options.length : 0;
             const tried = Math.round(Number(o.tried) || 0);
-            const kind = logic.kind(o.technology);
+            const resin = logic.kind(o.technology) === 'resin';
             const topple = logic.toppleLine(o.current);
-            const tail = ` Nothing changes until you choose.${topple ? ` ${topple}` : ''}`;
-            const tries = tried > 0 ? `Tried ${tried.toLocaleString('en-GB')} ways to stand it. ` : '';
-            if (n === 1) return `${tries}One stands out for a ${kind} printer, shown next to how it stands now.${tail}`;
-            const best = n === 3 ? 'the three best' : n === 2 ? 'the two best' : `the ${n} best`;
-            const lead = tried > 0 ? `Tried ${tried.toLocaleString('en-GB')} ways to stand it: ${best}` : best.charAt(0).toUpperCase() + best.slice(1);
-            return `${lead} for a ${kind} printer, each next to how it stands now.${tail}`;
+            const tail = ` ${t('stand.find.tail')}${topple ? ` ${topple}` : ''}`;
+            const triedWords = tried > 0 ? t('stand.find.tried', { count: tried, tried: group(tried) }) : '';
+            const tries = tried > 0 ? `${triedWords}. ` : '';
+            if (n === 1) return `${tries}${resin ? t('stand.find.one_resin') : t('stand.find.one_fdm')}${tail}`;
+            const best = n === 3 ? t('stand.find.best_three') : n === 2 ? t('stand.find.best_two') : t('stand.find.best_n', { n });
+            const lead = tried > 0 ? `${triedWords}: ${best}` : best.charAt(0).toUpperCase() + best.slice(1);
+            return `${resin ? t('stand.find.many_resin', { lead }) : t('stand.find.many_fdm', { lead })}${tail}`;
         },
 
         /* Why the ways shown cannot be used, for a `foundState`. */
         staleLine(state) {
-            if (state === 'model') return 'The model has changed since these were found. Find them again to choose from how it is now.';
-            if (state === 'printer') return 'These were found for another printer, unit or layer height. Find them again for this one.';
+            if (state === 'model') return t('stand.stale_model');
+            if (state === 'printer') return t('stand.stale_printer');
             return '';
         },
 
         /* What the button says. */
         findLabel({ finding = false, state = 'none' } = {}) {
-            if (finding) return 'Trying ways to stand it…';
-            return state === 'model' || state === 'printer' ? 'Find again' : 'Find the best ways up';
+            if (finding) return t('stand.finding');
+            return state === 'model' || state === 'printer' ? t('stand.find_again') : t('stand.find_button');
         },
 
         /* What is said once the model is turned: {text (the card), status (the status line)}. */
@@ -310,12 +317,12 @@
             const title = logic.optionTitle(o.reason);
             const numbers = [];
             const area = Number(o.support_area_cm2) || 0;
-            numbers.push(area > 0 ? `${logic.cm2(area)} to support` : 'nothing to support');
+            numbers.push(area > 0 ? t('stand.to_support', { area: logic.cm2(area) }) : t('stand.nothing_to_support'));
             if (Number(o.islands) > 0) numbers.push(logic.count(o.islands, 'island'));
-            numbers.push(`${logic.mm(o.height_mm)} tall`);
+            numbers.push(t('stand.tall', { mm: logic.mm(o.height_mm) }));
             return {
-                text: `Turned to stand for printing: ${title.toLowerCase()}. Now ${numbers.join(', ')}. Undo turns it back.`,
-                status: `Stood for printing: ${title.toLowerCase()}`,
+                text: t('stand.turned', { way: title.toLowerCase(), numbers: numbers.join(', ') }),
+                status: t('stand.stood', { way: title.toLowerCase() }),
             };
         },
 
@@ -336,8 +343,7 @@
     const api = () => (window.pywebview && window.pywebview.api) || null;
     const app = () => window.meshwright || {};
     const setStatus = (...a) => (app().setStatus || (() => {}))(...a);
-    const MISSING = 'This copy of Meshwright cannot do this yet: its desktop part is older than this window. '
-        + 'Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING = () => t('stand.missing');
 
     function bridge(name) {
         const a = api();
@@ -430,14 +436,14 @@
         try {
             res = await fn(...logic.lookArgs({ printer: printerNow(), unit: unitNow() }));
         } catch (e) {
-            res = { success: false, error: `The overhangs could not be measured: ${e && e.message ? e.message : e}.` };
+            res = { success: false, error: t('stand.err.look_error', { error: e && e.message ? e.message : e }) };
         }
         if (mine !== look.seq) return;           // the card started over meanwhile
         look.inflight = false;
         if (!res || res.stale) { render(); return; }   // its tab was left; showing it again asks again
         look.answer = res.success && res.overhang
             ? { key, overhang: res.overhang }
-            : { key, error: logic.errorText(res, 'The overhangs could not be measured. Try again.') };
+            : { key, error: logic.errorText(res, t('stand.err.look_failed')) };
         if (key !== lookKey()) { look.answer = null; askLook(); return; }   // moved on meanwhile
         putOverlay();
         render();
@@ -447,7 +453,7 @@
     async function find() {
         if (finding || turning || !hasModel()) return;
         const fn = bridge('orient_options');
-        if (!fn) { error = MISSING; render(); return; }
+        if (!fn) { error = MISSING(); render(); return; }
         finding = true;
         error = '';
         result = null;
@@ -458,14 +464,14 @@
         try {
             res = await fn(...logic.lookArgs({ printer, unit }));
         } catch (e) {
-            res = { success: false, error: `The ways to stand it could not be worked out: ${e && e.message ? e.message : e}.` };
+            res = { success: false, error: t('stand.err.find_error', { error: e && e.message ? e.message : e }) };
         } finally {
             finding = false;
         }
         if (forTab !== tab) { render(); return; }            // another model since: not a word applies
         if (!res || res.stale) { render(); return; }
         if (!res.success || !res.orient || !Array.isArray(res.orient.options)) {
-            error = logic.errorText(res, 'The ways to stand it could not be worked out. Try again.');
+            error = logic.errorText(res, t('stand.err.find_failed'));
             setStatus(error, 'error', 8000);
             render();
             return;
@@ -487,7 +493,7 @@
     async function useNow(choice) {
         if (finding || turning || !found || stateNow() !== 'fresh') return;
         const fn = bridge('orient_for_print');
-        if (!fn) { error = MISSING; render(); return; }
+        if (!fn) { error = MISSING(); render(); return; }
         const v = logic.useArgs(choice, found);
         if (!v.ok) { error = v.error; render(); return; }
         const option = found.orient.options[choice - 1];
@@ -498,18 +504,18 @@
         await settled();
         // A turn from the rings got there first: these ways were for how it stood before.
         if (!found || stateNow() !== 'fresh') { turning = 0; render(); return; }
-        setStatus('Standing the model for printing…');
+        setStatus(t('stand.standing'));
         let res;
         try {
             res = await fn(...v.args);
         } catch (e) {
-            res = { success: false, error: `The model could not be turned: ${e && e.message ? e.message : e}. Nothing was changed.` };
+            res = { success: false, error: t('stand.err.turn_error', { error: e && e.message ? e.message : e }) };
         } finally {
             turning = 0;
         }
         if (res && res.stale) { setStatus('', 'ok'); render(); return; }   // its tab was left: tabs.js keeps it there
         if (!res || !res.success) {
-            error = logic.errorText(res, 'The model could not be turned. Nothing was changed.');
+            error = logic.errorText(res, t('stand.err.turn_failed'));
             // The engine found the model changed since: these ways are gone with it.
             if (/changed since/.test(error)) { found = null; foundSeq++; }
             setStatus(error, 'error', 8000);
@@ -517,7 +523,7 @@
             return;
         }
         if (res.unchanged) {
-            result = { text: res.reason || 'The model already stands this way.', model };
+            result = { text: res.reason || t('stand.already'), model };
             setStatus(result.text, 'ok', 4000);
             render();
             return;
@@ -550,7 +556,7 @@
         const answer = look.answer && look.answer.key === lookKey() ? look.answer : null;
         if (!answer) {
             if (islandsFor !== 'waiting') {
-                box.replaceChildren(el('p', 'hint', bridge('overhang_map') ? 'Measuring the overhangs…' : MISSING));
+                box.replaceChildren(el('p', 'hint', bridge('overhang_map') ? t('stand.measuring') : MISSING()));
                 islandsFor = 'waiting';
             }
             return;
@@ -564,7 +570,7 @@
             el('p', 'hint stand-rule', logic.thresholdLine(o, !!printerNow())),
         ];
         if ((Number(o.support_area_cm2) || 0) > 0 || (Number(o.islands) || 0) > 0) {
-            nodes.push(el('p', 'hint', 'Overhangs face down, so turn the view to look from below to see them.'));
+            nodes.push(el('p', 'hint', t('stand.look_below')));
         }
         const islands = logic.islandsFinding(o);
         if (islands) {
@@ -572,7 +578,7 @@
             const item = el('li', islands.severity);
             const body = el('div');
             body.append(el('div', 't', islands.title), el('div', 'd', islands.detail));
-            if (islands.location) body.append(el('div', 'loc', 'Click to show where'));
+            if (islands.location) body.append(el('div', 'loc', t('stand.click_to_show')));
             item.append(body);
             if (islands.location && viewer()) {
                 item.classList.add('locatable');
@@ -609,13 +615,13 @@
                 if (option.current) card.classList.add('current');
                 const head = el('div', 'stand-option-head');
                 head.append(el('span', 'stand-option-title', logic.optionTitle(option.reason)));
-                if (option.current) head.append(el('span', 'stand-option-now', '(how it stands now)'));
+                if (option.current) head.append(el('span', 'stand-option-now', t('stand.how_now')));
                 card.append(head);
                 const why = logic.optionWhy(option.reason, option, orient.options);
                 if (why) card.append(el('p', 'hint', why));
                 const table = el('table', 'stand-compare');
                 const top = el('tr');
-                top.append(el('th', '', ''), el('th', '', 'This way'), el('th', '', 'Now'));
+                top.append(el('th', '', ''), el('th', '', t('stand.this_way')), el('th', '', t('stand.now')));
                 table.append(top);
                 for (const row of logic.rows(option, orient.current, technology)) {
                     const tr = el('tr');
@@ -626,7 +632,7 @@
                     table.append(tr);
                 }
                 card.append(table);
-                const button = el('button', 'btn wide stand-use', 'Use this');
+                const button = el('button', 'btn wide stand-use', t('stand.use'));
                 button.type = 'button';
                 button.addEventListener('click', () => use(i + 1));
                 card.append(button);
@@ -640,10 +646,10 @@
             card.classList.toggle('stale', state !== 'fresh');
             const button = card.querySelector('.stand-use');
             button.disabled = state !== 'fresh' || finding || !!turning || !!option.current;
-            button.textContent = turning === k ? 'Turning…' : option.current ? 'Stands this way now' : 'Use this';
-            button.title = option.current ? 'It already stands this way.'
-                : state !== 'fresh' ? 'Find the ways again first: these are out of date.'
-                    : 'Turn the model to stand this way. Undo turns it back.';
+            button.textContent = turning === k ? t('stand.turning') : option.current ? t('stand.stands_now') : t('stand.use');
+            button.title = option.current ? t('stand.use_already_tip')
+                : state !== 'fresh' ? t('stand.use_stale_tip')
+                    : t('stand.use_tip');
         });
     }
 
@@ -654,7 +660,7 @@
         $('standPrinterName').title = $('standPrinterName').textContent;
         const canPick = !!(window.meshwrightPrinter && window.meshwrightPrinter.goTo);
         $('btnStandPrinter').classList.toggle('hidden', !canPick);
-        $('btnStandPrinter').textContent = printer ? 'Change printer' : 'Choose printer';
+        $('btnStandPrinter').textContent = printer ? t('common.change_printer') : t('stand.choose_printer');
 
         const can = hasModel() && !!bridge('overhang_map');
         $('standShow').disabled = !can;
@@ -665,8 +671,8 @@
         $('btnStandFind').textContent = logic.findLabel({ finding, state });
 
         let line = '', warn = false;
-        if (!hasModel()) line = 'Open a model to see which way up it prints best.';
-        else if (!bridge('orient_options')) { line = MISSING; warn = true; }
+        if (!hasModel()) line = t('stand.open_model');
+        else if (!bridge('orient_options')) { line = MISSING(); warn = true; }
         else if (found && state === 'fresh') line = logic.findLine(found.orient);
         else if (found) { line = logic.staleLine(state); warn = true; }
         $('standState').textContent = line;

@@ -11,7 +11,8 @@ const path = require('node:path');
 const test = require('node:test');
 
 const read = rel => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
-const context = vm.createContext({ window: {}, document: { addEventListener() {} }, console });
+const i18n = require('../ui/js/i18n.js');   // the words, in English
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, document: { addEventListener() {} }, console });
 vm.runInContext(read('ui/js/colour.js'), context);
 const { logic } = context.window.meshwrightColour;
 const plain = v => JSON.parse(JSON.stringify(v));

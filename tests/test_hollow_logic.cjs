@@ -12,10 +12,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');   // the words, in English
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/js/hollow.js'), 'utf8');
 // Cost and time's logic words the ml and the money, as on the page.
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/js/cost.js'), 'utf8'), context);
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightHollow;
@@ -265,7 +266,7 @@ test('the app tells the card about every model: shown, closed and turned', () =>
 });
 
 test('the saving is a quiet look; hollowing and a hole are announced when they finish in another tab', () => {
-    const tabsContext = vm.createContext({ window: {}, document: { addEventListener() {} }, console, setTimeout, clearTimeout });
+    const tabsContext = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, document: { addEventListener() {} }, console, setTimeout, clearTimeout });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/js/tabs.js'), 'utf8'), tabsContext);
     const tabs = tabsContext.window.meshwrightTabs.logic;
     assert.ok(tabs.QUIET.has('hollow_preview'), 'it changes nothing: a late answer for another tab is dropped quietly');
@@ -279,11 +280,11 @@ test('the saving is a quiet look; hollowing and a hole are announced when they f
 });
 
 /* ---------------------------------------------------------------- the click, in the engine's terms */
-const shipped = { window: {} };
+const shipped = { window: { t: i18n.t, meshwrightI18n: i18n } };
 shipped.self = shipped.window;
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../ui/vendor/three.bundle.min.js'), 'utf8'), shipped);
 const THREE = shipped.window.THREE;
-const viewerContext = vm.createContext({ THREE, console: { warn() {} }, window: {}, document: { addEventListener() {} } });
+const viewerContext = vm.createContext({ THREE, console: { warn() {} }, window: { t: i18n.t, meshwrightI18n: i18n }, document: { addEventListener() {} } });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/js/viewer.js'), 'utf8') + '\nglobalThis.Viewer = ModelViewer;', viewerContext);
 const Viewer = viewerContext.Viewer;
 
@@ -434,6 +435,7 @@ function driveCard({ answers = {}, states = null } = {}) {
     const api = { hollow_preview: call('hollow_preview'), hollow_model: call('hollow_model'), add_drain_hole: call('add_drain_hole') };
     if (states) api.list_states = async () => { sent.push(['list_states']); return { success: true, states: states() }; };
     const window = {
+        t: i18n.t, meshwrightI18n: i18n,
         pywebview: { api },
         meshwright: {
             get hasModel() { return state.hasModel; },

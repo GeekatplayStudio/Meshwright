@@ -8,13 +8,14 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');   // the words, in English
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const source = read('ui/js/fit_strip.js');
-const bare = vm.createContext({ window: {}, console });
+const bare = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(source, bare);
 const { logic } = bare.window.meshwrightFitStrip;
-const drawContext = vm.createContext({ window: {}, console });
+const drawContext = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(read('ui/js/draw_cuts.js'), drawContext);
 const draw = drawContext.window.meshwrightDrawCuts.logic;
 
@@ -170,6 +171,7 @@ function page({ store = {}, printer = { ...A, guessed: false }, api = {}, load }
     doc.activeElement = doc.body;
     const win = new Node('window');
     Object.assign(win, {
+        t: i18n.t, meshwrightI18n: i18n,
         meshwright: { setStatus: (...a) => env.status.push(a), load: load || (async (...a) => { env.loads.push(a); return { opened: true, error: '' }; }) },
         meshwrightPrinter: { current: () => env.printer, machines: () => env.machines || [], goTo: () => { env.went = true; }, choose: id => { env.chosen.push(id); } },
         meshwrightDrawCuts: { gapsChanged: k => env.changed.push(k) },

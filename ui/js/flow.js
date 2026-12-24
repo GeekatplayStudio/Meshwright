@@ -25,24 +25,20 @@
 (function () {
     'use strict';
 
+    const t = (key, params) => window.t(key, params);
+    // The words are getters: read when said, so they come in the language in use.
     const STEPS = [
-        { id: 'repair', label: 'Repair', tip: 'Close holes and mend broken edges, if the model needs it' },
-        { id: 'scale', label: 'Size', tip: 'Check the size looks like millimetres' },
-        { id: 'walls', label: 'Walls', tip: 'Thicken walls too thin for this printer' },
-        { id: 'orient', label: 'Stand for printing', optIn: true,
-          tip: 'Turn the model the way up that needs the fewest supports. Off unless you tick it: which side faces up is your call' },
-        { id: 'base', label: 'Flat base',
-          tip: 'A model that only touches the plate (round feet, a lumpy base): cut a sliver of at most 2 mm off the bottom so it stands flat and stays put. Filament printers only' },
-        { id: 'fit', label: 'Cut to fit', optIn: true,
-          tip: 'Only for a model too big for this printer: cut it into parts that each fit, and lay them out. Off unless you tick it: a smaller size may suit you better' },
-        { id: 'hollow', label: 'Hollow for resin', optIn: true,
-          tip: 'Resin only: hollow the model to a 2 mm wall with drain holes, to save resin. Off unless you tick it' },
-        { id: 'colours', label: 'Colours',
-          tip: 'A model with colours: paint it with as many filaments as this printer holds, so the slicer gets them. The texture is kept' },
-        { id: 'check', label: 'Print check', tip: 'Measure the detail against this printer' },
-        { id: 'cost', label: 'Cost and time', tip: 'Estimate the material, the money and the print time' },
-        { id: 'slicer', label: 'Open in slicer', optIn: true,
-          tip: 'Save a copy and open it in your slicer (the one chosen in Export file, if it suits this printer). Off unless you tick it' },
+        { id: 'repair', get label() { return t('card.repair.title'); }, get tip() { return t('flow.tip.repair'); } },
+        { id: 'scale', get label() { return t('measure.size'); }, get tip() { return t('flow.tip.scale'); } },
+        { id: 'walls', get label() { return t('flow.step.walls'); }, get tip() { return t('flow.tip.walls'); } },
+        { id: 'orient', get label() { return t('card.stand.title'); }, optIn: true, get tip() { return t('flow.tip.orient'); } },
+        { id: 'base', get label() { return t('flow.step.base'); }, get tip() { return t('flow.tip.base'); } },
+        { id: 'fit', get label() { return t('fit.go'); }, optIn: true, get tip() { return t('flow.tip.fit'); } },
+        { id: 'hollow', get label() { return t('flow.step.hollow'); }, optIn: true, get tip() { return t('flow.tip.hollow'); } },
+        { id: 'colours', get label() { return t('colour.colours'); }, get tip() { return t('flow.tip.colours'); } },
+        { id: 'check', get label() { return t('card.check.title'); }, get tip() { return t('flow.tip.check'); } },
+        { id: 'cost', get label() { return t('card.cost.title'); }, get tip() { return t('flow.tip.cost'); } },
+        { id: 'slicer', get label() { return t('flow.step.slicer'); }, optIn: true, get tip() { return t('flow.tip.slicer'); } },
     ];
     const IDS = STEPS.map(s => s.id);
     // Steps that start unticked and run only when ticked.
@@ -51,13 +47,13 @@
 
     // How each outcome is said beside the step, and the colour of its mark.
     const STATUS = {
-        done: { word: 'Done', tone: 'good' },
-        skipped: { word: 'Nothing needed', tone: 'quiet' },
+        done: { get word() { return t('flow.status.done'); }, tone: 'good' },
+        skipped: { get word() { return t('flow.status.skipped'); }, tone: 'quiet' },
         // Skipped because the size is plainly wrong, so a measurement would mean nothing.
-        unmeasured: { word: 'Not measured', tone: 'warn' },
-        kept: { word: 'Kept as it was', tone: 'warn' },
-        advice: { word: 'Your call', tone: 'warn' },
-        failed: { word: 'Failed', tone: 'bad' },
+        unmeasured: { get word() { return t('flow.status.unmeasured'); }, tone: 'warn' },
+        kept: { get word() { return t('flow.status.kept'); }, tone: 'warn' },
+        advice: { get word() { return t('flow.status.advice'); }, tone: 'warn' },
+        failed: { get word() { return t('flow.status.failed'); }, tone: 'bad' },
     };
 
     // The engine's progress events that belong to a step (engine/service.py _job).
@@ -80,6 +76,8 @@
         if (a >= 1) return String(Number(n.toFixed(2)));
         return a === 0 ? '0' : String(Number(n.toPrecision(2)));
     }
+    /* num as the person reads it, with the language's own decimal mark. */
+    const shownNum = v => num(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
 
     const logic = {
         STEPS, STATUS, STEP_OF_JOB,
@@ -97,7 +95,7 @@
 
         /* "60 × 40 × 20 mm". */
         dims(d) {
-            return Array.isArray(d) && d.length === 3 ? `${d.map(num).join(' × ')} mm` : '?';
+            return Array.isArray(d) && d.length === 3 ? t('format.mm', { value: d.map(shownNum).join(' × ') }) : '?';
         },
 
         /* What is remembered, made safe: every step on unless it was turned off, but
@@ -122,9 +120,9 @@
             if (!s) return { mm: 0 };
             const n = Number(s);
             if (!Number.isFinite(n) || n <= 0) {
-                return { error: 'Type the longest side in millimetres, such as 120, or leave the box empty.' };
+                return { error: t('flow.err.longest') };
             }
-            if (n > 100000) return { error: 'That is more than 100 metres. Type the longest side in millimetres, such as 120.' };
+            if (n > 100000) return { error: t('flow.err.longest_huge') };
             return { mm: n };
         },
 
@@ -137,12 +135,12 @@
 
         /* The printer as the card names it: "Bambu Lab A1 mini · 0.4 mm nozzle · 0.2 mm layers". */
         printerLine(printer, nozzle) {
-            if (!printer) return 'No printer chosen yet.';
-            const parts = [printer.name || 'Printer'];
-            if (printer.technology === 'resin') parts.push('resin');
-            else if (Number(nozzle) > 0) parts.push(`${num(nozzle)} mm nozzle`);
+            if (!printer) return t('flow.no_printer');
+            const parts = [printer.name || t('flow.printer')];
+            if (printer.technology === 'resin') parts.push(t('flow.resin'));
+            else if (Number(nozzle) > 0) parts.push(t('flow.nozzle', { mm: shownNum(nozzle) }));
             const layer = Number(printer.layer_mm);
-            if (Number.isFinite(layer) && layer > 0) parts.push(`${num(layer)} mm layers`);
+            if (Number.isFinite(layer) && layer > 0) parts.push(t('flow.layers', { mm: shownNum(layer) }));
             return parts.join(' · ');
         },
 
@@ -185,14 +183,15 @@
             if (before.state_id != null && before.state_id === after.state_id) return [];
             const out = [];
             if (before.score != null && after.score != null && before.score !== after.score) {
-                out.push(`Score ${before.score} → ${after.score}`);
+                out.push(t('flow.change.score', { was: before.score, now: after.score }));
             }
             if (typeof before.watertight === 'boolean' && typeof after.watertight === 'boolean'
                     && before.watertight !== after.watertight) {
-                out.push(`Watertight: ${before.watertight ? 'yes' : 'no'} → ${after.watertight ? 'yes' : 'no'}`);
+                const yes = v => (v ? t('flow.change.yes') : t('flow.change.no'));
+                out.push(t('flow.change.watertight', { was: yes(before.watertight), now: yes(after.watertight) }));
             }
             const was = logic.dims(before.size_mm), now = logic.dims(after.size_mm);
-            if (was !== now) out.push(`Size ${was} → ${now}`);
+            if (was !== now) out.push(t('flow.change.size', { was, now }));
             return out;
         },
 
@@ -221,35 +220,35 @@
                     issues: [], figures: [], actions: [],
                 };
                 if (step.id === 'scale' && step.status === 'advice') {
-                    row.actions.push({ act: 'tick', label: 'Tick Put the size right' });
-                    row.actions.push({ act: 'scale', label: 'Open Fix scale' });
+                    row.actions.push({ act: 'tick', label: t('flow.act.tick') });
+                    row.actions.push({ act: 'scale', label: t('flow.act.scale') });
                 }
-                if (step.id === 'scale' && step.status === 'kept') row.actions.push({ act: 'scale', label: 'Open Fix scale' });
-                if (step.id === 'repair' && step.status === 'kept') row.actions.push({ act: 'repair', label: 'Open Repair' });
-                if (step.id === 'walls' && (step.status === 'kept' || step.status === 'advice')) row.actions.push({ act: 'walls', label: 'Open Wall thickness' });
+                if (step.id === 'scale' && step.status === 'kept') row.actions.push({ act: 'scale', label: t('flow.act.scale') });
+                if (step.id === 'repair' && step.status === 'kept') row.actions.push({ act: 'repair', label: t('flow.act.repair') });
+                if (step.id === 'walls' && (step.status === 'kept' || step.status === 'advice')) row.actions.push({ act: 'walls', label: t('flow.act.walls') });
                 // Hollowed: the Hollow card is where more drain holes are added.
-                if (step.id === 'hollow' && step.status === 'done') row.actions.push({ act: 'hollow', label: 'Open Hollow' });
+                if (step.id === 'hollow' && step.status === 'done') row.actions.push({ act: 'hollow', label: t('flow.act.hollow') });
                 // The printer is not known (its size, how many filaments): Print check is where to choose it.
-                if (step.need === 'printer') row.actions.push({ act: 'printer', label: 'Open Print check' });
+                if (step.need === 'printer') row.actions.push({ act: 'printer', label: t('flow.act.printer') });
                 // Too round underneath for a small cut: standing it another way, or a plinth.
                 else if (step.need === 'stand') {
-                    row.actions.push({ act: 'stand', label: 'Open Stand for printing' });
-                    row.actions.push({ act: 'plinth', label: 'Open Plinth' });
+                    row.actions.push({ act: 'stand', label: t('flow.act.stand') });
+                    row.actions.push({ act: 'plinth', label: t('flow.act.plinth') });
                 }
                 // Cut, or not cut because it would take too many parts: the Cut card cuts, moves and labels them.
                 else if (step.id === 'fit' && (step.status === 'done' || step.status === 'advice')) {
-                    row.actions.push({ act: 'cut', label: 'Open Cut' });
+                    row.actions.push({ act: 'cut', label: t('flow.act.cut') });
                 } else if (step.id === 'colours' && (step.status === 'done' || step.status === 'advice')) {
-                    row.actions.push({ act: 'colours', label: 'Open Colours' });
+                    row.actions.push({ act: 'colours', label: t('flow.act.colours') });
                 }
-                if (step.id === 'slicer' && step.status === 'advice') row.actions.push({ act: 'export', label: 'Open Export file' });
+                if (step.id === 'slicer' && step.status === 'advice') row.actions.push({ act: 'export', label: t('flow.act.export') });
                 if (step.id === 'check' && step.report) {
                     row.issues = (step.report.issues || []).map(String).filter(Boolean);
-                    if (step.status === 'advice') row.actions.push({ act: 'printer', label: 'Show them in Print check' });
+                    if (step.status === 'advice') row.actions.push({ act: 'printer', label: t('flow.act.show_check') });
                 }
                 if (step.id === 'cost' && step.estimate) {
                     row.figures = logic.costFigures(step.estimate, ctx);
-                    row.actions.push({ act: 'cost', label: 'Open Cost and time' });
+                    row.actions.push({ act: 'cost', label: t('flow.act.cost') });
                 }
                 return row;
             });
@@ -258,22 +257,26 @@
         /* The line at the top of the report: {text, tone}. */
         headline(flow) {
             const steps = (flow && flow.steps) || [];
-            const printer = flow && flow.printer ? `the ${flow.printer}` : 'this printer';
+            // "for" and "on" a printer: one wording in English, two cases in Russian.
+            const named = flow && flow.printer ? t('flow.the_printer', { name: flow.printer }) : '';
+            const printerFor = named || t('flow.this_printer_for');
+            const printerOn = named || t('flow.this_printer_on');
             if (flow && flow.stopped) {
-                return { text: `Stopped ${logic.partway(flow) ? 'during' : 'before'} ${titleOf(flow.stopped)}.`, tone: 'warn' };
+                const step = titleOf(flow.stopped);
+                return { text: logic.partway(flow) ? t('flow.head.stopped_during', { step }) : t('flow.head.stopped_before', { step }), tone: 'warn' };
             }
-            if (steps.some(s => s.status === 'failed')) return { text: 'A step did not work. See below for what to do.', tone: 'bad' };
+            if (steps.some(s => s.status === 'failed')) return { text: t('flow.head.failed'), tone: 'bad' };
             const check = steps.find(s => s.id === 'check');
-            if (check && check.status === 'advice') return { text: `Not ready for ${printer} yet. See Print check below.`, tone: 'warn' };
+            if (check && check.status === 'advice') return { text: t('flow.head.not_ready', { printer: printerFor }), tone: 'warn' };
             if (steps.some(s => s.status === 'advice' || s.status === 'kept')) {
-                return { text: 'Finished, with something for you to decide.', tone: 'warn' };
+                return { text: t('flow.head.decide'), tone: 'warn' };
             }
             if (check && check.status === 'done') {
                 const issues = (check.report && check.report.issues) || [];
-                if (issues.length) return { text: `Prints on ${printer}, with something to look at in Print check below.`, tone: 'good' };
-                return { text: `Ready to print on ${printer}.`, tone: 'good' };
+                if (issues.length) return { text: t('flow.head.prints_look', { printer: printerOn }), tone: 'good' };
+                return { text: t('flow.head.ready', { printer: printerOn }), tone: 'good' };
             }
-            return { text: `Finished for ${printer}.`, tone: 'good' };
+            return { text: t('flow.head.finished', { printer: printerFor }), tone: 'good' };
         },
 
         /* How many presses of Undo each step that changed the model takes: [{id, title, n}],
@@ -311,23 +314,23 @@
             const partway = logic.partway(flow);
             if (changed.length || partway) {
                 const names = changed.slice();
-                if (partway) names.push(`${titleOf(flow.stopped)} (part of it)`);
+                if (partway) names.push(t('flow.sum.part_of', { step: titleOf(flow.stopped) }));
                 const several = logic.presses(flow).filter(s => s.n > 1);
-                const presses = several.map(s => ` ${s.title} made ${s.n} changes, so it takes ${s.n} presses.`).join('');
-                lines.push(`Changed: ${names.join(', ')}. Undo takes back one ${several.length ? 'change' : 'step'} at a time.${presses}`);
+                const presses = several.map(s => ' ' + t('flow.sum.presses', { count: s.n, step: s.title, n: s.n })).join('');
+                const list = names.join(', ');
+                lines.push((several.length ? t('flow.sum.changed_changes', { list }) : t('flow.sum.changed_steps', { list })) + presses);
             } else if (steps.some(s => s.status === 'advice' || s.status === 'failed' || s.status === 'kept')) {
-                lines.push('Nothing was changed.');
+                lines.push(t('flow.sum.nothing_changed'));
             } else {
-                lines.push('Nothing needed changing.');
+                lines.push(t('flow.sum.nothing_needed'));
             }
             if (flow.stopped) {
-                lines.push(partway
-                    ? `Stopped during ${titleOf(flow.stopped)}: what it had done by then is kept. Press Make printable to carry on.`
-                    : `Stopped before ${titleOf(flow.stopped)}. Press Make printable to carry on.`);
+                const step = titleOf(flow.stopped);
+                lines.push(partway ? t('flow.sum.stopped_during', { step }) : t('flow.sum.stopped_before', { step }));
             }
             // More than one step changed it: the whole run's before and after, once.
             const overall = logic.change(flow.before, flow.after);
-            if (overall.length && changed.length + (partway ? 1 : 0) > 1) lines.push(`Overall: ${overall.join(' · ')}.`);
+            if (overall.length && changed.length + (partway ? 1 : 0) > 1) lines.push(t('flow.sum.overall', { list: overall.join(' · ') }));
             return lines;
         },
 
@@ -335,10 +338,10 @@
         took(seconds) {
             const s = Number(seconds);
             if (!Number.isFinite(s) || s < 0) return '';
-            if (s < 1) return 'Took under a second.';
-            if (s < 60) return `Took ${s < 10 ? s.toFixed(1) : Math.round(s)} s.`;
+            if (s < 1) return t('flow.took.under');
+            if (s < 60) return t('flow.took.seconds', { s: s < 10 ? window.meshwrightI18n.number(s, 1) : Math.round(s) });
             const m = Math.floor(s / 60);
-            return `Took ${m} min ${String(Math.round(s % 60)).padStart(2, '0')} s.`;
+            return t('flow.took.minutes', { m, s: String(Math.round(s % 60)).padStart(2, '0') });
         },
 
         /* While it runs: "Working through Repair, Size and Walls." or, once a step is
@@ -346,24 +349,24 @@
         running(steps, now) {
             const list = (steps || []).map(titleOf);
             const at = now ? (steps || []).indexOf(now) : -1;
-            if (at >= 0) return `Now: ${titleOf(now)} (step ${at + 1} of ${list.length}).`;
-            if (list.length <= 1) return `Working on ${list[0] || 'it'}.`;
-            return `Working through ${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}.`;
+            if (at >= 0) return t('flow.run.now', { step: titleOf(now), at: at + 1, n: list.length });
+            if (list.length <= 1) return list[0] ? t('flow.run.on', { step: list[0] }) : t('flow.run.on_it');
+            return t('flow.run.through', { list: list.slice(0, -1).join(', '), last: list[list.length - 1] });
         },
 
         /* Stop pressed: what to say while the step under way finishes. */
         stopping(running) {
             return running
-                ? `Stopping after ${titleOf(running)}. The steps already done stay done.`
-                : 'Stopping. The steps already done stay done.';
+                ? t('flow.stopping_after', { step: titleOf(running) })
+                : t('flow.stopping');
         },
 
         /* Why the button cannot be pressed, or '' when it can. */
         blocked({ bridge = true, model = false, printer = null, steps = [], longest = { mm: 0 } } = {}) {
             if (!bridge) return 'missing';
-            if (!model) return 'Open a model first.';
-            if (!printer) return 'Choose your printer in Print check first.';
-            if (!steps.length) return 'Tick at least one step.';
+            if (!model) return t('flow.blocked.model');
+            if (!printer) return t('flow.blocked.printer');
+            if (!steps.length) return t('flow.blocked.steps');
             if (longest && longest.error) return longest.error;
             return '';
         },
@@ -379,8 +382,7 @@
     const api = () => (window.pywebview && window.pywebview.api) || null;
     const app = () => window.meshwright || {};
     const REMEMBER = 'meshwright.flow';
-    const MISSING = 'This copy of Meshwright cannot do this yet: its desktop part is older than this window. '
-        + 'Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING = () => t('flow.missing');
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -432,7 +434,7 @@
         const printer = printerNow();
         $('flowPrinterName').textContent = logic.printerLine(printer, nozzleNow(printer));
         $('flowPrinterName').title = $('flowPrinterName').textContent;
-        $('btnFlowPrinter').textContent = printer ? 'Change printer' : 'Choose printer';
+        $('btnFlowPrinter').textContent = printer ? t('common.change_printer') : t('flow.choose_printer');
         for (const s of STEPS) {
             const box = $(`flowStep_${s.id}`);
             box.checked = ticked(choices.steps, s.id);
@@ -442,7 +444,7 @@
         $('flowFixScale').disabled = running || !sizeOn;
         $('flowLongest').disabled = running || !sizeOn;
         $('flowSizeBox').classList.toggle('off', !sizeOn);
-        $('flowSizeBox').title = sizeOn ? '' : 'Tick Size above to use these';
+        $('flowSizeBox').title = sizeOn ? '' : t('flow.size_off_tip');
 
         const longest = logic.longest($('flowLongest').value);
         const why = logic.blocked({
@@ -450,9 +452,9 @@
             steps: logic.chosen(choices), longest,
         });
         $('btnFlowRun').disabled = running || !!why;
-        $('btnFlowRun').textContent = running ? 'Working…' : 'Make printable';
+        $('btnFlowRun').textContent = running ? t('flow.working') : t('card.flow.title');
         $('btnFlowStop').classList.toggle('hidden', !running);
-        if (!running) state(why === 'missing' ? MISSING : why, why === 'missing' || !!longest.error);
+        if (!running) state(why === 'missing' ? MISSING() : why, why === 'missing' || !!longest.error);
     }
 
     function state(message, warn) {
@@ -514,7 +516,7 @@
         parts.push(`<div class="flow-summary" id="flowSummary">${lines.map(l => `<p>${text(l)}</p>`).join('')}</div>`);
         const took = logic.took(flow.seconds);
         parts.push(`<p class="hint flow-took">${text(took)}</p>`);
-        parts.push('<p class="hint flow-old hidden" id="flowOld">The model has changed since this report: it describes the model as Make printable left it.</p>');
+        parts.push(`<p class="hint flow-old hidden" id="flowOld">${text(t('flow.old'))}</p>`);
         const box = $('flowReport');
         box.innerHTML = parts.join('');
         box.classList.remove('hidden');
@@ -550,7 +552,7 @@
             label.classList.remove('flow-flash');
             void label.offsetWidth;          // start the flash again
             label.classList.add('flow-flash');
-            state('Ticked. Press Make printable to put the size right.', false);
+            state(t('flow.ticked'), false);
             setTimeout(() => $('flowFixScale').focus({ preventScroll: true }), 300);
         } else if (which === 'scale') {
             goTo('cardScale', 'scaleFix');
@@ -584,8 +586,8 @@
     function progressDone(ok) {
         if (!app().progress) return;
         app().progress(ok
-            ? { state: 'done', operation: 'make_printable', label: 'Make printable', elapsed: '' }
-            : { state: 'error', operation: 'make_printable', label: 'Make printable', error: '' });
+            ? { state: 'done', operation: 'make_printable', label: t('card.flow.title'), elapsed: '' }
+            : { state: 'error', operation: 'make_printable', label: t('card.flow.title'), error: '' });
     }
 
     /* `only`: the steps to run instead of the ones ticked, with or without a printer (the
@@ -617,34 +619,34 @@
         render();
         state(logic.running(steps, null), false);
         if (app().progress) {
-            app().progress({ state: 'start', operation: 'make_printable', label: 'Make printable',
-                eta: 0, eta_text: 'Each step shows its own progress. Stop finishes the step under way and keeps what is done.' });
+            app().progress({ state: 'start', operation: 'make_printable', label: t('card.flow.title'),
+                eta: 0, eta_text: t('flow.eta') });
         }
 
         let res;
         try {
             res = await fn(...args);
         } catch (e) {
-            res = { success: false, error: `Make printable could not run: ${e && e.message ? e.message : e}. Try again.` };
+            res = { success: false, error: t('flow.err.run_error', { error: e && e.message ? e.message : e }) };
         }
         running = false;
         runTab = null;
         $('btnFlowStop').disabled = false;
-        $('btnFlowStop').textContent = 'Stop';
+        $('btnFlowStop').textContent = t('flow.stop');
 
         if (res && res.stale) {
             // Finished on a model no longer on screen: tabs.js keeps it with its tab.
             progressDone(true);
             if (app().dismissToast) app().dismissToast('make_printable');
             render();
-            state(`Make printable finished on ${name || 'another model'}. Click its tab to see the report.`, false);
+            state(name ? t('flow.finished_on', { name }) : t('flow.finished_other'), false);
             return res;
         }
         if (!res || !res.success || !res.flow) {
             progressDone(false);
             if (app().dismissToast) app().dismissToast('make_printable');
             render();
-            state((res && res.error) || 'Make printable could not run. Try again.', true);
+            state((res && res.error) || t('flow.err.run_failed'), true);
             return res || null;
         }
 
@@ -671,7 +673,7 @@
                 title: head.text, body: lines[0] || '', ms: 9000 });
         }
         if (app().setStatus && !Array.isArray(only)) {
-            app().setStatus(`Make printable: ${lines[0] || head.text}`, head.tone === 'bad' ? 'error' : 'ok', 5000);
+            app().setStatus(t('flow.status_line', { text: lines[0] || head.text }), head.tone === 'bad' ? 'error' : 'ok', 5000);
         }
         // Run from the alert, the alert says what was done where the person is looking.
         if (!Array.isArray(only)) $('flowReport').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -683,7 +685,7 @@
         stopAsked = true;
         const button = $('btnFlowStop');
         button.disabled = true;
-        button.textContent = 'Stopping…';
+        button.textContent = t('flow.stopping_button');
         state(logic.stopping(null), false);
         const fn = bridge('cancel_make_printable');
         if (!fn) return;
@@ -694,8 +696,8 @@
             if (running) {
                 stopAsked = false;
                 button.disabled = false;
-                button.textContent = 'Stop';
-                state(`Stop did not reach the run: ${e && e.message ? e.message : e}. Press Stop again.`, true);
+                button.textContent = t('flow.stop');
+                state(t('flow.err.stop_error', { error: e && e.message ? e.message : e }), true);
             }
         }
     }
@@ -709,7 +711,7 @@
         if (step && runSteps.includes(step)) {
             state(logic.running(runSteps, step), false);
             if (app().progress) {
-                app().progress({ state: 'progress', operation: 'make_printable', label: 'Make printable',
+                app().progress({ state: 'progress', operation: 'make_printable', label: t('card.flow.title'),
                     body: logic.running(runSteps, step) });
             }
         }

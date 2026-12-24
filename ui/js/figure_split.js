@@ -27,34 +27,52 @@
 (function () {
     'use strict';
 
+    // The words are read when they are said (getters and functions), so they come in the
+    // language in use, which the engine may only have said after this script ran.
+    const t = (key, params) => window.t(key, params);
     // The joins, in the order the box lists them, and what each is called there.
     const JOINS = ['none', 'pin', 'snap', 'ball', 'posable', 'dowel'];
-    const JOIN_LABEL = { none: 'None', pin: 'Pins', snap: 'Snap pins', ball: 'Ball joint', posable: 'Posable ball', dowel: 'Dowels' };
-    // What one of each is called in a sentence.
-    const JOIN_WORD = { pin: 'pin', snap: 'snap pin', dowel: 'dowel', ball: 'ball joint', posable: 'posable ball' };
+    const JOIN_LABEL = {
+        get none() { return t('cut.join.none'); }, get pin() { return t('cut.join.pin'); },
+        get snap() { return t('figure.join.snap'); }, get ball() { return t('figure.join.ball'); },
+        get posable() { return t('figure.join.posable'); }, get dowel() { return t('cut.join.dowel'); },
+    };
+    // What one of each is called in a sentence: with a size, and on its own.
+    const BALL = {
+        ball: mm => (mm ? t('figure.ball_sized', { mm }) : t('figure.ball')),
+        posable: mm => (mm ? t('figure.posable_sized', { mm }) : t('figure.posable')),
+    };
+    // "2 pins", and "pins" when the engine did not say how many.
+    const COUNTED = {
+        pin: n => (n > 0 ? t('figure.count_pin', { count: n }) : t('figure.pins')),
+        snap: n => (n > 0 ? t('figure.count_snap', { count: n }) : t('figure.snaps')),
+        dowel: n => (n > 0 ? t('figure.count_dowel', { count: n }) : t('figure.dowels')),
+    };
     // How to put the parts together, once per kind of join made.
     const HOW = {
-        ball: 'Ball joints: print one first to check the fit, then press each ball into its socket until it clicks.',
-        posable: 'Posable balls: the limb tilts and turns on the ball. Press each ball straight into its socket. How firmly it goes '
-            + 'in and stays in a pose depends on your printer, so try it with a test print first.',
-        snap: 'Snap pins: press each limb onto its pins until it clicks. No glue.',
-        pin: 'Pins: push each limb onto its pins, with a little glue if you like.',
-        dowel: 'Dowels: they are printed beside the model. Print them standing up and push them into the holes in both parts.',
-        none: 'No join: glue those parts on where the cut faces meet.',
+        get ball() { return t('figure.how.ball'); },
+        get posable() { return t('figure.how.posable'); },
+        get snap() { return t('figure.how.snap'); },
+        get pin() { return t('figure.how.pin'); },
+        get dowel() { return t('figure.how.dowel'); },
+        get none() { return t('figure.how.none'); },
     };
     const UNITS = ['mm', 'cm', 'in'];
-    const UNDO = 'Undo takes the whole split back in one step.';
-    const PRINTERS = 'To print parts on different printers, see A printer for each part on the Export card.';
-    const NOTHING = 'No head, arms or legs were found to cut off. Try Suggest cuts under Draw cuts above, or cut it by hand with Cut into parts.';
-    const FAILED_FIND = 'The figure could not be looked at just now. Try Find again; if it keeps failing, '
-        + 'run Repair first, then Find.';
-    const FAILED_SPLIT = 'The split did not work. Nothing was changed. Untick the cut named in the message, or '
-        + 'choose another join for it, then Split again.';
+    const UNDO = () => t('figure.undo');
+    const PRINTERS = () => t('figure.printers');
+    const NOTHING = () => t('figure.nothing');
+    const FAILED_FIND = () => t('figure.failed_find');
+    const FAILED_SPLIT = () => t('figure.failed_split');
+    /* logic.mm as the person reads it, with the language's own decimal mark. */
+    const shownMm = v => logic.mm(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
 
     const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(x => Number.isFinite(Number(x)));
 
     const logic = {
-        JOINS, JOIN_LABEL, UNDO, PRINTERS, NOTHING,
+        JOINS, JOIN_LABEL,
+        get UNDO() { return UNDO(); },
+        get PRINTERS() { return PRINTERS(); },
+        get NOTHING() { return NOTHING(); },
 
         /* A length as people read it: "1.2", "12", "0.05"; never "1.20" or "6.0". */
         mm(value) {
@@ -70,7 +88,7 @@
         across(diameter) {
             const v = Number(diameter);
             if (!(v > 0) || !Number.isFinite(v)) return '';
-            return `about ${v >= 10 ? Math.round(v) : logic.mm(v)} mm across`;
+            return t('figure.across', { mm: v >= 10 ? Math.round(v) : shownMm(v) });
         },
 
         /* A join the engine takes; anything else is none. */
@@ -94,7 +112,7 @@
                 if (!c || !finite3(c.normal) || !finite3(c.at)) return;
                 const normal = c.normal.map(Number), at = c.at.map(Number);
                 if (!(Math.hypot(...normal) > 0)) return;
-                const name = String(c.name || `Part ${out.length + 1}`);
+                const name = String(c.name || t('figure.part_n', { n: out.length + 1 }));
                 const detail = logic.across(c.diameter_mm);
                 const join = logic.joinOf(c.joint);
                 out.push({
@@ -112,18 +130,18 @@
            'error' (it did not work), 'note' (nothing found) or '' (a list to show; `message` then
            says what was left out of it, or is empty). */
         found(res) {
-            if (!res || typeof res !== 'object') return { rows: [], message: FAILED_FIND, kind: 'error' };
-            if (!res.success) return { rows: [], message: String(res.error || '').trim() || FAILED_FIND, kind: 'error' };
+            if (!res || typeof res !== 'object') return { rows: [], message: FAILED_FIND(), kind: 'error' };
+            if (!res.success) return { rows: [], message: String(res.error || '').trim() || FAILED_FIND(), kind: 'error' };
             const rows = logic.rows(res);
-            if (!rows.length) return { rows: [], message: String(res.note || '').trim() || NOTHING, kind: 'note' };
+            if (!rows.length) return { rows: [], message: String(res.note || '').trim() || NOTHING(), kind: 'note' };
             return { rows, message: String(res.note || '').trim(), kind: '' };
         },
 
         /* The status line once the places are found. */
         foundLine(count) {
             const n = Math.max(0, Math.round(Number(count) || 0));
-            if (n === 1) return 'Found 1 place to cut. Choose its join, then Split.';
-            return `Found ${n} places to cut. Untick any you would rather leave on, choose a join for each, then Split.`;
+            if (n === 1) return t('figure.found_one');
+            return t('figure.found_many', { count: n });
         },
 
         /* How many rows are ticked. */
@@ -134,7 +152,7 @@
         /* The Split button: "Split into 3 parts" (the cuts ticked and the body). */
         buttonLabel(ticked) {
             const n = Math.max(0, Math.round(Number(ticked) || 0));
-            return n > 0 ? `Split into ${n + 1} parts` : 'Split into parts';
+            return n > 0 ? t('figure.split_into', { count: n + 1 }) : t('figure.split_parts');
         },
 
         /* Whether Split can be pressed. */
@@ -145,7 +163,7 @@
         /* What to say while Split cannot be pressed for want of a tick. */
         readyLine({ rows = null } = {}) {
             if (!Array.isArray(rows) || !rows.length) return '';
-            return logic.ticked(rows) ? '' : 'Tick at least one cut to split the figure.';
+            return logic.ticked(rows) ? '' : t('figure.tick_one');
         },
 
         /* What split_figure is sent: the ticked cuts, the engine's own gap, the unit the
@@ -196,23 +214,22 @@
         joinMade(cut) {
             const c = cut || {};
             const kind = logic.joinOf(c.joint);
-            if (kind === 'none') return 'no join: glue it on';
+            if (kind === 'none') return t('figure.no_join');
             if (kind === 'ball' || kind === 'posable') {
                 const size = Number(c.ball_diameter_mm) > 0 ? c.ball_diameter_mm : c.diameter_mm;
-                const ball = Number(size) > 0 ? `${logic.mm(size)} mm ${JOIN_WORD[kind]}` : JOIN_WORD[kind];
+                const ball = BALL[kind](Number(size) > 0 ? shownMm(size) : '');
                 const least = Number(c.tilt && c.tilt.smallest_deg), most = Number(c.tilt && c.tilt.largest_deg);
                 if (most > 0) {
                     const a = Math.round(least), b = Math.round(most);
-                    return `${ball}, tilts ${a === b ? `${a}° every way` : `${a} to ${b}°`}`;
+                    return a === b ? t('figure.tilts_every_way', { ball, a }) : t('figure.tilts_range', { ball, a, b });
                 }
                 const tilt = Number(c.tilt_deg);
-                return Number.isFinite(tilt) && tilt > 0 ? `${ball}, tilts about ${Math.round(tilt)}°` : ball;
+                return Number.isFinite(tilt) && tilt > 0 ? t('figure.tilts_about', { ball, deg: Math.round(tilt) }) : ball;
             }
-            const word = JOIN_WORD[kind];
             const n = Math.round(Number(c.count) || 0);
-            const many = n > 0 ? logic.count(n, word) : `${word}s`;
-            const size = Number(c.diameter_mm) > 0 ? `, ${logic.mm(c.diameter_mm)} mm across` : '';
-            return `${many}${size}${kind === 'dowel' ? ', printed beside the model' : ''}`;
+            const many = COUNTED[kind](n);
+            const size = Number(c.diameter_mm) > 0 ? ', ' + t('figure.size_across', { mm: shownMm(c.diameter_mm) }) : '';
+            return `${many}${size}${kind === 'dowel' ? ', ' + t('figure.beside_model') : ''}`;
         },
 
         /* What the split says: {status, lines, notes, kind}. Each cut's notes carry its
@@ -222,14 +239,14 @@
             const cuts = Array.isArray(split.cuts) ? split.cuts : [];
             const parts = Math.round(Number(split.parts) || 0) || cuts.length + 1;
             const gap = Number(split.gap_mm);
-            const status = `Split into ${parts} parts.`;
+            const status = t('figure.status', { count: parts });
             const lines = [Number.isFinite(gap) && gap > 0
-                ? `Split into ${parts} parts: each limb was moved ${logic.mm(gap)} mm out, so the parts stand apart.`
-                : `Split into ${parts} parts, moved apart so they stand on their own.`];
+                ? t('figure.split_moved', { count: parts, mm: shownMm(gap) })
+                : t('figure.split_apart', { count: parts })];
             const kinds = [];
             const notes = [];
             for (const c of cuts) {
-                const name = String((c && c.name) || 'A cut');
+                const name = String((c && c.name) || t('figure.a_cut'));
                 lines.push(`${name}: ${logic.joinMade(c)}`);
                 const kind = logic.joinOf(c && c.joint);
                 if (!kinds.includes(kind)) kinds.push(kind);
@@ -238,14 +255,14 @@
                 }
             }
             for (const kind of ['ball', 'posable', 'snap', 'pin', 'dowel', 'none']) if (kinds.includes(kind)) lines.push(HOW[kind]);
-            lines.push(UNDO);
-            lines.push(PRINTERS);
+            lines.push(UNDO());
+            lines.push(PRINTERS());
             return { status, lines, notes, kind: notes.length ? 'warn' : 'ok' };
         },
 
         /* The status line after the split: one sentence, said for screen readers too. */
         doneLine(said) {
-            return `${(said && said.status) || 'Split.'} ${UNDO}`;
+            return `${(said && said.status) || t('figure.split_done')} ${UNDO()}`;
         },
 
         /* What the list is about: the tab and the state of its model. */
@@ -264,8 +281,7 @@
     const api = () => (window.pywebview && window.pywebview.api) || null;
     const app = () => window.meshwright || {};
     const setStatus = (...a) => (app().setStatus || (() => {}))(...a);
-    const MISSING = 'This copy of Meshwright cannot split a figure yet: its desktop part is older than this window. '
-        + 'Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING = () => t('figure.missing');
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -349,21 +365,21 @@
     }
 
     function stateLine() {
-        if (busy === 'find') return 'Finding the head, arms and legs…';
-        if (busy === 'split') return 'Splitting the figure…';
-        if (!hasModel()) return 'Open a model, then find where to cut it.';
-        if (api() && (!bridge('figure_cuts') || !bridge('split_figure'))) return MISSING;
+        if (busy === 'find') return t('figure.finding');
+        if (busy === 'split') return t('figure.splitting');
+        if (!hasModel()) return t('figure.open_model');
+        if (api() && (!bridge('figure_cuts') || !bridge('split_figure'))) return MISSING();
         return '';
     }
 
     function renderButtons() {
         const ready = hasModel() && !!bridge('figure_cuts');
         $('btnFigureFind').disabled = !ready || !!busy;
-        $('btnFigureFind').textContent = busy === 'find' ? 'Finding…' : 'Find the head, arms and legs';
+        $('btnFigureFind').textContent = busy === 'find' ? t('figure.finding_short') : t('figure.find');
         const n = logic.ticked(rows);
         $('btnFigureSplit').disabled = !logic.canSplit({ hasModel: hasModel(), hasBridge: !!bridge('split_figure'),
             busy: !!busy, ticked: n });
-        $('btnFigureSplit').textContent = busy === 'split' ? 'Splitting…' : logic.buttonLabel(n);
+        $('btnFigureSplit').textContent = busy === 'split' ? t('figure.splitting_short') : logic.buttonLabel(n);
     }
 
     /* The list, built once per find. */
@@ -376,19 +392,19 @@
         }
         const options = logic.joinOptions();
         list.innerHTML = rows.map((r, i) => {
-            const t = logic.rowText(r);
-            const name = text(t.name);
+            const said = logic.rowText(r);
+            const name = text(said.name);
+            const words = { name: said.name };
             return `<li class="fs-row" data-i="${i}">`
                 + '<div class="fs-head">'
-                + `<label class="check fs-pick"><input type="checkbox" data-pick="${i}" checked aria-label="Cut off the ${name}">`
+                + `<label class="check fs-pick"><input type="checkbox" data-pick="${i}" checked aria-label="${text(t('figure.row.pick_aria', words))}">`
                 + `<span class="fs-name">${name}</span></label>`
-                + `<span class="fs-size">${text(t.detail)}</span>`
+                + `<span class="fs-size">${text(said.detail)}</span>`
                 + `<button type="button" class="btn small fs-show" data-show="${i}" aria-pressed="false" `
-                + `aria-label="Show the ${name} cut" `
-                + `title="Show where the ${name} cut goes. Only the limb marked is cut, not everything the sheet crosses. `
-                + 'Press again, or Esc, to stop showing it.">Show</button></div>'
-                + '<label class="fs-join"><span aria-hidden="true">Join</span>'
-                + `<select data-join="${i}" aria-label="Join for the ${name} cut">`
+                + `aria-label="${text(t('figure.row.show_aria', words))}" `
+                + `title="${text(t('figure.row.show_tip', words))}">${text(t('figure.row.show'))}</button></div>`
+                + `<label class="fs-join"><span aria-hidden="true">${text(t('figure.row.join'))}</span>`
+                + `<select data-join="${i}" aria-label="${text(t('figure.row.join_aria', words))}">`
                 + options.map(o => `<option value="${o.value}"${o.value === r.join ? ' selected' : ''}>${text(o.label)}</option>`).join('')
                 + '</select></label>'
                 + '</li>';
@@ -427,7 +443,7 @@
     function showResult(said) {
         const html = said.lines.map((line, i) => `<div class="cut-result-line${i === 0 ? '' : ' muted'}">${text(line)}</div>`);
         for (const note of said.notes) {
-            html.push(`<div class="print-doubt cut-result-note"><strong>Check this. </strong>${text(note)}</div>`);
+            html.push(`<div class="print-doubt cut-result-note"><strong>${text(t('figure.check_this'))} </strong>${text(note)}</div>`);
         }
         const box = $('figureResult');
         box.innerHTML = html.join('');
@@ -449,8 +465,8 @@
         if (checking || !app().toast) return;
         checking = true;
         app().toast('figure-after', {
-            kind: 'busy', sticky: true, title: 'Checking the split model',
-            body: 'Measuring it again and redrawing the view. A large model takes a little while.',
+            kind: 'busy', sticky: true, title: t('figure.checking_title'),
+            body: t('figure.checking_body'),
         });
     }
 
@@ -472,12 +488,12 @@
         const forModel = modelKey();
         say(stateLine());
         renderButtons();
-        setStatus('Finding the head, arms and legs…');
+        setStatus(t('figure.finding'));
         let res = null;
         try {
             res = await fn(unitNow());
         } catch (e) {
-            res = { success: false, error: `The figure could not be looked at: ${e && e.message ? e.message : e}. Try Find again.` };
+            res = { success: false, error: t('figure.find_error', { error: e && e.message ? e.message : e }) };
         } finally {
             if (busy === 'find') busy = '';
         }
@@ -517,19 +533,19 @@
         busy = 'split';
         say(stateLine());
         renderButtons();
-        setStatus('Splitting the figure…');
+        setStatus(t('figure.splitting'));
         let res = null;
         try {
             res = await fn(...args);
         } catch (e) {
-            res = { success: false, error: `Splitting stopped: ${e && e.message ? e.message : e}. Nothing was changed.` };
+            res = { success: false, error: t('figure.split_error', { error: e && e.message ? e.message : e }) };
         } finally {
             busy = '';
             stopChecking();
         }
         if (res && res.stale) { setStatus('', 'ok'); renderPicks(); return; }   // finished after its tab was left: tabs.js says so
         if (!res || !res.success) {
-            const why = (res && String(res.error || '').trim()) || FAILED_SPLIT;
+            const why = (res && String(res.error || '').trim()) || FAILED_SPLIT();
             showError(why);
             setStatus(why, 'error', 9000);
             // The list stays: untick the cut named, or choose another join, and try again.

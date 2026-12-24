@@ -23,6 +23,12 @@
     const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
     const COLOURS = { white: '#ffffff', light: '#e9ebee', dark: '#1d2024', black: '#000000' };  // engine BACKGROUNDS
     const CORNER_WORDS = { 'top-left': 'Top left', 'top-right': 'Top right', 'bottom-left': 'Bottom left', 'bottom-right': 'Bottom right' };
+    // The same words in the language in use (the corner buttons' own ids).
+    const CORNER_IDS = { 'top-left': 'pack.tl', 'top-right': 'pack.tr', 'bottom-left': 'pack.bl', 'bottom-right': 'pack.br' };
+    const L = () => window.meshwrightI18n;
+    const t = (key, params) => L().t(key, params);
+    // A number as String() writes it, with the language's decimal mark (0.4, or 0,4 in Russian).
+    const dec = n => { const s = String(n); return L().language() === 'en' ? s : s.replace('.', L().number(0.5, 1).replace(/[05]/g, '')); };
 
     const logic = {
         CORNERS, COLOURS, CORNER_WORDS,
@@ -108,16 +114,18 @@
             return { pictures: transparent ? 'none' : behind, video: behind, logo: !!b.logo };
         },
 
-        percent(v) { return `${Math.round(Number(v) * 100)}%`; },
+        percent(v) { return L().percent(Math.round(Number(v) * 100), 0); },
+
+        /* "Bottom right", in the language in use. */
+        cornerWords(corner) { return t(CORNER_IDS[logic.corner(corner)]); },
 
         /* The line under the preview, so nobody is surprised by the files. */
         previewNote(choice, transparent, pictures, brand) {
             const b = brand || {};
             const lines = [];
-            if (choice === 'picture' && !b.background) lines.push('Choose a picture for the background, or pick a colour.');
+            if (choice === 'picture' && !b.background) lines.push(t('pack.note.choose_picture'));
             if (transparent && pictures) {
-                lines.push(b.logo ? 'The pictures will be see-through with the logo; the turntable has this background.'
-                    : 'The pictures will be see-through; the turntable has this background.');
+                lines.push(b.logo ? t('pack.note.see_through_logo') : t('pack.note.see_through'));
             }
             return lines.join(' ');
         },
@@ -168,7 +176,7 @@
 
     async function call(name, ...args) {
         const res = await api()[name](...args);
-        if (!res || !res.success) throw new Error((res && res.error) || 'The model pack could not be written. Try again.');
+        if (!res || !res.success) throw new Error((res && res.error) || t('pack.error.write'));
         return res;
     }
 
@@ -202,7 +210,7 @@
         try {
             await img.decode();
         } catch {
-            throw new Error(`The ${what} picture could not be read. Choose it again in the Model pack card.`);
+            throw new Error(t(what === 'logo' ? 'pack.error.read_logo' : 'pack.error.read_background'));
         }
         return img;
     }
@@ -211,7 +219,7 @@
        the first frame is drawn: once per pack, never per frame. */
     async function loadBrand() {
         const res = await api().pack_brand(true);
-        if (!res || !res.success) throw new Error((res && res.error) || 'The background and logo could not be read. Try again.');
+        if (!res || !res.success) throw new Error((res && res.error) || t('pack.error.brand'));
         const info = res.brand || {};
         const out = { info, background: null, logo: null, place: logic.cleanLogo(info.logo) };
         if (info.background && info.background.data) out.background = await decode(info.background.data, 'background');
@@ -275,8 +283,8 @@
             for (const view of pack.views) {
                 if (cancelled) throw new Cancelled();
                 n += 1;
-                status(`Picture ${n} of ${total}: ${esc(view.name)}, ${esc(shape)}…`);
-                cover(`Making the model pack — picture ${n} of ${total}`);
+                status(esc(t('pack.status.picture', { n, total, view: view.name, shape })));
+                cover(t('pack.cover.picture', { n, total }));
                 await breathe();
                 const url = viewer.captureStill(size.width, size.height, -view.azimuth, view.elevation,
                     background, want.transparent, overlay);
@@ -295,8 +303,7 @@
         const g = viewer.mesh && viewer.mesh.geometry;
         const faces = g ? (g.index ? g.index.count : g.attributes.position.count) / 3 : 0;
         if (mesh.max_faces && faces > mesh.max_faces) {
-            return `The mesh pictures were left out: at ${faces.toLocaleString('en-GB')} triangles the lines `
-                + 'would be closer than a pixel. Simplify a copy first if you want them.';
+            return t('pack.mesh_left_out', { count: faces, n: L().number(faces, 0) });
         }
         const shapes = Object.entries(pack.pictures);
         const total = shapes.length * mesh.views.length;
@@ -306,8 +313,8 @@
             for (const view of mesh.views) {
                 if (cancelled) throw new Cancelled();
                 n += 1;
-                status(`Mesh picture ${n} of ${total}: ${esc(view.name)}, ${esc(shape)}…`);
-                cover(`Making the model pack — mesh picture ${n} of ${total}`);
+                status(esc(t('pack.status.mesh', { n, total, view: view.name, shape })));
+                cover(t('pack.cover.mesh', { n, total }));
                 await breathe();
                 const url = viewer.captureMeshStill(size.width, size.height, -view.azimuth, view.elevation,
                     mesh.background, overlay);
@@ -367,7 +374,7 @@
         try {
             for (let i = 0; i < frames; i++) {
                 if (cancelled) throw new Cancelled();
-                if (failure) throw new Error(`The video encoder stopped: ${failure.message || failure}`);
+                if (failure) throw new Error(t('pack.error.encoder', { why: failure.message || failure }));
                 let canvas = viewer.captureDraw(width, height, -360 * i / frames, framing, background);
                 // Everything that reads the canvas happens now, before anything waits:
                 // the drawing is only there until the browser shows the next frame.
@@ -394,38 +401,37 @@
                 while (encoder && encoder.encodeQueueSize > 4) await breathe();
                 if (i % 6 === 0) {
                     const pct = Math.round(100 * i / frames);
-                    status(`Turntable ${esc(key.replace('x', ':'))}: ${pct}%…`);
-                    cover(`Making the model pack — turntable ${key.replace('x', ':')}, ${pct}%`);
+                    status(esc(t('pack.status.turntable', { shape: key.replace('x', ':'), pct: L().percent(pct, 0) })));
+                    cover(t('pack.cover.turntable', { shape: key.replace('x', ':'), pct: L().percent(pct, 0) }));
                 }
             }
             if (encoder) {
                 await encoder.flush();
                 await send();
-                if (!avcc) throw new Error('The video encoder gave no decoder setup, so the MP4 could not be written.');
+                if (!avcc) throw new Error(t('pack.error.no_avcc'));
             }
         } finally {
             if (encoder && encoder.state !== 'closed') encoder.close();
         }
-        status(`Turntable ${esc(key.replace('x', ':'))}: writing the GIF and WebP…`);
+        status(esc(t('pack.status.animation', { shape: key.replace('x', ':') })));
         await call('pack_video_end', key, true, avcc ? base64(avcc) : '');
     }
 
     async function make() {
         if (busy) {                                   // the button is Cancel while it runs
             cancelled = true;
-            status('Stopping after this step…');
+            status(esc(t('pack.status.stopping')));
             return;
         }
         const viewer = window.viewer;
         if (!api() || !viewer || !app().hasModel) return;
         const want = chosen();
         if (!want.models && !want.pictures && !want.video && !want.web) {
-            status('Tick at least one thing to put in the pack.', 'warn');
+            status(esc(t('pack.status.tick_one')), 'warn');
             return;
         }
         if (want.background === 'picture' && brandNow.loaded && !brandNow.background) {
-            status('The background is set to Picture, but there is no picture yet. Choose one under '
-                + 'Background and logo, or pick a colour.', 'warn');
+            status(esc(t('pack.status.no_picture')), 'warn');
             return;
         }
         const picked = await api().pack_choose_folder();
@@ -437,7 +443,8 @@
         busy = true;
         cancelled = false;
         const button = $('btnPack');
-        button.textContent = 'Cancel';
+        button.textContent = t('common.cancel');
+        button.dataset.running = 'yes';               // tabs.js: the pack has the view (not the label, which is translated)
         button.classList.remove('btn-primary');
         if ($('packBrand')) $('packBrand').disabled = true;
         let capturing = false, detailBefore = null, meshNote = '';
@@ -448,12 +455,10 @@
             const brand = want.pictures || want.video ? await loadBrand() : null;
             if (brand && want.background === 'picture' && !brand.background) {
                 // Nothing has been written yet, so there is no folder to speak of.
-                status('The background picture has gone from Meshwright\'s folder. Choose it again under '
-                    + 'Background and logo, or pick a colour.', 'warn');
+                status(t('pack.status.picture_gone'), 'warn');
                 return;
             }
-            status(want.models ? 'Writing the model files — on a big model this takes a minute…'
-                : 'Getting the pack ready…');
+            status(esc(want.models ? t('pack.status.models') : t('pack.status.ready')));
             const start = await call('pack_start', picked.folder, want.models, want.web, $('packName').value.trim(),
                                      want.background === 'picture');
             const pack = start.pack;
@@ -468,10 +473,10 @@
                 const detail = app().detail;
                 if (detail && detail.get() < 100) {
                     detailBefore = detail.get();
-                    status('Drawing the model at full detail…');
+                    status(esc(t('pack.status.full_detail')));
                     await detail.set(100);
                 }
-                if (!viewer.beginCapture()) throw new Error('There is no model in the view to draw.');
+                if (!viewer.beginCapture()) throw new Error(t('pack.error.no_model'));
                 capturing = true;
                 if (want.pictures) {
                     await pictures(pack, want, look);
@@ -482,28 +487,30 @@
                 capturing = false;
             }
             if (cancelled) throw new Cancelled();
-            status('Finishing the pack…');
+            status(esc(t('pack.status.finishing')));
             cover(null);
             const done = (await call('pack_finish', want.zip)).result;
-            const zipLine = done.zip ? `<br>Zipped too: ${esc(done.zip)} (${done.zip_mb} MB).` : '';
+            const zipLine = done.zip ? `<br>${esc(t('pack.done.zip', { zip: done.zip, mb: dec(done.zip_mb) }))}` : '';
             const meshLine = meshNote ? `<br>${esc(meshNote)}` : '';
-            status(`<strong>Model pack saved</strong> (${done.size_mb} MB, ${done.seconds} s):<br>${esc(done.folder)}${zipLine}${meshLine}`
-                + '<br><button type="button" class="btn wide" id="btnPackOpen">Open the folder</button>', 'good');
+            status(`<strong>${esc(t('pack.done.title'))}</strong> ${esc(t('pack.done.size', { mb: dec(done.size_mb), seconds: dec(done.seconds) }))}`
+                + `<br>${esc(done.folder)}${zipLine}${meshLine}`
+                + `<br><button type="button" class="btn wide" id="btnPackOpen">${esc(t('pack.done.open'))}</button>`, 'good');
             $('btnPackOpen').addEventListener('click', () => api().open_folder(done.folder));
-            if (app().setStatus) app().setStatus('Model pack saved', 'ok', 5000);
+            if (app().setStatus) app().setStatus(t('pack.done.title'), 'ok', 5000);
         } catch (e) {
             if (capturing) { viewer.endCapture(); capturing = false; }
             try { await api().pack_cancel(); } catch { /* nothing more to tidy */ }
-            if (e instanceof Cancelled) status('Cancelled. The half-made pack folder was removed.');
-            else status(`${esc(e.message || e)} The half-made pack folder was removed.`, 'warn');
+            if (e instanceof Cancelled) status(esc(t('pack.status.cancelled')));
+            else status(`${esc(e.message || e)} ${esc(t('pack.status.removed'))}`, 'warn');
         } finally {
             if (capturing) viewer.endCapture();
             cover(null);
             if (detailBefore != null && app().detail) await app().detail.set(detailBefore);
             busy = false;
             cancelled = false;
+            delete button.dataset.running;
             if ($('packBrand')) $('packBrand').disabled = false;
-            button.textContent = 'Make model pack…';
+            button.textContent = t('pack.go');
             button.classList.add('btn-primary');
         }
     }
@@ -525,7 +532,7 @@
         if (nameFor != null) names.set(nameFor, box.value);
         nameFor = now;
         box.value = names.get(now) || '';
-        box.placeholder = modelName() || 'model';
+        box.placeholder = modelName() || t('pack.model_word');
     }
 
     /* ---------------------------------------------------------------- Background and logo, the card */
@@ -566,7 +573,7 @@
         if (!ready()) return;
         const res = await api().pack_brand(true);
         if (!res || !res.success) {
-            brandNote((res && res.error) || 'The background and logo could not be read. Close the card and open it again.', 'warn');
+            brandNote((res && res.error) || t('pack.error.brand_card'), 'warn');
             return;
         }
         const b = res.brand || {};
@@ -610,14 +617,14 @@
         const bg = brandNow.background, logo = brandNow.logo;
         $('packBgPick').classList.toggle('hidden', !picture);
         thumb('packBgThumb', images.background);
-        $('packBgName').textContent = bg ? `${bg.name} (${bg.width} x ${bg.height})` : 'No picture yet';
+        $('packBgName').textContent = bg ? `${bg.name} (${bg.width} x ${bg.height})` : t('pack.brand.no_picture');
         $('btnPackBgRemove').disabled = !bg;
-        $('btnPackBgChoose').textContent = bg ? 'Replace picture…' : 'Choose picture…';
+        $('btnPackBgChoose').textContent = bg ? t('pack.brand.replace_picture') : t('pack.brand.choose_picture');
 
         thumb('packLogoThumb', images.logo);
-        $('packLogoName').textContent = logo ? logo.name : 'No logo yet';
+        $('packLogoName').textContent = logo ? logo.name : t('pack.brand.no_logo');
         $('btnPackLogoRemove').disabled = !logo;
-        $('btnPackLogoChoose').textContent = logo ? 'Replace logo…' : 'Choose logo…';
+        $('btnPackLogoChoose').textContent = logo ? t('pack.brand.replace_logo') : t('pack.brand.choose_logo');
         $('packLogoPlace').classList.toggle('off', !logo);
         for (const b of document.querySelectorAll('#packCorners button')) {
             const on = b.dataset.corner === place.corner;
@@ -625,7 +632,7 @@
             b.setAttribute('aria-checked', on ? 'true' : 'false');
             b.disabled = !logo;
         }
-        $('packCornerName').textContent = logic.CORNER_WORDS[place.corner];
+        $('packCornerName').textContent = logic.cornerWords(place.corner);
         const size = $('packLogoSize'), strength = $('packLogoStrength');
         [size.min, size.max] = (brandNow.size_range || logic.SIZE_RANGE).map(String);
         [strength.min, strength.max] = (brandNow.opacity_range || logic.OPACITY_RANGE).map(String);
@@ -636,7 +643,7 @@
         $('packLogoStrengthValue').textContent = logic.percent(place.opacity);
 
         const transparent = $('chkPackTransparent').checked, pictures = $('chkPackPictures').checked;
-        sel.title = transparent && pictures ? 'Used for the turntable; the pictures have no background' : '';
+        sel.title = transparent && pictures ? t('pack.brand.bg_tip') : '';
         const note = logic.previewNote(sel.value, transparent, pictures, { background: !!bg, logo: !!logo });
         if ($('packBrandNote').dataset.kind !== 'warn') brandNote(note);
         drawPreview();
@@ -717,10 +724,10 @@
         if (!ready()) return false;
         const path = await api().select_image_dialog();
         if (!path) return false;
-        brandNote(kind === 'background' ? 'Reading the picture…' : 'Reading the logo…');
+        brandNote(kind === 'background' ? t('pack.brand.reading_picture') : t('pack.brand.reading_logo'));
         const res = kind === 'background' ? await api().set_pack_background(path) : await api().set_pack_logo(path, place.corner, place.size, place.opacity);
         if (!res || !res.success) {
-            brandNote((res && res.error) || 'That picture could not be used. Try a PNG or JPEG file.', 'warn');
+            brandNote((res && res.error) || t('pack.brand.unusable'), 'warn');
             return false;
         }
         brandNote('');
@@ -733,7 +740,7 @@
         if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
         const res = await api().clear_pack_brand(kind);
         if (!res || !res.success) {
-            brandNote((res && res.error) || 'It could not be removed. Try again.', 'warn');
+            brandNote((res && res.error) || t('pack.brand.not_removed'), 'warn');
             return;
         }
         if (kind === 'background' && $('selPackBg').value === 'picture') {
@@ -751,12 +758,12 @@
         if (!brandNow.logo || !ready()) return saving;
         const { corner, size, opacity } = place;
         saving = saving.then(() => api().set_pack_logo('', corner, size, opacity)).then(res => {
-            if (!res || !res.success) brandNote((res && res.error) || 'The logo setting could not be saved. Try again.', 'warn');
+            if (!res || !res.success) brandNote((res && res.error) || t('pack.brand.not_saved'), 'warn');
             else {
                 if (res.brand && res.brand.logo) brandNow.logo = { ...brandNow.logo, ...res.brand.logo };
                 if ($('packBrandNote').dataset.kind === 'warn') { brandNote(''); renderBrand(); }
             }
-        }, () => brandNote('The logo setting could not be saved. Try again.', 'warn'));
+        }, () => brandNote(t('pack.brand.not_saved'), 'warn'));
         return saving;
     }
     function saveLogoSoon() {

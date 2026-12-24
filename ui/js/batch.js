@@ -16,29 +16,22 @@
     const app = () => window.meshwright || {};
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const t = (key, params) => window.t(key, params);
 
     const REMEMBER = 'meshwright.batch.choices';
     const DEFAULTS = { slivers: true, strict: true, reduce: 'none', percent: 50, faces: 100000, quads: false, format: 'same' };
     const REDUCE = ['none', 'percent', 'faces'];
-    const FORMATS = ['same', 'stl', '3mf', 'obj', 'glb'];
-    const FORMAT_HINTS = {
-        same: 'STL, OBJ, PLY, OFF, 3MF and GLB/glTF stay as they are. FBX, DAE, BLEND and 3DS are saved as GLB, so their textures come too.',
-        stl: 'For printing. An STL has no textures, so they are left behind.',
-        '3mf': 'For printing: slicers such as Bambu Studio, Orca Slicer and PrusaSlicer open it.',
-        obj: 'For other 3D programs.',
-        glb: 'One file with its textures inside, for the web and other 3D programs.',
-    };
-    const TYPES = 'OBJ, FBX, GLB/glTF, STL, PLY, 3MF, DAE, OFF, BLEND and 3DS';
-    const BUTTON_TITLE = 'Fix every model in a folder, one after another, and save each fixed copy next to its original';
+    const FORMATS = ['same', 'stl', '3mf', 'obj', 'glb'];       // each has its batch.format_hint.<format>
     const POLL_MS = 700, POLL_SLOW_MS = 3000;
     const LIVE = new Set(['running', 'paused', 'stopping']);
-    const STATE_WORDS = { running: 'Working', paused: 'Paused', stopping: 'Stopping…', done: 'Finished', stopped: 'Stopped', idle: 'Not running' };
+    const STATES = new Set(['running', 'paused', 'stopping', 'done', 'stopped', 'idle']);   // batch.state.<state>
+    /* Each row's mark, and the id of what it means (batch.mark.<status>). */
     const MARKS = {
-        waiting: ['·', 'Waiting'],
-        working: ['<span class="batch-spin"></span>', 'Being fixed now'],
-        fixed: ['✓', 'Fixed'],
-        failed: ['✗', 'Failed'],
-        stopped: ['–', 'Stopped'],
+        waiting: '·',
+        working: '<span class="batch-spin"></span>',
+        fixed: '✓',
+        failed: '✗',
+        stopped: '–',
     };
 
     let prefs = { ...DEFAULTS };
@@ -55,26 +48,27 @@
     let logged = new Set();
     let ended = false;
     let asking = false;           // a Pause, Resume or Stop is on its way
+    let paused = false;           // the last answer said paused, so the button says Resume
 
     /* ---------- words and numbers ---------- */
-    const num = n => Number(n).toLocaleString();
-    const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
-    const models = n => plural(n, 'model', 'models');
+    const number = (x, digits) => window.meshwrightI18n.number(x, digits);
+    const num = n => number(Number(n), 0);
+    const models = n => t('batch.models', { count: Number(n), n: num(n) });
 
     function size(mb) {
         mb = Number(mb) || 0;
-        if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-        if (mb >= 10) return `${Math.round(mb)} MB`;
-        if (mb >= 0.1) return `${mb.toFixed(1)} MB`;
-        return 'under 0.1 MB';
+        if (mb >= 1024) return t('batch.size.gb', { value: number(mb / 1024, 1) });
+        if (mb >= 10) return t('batch.size.mb', { value: number(Math.round(mb), 0) });
+        if (mb >= 0.1) return t('batch.size.mb', { value: number(mb, 1) });
+        return t('batch.size.under');
     }
 
     /* The running clock, as the progress toasts write it: 42s, 3m 12s, 1h 05m. */
     function clock(s) {
         s = Math.max(0, Math.round(Number(s) || 0));
-        if (s < 60) return `${s}s`;
-        if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
-        return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`;
+        if (s < 60) return t('batch.clock.s', { s });
+        if (s < 3600) return t('batch.clock.ms', { m: Math.floor(s / 60), s: s % 60 });
+        return t('batch.clock.hm', { h: Math.floor(s / 3600), m: String(Math.floor((s % 3600) / 60)).padStart(2, '0') });
     }
 
     const score = v => (v == null || v === '' ? null : Math.round(Number(v)));
@@ -138,19 +132,17 @@
         $('radBatchReducePercent').closest('label').classList.toggle('off', reduce !== 'percent');
         $('radBatchReduceFaces').closest('label').classList.toggle('off', reduce !== 'faces');
         $('selBatchFormat').disabled = prefs.quads;
-        $('selBatchFormat').title = prefs.quads ? 'Quads are always saved as OBJ' : '';
+        $('selBatchFormat').title = prefs.quads ? t('batch.quads.format_tip') : '';
         $('batchQuadsHint').textContent = !prefs.quads
-            ? 'Four-sided faces, for Blender and other modelling programs. Leave it off for printing.'
+            ? t('batch.quads.off')
             : reduce === 'faces'
-                ? 'Each model is rebuilt as clean four-sided faces by Smart retopology, at about the number you chose.'
+                ? t('batch.quads.faces')
                 : reduce === 'percent'
-                    ? 'After the reduction, only pairs of triangles that make a square are joined, so some triangles stay. '
-                      + 'For clean quads all over, choose "Reduce to … triangles" instead.'
-                    : 'Only pairs of triangles that already make a square are joined, so some triangles stay. '
-                      + 'For clean quads all over, also choose "Reduce to … triangles".';
+                    ? t('batch.quads.percent')
+                    : t('batch.quads.none');
         $('batchFormatHint').textContent = prefs.quads
-            ? 'Quads are always saved as OBJ, so this choice does not apply.'
-            : FORMAT_HINTS[prefs.format];
+            ? t('batch.quads.format_note')
+            : t(`batch.format_hint.${prefs.format}`);
     }
 
     /* ---------- the button in the toolbar ---------- */
@@ -158,8 +150,8 @@
         const b = $('btnBatch');
         if (!b) return;
         b.disabled = running || picking || packBusy;
-        b.title = running ? 'A batch fix is running: its progress is over the view'
-            : packBusy ? 'Wait for the model pack to finish, then try again' : BUTTON_TITLE;
+        b.title = running ? t('batch.button.running')
+            : packBusy ? t('batch.button.pack_busy') : t('chrome.batch_tip');
     }
 
     /* ---------- the dialog ---------- */
@@ -179,7 +171,7 @@
 
     function failed(message) {
         dialog(null);
-        toast('Batch fix could not start', message, 'error');
+        toast(t('batch.failed_title'), message, 'error');
         setStatus(message, 'error', 8000);
     }
 
@@ -187,28 +179,28 @@
         if (running || packBusy) return;
         const a = api();
         if (!a || typeof a.batch_choose_folder !== 'function' || typeof a.batch_scan !== 'function') {
-            failed('Batch fix is not in this copy of Meshwright. Install the latest version from the ZIP (run install.bat again), then open Meshwright and try once more.');
+            failed(t('batch.missing'));
             return;
         }
         picking = true;
         sync();
         let picked;
-        try { picked = await a.batch_choose_folder(); } catch (e) { picked = { success: false, error: `The folder window did not open (${e.message || e}). Try again.` }; }
-        if (!picked || !picked.success) { failed((picked && picked.error) || 'The folder window did not open. Try again.'); return; }
+        try { picked = await a.batch_choose_folder(); } catch (e) { picked = { success: false, error: t('batch.choose_failed_detail', { error: e.message || e }) }; }
+        if (!picked || !picked.success) { failed((picked && picked.error) || t('batch.choose_failed')); return; }
         if (!picked.folder) { dialog(null); return; }            // the person cancelled
 
-        setStatus('Looking for models in the folder…');
+        setStatus(t('batch.looking'));
         let found;
-        try { found = await a.batch_scan(picked.folder); } catch (e) { found = { success: false, error: `The folder could not be read (${e.message || e}). Try again, or choose another folder.` }; }
-        if (!found || !found.success) { failed((found && found.error) || 'The folder could not be read. Try again, or choose another folder.'); return; }
-        setStatus(`Found ${models((found.all && found.all.count) || 0)}`, 'ok', 2500);
+        try { found = await a.batch_scan(picked.folder); } catch (e) { found = { success: false, error: t('batch.scan_failed_detail', { error: e.message || e }) }; }
+        if (!found || !found.success) { failed((found && found.error) || t('batch.scan_failed')); return; }
+        setStatus(t('batch.found', { models: models((found.all && found.all.count) || 0) }), 'ok', 2500);
         scan = found;
-        try { ask(); } catch (e) { failed(`Something went wrong reading what is in the folder (${e.message || e}). Try again.`); }
+        try { ask(); } catch (e) { failed(t('batch.ask_failed', { error: e.message || e })); }
     }
 
     function skippedLine() {
         const n = Number(scan.skipped_fixed) || 0;
-        return n > 0 ? `${plural(n, 'file', 'files')} already fixed by Meshwright ${n === 1 ? 'is' : 'are'} skipped.` : '';
+        return n > 0 ? t('batch.skipped', { count: n, n: num(n) }) : '';
     }
 
     function ask() {
@@ -219,13 +211,13 @@
         if (!all.count) {
             const skipped = Number(scan.skipped_fixed) || 0;
             if (skipped) {
-                $('batchNoneText').textContent = `Every model in that folder has been fixed by Meshwright already (${plural(skipped, 'file', 'files')} ending in -fixed).`;
-                $('batchNoneHint').textContent = 'Batch fix leaves fixed copies alone, so there is nothing left to do here. Choose another folder, or put the originals in this one.';
+                $('batchNoneText').textContent = t('batch.none.all_fixed', { count: skipped, n: num(skipped) });
+                $('batchNoneHint').textContent = t('batch.none.all_fixed_hint');
             } else {
                 $('batchNoneText').textContent = scan.has_subfolders
-                    ? 'No 3D models in that folder or its subfolders.'
-                    : 'No 3D models in that folder.';
-                $('batchNoneHint').textContent = `Batch fix opens ${TYPES} files. Choose the folder the models are in, or one above it.`;
+                    ? t('batch.none.with_subfolders')
+                    : t('batch.none.here');
+                $('batchNoneHint').textContent = t('batch.none.hint');
             }
             dialog('none');
             return;
@@ -233,11 +225,12 @@
 
         // Asked only when the answer makes a difference.
         if (scan.has_subfolders && all.count > here.count) {
-            $('batchCounts').textContent = `This folder: ${models(here.count)} (${size(here.mb)}) · With subfolders: ${models(all.count)} (${size(all.mb)})`;
+            $('batchCounts').textContent = t('batch.scope.counts', {
+                here: models(here.count), here_size: size(here.mb), all: models(all.count), all_size: size(all.mb) });
             $('btnBatchHere').disabled = !here.count;
-            $('btnBatchHere').title = here.count ? '' : 'There are no models directly in this folder';
+            $('btnBatchHere').title = here.count ? '' : t('batch.scope.none_here_tip');
             const notes = [];
-            if (!here.count) notes.push('The models are all in subfolders, so "Only this folder" would have nothing to fix.');
+            if (!here.count) notes.push(t('batch.scope.none_here'));
             const skipped = skippedLine();
             if (skipped) notes.push(skipped);
             $('batchScopeNote').textContent = notes.join(' ');
@@ -251,11 +244,13 @@
         subfolders = withSubfolders;
         const pick = (withSubfolders ? scan.all : scan.here) || { count: 0, mb: 0 };
         const skipped = skippedLine();
-        $('batchChosen').innerHTML = `<strong>${esc(models(pick.count))}</strong> (${esc(size(pick.mb))})`
-            + `${withSubfolders ? ', including subfolders' : ''}, fixed one after another.`
+        // The words are the catalogue's own; only what is filled in comes from outside.
+        $('batchChosen').innerHTML = t(withSubfolders ? 'batch.chosen_sub' : 'batch.chosen',
+            { models: `<strong>${esc(models(pick.count))}</strong>`, size: esc(size(pick.mb)) })
             + (skipped ? ` <span class="hint">${esc(skipped)}</span>` : '');
-        $('batchNameNote').innerHTML = `Saved next to each original as <span class="mono">name-GS-${stamp()}-fixed</span>. Originals are never changed.`;
-        $('btnBatchStart').textContent = `Fix ${models(pick.count)}`;
+        $('batchNameNote').innerHTML = `${esc(t('batch.dlg.name_1'))} <span class="mono">${esc(t('batch.name_stem'))}-GS-${stamp()}-fixed</span>`
+            + esc(t('batch.dlg.name_2'));
+        $('btnBatchStart').textContent = t('batch.start', { count: Number(pick.count), n: num(pick.count) });
         $('btnBatchStart').disabled = false;
         $('batchStartError').classList.add('hidden');
         showPrefs();
@@ -281,18 +276,18 @@
         try {
             res = await api().batch_start(scan.folder, subfolders, options);
         } catch (e) {
-            res = { success: false, error: `The batch did not start (${e.message || e}). Close Meshwright, open it again and try once more.` };
+            res = { success: false, error: t('batch.start_failed_detail', { error: e.message || e }) };
         } finally {
             button.disabled = false;
         }
         if (!res || !res.success) {
-            problem.textContent = (res && res.error) || 'The batch did not start. Try again.';
+            problem.textContent = (res && res.error) || t('batch.start_failed');
             problem.classList.remove('hidden');
             return;
         }
         dialog(null);
         begin(scan.folder, res.total);
-        toast('Batch fix started', `${models(Number(res.total) || 0)}, one after another. The view rests until it is done.`, 'info', 6000);
+        toast(t('batch.started'), t('batch.started_body', { models: models(Number(res.total) || 0) }), 'info', 6000);
     }
 
     /* ---------- the cover ---------- */
@@ -321,7 +316,7 @@
         progress(0, Number(total) || 0, 'running');
         $('batchCover').classList.remove('hidden');
         if (window.viewer && window.viewer.setIdle) window.viewer.setIdle(true);
-        setStatus(`Batch fix: 0 of ${num(Number(total) || 0)}`);
+        setStatus(t('batch.status', { finished: num(0), total: num(Number(total) || 0) }));
         sync();
         poll();
     }
@@ -331,9 +326,9 @@
         bar.className = `batch-bar ${state}`;
         bar.setAttribute('aria-valuemax', String(total));
         bar.setAttribute('aria-valuenow', String(Math.min(finished, total)));
-        bar.setAttribute('aria-valuetext', `${num(finished)} of ${num(total)} models finished`);
+        bar.setAttribute('aria-valuetext', t('batch.bar_text', { count: total, finished: num(finished), total: num(total) }));
         $('batchBarFill').style.width = `${total ? Math.min(100, 100 * finished / total) : 0}%`;
-        $('batchCount').textContent = `${num(finished)} of ${num(total)}`;
+        $('batchCount').textContent = t('batch.count', { finished: num(finished), total: num(total) });
     }
 
     function poll() {
@@ -365,9 +360,8 @@
     function lostTouch(error) {
         const box = $('batchSummary');
         box.className = 'batch-summary warn';
-        box.innerHTML = `Meshwright is not getting answers from the batch (${esc(error)}). Still trying&hellip;`
-            + '<span class="hint">Models already finished are saved next to their originals. If this does not clear in a minute, '
-            + 'close Meshwright and open it again.</span>';
+        box.innerHTML = esc(t('batch.lost', { error }))
+            + `<span class="hint">${esc(t('batch.lost_hint'))}</span>`;
         $('btnBatchClose').classList.remove('hidden');
     }
 
@@ -380,42 +374,43 @@
 
         const badge = $('batchState');
         badge.className = `batch-state ${state}`;
-        badge.textContent = STATE_WORDS[state] || '';
+        badge.textContent = STATES.has(state) ? t(`batch.state.${state}`) : '';
         $('batchCover').classList.toggle('paused', state === 'paused');
         progress(finished, total, state);
 
         const elapsed = Number(s.elapsed_s) || 0;
         let times;
-        if (!live) times = `Took ${clock(elapsed)}`;
-        else if (state === 'paused') times = `${clock(elapsed)} so far · paused`;
-        else if (s.eta_s != null && Number.isFinite(Number(s.eta_s))) times = `${clock(elapsed)} so far · ${clock(s.eta_s)} left (estimate)`;
-        else times = `${clock(elapsed)} so far · time left known after the first model`;
+        if (!live) times = t('batch.time.took', { time: clock(elapsed) });
+        else if (state === 'paused') times = t('batch.time.paused', { time: clock(elapsed) });
+        else if (s.eta_s != null && Number.isFinite(Number(s.eta_s))) times = t('batch.time.left', { time: clock(elapsed), left: clock(s.eta_s) });
+        else times = t('batch.time.unknown', { time: clock(elapsed) });
         $('batchTimes').textContent = times;
 
         const c = s.current;
         const now = $('batchNow');
         if (live && c && c.rel) {
-            const t = Number(c.step_elapsed_s) || 0;
-            const slow = state === 'running' && t > 300
-                ? '<span class="batch-now-note">a big model can take several minutes on one step</span>' : '';
-            now.innerHTML = `<span class="batch-now-label">${state === 'paused' ? 'Paused at' : 'Now'}</span>`
+            const took = Number(c.step_elapsed_s) || 0;
+            const slow = state === 'running' && took > 300
+                ? `<span class="batch-now-note">${esc(t('batch.now.slow'))}</span>` : '';
+            now.innerHTML = `<span class="batch-now-label">${esc(t(state === 'paused' ? 'batch.now.paused_at' : 'batch.now.now'))}</span>`
                 + `<span class="batch-now-name" title="${esc(c.rel)}">${esc(c.rel)}</span>`
-                + `<span class="batch-now-step">${esc(c.step || 'Working')}</span>`
-                + `<span class="batch-now-time mono">${clock(t)}</span>${slow}`;
+                + `<span class="batch-now-step">${esc(c.step || t('batch.working'))}</span>`
+                + `<span class="batch-now-time mono">${clock(took)}</span>${slow}`;
         } else if (state === 'stopping') {
-            now.innerHTML = '<span class="batch-now-label">Stopping: putting the model in hand aside and writing the report…</span>';
+            now.innerHTML = `<span class="batch-now-label">${esc(t('batch.now.stopping'))}</span>`;
         } else {
             now.innerHTML = '';
         }
 
         const pause = $('btnBatchPause'), stop = $('btnBatchStop');
-        pause.textContent = state === 'paused' ? 'Resume' : 'Pause';
-        pause.title = state === 'paused' ? 'Carry on from where it stopped' : 'Hold the batch where it is; nothing is lost';
+        paused = state === 'paused';
+        pause.textContent = paused ? t('batch.resume') : t('batch.pause');
+        pause.title = paused ? t('batch.resume_tip') : t('batch.pause_tip');
         pause.disabled = asking || !(state === 'running' || state === 'paused');
         stop.disabled = asking || !(state === 'running' || state === 'paused');
 
         renderList(items, c);
-        if (live) setStatus(`Batch fix: ${num(finished)} of ${num(total)}${state === 'paused' ? ' (paused)' : ''}`);
+        if (live) setStatus(t(state === 'paused' ? 'batch.status_paused' : 'batch.status', { finished: num(finished), total: num(total) }));
     }
 
     /* Rows are made once and changed only when their item changes, so the list keeps
@@ -455,22 +450,24 @@
 
     function rowHtml(it, step) {
         const status = MARKS[it.status] ? it.status : 'waiting';
-        const [glyph, label] = MARKS[status];
+        const glyph = MARKS[status], label = esc(t(`batch.mark.${status}`));
         const meta = [];
-        if (status === 'working') meta.push(`${esc(step || 'Working')}…`);
+        if (status === 'working') meta.push(`${esc(step || t('batch.working'))}…`);
         if (status !== 'waiting' && status !== 'working') {
-            if (it.faces_before != null && it.faces_after != null) meta.push(`${num(it.faces_before)} → ${num(it.faces_after)} faces`);
+            if (it.faces_before != null && it.faces_after != null) {
+                meta.push(esc(t('batch.row.faces', { before: num(it.faces_before), after: num(it.faces_after) })));
+            }
             const sb = score(it.score_before), sa = score(it.score_after);
-            if (sb != null && sa != null) meta.push(`score ${sb} → ${sa}`);
-            if (it.seconds != null) meta.push(clock(it.seconds));
+            if (sb != null && sa != null) meta.push(esc(t('batch.row.score', { before: sb, after: sa })));
+            if (it.seconds != null) meta.push(esc(clock(it.seconds)));
         }
         let detail = '';
-        if (status === 'fixed' && it.output_rel) detail = `Saved as ${esc(it.output_rel)}`;
-        else if (status === 'failed') detail = esc(it.message || 'This model could not be fixed. Open it on its own to see what is wrong with it.');
+        if (status === 'fixed' && it.output_rel) detail = esc(t('batch.row.saved_as', { file: it.output_rel }));
+        else if (status === 'failed') detail = esc(it.message || t('batch.row.failed'));
         else if (status === 'stopped') {
             detail = esc(it.message || (it.rel === workingRel || it.seconds != null || it.faces_before != null
-                ? 'Stopped part-way, so nothing was saved for it.'
-                : 'Not reached: the batch was stopped first.'));
+                ? t('batch.row.stopped_part_way')
+                : t('batch.row.not_reached')));
         }
         const warnings = Array.isArray(it.warnings) ? it.warnings.filter(Boolean) : [];
         return `<span class="batch-mark" role="img" aria-label="${label}" title="${label}">${glyph}</span>`
@@ -500,18 +497,18 @@
         const stopped = s.state === 'stopped';
         const took = clock(s.elapsed_s);           // the same form as the timer above it
         let head;
-        if (s.state === 'idle' && !fixed && !broken) head = 'The batch is not running any more.';
-        else if (!fixed && !broken) head = `Stopped before any model was finished (${took}).`;
+        if (s.state === 'idle' && !fixed && !broken) head = t('batch.end.idle');
+        else if (!fixed && !broken) head = t('batch.end.none_finished', { time: took });
         else {
-            const parts = [`${num(fixed)} fixed`];
-            if (broken) parts.push(`${num(broken)} failed`);
-            head = `${stopped ? 'Stopped: ' : ''}${parts.join(', ')} in ${took}.`;
+            const parts = [t('batch.end.fixed', { count: fixed, n: num(fixed) })];
+            if (broken) parts.push(t('batch.end.failed', { count: broken, n: num(broken) }));
+            head = t(stopped ? 'batch.end.stopped' : 'batch.end.done', { parts: parts.join(', '), time: took });
         }
         const more = [];
-        if (stopped && left) more.push(`${models(left)} not done.`);
-        if (fixed) more.push('Each fixed copy is next to its original.');
-        if (broken) more.push('The list says why each failed one could not be fixed.');
-        if (s.report) more.push('A report (CSV) is in the folder.');
+        if (stopped && left) more.push(t('batch.end.left', { count: left, n: num(left) }));
+        if (fixed) more.push(t('batch.end.where'));
+        if (broken) more.push(t('batch.end.why'));
+        if (s.report) more.push(t('batch.end.report'));
 
         const box = $('batchSummary');
         box.className = `batch-summary${broken || stopped ? ' warn' : ''}`;
@@ -524,8 +521,8 @@
         $('btnBatchClose').classList.remove('hidden');
         $('btnBatchClose').focus();
 
-        toast(stopped ? 'Batch fix stopped' : 'Batch fix finished',
-            `${head}${s.report ? ' A report (CSV) is in the folder.' : ''}`,
+        toast(t(stopped ? 'batch.stopped_title' : 'batch.finished_title'),
+            `${head}${s.report ? ` ${t('batch.end.report')}` : ''}`,
             broken || stopped ? 'warn' : 'ok', 15000);
         setStatus(head, broken || stopped ? 'rejected' : 'ok', 8000);
     }
@@ -548,10 +545,10 @@
         $('btnBatchPause').disabled = true;
         $('btnBatchStop').disabled = true;
         let res;
-        try { res = await api()[name](); } catch (e) { res = { success: false, error: `${failure} (${e.message || e}). Try again.` }; }
+        try { res = await api()[name](); } catch (e) { res = { success: false, error: t('batch.ask.failed_detail', { failure, error: e.message || e }) }; }
         asking = false;
         if (!res || !res.success) {
-            const message = (res && res.error) || `${failure}. Try again.`;
+            const message = (res && res.error) || t('batch.ask.failed', { failure });
             toast(failure, message, 'error');
             setStatus(message, 'error', 6000);
         }
@@ -559,28 +556,28 @@
     }
 
     function pauseOrResume() {
-        if ($('btnBatchPause').textContent === 'Resume') send('batch_resume', 'The batch did not carry on');
-        else send('batch_pause', 'The batch did not pause');
+        if (paused) send('batch_resume', t('batch.ask.resume_failed'));
+        else send('batch_pause', t('batch.ask.pause_failed'));
     }
 
-    const STOP_QUESTION = 'Stop the batch?';
+    const stopQuestion = () => t('batch.stop.title');
 
     /* The batch can end on its own while the question is up; then it no longer applies. */
     function withdrawStopQuestion() {
-        if ($('modal') && !$('modal').classList.contains('hidden') && $('modalTitle').textContent === STOP_QUESTION) {
+        if ($('modal') && !$('modal').classList.contains('hidden') && $('modalTitle').textContent === stopQuestion()) {
             $('modal').classList.add('hidden');
         }
     }
 
     function askStop() {
-        const go = () => { if (running && !ended) send('batch_stop', 'The batch did not stop'); };
-        const text = 'The model being worked on now is not saved; finished ones are kept.';
+        const go = () => { if (running && !ended) send('batch_stop', t('batch.ask.stop_failed')); };
+        const text = t('batch.stop.text');
         if (app().openModal) {
-            app().openModal(STOP_QUESTION, `<p>${text}</p>`, [
-                { label: 'Keep going' },
-                { label: 'Stop the batch', primary: true, action: go },
+            app().openModal(stopQuestion(), `<p>${esc(text)}</p>`, [
+                { label: t('batch.stop.keep_going') },
+                { label: t('batch.stop.go'), primary: true, action: go },
             ]);
-        } else if (window.confirm(`Stop the batch? ${text}`)) {
+        } else if (window.confirm(`${stopQuestion()} ${text}`)) {
             go();
         }
     }
@@ -588,8 +585,8 @@
     async function openFolder() {
         if (!folder) return;
         let res;
-        try { res = await api().open_folder(folder); } catch (e) { res = { success: false, error: `The folder did not open (${e.message || e}). It is ${folder}` }; }
-        if (res && res.success === false) toast('The folder did not open', res.error || `Open it in Explorer: ${folder}`, 'warn');
+        try { res = await api().open_folder(folder); } catch (e) { res = { success: false, error: t('batch.folder.failed_detail', { error: e.message || e, folder }) }; }
+        if (res && res.success === false) toast(t('batch.folder.failed'), res.error || t('batch.folder.explorer', { folder }), 'warn');
     }
 
     /* After a reload, a batch already under way shows again. */

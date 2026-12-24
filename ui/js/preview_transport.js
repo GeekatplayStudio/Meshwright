@@ -18,6 +18,7 @@
    so once in the log.
 
    window.meshwrightPreview.logic is the part without a page (tests/test_preview_transport.cjs). */
+/* global t */   // i18n.js: the window's words in the language in use
 (() => {
     const TYPES = { float32: Float32Array, uint32: Uint32Array, uint8: Uint8Array };
     const GIVE_UP_AFTER = 2;
@@ -86,8 +87,7 @@
         if (original.preview_transport) {
             Promise.resolve(original.preview_transport(false, '')).catch(() => {});
         }
-        say('Models now reach the 3D view the usual way: the quicker local connection was blocked on this computer '
-            + '(often by a firewall or antivirus). Nothing else changes.', 'warn');
+        say(t('transport.gave_up'), 'warn');
     }
 
     /* An answer with its preview fetched: `preview` as typed arrays, or as base64 from

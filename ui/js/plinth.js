@@ -36,10 +36,18 @@
     const UNITS = ['mm', 'cm', 'in'];
 
     const RANGES = { margin: MARGIN, height: HEIGHT, sink: SINK };
-    const WHAT = { margin: 'a margin', height: 'a height', sink: 'how far it sinks' };
+    const t = (key, params) => window.t(key, params);
+    // What a box wrong says, for each box: typed not a number, or out of range.
+    const SIZE_WRONG = {
+        margin: { type: r => t('plinth.err.margin_type', r), range: r => t('plinth.err.margin_range', r) },
+        height: { type: r => t('plinth.err.height_type', r), range: r => t('plinth.err.height_range', r) },
+        sink: { type: r => t('plinth.err.sink_type', r), range: r => t('plinth.err.sink_range', r) },
+    };
 
     const trim = text => text.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
     const round1 = v => Math.round(v * 10) / 10;
+    /* A number as written for a box ("0.2"), with the language's own decimal mark. */
+    const local = v => String(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
 
     const logic = {
         SHAPES, STYLES, PLACES, MARGIN, HEIGHT, SINK, TEXT_MM, TEXT_MAX_MM, TEXT_MIN, TEXT_CHARS,
@@ -47,8 +55,8 @@
         /* A number typed in a box: '' and anything not a number are NaN; a comma is a point. */
         parse(text) {
             if (typeof text === 'number') return text;
-            const t = String(text == null ? '' : text).trim().replace(',', '.');
-            return t === '' ? NaN : Number(t);
+            const typed = String(text == null ? '' : text).trim().replace(',', '.');
+            return typed === '' ? NaN : Number(typed);
         },
 
         /* 'resin' or 'fdm': filament unless the printer says resin. */
@@ -89,15 +97,16 @@
         size(value, which) {
             const range = RANGES[which] || MARGIN;
             const v = logic.parse(value);
-            const what = WHAT[which] || 'a margin';
+            const wrong = SIZE_WRONG[which] || SIZE_WRONG.margin;
+            const span = () => ({ min: local(range.min), max: local(range.max) });
             if (value == null || (typeof value === 'string' && value.trim() === '')) {
                 return { ok: true, value: range.fallback, error: '' };
             }
             if (!Number.isFinite(v)) {
-                return { ok: false, value: range.fallback, error: `Type ${what} in millimetres, from ${range.min} to ${range.max}.` };
+                return { ok: false, value: range.fallback, error: wrong.type(span()) };
             }
             if (v < range.min - 1e-9 || v > range.max + 1e-9) {
-                return { ok: false, value: range.fallback, error: `Choose ${what} from ${range.min} to ${range.max} mm.` };
+                return { ok: false, value: range.fallback, error: wrong.range(span()) };
             }
             return { ok: true, value: round1(v), error: '' };
         },
@@ -117,13 +126,13 @@
                 return { ok: true, value: 0, error: '' };
             }
             const least = logic.textMin(technology);
-            const kind = logic.technology(technology) === 'resin' ? 'resin' : 'filament';
+            const resin = logic.technology(technology) === 'resin';
+            const span = () => ({ least: local(least), max: local(TEXT_MAX_MM) });
             if (!Number.isFinite(v)) {
-                return { ok: false, value: 0, error: `Type the letter size in millimetres, from ${least} to ${TEXT_MAX_MM}.` };
+                return { ok: false, value: 0, error: t('plinth.err.letters_type', span()) };
             }
             if (v < least - 1e-9 || v > TEXT_MAX_MM + 1e-9) {
-                return { ok: false, value: 0, error: `Choose letters from ${least} to ${TEXT_MAX_MM} mm tall. `
-                    + `Smaller letters do not print clearly on a ${kind} printer.` };
+                return { ok: false, value: 0, error: resin ? t('plinth.err.letters_range_resin', span()) : t('plinth.err.letters_range_fdm', span()) };
             }
             return { ok: true, value: round1(v), error: '' };
         },
@@ -149,15 +158,16 @@
            that is lower, so the usual 5 mm plinth is not simply refused at Add. */
         letterHint(technology, place = 'top', { name = '', letterMm = 0, height = NaN } = {}) {
             const least = logic.textMin(technology);
-            const kind = logic.technology(technology) === 'resin' ? 'resin' : 'filament';
-            let where = 'Set on the top of the plinth, in front of the model.';
+            const resin = logic.technology(technology) === 'resin';
+            let where = t('plinth.hint.top');
             if (logic.place(place) === 'side') {
                 const need = logic.sideHeight(name, letterMm);
                 const now = Number(height);
-                where = `Set on the front side of the plinth, which needs to be about ${logic.mm(need)} mm tall for `
-                    + `these letters${Number.isFinite(now) && now < need ? ` (it is ${logic.mm(now)} mm now)` : ''}.`;
+                where = Number.isFinite(now) && now < need
+                    ? t('plinth.hint.side_now', { need: logic.shown(need), now: logic.shown(now) })
+                    : t('plinth.hint.side', { need: logic.shown(need) });
             }
-            return `${where} Letters smaller than ${least} mm do not print clearly in ${kind}.`;
+            return `${where} ${resin ? t('plinth.hint.least_resin', { least: local(least) }) : t('plinth.hint.least_fdm', { least: local(least) })}`;
         },
 
         /* ---------- filaments ---------- */
@@ -179,11 +189,11 @@
         /* The choices for the plinth ('plinth') or the name ('text'): [{value, label, hex}]. */
         slotOptions(palette, which) {
             const first = which === 'text'
-                ? { value: 0, label: 'Same as the plinth', hex: '' }
-                : { value: 0, label: 'The model\'s colour', hex: '' };
+                ? { value: 0, label: t('plinth.slot.same'), hex: '' }
+                : { value: 0, label: t('plinth.slot.model'), hex: '' };
             return [first, ...logic.palette(palette).map(e => ({
                 value: e.slot,
-                label: `Filament ${e.slot}${e.name ? ` · ${e.name}` : ''}`,
+                label: e.name ? t('plinth.slot.named', { slot: e.slot, name: e.name }) : t('plinth.slot.n', { slot: e.slot }),
                 hex: e.hex,
             }))];
         },
@@ -211,22 +221,20 @@
         },
 
         buttonLabel({ plinth = false, busy = false } = {}) {
-            if (busy) return plinth ? 'Changing the plinth…' : 'Adding the plinth…';
-            return plinth ? 'Update plinth' : 'Add plinth';
+            if (busy) return plinth ? t('plinth.changing') : t('plinth.adding');
+            return plinth ? t('plinth.update') : t('plinth.add');
         },
 
         buttonTitle(plinth) {
-            return plinth
-                ? 'Swaps the plinth for this one. If the new one cannot be made, the old one stays. Undo takes it off.'
-                : 'Stands the model on the plinth. Undo takes it off.';
+            return plinth ? t('plinth.update_tip') : t('plinth.add_tip');
         },
 
         /* The line above the button: {text, warn}. */
         stateLine({ hasModel = false, bridge = true, plinth = false } = {}) {
-            if (!hasModel) return { text: 'Open a model to stand it on a plinth.', warn: false };
-            if (!bridge) return { text: MISSING_TEXT, warn: true };
+            if (!hasModel) return { text: t('plinth.open_model'), warn: false };
+            if (!bridge) return { text: MISSING_TEXT(), warn: true };
             if (plinth) {
-                return { text: 'The model is on a plinth. Change the settings and click Update plinth to swap it.', warn: false };
+                return { text: t('plinth.on_plinth'), warn: false };
             }
             return { text: '', warn: false };
         },
@@ -244,13 +252,13 @@
             if (!k.ok) return { ok: false, error: k.error };
             const name = logic.cleanText(text);
             if (name.length > TEXT_CHARS) {
-                return { ok: false, error: `A name can be up to ${TEXT_CHARS} characters, so it stays big enough to read. Shorten it.` };
+                return { ok: false, error: t('plinth.err.name_long', { n: TEXT_CHARS }) };
             }
             let letters = 0;
             if (name) {
-                const t = logic.letterSize(textMm, technology);
-                if (!t.ok) return { ok: false, error: t.error };
-                letters = t.value;
+                const size = logic.letterSize(textMm, technology);
+                if (!size.ok) return { ok: false, error: size.error };
+                letters = size.value;
             }
             const has = logic.hasFilaments(palette);
             const ps = has ? logic.keepSlot(plinthSlot, palette) : 0;
@@ -270,12 +278,19 @@
             return Math.abs(v) >= 1000 ? String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : trim(v.toFixed(1));
         },
 
+        /* logic.mm as the person reads it: "37,4" and "1 250" in Russian. Boxes keep logic.mm. */
+        shown(value) {
+            const v = Number(value);
+            if (!Number.isFinite(v)) return '?';
+            return Math.abs(v) >= 1000 ? window.meshwrightI18n.number(Math.round(v), 0) : local(trim(v.toFixed(1)));
+        },
+
         /* "200 mm²", "12.5 mm²", "1,234 mm²". */
         mm2(value) {
             const v = Number(value);
-            if (!Number.isFinite(v) || v < 0) return '? mm²';
-            const text = v < 100 ? trim(v.toFixed(1)) : String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-            return `${text} mm²`;
+            if (!Number.isFinite(v) || v < 0) return t('plinth.mm2', { n: '?' });
+            const text = v < 100 ? local(trim(v.toFixed(1))) : window.meshwrightI18n.number(Math.round(v), 0);
+            return t('plinth.mm2', { n: text });
         },
 
         /* What is said once the plinth is on: {lines, warning, status}. `replaced`: it took the
@@ -285,24 +300,27 @@
             const p = plinth || {};
             const w = Number(p.width_mm), d = Number(p.depth_mm);
             const square = Number.isFinite(w) && Number.isFinite(d) && Math.abs(w - d) < 0.05;
-            const size = p.shape === 'round' && square ? `${logic.mm(w)} mm across` : `${logic.mm(w)} × ${logic.mm(d)} mm`;
-            const lead = p.shape === 'rectangle' ? `a rectangular plinth ${size}`
-                : p.shape === 'outline' ? `a plinth that follows its outline, ${size}`
-                    : `a round plinth ${size}`;
-            let first = `${replaced ? 'Now on' : 'On'} ${lead}, ${logic.mm(p.height_mm)} mm tall, standing on ${logic.mm2(p.contact_mm2)}`;
+            const size = p.shape === 'round' && square ? t('plinth.sum.across', { w: logic.shown(w) })
+                : t('plinth.sum.w_by_d', { w: logic.shown(w), d: logic.shown(d) });
+            const lead = p.shape === 'rectangle' ? t('plinth.sum.rectangle', { size })
+                : p.shape === 'outline' ? t('plinth.sum.outline', { size })
+                    : t('plinth.sum.round', { size });
+            const words = { lead, height: logic.shown(p.height_mm), contact: logic.mm2(p.contact_mm2) };
+            let first = replaced ? t('plinth.sum.now_on', words) : t('plinth.sum.on', words);
             const name = logic.cleanText(p.text);
             if (name) {
-                first += `, with “${name}” ${p.style === 'engraved' ? 'engraved' : 'raised'} `
-                    + (p.name_on === 'side' ? 'on its front side' : 'in front');
+                const engraved = p.style === 'engraved', side = p.name_on === 'side';
+                first += engraved ? (side ? t('plinth.sum.engraved_side', { name }) : t('plinth.sum.engraved_front', { name }))
+                    : (side ? t('plinth.sum.raised_side', { name }) : t('plinth.sum.raised_front', { name }));
             }
-            first += '. Undo takes it off.';
+            first += t('plinth.sum.undo');
             const lines = [first];
             const sink = Number(p.sink_mm);
             if (Number.isFinite(sink) && sink > 0) {
-                lines.push(`The model sinks ${logic.mm(sink)} mm into it, so the two print as one piece.`);
+                lines.push(t('plinth.sum.sinks', { mm: logic.shown(sink) }));
             }
             const warning = typeof p.warning === 'string' ? p.warning.trim() : '';
-            return { lines, warning, status: replaced ? 'Plinth changed' : 'Stood on a plinth' };
+            return { lines, warning, status: replaced ? t('plinth.changed') : t('plinth.stood') };
         },
 
         /* An engine refusal in words, or `fallback`. */
@@ -325,7 +343,7 @@
             const m = logic.size(s.margin, 'margin');
             const h = logic.size(s.height, 'height');
             const k = logic.size(s.sink, 'sink');
-            const t = logic.letterSize(s.textMm, 'resin');
+            const letters = logic.letterSize(s.textMm, 'resin');
             return {
                 shape: logic.shape(s.shape),
                 margin: m.ok ? m.value : MARGIN.fallback,
@@ -333,13 +351,12 @@
                 sink: k.ok ? k.value : SINK.fallback,
                 style: logic.style(s.style),
                 place: logic.place(s.place),
-                textMm: t.ok && t.value > 0 ? t.value : TEXT_MM,
+                textMm: letters.ok && letters.value > 0 ? letters.value : TEXT_MM,
             };
         },
     };
 
-    const MISSING_TEXT = 'This copy of Meshwright cannot add a plinth yet: its desktop part is older than this window. '
-        + 'Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING_TEXT = () => t('plinth.missing');
 
     /* ================================================================ the card */
     if (typeof document === 'undefined') {
@@ -439,7 +456,7 @@
         const sw = $(id);
         sw.classList.toggle('none', !hex);
         sw.style.background = hex || '';
-        sw.title = hex ? hex.toUpperCase() : 'The model\'s own colours';
+        sw.title = hex ? hex.toUpperCase() : t('plinth.own_colours');
     }
 
     function renderFilaments(named) {
@@ -513,12 +530,12 @@
         box.replaceChildren(el('span', null, message));
         const action = logic.errorAction(message);
         if (action === 'repair' && $('btnRepair')) {
-            const b = el('button', 'btn small', 'Go to Repair');
+            const b = el('button', 'btn small', t('plinth.go_repair'));
             b.type = 'button';
             b.addEventListener('click', () => goTo('cardRepair', 'btnRepair'));
             box.appendChild(el('div', 'cut-error-act')).appendChild(b);
         } else if (action === 'pieces' && $('cardShells') && !$('cardShells').classList.contains('hidden')) {
-            const b = el('button', 'btn small', 'Go to Pieces');
+            const b = el('button', 'btn small', t('plinth.go_pieces'));
             b.type = 'button';
             b.addEventListener('click', () => goTo('cardShells', 'shellList'));
             box.appendChild(el('div', 'cut-error-act')).appendChild(b);
@@ -533,7 +550,7 @@
         if (said.warning) {
             // Cut's idiom for something to look at before printing.
             const n = el('div', 'print-doubt cut-result-note');
-            n.appendChild(el('strong', null, 'Check this. '));
+            n.appendChild(el('strong', null, t('plinth.check_this') + ' '));
             n.appendChild(document.createTextNode(said.warning));
             box.appendChild(n);
         }
@@ -549,8 +566,8 @@
         if (checking || !app().toast) return;
         checking = true;
         app().toast('plinth-after', {
-            kind: 'busy', sticky: true, title: 'Checking the model on its plinth',
-            body: 'Measuring it again and redrawing the view. A large model takes a little while.',
+            kind: 'busy', sticky: true, title: t('plinth.checking_title'),
+            body: t('plinth.checking_body'),
         });
         setTimeout(() => { if (checking) document.body.classList.add('working'); }, 0);
     }
@@ -566,7 +583,7 @@
     async function add() {
         if (busy || !hasModel()) return;
         const fn = bridge('add_plinth');
-        if (!fn) { showError(MISSING_TEXT); return; }
+        if (!fn) { showError(MISSING_TEXT()); return; }
         const replace = onPlinth();
         const v = logic.validate({
             shape: prefs.shape, margin: $('plinthMargin').value, height: $('plinthHeight').value,
@@ -582,12 +599,12 @@
         busy = true;
         $('btnPlinth').dataset.replace = replace ? '1' : '';
         render();
-        setStatus(replace ? 'Changing the plinth…' : 'Adding the plinth…');
+        setStatus(replace ? t('plinth.changing') : t('plinth.adding'));
         let res = null;
         try {
             res = await fn(...v.args);
         } catch (e) {
-            res = { success: false, error: `The plinth could not be added: ${e && e.message ? e.message : e}.` };
+            res = { success: false, error: t('plinth.add_error', { error: e && e.message ? e.message : e }) };
         } finally {
             busy = false;
             stopChecking();
@@ -595,7 +612,7 @@
         }
         if (res && res.stale) { setStatus('', 'ok'); return; }     // finished after its tab was left: tabs.js keeps it there
         if (!res || !res.success) {
-            const why = logic.errorText(res, 'The plinth could not be added. Nothing was changed.');
+            const why = logic.errorText(res, t('plinth.add_failed'));
             setStatus(why, 'error', 9000);
             showError(why);
             return;
@@ -688,8 +705,8 @@
         $('plinthTextSize').addEventListener('input', render);
         $('plinthSink').addEventListener('change', () => sizeBox('plinthSink', 'sink'));
         $('plinthTextSize').addEventListener('change', () => {
-            const t = logic.letterSize($('plinthTextSize').value, 'resin');
-            if (t.ok && t.value > 0) { prefs.textMm = t.value; savePrefs(); $('plinthTextSize').value = logic.mm(t.value); }
+            const size = logic.letterSize($('plinthTextSize').value, 'resin');
+            if (size.ok && size.value > 0) { prefs.textMm = size.value; savePrefs(); $('plinthTextSize').value = logic.mm(size.value); }
         });
         // The letter settings and the name's filament show once there is a name.
         $('plinthText').addEventListener('input', render);

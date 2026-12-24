@@ -17,8 +17,8 @@
     const app = () => window.meshwright || {};
     const FL = () => (window.meshwrightFilaments && window.meshwrightFilaments.logic) || null;
     const REMEMBER = 'meshwright.slicer';
-    const MISSING = 'This copy of Meshwright cannot open slicers yet: its desktop part is older than this '
-        + 'window. Close Meshwright and run install.bat again to bring both up to date.';
+    const t = (key, params) => window.meshwrightI18n.t(key, params);
+    const MISSING = () => t('slicer.missing');
 
     let slicers = [];
     let loaded = false;       // the list has been asked for and came back
@@ -49,7 +49,7 @@
     }
 
     function label(s) {
-        return FL() ? FL().slicerLabel(s) : (s.kind === 'resin' ? `${s.name} (resin)` : s.name);
+        return FL() ? FL().slicerLabel(s) : (s.kind === 'resin' ? `${s.name} (${t('partp.word.resin')})` : s.name);
     }
 
     function choose(id) {
@@ -74,12 +74,11 @@
         box.innerHTML = slicers.map(s => `<option value="${text(s.id)}">${text(label(s))}</option>`).join('');
         $('slicerRow').classList.toggle('hidden', loaded && !slicers.length);
         if (!loaded) {
-            $('slicerHint').textContent = 'Looking for slicers on this PC…';
+            $('slicerHint').textContent = t('slicer.looking');
         } else if (!slicers.length) {
-            $('slicerHint').textContent = 'No slicer found on this PC. Export the file, then open it in your slicer.';
+            $('slicerHint').textContent = t('slicer.none');
         } else {
-            $('slicerHint').textContent = 'Saves a copy and opens it in the slicer: a painted 3MF for a filament '
-                + 'slicer, an STL for a resin one. Export is still the way to keep a file of your own.';
+            $('slicerHint').textContent = t('slicer.hint');
         }
         pickDefault(true);
         updateButton();
@@ -91,7 +90,7 @@
         const button = $('btnOpenSlicer');
         button.disabled = busy || noModel || !slicers.length || !$('selSlicer').value;
         $('selSlicer').disabled = busy || !slicers.length;
-        button.title = noModel ? 'Open a model first.' : '';
+        button.title = noModel ? t('slicer.no_model') : '';
         $('btnSlicerRescan').disabled = busy;
     }
 
@@ -102,10 +101,8 @@
     /* One line on a full-colour copy: how it mixes, and where the slicer steps are. */
     function fullLine(res) {
         const n = Array.isArray(res.colours) ? res.colours.length : 0;
-        const how = { mixed: 'as Bambu Studio mixed filaments', prusa: 'as PrusaSlicer mixed extruders',
-            bands: 'in layer bands', dither: 'in dithered patches' }[res.method] || 'for mixing';
-        return `Saved in full colour ${how}${n ? ` (${n} colours)` : ''}. The steps to take in the slicer are `
-            + 'under Colour printing, Full colour.';
+        const how = t(['mixed', 'prusa', 'bands', 'dither'].includes(res.method) ? `slicer.full.${res.method}` : 'slicer.full.other');
+        return t('slicer.full.line', { how, colours: n ? ` (${t('count.colours', { count: n })})` : '' });
     }
 
     function showStatus(message, path) {
@@ -121,7 +118,7 @@
             loaded = true;
             slicers = [];
             fill();
-            if (api()) $('slicerHint').textContent = MISSING;
+            if (api()) $('slicerHint').textContent = MISSING();
             return;
         }
         loaded = false;
@@ -137,7 +134,7 @@
         if (!res.success) {
             slicers = [];
             fill();
-            showError(`${res.error || 'The slicers could not be looked for.'} Use Export file and open the file in your slicer.`);
+            showError(`${res.error || t('slicer.list_failed')} ${t('slicer.use_export')}`);
             return;
         }
         showError('');
@@ -147,7 +144,7 @@
 
     async function open() {
         const fn = bridge('open_in_slicer');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         const id = $('selSlicer').value;
         const slicer = slicers.find(s => s.id === id);
         if (!slicer || busy) return;
@@ -156,9 +153,9 @@
         showStatus('');
         const button = $('btnOpenSlicer');
         const was = button.textContent;
-        button.textContent = 'Saving a copy…';
+        button.textContent = t('slicer.saving');
         updateButton();
-        if (app().setStatus) app().setStatus(`Saving a copy for ${slicer.name}…`);
+        if (app().setStatus) app().setStatus(t('slicer.saving_for', { name: slicer.name }));
         try {
             // A full-colour paint is saved for mixing, with the settings chosen under Export full colour.
             const colour = window.meshwrightColour;
@@ -166,8 +163,8 @@
             const res = await fn(id, $('selUnit').value, $('chkAlign').checked, full);
             if (res && res.stale) return;      // finished after its tab was left: tabs.js says so
             if (!res || !res.success) {
-                showError((res && res.error) || `${slicer.name} could not be opened. Use Export file and open the file yourself.`);
-                if (app().setStatus) app().setStatus('Open in slicer: that did not work, see the Export card for why', 'error', 5000);
+                showError((res && res.error) || t('slicer.open_failed', { name: slicer.name }));
+                if (app().setStatus) app().setStatus(t('slicer.status_failed'), 'error', 5000);
                 return;
             }
             const name = (res.slicer && res.slicer.name) || slicer.name;
@@ -176,17 +173,16 @@
             // What else to know: how the colours went, or that they did not go at all.
             const more = mixed ? ` ${fullLine(mixed)}` : (res.colour_note ? ` ${res.colour_note}` : '');
             if (res.started) {
-                showStatus(`Opened in ${name}.${more}`, res.path);
-                if (app().setStatus) app().setStatus(`Opened in ${name}`, 'ok', 4000);
+                showStatus(`${t('slicer.opened_in', { name })}.${more}`, res.path);
+                if (app().setStatus) app().setStatus(t('slicer.opened_in', { name }), 'ok', 4000);
             } else {
-                showStatus(`Saved for the slicer: ${res.path}${more}`, res.path);
-                if (app().setStatus) app().setStatus('Saved a copy for the slicer', 'ok', 4000);
+                showStatus(`${t('slicer.saved_for', { path: res.path })}${more}`, res.path);
+                if (app().setStatus) app().setStatus(t('slicer.saved_status'), 'ok', 4000);
             }
             if (res.result && app().exportWarnings) app().exportWarnings(res.result);
             if (app().platesNote) app().platesNote(res.plates_note || '');   // clears an earlier note too
         } catch (e) {
-            showError(`${slicer.name} could not be opened: ${e && e.message ? e.message : e}. `
-                + 'Use Export file and open the file yourself.');
+            showError(t('slicer.open_failed_why', { name: slicer.name, why: e && e.message ? e.message : e }));
         } finally {
             busy = false;
             button.textContent = was;

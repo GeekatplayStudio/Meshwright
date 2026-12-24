@@ -8,9 +8,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+// The window's words: English, as in the window with no other language chosen.
+const i18n = require('../ui/js/i18n.js');
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/js/filaments.js'), 'utf8');
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightFilaments;
 const same = (actual, expected, msg) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected, msg);

@@ -15,6 +15,7 @@
    treats as "nothing to show". app.js's showModel checks `tab_id` too, as a second line.
 
    window.meshwrightTabs.logic is the part without a page (tests/test_tabs_logic.cjs). */
+/* global t */   // i18n.js: the window's words in the language in use
 (() => {
     const $ = (id) => document.getElementById(id);
     const bridge = () => (window.pywebview && window.pywebview.api) || null;
@@ -105,6 +106,18 @@
         add_drain_hole: 'Drilling the drain hole',
     };
 
+    /* DOING's words in the language in use (DOING itself is the English, and the list of
+       what is announced at all). */
+    const doingWords = name => {
+        const I = (typeof window !== 'undefined' && window.meshwrightI18n) || null;
+        const key = `tabs.doing.${name}`;
+        return I && I.language() !== 'en' && I.has(key) ? t(key) : DOING[name];
+    };
+    // English writes its numbers as it always has; another language through i18n.js.
+    const words = () => (typeof window !== 'undefined' && window.meshwrightI18n) || null;
+    const english = () => !words() || words().language() === 'en';
+    const whole = n => (english() ? Number(n).toLocaleString() : words().number(n));
+
     const UNITS = ['mm', 'cm', 'in'];
     const REMEMBER_UNITS = 'meshwright.tab-units';
     const UNITS_MAX = 60;        // tabs whose unit is remembered: the latest ones
@@ -148,12 +161,10 @@
         closeLoses(info, cuts = 0) {
             const out = [];
             if (logic.needsConfirm(info)) {
-                out.push(info.undone ? 'Every change was undone, so it is as it was opened, but closing also discards the changes Redo could bring back.'
-                    : 'The changes made to it and its undo history are discarded. Export it first if you want to keep the result.');
+                out.push(info.undone ? t('tabs.loses.redo') : t('tabs.loses.changes'));
             }
             if (cuts > 0) {
-                out.push(`${cuts === 1 ? 'The cut you drew has not been made, and is lost' : `The ${cuts} cuts you drew have not been made, and are lost`}. `
-                    + `To make ${cuts === 1 ? 'it' : 'them'} first, keep working and press Make in Draw cuts, or Save these cuts to use ${cuts === 1 ? 'it' : 'them'} later.`);
+                out.push(cuts === 1 ? t('tabs.loses.cut') : t('tabs.loses.cuts', { count: cuts }));
             }
             return out;
         },
@@ -301,24 +312,24 @@
 
         /* The words for a tab's tooltip card. `info` is the engine's tabs_list entry. */
         describe(info, pending) {
-            if (pending) return { lines: ['Opening…'], status: 'opening' };
+            if (pending) return { lines: [t('tabs.card.opening')], status: 'opening' };
             if (!info) return { lines: [], status: '' };
             const lines = [];
-            if (info.faces) lines.push(`${Number(info.faces).toLocaleString()} triangles`);
-            if (info.busy) lines.push('Working on it now');
+            if (info.faces) lines.push(t('tabs.card.triangles', { count: Number(info.faces), n: whole(info.faces) }));
+            if (info.busy) lines.push(t('tabs.card.busy'));
             if (info.status === 'parked') {
-                lines.push('Put away on disk to save memory. It comes back in a moment when you open it.');
+                lines.push(t('tabs.card.parked'));
             } else if (info.status === 'restoring') {
-                lines.push('Coming back from disk…');
+                lines.push(t('tabs.card.restoring'));
             } else if (info.status === 'parking') {
-                lines.push('Being put away on disk to save memory…');
+                lines.push(t('tabs.card.parking'));
             } else if (Number(info.bytes) > 0) {
                 const b = Number(info.bytes);
-                lines.push(b < 1024 * 1024 ? 'Uses less than 1 MB of memory' : `Uses about ${logic.bytes(b)} of memory`);
+                lines.push(b < 1024 * 1024 ? t('tabs.card.memory_tiny') : t('tabs.card.memory', { amount: logic.bytes(b) }));
             }
             // Undone all the way back: as it was opened, but Redo still has the changes.
-            lines.push(!logic.needsConfirm(info) ? 'As it was opened'
-                : info.undone ? 'As it was opened, with changes to Redo' : 'Changed since it was opened');
+            lines.push(!logic.needsConfirm(info) ? t('tabs.card.as_opened')
+                : info.undone ? t('tabs.card.as_opened_redo') : t('tabs.card.changed'));
             return { lines, status: info.status || '' };
         },
 
@@ -328,7 +339,7 @@
             const text = String(label || '');
             if (!show || !name || !text || text.includes(name)) return text;
             const dots = /…$/.test(text);
-            return `${text.replace(/…$/, '')} in ${name}${dots ? '…' : ''}`;
+            return t(dots ? 'tabs.job_in_dots' : 'tabs.job_in', { label: text.replace(/…$/, ''), name });
         },
 
         /* A file's name and the folder it is in, for the tab's card. */
@@ -341,9 +352,9 @@
 
         bytes(n) {
             const v = Number(n) || 0;
-            if (v < 1024 * 1024) return 'less than 1 MB';
-            if (v < 1024 ** 3) return `${Math.round(v / 1024 ** 2)} MB`;
-            return `${(v / 1024 ** 3).toFixed(1)} GB`;
+            if (v < 1024 * 1024) return t('tabs.bytes_tiny');
+            if (v < 1024 ** 3) return t('resources.mb', { value: english() ? String(Math.round(v / 1024 ** 2)) : words().number(Math.round(v / 1024 ** 2)) });
+            return t('resources.gb', { value: english() ? (v / 1024 ** 3).toFixed(1) : words().number(v / 1024 ** 3, 1) });
         },
 
         /* A toast's key for a progress event. The same operation can run (or wait) for
@@ -381,36 +392,30 @@
             const out = { status: null, toasts: [] };
             if (!info || typeof info !== 'object') return out;
             const n = Math.max(0, Number(info.restored) || 0);
-            const models = n === 1 ? 'model' : `${n} models`;
             if (n) {
+                const one = n === 1;
                 if (info.reason === 'crash') {
                     out.toasts.push({
                         key: 'restored', kind: 'info', ms: 15000,
-                        title: 'Meshwright stopped unexpectedly last time',
-                        body: n === 1
-                            ? 'Your model is back as it was when it stopped, with its undo history. '
-                              + 'If you no longer need it, close it with the × on its tab.'
-                            : `Your ${models} are back as they were when it stopped, with their undo history. `
-                              + 'Close any you no longer need with the × on its tab.',
+                        title: t('tabs.restore.crash_title'),
+                        body: one ? t('tabs.restore.crash_body_one') : t('tabs.restore.crash_body', { count: n }),
                     });
-                    out.status = { text: n === 1 ? 'Your model is back' : `${models} are back`, kind: 'ok', ms: 4000 };
+                    out.status = { text: one ? t('tabs.restore.crash_status_one') : t('tabs.restore.crash_status', { count: n }), kind: 'ok', ms: 4000 };
                 } else if (info.reason === 'update') {
-                    out.status = { text: n === 1 ? 'Updated. Your model is back as it was'
-                        : `Updated. Your ${models} are back as they were`, kind: 'ok', ms: 5000 };
+                    out.status = { text: one ? t('tabs.restore.update_status_one') : t('tabs.restore.update_status', { count: n }), kind: 'ok', ms: 5000 };
                 } else {
-                    out.status = { text: n === 1 ? 'Your model is back from last time'
-                        : `Your ${models} are back from last time`, kind: 'ok', ms: 4000 };
+                    out.status = { text: one ? t('tabs.restore.quit_status_one') : t('tabs.restore.quit_status', { count: n }), kind: 'ok', ms: 4000 };
                 }
             }
             const skipped = Array.isArray(info.skipped) ? info.skipped : [];
             skipped.forEach((s, i) => {
-                const name = (s && s.name) || 'A model';
-                const why = String((s && s.why) || 'Its saved copy could not be read.');
+                const name = (s && s.name) || t('tabs.restore.a_model');
+                const why = String((s && s.why) || t('tabs.restore.unreadable'));
                 const reason = why.charAt(0).toUpperCase() + why.slice(1);
                 out.toasts.push({
                     key: `restore-skip-${i}`, kind: 'error', ms: 30000,
-                    title: `${name} could not be brought back`,
-                    body: s && s.kept && s.folder ? `${reason} Its files are kept in ${s.folder}` : reason,
+                    title: t('tabs.restore.skipped_title', { name }),
+                    body: s && s.kept && s.folder ? t('tabs.restore.skipped_kept', { reason, folder: s.folder }) : reason,
                 });
             });
             return out;
@@ -450,7 +455,7 @@
 
     function nameOf(id) {
         const v = views.get(id);
-        return (v && v.name) || 'another model';
+        return (v && v.name) || t('tabs.another_model');
     }
 
     function toast(key, opts) { if (app().toast) app().toast(key, opts); }
@@ -515,23 +520,25 @@
         const box = $('selUnit');
         if (!box || box.value === 'mm') return;
         const label = box.options && box.options[box.selectedIndex] ? box.options[box.selectedIndex].textContent : box.value;
-        toast('opened-unit', { kind: 'info', ms: 12000, title: `Opened as ${label.trim().toLowerCase()}, like the last model`,
-            body: 'If that is wrong, change Model made in, under Export file.' });
+        toast('opened-unit', { kind: 'info', ms: 12000, title: t('tabs.unit_title', { unit: label.trim().toLowerCase() }),
+            body: t('tabs.unit_body') });
     }
 
     /* ---------- what the strip can do right now ---------- */
     function lockReason() {
+        const kind = lockKind();
+        if (kind === 'pack') return t('tabs.lock.pack');
+        if (kind === 'batch') return t('tabs.lock.batch');
+        return '';
+    }
+
+    /* What holds the view: 'pack', 'batch', or '' (said in words by lockReason). */
+    function lockKind() {
         const pack = $('btnPack');
-        if (window.meshwrightPack && window.meshwrightPack.busy) {
-            return 'The model pack is being made from the model on screen. Wait for it to finish, or cancel it, to change tabs.';
-        }
-        if (pack && pack.textContent === 'Cancel') {
-            return 'The model pack is being made from the model on screen. Wait for it to finish, or cancel it, to change tabs.';
-        }
+        if (window.meshwrightPack && window.meshwrightPack.busy) return 'pack';
+        if (pack && pack.dataset && pack.dataset.running) return 'pack';      // pack.js sets it while it runs
         const cover = $('batchCover');
-        if (cover && !cover.classList.contains('hidden')) {
-            return 'A batch fix is running over the view. Tabs come back when you close its panel.';
-        }
+        if (cover && !cover.classList.contains('hidden')) return 'batch';
         return '';
     }
 
@@ -539,7 +546,7 @@
 
     function explainLock() {
         const why = lockReason();
-        if (why) toast('tabs-locked', { kind: 'info', title: 'Tabs are paused for now', body: why, ms: 6000 });
+        if (why) toast('tabs-locked', { kind: 'info', title: t('tabs.lock.title'), body: why, ms: 6000 });
         return !!why;
     }
 
@@ -634,13 +641,13 @@
         paint(tab);
         scheduleList();
         if (!res || typeof res !== 'object' || res.canceled) return;
-        const what = DOING[name];
+        const what = DOING[name] ? doingWords(name) : undefined;
         const who = nameOf(tab);
         const here = tab === waiting && tab === active;
         if (res.success === false && res.error) {
             toast(`tab-done-${tab}`, {
                 kind: 'error', ms: 12000,
-                title: `${what || 'That'} did not work in ${who}`,
+                title: what ? t('tabs.done.failed', { what, name: who }) : t('tabs.done.failed_that', { name: who }),
                 body: res.error,
             });
             return;
@@ -651,14 +658,14 @@
                 ? String(res.path).split(/[\\/]/).pop()
                 // A file per printer: the first one names them, the rest are beside it.
                 : (name === 'export_by_printer' && Array.isArray(res.files) && res.files.length
-                    ? `${String(res.files[0].filename || '')}${res.files.length > 1 ? ' and the rest beside it' : ''}`
+                    ? (res.files.length > 1 ? t('tabs.done.and_rest', { file: String(res.files[0].filename || '') })
+                        : String(res.files[0].filename || ''))
                     : ''));
-        const saved = file ? ` Saved ${file}.` : '';
         toast(`tab-done-${tab}`, {
             kind: 'ok', ms: 9000,
-            title: `${what || 'A change'} finished in ${who}`,
-            body: here ? `${saved} Showing it now.`.trim()
-                : `${saved} Click its tab to see the result.`.trim(),
+            title: what ? t('tabs.done.finished', { what, name: who }) : t('tabs.done.finished_change', { name: who }),
+            body: here ? (file ? t('tabs.done.saved_here', { file }) : t('tabs.done.here'))
+                : (file ? t('tabs.done.saved_away', { file }) : t('tabs.done.away')),
         });
     }
 
@@ -912,7 +919,7 @@
         if (app().clearWorkspace) app().clearWorkspace({ waiting: true });
         const box = $('tabWait');
         if (box) {
-            $('tabWaitText').textContent = why || `${nameOf(id)} is still being worked on. It appears here as soon as that has finished.`;
+            $('tabWaitText').textContent = why || t('tabs.wait', { name: nameOf(id) });
             box.classList.remove('hidden');
         }
         document.body.classList.add('tabs-waiting');
@@ -978,7 +985,7 @@
         }
         if (!res || !res.success) {
             stopWaiting();
-            toast('tab-switch', { kind: 'error', title: `Could not show ${nameOf(id)}`, body: (res && res.error) || 'Try its tab again.', ms: 9000 });
+            toast('tab-switch', { kind: 'error', title: t('tabs.show_failed', { name: nameOf(id) }), body: (res && res.error) || t('tabs.show_try_again'), ms: 9000 });
             await resync();
             return;
         }
@@ -1105,19 +1112,19 @@
         if (explainLock()) return;
         const info = v.info || {};
         if (info.busy || (v.inflight > 0 && id === waiting)) {
-            toast('tab-close', { kind: 'info', title: `${v.name} is still being worked on`,
-                body: 'Wait for it to finish, then close it.', ms: 7000 });
+            toast('tab-close', { kind: 'info', title: t('tabs.close_busy', { name: v.name }),
+                body: t('tabs.close_busy_body'), ms: 7000 });
             return;
         }
-        const name = v.name || 'this model';
+        const name = v.name || t('tabs.this_model');
         const drawn = window.meshwrightDrawCuts;
         const loses = logic.closeLoses(info, drawn && drawn.unmade ? drawn.unmade(id, info.state_id) : 0);
         if (!loses.length && !force) { serial(() => doClose(id)); return; }
         const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-        app().openModal(loses.length ? `Close ${name}?` : 'Close the model?',
-            `<p><strong>${esc(name)}</strong> will be closed.</p>
-             ${(loses.length ? loses : ['Nothing has been changed, so nothing is lost.']).map(t => `<p>${t}</p>`).join('')}`,
-            [{ label: 'Keep working' }, { label: 'Close it', primary: true, action: () => serial(() => doClose(id)) }]);
+        app().openModal(loses.length ? t('tabs.close_title', { name }) : t('tabs.close_title_plain'),
+            `<p>${t('tabs.close_will', { name: `<strong>${esc(name)}</strong>` })}</p>
+             ${(loses.length ? loses : [t('tabs.close_nothing_lost')]).map(line => `<p>${line}</p>`).join('')}`,
+            [{ label: t('tabs.keep_working') }, { label: t('tabs.close_it'), primary: true, action: () => serial(() => doClose(id)) }]);
     }
 
     async function doClose(id) {
@@ -1133,7 +1140,7 @@
         let res;
         try { res = await a.tab_close(id); } catch (e) { res = { success: false, error: e.message }; }
         if (!res || res.success === false) {
-            toast('tab-close', { kind: 'error', title: `Could not close ${nameOf(id)}`, body: (res && res.error) || 'Try again.', ms: 9000 });
+            toast('tab-close', { kind: 'error', title: t('tabs.close_failed', { name: nameOf(id) }), body: (res && res.error) || t('tabs.try_again'), ms: 9000 });
             await resync();
             if (left && active === id) await fetchTab(id);      // still here after all: as it was
             return;
@@ -1150,7 +1157,7 @@
             if (slots) slots.clear();
             stopWaiting();
             if (app().clearWorkspace) app().clearWorkspace();
-            if (!order.length) status('Workspace cleared — open a model to start', 'ok', 3000);
+            if (!order.length) status(t('tabs.cleared'), 'ok', 3000);
             render();
             return;
         }
@@ -1164,7 +1171,7 @@
         } else {
             render();
         }
-        status(`Closed ${name}`, 'ok', 2500);
+        status(t('tabs.closed', { name }), 'ok', 2500);
     }
 
     /* ---------- new / open ---------- */
@@ -1210,24 +1217,24 @@
         arrowL = document.createElement('button');
         arrowL.type = 'button';
         arrowL.className = 'tabs-arrow left hidden';
-        arrowL.title = 'Show the tabs to the left';
-        arrowL.setAttribute('aria-label', 'Show the tabs to the left');
+        arrowL.title = t('tabs.strip.left');
+        arrowL.setAttribute('aria-label', t('tabs.strip.left'));
         arrowL.textContent = '‹';
         track = document.createElement('div');
         track.className = 'tabs-track';
         track.setAttribute('role', 'tablist');
-        track.setAttribute('aria-label', 'Open models');
+        track.setAttribute('aria-label', t('chrome.tabs_label'));
         arrowR = document.createElement('button');
         arrowR.type = 'button';
         arrowR.className = 'tabs-arrow right hidden';
-        arrowR.title = 'Show the tabs to the right';
-        arrowR.setAttribute('aria-label', 'Show the tabs to the right');
+        arrowR.title = t('tabs.strip.right');
+        arrowR.setAttribute('aria-label', t('tabs.strip.right'));
         arrowR.textContent = '›';
         plus = document.createElement('button');
         plus.type = 'button';
         plus.className = 'tabs-new';
-        plus.title = 'Open a model in a new tab (Ctrl+N)';
-        plus.setAttribute('aria-label', 'Open a model in a new tab');
+        plus.title = t('tabs.strip.new_tip');
+        plus.setAttribute('aria-label', t('tabs.strip.new'));
         plus.textContent = '+';
         strip.append(arrowL, track, arrowR, plus);
 
@@ -1262,12 +1269,13 @@
         el.dataset.id = id;
         el.setAttribute('role', 'tab');
         el.tabIndex = -1;
+        const attr = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         el.innerHTML = '<span class="tab-spin" aria-hidden="true"></span>'
-            + '<span class="tab-park" aria-hidden="true" title="Put away on disk to save memory">&#8681;</span>'
+            + `<span class="tab-park" aria-hidden="true" title="${attr(t('tabs.strip.parked_tip'))}">&#8681;</span>`
             + '<span class="tab-name"></span>'
             + '<span class="tab-dot" aria-hidden="true"></span>'
-            + '<button type="button" class="tab-pop" tabindex="-1" aria-label="Open in a window of its own">&#10697;</button>'
-            + '<button type="button" class="tab-x" tabindex="-1" aria-label="Close">&times;</button>';
+            + `<button type="button" class="tab-pop" tabindex="-1" aria-label="${attr(t('tabs.strip.pop'))}">&#10697;</button>`
+            + `<button type="button" class="tab-x" tabindex="-1" aria-label="${attr(t('common.close'))}">&times;</button>`;
         els.set(id, el);
         return el;
     }
@@ -1277,7 +1285,7 @@
         const v = views.get(id);
         if (!el || !v) return;
         const info = v.info || {};
-        const name = v.name || info.name || 'model';
+        const name = v.name || info.name || t('tabs.model');
         const nameEl = el.querySelector('.tab-name');
         if (nameEl.textContent !== name) nameEl.textContent = name;
         const busy = !!v.pending || (v.inflight || 0) > 0 || !!info.busy || id === waiting
@@ -1291,17 +1299,17 @@
         el.classList.toggle('detached', !!info.detached);
         const pop = el.querySelector('.tab-pop');
         if (pop) {
-            const words = info.detached ? `Show ${name}'s own window` : `Open ${name} in a window of its own (or drag the tab down out of the strip)`;
+            const words = info.detached ? t('tabs.strip.show_window', { name }) : t('tabs.strip.pop_tip', { name });
             pop.title = words;
             pop.setAttribute('aria-label', words);
         }
         el.setAttribute('aria-selected', id === active ? 'true' : 'false');
         el.tabIndex = id === active ? 0 : -1;
         const x = el.querySelector('.tab-x');
-        x.title = `Close ${name} (Ctrl+W, or middle-click the tab)`;
-        x.setAttribute('aria-label', `Close ${name}`);
+        x.title = t('tabs.strip.close_tip', { name });
+        x.setAttribute('aria-label', t('tabs.strip.close', { name }));
         const words = logic.describe(info, v.pending).lines.join('. ');
-        el.setAttribute('aria-label', `${name}${info.detached ? '. In a window of its own' : ''}${words ? `. ${words}` : ''}`);
+        el.setAttribute('aria-label', `${name}${info.detached ? t('tabs.strip.in_window') : ''}${words ? `. ${words}` : ''}`);
     }
 
     function render() {
@@ -1412,7 +1420,7 @@
         if (v.updated && id !== active) {
             const p = document.createElement('span');
             p.className = 'tab-card-new';
-            p.textContent = 'Something finished here while you were away.';
+            p.textContent = t('tabs.card.updated');
             card.appendChild(p);
         }
         const r = el.getBoundingClientRect();
@@ -1571,14 +1579,14 @@
             const at = Number.isFinite(sx) && Number.isFinite(sy) ? [Math.round(sx), Math.round(sy)] : [null, null];
             try { res = await a.tab_undock(id, at[0], at[1]); } catch (e) { res = { success: false, error: e.message }; }
             if (!res || !res.success) {
-                toast('tab-undock', { kind: 'error', title: `Could not open ${nameOf(id)} in its own window`,
-                    body: (res && res.error) || 'Try again.', ms: 9000 });
+                toast('tab-undock', { kind: 'error', title: t('tabs.undock_failed', { name: nameOf(id) }),
+                    body: (res && res.error) || t('tabs.try_again'), ms: 9000 });
                 await resync();
                 return;
             }
             if (v.info) v.info.detached = true;
             forget(id);                           // its own window draws it now
-            status(`${nameOf(id)} is in a window of its own. Close that window to put it back.`, 'ok', 5000);
+            status(t('tabs.undocked', { name: nameOf(id) }), 'ok', 5000);
             if (!wasActive) { render(); return; }
             if (waiting === id) stopWaiting();
             if (res.active && views.has(res.active)) {
@@ -1617,7 +1625,7 @@
         if (!res || !res.success) {
             order = before;
             render();
-            toast('tab-move', { kind: 'warn', title: 'The tab could not be moved', body: (res && res.error) || 'Try again.', ms: 6000 });
+            toast('tab-move', { kind: 'warn', title: t('tabs.move_failed'), body: (res && res.error) || t('tabs.try_again'), ms: 6000 });
             scheduleList(0);
         }
     }
@@ -1682,7 +1690,7 @@
             vw.onContextLost = () => {
                 if (slots) slots.clear();
                 for (const v of views.values()) v.onCard = false;
-                status('The graphics card stopped drawing for a moment. Meshwright is getting the view back…', 'busy');
+                status(t('tabs.gpu_lost'), 'busy');
             };
             vw.onContextRestored = () => {
                 if (!active) { status('', 'ok'); return; }
@@ -1691,7 +1699,7 @@
                     if (active !== id || waiting === id) return;
                     leave(id, { picture: false });
                     await fetchTab(id, { fresh: true });
-                    status('The view is back', 'ok', 3000);
+                    status(t('tabs.gpu_back'), 'ok', 3000);
                 });
             };
         };
@@ -1723,6 +1731,7 @@
         // Why tabs are paused, in words, or '': for waiting quietly (incoming.js) rather than saying so.
         lockReason,
         explainLock,
+        lockKind,
         guard: guardApi,
         // What the graphics card keeps for tabs not on screen (for checks and the console).
         slots: () => (slots ? slots.stats() : null),

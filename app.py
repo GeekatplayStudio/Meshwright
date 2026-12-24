@@ -1499,6 +1499,8 @@ class AppApi:
         """
         The language for the window from its next start: "en", "ru", or "" (or "auto")
         for the same as Windows. It takes effect when Meshwright starts again.
+        `catalogue` is that language's words, which the page keeps for the next start
+        (empty for English, which the page has already).
         """
         wanted = str(language or "").strip()
         if wanted.lower() not in ("", "auto") and _i18n.known(wanted) is None:
@@ -1508,7 +1510,8 @@ class AppApi:
         upcoming = _i18n.startup_language()
         restart = upcoming != _i18n.language()
         return {"success": True, "choice": choice, "language": _i18n.language(), "next": upcoming,
-                "restart": restart, "message": _i18n.t("language.restart_note") if restart else ""}
+                "restart": restart, "message": _i18n.t("language.restart_note") if restart else "",
+                "catalogue": {} if upcoming == _i18n.DEFAULT else _i18n.catalogue(upcoming)}
 
     @_guarded
     def open_url(self, url: str) -> dict:

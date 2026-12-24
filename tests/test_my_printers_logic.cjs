@@ -11,10 +11,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');     // English, as the window starts
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const source = read('ui/js/myprinters.js');
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightMyPrinters;
 const plain = v => JSON.parse(JSON.stringify(v));   // out of the vm context, so arrays compare as arrays
@@ -329,7 +330,7 @@ function drivePrintCheck(lists, remembered = null) {
     const store = new Map(remembered ? [['meshwright.printer', remembered]] : []);
     let call = 0;
     const api = { list_printers: async () => ({ success: true, ...lists[Math.min(call++, lists.length - 1)] }) };
-    const window = { pywebview: { api } };
+    const window = { t: i18n.t, meshwrightI18n: i18n, pywebview: { api } };
     class CustomEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } }
     const ctx = vm.createContext({
         window, document: page.document, console, CustomEvent,

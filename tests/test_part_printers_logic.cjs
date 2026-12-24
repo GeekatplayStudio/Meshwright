@@ -12,9 +12,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');     // English, as the window starts
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/js/part_printers.js'), 'utf8');
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightPartPrinters;
 const plain = v => JSON.parse(JSON.stringify(v));
@@ -300,6 +301,7 @@ function driveSection({ overview = () => PARTS(), save = () => SAVED, pieces = 3
     const highlights = [];
     let observer = null;
     const window = {
+        t: i18n.t, meshwrightI18n: i18n,
         pywebview: { api: {
             parts_overview: async (...args) => { asked.push(args); return overview(args, asked.length); },
             export_by_printer: async (...args) => { sent.push(args); return save(args, sent.length); },

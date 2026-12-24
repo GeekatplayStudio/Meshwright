@@ -13,6 +13,7 @@ const { spawnSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'ui/js/preview_transport.js'), 'utf8');
+const { t } = require('../ui/js/i18n.js');
 
 /* A fresh page: its own module state, a fetch of the test's choosing, a log to read. */
 function page({ fetch, origin = 'http://127.0.0.1:42001' } = {}) {
@@ -20,7 +21,7 @@ function page({ fetch, origin = 'http://127.0.0.1:42001' } = {}) {
     const context = vm.createContext({
         window: { meshwright: { log: (m, level) => said.push({ m, level }) } },
         console: { warn() {}, log() {} },
-        setTimeout, clearTimeout, AbortController,
+        t, setTimeout, clearTimeout, AbortController,
         location: { origin },
         fetch,
     });

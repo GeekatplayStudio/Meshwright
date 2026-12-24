@@ -2,6 +2,13 @@
 (() => {
     const $ = (id) => document.getElementById(id);
     const api = () => (window.pywebview && window.pywebview.api) || null;
+    // Numbers as the language in use writes them.
+    const I18N = () => window.meshwrightI18n;
+    const fixed = (x, digits) => (I18N() ? I18N().number(x, digits) : Number(x).toFixed(digits));
+    const grouped = x => (I18N() ? I18N().number(x, 0) : Number(x).toLocaleString());
+    const mmText = x => (I18N() ? I18N().mm(x, 1) : `${Number(x).toFixed(1)} mm`);
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+        c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     let uvData = null;
     let textureMaps = null;
@@ -70,7 +77,7 @@
         if (slMetallic) slMetallic.oninput = () => { $('valMetallic').textContent = slMetallic.value; };
         if (slDisplace) slDisplace.oninput = () => {
             const mm = parseFloat(slDisplace.value);
-            $('valDisplace').textContent = mm > 0 ? `${mm.toFixed(1)} mm` : 'off';
+            $('valDisplace').textContent = mm > 0 ? mmText(mm) : window.t('texture.off');
             if (window.viewer) window.viewer.setDisplacement(mm);
         };
 
@@ -97,12 +104,12 @@
                     if (res && res.stale) return;      // finished after its tab was left: tabs.js keeps it there
                     if (res && res.success) {
                         await applyTextureState(res);
-                        toast('pbr', { kind: 'ok', title: 'PBR textures generated', body: 'Albedo, normal, roughness, metallic, AO and height mapped' });
+                        toast('pbr', { kind: 'ok', title: window.t('texture.toast.pbr_title'), body: window.t('texture.toast.pbr_body') });
                     } else if (res && res.error) {
-                        toast('pbr', { kind: 'error', title: 'Texture Generation Failed', body: res.error });
+                        toast('pbr', { kind: 'error', title: window.t('texture.toast.pbr_failed'), body: res.error });
                     }
                 } catch (e) {
-                    toast('pbr', { kind: 'error', title: 'Error', body: String(e) });
+                    toast('pbr', { kind: 'error', title: window.t('texture.toast.error'), body: String(e) });
                 } finally {
                     btnLoadTex.disabled = false;
                 }
@@ -116,14 +123,14 @@
                     if (res && res.success && res.result) {
                         toast('tex_exp', {
                             kind: 'ok',
-                            title: 'Textures Exported',
-                            body: `Saved ${res.result.count} maps & UV wireframe to ${res.result.directory}`
+                            title: window.t('texture.toast.exported'),
+                            body: window.t('texture.toast.exported_body', { count: res.result.count, folder: res.result.directory })
                         });
                     } else if (res && !res.canceled) {
-                        toast('tex_exp', { kind: 'error', title: 'Export Failed', body: res.error || 'Unknown error' });
+                        toast('tex_exp', { kind: 'error', title: window.t('texture.toast.export_failed'), body: res.error || window.t('texture.toast.unknown') });
                     }
                 } catch (e) {
-                    toast('tex_exp', { kind: 'error', title: 'Export Error', body: String(e) });
+                    toast('tex_exp', { kind: 'error', title: window.t('texture.toast.export_error'), body: String(e) });
                 }
             });
         }
@@ -135,12 +142,12 @@
                     if (res && res.success) {
                         await applyTextureState(res);
                         const count = (res.reloaded && res.reloaded.reloaded_channels) ? res.reloaded.reloaded_channels.length : 0;
-                        toast('tex_reload', { kind: 'ok', title: 'Textures Reloaded', body: `Refreshed ${count} channels from disk` });
+                        toast('tex_reload', { kind: 'ok', title: window.t('texture.toast.reloaded'), body: window.t('texture.toast.reloaded_body', { count }) });
                     } else if (res && res.error) {
-                        toast('tex_reload', { kind: 'error', title: 'Reload Failed', body: res.error });
+                        toast('tex_reload', { kind: 'error', title: window.t('texture.toast.reload_failed'), body: res.error });
                     }
                 } catch (e) {
-                    toast('tex_reload', { kind: 'error', title: 'Reload Error', body: String(e) });
+                    toast('tex_reload', { kind: 'error', title: window.t('texture.toast.reload_error'), body: String(e) });
                 }
             });
         }
@@ -150,13 +157,13 @@
                 try {
                     const res = await api().export_baked_glb();
                     if (res && res.success) {
-                        toast('bake', { kind: 'ok', title: 'Baked Model Saved', body: `GLB (${res.size_mb} MB) with embedded PBR textures` });
+                        toast('bake', { kind: 'ok', title: window.t('texture.toast.baked'), body: window.t('texture.toast.baked_body', { mb: res.size_mb }) });
                         if (window.meshwrightBrowser) window.meshwrightBrowser.pictureOfSaved(res.path);
                     } else if (res && !res.canceled) {
-                        toast('bake', { kind: 'error', title: 'Bake Failed', body: res.error || 'Could not write GLB' });
+                        toast('bake', { kind: 'error', title: window.t('texture.toast.bake_failed'), body: res.error || window.t('texture.toast.bake_no_write') });
                     }
                 } catch (e) {
-                    toast('bake', { kind: 'error', title: 'Bake Error', body: String(e) });
+                    toast('bake', { kind: 'error', title: window.t('texture.toast.bake_error'), body: String(e) });
                 }
             });
         }
@@ -176,12 +183,12 @@
 
             if (res && res.needs_confirm) {
                 const lost = res.has_textures
-                    ? 'The texture maps loaded for this model will be preserved as reference, but belong to the old layout.'
-                    : 'Anything already painted against the old layout will no longer line up.';
-                confirmModal('Replace the existing UV layout?',
-                    `<p>This model already has UV coordinates. Unwrapping builds a completely new layout.</p>
-                     <p>${lost} You can undo this with Ctrl+Z.</p>`,
-                    'Unwrap anyway', () => runUnwrap(true));
+                    ? window.t('texture.unwrap.lost_maps')
+                    : window.t('texture.unwrap.lost_paint');
+                confirmModal(window.t('texture.unwrap.confirm_title'),
+                    `<p>${esc(window.t('texture.unwrap.confirm_body'))}</p>
+                     <p>${esc(window.t('texture.unwrap.confirm_undo', { lost }))}</p>`,
+                    window.t('texture.unwrap.anyway'), () => runUnwrap(true));
                 return;
             }
 
@@ -191,27 +198,28 @@
                 const st = res.uv_stats;
                 if (st) {
                     const statEl = $('uvStats');
-                    const islands = `${st.islands} island${st.islands === 1 ? '' : 's'}`;
-                    const even = st.even ? 'even texture density' : `density varies ${st.texel_spread.toFixed(1)}×`;
-                    statEl.textContent = `${islands}, ${st.seam_edges.toLocaleString()} seam edges, `
-                        + `${st.atlas_size[0]}×${st.atlas_size[1]} atlas · ${even}`;
+                    const even = st.even ? window.t('texture.stats.even') : window.t('texture.stats.varies', { spread: fixed(st.texel_spread, 1) });
+                    statEl.textContent = window.t('texture.stats.line', {
+                        islands: window.t('texture.stats.islands', { count: st.islands }),
+                        seams: window.t('texture.stats.seams', { count: st.seam_edges, n: grouped(st.seam_edges) }),
+                        w: st.atlas_size[0], h: st.atlas_size[1], even });
                     statEl.classList.remove('hidden');
                 }
                 if (btnViewUv) btnViewUv.disabled = false;
                 if (btnOpenUv) btnOpenUv.disabled = false;
                 toast('unwrap', {
                     kind: st && st.even === false ? 'warn' : 'ok',
-                    title: 'UVs unwrapped',
+                    title: window.t('texture.unwrap.done'),
                     body: st && st.even === false
-                        ? `The mesh is unchanged, but this shape is hard to flatten — texture density varies about ${st.texel_spread.toFixed(1)}× across it.`
-                        : 'The mesh itself is unchanged — only texture coordinates were added.',
+                        ? window.t('texture.unwrap.done_uneven', { spread: fixed(st.texel_spread, 1) })
+                        : window.t('texture.unwrap.done_even'),
                     ms: st && st.even === false ? 12000 : 6000,
                 });
             } else if (res && res.error) {
-                toast('unwrap', { kind: 'error', title: 'Could not unwrap', body: res.error, ms: 14000 });
+                toast('unwrap', { kind: 'error', title: window.t('texture.unwrap.failed'), body: res.error, ms: 14000 });
             }
         } catch (e) {
-            toast('unwrap', { kind: 'error', title: 'Could not unwrap', body: String(e) });
+            toast('unwrap', { kind: 'error', title: window.t('texture.unwrap.failed'), body: String(e) });
         } finally {
             if (btnUnwrap) btnUnwrap.disabled = false;
         }
@@ -263,7 +271,7 @@
                         remember(`${tab}:${res.texture_version}`, res.maps);
                     }
                 } catch (e) {
-                    toast('tex_fetch', { kind: 'error', title: 'Could not load the texture maps', body: String(e) });
+                    toast('tex_fetch', { kind: 'error', title: window.t('texture.toast.fetch_failed'), body: String(e) });
                 }
             }
         }
@@ -327,7 +335,7 @@
             slDisplace.disabled = !hasHeight;
             if (!hasHeight) {
                 slDisplace.value = 0;
-                $('valDisplace').textContent = 'off';
+                $('valDisplace').textContent = window.t('texture.off');
                 if (window.viewer) window.viewer.setDisplacement(0);
             }
         }
@@ -342,7 +350,7 @@
             const has = hasTextures && !!(textureMaps && textureMaps[channel]);
             if (btn.dataset.title === undefined) btn.dataset.title = btn.title;
             btn.disabled = !has;
-            btn.title = has ? btn.dataset.title : `${btn.dataset.title} (this model has no such map)`;
+            btn.title = has ? btn.dataset.title : window.t('texture.no_such_map', { title: btn.dataset.title });
             if (!has && btn.classList.contains('active')) lostActive = true;
         }
         if (lostActive) {
@@ -373,7 +381,7 @@
         hasUv = false;
         const slDisplace = $('pbrDisplace');
         if (slDisplace) { slDisplace.value = 0; slDisplace.disabled = true; }
-        if ($('valDisplace')) $('valDisplace').textContent = 'off';
+        if ($('valDisplace')) $('valDisplace').textContent = window.t('texture.off');
         uvZoom = 1.0;
         uvPan = { x: 0, y: 0 };
 
@@ -525,8 +533,7 @@
         const hint = $('uvHint');
         if (hint) {
             hint.textContent = uvData && uvData.outlines_only
-                ? `Showing the ${uvData.edge_count.toLocaleString()} island outlines — this model has too many `
-                  + `triangles to draw edge for edge.`
+                ? window.t('texture.outlines_only', { n: grouped(uvData.edge_count) })
                 : '';
             hint.classList.toggle('hidden', !(uvData && uvData.outlines_only));
         }
@@ -601,7 +608,7 @@
         const slDisplace = $('pbrDisplace');
         if (slDisplace && !slDisplace.disabled && saved.displace > 0) {
             slDisplace.value = saved.displace;
-            $('valDisplace').textContent = `${saved.displace.toFixed(1)} mm`;
+            $('valDisplace').textContent = mmText(saved.displace);
             if (window.viewer) window.viewer.setDisplacement(saved.displace);
         }
     }

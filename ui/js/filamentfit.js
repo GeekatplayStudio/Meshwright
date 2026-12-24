@@ -15,20 +15,33 @@
     'use strict';
 
     const KEPT = 'meshwright.printer.limits';     // {printer id: {limit: value}}, only what the person typed
+    // The words are read when shown (getters), so they are in the language in use.
+    const tr = key => window.t(`filamentfit.limit.${key}`);
     const LIMITS = {
-        nozzle_max: { label: 'Nozzle, hottest', unit: '°C' },
-        bed_max: { label: 'Bed, hottest', unit: '°C' },
-        chamber_max: { label: 'Heated chamber', unit: '°C', missing: 'We know of none. Type its heat if yours has one.' },
-        enclosure: { label: 'Enclosure', words: { enclosed: 'Closed', open: 'Open', optional: 'Enclosure sold separately' } },
-        hardened_nozzle: { label: 'Nozzle fitted', words: { fitted: 'Hardened', 'not fitted': 'Brass or other soft one', optional: 'Soft, hardened one sold separately' } },
-        extruder: { label: 'Filament drive', words: { 'direct drive': 'Direct: motor on the print head', bowden: 'Through a long tube (Bowden)' } },
-        wavelength: { label: 'UV light', unit: 'nm', missing: 'Not known. Look for the wavelength in your printer’s manual: many resin printers use 405 nm.' },
+        nozzle_max: { get label() { return tr('nozzle_max'); }, unit: '°C' },
+        bed_max: { get label() { return tr('bed_max'); }, unit: '°C' },
+        chamber_max: { get label() { return tr('chamber_max'); }, unit: '°C', get missing() { return tr('chamber_max_missing'); } },
+        enclosure: { get label() { return tr('enclosure'); },
+            get words() { return { enclosed: tr('enclosure_closed'), open: tr('enclosure_open'), optional: tr('enclosure_optional') }; } },
+        hardened_nozzle: { get label() { return tr('hardened_nozzle'); },
+            get words() { return { fitted: tr('nozzle_hardened'), 'not fitted': tr('nozzle_soft'), optional: tr('nozzle_optional') }; } },
+        extruder: { get label() { return tr('extruder'); },
+            get words() { return { 'direct drive': tr('extruder_direct'), bowden: tr('extruder_bowden') }; } },
+        wavelength: { get label() { return tr('wavelength'); }, unit: 'nm', get missing() { return tr('wavelength_missing'); } },
     };
     const FOR = { fdm: ['nozzle_max', 'bed_max', 'chamber_max', 'enclosure', 'hardened_nozzle', 'extruder'], resin: ['wavelength'] };
     const GROUP = {
-        fits: { hint: 'Every rule passes, and every fact it rests on is known.', count: 'fit' },
-        care: { hint: 'Something to do or to check first. Each one says what.', count: 'fit with care' },
-        no: { hint: 'At least one rule says no.', count: 'fit' },
+        fits: { get hint() { return window.t('filamentfit.group.fits_hint'); }, count: 'fit' },
+        care: { get hint() { return window.t('filamentfit.group.care_hint'); }, count: 'fit with care' },
+        no: { get hint() { return window.t('filamentfit.group.no_hint'); }, count: 'fit' },
+    };
+
+    // A unit as the language writes it (nm is нм in Russian); °C is the same everywhere.
+    const unitWord = unit => (unit === 'nm' ? window.t('filamentfit.unit_nm') : unit);
+    // Numbers as the language groups them: en-GB as before in English.
+    const locale = () => {
+        const lang = window.meshwrightI18n ? window.meshwrightI18n.language() : 'en';
+        return lang === 'en' ? 'en-GB' : lang;
     };
 
     const logic = {
@@ -65,13 +78,13 @@
         refused(key, typed, range) {
             if (LIMITS[key].words || !String(typed == null ? '' : typed).trim() || !Array.isArray(range)) return '';
             const n = logic.number(typed);
-            return n !== null && n >= range[0] && n <= range[1] ? '' : `Not used: type a number from ${range[0]} to ${range[1]} ${LIMITS[key].unit}, or leave it empty.`;
+            return n !== null && n >= range[0] && n <= range[1] ? '' : window.t('filamentfit.refused', { low: range[0], high: range[1], unit: unitWord(LIMITS[key].unit) });
         },
 
         /* Said above the groups when the model is larger than the printer. */
         tooBig(m) {
             return m && m.fits_plate === false
-                ? `This model is too big for your printer (${m.build_mm.join(' × ')} mm). Cut it into parts or make it smaller first. The lists below are only about the material.` : '';
+                ? window.t('filamentfit.too_big', { size: m.build_mm.join(' × ') }) : '';
         },
 
         /* What a kind shows under its name: only what decides its group. */
@@ -82,10 +95,11 @@
         /* "3 of 18 products fit", or that we hold none. */
         count(kind, group) {
             const all = kind.products.length;
-            if (!all) return 'No product held';
+            if (!all) return window.t('filamentfit.count.none');
             const n = kind.counts[group === 'no' ? 'no' : group];
-            if (group === 'no') return all === 1 ? '1 product, which does not fit' : `None of ${all} products fits`;
-            return `${n} of ${all} ${all === 1 ? 'product' : 'products'} ${n === 1 ? GROUP[group].count.replace('fit', 'fits') : GROUP[group].count}`;
+            if (group === 'no') return all === 1 ? window.t('filamentfit.count.one_no') : window.t('filamentfit.count.none_fit', { count: all });
+            const products = window.t('filamentfit.count.products', { count: all });
+            return window.t(group === 'care' ? 'filamentfit.count.care' : 'filamentfit.count.fits', { count: n, products });
         },
 
         /* The reasons a product has beyond those its whole kind shares. */
@@ -97,7 +111,7 @@
         /* What differs between a kind's products, as a sentence, or ''. */
         varies(kind, group) {
             if (!kind.varies.length) return '';
-            return `${group === 'fits' ? 'The others differ in' : 'Differs by product'}: ${kind.varies.join(', ')}.`;
+            return window.t(group === 'fits' ? 'filamentfit.varies_others' : 'filamentfit.varies_product', { what: kind.varies.join(', ') });
         },
 
         /* Maker and name, without saying the maker twice. */
@@ -105,19 +119,20 @@
 
         /* The open model in plain facts: a list of sentences. */
         model(m) {
-            if (!m) return ['No model is open, so its size and walls are not looked at.'];
-            const out = [`Your model is ${m.size_mm.map(v => v.toLocaleString('en-GB')).join(' × ')} mm${m.parts > 1 ? `, in ${m.parts} parts` : ''}.`];
-            if (m.unit_doubtful) out.push('That is an unusual size for a print: check its unit in Export file.');
-            if (m.fits_plate === true) out.push('It fits the plate.');
-            if (m.thin === null) out.push('Its walls could not be measured: it is not a closed solid. Press Repair first.');
-            else if (m.thin) out.push(`Walls under ${m.thin_below_mm} mm cover ${Math.max(1, Math.round(m.thin_share * 100))} % of it: thin enough to break.`);
+            if (!m) return [window.t('filamentfit.model.none')];
+            const size = m.size_mm.map(v => v.toLocaleString(locale())).join(' × ');
+            const out = [m.parts > 1 ? window.t('filamentfit.model.size_parts', { size, count: m.parts }) : window.t('filamentfit.model.size', { size })];
+            if (m.unit_doubtful) out.push(window.t('filamentfit.model.unit_doubtful'));
+            if (m.fits_plate === true) out.push(window.t('filamentfit.model.fits_plate'));
+            if (m.thin === null) out.push(window.t('filamentfit.model.not_closed'));
+            else if (m.thin) out.push(window.t('filamentfit.model.thin', { mm: m.thin_below_mm, share: Math.max(1, Math.round(m.thin_share * 100)) }));
             return out;
         },
 
         /* What is not known of the printer, as one sentence, or ''. */
         unknown(keys) {
             if (!keys || !keys.length) return '';
-            return `Not known for your printer: ${keys.map(k => LIMITS[k].label.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())).join(', ')}. Fill it in to get a firmer answer.`;
+            return window.t('filamentfit.unknown', { what: keys.map(k => LIMITS[k].label.replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase())).join(', ') });
         },
     };
 
@@ -156,13 +171,13 @@
         formFor = p ? p.id : '';
         const q = ctx.questions;
         $('knFitForm').innerHTML = `
-            <section><h4>Printer</h4><p class="kf-printer">${p ? text(p.name) : 'None chosen yet'}</p>
-                <button type="button" class="btn small" id="btnKfPrinter">${p ? 'Choose another printer' : 'Choose your printer'}</button></section>
-            <fieldset><legend>What should it feel like?</legend>${q.feel.map(f =>
+            <section><h4>${text(window.t('filamentfit.form.printer'))}</h4><p class="kf-printer">${p ? text(p.name) : text(window.t('filamentfit.form.none_chosen'))}</p>
+                <button type="button" class="btn small" id="btnKfPrinter">${text(p ? window.t('filamentfit.form.another_printer') : window.t('filamentfit.form.choose_printer'))}</button></section>
+            <fieldset><legend>${text(window.t('filamentfit.form.feel'))}</legend>${q.feel.map(f =>
                 `<label class="kf-row"><input type="radio" name="kfFeel" value="${text(f.id)}" ${asked.feel === f.id ? 'checked' : ''}><span>${text(f.label)}</span></label>`).join('')}</fieldset>
-            <fieldset><legend>What will it go through?</legend>${q.needs.map(n =>
+            <fieldset><legend>${text(window.t('filamentfit.form.needs'))}</legend>${q.needs.map(n =>
                 `<label class="kf-row"><input type="checkbox" data-need="${text(n.id)}" ${asked.needs.includes(n.id) ? 'checked' : ''}><span>${text(n.label)}<small>${text(n.hint)}</small></span></label>`).join('')}
-                <label class="kf-row kf-heat"><span>Hottest it gets<small>Leave empty if it stays cool. Think of a car in the sun, a lamp or a motor.</small></span><span class="kf-num"><input type="text" inputmode="decimal" id="kfHeat" value="${text(asked.hottest)}" aria-label="Hottest it gets, in °C"> °C</span></label></fieldset>
+                <label class="kf-row kf-heat"><span>${text(window.t('filamentfit.form.hottest'))}<small>${text(window.t('filamentfit.form.hottest_hint'))}</small></span><span class="kf-num"><input type="text" inputmode="decimal" id="kfHeat" value="${text(asked.hottest)}" aria-label="${text(window.t('filamentfit.form.hottest_aria'))}"> °C</span></label></fieldset>
             <section id="kfLimits"></section>`;
         drawLimits();
     }
@@ -176,14 +191,14 @@
         const mine = logic.kept(store(), p.id);
         const held = facts.id === p.id ? facts.of : {};
         const focus = box.contains(document.activeElement) ? document.activeElement.id || `kf-${document.activeElement.dataset.reset}` : '';
-        box.innerHTML = `<h4>What your printer can do</h4>${FOR[p.technology === 'resin' ? 'resin' : 'fdm'].map(key => {
+        box.innerHTML = `<h4>${text(window.t('filamentfit.form.can_do'))}</h4>${FOR[p.technology === 'resin' ? 'resin' : 'fdm'].map(key => {
             const def = LIMITS[key], fact = held[key];
             const value = mine[key] != null ? mine[key] : fact ? fact.value : '';
-            const from = mine[key] != null ? `Yours. <button type="button" class="kn-link" data-reset="${key}">Undo</button>`
-                : fact ? `${ctx.link(fact.url, "Maker's page")}${fact.note ? `: ${text(fact.note)}` : ''}` : text(def.missing || 'Not known. Fill it in if you know it.');
+            const from = mine[key] != null ? `${text(window.t('filamentfit.form.yours'))} <button type="button" class="kn-link" data-reset="${key}">${text(window.t('filamentfit.form.undo'))}</button>`
+                : fact ? `${ctx.link(fact.url, window.t('filamentfit.form.makers_page'))}${fact.note ? `: ${text(fact.note)}` : ''}` : text(def.missing || window.t('filamentfit.form.not_known_fill'));
             const field = def.words
-                ? `<select data-limit="${key}" id="kf-${key}"><option value="">Not known</option>${Object.entries(def.words).map(([v, w]) => `<option value="${text(v)}" ${v === value ? 'selected' : ''}>${text(w)}</option>`).join('')}</select>`
-                : `<span class="kf-num"><input type="text" inputmode="decimal" data-limit="${key}" id="kf-${key}" value="${text(value)}"> ${def.unit}</span>`;
+                ? `<select data-limit="${key}" id="kf-${key}"><option value="">${text(window.t('filamentfit.form.not_known'))}</option>${Object.entries(def.words).map(([v, w]) => `<option value="${text(v)}" ${v === value ? 'selected' : ''}>${text(w)}</option>`).join('')}</select>`
+                : `<span class="kf-num"><input type="text" inputmode="decimal" data-limit="${key}" id="kf-${key}" value="${text(value)}"> ${text(unitWord(def.unit))}</span>`;
             return `<div class="kf-limit"><label for="kf-${key}">${text(def.label)}</label>${field}<small>${from}</small></div>`;
         }).join('')}`;
         if (focus && $(focus)) $(focus).focus({ preventScroll: true });
@@ -200,23 +215,23 @@
             why.length || varies ? `<span class="kf-short">${text([...why, varies].filter(Boolean).join(' '))}</span>` : ''}</summary>
             ${reasonList(kind.reasons)}
             ${products.length ? `<ul class="kf-products">${products.map(p => `<li><div><button type="button" class="kn-link" data-product="${text(p.id)}">${text(logic.full(p))}</button>
-                <span class="kf-tag kf-${p.level}">${{ fits: 'fits', care: 'with care', no: 'does not fit' }[p.level]}</span>${logic.own(p, kind).map(w => `<small>${text(w)}</small>`).join('')}</div>${ctx.tick(p)}</li>`).join('')}</ul>` : ''}
-            <button type="button" class="kn-link" data-kind="${text(kind.id)}">Read about ${text(kind.name)}</button></details>`;
+                <span class="kf-tag kf-${p.level}">${text(window.t(`filamentfit.tag.${p.level}`))}</span>${logic.own(p, kind).map(w => `<small>${text(w)}</small>`).join('')}</div>${ctx.tick(p)}</li>`).join('')}</ul>` : ''}
+            <button type="button" class="kn-link" data-kind="${text(kind.id)}">${text(window.t('filamentfit.read_about', { name: kind.name }))}</button></details>`;
     }
 
     function drawAnswer() {
         const page = $('knFitPage');
         if (!last) return;
-        if (!last.success) { page.innerHTML = `<p class="kn-none">${text(last.error || 'The rules could not be read.')}</p>`; return; }
+        if (!last.success) { page.innerHTML = `<p class="kn-none">${text(last.error || window.t('filamentfit.error.rules'))}</p>`; return; }
         const told = [...logic.model(last.model), logic.unknown(last.printer.unknown)].filter(Boolean), big = logic.tooBig(last.model);
-        const form = last.printer.technology === 'resin' ? 'resins' : 'filaments';
+        const resin = last.printer.technology === 'resin';
         const stops = () => [...page.querySelectorAll('summary, button, a, input')];
         const place = stops().indexOf(document.activeElement);       // the keyboard stays where it was in the list
-        page.innerHTML = `<h3>What suits this part on ${text(last.printer.name)}</h3>
+        page.innerHTML = `<h3>${text(window.t('filamentfit.answer_title', { name: last.printer.name }))}</h3>
             ${big ? `<p class="kf-big">${text(big)}</p>` : ''}<p class="kf-facts">${told.map(text).join(' ')}</p>
             ${last.groups.map(g => `<details class="kf-group" ${g.id === 'no' ? '' : 'open'}><summary><h4 class="kf-${g.id}">${text(g.name)} <span>${g.kinds.length}</span></h4><small>${text(GROUP[g.id].hint)}</small></summary>
-                ${g.kinds.map(k => kindHtml(k, g.id)).join('') || `<p class="kn-none">No ${form} here. ${g.id === 'fits' ? 'Look under “Fits with care”, or ask for less.' : ''}</p>`}</details>`).join('')}
-            <p class="kn-sources">From A to Z, not best first: you choose. These are fixed rules and the makers' own figures, not a test of your part. Print a small piece first when it matters.</p>`;
+                ${g.kinds.map(k => kindHtml(k, g.id)).join('') || `<p class="kn-none">${text(window.t(resin ? 'filamentfit.none_here_resins' : 'filamentfit.none_here_filaments'))} ${g.id === 'fits' ? text(window.t('filamentfit.none_here_fits')) : ''}</p>`}</details>`).join('')}
+            <p class="kn-sources">${text(window.t('filamentfit.sources'))}</p>`;
         ctx.sync();
         const there = place < 0 ? null : stops()[Math.min(place, stops().length - 1)];
         if (there) there.focus({ preventScroll: true });
@@ -226,17 +241,17 @@
         const p = printerNow();
         const a = api();
         const mine = ++ticket;
-        if (!p) { last = { success: false, error: 'Choose your printer first. Its limits decide much of the answer.' }; drawAnswer(); return; }
-        if (!a || !a.filament_fit) { last = { success: false, error: 'This needs the newest Meshwright. Please restart it.' }; drawAnswer(); return; }
-        if (!last || !last.success || last.printer.id !== p.id || lastModel !== modelKey()) $('knFitPage').innerHTML = '<p class="kn-none">Checking…</p>';
+        if (!p) { last = { success: false, error: window.t('filamentfit.error.no_printer') }; drawAnswer(); return; }
+        if (!a || !a.filament_fit) { last = { success: false, error: window.t('filamentfit.error.old') }; drawAnswer(); return; }
+        if (!last || !last.success || last.printer.id !== p.id || lastModel !== modelKey()) $('knFitPage').innerHTML = `<p class="kn-none">${text(window.t('filamentfit.checking'))}</p>`;
         const unit = $('selUnit') ? $('selUnit').value : 'mm';
         const heat = logic.number(asked.hottest);
-        if (asked.hottest.trim() && heat === null) { last = { success: false, error: 'The hottest it gets must be a number, such as 70.' }; drawAnswer(); return; }
+        if (asked.hottest.trim() && heat === null) { last = { success: false, error: window.t('filamentfit.error.heat') }; drawAnswer(); return; }
         const forModel = modelKey();
         let result = null;
         try { result = await a.filament_fit(p.id, asked.needs, asked.feel, heat, logic.kept(store(), p.id), unit); } catch { /* said below */ }
         if (mine !== ticket) return;                        // asked again meanwhile
-        last = result || { success: false, error: 'The rules could not be read.' };
+        last = result || { success: false, error: window.t('filamentfit.error.rules') };
         lastModel = forModel;
         if (last.printer && last.printer.facts) facts = { id: last.printer.id, of: last.printer.facts };
         const at = document.activeElement;                  // a number being typed is left alone

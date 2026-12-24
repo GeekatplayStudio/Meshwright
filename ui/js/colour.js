@@ -75,8 +75,7 @@
     const PAINT_VIEW = { keepView: true, paintOnly: true };
     // Offered in turn when someone adds a spool, so each new row starts different.
     const STARTERS = ['#ffffff', '#000000', '#d22b2b', '#1e5bc6', '#f5c518', '#2e9d4b', '#8a8f98', '#f07c1a'];
-    const MISSING = 'This copy of Meshwright cannot do colour printing yet: its desktop part is older '
-        + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING = () => window.t('colour.missing.reduce');
 
     // Filaments against the printer (filaments.js): count buttons, warnings, the report.
     const FL = () => (window.meshwrightFilaments && window.meshwrightFilaments.logic) || null;
@@ -87,18 +86,15 @@
     // Colours from a picture (engine colours_from_picture, engine/picture_colours.py).
     const PICTURE_TOP = 16;            // picture_colours.py MAX_COLOURS: the most a picture is said to have
     const PICTURE_MIN_FIT = 0.8;       // picture_colours.py MIN_FIT: placed by where they are from here up
-    const PICTURE_MISSING = 'This copy of Meshwright cannot take colours from a picture yet: its desktop part is '
-        + 'older than this window. Close Meshwright and run install.bat again to bring both up to date.';
+    const PICTURE_MISSING = () => window.t('colour.missing.picture');
 
     // Full colour (mix.js): each colour mixed from a few filaments, previewed here and
     // saved by Export full colour.
     const MX = () => (window.meshwrightMix && window.meshwrightMix.logic) || null;
     const MIX_WAIT_MS = 150;
-    const MIX_MISSING = 'This copy of Meshwright cannot preview mixed colours yet: its desktop part is older '
-        + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
-    const FULL_MISSING = 'This copy of Meshwright cannot print in full colour yet: its desktop part is older '
-        + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
-    const FULL_NO_COLOURS = 'This model has no colours of its own. Paint it, or open a textured model, then try again.';
+    const MIX_MISSING = () => window.t('colour.missing.mix');
+    const FULL_MISSING = () => window.t('colour.missing.full');
+    const FULL_NO_COLOURS = () => window.t('colour.no_own_colours');
     let topsApplied = null;   // {names, tools, before, key}: Use this order, while it is what is set
     let mixAnswer = null;     // {mix, key}: the last answer, and the colours and inks it is about
     let mixAsked = '';        // what was last asked, so the same question is not asked twice
@@ -123,8 +119,7 @@
     let calRefreshing = '';      // a card being read again quietly (the printer or filaments changed)
     let calDrawnFit = null;      // the fit the result box was last built for: rebuilt only when it changes
     let calPasteErrors = [];
-    const CAL_MISSING = 'Calibrating needs a newer desktop part than this copy of Meshwright has. Close Meshwright '
-        + 'and run install.bat again to bring both up to date.';
+    const CAL_MISSING = () => window.t('colour.missing.cal');
     // Export full colour: which save is under way ('full', 'card' or ''), the result box
     // of each tab's last one (mix.js exportResult; '' is the calibration card, which is
     // of no model) and why the last one failed.
@@ -135,8 +130,7 @@
     let mixExportError = '';
     let mixExportErrorTab = '';  // the tab whose save failed ('' for the card, which is of no model)
     let mixExportDrawn = null;   // the result the box was last built for: rebuilt only when it changes
-    const MIX_EXPORT_MISSING = 'This copy of Meshwright cannot export full colour yet: its desktop part is older '
-        + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
+    const MIX_EXPORT_MISSING = () => window.t('colour.missing.export');
     // The tools of the printer chosen in Print check (cmyk_tools), whose Colour tools are
     // the inks while one is chosen. {printerId, tools (as shown), confirmed (as the engine
     // last kept them), custom, warnings, loading, saving, failed}; null until asked.
@@ -180,13 +174,32 @@
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const mm = v => (v == null ? 'could not be measured' : `${Number(v).toFixed(2)} mm`);
-    const limitText = v => `${Number(v).toFixed(2).replace(/0$/, '')} mm`;
+    // The words are in ui/locales (i18n.js window.t); numbers are written as the language writes them.
+    const I18N = () => window.meshwrightI18n;
+    /* A number written with a point ("6.5") as the language writes it ("6,5"). */
+    const dot = v => {
+        const said = String(v);
+        const lang = I18N() ? I18N().language() : 'en';
+        return lang === 'en' ? said : said.replace('.', I18N().number(1.5, 1).charAt(1));
+    };
+    /* A whole number with its thousands grouped as the language groups them ("1,234"). */
+    const whole = n => (I18N() ? I18N().number(Number(n) || 0, 0) : (Number(n) || 0).toLocaleString('en-US'));
+    const mmText = v => window.t('format.mm', { value: dot(v) });
+    const mm = v => (v == null ? window.t('colour.not_measured') : mmText(Number(v).toFixed(2)));
+    const limitText = v => mmText(Number(v).toFixed(2).replace(/0$/, ''));
     const pct = share => {
         const p = Number(share || 0) * 100;
-        if (p === 0) return '0%';
-        if (p > 0 && p < 0.1) return 'under 0.1%';
-        return `${p < 10 ? p.toFixed(1) : Math.round(p)}%`;
+        if (p === 0) return window.t('format.percent', { value: 0 });
+        if (p > 0 && p < 0.1) return window.t('mix.under_pct');
+        return window.t('format.percent', { value: p < 10 ? dot(p.toFixed(1)) : Math.round(p) });
+    };
+    /* A message as HTML: its words escaped, the `html` placeholders put in as they are. */
+    const tHtml = (key, params, html) => {
+        const names = Object.keys(html || {});
+        const marks = Object.fromEntries(names.map((k, i) => [k, `\u0000${i}\u0000`]));
+        let s = text(window.t(key, { ...(params || {}), ...marks }));
+        names.forEach((k, i) => { s = s.split(`\u0000${i}\u0000`).join(html[k]); });
+        return s;
     };
     const HEX = /^#[0-9a-f]{6}$/i;
     const cleanHex = h => (HEX.test(String(h || '')) ? String(h).toLowerCase() : '#808080');
@@ -258,19 +271,17 @@
             if (!limit || limit === 'all') return { only: null };
             if (limit === 'range') {
                 const only = logic.rangeOnly(range);
-                return only ? { only } : { problem: 'The colour range takes in every colour, so it limits nothing. '
-                    + 'Narrow it under Colour range, or set "Only paint over" to everything.' };
+                return only ? { only } : { problem: window.t('colour.brush.range_all') };
             }
             if (limit === 'swatches') {
                 const ids = [...(swatches || [])].map(Number).filter(n => n > 0).sort((a, b) => a - b);
-                return ids.length ? { only: { swatches: ids } } : { problem: 'No model colours are selected. '
-                    + 'Select some under Model colours → filaments, or set "Only paint over" to everything.' };
+                return ids.length ? { only: { swatches: ids } } : { problem: window.t('colour.brush.no_swatches') };
             }
             const m = /^f:(\d+)$/.exec(String(limit));
             if (m) {
                 const n = Number(m[1]);
                 return n >= 1 && n <= filaments ? { only: { filament: n } }
-                    : { problem: 'That filament is gone (the filaments were numbered afresh). Choose again under "Only paint over".' };
+                    : { problem: window.t('colour.brush.gone') };
             }
             return { only: null };
         },
@@ -280,11 +291,10 @@
         replaceOnly(from, to, filaments) {
             const f = Number(from), t = Number(to);
             if (!(Number.isInteger(f) && f >= 1 && f <= filaments)) {
-                return { problem: 'Choose the colour to replace, under Replace.' };
+                return { problem: window.t('colour.brush.choose_replace') };
             }
             if (f === t) {
-                return { problem: 'Replace and With are the same colour, so nothing would change. '
-                    + 'Choose a different colour under With.' };
+                return { problem: window.t('colour.brush.same') };
             }
             return { only: { filament: f } };
         },
@@ -307,9 +317,9 @@
         /* The one switch for colours in the viewport. It shows the filaments once the
            colours are reduced, and before that the colours the model came with, if any. */
         viewSwitch(hasPaint, hasOwn) {
-            if (hasPaint) return { enabled: true, shows: 'paint', label: 'Show filament colours in the viewport' };
-            if (hasOwn) return { enabled: true, shows: 'own', label: 'Show the model\'s colours in the viewport' };
-            return { enabled: false, shows: null, label: 'Show filament colours in the viewport' };
+            if (hasPaint) return { enabled: true, shows: 'paint', label: window.t('colour.show_filaments') };
+            if (hasOwn) return { enabled: true, shows: 'own', label: window.t('colour.show_own') };
+            return { enabled: false, shows: null, label: window.t('colour.show_filaments') };
         },
 
         /* Whether a new state ticks the switch: a file just opened, new paint, or the
@@ -395,9 +405,8 @@
             const r = res || {};
             const stray = r.stray || {};
             const faces = Number(r.repainted) || Number(stray.faces) || 0;
-            const sides = Number(stray.sides) > 0 ? ' and on detail sides' : '';
-            return `Fixed ${faces.toLocaleString('en-US')} face${faces === 1 ? '' : 's'} in stray patches${sides}. `
-                + 'Undo takes it back.';
+            const said = window.t('colour.n_faces', { count: faces, n: whole(faces) });
+            return window.t(Number(stray.sides) > 0 ? 'colour.stray_done_sides' : 'colour.stray_done', { faces: said });
         },
 
         /* What Colour the details says when it changed something. */
@@ -405,16 +414,15 @@
             const r = res || {};
             const n = Number(r.details) || 0;
             const faces = Number(r.repainted) || 0;
-            const many = n === 1 ? 'detail' : 'details';
-            return `Coloured ${n.toLocaleString('en-US')} ${many} (${faces.toLocaleString('en-US')} face${faces === 1 ? '' : 's'}). `
-                + 'Click Pick details on the model to leave one out. Undo takes it all back.';
+            return window.t('colour.details_done', { details: window.t('colour.n_details', { count: n, n: whole(n) }),
+                faces: window.t('colour.n_faces', { count: faces, n: whole(faces) }) });
         },
 
         /* What a click on a detail says: left out, or coloured again. */
         toggleDone(res) {
             return res && res.left_out
-                ? 'That detail is back to how it was. Click it again to colour it. Undo takes the click back.'
-                : 'That detail is coloured again. Undo takes the click back.';
+                ? window.t('colour.toggle.left_out')
+                : window.t('colour.toggle.back');
         },
 
         /* ---- Colours from a picture ---- */
@@ -439,12 +447,12 @@
 
         /* The tooltip of "As in the picture": the most it can be, said as the choices are capped. */
         pictureCountTitle() {
-            return `Every colour the picture has, up to ${PICTURE_TOP}`;
+            return window.t('colour.picture.count_title', { top: PICTURE_TOP });
         },
 
         pictureCountLabel(n) {
             const c = logic.cleanPictureCount(n);
-            return c ? String(c) : 'As in the picture';
+            return c ? String(c) : window.t('colour.picture.as_in');
         },
 
         /* Whether the paint came from a picture, and so has a picture block to show. Hand
@@ -472,27 +480,28 @@
             const list = Array.isArray(notes) ? notes.map(n => String(n)) : [];
             const fit = Number(b.fit_iou);
             const measured = b.fit_iou != null && Number.isFinite(fit);
-            const fitText = measured ? `outline fit ${Math.round(fit * 100)}%` : 'outline fit not measured';
+            const fitText = measured ? window.t('colour.picture.fit', { value: Math.round(fit * 100) }) : window.t('colour.picture.fit_unknown');
             if (b.method === 'place') {
                 const at = list.findIndex(n => n.startsWith('Colours were placed from the picture'));
                 let detail = at >= 0 ? list[at] : '';
                 // The headline has the fit already: the rest of the engine's sentence is the news.
                 const m = /^Colours were placed from the picture: the model's outline agrees with the figure's to [\d.]+%, and the picture shows ([\d.]+%) of its surface\. ([\s\S]+)$/.exec(detail);
-                if (m) detail = `The picture shows ${m[1]} of the model. ${m[2]}`;
+                if (m) detail = window.t('colour.picture.shows_more', { share: m[1], rest: m[2] });
                 else if (!detail && Number.isFinite(Number(b.visible_share)) && b.visible_share != null) {
-                    detail = `The picture shows ${Math.round(Number(b.visible_share) * 100)}% of the model.`;
+                    detail = window.t('colour.picture.shows', {
+                        share: window.t('format.percent', { value: Math.round(Number(b.visible_share) * 100) }) });
                 }
-                return { kind: 'place', headline: `Placed where the picture shows them — ${fitText}`, detail, noteIndex: at };
+                return { kind: 'place', headline: window.t('colour.picture.placed', { fit: fitText }), detail, noteIndex: at };
             }
             const at = list.findIndex(n => n.includes('most alike colour of the picture'));
             const why = !measured ? '' : fit < PICTURE_MIN_FIT
-                ? ', too low to place them by where they are'
-                : ', but the model\'s own colours do not line up with the picture\'s';
+                ? window.t('colour.picture.too_low')
+                : window.t('colour.picture.not_lined_up');
             return {
                 kind: 'likeness',
-                headline: `Matched by likeness, not by place — ${fitText}${why}`,
+                headline: window.t('colour.picture.likeness', { fit: fitText, why }),
                 detail: at >= 0 ? list[at]
-                    : 'Each of the model\'s colours took the most alike colour of the picture, not the one in the same place.',
+                    : window.t('colour.picture.likeness_detail'),
                 noteIndex: at,
             };
         },
@@ -508,15 +517,16 @@
 
         /* The line under the overlay image. */
         pictureCaption() {
-            return 'Orange is the model\'s outline. Red: the figure where the model is not. Blue: the model where the figure is not.';
+            return window.t('colour.picture.caption');
         },
 
         /* The overlay image's alternative text. */
         pictureAlt(block) {
             const b = block || {};
             const fit = Number(b.fit_iou);
-            const fitText = b.fit_iou != null && Number.isFinite(fit) ? `, outline fit ${Math.round(fit * 100)}%` : '';
-            return `The picture ${b.file || ''} with the model's outline drawn over it${fitText}.`.replace(/ {2,}/g, ' ');
+            const known = b.fit_iou != null && Number.isFinite(fit);
+            return window.t(known ? 'colour.picture.alt_fit' : 'colour.picture.alt',
+                { file: b.file || '', value: known ? Math.round(fit * 100) : 0 }).replace(/ {2,}/g, ' ');
         },
 
         /* The picture's colours, for their swatches: largest first, as the engine sends them. */
@@ -526,15 +536,15 @@
                 const hex = cleanHex(c && c.hex);
                 const name = (c && c.name) || hex.toUpperCase();
                 const share = c && c.share_of_picture != null ? pct(c.share_of_picture) : '';
-                return { hex, name, share, label: share ? `${name}, ${share} of the figure` : name };
+                return { hex, name, share, label: share ? window.t('colour.picture.of_figure', { name, share }) : name };
             });
         },
 
         /* The heading over those swatches. */
         pictureColoursLead(block) {
             const n = block && Array.isArray(block.colours) ? block.colours.length : 0;
-            const from = block && block.file ? ` in ${block.file}` : '';
-            return `The ${n} colour${n === 1 ? '' : 's'}${from}`;
+            return block && block.file ? window.t('colour.picture.lead_in', { count: n, file: block.file })
+                : window.t('colour.picture.lead', { count: n });
         },
     };
 
@@ -663,8 +673,8 @@
         const plus = $('btnColourCountMore');
         plus.disabled = !more;
         plus.title = FL() ? FL().countMoreTitle(top, more) : (more
-            ? `Offer ${top + 1} filaments. More than your printer holds means swapping spools by hand.`
-            : `${MAX_COUNT} filaments is the most Meshwright can make.`);
+            ? window.t('filaments.count_more', { n: top + 1 })
+            : window.t('filaments.count_most', { max: MAX_COUNT }));
         // At the most there can be, the reason is said where it can be read, not only on hover.
         if (FL()) $('colourCountHint').textContent = FL().countHint(more);
         const holds = printerHolds();
@@ -706,7 +716,7 @@
                     b.classList.add('colour-picture-all');
                     b.title = logic.pictureCountTitle();
                 } else {
-                    b.setAttribute('aria-label', `${n} colours`);
+                    b.setAttribute('aria-label', window.t('colour.n_colours', { count: n }));
                     b.classList.add('row-next');
                     if ((i - 1) % cols === 0) b.classList.add('row-start');
                 }
@@ -771,15 +781,15 @@
         if (!printer) {
             clearTimeout(changesTimer);
             changesKey = 'no-printer';
-            changesBox(`<p class="hint">Choose your printer in Print check to see how often the filament changes. `
-                + `${printerLink('Choose printer')}</p>`);
+            changesBox(`<p class="hint">${text(window.t('colour.changes.no_printer'))} `
+                + `${printerLink(window.t('mix.source.choose_printer'))}</p>`);
             return;
         }
         if (printer.technology === 'resin') {
             clearTimeout(changesTimer);
             changesKey = 'resin';
-            changesBox(`<p class="hint">Your printer in Print check, the ${text(printer.name)}, is a resin printer, so `
-                + `there are no filament changes to count. ${printerLink('Change printer')}</p>`);
+            changesBox(`<p class="hint">${text(window.t('colour.changes.resin', { name: printer.name }))} `
+                + `${printerLink(window.t('common.change_printer'))}</p>`);
             return;
         }
         const unit = $('selUnit') ? $('selUnit').value : 'mm';
@@ -792,7 +802,7 @@
         changesKey = key;
         // Another model or another painting: the old answer is about something else.
         if (changesFor !== model) {
-            changesBox('<p class="hint">Counting the filament changes&hellip;</p>', { pending: true });
+            changesBox(`<p class="hint">${text(window.t('colour.changes.counting'))}</p>`, { pending: true });
         } else {
             $('colourChanges').classList.add('pending');
         }
@@ -819,8 +829,8 @@
         }
         changesFor = model;
         if (!res.success) {
-            changesBox(`<div class="ring-note">${text(res.error || 'The filament changes could not be counted.')} `
-                + 'Try again after the next change; if it keeps happening, the Console has the details.</div>');
+            changesBox(`<div class="ring-note">${text(res.error || window.t('colour.changes.failed'))} `
+                + `${text(window.t('colour.changes.try_again'))}</div>`);
             return;
         }
         showChanges(res.plan || {}, unit, printer.name);
@@ -858,10 +868,14 @@
                     + `${r.chip.spoolHex && r.chip.action !== 'ready' ? swatchHtml(r.chip.spoolHex, 'small') : ''}`
                     + `${text(r.chip.text)}</span>`
                 : '';
-            return `<li title="${text(r.name ? `Filament ${r.filament}: ${r.name}` : `Filament ${r.filament}`)}">`
+            const title = r.name ? window.t('colour.load.row_named', { n: r.filament, name: r.name })
+                : window.t('colour.load.row', { n: r.filament });
+            return `<li title="${text(title)}">`
                 + swatchHtml(r.hex)
-                + `<span class="load-what">Filament <span class="mono">${text(r.filament)}</span>`
-                + ` <span class="load-arrow" aria-label="goes in">&rarr;</span> ${text(r.label)}</span>`
+                + `<span class="load-what">${tHtml('colour.load.what', {}, {
+                    n: `<span class="mono">${text(r.filament)}</span>`,
+                    arrow: `<span class="load-arrow" aria-label="${text(window.t('colour.load.goes_in'))}">&rarr;</span>`,
+                    slot: text(r.label) })}</span>`
                 + chip + '</li>';
         }).join('');
         const action = said.action
@@ -883,8 +897,9 @@
         if (!said) return '';
         const side = s => `${swatchHtml(s.hex, 'small')}${text(s.name)}`;
         const most = said.most
-            ? `<p class="load-purge-most" title="Filament ${text(said.most.from.filament)} to filament ${text(said.most.to.filament)}">`
-                + `${text(said.most.lead)} from ${side(said.most.from)} &rarr; ${side(said.most.to)}: ${text(said.most.amount)}</p>`
+            ? `<p class="load-purge-most" title="${text(window.t('colour.purge.title', { from: said.most.from.filament, to: said.most.to.filament }))}">`
+                + tHtml(said.most.lead === 'All' ? 'filaments.purge.all' : 'filaments.purge.most', {},
+                    { from: side(said.most.from), to: side(said.most.to), amount: text(said.most.amount) }) + '</p>'
             : '';
         return `<div class="load-purge"><p>${text(said.line)}</p>${most}`
             + (said.note ? `<p class="hint">${text(said.note)}</p>` : '') + '</div>';
@@ -898,16 +913,16 @@
             const swatch = document.createElement('input');
             swatch.type = 'color';
             swatch.value = cleanHex(hex);
-            swatch.setAttribute('aria-label', `Filament you own, number ${i + 1}`);
-            swatch.title = 'Click to change this colour';
+            swatch.setAttribute('aria-label', window.t('colour.owned.aria', { n: i + 1 }));
+            swatch.title = window.t('colour.owned.change');
             // Edits in place: the list is not rebuilt while a colour is being picked.
             swatch.addEventListener('input', () => { prefs.owned[i] = swatch.value; savePrefs(); renderOwnedSpools(); });
             const remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'link';
             remove.innerHTML = '&times;';
-            remove.title = 'Remove this colour';
-            remove.setAttribute('aria-label', `Remove filament you own, number ${i + 1}`);
+            remove.title = window.t('colour.owned.remove');
+            remove.setAttribute('aria-label', window.t('colour.owned.remove_aria', { n: i + 1 }));
             remove.addEventListener('click', () => {
                 prefs.owned.splice(i, 1);
                 if (!prefs.owned.length) prefs.ownedOnly = false;
@@ -922,7 +937,7 @@
         $('chkColourOwned').checked = !!prefs.ownedOnly && prefs.owned.length > 0;
         $('btnColourAddOwned').disabled = prefs.owned.length >= MAX_OWNED;
         $('btnColourAddOwned').title = prefs.owned.length >= MAX_OWNED
-            ? `That is the most there is room for (${MAX_OWNED}).` : '';
+            ? window.t('colour.owned.full', { max: MAX_OWNED }) : '';
         renderOwnedSpools();
     }
 
@@ -954,9 +969,9 @@
         if (!spoolsUndo) return;
         const n = spoolsUndo.before.owned.length;
         $('colourOwnedUndoText').textContent = n
-            ? `Your own list of ${n} colour${n === 1 ? '' : 's'} was replaced by the spools in ${spoolsUndo.name}.`
-            : `The list is now the spools in ${spoolsUndo.name}.`;
-        $('btnColourOwnedUndo').textContent = n ? 'Put my list back' : 'Undo';
+            ? window.t('colour.owned.replaced', { count: n, name: spoolsUndo.name })
+            : window.t('colour.owned.now_spools', { name: spoolsUndo.name });
+        $('btnColourOwnedUndo').textContent = n ? window.t('colour.owned.put_back') : window.t('chrome.undo');
     }
 
     function useSpoolsAsOwned() {
@@ -965,7 +980,7 @@
         if (!list.length) return;
         const printer = printerNow();
         spoolsUndo = { before: { owned: prefs.owned.slice(), ownedOnly: !!prefs.ownedOnly }, after: list.slice(),
-            name: (printer && String(printer.name || '').trim()) || 'your printer' };
+            name: (printer && String(printer.name || '').trim()) || window.t('colour.your_printer') };
         prefs.owned = list;
         prefs.ownedOnly = true;
         savePrefs();
@@ -994,30 +1009,28 @@
     function renderSource() {
         const line = $('colourSource');
         line.classList.remove('missing');
-        if (!hasModel()) { line.textContent = 'Open a model to start.'; return; }
+        if (!hasModel()) { line.textContent = window.t('colour.source.open'); return; }
         if (api() && !bridge(wayFull() ? 'full_colour' : 'reduce_colours')) {
-            line.textContent = wayFull() ? FULL_MISSING : MISSING;
+            line.textContent = wayFull() ? FULL_MISSING() : MISSING();
             line.classList.add('missing');
             return;
         }
-        if (!colours) { line.textContent = 'Open a model with colours to start.'; return; }
+        if (!colours) { line.textContent = window.t('colour.source.open_colours'); return; }
         if (!colours.available) {
-            line.textContent = 'This model has no colours. Open one with a texture or vertex colours, '
-                + 'or load its colour image with "Load image and make PBR maps" in the Texture & PBR card.';
+            line.textContent = window.t('colour.source.none');
             line.classList.add('missing');
             return;
         }
-        const from = colours.source === 'texture' ? 'Colours come from the texture.'
-            : 'Colours come from the model\'s own colours.';
+        const from = colours.source === 'texture' ? window.t('colour.source.texture')
+            : window.t('colour.source.own');
         const n = palette().length;
         if (n && MX() && MX().isFull(paint())) {
-            line.textContent = `${from} Painted in full colour, with ${n} mixed colour${n === 1 ? '' : 's'}.`;
+            line.textContent = window.t('colour.source.full', { from, count: n });
         } else if (n) {
-            line.textContent = `${from} Painted with ${n} filament${n === 1 ? '' : 's'}.`;
+            line.textContent = window.t('colour.source.filaments', { from, count: n });
         } else if (own() && !$('chkColourShow').checked) {
             // Hidden by a shading mode, or by the switch: say so where the colours are described.
-            line.textContent = 'This model has its own colours, but they are hidden in the viewport. '
-                + 'Tick "Show the model\'s colours in the viewport" just below to see them again.';
+            line.textContent = window.t('colour.source.hidden');
         } else {
             line.textContent = from;
         }
@@ -1066,13 +1079,13 @@
                 const chip = document.createElement('span');
                 chip.className = 'colour-chip';
                 chip.style.background = cleanHex(entry.hex);
-                chip.title = `The model's colour here: ${cleanHex(entry.hex).toUpperCase()}`;
+                chip.title = window.t('colour.result.chip', { hex: cleanHex(entry.hex).toUpperCase() });
                 chip.setAttribute('aria-hidden', 'true');
                 const name = document.createElement('span');
                 name.className = 'colour-name';
                 const called = entry.name || cleanHex(entry.hex).toUpperCase();
                 name.innerHTML = `<b>${text(called)}</b><span class="share">${pct(entry.share)}</span>`;
-                name.title = `Colour ${slot}: ${called}, ${pct(entry.share)} of the surface`;
+                name.title = window.t('colour.result.colour_title', { slot, name: called, share: pct(entry.share) });
                 const readout = document.createElement('span');
                 readout.className = 'mix-readout';
                 readout.dataset.slot = slot;
@@ -1085,8 +1098,8 @@
             swatch.type = 'color';
             swatch.value = cleanHex(entry.hex);
             swatch.dataset.slot = slot;
-            swatch.setAttribute('aria-label', `Colour of filament ${slot}, now ${entry.name}. Change it to match your spool.`);
-            swatch.title = 'Change this to the colour of the spool you will load';
+            swatch.setAttribute('aria-label', window.t('colour.result.swatch_aria', { slot, name: entry.name }));
+            swatch.title = window.t('colour.result.swatch_tip');
             swatch.addEventListener('input', () => previewSwatch(slot, swatch.value));
             swatch.addEventListener('change', () => setColour(slot, swatch));
 
@@ -1096,18 +1109,18 @@
             const coversAll = fams.map(([f, s]) => `${f} ${pct(s)}`).join(', ');
             // A compact row has no second line: what it covers moves to the tooltip.
             const covers = fams.length > 1 && !compact
-                ? `<small title="${text(coversAll)}">covers `
-                  + `${text(fams.map(([f]) => f).join(', '))}</small>` : '';
+                ? `<small title="${text(coversAll)}">`
+                  + `${text(window.t('colour.result.covers', { list: fams.map(([f]) => f).join(', ') }))}</small>` : '';
             name.innerHTML = `<b>${text(entry.name)}</b><span class="share">${pct(entry.share)}</span>${covers}`;
             if (compact) {
-                name.title = `Filament ${slot}: ${entry.name}, ${pct(entry.share)} of the surface`
-                    + (fams.length > 1 ? `. Covers ${coversAll}.` : '');
+                name.title = window.t(fams.length > 1 ? 'colour.result.filament_title_covers' : 'colour.result.filament_title',
+                    { slot, name: entry.name, share: pct(entry.share), list: coversAll });
             }
 
             const merge = document.createElement('select');
-            merge.setAttribute('aria-label', `Print filament ${slot} (${entry.name}) in another filament instead`);
-            merge.title = 'Print this colour in another filament instead';
-            merge.innerHTML = '<option value="">Merge into…</option>' + list
+            merge.setAttribute('aria-label', window.t('colour.result.merge_aria', { slot, name: entry.name }));
+            merge.title = window.t('colour.result.merge_tip');
+            merge.innerHTML = `<option value="">${text(window.t('colour.result.merge_into'))}</option>` + list
                 .filter(o => Number(o.slot) !== slot)
                 .map(o => `<option value="${text(o.slot)}">${text(o.slot)} ${text(o.name)}</option>`).join('');
             merge.disabled = list.length < 2;
@@ -1145,8 +1158,8 @@
         // A file name can be long (Gemini_Generated_Image_504a139ee976ae33.jpeg): cut short
         // on the page, whole in the tooltip.
         const used = $('colourPictureUsed');
-        used.textContent = block && block.file ? `in use: ${block.file}` : '';
-        used.title = block && block.file ? `Colours taken from ${block.file}` : '';
+        used.textContent = block && block.file ? window.t('colour.picture.in_use', { file: block.file }) : '';
+        used.title = block && block.file ? window.t('colour.picture.taken_from', { file: block.file }) : '';
         $('colourPictureResult').classList.toggle('hidden', !block);
         if (!block) { pictureDrawn = ''; closePictureFit(); return; }
         const sig = logic.pictureSig(block);
@@ -1162,7 +1175,7 @@
         if (overlay) {
             if (img.getAttribute('src') !== overlay) img.src = overlay;
             img.alt = logic.pictureAlt(block);
-            $('btnColourPictureZoom').setAttribute('aria-label', `Show larger: ${img.alt}`);
+            $('btnColourPictureZoom').setAttribute('aria-label', window.t('colour.picture.larger', { alt: img.alt }));
             $('colourPictureCaption').textContent = logic.pictureCaption();
         } else {
             img.removeAttribute('src');
@@ -1196,7 +1209,7 @@
         const p = paint();
         const block = logic.pictureShows(p) ? p.picture : null;
         $('pictureFitTitle').textContent = block && block.file
-            ? `The model's outline over ${block.file}` : 'The model\'s outline over the picture';
+            ? window.t('colour.picture.over_file', { file: block.file }) : window.t('colour.picture.over');
         $('pictureFitCaption').textContent = logic.pictureCaption();
     }
     function openPictureFit() {
@@ -1226,16 +1239,16 @@
             const inks = mixFresh() && Array.isArray(mixAnswer.mix.inks) ? mixAnswer.mix.inks
                 : (Array.isArray(paint().inks) ? paint().inks : []);
             order.textContent = MX().fullLead(list.length, inks);
-            order.title = 'Export full colour, below, writes the mixes for your slicer.';
+            order.title = window.t('colour.order.full_tip');
             return;
         }
         if (isCompact()) {
             order.textContent = FL().orderLead(list.length, printerHolds());
         } else {
-            order.innerHTML = 'Load these in your printer in this order: '
-                + list.map(e => `<span class="mono">${text(e.slot)}</span> ${text(e.name)}`).join(', ') + '.';
+            order.innerHTML = tHtml('colour.order.load', {},
+                { list: list.map(e => `<span class="mono">${text(e.slot)}</span> ${text(e.name)}`).join(', ') });
         }
-        order.title = 'The exported 3MF paints with the slicer\'s filament 1, 2, 3… in this order.';
+        order.title = window.t('colour.order.tip');
     }
 
     /* Full colour chosen while the paint is from Reduce colours: one line instead of the result. */
@@ -1246,8 +1259,7 @@
         line.classList.toggle('hidden', !show);
         if (!show) return;
         const n = palette().length;
-        line.textContent = `The model is painted with ${n} filament${n === 1 ? '' : 's'} from Reduce colours. `
-            + 'Make full colour starts again from the model\'s own colours; Undo brings the filaments back.';
+        line.textContent = window.t('colour.full_before', { count: n });
     }
 
     /* The line where Use CMYK was: a pointer to Full colour, or, for a Full colour paint
@@ -1257,9 +1269,8 @@
         if (!line) return;
         const n = palette().length;
         line.textContent = MX() && MX().isFull(paint())
-            ? `This model is painted in full colour, with ${n} mixed colour${n === 1 ? '' : 's'}. To export the mixes, `
-                + 'choose Full colour above. Reduce colours paints it with single filaments instead.'
-            : 'To print many more colours by mixing cyan, magenta, yellow, white and black, choose Full colour above.';
+            ? window.t('colour.pointer.full', { count: n })
+            : window.t('colour.pointer.cmyk');
     }
 
     function updateExportNote() {
@@ -1272,9 +1283,8 @@
             note.classList.remove('hidden');
             note.classList.toggle('warn', !has);
             note.textContent = has
-                ? 'One file with the model\'s colours in it and no texture beside it. Bambu Studio and Creality Print '
-                    + 'ask which of your filaments to use for them as it opens.'
-                : 'This model has no colours to put in the file. Choose OBJ for the shape alone.';
+                ? window.t('colour.note.obj_colours')
+                : window.t('colour.note.no_colours');
             return;
         }
         if (!paint() || !hasModel()) { note.classList.add('hidden'); return; }
@@ -1285,24 +1295,18 @@
             const over = n > MAX_COUNT;
             note.classList.toggle('warn', over);
             note.textContent = over
-                ? `This model is painted in full colour with ${n} colours, more than the ${MAX_COUNT} filaments a `
-                    + 'plain 3MF can have. Export offers Export full colour instead, so the slicer mixes them.'
-                : `This model is painted in full colour with ${n} mixed colours. Export asks whether to save it `
-                    + 'for mixing (Export full colour) or as a plain 3MF with one spool per colour.';
+                ? window.t('colour.note.full_over', { n, max: MAX_COUNT })
+                : window.t('colour.note.full', { n });
             return;
         }
         if (fmt === '3mf') {
-            note.textContent = `Opens already painted in Bambu Studio or Orca Slicer, with the ${n} filaments `
-                + 'in the order shown under Colour printing.';
+            note.textContent = window.t('colour.note.3mf', { n });
         } else if (fmt === 'obj' || fmt === 'obj_colours') {
-            note.textContent = `OBJ keeps the ${n} filament colours for other programs. For Bambu Studio `
-                + 'or Orca Slicer, choose 3MF: it opens already painted.';
+            note.textContent = window.t('colour.note.obj', { n });
         } else if (fmt === 'stl') {
-            note.textContent = 'The STL remembers its colours for Meshwright only: open it here again and '
-                + 'they are back. Slicers do not read colour from an STL, so for the print choose 3MF.';
+            note.textContent = window.t('colour.note.stl');
         } else {
-            note.textContent = `${fmt.toUpperCase()} has no colour, so this file will be the shape only. `
-                + 'Choose 3MF to keep the filament colours.';
+            note.textContent = window.t('colour.note.other', { format: fmt.toUpperCase() });
         }
     }
 
@@ -1316,12 +1320,12 @@
         const can = !!bridge('full_colour');
         b.disabled = !ready || !can || !(colours && colours.available) || waiting;
         let title = '';
-        if (has && colours && !colours.available) title = FULL_NO_COLOURS;
-        else if (api() && !can) title = FULL_MISSING;
-        else if (waiting) title = 'Waiting for the printer\'s tools to be read. It takes a moment.';
-        else if (MX().isFull(paint())) title = 'Starts again from the model\'s own colours, with the filaments and Colours chosen above.';
+        if (has && colours && !colours.available) title = FULL_NO_COLOURS();
+        else if (api() && !can) title = FULL_MISSING();
+        else if (waiting) title = window.t('colour.full.waiting');
+        else if (MX().isFull(paint())) title = window.t('colour.full.again_tip');
         b.title = title;
-        if (!busy) b.textContent = MX().isFull(paint()) ? 'Make full colour again' : 'Make full colour';
+        if (!busy) b.textContent = MX().isFull(paint()) ? window.t('colour.full.again') : window.t('colour.full.make');
     }
 
     function updateButtons() {
@@ -1334,27 +1338,25 @@
         renderFullButton(ready);
         $('btnColourReduce').disabled = !ready || !(colours && colours.available);
         $('btnColourReduce').title = has && colours && !colours.available
-            ? 'This model has no colours to reduce.' : '';
+            ? window.t('colour.reduce.none') : '';
         $('btnWallCheck').disabled = !ready;
         $('btnWallThicken').disabled = !ready || !wallsThin;
         $('btnWallThicken').title = wallsThin ? ''
-            : 'Check the walls first. This is offered once a check finds walls that are too thin.';
+            : window.t('colour.walls.check_first');
         // Back to original colours sits beside Reduce, and only once there is paint to take off.
         $('btnColourClear').classList.toggle('hidden', !p);
         $('btnColourClear').disabled = !ready || !p;
-        if (!busy) $('btnColourReduce').textContent = p ? 'Reduce again' : 'Reduce colours';
+        if (!busy) $('btnColourReduce').textContent = p ? window.t('colour.reduce.again') : window.t('colour.reduce.go');
         if (p && colours.available) {
-            $('btnColourReduce').title = 'Starts again from the model\'s own colours. What you painted by hand '
-                + 'is kept as the colour you gave it.';
+            $('btnColourReduce').title = window.t('colour.reduce.again_tip');
         }
         // From a picture needs no colours of the model's own: the outline is enough to place them.
         const pictureButton = $('btnColourPicture');
         const canPicture = !!bridge('colours_from_picture');
         pictureButton.disabled = !ready || !canPicture;
-        pictureButton.title = api() && !canPicture ? PICTURE_MISSING
-            : (!has ? 'Open a model first.' : 'Choose the picture the model was made from. What you painted by hand '
-                + 'keeps its colour.');
-        if (!busy) pictureButton.textContent = 'From a picture…';
+        pictureButton.title = api() && !canPicture ? PICTURE_MISSING()
+            : (!has ? window.t('colour.open_first') : window.t('colour.picture.tip'));
+        if (!busy) pictureButton.textContent = window.t('colour.picture_go');
         const view = viewSwitch();
         const show = $('chkColourShow');
         show.disabled = !view.enabled;
@@ -1365,39 +1367,40 @@
         });
         const exportButton = $('btnExport');
         $('btnColourExport').disabled = !ready || !p || !exportButton || exportButton.disabled;
-        $('btnColourExport').title = p ? '' : 'Reduce the colours first.';
+        $('btnColourExport').title = p ? '' : window.t('colour.reduce_first');
 
         // The hand tools.
         const full = palette().length >= MAX_COUNT;
         $('btnColourAddFilament').disabled = !ready || !p || full;
         $('colourAddHex').disabled = !ready || !p || full;
         $('colourAddHint').textContent = full
-            ? `That is ${MAX_COUNT} filaments, the most Meshwright can make. Merge two to make room.`
-            : 'For a colour the model barely has, such as a red mouth.';
+            ? window.t('colour.add.full', { max: MAX_COUNT })
+            : window.t('colour.add.hint');
         document.querySelectorAll('#colourSwatchTarget button, #colourRangeTarget button, #colourBrushTarget button, '
             + '#colourDetailRaised button, #colourDetailCarved button')
             .forEach(b => { b.disabled = !p; });
         $('colourSwatches').querySelectorAll('button').forEach(b => { b.disabled = !p; });
 
         const n = picked.size;
-        const swatchTo = describeTarget(target.swatch);
+        const swatchTo = describeTarget(target.swatch, 'ins');
         $('btnColourSwatchApply').disabled = !ready || !n;
         if (!busy) {
             $('btnColourSwatchApply').textContent = n
-                ? `Print ${n} selected colour${n === 1 ? '' : 's'} ${target.swatch ? `in ${swatchTo}` : 'as first painted'}`
-                : 'Print the selected colours';
+                ? (target.swatch ? window.t('colour.swatch.apply_in', { count: n, target: swatchTo })
+                    : window.t('colour.swatch.apply_back', { count: n }))
+                : window.t('colour.swatch.apply');
         }
-        $('btnColourSwatchApply').title = n ? '' : 'Click colours in the list above to select them first.';
+        $('btnColourSwatchApply').title = n ? '' : window.t('colour.swatch.select_first');
         $('btnColourSwatchClear').disabled = !n;
 
         const rangeOnly = logic.rangeOnly(prefs.range);
         $('btnColourRangeApply').disabled = !ready || !rangeOnly;
         $('btnColourRangeApply').title = rangeOnly ? ''
-            : 'This range takes in every colour. Narrow the hue, strength or brightness first.';
+            : window.t('colour.range.all');
 
         $('btnColourBrush').disabled = !has || !p || !viewer();
         $('btnColourBrush').setAttribute('aria-pressed', brushOn ? 'true' : 'false');
-        $('btnColourBrush').textContent = brushOn ? 'Stop painting' : 'Paint on model';
+        $('btnColourBrush').textContent = brushOn ? window.t('colour.brush.stop') : window.t('colour.brush.start');
         $('btnColourTidy').disabled = !ready || !p;
         updateShapeButtons(has, ready, p);
         // Export full colour waits while the paint is being changed.
@@ -1551,14 +1554,12 @@
                 toolsRevert = true;
                 // The engine's own sentence is a rule, already saying what to do; only an
                 // unexplained failure points at the Console.
-                toolsError = said || `That change could not be saved${why}. Try it again. `
-                    + 'If it keeps happening, the Console has the details.';
+                toolsError = said || window.t('colour.tools.not_saved', { why });
             } else {
                 toolsState = { printerId, tools: null, confirmed: null, custom: false, warnings: [],
                     loading: false, saving: false, failed: true };
-                toolsError = `${said || `The tools of this printer could not be read${why}.`} `
-                    + 'Mixing uses the inks below for now. To try again, choose One filament per colour above, '
-                    + 'then Full colour.';
+                toolsError = `${said || window.t('colour.tools.not_read', { why })} `
+                    + window.t('colour.tools.inks_for_now');
             }
         } else {
             toolsState = {
@@ -1582,7 +1583,7 @@
         if (!L || !printer || !t || t.printerId !== printer.id || (!t.tools && !reset)) return;
         const fn = bridge('set_cmyk_tools');
         if (!fn) {
-            toolsError = MIX_MISSING;
+            toolsError = MIX_MISSING();
             renderMixTools();
             return;
         }
@@ -1688,7 +1689,7 @@
         }
         const fn = bridge('mix_preview');
         if (!fn) {
-            if (api() && mixError !== MIX_MISSING) { mixError = MIX_MISSING; renderMix(); }
+            if (api() && mixError !== MIX_MISSING()) { mixError = MIX_MISSING(); renderMix(); }
             return;
         }
         // The printer's tools come first: read once per printer, and a change to them is
@@ -1746,10 +1747,8 @@
             // The engine's own words already say what to do; anything else gets a way out.
             const said = String((res && res.error) || '').trim();
             const why = res && res.thrown ? ` (${res.thrown})` : '';
-            const what = src.use === 'tools' ? 'a tool' : 'an ink';
-            const fallback = `The mixes could not be worked out${why}. Try changing ${what}, or choose One filament `
-                + 'per colour above and then Full colour again.';
-            mixError = `${said || fallback} If it keeps happening, the Console has the details.`;
+            const fallback = window.t(src.use === 'tools' ? 'colour.mix.failed_tool' : 'colour.mix.failed_ink', { why });
+            mixError = `${said || fallback} ${window.t('colour.keeps_happening')}`;
             renderMix();
             return;
         }
@@ -1847,11 +1846,12 @@
 
         const t = toolsState && toolsState.printerId === printer.id ? toolsState : null;
         const tools = t && t.tools;
-        $('colourToolsLabel').textContent = `Tools on the ${printer.name || 'chosen printer'}`;
+        $('colourToolsLabel').textContent = printer.name ? window.t('colour.tools.label', { name: printer.name })
+            : window.t('colour.tools.label_chosen');
         const summary = $('colourToolsSummary');
         if (!tools) {
             summary.className = 'mix-tools-summary pending';
-            summary.textContent = t && t.failed ? 'The tools could not be read.' : 'Reading the printer\'s tools…';
+            summary.textContent = t && t.failed ? window.t('colour.tools.read_failed') : window.t('colour.tools.reading');
             summary.classList.toggle('hidden', !!(t && t.failed));
             summary.removeAttribute('title');
         } else {
@@ -1876,13 +1876,13 @@
         + '<button type="button" class="link" data-move="1">&darr;</button></span>';
 
     function labelMoves(li, i, count, what, kind) {
-        const where = kind === 'tool' ? n => `tool ${n}` : n => `place ${n}`;
         li.querySelectorAll('[data-move]').forEach(b => {
             const step = Number(b.dataset.move);
             const to = i + step;
             const can = to >= 0 && to < count;
             b.disabled = !can;
-            const said = can ? `Move ${what} to ${where(to + 1)}` : (step < 0 ? 'Already first' : 'Already last');
+            const said = can ? window.t(kind === 'tool' ? 'colour.move.tool' : 'colour.move.ink', { ...what, to: to + 1 })
+                : window.t(step < 0 ? 'colour.move.first' : 'colour.move.last');
             b.title = said;
             b.setAttribute('aria-label', said);
         });
@@ -1932,19 +1932,19 @@
             const select = li.querySelector('select');
             if (select.value !== slot.role) select.value = slot.role;
             select.title = L.roleTitle(slot.role);
-            select.setAttribute('aria-label', `What tool ${i + 1} holds`);
+            select.setAttribute('aria-label', window.t('colour.tools.what_aria', { n: i + 1 }));
             const swatch = li.querySelector('input');
             if (toolsRevert || document.activeElement !== swatch) swatch.value = cleanHex(slot.hex);
             swatch.disabled = !colour;
             swatch.tabIndex = colour ? 0 : -1;
             swatch.setAttribute('aria-hidden', colour ? 'false' : 'true');
-            swatch.setAttribute('aria-label', `Colour of tool ${i + 1}: ${name}. Change it to the colour of its spool.`);
-            swatch.title = `${name}. Click to change it to the colour of the spool in tool ${i + 1}.`;
+            swatch.setAttribute('aria-label', window.t('colour.tools.swatch_aria', { n: i + 1, name }));
+            swatch.title = window.t('colour.tools.swatch_tip', { n: i + 1, name });
             const label = li.querySelector('.mix-tool-name');
             const code = colour ? (ink && ink.code) || slot.code || '' : '';
             label.innerHTML = text(name) + (code ? `<span class="mix-code">${text(code)}</span>` : '');
             label.title = colour ? name : `${name}. ${L.roleTitle(slot.role)}`;
-            labelMoves(li, i, tools.slots.length, `what tool ${i + 1} holds (${name})`, 'tool');
+            labelMoves(li, i, tools.slots.length, { n: i + 1, name }, 'tool');
         });
         toolsRevert = false;
     }
@@ -2012,9 +2012,9 @@
         const tools = mixSource().use === 'tools';
         const button = $('btnColourTopsUse');
         button.title = tools
-            ? `Number the tools ${said.names.join(', ')}. You then move the spools on the printer to match.`
-            : `Put the filaments in the order ${said.names.join(', ')}: the export numbers them this way.`;
-        button.setAttribute('aria-label', `Use the order ${said.names.join(', ')}`);
+            ? window.t('colour.tops.tools_tip', { names: said.names.join(', ') })
+            : window.t('colour.tops.inks_tip', { names: said.names.join(', ') });
+        button.setAttribute('aria-label', window.t('colour.tops.aria', { names: said.names.join(', ') }));
     }
 
     /* The inks as the engine named them, when the last answer is about these inks. */
@@ -2046,22 +2046,22 @@
         const few = inks.length <= L.MIN_INKS;
         list.querySelectorAll('li').forEach((li, i) => {
             const ink = inks[i];
-            const name = ink.name ? L.inkName(ink) : 'This filament';
+            const name = ink.name ? L.inkName(ink) : window.t('colour.ink.this');
             const code = ink.code || '…';
             const swatch = li.querySelector('input');
             if (document.activeElement !== swatch) swatch.value = cleanHex(ink.hex);
-            swatch.setAttribute('aria-label', `Ink ${i + 1}: ${name}. Change it to the colour of your spool.`);
-            swatch.title = `${name} (${code}). Click to change it to the colour of your spool.`;
+            swatch.setAttribute('aria-label', window.t('colour.ink.aria', { n: i + 1, name }));
+            swatch.title = window.t('colour.ink.tip', { name, code });
             li.querySelector('.mix-code').textContent = code;
             const remove = li.querySelector('[data-remove]');
             remove.disabled = few;
-            remove.title = few ? `Mixing needs at least ${L.MIN_INKS} filaments.` : `Remove ${name}`;
-            remove.setAttribute('aria-label', `Remove ink ${i + 1}, ${name}`);
-            labelMoves(li, i, inks.length, `${name}`, 'ink');
+            remove.title = few ? window.t('colour.ink.few', { min: L.MIN_INKS }) : window.t('colour.ink.remove', { name });
+            remove.setAttribute('aria-label', window.t('colour.ink.remove_aria', { n: i + 1, name }));
+            labelMoves(li, i, inks.length, { name: `${name}` }, 'ink');
         });
         const full = inks.length >= L.MAX_INKS;
         $('btnColourInkAdd').disabled = full;
-        $('btnColourInkAdd').title = full ? `${L.MAX_INKS} filaments is the most mixing can use.` : 'Add another filament to mix with';
+        $('btnColourInkAdd').title = full ? window.t('colour.ink.most', { max: L.MAX_INKS }) : window.t('colour.ink.add_tip');
         $('btnColourInksReset').classList.toggle('hidden', L.isDefault(prefs.mix.inks));
     }
 
@@ -2094,8 +2094,8 @@
         renderMixDistance();
         if (mixView !== 'asked' && !fresh) {
             hint.textContent = mixError
-                ? 'The model shows its own colours: the mixes could not be worked out (the reason is below).'
-                : 'Working out the mixes… The model shows its own colours until then.';
+                ? window.t('colour.view.failed')
+                : window.t('colour.view.working');
         } else {
             const key = mixView === 'reach' && out ? '<span class="mix-view-key" aria-hidden="true"></span> ' : '';
             const cal = calNow();
@@ -2135,8 +2135,8 @@
         $('colourMixDistanceValue').textContent = said;
         range.setAttribute('aria-valuetext', said);
         range.title = prefs.mix.seen_mm
-            ? `${said}. How far away the model is seen from: the stripes of each mix blend into one colour further off.`
-            : `${said}: zoom in to see the layers of each mix. Move right to see them as your eye would from a distance.`;
+            ? window.t('colour.distance.far_tip', { said })
+            : window.t('colour.distance.zoom_tip', { said });
     }
 
     /* The slider moved: the shader's distance changes (no engine call), the words follow. */
@@ -2169,7 +2169,7 @@
         if (!mixFresh()) {
             box.classList.add('pending');
             // An answer about the colours just before stays readable while the next is worked out.
-            if (!box.innerHTML || mixError) box.innerHTML = mixError ? '' : '<div class="mix-line">Working out the mixes…</div>';
+            if (!box.innerHTML || mixError) box.innerHTML = mixError ? '' : `<div class="mix-line">${text(window.t('colour.mix.working'))}</div>`;
             return;
         }
         const said = MX().summary(mixAnswer.mix, palette());
@@ -2215,7 +2215,7 @@
         const said = L.exportShows(printerNow(), mixSource(), prefs.mix.inks);
         if (said.show && api() && !bridge('export_full_colour') && !bridge('mixing_card')) {
             // An older desktop part: one line says so instead of buttons that cannot work.
-            return { show: true, ready: false, note: MIX_EXPORT_MISSING, missing: true };
+            return { show: true, ready: false, note: MIX_EXPORT_MISSING(), missing: true };
         }
         return said;
     }
@@ -2283,7 +2283,7 @@
             // Greyed out, its tooltip says why rather than what it would do.
             if (!matchedOpt.dataset.title) matchedOpt.dataset.title = matchedOpt.title;
             matchedOpt.title = backing.matched.enabled ? matchedOpt.dataset.title
-                : `Not available here: ${backing.matched.why}.`;
+                : window.t('colour.backing.not_here', { why: backing.matched.why });
         }
         put('selMixBacking', backing.value);
         put('selMixSegment', s.segment_mm);
@@ -2296,7 +2296,7 @@
         const canExport = !!bridge('export_full_colour');
         // The export alone missing (a desktop part that has the card but not this): said
         // beside the button that cannot work.
-        const noteText = said.note || (api() && !canExport && !said.missing ? MIX_EXPORT_MISSING : '');
+        const noteText = said.note || (api() && !canExport && !said.missing ? MIX_EXPORT_MISSING() : '');
         const note = $('colourMixExportNote');
         note.textContent = noteText;
         note.classList.toggle('hidden', !noteText);
@@ -2305,15 +2305,14 @@
         const full = $('btnFullExport'), card = $('btnMixCard');
         full.disabled = !can || !canExport;
         card.disabled = !said.ready || !!mixExporting || !bridge('mixing_card');
-        full.textContent = mixExporting === 'full' ? 'Exporting…' : 'Export full-colour 3MF…';
-        card.textContent = mixExporting === 'card' ? 'Making the card…' : 'Make calibration card…';
+        full.textContent = mixExporting === 'full' ? window.t('colour.export.busy') : window.t('colour.export.go');
+        card.textContent = mixExporting === 'card' ? window.t('colour.card.busy') : window.t('colour.card.go');
         full.title = said.ready && canExport
-            ? (method === 'bands' ? 'Save a 3MF that prints each mixed colour as thin bands of your filaments'
-                : (method === 'dither' ? 'Save a 3MF that prints each mixed colour as small patches of your filaments'
-                    : (method === 'prusa' ? 'Save a 3MF whose colours open as mixed extruders in PrusaSlicer'
-                        : 'Save a 3MF whose colours open as mixed filaments in Bambu Studio')))
+            ? window.t(method === 'bands' ? 'colour.export.tip_bands'
+                : (method === 'dither' ? 'colour.export.tip_dither'
+                    : (method === 'prusa' ? 'colour.export.tip_prusa' : 'colour.export.tip_mixed')))
             : (noteText || '');
-        card.title = said.ready ? 'Save a card of small test tiles, one for each mix, to print first and compare'
+        card.title = said.ready ? window.t('colour.card.tip')
             : (said.note || '');
         const failed = mixExportError && L.exportBelongs(mixExportErrorTab, tabNow) ? mixExportError : '';
         $('colourMixExportError').innerHTML = failed ? `<div class="ring-note">${text(failed)}</div>` : '';
@@ -2331,7 +2330,7 @@
         box.classList.toggle('hidden', !r);
         if (!r) { box.innerHTML = ''; return; }
         box.innerHTML = `<div class="mix-export-title"><b>${text(r.title)}</b>`
-            + `<button type="button" class="link" data-dismiss title="Hide this. The file stays where you saved it.">Hide</button></div>`
+            + `<button type="button" class="link" data-dismiss title="${text(window.t('colour.export.hide_tip'))}">${text(window.t('res.hide'))}</button></div>`
             + (r.file ? `<div class="mix-export-file" title="${text(r.path)}">${text(r.file)}</div>` : '')
             + (r.lines.length ? `<ul class="mix-export-facts">${r.lines.map(l => `<li>${text(l)}</li>`).join('')}</ul>` : '')
             + (r.steps.length
@@ -2416,7 +2415,7 @@
         const fn = bridge(name);
         if (!L || mixExporting || (kind === 'full' && busy)) return;
         if (!fn) {
-            mixExportError = api() ? MIX_EXPORT_MISSING : 'Meshwright is still starting. Try again in a moment.';
+            mixExportError = api() ? MIX_EXPORT_MISSING() : window.t('colour.starting');
             mixExportErrorTab = '';
             renderMixExport();
             return;
@@ -2432,7 +2431,7 @@
         mixExportError = '';
         renderMixExport();
         updateButtons();
-        if (app().setStatus) app().setStatus(kind === 'card' ? 'Making the calibration card…' : 'Exporting the full-colour 3MF…');
+        if (app().setStatus) app().setStatus(window.t(kind === 'card' ? 'colour.status.making_card' : 'colour.status.exporting'));
         let res;
         try {
             // '' as the path: the desktop part asks where to save, as Export does.
@@ -2453,12 +2452,13 @@
             mixExportError = L.exportError(res, kind);
             mixExportErrorTab = tab;
             if (app().setStatus) {
-                app().setStatus(`${kind === 'card' ? 'The calibration card' : 'Export full colour'}: that did not work, `
-                    + 'see Colour printing for why', 'error', 5000);
+                app().setStatus(window.t(kind === 'card' ? 'colour.status.card_failed' : 'colour.status.export_failed'), 'error', 5000);
             }
         } else {
             const kept = keepExportResult(tab, L.exportResult(res, kind, s.backing));
-            if (app().setStatus) app().setStatus(`Saved ${kept.file || 'the file'}`, 'ok', 4000);
+            if (app().setStatus) {
+                app().setStatus(kept.file ? window.t('colour.status.saved', { file: kept.file }) : window.t('colour.status.saved_file'), 'ok', 4000);
+            }
         }
         renderMixExport();
         updateButtons();
@@ -2494,7 +2494,7 @@
     async function exportFull() {
         const L = MX();
         if (!L || !hasModel() || !L.isFull(paint())) {
-            return { done: false, why: 'This model is no longer painted in full colour. Make full colour under Colour printing, then export again.' };
+            return { done: false, why: window.t('colour.export.not_full') };
         }
         showCard();
         if (!wayFull()) setWay('full');
@@ -2504,7 +2504,7 @@
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         if (busy || mixExporting) {
-            return { done: false, why: 'Colour printing is busy. When it finishes, press Export full-colour 3MF under Full colour.' };
+            return { done: false, why: window.t('colour.export.busy_card') };
         }
         const said = exportShows();
         const block = $('colourMixExport');
@@ -2513,13 +2513,11 @@
             showCard(block);
             let why = said.note || '';
             if (printer && printer.technology === 'resin') {
-                why = 'Your printer is a resin printer, which prints one material, so it cannot mix colours. '
-                    + 'Choose a filament printer in Print check, then export again.';
+                why = window.t('colour.export.resin');
             } else if (mixSource().use === 'wait') {
-                why = 'Your printer\'s tools are still being read. In a moment, press Export full-colour 3MF under Full colour.';
+                why = window.t('colour.export.tools_wait');
             } else if (!why) {
-                why = 'Your printer needs at least two colour tools to mix with. Set them under Full colour, '
-                    + 'then press Export full-colour 3MF.';
+                why = window.t('colour.export.two_tools');
             }
             return { done: false, why };
         }
@@ -2594,7 +2592,7 @@
         const open = $('btnMixCalOpen'), forget = $('btnMixCalForget');
         if (!any) {
             status.className = 'mix-cal-status near';
-            status.textContent = CAL_MISSING;
+            status.textContent = CAL_MISSING();
             open.classList.add('hidden');
             forget.classList.add('hidden');
             $('colourMixCalCard').classList.add('hidden');
@@ -2609,7 +2607,7 @@
         forget.disabled = !!calBusy;
         open.classList.toggle('hidden', !canRead);
         open.disabled = !!calBusy;
-        open.textContent = calBusy === 'read' ? 'Opening the card…' : 'Calibrate from your printed card…';
+        open.textContent = calBusy === 'read' ? window.t('colour.cal.opening') : window.t('colour.cal_open');
         $('colourMixCalError').innerHTML = calError ? `<div class="ring-note">${text(calError)}</div>` : '';
         renderCalCard();
     }
@@ -2630,8 +2628,8 @@
         const mismatch = calCard.matches === false;
         why.classList.toggle('hidden', !mismatch);
         why.textContent = mismatch
-            ? `${String(calCard.why || '').trim() || 'This card was printed with other filaments than the ones mixed now.'} `
-                + 'You can still fit it to see how close it comes, but it cannot be used for these filaments.'
+            ? `${String(calCard.why || '').trim() || window.t('colour.cal.other_filaments')} `
+                + window.t('colour.cal.still_fit')
             : '';
         renderCalRows();
         renderCalCounts();
@@ -2650,16 +2648,16 @@
             // (position, predicted swatch, recipe under them) and the measured colour.
             body.innerHTML = tiles.map(t => {
                 const label = t.label || '';
-                const kind = t.inks >= 2 ? 'mixed' : 'single filament';
+                const kind = window.t(t.inks >= 2 ? 'colour.cal.kind_mixed' : 'colour.cal.kind_single');
                 return `<tr data-pos="${text(t.pos)}" class="${t.inks >= 2 ? 'mixed' : 'pure'}">`
                     + `<th scope="row"><span class="mono">${text(t.pos)}</span> `
                     + `<span class="mix-cal-swatch" style="background:${cleanHex(t.predicted_hex)}" `
-                    + `title="Predicted ${text(String(t.predicted_hex || '').toUpperCase())}"></span>`
+                    + `title="${text(window.t('colour.cal.predicted', { hex: String(t.predicted_hex || '').toUpperCase() }))}"></span>`
                     + `<span class="mix-cal-recipe" title="${text(`${label} (${kind})`)}">${text(label)}</span></th>`
                     + '<td class="mix-cal-measure">'
-                    + `<input type="color" aria-label="Pick the measured colour of tile ${text(t.pos)}, ${text(label)}">`
+                    + `<input type="color" aria-label="${text(window.t('colour.cal.pick_aria', { pos: t.pos, label }))}">`
                     + `<input type="text" class="mono" maxlength="9" placeholder="#RRGGBB" spellcheck="false" autocomplete="off" `
-                    + `aria-label="Measured colour of tile ${text(t.pos)}, ${text(label)}, as #RRGGBB"></td></tr>`;
+                    + `aria-label="${text(window.t('colour.cal.type_aria', { pos: t.pos, label }))}"></td></tr>`;
             }).join('');
             body.dataset.sig = sig;
         }
@@ -2676,8 +2674,8 @@
             tr.classList.toggle('unset', !hex);
             const bad = !!raw.trim() && !hex;
             box.setAttribute('aria-invalid', bad ? 'true' : 'false');
-            box.title = bad ? 'This is not a colour. Write it as #RRGGBB, or clear it.'
-                : (hex && exact[pos] ? `Pasted as ${exact[pos]}: the fit gets that reading exactly.` : '');
+            box.title = bad ? window.t('colour.cal.not_colour')
+                : (hex && exact[pos] ? window.t('colour.cal.pasted_as', { value: exact[pos] }) : '');
             picker.disabled = box.disabled = calBusy === 'fit' || calBusy === 'save';
         });
     }
@@ -2692,7 +2690,7 @@
         $('colourMixCalCount').textContent = `${L.countLine(calCard.tiles, typed, least)}${st.why ? ` ${st.why}` : ''}`;
         const fit = $('btnMixCalFit');
         fit.disabled = !st.enabled;
-        fit.textContent = calBusy === 'fit' ? 'Fitting…' : 'Fit';
+        fit.textContent = calBusy === 'fit' ? window.t('colour.cal.fitting') : window.t('colour.cal.fit');
         $('btnMixCalClear').disabled = !!calBusy || !st.count.total && !st.count.invalid.length;
         const key = L.measuredKey(calCard.path, L.measuredToSend(calCard.tiles, typed, calExactNow()));
         const shown = calFit && calFit.path === calCard.path ? calFit : null;
@@ -2702,10 +2700,10 @@
         const btn = $('btnMixCalUse');
         btn.classList.toggle('hidden', !use.show);
         btn.disabled = !use.enabled;
-        btn.textContent = calBusy === 'save' ? 'Keeping it…' : 'Use this calibration';
+        btn.textContent = calBusy === 'save' ? window.t('colour.cal.keeping') : window.t('colour.cal.use');
         const note = $('colourMixCalUseNote');
         const kept = shown && !stale && shown.res && shown.res.saved;
-        const words = kept ? 'This calibration is in use: the mixes, the export and new cards now predict with it.'
+        const words = kept ? window.t('colour.cal.in_use')
             : (!stale && use.why) || '';
         note.textContent = words;
         note.classList.toggle('hidden', !words);
@@ -2723,16 +2721,16 @@
         const said = L.fitLines(shown.res);
         const tiles = L.fitTiles(shown.res);
         const sw = h => (h ? `<span class="mix-cal-swatch" style="background:${cleanHex(h)}" title="${text(h.toUpperCase())}"></span>`
-            : '<span class="mix-cal-swatch none" title="Not measured"></span>');
-        const dE = v => (v == null ? '–' : v.toFixed(1));
+            : `<span class="mix-cal-swatch none" title="${text(window.t('colour.cal.not_measured'))}"></span>`);
+        const dE = v => (v == null ? '–' : dot(v.toFixed(1)));
         box.className = `mix-cal-result ${said.tone}`;
-        box.innerHTML = `<div class="mix-export-title"><b>Fit result</b></div>`
+        box.innerHTML = `<div class="mix-export-title"><b>${text(window.t('colour.cal.result'))}</b></div>`
             + `<div class="mix-cal-verdict">${text(said.verdict)}</div>`
             + (said.lines.length ? `<ul class="mix-export-facts">${said.lines.map(l => `<li>${text(l)}</li>`).join('')}</ul>` : '')
             + (tiles.length
-                ? '<details class="colour-sub mix-cal-tiles"><summary>Each tile</summary>'
-                    + '<div class="mix-cal-table-wrap"><table class="mix-cal-table"><thead><tr><th scope="col">Tile</th>'
-                    + '<th scope="col">Predicted, measured, fitted</th><th scope="col">ΔE before, after</th></tr></thead><tbody>'
+                ? `<details class="colour-sub mix-cal-tiles"><summary>${text(window.t('colour.cal.each_tile'))}</summary>`
+                    + `<div class="mix-cal-table-wrap"><table class="mix-cal-table"><thead><tr><th scope="col">${text(window.t('colour.cal.tile'))}</th>`
+                    + `<th scope="col">${text(window.t('colour.cal.columns'))}</th><th scope="col">${text(window.t('colour.cal.delta'))}</th></tr></thead><tbody>`
                     + tiles.map(t => `<tr><th scope="row" class="mono" title="${text(t.label)}">${text(t.pos)}</th>`
                         + `<td class="mix-cal-swatches">${sw(t.predicted)} ${sw(t.measured)} ${sw(t.fitted)}</td>`
                         + `<td class="mono">${dE(t.before)} → ${dE(t.after)}</td></tr>`).join('')
@@ -2747,7 +2745,7 @@
         const fn = bridge('read_mixing_card');
         if (!L) return;
         if (!fn) {
-            if (!quiet) { calError = api() ? CAL_MISSING : 'Meshwright is still starting. Try again in a moment.'; renderCalibration(); }
+            if (!quiet) { calError = api() ? CAL_MISSING() : window.t('colour.starting'); renderCalibration(); }
             return;
         }
         if (calBusy && !quiet) return;
@@ -2769,8 +2767,8 @@
         if (seq !== calSeq || (res && (res.canceled || res.stale))) { renderCalibration(); return; }
         if (!res || !res.success) {
             if (!quiet) {
-                calError = L.calibrationError(res, 'Reading the card');
-                if (app().setStatus) app().setStatus('Calibrating: the card could not be read, see Colour printing for why', 'error', 5000);
+                calError = L.calibrationError(res, window.t('colour.cal.reading'));
+                if (app().setStatus) app().setStatus(window.t('colour.status.card_unread'), 'error', 5000);
             } else if (calCard) {
                 calCard.readWith = readWith;     // not asked again in a loop; the next change asks
             }
@@ -2841,9 +2839,8 @@
         calTyped.set(calCard.path, typed);
         calExact.set(calCard.path, exact);
         calPasteErrors = parsed.errors.slice(0, 5);
-        $('colourMixCalPasteNote').textContent = `Filled in ${values.length === 1 ? '1 tile' : `${values.length} tiles`}.`
-            + (parsed.errors.length ? ` ${parsed.errors.length === 1 ? '1 line was' : `${parsed.errors.length} lines were`} `
-                + 'left out (below).' : '');
+        $('colourMixCalPasteNote').textContent = window.t('colour.cal.filled', { count: values.length })
+            + (parsed.errors.length ? ` ${window.t('colour.cal.left_out', { count: parsed.errors.length })}` : '');
         $('colourMixCalPasteErrors').innerHTML = calPasteErrors.length
             ? `<ul class="colour-notes">${calPasteErrors.map(e => `<li>${text(e)}</li>`).join('')}</ul>` : '';
         renderCalRows(true);
@@ -2855,7 +2852,7 @@
         const L = MX();
         const fn = bridge('fit_mixing_calibration');
         if (!L || !calCard || calBusy) return;
-        if (!fn) { calError = CAL_MISSING; renderCalibration(); return; }
+        if (!fn) { calError = CAL_MISSING(); renderCalibration(); return; }
         const typed = calTypedNow();
         if (!save && !L.fitState({ tiles: calCard.tiles, typed, minMixed: calCard.min_mixed }).enabled) return;
         const measured = L.measuredToSend(calCard.tiles, typed, calExactNow());
@@ -2865,7 +2862,7 @@
         calBusy = save ? 'save' : 'fit';
         calError = '';
         renderCalibration();
-        if (app().setStatus) app().setStatus(save ? 'Keeping the calibration…' : 'Fitting the mixing model to your card…');
+        if (app().setStatus) app().setStatus(window.t(save ? 'colour.status.keeping_cal' : 'colour.status.fitting'));
         let res;
         try {
             res = await fn(path, measured, pid, !!save);
@@ -2877,9 +2874,9 @@
         if (res && res.stale) { if (app().setStatus) app().setStatus(''); renderCalibration(); return; }
         if (!res || !res.success || (save && res.saved === false)) {
             calError = res && res.success
-                ? 'The calibration was not kept. Fit again, then press Use this calibration.'
-                : L.calibrationError(res, save ? 'Keeping the calibration' : 'The fit');
-            if (app().setStatus) app().setStatus('Calibrating: that did not work, see Colour printing for why', 'error', 5000);
+                ? window.t('colour.cal.not_kept')
+                : L.calibrationError(res, window.t(save ? 'colour.cal.keeping_what' : 'colour.cal.the_fit'));
+            if (app().setStatus) app().setStatus(window.t('colour.status.cal_failed'), 'error', 5000);
             renderCalibration();
             return;
         }
@@ -2888,12 +2885,12 @@
         if (save) {
             // Every prediction changes: the mixes are asked for again with the calibration.
             calEpoch++;
-            if (app().setStatus) app().setStatus('Calibration kept: the mixes now predict with it', 'ok', 4000);
+            if (app().setStatus) app().setStatus(window.t('colour.status.cal_kept'), 'ok', 4000);
             renderMix();
             scheduleMix();
             followMixView();
         } else if (app().setStatus) {
-            app().setStatus('Fitted: the result is in Colour printing', 'ok', 3000);
+            app().setStatus(window.t('colour.status.fitted'), 'ok', 3000);
         }
         renderCalibration();
         const focus = save ? $('btnMixCalOpen') : ($('btnMixCalUse').classList.contains('hidden') ? $('btnMixCalFit') : $('btnMixCalUse'));
@@ -2922,13 +2919,13 @@
             return;
         }
         if (!res || !res.success) {
-            calError = L.calibrationError(res, 'Stopping the calibration');
+            calError = L.calibrationError(res, window.t('colour.cal.stopping'));
         } else {
             calStatus = { printerId: pid, cal: res.calibration && typeof res.calibration === 'object' ? res.calibration : { kept: false } };
             // A fit kept a moment ago can be kept again.
             if (calFit && calFit.res && calFit.res.saved) calFit = { ...calFit, res: { ...calFit.res, saved: false } };
             calEpoch++;
-            if (app().setStatus) app().setStatus('Calibration no longer used: predictions use the published mixing model', 'ok', 4000);
+            if (app().setStatus) app().setStatus(window.t('colour.status.cal_forgotten'), 'ok', 4000);
             renderMix();
             scheduleMix();
             followMixView();
@@ -2976,8 +2973,8 @@
         const L = MX();
         const fn = bridge('full_colour');
         if (!L) return;
-        if (!fn) { showError(api() ? FULL_MISSING : 'Meshwright is still starting. Try again in a moment.'); return; }
-        if (colours && !colours.available) { showError(FULL_NO_COLOURS); return; }
+        if (!fn) { showError(api() ? FULL_MISSING() : window.t('colour.starting')); return; }
+        if (colours && !colours.available) { showError(FULL_NO_COLOURS()); return; }
         const src = mixSource();
         if (src.use === 'wait') return;
         showError('');
@@ -2986,17 +2983,16 @@
         savePrefs();
         const printer = printerNow();
         const count = L.cleanFullCount(prefs.fullCount);
-        return run($('btnColourFull'), 'Making full colour…', async () => {
-            if (app().setStatus) app().setStatus('Making full colour: grouping the model\'s colours and mixing each…');
+        return run($('btnColourFull'), window.t('colour.full.making'), async () => {
+            if (app().setStatus) app().setStatus(window.t('colour.status.making_full'));
             // With the printer's tools the engine mixes its Colour tools; otherwise the inks listed here.
             const res = src.use === 'tools' && printer
                 ? await fn(count, prefs.detail, String(printer.id || ''), null)
                 : await fn(count, prefs.detail, '', L.toSend(prefs.mix.inks));
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
-                showError((res && res.error) || 'The full-colour paint could not be made. Try again, or choose fewer '
-                    + 'Colours. If it keeps happening, the Console has the details.');
-                if (app().setStatus) app().setStatus('Full colour: that did not work, see Colour printing for why', 'error', 5000);
+                showError((res && res.error) || window.t('colour.full.failed'));
+                if (app().setStatus) app().setStatus(window.t('colour.status.full_failed'), 'error', 5000);
                 return;
             }
             keepWalls = true;
@@ -3004,7 +3000,7 @@
             $('chkColourShow').checked = true;
             show(res, PAINT_VIEW);
             const n = palette().length;
-            if (app().setStatus) app().setStatus(`Full colour: ${n} colour${n === 1 ? '' : 's'}, each mixed from your filaments`, 'ok', 4000);
+            if (app().setStatus) app().setStatus(window.t('colour.status.full_done', { count: n }), 'ok', 4000);
         });
     }
 
@@ -3012,8 +3008,8 @@
     function showError(message) {
         $('colourError').innerHTML = message ? `<div class="ring-note">${text(message)}</div>` : '';
     }
-    const COLOUR_CARD = { name: 'Colour printing', show: showError };
-    const WALL_CARD = { name: 'Wall thickness', show: m => wallNote(m) };
+    const COLOUR_CARD = { get name() { return window.t('card.colour.title'); }, show: showError };
+    const WALL_CARD = { get name() { return window.t('card.walls.title'); }, show: m => wallNote(m) };
 
     /* One thing at a time. `button` (if any) says what is happening on its face.
        `where` is the card a failure is reported in: Colour printing, or the walls'
@@ -3027,8 +3023,8 @@
         try {
             await work();
         } catch (e) {
-            where.show(`${e && e.message ? e.message : e}. Try again; if it keeps happening, the Console has the details.`);
-            if (app().setStatus) app().setStatus(`${where.name}: that did not work, see the card for why`, 'error', 5000);
+            where.show(window.t('colour.thrown', { error: e && e.message ? e.message : e }));
+            if (app().setStatus) app().setStatus(window.t('colour.status.card_generic', { card: where.name }), 'error', 5000);
         } finally {
             busy = false;
             if (button) button.textContent = was;
@@ -3044,16 +3040,16 @@
 
     function reduce() {
         const fn = bridge('reduce_colours');
-        if (!fn) { showError(api() ? MISSING : 'Meshwright is still starting. Try again in a moment.'); return; }
+        if (!fn) { showError(api() ? MISSING() : window.t('colour.starting')); return; }
         showError('');
         prefs.detail = clampDetail($('colourDetail').value);
         $('colourDetail').value = prefs.detail;
         savePrefs();
-        return run($('btnColourReduce'), 'Reducing…', async () => {
+        return run($('btnColourReduce'), window.t('colour.reduce.busy'), async () => {
             const res = await fn(prefs.count, prefs.mode, ownedToSend(), prefs.detail, prefs.priority);
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
-                showError((res && res.error) || 'The colours could not be reduced. Try again, or try a different grouping.');
+                showError((res && res.error) || window.t('colour.reduce.failed'));
                 return;
             }
             keepWalls = true;
@@ -3061,7 +3057,7 @@
             $('chkColourShow').checked = true;
             show(res, PAINT_VIEW);
             const n = palette().length;
-            if (app().setStatus) app().setStatus(`Colours reduced to ${n} filament${n === 1 ? '' : 's'}`, 'ok', 4000);
+            if (app().setStatus) app().setStatus(window.t('colour.status.reduced', { count: n }), 'ok', 4000);
         });
     }
 
@@ -3070,20 +3066,19 @@
        be used is said in the engine's words, which say what to do. */
     function fromPicture() {
         const fn = bridge('colours_from_picture');
-        if (!fn) { showError(api() ? PICTURE_MISSING : 'Meshwright is still starting. Try again in a moment.'); return; }
+        if (!fn) { showError(api() ? PICTURE_MISSING() : window.t('colour.starting')); return; }
         showError('');
         prefs.detail = clampDetail($('colourDetail').value);
         $('colourDetail').value = prefs.detail;
         savePrefs();
         const count = logic.cleanPictureCount(prefs.pictureCount);
-        return run($('btnColourPicture'), 'Taking the colours from the picture…', async () => {
+        return run($('btnColourPicture'), window.t('colour.picture.busy'), async () => {
             const res = await fn('', count, prefs.detail);
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (res && res.canceled) return;   // no picture chosen: nothing to say
             if (!res || !res.success) {
-                showError((res && res.error) || 'The colours could not be taken from that picture. Try again; if it '
-                    + 'keeps happening, the Console has the details.');
-                if (app().setStatus) app().setStatus('Colours from a picture: that did not work, see Colour printing for why', 'error', 5000);
+                showError((res && res.error) || window.t('colour.picture.failed'));
+                if (app().setStatus) app().setStatus(window.t('colour.status.picture_failed'), 'error', 5000);
                 return;
             }
             keepPicture(res.picture);
@@ -3094,8 +3089,7 @@
             const n = palette().length;
             const placed = res.picture && res.picture.method === 'place';
             if (app().setStatus) {
-                app().setStatus(`Colours from the picture: ${n} filament${n === 1 ? '' : 's'}, `
-                    + (placed ? 'placed where the picture shows them' : 'matched by likeness (see Colour printing for why)'),
+                app().setStatus(window.t(placed ? 'colour.status.picture_placed' : 'colour.status.picture_likeness', { count: n }),
                 'ok', placed ? 4000 : 7000);
             }
         });
@@ -3107,7 +3101,7 @@
     async function reduceTo(n) {
         const count = Math.min(MAX_COUNT, Math.max(2, Math.round(Number(n)) || MAX_COUNT));
         showCard();
-        if (busy) return { done: false, why: 'Colour printing is busy. When it finishes, press Reduce colours there.' };
+        if (busy) return { done: false, why: window.t('colour.reduce.busy_card') };
         const wasFull = wayFull();
         if (wasFull) setWay('filaments');
         chooseCount(count, false);
@@ -3129,7 +3123,7 @@
             if (old) swatch.value = cleanHex(old.hex);
             syncViewport(false);
         };
-        if (!fn) { putBack(); showError(MISSING); return; }
+        if (!fn) { putBack(); showError(MISSING()); return; }
         if (busy) { putBack(); return; }
         showError('');
         busy = true;
@@ -3139,7 +3133,7 @@
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 putBack();
-                showError((res && res.error) || 'That colour could not be set. Try picking it again.');
+                showError((res && res.error) || window.t('colour.set.failed'));
                 return;
             }
             // Only the palette changed: no new geometry, just new colours on the old one.
@@ -3147,10 +3141,10 @@
             follow(res);
             if (app().updateState) app().updateState(res);
             const entry = palette().find(e => Number(e.slot) === slot);
-            if (app().setStatus && entry) app().setStatus(`Filament ${slot} is now ${entry.name}`, 'ok', 3000);
+            if (app().setStatus && entry) app().setStatus(window.t('colour.status.set', { slot, name: entry.name }), 'ok', 3000);
         } catch (e) {
             putBack();
-            showError(`That colour could not be set: ${e && e.message ? e.message : e}.`);
+            showError(window.t('colour.set.thrown', { error: e && e.message ? e.message : e }));
         } finally {
             busy = false;
             render();
@@ -3160,45 +3154,45 @@
 
     function mergeInto(slot, into, select) {
         const fn = bridge('merge_colours');
-        if (!fn) { select.value = ''; showError(MISSING); return; }
+        if (!fn) { select.value = ''; showError(MISSING()); return; }
         if (busy) { select.value = ''; return; }
         showError('');
         const from = palette().find(e => Number(e.slot) === slot);
         const to = palette().find(e => Number(e.slot) === into);
-        if (app().setStatus && from && to) app().setStatus(`Merging ${from.name} into ${to.name}…`);
+        if (app().setStatus && from && to) app().setStatus(window.t('colour.status.merging', { from: from.name, to: to.name }));
         return run(null, '', async () => {
             const res = await fn(slot, into);
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 select.value = '';
-                showError((res && res.error) || 'Those two filaments could not be merged. Try again.');
-                if (app().setStatus) app().setStatus('The filaments were not merged', 'error', 4000);
+                showError((res && res.error) || window.t('colour.merge.failed'));
+                if (app().setStatus) app().setStatus(window.t('colour.status.not_merged'), 'error', 4000);
                 return;
             }
             keepWalls = true;
             takeOver = true;
             show(res, PAINT_VIEW);
             if (app().setStatus && from && to) {
-                app().setStatus(`${from.name} is now printed in ${to.name}. Filaments are numbered afresh.`, 'ok', 5000);
+                app().setStatus(window.t('colour.status.merged', { from: from.name, to: to.name }), 'ok', 5000);
             }
         });
     }
 
     function clearColours() {
         const fn = bridge('clear_colours');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         showError('');
         stopBrush();
-        return run($('btnColourClear'), 'Putting back…', async () => {
+        return run($('btnColourClear'), window.t('colour.clear.busy'), async () => {
             const res = await fn();
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
-                showError((res && res.error) || 'The original colours could not be put back. Try again.');
+                showError((res && res.error) || window.t('colour.clear.failed'));
                 return;
             }
             keepWalls = true;
             show(res, PAINT_VIEW);
-            if (app().setStatus) app().setStatus('Back to the model\'s original colours. Undo brings the filaments back.', 'ok', 5000);
+            if (app().setStatus) app().setStatus(window.t('colour.status.cleared'), 'ok', 5000);
         });
     }
 
@@ -3212,10 +3206,12 @@
     const entryOf = slot => palette().find(e => Number(e.slot) === Number(slot)) || null;
 
     /* "filament 3 (Red)" for a filament, "as first painted" for 0. */
-    function describeTarget(slot) {
-        if (!slot) return 'as first painted';
+    function describeTarget(slot, form = 'nom') {
+        if (!slot) return window.t('colour.target.first');
         const e = entryOf(slot);
-        return e ? `filament ${e.slot} (${e.name})` : `filament ${slot}`;
+        // In the form the sentence needs ('nom', 'ins' or 'gen'): English has one, Russian three.
+        return e ? window.t(`colour.target.${form}`, { n: e.slot, name: e.name })
+            : window.t(`colour.target.${form}_bare`, { n: slot });
     }
 
     /* Keep every tool's filament a filament that exists (merging renumbers them). */
@@ -3243,7 +3239,7 @@
                 b.type = 'button';
                 b.dataset.slot = e.slot;
                 b.setAttribute('role', 'radio');
-                b.title = `Filament ${e.slot}: ${e.name}`;
+                b.title = window.t('colour.load.row_named', { n: e.slot, name: e.name });
                 if (compact) b.setAttribute('aria-label', b.title);
                 b.innerHTML = `<span class="fil-swatch" style="background:${cleanHex(e.hex)}"></span>`
                     + `<span class="fil-num">${text(e.slot)}</span>${compact ? '' : text(e.name)}`;
@@ -3254,9 +3250,9 @@
                 erase.type = 'button';
                 erase.dataset.slot = '0';
                 erase.setAttribute('role', 'radio');
-                erase.title = LEAVE.has(key) ? 'Leave these details the colour they are now'
-                    : 'Put it back as Meshwright first painted it, before any changes by hand';
-                erase.innerHTML = `<span class="fil-erase"></span>${LEAVE.has(key) ? 'Leave as is' : 'Put back'}`;
+                erase.title = LEAVE.has(key) ? window.t('colour.leave_tip')
+                    : window.t('colour.put_back_tip');
+                erase.innerHTML = `<span class="fil-erase"></span>${text(LEAVE.has(key) ? window.t('colour.leave') : window.t('colour.tops_back'))}`;
                 box.appendChild(erase);
             }
             box.dataset.sig = sig;
@@ -3309,13 +3305,13 @@
     function takeEdit(res, done) {
         if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
         if (!res || !res.success) {
-            showError((res && res.error) || 'That change could not be made. Try again.');
-            if (app().setStatus) app().setStatus('Colour printing: that did not work, see the card for why', 'error', 5000);
+            showError((res && res.error) || window.t('colour.edit.failed'));
+            if (app().setStatus) app().setStatus(window.t('colour.status.card_generic', { card: window.t('card.colour.title') }), 'error', 5000);
             return false;
         }
         if (res.unchanged) {
             if (res.colours) colours = res.colours;
-            note(res.reason || 'Nothing needed to change.');
+            note(res.reason || window.t('colour.edit.nothing'));
             render();
             return true;
         }
@@ -3331,16 +3327,16 @@
     /* ---------- add a filament ---------- */
     async function addFilament() {
         const fn = bridge('add_filament');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         if (busy) return;
         showError('');
         note('');
         const hex = cleanHex($('colourAddHex').value);
-        await run($('btnColourAddFilament'), 'Adding…', async () => {
+        await run($('btnColourAddFilament'), window.t('colour.add.busy'), async () => {
             const res = await fn(hex);
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
-                showError((res && res.error) || 'That filament could not be added. Try again.');
+                showError((res && res.error) || window.t('colour.add.failed'));
                 return;
             }
             // No new geometry: the new filament paints nothing yet.
@@ -3356,8 +3352,7 @@
                     if (key !== 'replace' && !LEAVE.has(key)) target[key] = Number(added.slot);
                 }
                 if (app().setStatus) {
-                    app().setStatus(`Filament ${added.slot} (${added.name}) added. Paint with it using the brush, `
-                        + 'a colour range or the model colours list.', 'ok', 6000);
+                    app().setStatus(window.t('colour.status.added', { slot: added.slot, name: added.name }), 'ok', 6000);
                 }
             }
         });
@@ -3381,15 +3376,15 @@
                 const slot = Number(s.slot);
                 const fil = entryOf(slot);
                 const share = Number(s.share || 0) * 100;
-                const shareText = share >= 1 ? `${Math.round(share)}%` : '<1%';
+                const shareText = text(window.t('format.percent', { value: share >= 1 ? Math.round(share) : '<1' }));
                 const b = document.createElement('button');
                 b.type = 'button';
                 b.className = 'swatch-chip';
                 b.dataset.id = s.id;
                 const where = s.split
-                    ? `spread over several filaments, mostly ${fil ? `${fil.slot} (${fil.name})` : 'none'}`
-                    : (fil ? `prints in filament ${fil.slot} (${fil.name})` : 'not printed in any filament');
-                b.title = `${s.name || s.hex}: ${pct(s.share)} of the surface, ${where}. Click to select.`;
+                    ? (fil ? window.t('colour.swatch.spread', { n: fil.slot, name: fil.name }) : window.t('colour.swatch.spread_none'))
+                    : (fil ? window.t('colour.swatch.prints_in', { n: fil.slot, name: fil.name }) : window.t('colour.swatch.not_printed'));
+                b.title = window.t('colour.swatch.tip', { name: s.name || s.hex, share: pct(s.share), where });
                 b.setAttribute('aria-label', b.title);
                 b.innerHTML = `<span class="swatch-colour" style="background:${cleanHex(s.hex)}"></span>`
                     + `<span class="swatch-share">${shareText}</span>`
@@ -3424,13 +3419,14 @@
 
     function applySwatches() {
         const fn = bridge('recolour');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         if (!picked.size || busy) return;
         showError('');
         const ids = [...picked].sort((a, b) => a - b);
         const slot = target.swatch;
-        const done = `${ids.length} colour${ids.length === 1 ? '' : 's'} now ${slot ? `print in ${describeTarget(slot)}` : 'as first painted'}. Undo takes it back.`;
-        return run($('btnColourSwatchApply'), 'Repainting…', async () => {
+        const done = slot ? window.t('colour.swatch.done_in', { count: ids.length, target: describeTarget(slot, 'ins') })
+            : window.t('colour.swatch.done_back', { count: ids.length });
+        return run($('btnColourSwatchApply'), window.t('colour.repainting'), async () => {
             takeEdit(await fn(slot, { swatches: ids }), done);
         });
     }
@@ -3469,29 +3465,30 @@
         const box = $('colourRangeMatch');
         const list = swatches();
         if (!logic.rangeOnly(r)) {
-            box.textContent = 'This range takes in every colour. Narrow the hue, strength or brightness to choose some.';
+            box.textContent = window.t('colour.range.all_choose');
         } else if (!list.length) {
             box.textContent = '';
         } else {
             const hits = list.filter(s => logic.swatchInRange(s, r));
             const share = hits.reduce((sum, s) => sum + Number(s.share || 0), 0);
             box.innerHTML = hits.length
-                ? `Takes in ${hits.length} of the model's ${list.length} colours, about ${text(pct(share))} of the surface `
-                  + '<span class="doubt">(estimated from the colour list; Apply checks every face)</span>'
-                : 'None of the colours in the list fall in this range '
-                  + '<span class="doubt">(the list is a summary; Apply checks every face and may still find some)</span>';
+                ? `${text(window.t('colour.range.takes', { hits: hits.length, all: list.length, share: pct(share) }))} `
+                  + `<span class="doubt">${text(window.t('colour.range.estimated'))}</span>`
+                : `${text(window.t('colour.range.none'))} `
+                  + `<span class="doubt">${text(window.t('colour.range.summary'))}</span>`;
         }
     }
 
     function applyRange() {
         const fn = bridge('recolour');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         const only = logic.rangeOnly(prefs.range);
         if (!only || busy) return;
         showError('');
         const slot = target.range;
-        const done = `That colour range now ${slot ? `prints in ${describeTarget(slot)}` : 'prints as first painted'}. Undo takes it back.`;
-        return run($('btnColourRangeApply'), 'Repainting…', async () => {
+        const done = slot ? window.t('colour.range.done_in', { target: describeTarget(slot, 'ins') })
+            : window.t('colour.range.done_back');
+        return run($('btnColourRangeApply'), window.t('colour.repainting'), async () => {
             takeEdit(await fn(slot, only), done);
         });
     }
@@ -3506,16 +3503,16 @@
         const select = $('colourBrushLimit');
         const sig = paletteKey();
         if (select.dataset.sig !== sig) {
-            select.innerHTML = '<option value="all">Everything</option>'
-                + '<option value="range">The colour range (set under Colour range)</option>'
+            select.innerHTML = `<option value="all">${text(window.t('colour.limit.all'))}</option>`
+                + `<option value="range">${text(window.t('colour.limit.range'))}</option>`
                 + '<option value="swatches"></option>'
-                + palette().map(e => `<option value="f:${text(e.slot)}">What is now filament ${text(e.slot)} (${text(e.name)})</option>`).join('');
+                + palette().map(e => `<option value="f:${text(e.slot)}">${text(window.t('colour.limit.filament', { n: e.slot, name: e.name }))}</option>`).join('');
             select.dataset.sig = sig;
         }
         const pick = select.querySelector('option[value="swatches"]');
         pick.textContent = picked.size
-            ? `The ${picked.size} selected model colour${picked.size === 1 ? '' : 's'}`
-            : 'Selected model colours (none selected yet)';
+            ? window.t('colour.limit.selected', { count: picked.size })
+            : window.t('colour.limit.none_selected');
         pick.disabled = !picked.size && prefs.brushLimit !== 'swatches';
         if (![...select.options].some(o => o.value === prefs.brushLimit)) prefs.brushLimit = 'all';
         select.value = prefs.brushLimit;
@@ -3524,8 +3521,16 @@
         $('colourBrushLimitRow').classList.toggle('hidden', prefs.brushMode === 'replace');
         // Otherwise the whole choice, for when the box is too narrow to show all of it.
         const chosen = select.selectedOptions[0];
-        select.title = prefs.brushMode === 'fill' ? 'Fill patch always fills the whole patch, so it has no limit.'
+        select.title = prefs.brushMode === 'fill' ? window.t('colour.limit.fill')
             : (chosen ? chosen.textContent : '');
+    }
+
+    /* The brush size as a percentage, and its tooltip. */
+    function brushSizeText() {
+        return window.t('format.percent', { value: dot(prefs.brushSize) });
+    }
+    function brushSizeTip() {
+        return window.t('colour.brush.size_tip', { size: brushSizeText() });
     }
 
     function renderBrushMode() {
@@ -3535,30 +3540,28 @@
             b.setAttribute('aria-checked', on ? 'true' : 'false');
         });
         const replacing = prefs.brushMode === 'replace';
-        $('colourBrushModeHint').textContent = {
-            fill: 'Click a patch of one filament: all of it, out to where another filament starts, takes the colour below.',
-            replace: 'Paint over the model: only the colour under Replace changes to the one under With. '
-                + 'Every other colour inside the ring stays exactly as it is.',
-        }[prefs.brushMode] || 'Drag over the model to paint a band as wide as the ring.';
+        $('colourBrushModeHint').textContent = window.t({
+            fill: 'colour.brush.hint_fill',
+            replace: 'colour.brush.hint_replace',
+        }[prefs.brushMode] || 'colour.brush.hint_paint');
         $('colourReplaceRow').classList.toggle('hidden', !replacing);
-        $('colourBrushTargetLabel').textContent = replacing ? 'With' : 'Paint with';
+        $('colourBrushTargetLabel').textContent = replacing ? window.t('colour.brush.with') : window.t('colour.brush.paint_with');
         $('colourBrushSize').value = prefs.brushSize;
-        $('colourBrushSizeValue').textContent = `${prefs.brushSize}%`;
-        $('colourBrushSize').title = `${prefs.brushSize}% of the model's largest side. `
-            + 'While painting, [ and ] or Shift + mouse wheel change it.';
+        $('colourBrushSizeValue').textContent = brushSizeText();
+        $('colourBrushSize').title = brushSizeTip();
         $('colourBrushSize').disabled = prefs.brushMode === 'fill';
     }
 
     function renderBanner() {
         const banner = $('brushBanner');
         banner.classList.toggle('hidden', !brushOn && !pickOn);
-        $('btnBrushStop').textContent = pickOn ? 'Stop picking' : 'Stop painting';
+        $('btnBrushStop').textContent = pickOn ? window.t('colour.banner.stop_picking') : window.t('colour.brush.stop');
         if (pickOn) {
             $('brushBannerDot').style.background = 'transparent';
             $('brushBannerDot').style.borderStyle = 'dashed';
-            const waiting = strokes.length ? ` · ${strokes.length} more waiting` : '';
-            $('brushBannerText').textContent = 'Picking details: click one to leave it out or put it back'
-                + (painting ? ` · applying…${waiting}` : ' · Esc to stop');
+            const waiting = strokes.length ? ` · ${window.t('colour.banner.waiting', { n: strokes.length })}` : '';
+            $('brushBannerText').textContent = window.t('colour.banner.picking')
+                + (painting ? ` · ${window.t('colour.banner.applying')}${waiting}` : ` · ${window.t('colour.banner.esc')}`);
             return;
         }
         if (!brushOn) return;
@@ -3566,19 +3569,20 @@
         const e = entryOf(slot);
         $('brushBannerDot').style.background = e ? cleanHex(e.hex) : 'transparent';
         $('brushBannerDot').style.borderStyle = e ? 'solid' : 'dashed';
-        const waiting = strokes.length ? ` · ${strokes.length} more waiting` : '';
+        const waiting = strokes.length ? ` · ${window.t('colour.banner.waiting', { n: strokes.length })}` : '';
         let says;
         if (prefs.brushMode === 'fill') {
-            says = slot ? `Fill with ${describeTarget(slot)}: click a patch on the model`
-                : 'Put back as first painted: click a patch on the model';
+            says = slot ? window.t('colour.banner.fill', { target: describeTarget(slot, 'ins') })
+                : window.t('colour.banner.fill_back');
         } else if (prefs.brushMode === 'replace') {
-            says = `Replacing ${describeTarget(target.replace)} with ${describeTarget(slot)}: drag on the model`;
+            says = window.t('colour.banner.replace', { from: describeTarget(target.replace, 'gen'), to: describeTarget(slot) });
         } else {
-            says = slot ? `Painting with ${describeTarget(slot)}: drag on the model`
-                : 'Putting back as first painted: drag on the model';
+            says = slot ? window.t('colour.banner.paint', { target: describeTarget(slot, 'ins') })
+                : window.t('colour.banner.paint_back');
         }
-        const resize = prefs.brushMode === 'fill' ? '' : ' · [ ] resize';
-        $('brushBannerText').textContent = says + (painting ? ` · applying…${waiting}` : `${resize} · Esc to stop`);
+        const resize = prefs.brushMode === 'fill' ? '' : ` · ${window.t('colour.banner.resize')}`;
+        $('brushBannerText').textContent = says + (painting ? ` · ${window.t('colour.banner.applying')}${waiting}`
+            : `${resize} · ${window.t('colour.banner.esc')}`);
     }
 
     /* Tell the viewer what the brush is now. */
@@ -3600,7 +3604,7 @@
     function startBrush() {
         const v = viewer();
         if (brushOn || !paint() || !v || !v.setBrush) return;
-        if (!bridge('brush_colours')) { showError(MISSING); return; }
+        if (!bridge('brush_colours')) { showError(MISSING()); return; }
         // The viewer has one brush: the fur card's button must stop saying Stop painting.
         if (window.meshwrightFur && window.meshwrightFur.stopBrush) window.meshwrightFur.stopBrush();
         showError('');
@@ -3613,7 +3617,7 @@
         pushBrush();
         renderBanner();
         updateButtons();
-        if (app().setStatus) app().setStatus('Brush on: drag on the model to paint. Esc stops.', 'ok', 4000);
+        if (app().setStatus) app().setStatus(window.t('colour.status.brush_on'), 'ok', 4000);
     }
 
     /* Everything that uses the viewer's one brush stops: painting, and picking details. */
@@ -3638,7 +3642,7 @@
         if (busy && !painting) {
             const v = viewer();
             if (v && v.clearBrushTrail) v.clearBrushTrail();
-            note(job.wait || 'Meshwright is still busy with the last change. Paint again once it finishes.');
+            note(job.wait || window.t('colour.brush.busy'));
             return;
         }
         strokes.push(job);
@@ -3661,7 +3665,7 @@
                 try {
                     res = await job.send();
                 } catch (e) {
-                    res = { success: false, error: `${e && e.message ? e.message : e}. Try the stroke again` };
+                    res = { success: false, error: window.t('colour.brush.thrown', { error: e && e.message ? e.message : e }) };
                 }
                 if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
                 if (!res || !res.success) {
@@ -3670,7 +3674,7 @@
                     takeEdit(res, null);
                     break;
                 }
-                if (res.unchanged) { if (res.colours) colours = res.colours; note(res.reason || 'Nothing needed to change.'); continue; }
+                if (res.unchanged) { if (res.colours) colours = res.colours; note(res.reason || window.t('colour.edit.nothing')); continue; }
                 if (strokes.length) { held = res; continue; }
                 held = null;
                 // `done` may depend on the answer (a detail left out or put back).
@@ -3688,7 +3692,7 @@
 
     function paintStroke(points) {
         const fn = bridge('brush_colours');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         const replacing = prefs.brushMode === 'replace';
         const { only, problem } = replacing
             ? logic.replaceOnly(target.replace, target.brush, palette().length)
@@ -3700,22 +3704,21 @@
             return;
         }
         const slot = target.brush, radius = brushRadius();
-        let done = slot ? `Painted in ${describeTarget(slot)}. Undo takes the stroke back.`
-            : 'Put back as first painted. Undo takes the stroke back.';
+        let done = slot ? window.t('colour.brush.done', { target: describeTarget(slot, 'ins') })
+            : window.t('colour.brush.done_back');
         if (replacing) {
-            const from = describeTarget(target.replace);
-            done = `${from.charAt(0).toUpperCase()}${from.slice(1)} replaced with ${describeTarget(slot)} where you painted; `
-                + 'nothing else changed. Undo takes the stroke back.';
+            const said = window.t('colour.brush.done_replace', { from: describeTarget(target.replace), to: describeTarget(slot) });
+            done = `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
         }
         queueStroke({ send: () => fn(points, radius, slot, only), done });
     }
 
     function fillAt(point) {
         const fn = bridge('fill_colours');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         const slot = target.brush;
-        const done = slot ? `That patch is now ${describeTarget(slot)}. Undo takes it back.`
-            : 'That patch is back as first painted. Undo takes it back.';
+        const done = slot ? window.t('colour.fill.done', { target: describeTarget(slot) })
+            : window.t('colour.fill.done_back');
         queueStroke({ send: () => fn(point, slot), done });
     }
 
@@ -3727,21 +3730,20 @@
     function renderTidyHint() {
         const d = prefs.detail;
         $('colourTidyHint').textContent = d > 0
-            ? `After changes by hand: repaints patches smaller than ${limitText(d)} (the smallest colour detail above) `
-              + 'to match what surrounds them, and smooths ragged edges.'
-            : 'After changes by hand: smooths ragged edges. Specks are kept, because the smallest colour detail above is 0.';
+            ? window.t('colour.tidy.hint', { size: limitText(d) })
+            : window.t('colour.tidy.hint_zero');
     }
 
     function tidy() {
         const fn = bridge('tidy_colours');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         if (busy) return;
         showError('');
         prefs.detail = clampDetail($('colourDetail').value);
         $('colourDetail').value = prefs.detail;
         savePrefs();
-        return run($('btnColourTidy'), 'Tidying…', async () => {
-            takeEdit(await fn(prefs.detail), 'Specks and ragged edges tidied. Undo takes it back.');
+        return run($('btnColourTidy'), window.t('colour.tidy.busy'), async () => {
+            takeEdit(await fn(prefs.detail), window.t('colour.tidy.done'));
         });
     }
 
@@ -3772,13 +3774,13 @@
         $('chkStraySides').checked = s.follow && s.sides;
         $('chkStraySidesRow').classList.toggle('off', !s.follow);
         $('chkStraySidesRow').title = s.follow ? ''
-            : 'Turn on "Keep colour edges on the shape\'s edges" to use this.';
+            : window.t('colour.shape.sides_off');
 
         const select = $('colourDetailOnly');
         const sig = paletteKey();
         if (select.dataset.sig !== sig) {
-            select.innerHTML = '<option value="0">Any colour</option>'
-                + palette().map(e => `<option value="${text(e.slot)}">Filament ${text(e.slot)} (${text(e.name)})</option>`).join('');
+            select.innerHTML = `<option value="0">${text(window.t('colour.any_colour'))}</option>`
+                + palette().map(e => `<option value="${text(e.slot)}">${text(window.t('colour.target.option', { n: e.slot, name: e.name }))}</option>`).join('');
             select.dataset.sig = sig;
         }
         if (![...select.options].some(o => o.value === String(detailOnly))) detailOnly = 0;
@@ -3794,11 +3796,11 @@
         const can = logic.detailsReady(target.raised, target.carved);
         $('btnColourDetails').disabled = !ready || !p || !can;
         $('btnColourDetails').title = can ? ''
-            : 'Choose a filament under Raised in, Carved in, or both. "Leave as is" for both changes nothing.';
+            : window.t('colour.details.choose');
         $('colourDetailPickRow').classList.toggle('hidden', !p || !detailsMade());
         $('btnColourDetailPick').disabled = !has || !p || !viewer();
         $('btnColourDetailPick').setAttribute('aria-pressed', pickOn ? 'true' : 'false');
-        $('btnColourDetailPick').textContent = pickOn ? 'Stop picking details' : 'Pick details on the model';
+        $('btnColourDetailPick').textContent = pickOn ? window.t('colour.details.stop_pick') : window.t('colour.details.pick');
     }
 
     /* The box's number, kept inside its limits and remembered. */
@@ -3811,13 +3813,13 @@
 
     function fixStray() {
         const fn = bridge('fix_stray_colours');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         if (busy || !paint()) return;
         showError('');
         note('');
         readStrayMax();
         const s = prefs.shape;
-        return run($('btnColourStray'), 'Fixing…', async () => {
+        return run($('btnColourStray'), window.t('colour.stray.busy'), async () => {
             const res = await fn(s.maxFaces, s.follow, s.follow && s.sides, s.steep);
             takeEdit(res, res && !res.stale && res.success && !res.unchanged ? logic.strayDone(res) : null);
         });
@@ -3825,15 +3827,15 @@
 
     function colourDetails() {
         const fn = bridge('colour_details');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         if (busy || !paint() || !logic.detailsReady(target.raised, target.carved)) return;
         showError('');
         note('');
         const tab = tabNow || '';
         if (app().setStatus) {
-            app().setStatus('Finding the raised and carved details. The first time on a big model can take a while.', 'ok', 6000);
+            app().setStatus(window.t('colour.status.finding'), 'ok', 6000);
         }
-        return run($('btnColourDetails'), 'Finding details…', async () => {
+        return run($('btnColourDetails'), window.t('colour.details.busy'), async () => {
             const res = await fn(target.raised, target.carved, detailOnly, prefs.shape.steep, 12);
             const made = res && !res.stale && res.success && !res.unchanged;
             if (made) detailsTabs.add(tab);
@@ -3858,7 +3860,7 @@
     function startPick() {
         const v = viewer();
         if (pickOn || !paint() || !v || !v.setBrush) return;
-        if (!bridge('toggle_detail')) { showError(MISSING); return; }
+        if (!bridge('toggle_detail')) { showError(MISSING()); return; }
         // The viewer has one brush: painting, here or in the fur card, stops first.
         stopPaintBrush();
         if (window.meshwrightFur && window.meshwrightFur.stopBrush) window.meshwrightFur.stopBrush();
@@ -3872,7 +3874,7 @@
         pushPick();
         renderBanner();
         updateButtons();
-        if (app().setStatus) app().setStatus('Click a detail on the model to leave it out or put it back. Esc stops.', 'ok', 4000);
+        if (app().setStatus) app().setStatus(window.t('colour.status.pick_on'), 'ok', 4000);
     }
 
     function stopPick() {
@@ -3886,9 +3888,9 @@
 
     function toggleDetailAt(point) {
         const fn = bridge('toggle_detail');
-        if (!fn) { showError(MISSING); return; }
+        if (!fn) { showError(MISSING()); return; }
         queueStroke({ send: () => fn(point), done: res => logic.toggleDone(res),
-            wait: 'Meshwright is still busy with the last change. Click the detail again once it finishes.' });
+            wait: window.t('colour.details.wait') });
     }
 
     function togglePick() {
@@ -3936,7 +3938,7 @@
         if (w && w.too_small) { showTooSmall(w); return; }
         if (!w || !w.available) {
             wallsThin = false;
-            wallNote((w && w.reason) || 'The walls could not be measured. Run Repair first, then check again.');
+            wallNote((w && w.reason) || window.t('colour.walls.unmeasured'));
             return;
         }
         const limit = limitText(w.min_wall_mm);
@@ -3944,29 +3946,28 @@
         wallsThin = thin;
         // What could not be confirmed is said beside the number it belongs to.
         const partial = w.measured_share != null && w.measured_share < 0.98
-            ? ` <span class="doubt">of the ${pct(w.measured_share)} of the surface that could be measured</span>` : '';
-        const sampled = w.sampled ? ' <span class="doubt">(estimated from a sample of the surface)</span>' : '';
+            ? ` <span class="doubt">${text(window.t('colour.walls.partial', { share: pct(w.measured_share) }))}</span>` : '';
+        const sampled = w.sampled ? ` <span class="doubt">${text(window.t('colour.walls.sampled'))}</span>` : '';
         const verdict = thin
-            ? `Thinnest wall ${mm(w.thinnest_mm)}; ${pct(w.thin_share)} of the surface is thinner than ${limit}`
-            : `Every wall is at least ${limit}`;
+            ? window.t('colour.walls.thin_verdict', { thinnest: mm(w.thinnest_mm), share: pct(w.thin_share), limit })
+            : window.t('colour.walls.ok_verdict', { limit });
         box.innerHTML = `<div class="print-verdict ${thin ? 'warn' : 'good'}">${text(verdict)}</div>`
             + '<table class="wall-facts">'
-            + `<tr><td>Thinnest wall</td><td>${mm(w.thinnest_mm)}</td></tr>`
-            + `<tr><td>Typical wall</td><td>${mm(w.typical_mm)}</td></tr>`
-            + `<tr><td>Thinner than ${text(limit)}</td><td>${pct(w.thin_share)}${partial}${sampled}</td></tr>`
+            + `<tr><td>${text(window.t('colour.walls.thinnest'))}</td><td>${text(mm(w.thinnest_mm))}</td></tr>`
+            + `<tr><td>${text(window.t('colour.walls.typical'))}</td><td>${text(mm(w.typical_mm))}</td></tr>`
+            + `<tr><td>${text(window.t('colour.walls.thinner_than', { limit }))}</td><td>${text(pct(w.thin_share))}${partial}${sampled}</td></tr>`
             + '</table>'
-            + (thin ? '<p class="hint" style="margin-top:6px">Thicken thin walls moves the surface outward '
-                + `there, smoothly and at most ${text(limitText(w.min_wall_mm / 2))} at a time, so spikes and claws keep their shape. `
-                + 'Colours stay where they are, and you can undo it.</p>'
-                + '<button type="button" class="btn btn-primary wide" data-thicken>Thicken thin walls</button>' : '');
+            + (thin ? '<p class="hint" style="margin-top:6px">'
+                + `${text(window.t('colour.walls.thicken_hint', { step: limitText(w.min_wall_mm / 2) }))}</p>`
+                + `<button type="button" class="btn btn-primary wide" data-thicken>${text(window.t('walls.thicken'))}</button>` : '');
         wireThicken(box);
 
         const points = Array.isArray(w.points) ? w.points : [];
         if (thin && points.length && viewer()) {
             // The same shape as every other finding, so it lights up the same way.
             const issue = {
-                id: 'thin_walls', severity: 'warning', title: 'Where the walls are too thin',
-                detail: `Click to show the thinnest places on the model (${points.length} shown).`,
+                id: 'thin_walls', severity: 'warning', title: window.t('colour.walls.issue_title'),
+                detail: window.t('colour.walls.issue_detail', { n: points.length }),
                 count: w.thin_faces, location: { points, total: points.length },
             };
             const list = document.createElement('ul');
@@ -3998,38 +3999,38 @@
         wallsThin = false;
         const small = w.too_small, box = $('wallResult');
         const guess = small.suggested_mm
-            ? `<p class="hint">${text(`${small.suggested_mm} mm is its size if it was made in ${small.suggested_unit}. Change it to the size you want to print.`)}</p>`
+            ? `<p class="hint">${text(window.t('colour.walls.guess', { size: mmText(small.suggested_mm), unit: small.suggested_unit }))}</p>`
             : '';
-        box.innerHTML = '<div class="print-verdict warn">The model is too small to print, not too thin</div>'
+        box.innerHTML = `<div class="print-verdict warn">${text(window.t('colour.walls.too_small'))}</div>`
             + `<div class="ring-note">${text(w.reason)}</div>`
             + '<div class="colour-field"><label class="colour-inline" for="colourRealSize">'
-            + '<span>Longest side should be (mm)</span>'
+            + `<span>${text(window.t('colour.walls.longest'))}</span>`
             + `<input type="number" id="colourRealSize" step="1" min="1" max="2000" value="${small.suggested_mm || ''}"></label></div>`
             + guess
-            + '<button type="button" id="btnSetSize" class="btn wide">Set size and check walls again</button>';
+            + `<button type="button" id="btnSetSize" class="btn wide">${text(window.t('colour.walls.set_size'))}</button>`;
         $('btnSetSize').addEventListener('click', setSize);
     }
 
     function setSize() {
         const fn = bridge('set_size');
-        if (!fn) { wallNote(MISSING); return; }
+        if (!fn) { wallNote(MISSING()); return; }
         const size = parseFloat($('colourRealSize').value);
         if (!Number.isFinite(size) || size <= 0) {
             $('colourRealSize').focus();
-            if (app().setStatus) app().setStatus('Type the size in millimetres first, for example 150', 'error', 4000);
+            if (app().setStatus) app().setStatus(window.t('colour.walls.type_size'), 'error', 4000);
             return;
         }
         let done = false;
-        return run($('btnSetSize'), 'Setting size…', async () => {
+        return run($('btnSetSize'), window.t('colour.walls.setting'), async () => {
             const res = await fn(size);
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
-                wallNote((res && res.error) || 'The size could not be set. Try again.');
+                wallNote((res && res.error) || window.t('colour.walls.size_failed'));
                 return;
             }
             if (!res.unchanged) {
                 show(res);                       // a new size: frame the model afresh
-                if (app().setStatus) app().setStatus(`Model is now ${size} mm along its longest side. Undo puts it back.`, 'ok', 5000);
+                if (app().setStatus) app().setStatus(window.t('colour.walls.size_done', { size: mmText(size) }), 'ok', 5000);
             }
             done = true;
         }, WALL_CARD).then(() => (done ? checkWalls() : undefined));   // one job at a time: measure once this one is over
@@ -4042,44 +4043,45 @@
         let verdict, cls;
         if (changed) {
             const left = Number(after.thin_share) > 0;
-            verdict = !left ? 'Walls thickened'
-                : w.stepped ? `Walls thickened by up to ${mm(w.step_mm)}; some are still under the limit`
-                    : 'Walls thickened, but some are still too thin';
+            verdict = !left ? window.t('colour.walls.thickened')
+                : w.stepped ? window.t('colour.walls.thickened_step', { step: mm(w.step_mm) })
+                    : window.t('colour.walls.thickened_some');
             cls = left ? 'warn' : 'good';
             wallsThin = left;
         } else {
             const wasThin = Number(before.thin_share) > 0;
-            verdict = wasThin ? 'The thin walls could not be thickened' : 'No wall needed thickening';
+            verdict = wasThin ? window.t('colour.walls.not_thickened') : window.t('colour.walls.none_needed');
             cls = wasThin ? 'warn' : 'good';
             wallsThin = false;
         }
-        const rows = [['Thinnest wall', `${mm(before.thinnest_mm)}${changed ? ` → ${mm(after.thinnest_mm)}` : ''}`],
-            ['Too thin', `${before.thin_share == null ? 'could not be measured' : pct(before.thin_share)}`
-                + (changed ? ` → ${after.thin_share == null ? 'could not be measured' : pct(after.thin_share)}` : '')
-                + ' of the surface']];
+        const share = v => (v == null ? window.t('colour.not_measured') : pct(v));
+        const rows = [[window.t('colour.walls.thinnest'), `${mm(before.thinnest_mm)}${changed ? ` → ${mm(after.thinnest_mm)}` : ''}`],
+            [window.t('colour.walls.too_thin'), window.t('colour.walls.of_surface', {
+                value: `${share(before.thin_share)}${changed ? ` → ${share(after.thin_share)}` : ''}` })]];
         if (changed) {
-            rows.push(['Points moved', `${Number(w.vertices_moved || 0).toLocaleString()}, at most ${mm(w.largest_move_mm)}`]);
+            rows.push([window.t('colour.walls.moved'), window.t('colour.walls.moved_value',
+                { n: whole(w.vertices_moved || 0), mm: mm(w.largest_move_mm) })]);
         }
         box.innerHTML = `<div class="print-verdict ${cls}">${text(verdict)}</div>`
             + `<table class="wall-facts">${rows.map(([k, v]) => `<tr><td>${text(k)}</td><td>${text(v)}</td></tr>`).join('')}</table>`
             + (notes.length ? `<ul class="colour-notes">${notes.map(n => `<li>${text(n)}</li>`).join('')}</ul>` : '')
-            + (changed ? '<p class="hint">Undo puts the walls back as they were.</p>' : '')
+            + (changed ? `<p class="hint">${text(window.t('colour.walls.undo'))}</p>` : '')
             + (changed && wallsThin
-                ? `<button type="button" class="btn wide" data-thicken>${w.stepped && w.step_mm
-                    ? text(`Thicken again (up to ${mm(w.step_mm)} more)`) : 'Thicken again'}</button>` : '');
+                ? `<button type="button" class="btn wide" data-thicken>${text(w.stepped && w.step_mm
+                    ? window.t('colour.walls.again_step', { mm: mm(w.step_mm) }) : window.t('colour.walls.again'))}</button>` : '');
         wireThicken(box);
     }
 
     function checkWalls() {
         const fn = bridge('wall_check');
-        if (!fn) { wallNote(MISSING); return; }
+        if (!fn) { wallNote(MISSING()); return; }
         if (viewer()) viewer().clearHighlight();
-        return run($('btnWallCheck'), 'Checking…', async () => {
+        return run($('btnWallCheck'), window.t('colour.walls.checking'), async () => {
             const res = await fn(minWall(), 0);
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
                 wallsThin = false;
-                wallNote((res && res.error) || 'The walls could not be checked. Try again.');
+                wallNote((res && res.error) || window.t('colour.walls.check_failed'));
                 return;
             }
             showWallCheck(res.walls);
@@ -4088,26 +4090,25 @@
 
     function thicken(force) {
         const fn = bridge('thicken_walls');
-        if (!fn) { wallNote(MISSING); return; }
+        if (!fn) { wallNote(MISSING()); return; }
         if (viewer()) viewer().clearHighlight();
-        return run($('btnWallThicken'), 'Thickening…', async () => {
+        return run($('btnWallThicken'), window.t('colour.walls.thickening'), async () => {
             const res = await fn(minWall(), 0, !!force);
             if (res && res.rejected && app().handleRejected) {
                 app().handleRejected(res, () => thicken(true));
-                wallNote('The change was not applied: it would have made the model worse in another way. '
-                    + 'Keep the model as it is, or choose Apply anyway in the box that opened.');
+                wallNote(window.t('colour.walls.rejected'));
                 return;
             }
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
-                wallNote((res && res.error) || 'The walls could not be thickened. Try Repair first, then again.');
+                wallNote((res && res.error) || window.t('colour.walls.thicken_failed'));
                 return;
             }
             if (res.unchanged) { showThicken(res.walls, false); return; }
             keepWalls = true;
             show(res);
             showThicken(res.walls, true);
-            if (app().setStatus) app().setStatus('Thin walls thickened', 'ok', 4000);
+            if (app().setStatus) app().setStatus(window.t('colour.status.thickened'), 'ok', 4000);
         }, WALL_CARD);
     }
 
@@ -4196,8 +4197,8 @@
         // Only for the model's own colours; reduced ones were put on screen from that card.
         if (ownWasShowing && app().toast) {
             app().toast('own-colours-hidden', {
-                kind: 'info', title: 'The model\'s colours are hidden', ms: 9000,
-                body: 'To see them again, open Colour printing and tick "Show the model\'s colours in the viewport".',
+                kind: 'info', title: window.t('colour.toast.hidden_title'), ms: 9000,
+                body: window.t('colour.toast.hidden_body'),
             });
         }
     }
@@ -4459,9 +4460,8 @@
         function setBrushSize(percent) {
             prefs.brushSize = Math.min(15, Math.max(0.5, Number(percent) || 2));
             $('colourBrushSize').value = prefs.brushSize;
-            $('colourBrushSizeValue').textContent = `${prefs.brushSize}%`;
-            $('colourBrushSize').title = `${prefs.brushSize}% of the model's largest side. `
-                + 'While painting, [ and ] or Shift + mouse wheel change it.';
+            $('colourBrushSizeValue').textContent = brushSizeText();
+            $('colourBrushSize').title = brushSizeTip();
             pushBrush();
         }
         $('colourBrushSize').addEventListener('input', () => setBrushSize($('colourBrushSize').value));
@@ -4479,7 +4479,7 @@
                 clearTimeout(sizeSaveTimer);
                 sizeSaveTimer = setTimeout(savePrefs, 600);
             }
-            if (app().setStatus) app().setStatus(`Brush size ${prefs.brushSize}%`, 'ok', 1200);
+            if (app().setStatus) app().setStatus(window.t('colour.status.brush_size', { size: brushSizeText() }), 'ok', 1200);
             return true;
         }
         document.addEventListener('keydown', e => {
@@ -4515,7 +4515,7 @@
             if (open('modal') || open('about')) return;
             e.preventDefault();
             e.stopPropagation();
-            const was = pickOn ? 'Picking details off' : 'Brush off';
+            const was = pickOn ? window.t('colour.status.pick_off') : window.t('colour.status.brush_off');
             stopBrush();
             if (app().setStatus) app().setStatus(was, 'ok', 2000);
         }, true);

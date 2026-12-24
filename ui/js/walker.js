@@ -13,6 +13,7 @@
    Two rules govern where he is, and both exist so he never teleports: he keeps
    looping until the work is done rather than stopping off-screen after one lap,
    and any change of mind picks him up from wherever he actually is. */
+/* global t */   // i18n.js: the window's words in the language in use
 (() => {
     const CYCLE_MS = 660;          // eight drawings at 12fps, shot on twos
     const PX_PER_CYCLE = 96;       // ground covered by two steps, at his screen size
@@ -36,11 +37,13 @@
         root.id = 'walker';
         root.setAttribute('role', 'button');
         root.setAttribute('tabindex', '0');
-        root.setAttribute('aria-label', 'Buy Vlad a coffee');
-        root.title = 'Buy Vlad a coffee';
+        root.setAttribute('aria-label', t('walker.coffee'));
+        root.title = t('walker.coffee');
+        root.dataset.i18nTitle = 'walker.coffee';
+        root.dataset.i18nAriaLabel = 'walker.coffee';
         root.innerHTML = `
             <div class="walker-balloon" hidden>
-                <p class="walker-balloon-text">Enjoying Meshwright?<br><b>Buy Vlad a coffee!</b></p>
+                <p class="walker-balloon-text"><span data-i18n="walker.enjoying">${t('walker.enjoying')}</span><br><b data-i18n="walker.coffee_offer">${t('walker.coffee_offer')}</b></p>
                 <span class="walker-balloon-link">geekatplay.gumroad.com/coffee</span>
             </div>
             <div class="walker-bob">

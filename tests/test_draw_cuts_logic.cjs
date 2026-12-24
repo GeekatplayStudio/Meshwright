@@ -9,10 +9,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');   // the words, in English
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const source = read('ui/js/draw_cuts.js');
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightDrawCuts;
 
@@ -969,6 +970,7 @@ function section() {
         return env.tab === on ? answer(...args) : { success: false, stale: true };
     };
     Object.assign(win, {
+        t: i18n.t, meshwrightI18n: i18n,
         meshwright: { hasModel: true, setStatus() {}, toast: (...a) => env.toasts.push(a), dismissToast() {},
             showModel: res => { nodes.stateBadge.textContent = `state #${res.state_id}`; win.meshwrightDrawCuts.refresh(res); return true; } },
         meshwrightTabs: { get active() { return env.tab; } },

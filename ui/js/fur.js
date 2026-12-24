@@ -2,6 +2,10 @@
 (function () {
     'use strict';
     const $ = id => document.getElementById(id);
+    const t = (key, params) => window.t(key, params);
+    /* A number as it comes ("0.4", "2.5"), with the language's own decimal mark; and with its thousands. */
+    const local = v => String(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
+    const group = n => window.meshwrightI18n.number(n, 0);
     const unit = () => $('selUnit').value || 'mm';
     const note = text => { $('furNote').textContent = text; };
     // Each style's length, root and tip (mm) and placement, 0 even to 1 random: as engine/fur.py.
@@ -22,12 +26,11 @@
     const SLIDER_MAX = 119;
     const toDensity = v => Number((10 ** (v / 40 - 0.5)).toPrecision(2));
     const toSlider = d => d > 0 ? Math.max(0, Math.min(SLIDER_MAX, Math.round((Math.log10(d) + 0.5) * 40))) : 0;
-    const densityWords = d => d + ' strands per cm\u00b2';
-    const countWords = limit => 'Up to ' + (limit > 0 ? limit : STRAND_LIMIT).toLocaleString('en-US')
-        + ' strands in all areas. Painting starts at a density that fits, and you can raise it after.';
-    const spreadWords = v => v <= 0 ? 'even' : v >= 1 ? 'random' : Math.round(v * 100) + '% random';
-    const varyWords = v => v <= 0 ? 'all the same' : 'up to ' + Math.round(v * 100) + '% shorter';
-    const liftWords = v => v <= 0 ? 'straight out' : v >= 1 ? 'standing up' : 'leaning up ' + Math.round(v * 100) + '%';
+    const densityWords = d => t('fur.words.density', { d: local(d) });
+    const countWords = limit => t('fur.words.count', { n: group(limit > 0 ? limit : STRAND_LIMIT) });
+    const spreadWords = v => v <= 0 ? t('fur.words.even') : v >= 1 ? t('fur.words.random') : t('fur.words.random_share', { p: Math.round(v * 100) });
+    const varyWords = v => v <= 0 ? t('fur.words.same') : t('fur.words.shorter', { p: Math.round(v * 100) });
+    const liftWords = v => v <= 0 ? t('fur.words.straight') : v >= 1 ? t('fur.words.standing') : t('fur.words.leaning', { p: Math.round(v * 100) });
     const FUZZ = ['felt', 'fur', 'shaggy'];
     // The engine's strand limit, once a preview has told it.
     let limit = 0;
@@ -53,8 +56,8 @@
 
     function fresh() {
         let i = areas.length + 1;
-        while (areas.some(a => a.name === 'Fur ' + i)) i++;
-        return { name: 'Fur ' + i, side: areas.length ? 'brush' : '+z', style: 'porcupine',
+        while (areas.some(a => a.name === t('fur.default_name', { n: i }))) i++;
+        return { name: t('fur.default_name', { n: i }), side: areas.length ? 'brush' : '+z', style: 'porcupine',
             colour: ['#975d3b', '#d9ad69', '#495266', '#bb593e'][areas.length % 4],
             // Fine, close spikes of mixed length, leaning up so the ones on the sides print without supports.
             length_mm: 6, root_mm: 0.8, tip_mm: 0.4, density: DENSITY, spread: 0.3, vary: 0.3, lift: 0.5, fuzz: 'fur',
@@ -99,8 +102,8 @@
 
     // What to say when an area is to be painted but has no strokes yet.
     const unpainted = a => a.style === 'hair'
-        ? 'Paint the sides of ' + a.name + ' on the model (not its top), or choose a side.'
-        : 'Paint ' + a.name + ' or choose a side first.';
+        ? t('fur.note.paint_hair', { name: a.name })
+        : t('fur.note.paint', { name: a.name });
 
     /* A side chosen here is the whole selection: what an assistant chose the area by (a part,
        a colour, points) is dropped, so "Top" means the top, not the top of that part. */
@@ -111,7 +114,7 @@
 
     function stop() {
         if (painting()) window.viewer.setBrush(null);
-        $('furBrush').textContent = 'Paint on model';
+        $('furBrush').textContent = t('fur.paint_on_model');
         $('furBrush').setAttribute('aria-pressed', 'false');
         $('furBanner').classList.add('hidden');
     }
@@ -123,16 +126,16 @@
         window.viewer.setBrush({ mode: 'paint', radius: brushRadius(), colour: area.colour, onStroke: stroke });
         $('furBannerDot').style.background = area.colour;
         const slot = onSlot(area);
-        $('furBannerText').textContent = 'Painting ' + (area.name || 'the fur area') + (slot > 0 ? ' on ' + filamentWords(slot) : '')
-            + ': drag on the model \u00b7 [ ] resize \u00b7 Esc to stop';
+        const name = area.name || t('fur.the_area');
+        $('furBannerText').textContent = slot > 0 ? t('fur.banner_on', { name, filament: filamentWords(slot) }) : t('fur.banner', { name });
         $('furBanner').classList.remove('hidden');
     }
 
     function setBrushSize(percent) {
         brushSize = Math.min(15, Math.max(0.5, Number(percent) || 2));
         $('furBrushSize').value = brushSize;
-        $('furBrushSizeValue').textContent = brushSize + '%';
-        $('furBrushSize').title = brushSize + "% of the model's largest side. While painting, [ and ] or Shift + mouse wheel change it.";
+        $('furBrushSizeValue').textContent = local(brushSize) + '%';
+        $('furBrushSize').title = t('fur.brush_size_tip', { n: local(brushSize) });
         pushBrush();
     }
 
@@ -141,7 +144,7 @@
         const logic = colourLogic();
         setBrushSize(logic?.brushStep ? logic.brushStep(brushSize, direction) : brushSize + direction * 0.5);
         try { localStorage.setItem('meshwright.furBrushSize', String(brushSize)); } catch (e) { /* no storage */ }
-        window.meshwright?.setStatus?.('Brush size ' + brushSize + '%', 'ok', 1200);
+        window.meshwright?.setStatus?.(t('fur.brush_size', { n: local(brushSize) }), 'ok', 1200);
         return true;
     }
 
@@ -154,7 +157,7 @@
     const filaments = () => window.meshwrightColour?.palette?.() || [];
     const filamentWords = slot => {
         const e = filaments().find(f => Number(f.slot) === slot);
-        return 'filament ' + slot + (e ? ' (' + e.name + ')' : '');
+        return e ? t('fur.filament_named', { slot, name: e.name }) : t('fur.filament_n', { slot });
     };
 
     /* "On colour": the body's filaments as chips, as Replace colour shows them in Filament colours.
@@ -185,9 +188,9 @@
                 b.append(document.createTextNode(label));
                 return b;
             };
-            box.replaceChildren(...(list.length ? [chip(0, '', 'Any colour', 'Fur may grow on any colour')] : []),
-                ...list.map(e => chip(Number(e.slot), e.hex, e.name, 'Filament ' + e.slot + ': ' + e.name)),
-                ...(slot === -1 ? [chip(-1, '', 'Chosen by an assistant', 'A colour range an assistant chose')] : []));
+            box.replaceChildren(...(list.length ? [chip(0, '', t('fur.any_colour'), t('fur.any_colour_tip'))] : []),
+                ...list.map(e => chip(Number(e.slot), e.hex, e.name, t('fur.filament_tip', { slot: e.slot, name: e.name }))),
+                ...(slot === -1 ? [chip(-1, '', t('fur.side.assistant'), t('fur.assistant_tip'))] : []));
             box.dataset.sig = sig;
         }
         for (const b of box.children) {
@@ -202,12 +205,15 @@
         $('furFill').disabled = disabled || slot < 1 || fill === slot;
         const option = $('furSide').querySelector?.('option[value="colour"]');
         if (option) option.disabled = !list.length;
+        const covers = () => {
+            const words = { fill: filamentWords(fill), on: slot > 0 ? filamentWords(slot) : '' };
+            if (area.strokes.length) return slot > 0 ? t('fur.on_hint.fill_strokes_on', words) : t('fur.on_hint.fill_strokes', words);
+            return slot > 0 ? t('fur.on_hint.fill_on', words) : t('fur.on_hint.fill', words);
+        };
         $('furOnHint').textContent = !list.length
-            ? 'To grow fur on one colour, give the model filament colours first, in Filament colours.'
-            : fill ? 'This area covers all of ' + filamentWords(fill) + (area.strokes.length ? ', and your strokes' : '')
-                + '. Paint on the model to add more' + (slot > 0 ? ' on ' + filamentWords(slot) : ' anywhere')
-                + '. Choose another Where to take the fill away.'
-                : 'Pick a colour: the brush then paints only on it, or grow fur on all of it at once.';
+            ? t('fur.on_hint.none')
+            : fill ? covers()
+                : t('fur.on_hint.pick');
     }
 
     /* The areas as chips, as the colour brush shows filaments: rebuilt only when they change. */
@@ -220,14 +226,14 @@
                 b.type = 'button';
                 b.dataset.index = String(i);
                 b.setAttribute('role', 'radio');
-                b.title = (a.name || 'Unnamed area') + ' (' + (a.style || 'porcupine') + ')';
+                b.title = t('fur.area_title', { name: a.name || t('fur.unnamed'), style: t(`fur.style.${a.style || 'porcupine'}`) });
                 const dot = document.createElement('span');
                 dot.className = 'fil-swatch';
                 dot.style.background = a.colour;
                 const num = document.createElement('span');
                 num.className = 'fil-num';
                 num.textContent = String(i + 1);
-                b.append(dot, num, document.createTextNode(a.name || 'Unnamed area'));
+                b.append(dot, num, document.createTextNode(a.name || t('fur.unnamed')));
                 return b;
             }));
             box.dataset.sig = sig;
@@ -248,30 +254,30 @@
         if (keep && visible) return;
         preview = null;
         if (visible) window.viewer.hideParts();
-        $('furPreview').textContent = 'Preview fur';
+        $('furPreview').textContent = t('fur.preview');
         $('furCount').textContent = countWords(limit);
         note('');
     }
 
     function sizing(area) {
         const printer = window.meshwrightPrinter?.current();
-        if (printer?.technology === 'resin') return { hint: 'Choose a filament printer to size strands.' };
+        if (printer?.technology === 'resin') return { hint: t('fur.sizing.resin') };
         const nozzle = Number($('printerUnit')?.value) || printer?.nozzle_mm || 0.4;
-        if (!(nozzle > 0 && nozzle <= 5)) return { hint: 'Check the nozzle diameter in Print check.' };
+        if (!(nozzle > 0 && nozzle <= 5)) return { hint: t('fur.sizing.nozzle') };
         const minimum = Math.ceil(nozzle * 20 - 1e-9) / 10;
         const tip = Math.max(area.tip_mm, minimum);
         const root = Math.max(area.root_mm, tip);
         const changes = [];
-        if (root !== area.root_mm) changes.push('root to ' + root + ' mm');
-        if (tip !== area.tip_mm) changes.push('tip to ' + tip + ' mm');
+        if (root !== area.root_mm) changes.push(t('fur.sizing.root', { mm: local(root) }));
+        if (tip !== area.tip_mm) changes.push(t('fur.sizing.tip', { mm: local(tip) }));
         // Grid pitch is sqrt(100 / density) mm. Leave one line between neighbouring roots.
         let density = area.density;
         if (area.style === 'toothbrush') {
             density = Math.min(density, Math.floor(10000 / (root + nozzle) ** 2) / 100);
-            if (density !== area.density) changes.push('density to ' + density + ' per cm²');
+            if (density !== area.density) changes.push(t('fur.sizing.density', { n: local(density) }));
         }
-        const hint = nozzle + ' mm nozzle. ' + (changes.length ? 'Adjust ' + changes.join(', ') + '.'
-            : 'Root and tip are at least two nozzle widths.');
+        const hint = changes.length ? t('fur.sizing.adjust', { nozzle: local(nozzle), changes: changes.join(', ') })
+            : t('fur.sizing.fine', { nozzle: local(nozzle) });
         return { hint, patch: changes.length ? { root_mm: root, tip_mm: tip, density } : null };
     }
 
@@ -386,7 +392,7 @@
             }
             // After Apply or Undo on the same model, the area being edited stays selected.
             restore({ areas: initial, selected: Math.max(0, Math.min(keep, initial.length - 1)), order });
-            if (recipe && recipe.scale_unit !== unit()) note('Applied in ' + recipe.scale_unit + '. Check the model unit before saving.');
+            if (recipe && recipe.scale_unit !== unit()) note(t('fur.note.applied_in', { unit: recipe.scale_unit }));
         } else render();
     }
 
@@ -401,7 +407,7 @@
         window.viewer.clearBrushTrail();
         const area = current();
         if (area.strokes.reduce((n, s) => n + s.points.length, points.length) > 2000) {
-            note('This stroke exceeds 2,000 points. Use a larger brush or undo a stroke.');
+            note(t('fur.note.stroke_long', { n: group(2000) }));
             return;
         }
         // Painting an area makes it a painted one: from a side, its strokes start here. A colour
@@ -421,10 +427,10 @@
 
     function start() {
         if (painting()) { stop(); return; }
-        if (!(brushRadius() > 0)) { note('Open a model to paint on.'); return; }
+        if (!(brushRadius() > 0)) { note(t('fur.note.open_model')); return; }
         window.meshwrightColour?.stopBrush();
         window.viewer.setBrush({ mode: 'paint', radius: brushRadius(), colour: current().colour, onStroke: stroke });
-        $('furBrush').textContent = 'Stop painting';
+        $('furBrush').textContent = t('fur.stop_painting');
         $('furBrush').setAttribute('aria-pressed', 'true');
         pushBrush();
     }
@@ -437,9 +443,9 @@
         visible = window.viewer.showFur(shape, () => {
             visible = false;
             preview = null;
-            $('furPreview').textContent = 'Preview fur';
+            $('furPreview').textContent = t('fur.preview');
         }, $('furView').value === 'cut');
-        if (visible) { preview = shape; $('furPreview').textContent = 'Hide fur'; }
+        if (visible) { preview = shape; $('furPreview').textContent = t('fur.hide'); }
     }
 
     async function run(action) {
@@ -453,7 +459,7 @@
         const list = recipe();
         if (action === 'preview') { previewing = true; previewToken = token; }
         else { stop(); busy = true; render(); }
-        note({ save: 'Saving fur...', apply: 'Applying areas...', preview: 'Placing strands...' }[action]);
+        note({ save: t('fur.note.saving'), apply: t('fur.note.applying'), preview: t('fur.note.placing') }[action]);
         try {
             const api = window.pywebview.api;
             const res = action === 'apply' ? await api.apply_fur(list, unit(), stateId)
@@ -463,12 +469,12 @@
             if (res?.canceled) { note(''); return; }
             if (!res?.success) {
                 if (action === 'preview') invalidate();     // the fur shown no longer matches the draft
-                note(res?.error || 'Could not generate fur.');
+                note(res?.error || t('fur.note.failed'));
                 return;
             }
             if (action === 'apply') {
                 window.meshwright.showModel(res, { keepView: true, paintOnly: true });
-                note(list.length ? 'Areas applied. Use Undo to restore the previous settings.' : 'All fur removed.');
+                note(list.length ? t('fur.note.applied') : t('fur.note.removed'));
                 return;
             }
             if (action === 'preview') {
@@ -478,21 +484,23 @@
                 if (res.fitted?.length) render();
                 if (res.limit) {
                     limit = res.limit;
-                    $('furCount').textContent = res.strands.toLocaleString('en-US') + ' of '
-                        + res.limit.toLocaleString('en-US') + ' strands in all areas.';
+                    $('furCount').textContent = t('fur.count_of', { strands: group(res.strands), limit: group(res.limit) });
                 }
                 draw(res.shape);
             }
-            note([action === 'save' ? 'Saved ' + res.output_path : '',
+            const span = list => (list.length === 2
+                ? t('fur.span_range', { a: local(list[0].toFixed(1)), b: local(list[1].toFixed(1)) })
+                : t('fur.span', { list: list.map(n => local(n.toFixed(1))).join(' to ') }));
+            note([action === 'save' ? t('fur.note.saved', { path: res.output_path }) : '',
                 ...res.areas.map(a => a.style === 'fuzzy'
-                    ? a.name + ' covers ' + (a.area_mm2 / 100).toFixed(2) + ' cm\u00b2 on filament ' + a.filament + '.'
-                    : a.name + ' has ' + a.count.toLocaleString('en-US') + ' strands on filament ' + a.filament + '.'
-                    + (a.span_mm ? ' Span ' + a.span_mm.map(n => n.toFixed(1)).join(' to ') + ' mm.' : '')),
+                    ? t('fur.note.covers', { name: a.name, cm2: local((a.area_mm2 / 100).toFixed(2)), filament: a.filament })
+                    : t('fur.note.has', { name: a.name, n: group(a.count), filament: a.filament })
+                    + (a.span_mm ? ' ' + span(a.span_mm) : '')),
                 ...res.warnings].filter(Boolean).join(' '));
         } catch (err) {
             if (revision === token || action === 'apply') {
                 if (action === 'preview') invalidate();
-                note(err.message || 'Could not generate fur.');
+                note(err.message || t('fur.note.failed'));
             }
         } finally {
             if (action !== 'preview') { busy = false; render(); }
@@ -512,14 +520,14 @@
             if ($('furSample').disabled || ![10, 20, 30].includes(span)) return;
             if (areas.some(a => a !== current() && a.style === 'hair' &&
                 (a.layer_mm !== .2 || a.first_layer_mm !== .2))) {
-                note('All hair areas need matching layers. Set the other hair areas to 0.2 mm for both layers first.');
+                note(t('fur.note.matching_layers', { mm: local(0.2) }));
                 return;
             }
             invalidate();
             stop();
             Object.assign(current(), { length_mm: span, density: HAIR_DENSITY, line_mm: .4, layer_mm: .2, first_layer_mm: .2 });
             render();
-            note('Loaded ' + span + ' mm bridge settings. Preview the wall and check the slicer profile before printing.');
+            note(t('fur.note.loaded', { span }));
         });
         $('printerUnit')?.addEventListener('input', showSizing);
         $('furFit').addEventListener('click', () => {
@@ -529,7 +537,7 @@
             stop();
             Object.assign(current(), patch);
             render();
-            note('Draft adjusted. Preview the spacing, then apply the areas to keep the change.');
+            note(t('fur.note.adjusted'));
         });
         for (const [id, field] of Object.entries(fields)) {
             const input = $('fur' + id);
@@ -557,7 +565,7 @@
                     if (a.style === 'hair' && a.side?.endsWith('z')) {
                         a.side = 'brush';
                         chosen(a);
-                        told = 'Hair grows from the sides. Paint the sides of the shape, not its top.';
+                        told = t('fur.note.hair_sides');
                     }
                 }
                 if (field === 'side') {
@@ -645,9 +653,9 @@
         // [ and ] and Shift + mouse wheel, while this brush is on (the colour brush has its own).
         document.addEventListener('keydown', e => {
             if ((e.key !== '[' && e.key !== ']') || e.ctrlKey || e.altKey || e.metaKey) return;
-            const t = e.target;
-            if (t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName)
-                || (t.tagName === 'INPUT' && !/^(range|radio|checkbox|button)$/.test(t.type)))) return;
+            const target = e.target;
+            if (target && (target.isContentEditable || /^(TEXTAREA|SELECT)$/.test(target.tagName)
+                || (target.tagName === 'INPUT' && !/^(range|radio|checkbox|button)$/.test(target.type)))) return;
             if (stepBrushSize(e.key === ']' ? 1 : -1)) e.preventDefault();
         });
         $('dropZone')?.addEventListener('wheel', e => {
@@ -720,7 +728,7 @@
         const fdm = (res?.slicers || []).filter(s => s.kind === 'fdm');
         sel.innerHTML = '';
         for (const s of fdm) sel.add(new Option(s.name, s.id));
-        sel.add(new Option(fdm.length ? 'Another slicer (set by hand)' : 'My slicer (set by hand)', ''));
+        sel.add(new Option(fdm.length ? t('fur.slicer.another') : t('fur.slicer.mine'), ''));
         let kept = null;
         try { kept = localStorage.getItem(SLICER_KEY); } catch { /* not kept */ }
         if (kept !== null && [...sel.options].some(o => o.value === kept)) sel.value = kept;
@@ -742,7 +750,7 @@
             const dt = document.createElement('dt');
             dt.textContent = r.label;
             const dd = document.createElement('dd');
-            const value = r.value === '1' && !r.unit ? 'On' : r.value === '0' && !r.unit ? 'Off' : r.value + (r.unit ? ' ' + r.unit : '');
+            const value = r.value === '1' && !r.unit ? t('fur.slicer.on') : r.value === '0' && !r.unit ? t('fur.slicer.off') : r.value + (r.unit ? ' ' + r.unit : '');
             const strong = document.createElement('strong');
             strong.textContent = value;
             const why = document.createElement('span');
@@ -760,10 +768,11 @@
         notes.classList.toggle('hidden', !(res.notes || []).length);
         $('furSlicerSave').disabled = !res.preset || !!res.conflict;
         shownFor = revision;
-        const where = res.slicer || 'your slicer';
-        slicerNote(res.conflict || ((res.rows || []).length
-            ? (res.preset ? `Save a settings file for ${where}, or set these by hand.` : `Set these in ${where} by hand.`)
-            : 'These fur areas need no special settings: print with your usual ones.'));
+        const where = res.slicer;
+        const said = () => (res.preset
+            ? (where ? t('fur.slicer.save_for', { where }) : t('fur.slicer.save_yours'))
+            : (where ? t('fur.slicer.set_in', { where }) : t('fur.slicer.set_yours')));
+        slicerNote(res.conflict || ((res.rows || []).length ? said() : t('fur.slicer.none_needed')));
     }
 
     async function slicerSettings(save) {
@@ -771,7 +780,7 @@
         const empty = areas.find(a => a.side === 'brush' && !a.strokes.length);
         if (empty) { slicerNote(unpainted(empty)); return; }
         const list = recipe();
-        if (!list.length) { slicerNote('Add a fur area first.'); return; }
+        if (!list.length) { slicerNote(t('fur.slicer.add_first')); return; }
         const api = window.pywebview?.api;
         if (!api?.fur_slicer_settings) return;
         const slicer = $('furSlicer').value;
@@ -779,23 +788,22 @@
         const token = revision;
         asking = true;
         $('furSlicerShow').disabled = $('furSlicerSave').disabled = true;
-        slicerNote(save ? 'Looking for your printer\'s own settings in the slicer. The first time takes a few seconds.'
-            : 'Working out the settings...');
+        slicerNote(save ? t('fur.slicer.looking') : t('fur.slicer.working'));
         try {
             if (save) {
                 const printer = window.meshwrightPrinter?.current?.();
                 const res = await api.export_fur_settings(list, unit(), slicer, printer?.id || '');
                 if (res?.canceled) { slicerNote(''); return; }
-                if (!res?.success) { slicerNote(res?.error || 'The settings file could not be saved.'); return; }
-                slicerNote('Saved ' + res.output_path + '. ' + (res.steps || []).join(' '));
+                if (!res?.success) { slicerNote(res?.error || t('fur.slicer.save_failed')); return; }
+                slicerNote(t('fur.slicer.saved', { path: res.output_path }) + ' ' + (res.steps || []).join(' '));
             } else {
                 const res = await api.fur_slicer_settings(list, unit(), slicer);
                 if (revision !== token) return;
-                if (!res?.success) { hideSettings(); slicerNote(res?.error || 'Could not work out the settings.'); return; }
+                if (!res?.success) { hideSettings(); slicerNote(res?.error || t('fur.slicer.failed')); return; }
                 showSettings(res);
             }
         } catch (err) {
-            slicerNote(err.message || 'Could not work out the settings.');
+            slicerNote(err.message || t('fur.slicer.failed'));
         } finally {
             asking = false;
             $('furSlicerShow').disabled = !areas.length;

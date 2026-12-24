@@ -10,9 +10,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');   // the words, in English
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/js/figure_split.js'), 'utf8');
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightFigureSplit;
 const plain = v => JSON.parse(JSON.stringify(v));
@@ -189,7 +190,7 @@ test('the result: one line per cut, how to put each kind together, Undo, and a p
 
 /* ---------------------------------------------------------------- tabs, the Cut card and the page */
 test('tabs: finding is a quiet look; splitting is announced when it finishes in another tab', () => {
-    const tabsCtx = vm.createContext({ window: {}, console });
+    const tabsCtx = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/js/tabs.js'), 'utf8'), tabsCtx);
     const tabs = tabsCtx.window.meshwrightTabs.logic;
     assert.equal(tabs.DOING.figure_cuts, 'Finding the head, arms and legs');
@@ -290,6 +291,7 @@ function drive({ found = () => FOUND, split = () => SPLIT, bridges = true } = {}
     const shown = [];
     let observer = null;
     const window = {
+        t: i18n.t, meshwrightI18n: i18n,
         pywebview: { api: bridges ? {
             figure_cuts: async (...args) => { asked.push(args); return found(args, asked.length); },
             split_figure: async (...args) => { sent.push(args); return split(args, sent.length); },

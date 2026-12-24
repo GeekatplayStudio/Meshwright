@@ -10,9 +10,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const { t } = require('../ui/js/i18n.js');
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
-const context = vm.createContext({ window: {}, document: { addEventListener() {} }, console, setTimeout, clearTimeout });
+const context = vm.createContext({ window: {}, document: { addEventListener() {} }, console, t, setTimeout, clearTimeout });
 vm.runInContext(read('ui/js/incoming.js'), context);
 const { logic } = context.window.meshwrightIncoming;
 
@@ -207,7 +208,7 @@ test('ComfyUI\'s output folder from the installer\'s path, best effort', () => {
 
 /* ---------------------------------------------------------------- around it */
 test('the watch calls are about no model: tabs pass them through, and say why tabs are paused', () => {
-    const ctx = vm.createContext({ window: {}, document: { addEventListener() {} }, console, setTimeout, clearTimeout });
+    const ctx = vm.createContext({ window: {}, document: { addEventListener() {} }, console, t, setTimeout, clearTimeout });
     vm.runInContext(read('ui/js/tabs.js'), ctx);
     const tabs = ctx.window.meshwrightTabs;
     for (const name of ['watch_status', 'watch_start', 'watch_stop', 'receive_set']) assert.ok(tabs.logic.isGlobal(name), name);

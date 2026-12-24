@@ -53,7 +53,8 @@
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const count = n => n.toLocaleString();
+    const t = (key, params) => window.t(key, params);
+    const count = n => window.meshwrightI18n.number(n, 0);
     const pause = ms => new Promise(r => setTimeout(r, ms));
 
     /*
@@ -79,9 +80,9 @@
                 ${kind === 'history' ? '&#9733;' : kind === 'drive' ? '&#128190;' : '&#128193;'}
                 <span>${text(label)}</span>
              </button>`;
-        const parts = [item('History', '', 'history', atHistory)];
+        const parts = [item(t('browser.history'), '', 'history', atHistory)];
         for (const f of places.folders) parts.push(item(f.label, f.path, 'folder', !atHistory && sameFolder(f.path, folder)));
-        if (places.drives.length) parts.push('<div class="place-head">This PC</div>');
+        if (places.drives.length) parts.push(`<div class="place-head">${text(t('browser.this_pc'))}</div>`);
         for (const d of places.drives) parts.push(item(d.label, d.path, 'drive', !atHistory && sameFolder(d.path, folder)));
         $('browserPlaces').innerHTML = parts.join('');
         for (const b of $('browserPlaces').querySelectorAll('.place')) {
@@ -93,7 +94,7 @@
 
     /* ---------- the list in the middle ---------- */
     function rowHtml(entry, index) {
-        const meta = entry.is_dir ? 'Folder'
+        const meta = entry.is_dir ? text(t('browser.folder'))
             : (entry.folder ? text(entry.folder) : `${entry.ext.replace('.', '').toUpperCase()} · ${entry.size_text}`);
         return `<div class="browse-row${index === selected ? ' selected' : ''}" data-i="${index}">
                     <span class="row-thumb" data-thumb="${text(entry.path)}">${entry.is_dir ? FOLDER_ICON : MODEL_ICON}</span>
@@ -108,7 +109,7 @@
         entries.forEach((e, i) => { if (!filter || e.name.toLowerCase().includes(filter)) shown.push([e, i]); });
         const list = $('browserList');
         if (!shown.length) {
-            list.innerHTML = `<p class="browse-empty">${filter ? 'Nothing here matches that.' : 'No models in this folder.'}</p>`;
+            list.innerHTML = `<p class="browse-empty">${text(t(filter ? 'browser.no_match' : 'browser.no_models'))}</p>`;
         } else {
             list.innerHTML = shown.map(([e, i]) => rowHtml(e, i)).join('');
             for (const row of list.querySelectorAll('.browse-row')) {
@@ -129,9 +130,9 @@
         const others = files.length - models;
         const folders = entries.length - files.length;
         $('browserCount').textContent =
-            `${count(models)} model${models === 1 ? '' : 's'}`
-            + `${others ? `, ${count(others)} other file${others === 1 ? '' : 's'}` : ''}`
-            + `${folders ? `, ${count(folders)} folder${folders === 1 ? '' : 's'}` : ''}`;
+            t('browser.count.models', { count: models, n: count(models) })
+            + `${others ? `, ${t('browser.count.other_files', { count: others, n: count(others) })}` : ''}`
+            + `${folders ? `, ${t('browser.count.folders', { count: folders, n: count(folders) })}` : ''}`;
     }
 
     function select(index) {
@@ -170,19 +171,19 @@
     function showPreview(info) {
         const box = $('browserPreview');
         if (!info) {
-            box.innerHTML = '<p class="browse-empty">Pick a file to see what is in it.</p>';
+            box.innerHTML = `<p class="browse-empty">${text(t('browser.preview.pick'))}</p>`;
             return;
         }
         if (info.folderName) {
             box.innerHTML = `<div class="preview-shot folder">${FOLDER_ICON}</div>
                              <div class="preview-name">${text(info.folderName)}</div>
-                             <p class="hint">Double-click to look inside.</p>`;
+                             <p class="hint">${text(t('browser.preview.folder'))}</p>`;
             return;
         }
         if (info.pending) {
             box.innerHTML = `<div class="preview-shot"><div class="preview-spin"></div></div>
                              <div class="preview-name">${text(info.name)}</div>
-                             <p class="hint">Looking inside…</p>`;
+                             <p class="hint">${text(t('browser.preview.looking'))}</p>`;
             return;
         }
         if (info.success === false || (!info.format && !info.note)) {
@@ -190,21 +191,22 @@
             // plainly rather than showing an empty panel that looks like a hang.
             box.innerHTML = `<div class="preview-shot"><div class="preview-none">${MODEL_ICON}</div></div>
                              <div class="preview-name">${text(info.name || '')}</div>
-                             <p class="preview-note">${text(info.error || 'This file could not be read.')}</p>`;
+                             <p class="preview-note">${text(info.error || t('browser.preview.unreadable'))}</p>`;
             return;
         }
         const d = info.dimensions;
         const rows = [];
-        if (info.format) rows.push(['Kind', text(info.format)]);
-        rows.push(['Size on disk', text(info.size_text || '')]);
-        if (info.faces) rows.push(['Triangles', count(info.faces)]);
+        const fact = key => text(t(`browser.fact.${key}`));
+        if (info.format) rows.push([fact('kind'), text(info.format)]);
+        rows.push([fact('size'), text(info.size_text || '')]);
+        if (info.faces) rows.push([fact('triangles'), count(info.faces)]);
         if (d) {
-            rows.push(['Dimensions', `${d.approx ? '≈ ' : ''}${d.x} × ${d.y} × ${d.z} ${d.unit}`
-                + (d.odd_scale ? ' <span class="preview-flag" title="No 3D format records what its numbers mean. Meshwright reads them as millimetres, as it does everywhere else — this model may have been saved in other units.">units?</span>' : '')]);
+            rows.push([fact('dimensions'), `${d.approx ? '≈ ' : ''}${d.x} × ${d.y} × ${d.z} ${d.unit}`
+                + (d.odd_scale ? ` <span class="preview-flag" title="${text(t('browser.fact.units_tip'))}">${text(t('browser.fact.units'))}</span>` : '')]);
         }
-        if (info.textures) rows.push(['Textures', count(info.textures)]);
-        if (info.modified) rows.push(['Changed', text(info.modified)]);
-        if (info.load_estimate) rows.push(['Opens in', text(info.load_estimate)]);
+        if (info.textures) rows.push([fact('textures'), count(info.textures)]);
+        if (info.modified) rows.push([fact('changed'), text(info.modified)]);
+        if (info.load_estimate) rows.push([fact('opens_in'), text(info.load_estimate)]);
 
         box.innerHTML = `
             <div class="preview-shot">${info.picture
@@ -224,7 +226,7 @@
         try {
             info = await foreground(() => api().browse_look(entry.path));
         } catch (e) {
-            info = { name: entry.name, path: entry.path, note: 'This file could not be read.' };
+            info = { name: entry.name, path: entry.path, note: t('browser.preview.unreadable') };
         }
         if (mine !== lookToken) return;                 // the user has moved on
         looked.set(entry.path, info);
@@ -267,12 +269,12 @@
         thumbRun++;
         leaveHistory();
         looked = new Map();
-        $('browserList').innerHTML = '<p class="browse-empty">Reading the folder…</p>';
+        $('browserList').innerHTML = `<p class="browse-empty">${text(t('browser.reading'))}</p>`;
         let listed;
         try {
             listed = await foreground(() => api().browse_folder(path || '', $('browserShowAll').checked));
         } catch (e) {
-            listed = { error: 'That folder could not be read.' };
+            listed = { error: t('browser.folder_unreadable') };
         }
         if (mine !== token) return;
         if (listed.error) {
@@ -295,9 +297,8 @@
         drawPlaces();
         showPreview(null);
         if (!listed.files.length && !listed.folders.length && listed.other_files && !$('browserShowAll').checked) {
-            $('browserList').innerHTML = `<p class="browse-empty">No models here.<br>
-                <span class="muted">${count(listed.other_files)} other file${listed.other_files === 1 ? '' : 's'} —
-                tick “Show every file” to see them.</span></p>`;
+            $('browserList').innerHTML = `<p class="browse-empty">${text(t('browser.no_models_here'))}<br>
+                <span class="muted">${text(t('browser.others_hidden', { count: listed.other_files, n: count(listed.other_files) }))}</span></p>`;
         }
         fillThumbs(++thumbRun);
     }
@@ -315,14 +316,12 @@
     }
 
     /* ---------- history: what was worked on, and what was saved ---------- */
-    const GROUPS = [
-        { id: 'opened', title: 'Recently worked on',
-          empty: 'Nothing opened yet. Models you open appear here.' },
-        { id: 'saved', title: 'Saved from Meshwright',
-          empty: 'Nothing saved yet. Files you export appear here, with the model each one came from.' },
-    ];
-    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    /* Each group's heading and what it says when empty: browser.group.<id> and browser.group.<id>_empty. */
+    const GROUPS = [{ id: 'opened' }, { id: 'saved' }];
+    const groupTitle = g => t(`browser.group.${g.id}`);
+    const groupEmpty = g => t(`browser.group.${g.id}_empty`);
+    const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];   // browser.month.<m>
+    const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];        // browser.day.<d>
     const PICTURES_KEPT = 300;      // pictures held in memory between openings of the dialog
     const THUMB_W = 256, THUMB_H = 192;
 
@@ -336,21 +335,20 @@
        in seconds, as the engine keeps it; entries from before the history kept a time
        have none, and say so without inventing one. */
     function whenText(when, now = Date.now(), verb = 'Opened') {
-        if (typeof when !== 'number' || !isFinite(when)) return `${verb} earlier`;
+        // 'Opened' or 'Saved': each has its own words (browser.when.opened.*, browser.when.saved.*).
+        const say = (form, params) => t(`browser.when.${verb === 'Saved' ? 'saved' : 'opened'}.${form}`, params);
+        if (typeof when !== 'number' || !isFinite(when)) return say('earlier');
         const then = new Date(when * 1000), today = new Date(now);
         const ago = (now - then.getTime()) / 1000;
-        if (ago < 60) return `${verb} just now`;
-        if (ago < 3600) {
-            const m = Math.floor(ago / 60);
-            return `${verb} ${m} minute${m === 1 ? '' : 's'} ago`;
-        }
+        if (ago < 60) return say('just_now');
+        if (ago < 3600) return say('minutes', { count: Math.floor(ago / 60) });
         const dayStart = back => new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime();
         const clock = `${String(then.getHours()).padStart(2, '0')}:${String(then.getMinutes()).padStart(2, '0')}`;
-        if (then.getTime() >= dayStart(0)) return `${verb} today at ${clock}`;
-        if (then.getTime() >= dayStart(1)) return `${verb} yesterday at ${clock}`;
-        if (then.getTime() >= dayStart(6)) return `${verb} on ${DAYS[then.getDay()]}`;
-        const year = then.getFullYear() === today.getFullYear() ? '' : ` ${then.getFullYear()}`;
-        return `${verb} on ${then.getDate()} ${MONTHS[then.getMonth()]}${year}`;
+        if (then.getTime() >= dayStart(0)) return say('today', { time: clock });
+        if (then.getTime() >= dayStart(1)) return say('yesterday', { time: clock });
+        if (then.getTime() >= dayStart(6)) return say('on', { when: t(`browser.day.${DAYS[then.getDay()]}`) });
+        const date = { day: then.getDate(), month: t(`browser.month.${MONTHS[then.getMonth()]}`), year: then.getFullYear() };
+        return say('on', { when: t(then.getFullYear() === today.getFullYear() ? 'browser.date' : 'browser.date_year', date) });
     }
 
     /* The small lines under a card's name. */
@@ -359,16 +357,16 @@
         const lines = [whenText(e.when, now, saved ? 'Saved' : 'Opened') + (e.size_text ? ` · ${e.size_text}` : '')];
         if (saved) {
             const kind = e.format || (e.ext || '').replace('.', '').toUpperCase();
-            lines.push(`${kind}${e.source_name ? ` · from ${e.source_name}` : ''}`);
+            lines.push(`${kind}${e.source_name ? ` · ${t('browser.card.from', { name: e.source_name })}` : ''}`);
         }
         // A ZIP of several models: History opens the one chosen last time.
-        if (!saved && e.model) lines.push(`Opens ${e.model} from it`);
+        if (!saved && e.model) lines.push(t('browser.card.opens_model', { model: e.model }));
         return lines;
     }
 
     function cardNote(e) {
-        if (e.missing) return 'Moved or deleted';
-        if (e.unreachable) return 'Its network drive is not answering right now';
+        if (e.missing) return t('browser.card.missing');
+        if (e.unreachable) return t('browser.card.unreachable');
         return '';
     }
 
@@ -388,9 +386,9 @@
                         <div class="history-folder">${text(e.folder)}</div>
                         ${cardLines(e).map(l => `<div class="history-meta">${text(l)}</div>`).join('')}
                         ${note ? `<div class="history-gone">${text(note)}</div>` : ''}
-                        ${e.missing ? '<button class="btn small history-forget-text" data-forget="1" title="Take it off this list">Forget</button>' : ''}
+                        ${e.missing ? `<button class="btn small history-forget-text" data-forget="1" title="${text(t('browser.card.forget_missing_tip'))}">${text(t('browser.card.forget'))}</button>` : ''}
                     </div>
-                    ${e.missing ? '' : '<button class="history-forget" data-forget="1" title="Forget this one. The file itself stays where it is.">&times;</button>'}
+                    ${e.missing ? '' : `<button class="history-forget" data-forget="1" title="${text(t('browser.card.forget_tip'))}">&times;</button>`}
                 </div>`;
     }
 
@@ -480,7 +478,7 @@
     function updateHistoryCount() {
         const live = hist.filter(e => !e.gone);
         const opened = live.filter(e => e.group === 'opened').length;
-        $('browserCount').textContent = `${count(opened)} worked on · ${count(live.length - opened)} saved`;
+        $('browserCount').textContent = t('browser.history_count', { opened: count(opened), saved: count(live.length - opened) });
         $('btnBrowserClearHistory').classList.toggle('hidden', !atHistory || !live.length);
     }
 
@@ -489,9 +487,9 @@
         const run = historyRun;
         const list = $('browserList');
         if (!hist.some(e => !e.gone)) {
-            list.innerHTML = `<p class="browse-empty">Nothing here yet.<br>
-                <span class="muted">Models you open and files you save appear here, with a picture of each.<br>
-                Pick a folder on the left to find a model.</span></p>`;
+            list.innerHTML = `<p class="browse-empty">${text(t('browser.history_empty'))}<br>
+                <span class="muted">${text(t('browser.history_empty_hint'))}<br>
+                ${text(t('browser.pick_folder'))}</span></p>`;
             selected = -1;
             $('btnBrowserOpen').disabled = true;
             updateHistoryCount();
@@ -501,9 +499,9 @@
             const cards = [];
             hist.forEach((e, i) => { if (e.group === g.id && !e.gone) cards.push(cardHtml(e, i)); });
             return `<section class="history-group" data-group="${g.id}">
-                        <h3 class="history-head">${text(g.title)}</h3>
+                        <h3 class="history-head">${text(groupTitle(g))}</h3>
                         <div class="history-grid">${cards.join('')}</div>
-                        <p class="history-empty${cards.length ? ' hidden' : ''}">${text(g.empty)}</p>
+                        <p class="history-empty${cards.length ? ' hidden' : ''}">${text(groupEmpty(g))}</p>
                     </section>`;
         }).join('');
         for (const card of list.querySelectorAll('.history-card')) {
@@ -530,7 +528,7 @@
             }
             const note = section.querySelector('.history-empty');
             const group = GROUPS.find(g => g.id === section.dataset.group);
-            note.textContent = any ? 'Nothing here matches that.' : group.empty;
+            note.textContent = any ? t('browser.no_match') : groupEmpty(group);
             note.classList.toggle('hidden', shown > 0);
         }
     }
@@ -585,7 +583,7 @@
             res = null;
         }
         if (!res || res.success === false) {
-            $('browserCount').textContent = `${e.name} could not be taken off the list just now. Try again in a moment.`;
+            $('browserCount').textContent = t('browser.forget_failed', { name: e.name });
             return;
         }
         e.gone = true;
@@ -607,7 +605,7 @@
         if (clearArmed) clearTimeout(clearArmed);
         clearArmed = 0;
         const b = $('btnBrowserClearHistory');
-        b.textContent = 'Clear history';
+        b.textContent = t('browser.clear_history');
         b.classList.remove('armed');
     }
 
@@ -615,7 +613,7 @@
     async function clearHistory() {
         const b = $('btnBrowserClearHistory');
         if (!clearArmed) {
-            b.textContent = 'Click again to clear it all';
+            b.textContent = t('browser.clear_confirm');
             b.classList.add('armed');
             clearArmed = setTimeout(disarmClear, 4000);
             return;
@@ -628,7 +626,7 @@
             res = null;
         }
         if (!res || res.success === false) {
-            $('browserCount').textContent = 'The history could not be cleared just now. Try again in a moment.';
+            $('browserCount').textContent = t('browser.clear_failed');
             return;
         }
         for (const e of hist) e.gone = true;
@@ -642,7 +640,7 @@
         stopHistoryPictures();
         disarmClear();
         $('browser').classList.add('at-history');
-        $('browserList').innerHTML = '<p class="browse-empty">Looking…</p>';
+        $('browserList').innerHTML = `<p class="browse-empty">${text(t('browser.looking'))}</p>`;
         let res;
         try {
             res = await foreground(() => api().browse_history());
@@ -660,11 +658,11 @@
         parent = null;
         $('btnBrowserOpen').disabled = true;
         $('btnBrowseUp').disabled = true;
-        $('browserCrumbs').innerHTML = '<span class="crumb-current">History</span>';
+        $('browserCrumbs').innerHTML = `<span class="crumb-current">${text(t('browser.history'))}</span>`;
         drawPlaces();
         if (!res || res.success === false) {
-            $('browserList').innerHTML = `<p class="browse-empty">The history could not be read just now.<br>
-                <span class="muted">Your files are untouched. Pick a folder on the left to find a model.</span></p>`;
+            $('browserList').innerHTML = `<p class="browse-empty">${text(t('browser.history_unreadable'))}<br>
+                <span class="muted">${text(t('browser.history_unreadable_hint'))} ${text(t('browser.pick_folder'))}</span></p>`;
             $('browserCount').textContent = '';
             return;
         }

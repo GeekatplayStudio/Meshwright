@@ -9,12 +9,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+// The window's words: English, as in the window with no other language chosen.
+const i18n = require('../ui/js/i18n.js');
 const vm = require('node:vm');
 
 // Git on Windows may check files out with CRLF.
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8').replace(/\r\n/g, '\n');
 const source = read('ui/js/materials.js');
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightMaterials;
 const same = (a, b, msg) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, msg);
@@ -221,6 +223,7 @@ function driveCard(answers = {}, remembered = null) {
         createTextNode: t => ({ textContent: String(t) }), addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); } };
     const call = name => async (...args) => { sent.push([name, ...JSON.parse(JSON.stringify(args))]); return answers[name] ? answers[name](args) : { success: true }; };
     const window = {
+        t: i18n.t, meshwrightI18n: i18n,
         pywebview: { api: { material_preview: call('material_preview'), export_materials: call('export_materials') } },
         meshwright: { get hasModel() { return state.hasModel; }, setStatus() {} },
         meshwrightTabs: { active: 't1' },

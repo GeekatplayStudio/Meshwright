@@ -29,6 +29,12 @@
         ['Jewellery to cast in metal', 'resin-cast', 'Castable resin', 'Burns away cleanly.'],
     ];
     const FINE = ['Small, with very fine detail', 'resin-standard', 'Standard resin', 'Needs a resin printer.'];
+    /* An answer in the language in use: the English above is the guide's own names, which
+       the tests check; the words shown come from the catalogue. Filament names stay. */
+    const say = ([, kind, name], group) => {
+        const id = group === 'fine' ? 'pick.fine' : `pick.${group}.${kind.replace(/-/g, '_')}`;
+        return [window.t(`${id}.want`), kind, group === 'filament' ? name : window.t(`${id}.name`), window.t(`${id}.note`)];
+    };
 
     const logic = {
         FILAMENT, RESIN, FINE,
@@ -38,28 +44,28 @@
         /* The answers to offer: those the chosen printer can use, and for filament also
            the one that takes the other kind of printer. */
         needs(printer) {
-            return logic.isResin(printer) ? RESIN : [...FILAMENT, FINE];
+            return logic.isResin(printer) ? RESIN.map(r => say(r, 'resin')) : [...FILAMENT.map(r => say(r, 'filament')), say(FINE, 'fine')];
         },
 
-        title: printer => (logic.isResin(printer) ? 'Pick the right resin' : 'Pick the right filament'),
+        title: printer => (logic.isResin(printer) ? window.t('pick.title_resin') : window.t('pick.title_filament')),
 
         /* The words under the spools, for the printer chosen and what is known of it. */
         spoolsHint(printer, spools) {
-            if (!printer) return 'Choose your printer to see the spools loaded on it.';
-            if (spools.length) return 'Loaded on this printer. A model can be painted in only these colours.';
-            return printer.mine ? 'No spools listed for this printer yet. Add them, and the model can be painted in only the colours you have.'
-                : 'Add this printer to My printers with its spools, and the model can be painted in only the colours you have.';
+            if (!printer) return window.t('pick.spools_hint.none');
+            if (spools.length) return window.t('pick.spools_hint.loaded');
+            return printer.mine ? window.t('pick.spools_hint.empty')
+                : window.t('pick.spools_hint.not_mine');
         },
 
         spoolsButton(printer, spools) {
-            if (!printer) return 'Choose your printer';
-            if (!printer.mine) return 'Add to My printers';
-            return spools.length ? 'Change my spools…' : 'Add my spools…';
+            if (!printer) return window.t('pick.spools_button.choose');
+            if (!printer.mine) return window.t('pick.spools_button.add_printer');
+            return spools.length ? window.t('pick.spools_button.change') : window.t('pick.spools_button.add');
         },
 
         /* What a spool is called for someone who cannot see its colour. */
         spoolName(spool, number) {
-            return `Spool ${number}: ${[spool.material, spool.name, String(spool.hex || '').toUpperCase()].filter(Boolean).join(' ')}`;
+            return window.t('pick.spool_name', { number, what: [spool.material, spool.name, String(spool.hex || '').toUpperCase()].filter(Boolean).join(' ') });
         },
     };
 
@@ -85,11 +91,11 @@
         if (!$('cardFilament')) return;
         const printer = printerNow();
         $('pickTitle').textContent = logic.title(printer);
-        $('pickPrinterName').textContent = printer ? printer.name : 'No printer chosen yet.';
+        $('pickPrinterName').textContent = printer ? printer.name : window.t('pick.no_printer');
         $('pickPrinterName').title = $('pickPrinterName').textContent;
-        $('btnPickPrinter').textContent = printer ? 'Change printer' : 'Choose printer';
+        $('btnPickPrinter').textContent = printer ? window.t('common.change_printer') : window.t('pick.choose_printer');
         $('pickNeeds').innerHTML = logic.needs(printer).map(([want, kind, name, note]) =>
-            `<button type="button" data-pick="${text(kind)}" title="Open ${text(name)} in the guide">`
+            `<button type="button" data-pick="${text(kind)}" title="${text(window.t('pick.open_in_guide', { name }))}">`
             + `<span>${text(want)}</span><strong>${text(name)}</strong><small>${text(note)}</small></button>`).join('');
 
         const spools = spoolsOf(printer);

@@ -30,7 +30,9 @@
     const MAX_BRIDGE_MM = 20;
 
     const round3 = v => Math.round(v * 1000) / 1000;
-    const plural = (n, one, many) => `${n} ${Number(n) === 1 ? one : (many || `${one}s`)}`;
+    const t = (key, params) => window.t(key, params);
+    /* logic.mm as the person reads it, with the language's own decimal mark. */
+    const shown = v => logic.mm(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
 
     const logic = {
         DEFAULT_NOZZLE, MAX_SPOTS, MAX_DIAMETER, MAX_BRIDGE_MM,
@@ -62,18 +64,15 @@
 
         /* The label of the Automatic choice: "Automatic: 1.2 mm". */
         autoLabel(nozzle) {
-            return `Automatic: ${logic.mm(logic.sizes(nozzle).auto)} mm`;
+            return t('weld.auto_label', { mm: shown(logic.sizes(nozzle).auto) });
         },
 
         /* The line under Weld size: what the sizes are measured against, and the least. */
         sizeHint(nozzle, printerName, resin = false) {
             const s = logic.sizes(nozzle);
-            const which = s.known
-                ? `the ${logic.mm(s.nozzle)} mm nozzle${printerName ? ` of the ${printerName}` : ''} chosen in Print check`
-                : resin
-                    ? `a ${logic.mm(s.nozzle)} mm nozzle, which a resin printer makes easily too`
-                    : `a ${logic.mm(s.nozzle)} mm nozzle; choose your printer in Print check to match yours`;
-            return `Sized for ${which}. The thinnest weld that holds is ${logic.mm(s.min)} mm.`;
+            const words = { nozzle: shown(s.nozzle), min: shown(s.min), printer: printerName };
+            if (s.known) return printerName ? t('weld.sized_printer', words) : t('weld.sized_chosen', words);
+            return resin ? t('weld.sized_resin', words) : t('weld.sized_usual', words);
         },
 
         /* The pieces chosen, by number, each with what the engine counts it by. */
@@ -102,13 +101,13 @@
             const biggest = logic.defaultTarget(selected, infoOf);
             return logic.chosen(selected, infoOf).map(p => ({
                 value: p.index,
-                label: `Piece ${p.index + 1}${p.index === biggest ? ' (the biggest)' : ''}`,
+                label: p.index === biggest ? t('weld.piece_biggest', { n: p.index + 1 }) : t('weld.piece', { n: p.index + 1 }),
             }));
         },
 
         /* The button beside Remove selected. */
         buttonLabel(count) {
-            return count >= 2 ? `Weld ${count} selected` : 'Weld selected';
+            return count >= 2 ? t('weld.button_count', { count }) : t('weld.button');
         },
 
         canWeld(count) {
@@ -117,7 +116,7 @@
 
         /* What the button and the right-click menu say when one piece is selected. */
         needsTwo() {
-            return 'Select the loose detail and the piece it belongs to (Shift-click adds a piece), then weld.';
+            return t('weld.needs_two');
         },
 
         /* Check what the panel holds and put it as weld_pieces takes it:
@@ -129,7 +128,7 @@
             const how = mode === 'move' ? 'move' : 'bridge';
             const count = Math.round(Number(spots));
             if (!(count >= 1 && count <= MAX_SPOTS)) {
-                return { ok: false, error: `Choose 1, 2 or 3 weld spots.` };
+                return { ok: false, error: t('weld.spots_error') };
             }
             const s = logic.sizes(nozzle);
             let diameter = 0;
@@ -137,14 +136,13 @@
                 const text = String(size == null ? '' : size).trim().replace(',', '.');
                 const v = Number(text);
                 if (!text || !Number.isFinite(v) || v <= 0) {
-                    return { ok: false, error: `Type the weld size in millimetres, such as ${logic.mm(s.auto)}, or choose Automatic.` };
+                    return { ok: false, error: t('weld.size_type', { mm: shown(s.auto) }) };
                 }
                 if (v < s.min - 1e-9) {
-                    return { ok: false, error: `A weld thinner than ${logic.mm(s.min)} mm would not hold with a `
-                        + `${logic.mm(s.nozzle)} mm nozzle. Choose ${logic.mm(s.min)} mm or more.` };
+                    return { ok: false, error: t('weld.size_thin', { min: shown(s.min), nozzle: shown(s.nozzle) }) };
                 }
                 if (v > MAX_DIAMETER) {
-                    return { ok: false, error: `A weld can be at most ${MAX_DIAMETER} mm thick. Choose a smaller size.` };
+                    return { ok: false, error: t('weld.size_thick', { max: MAX_DIAMETER }) };
                 }
                 diameter = v;
             }
@@ -161,18 +159,18 @@
             const list = values.map(Number).filter(Number.isFinite);
             if (!list.length) return '?';
             const lo = Math.min(...list), hi = Math.max(...list);
-            return logic.mm(lo) === logic.mm(hi) ? `${logic.mm(lo)} mm` : `${logic.mm(lo)} to ${logic.mm(hi)} mm`;
+            return logic.mm(lo) === logic.mm(hi) ? t('weld.span_one', { mm: shown(lo) }) : t('weld.span', { lo: shown(lo), hi: shown(hi) });
         },
 
         /* One sentence per welded piece: "Piece 2 welded to piece 1: 1 weld, 1.1 mm wide,
            0.5 mm long." With "moved 2.3 mm closer first" when it was. */
         pieceSentence(entry, into) {
             const made = (entry && entry.spots) || [];
-            const who = `Piece ${Number(entry.piece) + 1} welded to piece ${Number(into) + 1}`;
-            const moved = Number(entry.moved_mm) > 0 ? ` It was moved ${logic.mm(entry.moved_mm)} mm closer first.` : '';
-            if (!made.length) return `${who}.${moved}`;
-            return `${who}: ${plural(made.length, 'weld')}, ${logic.span(made.map(s => s.width_mm))} wide, `
-                + `${logic.span(made.map(s => s.length_mm))} long.${moved}`;
+            const who = t('weld.welded_to', { piece: Number(entry.piece) + 1, into: Number(into) + 1 });
+            const moved = Number(entry.moved_mm) > 0 ? ' ' + t('weld.moved_first', { mm: shown(entry.moved_mm) }) : '';
+            if (!made.length) return t('weld.sentence_plain', { who, moved });
+            return t('weld.sentence', { who, moved, welds: t('weld.count_welds', { count: made.length }),
+                wide: logic.span(made.map(s => s.width_mm)), long: logic.span(made.map(s => s.length_mm)) });
         },
 
         /* What the result says, in parts the page lays out:
@@ -186,19 +184,18 @@
             const warnings = [];
             for (const p of pieces) {
                 for (const why of p.skipped || []) {
-                    const said = `Piece ${Number(p.piece) + 1}: ${why}`;
+                    const said = t('weld.skipped', { n: Number(p.piece) + 1, why });
                     if (!skipped.includes(said)) skipped.push(said);
                 }
                 if (p.seam_closed === false) {
-                    warnings.push(`The weld on piece ${Number(p.piece) + 1} did not close all round, so the model `
-                        + 'may not be a closed solid there. Run Repair before printing.');
+                    warnings.push(t('weld.seam_open', { n: Number(p.piece) + 1 }));
                 }
             }
             const notes = (Array.isArray(weld.notes) ? weld.notes : []).map(String);
             // As the piece list decides it (app.js renderShells): no list, or one piece.
             const onePiece = !Array.isArray(res && res.shells) || res.shells.length < 2;
             const status = pieces.length === 1 ? lines[0]
-                : `${plural(pieces.length, 'piece')} welded to piece ${into + 1}.`;
+                : t('weld.status_many', { count: pieces.length, into: into + 1 });
             return {
                 lines, skipped, notes, warnings, onePiece, status,
                 kind: notes.length || warnings.length ? 'warn' : 'ok',
@@ -245,8 +242,8 @@
         if (checking || !app().toast) return;
         checking = true;
         app().toast('weld-after', {
-            kind: 'busy', sticky: true, title: 'Checking the welded model',
-            body: 'Measuring it again and redrawing the view. A large model takes a little while.',
+            kind: 'busy', sticky: true, title: t('weld.checking_title'),
+            body: t('weld.checking_body'),
         });
         // After app.js has finished with the job's own "done", which takes the class off.
         setTimeout(() => { if (checking) document.body.classList.add('working'); }, 0);
@@ -342,7 +339,7 @@
         box.innerHTML = '';
         box.appendChild(el('span', null, message));
         if (logic.suggestsMove(message, how)) {
-            const b = el('button', 'btn small', 'Switch to Move it closer');
+            const b = el('button', 'btn small', t('weld.switch_move'));
             b.type = 'button';
             b.addEventListener('click', () => {
                 $('weldHowMove').checked = true;
@@ -412,9 +409,9 @@
     }
 
     function wallsButton() {
-        const b = el('button', 'btn wide', 'Check and thicken thin walls');
+        const b = el('button', 'btn wide', t('weld.walls_button'));
         b.type = 'button';
-        b.title = 'Opens Wall thickness, measures the walls and offers to thicken the thin ones';
+        b.title = t('weld.walls_tip');
         b.addEventListener('click', () => {
             if (window.meshwrightPanel) window.meshwrightPanel.reveal($('wallResult'));
             const card = $('cardWalls');
@@ -431,19 +428,19 @@
         const box = $('weldResult');
         box.innerHTML = '';
         for (const line of said.lines) box.appendChild(el('div', 'weld-line', line));
-        if (said.onePiece) box.appendChild(el('div', 'weld-line muted', 'The model is one piece now. Undo takes the weld off.'));
-        else box.appendChild(el('div', 'weld-line muted', 'Undo takes the weld off.'));
+        if (said.onePiece) box.appendChild(el('div', 'weld-line muted', t('weld.one_piece_now')));
+        else box.appendChild(el('div', 'weld-line muted', t('weld.undo_note')));
         for (const why of said.skipped) box.appendChild(el('div', 'weld-skip', why));
         for (const warn of said.warnings.concat(said.notes)) {
             const note = el('div', 'print-doubt weld-note');
-            note.appendChild(el('strong', null, 'Check this. '));
+            note.appendChild(el('strong', null, t('weld.check_this') + ' '));
             note.appendChild(document.createTextNode(warn));
             box.appendChild(note);
         }
         if (said.notes.length) box.appendChild(wallsButton());
         const where = logic.location(res.weld);
         if (where && window.viewer) {
-            const b = el('button', 'btn wide', where.total === 1 ? 'Show the weld' : `Show the ${where.total} welds`);
+            const b = el('button', 'btn wide', where.total === 1 ? t('weld.show_one') : t('weld.show_many', { count: where.total }));
             b.type = 'button';
             b.addEventListener('click', () => {
                 const on = b.classList.toggle('active');
@@ -473,28 +470,28 @@
         busy = true;
         const go = $('btnWeldGo');
         go.disabled = true;
-        go.textContent = 'Welding…';
+        go.textContent = t('weld.welding');
         const details = indices.length - 1;
         const onto = into >= 0 ? into : logic.defaultTarget(new Set(indices), i => (pieces() ? pieces().info(i) : null));
-        setStatus(`Welding ${plural(details, 'piece')} to piece ${onto + 1}…`);
+        setStatus(t('weld.welding_status', { count: details, onto: onto + 1 }));
         let res = null;
         try {
             res = await api().weld_pieces(...v.args);
         } catch (e) {
-            res = { success: false, error: `Welding stopped: ${e.message}. Nothing was changed.` };
+            res = { success: false, error: t('weld.stopped', { error: e.message }) };
         } finally {
             busy = false;
             stopChecking();
-            go.textContent = 'Weld';
+            go.textContent = t('weld.go');
         }
         if (res && res.stale) { setStatus('', 'ok'); close(); return; }   // finished after its tab was left: tabs.js keeps it there
         if (!res || !res.success) {
-            const why = (res && res.error) || 'Welding did not work. Nothing was changed.';
+            const why = (res && res.error) || t('weld.failed');
             setStatus(why, 'error', 9000);
             if (isOpen()) { showError(why, how); check(); }
             return;
         }
-        if (res.unchanged) { setStatus('Nothing to change', 'ok', 2500); close(); return; }
+        if (res.unchanged) { setStatus(t('weld.nothing'), 'ok', 2500); close(); return; }
         if (app().showModel && !app().showModel(res)) return;      // its tab is not on screen any more
         const said = logic.summary(res);
         close();

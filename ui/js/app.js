@@ -24,8 +24,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* ---------- helpers ---------- */
-    const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString());
-    const yesno = (b) => (b ? 'Yes' : 'No');
+    // English writes its numbers as it always has; another language through i18n.js.
+    const english = () => !window.meshwrightI18n || window.meshwrightI18n.language() === 'en';
+    const fmt = (n) => (n == null ? '–' : english() ? Number(n).toLocaleString() : window.meshwrightI18n.number(n));
+    const pctText = (x) => (english() ? `${x}%` : window.meshwrightI18n.percent(x));
+    /* A number as the engine sent it ("12.5"), in the language's own way of writing it. */
+    const asSent = (v) => {
+        const s = String(v);
+        if (english() || typeof v !== 'number' || !Number.isFinite(v) || /e/i.test(s)) return s;
+        const dot = s.indexOf('.');
+        return window.meshwrightI18n.number(v, dot < 0 ? 0 : s.length - dot - 1);
+    };
+    const pctSent = (v) => (english() ? `${v}%` : window.t('format.percent', { value: asSent(v) }));
+    const yesno = (b) => (b ? window.t('app.yes') : window.t('app.no'));
 
     function b64ToBuffer(b64) {
         const bin = atob(b64);
@@ -52,7 +63,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function fetchedFirst(res, then) {
         const transport = window.meshwrightPreview;
         if (!res || !res.preview_url || res.preview || !transport) return false;
-        transport.resolve(res).then(then, (e) => setStatus(`Could not show the model: ${e.message}`, 'error', 6000));
+        transport.resolve(res).then(then, (e) => setStatus(window.t('app.show_failed', { error: e.message }), 'error', 6000));
         return true;
     }
 
@@ -73,16 +84,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const pct = Math.round(detail.fraction * 100);
         detailSlider.disabled = false;
         detailSlider.value = Math.max(5, Math.min(100, pct));
-        detailValue.textContent = `${pct}%`;
+        detailValue.textContent = pctText(pct);
         detailSeg.classList.toggle('reduced', !!detail.reduced);
 
         // Not again each time its tab is shown: it was said when the model opened.
         if (detail.reduced && !quiet) {
-            toast('lod', { kind: 'info', title: `Viewport showing ${pct}% of this model`,
+            toast('lod', { kind: 'info', title: window.t('app.lod.title', { percent: pctText(pct) }),
                 // Toast bodies are plain text, so no markup here.
-                body: `${fmt(detail.faces_total)} triangles is a lot to draw, so the view is simplified `
-                    + `to ${fmt(detail.faces_shown)} to keep things quick. Drag the Detail slider up for `
-                    + `the full mesh — diagnostics, repair, Simplify and export always use every triangle.`,
+                body: window.t('app.lod.body', { total: fmt(detail.faces_total), shown: fmt(detail.faces_shown) }),
                 ms: 14000 });
         }
     }
@@ -93,7 +102,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const res = await api().set_preview_detail(percent >= 100 ? 1.0 : percent / 100);
             if (res && res.stale) return;            // that model's tab is not on screen any more
-            if (!res || !res.success) { setStatus((res && res.error) || 'Could not change detail', 'error', 5000); return; }
+            if (!res || !res.success) { setStatus((res && res.error) || window.t('app.detail_failed'), 'error', 5000); return; }
             if (res.preview_url && !res.preview && window.meshwrightPreview) await window.meshwrightPreview.resolve(res);
             if (window.viewer && res.preview) {
                 window.viewer.loadGeometry(previewGeometry(res.preview),
@@ -102,14 +111,14 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             showDetail(res.detail);
         } catch (e) {
-            setStatus(`Could not change detail: ${e.message}`, 'error', 5000);
+            setStatus(window.t('app.detail_failed_because', { error: e.message }), 'error', 5000);
         } finally {
             detailSlider.disabled = false;
         }
     }
 
     if (detailSlider) {
-        detailSlider.addEventListener('input', () => { detailValue.textContent = `${detailSlider.value}%`; });
+        detailSlider.addEventListener('input', () => { detailValue.textContent = pctText(detailSlider.value); });
         detailSlider.addEventListener('change', () => {
             clearTimeout(detailPending);
             const wanted = +detailSlider.value;
@@ -142,7 +151,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 // Which copy this is: a tab left keeps it on the graphics card under it.
                 gpuKey: res.gpu_key || null, detail: p.detail || null,
             });
-            logLine(`Viewport updated in ${Math.round(performance.now() - t)} ms`, 'info');
+            logLine(window.t('app.log.viewport', { ms: Math.round(performance.now() - t) }), 'info');
         }
         $('emptyState').classList.add('hidden');
         hasModel = true;
@@ -262,10 +271,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     <span class="mark"></span>
                     <span class="toast-title"></span>
                     <span class="toast-time"></span>
-                    <button class="toast-x" title="Dismiss">&times;</button>
+                    <button class="toast-x">&times;</button>
                 </div>
                 <div class="toast-body"></div>
                 <div class="toast-bar hidden"><i></i></div>`;
+            el.querySelector('.toast-x').title = window.t('app.toast.dismiss');
             el.querySelector('.toast-x').addEventListener('click', () => dismissToast(key));
             toastBox.appendChild(el);
             t = { el, timer: null, raf: 0 };
@@ -299,7 +309,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const tick = () => {
             if (!toasts.has(key)) return;
             const s = (performance.now() - t.started) / 1000;
-            timeEl.textContent = s < 60 ? `${s.toFixed(0)}s` : `${Math.floor(s / 60)}m ${(s % 60).toFixed(0)}s`;
+            timeEl.textContent = s < 60 ? window.t('app.time.s', { s: s.toFixed(0) })
+                : window.t('app.time.m_s', { m: Math.floor(s / 60), s: (s % 60).toFixed(0) });
             if (etaSeconds > 0) {
                 // asymptotic: approaches but never reaches 100% until it really finishes
                 const frac = 1 - Math.exp(-s / etaSeconds);
@@ -341,13 +352,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const t = toasts.get(key);
             if (pageLoad && t) {
                 const bodyEl = t.el.querySelector('.toast-body');
-                bodyEl.textContent = 'Waiting for another model\'s work to finish first. It opens by itself straight after.';
+                bodyEl.textContent = window.t('app.progress.load_queued');
                 bodyEl.classList.remove('hidden');
             } else {
                 // The engine words it: "Queued: Simplify on b.stl" / "It starts by itself as
                 // soon as Repair on big.stl has finished."
-                toast(key, { kind: 'info', title: ev.title || 'Queued',
-                    body: `${ev.body || 'It starts by itself as soon as the job before it has finished.'} You can keep working on your other models meanwhile.`,
+                toast(key, { kind: 'info', title: ev.title || window.t('app.progress.queued'),
+                    body: window.t('app.progress.queued_body', { body: ev.body || window.t('app.progress.queued_default') }),
                     sticky: true });
             }
             return;
@@ -370,7 +381,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const label = tabsMod && ev.tab_id && ev.label ? tabsMod.jobTitle(ev) : ev.label;
         if (ev.state === 'start') {
             activeOps.add(key);
-            const faces = ev.faces ? `${fmt(ev.faces)} faces · ` : '';
+            const faces = ev.faces ? window.t('app.progress.faces', { count: Number(ev.faces), n: fmt(ev.faces) }) : '';
             toast(key, { kind: 'busy', title: label, body: `${faces}${ev.eta_text}`, sticky: true, progress: true });
             runProgress(key, ev.eta || 0);
             document.body.classList.add('working');
@@ -397,9 +408,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     cancelAnimationFrame(el.raf);
                     const bar = el.el.querySelector('.toast-bar i');
                     if (bar) bar.style.width = '92%';
-                    el.el.querySelector('.toast-title').textContent = (ev.label || 'Loading').replace(/…$/, '') + '…';
+                    el.el.querySelector('.toast-title').textContent = (ev.label || window.t('app.progress.loading')).replace(/…$/, '') + '…';
                     const bodyEl = el.el.querySelector('.toast-body');
-                    bodyEl.textContent = 'Rendering 3D viewport…';
+                    bodyEl.textContent = window.t('app.progress.rendering');
                     bodyEl.classList.remove('hidden');
                 }
                 showGlobalProgress(92);
@@ -411,20 +422,20 @@ document.addEventListener('DOMContentLoaded', () => {
             hideGlobalProgress(false);
             // A run of several jobs (Make printable) has no one time of its own to say.
             toast(key, { kind: 'ok', title: (label || '').replace(/…$/, ''),
-                body: ev.elapsed !== '' && ev.elapsed != null ? `Finished in ${ev.elapsed}s` : 'Finished', ms: 5000 });
+                body: ev.elapsed !== '' && ev.elapsed != null ? window.t('app.progress.finished_in', { s: shownSeconds(ev.elapsed) }) : window.t('app.progress.finished'), ms: 5000 });
             document.body.classList.remove('working');
         } else if (ev.state === 'cancelled') {
             // Stopped on purpose: the toast simply goes.
             dismissToast(key);
             hideGlobalProgress(true);
             document.body.classList.remove('working');
-            logLine(`${ev.label || 'Job'}: cancelled`, 'info', ev.tab_id);
+            logLine(window.t('app.progress.cancelled', { label: ev.label || window.t('app.progress.job') }), 'info', ev.tab_id);
         } else if (ev.state === 'error') {
             activeOps.delete(key);
             const el = toasts.get(key);
             if (el) cancelAnimationFrame(el.raf);
             hideGlobalProgress(true);
-            toast(key, { kind: 'error', title: label, body: ev.error || 'Failed', ms: 10000 });
+            toast(key, { kind: 'error', title: label, body: ev.error || window.t('app.progress.failed'), ms: 10000 });
             document.body.classList.remove('working');
         }
     }
@@ -434,8 +445,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // anything else — undone, redone, repaired — the line would be describing a
     // reduction that is not on screen, so it goes.
     let reduceLineState = null;
+    let badgeState = null;                 // the state number the badge shows (its words are translated)
     function updateStateUI(res) {
-        if (res.state_id != null) $('stateBadge').textContent = `state #${res.state_id}`;
+        if (res.state_id != null) badgeState = res.state_id;
+        // alert.js reads the number after the # in it, whatever the language.
+        if (res.state_id != null) $('stateBadge').textContent = window.t('app.state_badge', { id: res.state_id });
         if (res.state_id != null && reduceLineState != null && res.state_id !== reduceLineState) {
             $('reduceResult').textContent = '';
             reduceLineState = null;
@@ -451,9 +465,9 @@ document.addEventListener('DOMContentLoaded', () => {
             // something that changed the model's size still frames it afresh.
             if (!showModel(res, { keepView: 'same-shape' })) return;   // another tab is on screen now
             $('report').classList.add('hidden');
-            setStatus(`${which === 'undo' ? 'Undo' : 'Redo'} → state #${res.state_id} (${res.operation})`, 'ok', 3000);
+            setStatus(window.t(which === 'undo' ? 'app.undo_done' : 'app.redo_done', { id: res.state_id, operation: res.operation }), 'ok', 3000);
         } catch (e) {
-            setStatus(`${which} failed: ${e.message}`, 'error', 4000);
+            setStatus(window.t(which === 'undo' ? 'app.undo_failed' : 'app.redo_failed', { error: e.message }), 'error', 4000);
         }
     }
     $('btnUndo').addEventListener('click', () => step('undo'));
@@ -462,13 +476,12 @@ document.addEventListener('DOMContentLoaded', () => {
     /* A mutating result that was rejected by the safety guard. */
     function handleRejected(res, retry) {
         if (!res.rejected) return false;
-        openModal('Change rejected',
+        openModal(window.t('app.rejected.title'),
             `<p>${res.reason.charAt(0).toUpperCase() + res.reason.slice(1)}.</p>
-             <p>The previous state (#${res.state_id}) was kept. The result would have been
-             <strong>${res.would_be.verdict}</strong> (score ${res.would_be.score}).</p>`,
-            [{ label: 'Keep current', primary: true }, { label: 'Apply anyway', action: retry }]);
-        setStatus(`Rejected: ${res.reason}`, 'rejected', 6000);
-        toast('rejected', { kind: 'warn', title: 'Change rejected — previous state kept',
+             <p>${window.t('app.rejected.kept', { id: res.state_id, verdict: `<strong>${res.would_be.verdict}</strong>`, score: res.would_be.score })}</p>`,
+            [{ label: window.t('app.rejected.keep'), primary: true }, { label: window.t('app.rejected.apply'), action: retry }]);
+        setStatus(window.t('app.rejected.status', { reason: res.reason }), 'rejected', 6000);
+        toast('rejected', { kind: 'warn', title: window.t('app.rejected.toast'),
                             body: res.reason, ms: 12000 });
         return true;
     }
@@ -532,39 +545,41 @@ document.addEventListener('DOMContentLoaded', () => {
             : { now: [sessions[0]], older: sessions.slice(1) };
         const now = groups.now.length ? groups.now : [sessions[0]];
         const older = sessions.filter(o => !now.includes(o));
-        const nameOf = s => escapeHtml(s.source_file ? s.source_file.split(/[\\/]/).pop() : 'unknown file');
-        const what = s => `<strong>${nameOf(s)}</strong> (state #${s.last.id}, ${escapeHtml(s.last.operation)}, `
-            + `${fmt(s.last.faces)} faces${s.last.verdict ? `, ${escapeHtml(s.last.verdict)}` : ''})`;
+        const nameOf = s => escapeHtml(s.source_file ? s.source_file.split(/[\\/]/).pop() : window.t('app.recover.unknown_file'));
+        const what = s => window.t(s.last.verdict ? 'app.recover.what_verdict' : 'app.recover.what', {
+            name: `<strong>${nameOf(s)}</strong>`, id: s.last.id, operation: escapeHtml(s.last.operation),
+            count: Number(s.last.faces), faces: fmt(s.last.faces), verdict: s.last.verdict ? escapeHtml(s.last.verdict) : '',
+        });
         const many = now.length > 1;
         const why = now[0].reason === 'update'
-            ? `Meshwright closed to update itself, and kept your ${many ? `${now.length} models` : 'model'}.`
-            : 'Meshwright did not close cleanly last time.';
+            ? (many ? window.t('app.recover.why_update_many', { count: now.length }) : window.t('app.recover.why_update_one'))
+            : window.t('app.recover.why_crash');
         const list = many
             ? `<ul class="recover-list">${now.map(s => `<li>${what(s)}</li>`).join('')}</ul>
-               <p>Each comes back in a tab of its own, as its shape after the last change.</p>`
-            : `<p>A snapshot of ${what(now[0])} is available.</p>`;
-        openModal(many ? `Recover ${now.length} models?` : 'Recover previous session?',
+               <p>${window.t('app.recover.each_tab')}</p>`
+            : `<p>${window.t('app.recover.snapshot', { what: what(now[0]) })}</p>`;
+        openModal(many ? window.t('app.recover.title_many', { count: now.length }) : window.t('app.recover.title_one'),
             `<p>${why}</p>${list}
-             ${older.length ? `<p>${older.length} older session(s) will be discarded.</p>` : ''}`,
-            [{ label: many ? `Recover all ${now.length}` : 'Recover', primary: true, action: async () => {
+             ${older.length ? `<p>${window.t('app.recover.older', { count: older.length })}</p>` : ''}`,
+            [{ label: many ? window.t('app.recover.all', { count: now.length }) : window.t('app.recover.one'), primary: true, action: async () => {
                 let back = 0;
                 for (const s of now) {
-                    setStatus(many ? `Recovering ${back + 1} of ${now.length}…` : 'Recovering…');
+                    setStatus(many ? window.t('app.recover.progress', { n: back + 1, count: now.length }) : window.t('app.recover.progress_one'));
                     let res;
                     try { res = await api().recover_session(s.session, 'new_tab'); } catch (e) { res = { success: false, error: e.message }; }
                     if (!res || !res.success) {
-                        toast(`recover-${s.session}`, { kind: 'error', title: `${nameOf(s).replace(/<[^>]+>/g, '')} could not be recovered`,
-                            body: (res && res.error) || 'The snapshot could not be read.', ms: 12000 });
+                        toast(`recover-${s.session}`, { kind: 'error', title: window.t('app.recover.failed', { name: nameOf(s).replace(/<[^>]+>/g, '') }),
+                            body: (res && res.error) || window.t('app.recover.unreadable'), ms: 12000 });
                         continue;
                     }
                     back++;
                     if (tabsMod) await tabsMod.adopt(res, () => { showModel(res); }, { file: s.source_file || '' });
                     else showModel(res);
                 }
-                if (back) setStatus(back > 1 ? `${back} models recovered` : 'Session recovered', 'ok', 3000);
+                if (back) setStatus(back > 1 ? window.t('app.recover.done_many', { count: back }) : window.t('app.recover.done_one'), 'ok', 3000);
                 for (const o of older) api().discard_session(o.session);
             } },
-            { label: 'Discard', action: () => sessions.forEach(o => api().discard_session(o.session)) }]);
+            { label: window.t('app.recover.discard'), action: () => sessions.forEach(o => api().discard_session(o.session)) }]);
     }
 
     /* ---------- console ---------- */
@@ -636,9 +651,9 @@ document.addEventListener('DOMContentLoaded', () => {
             syncShells = () => {};
             $('btnShellsAll').onclick = null;
             $('btnShellsRemove').disabled = true;
-            $('btnShellsRemove').textContent = 'Remove selected';
+            $('btnShellsRemove').textContent = window.t('app.pieces.remove_selected');
             $('btnShellsWeld').disabled = true;
-            $('btnShellsWeld').textContent = 'Weld selected';
+            $('btnShellsWeld').textContent = window.t('app.pieces.weld_selected');
             window.viewer.hideShells();
             return;
         }
@@ -653,11 +668,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 li.classList.toggle('selected', cb.checked);
             });
             $('btnShellsRemove').disabled = shellSelection.size === 0 || shellSelection.size === shells.length;
-            $('btnShellsRemove').textContent = shellSelection.size ? `Remove ${shellSelection.size} selected` : 'Remove selected';
+            $('btnShellsRemove').textContent = shellSelection.size
+                ? window.t('app.pieces.remove_n', { count: shellSelection.size }) : window.t('app.pieces.remove_selected');
             const weld = window.meshwrightWeld;
             $('btnShellsWeld').disabled = !(weld ? weld.logic.canWeld(shellSelection.size) : shellSelection.size >= 2);
-            $('btnShellsWeld').textContent = weld ? weld.logic.buttonLabel(shellSelection.size) : 'Weld selected';
-            $('btnShellsAll').textContent = shellSelection.size === shells.length ? 'Select none' : 'Select all';
+            $('btnShellsWeld').textContent = weld ? weld.logic.buttonLabel(shellSelection.size) : window.t('app.pieces.weld_selected');
+            $('btnShellsAll').textContent = shellSelection.size === shells.length ? window.t('app.pieces.select_none') : window.t('app.pieces.select_all');
             if (shellHighlight) window.viewer.showShells(shellSelection);
             if (weld) weld.selectionChanged();
         };
@@ -684,9 +700,10 @@ document.addEventListener('DOMContentLoaded', () => {
         shells.forEach(sh => {
             const li = document.createElement('li');
             const c = window.viewer.constructor.shellColor(sh.index, false);
-            const size = sh.size_mm.map(v => v.toFixed(1)).join('×');
+            const size = sh.size_mm.map(v => (english() ? v.toFixed(1) : window.meshwrightI18n.number(v, 1))).join('×');
             li.innerHTML = `<input type="checkbox" data-i="${sh.index}"><span class="sw" style="background:#${c.getHexString()}"></span>` +
-                `<span>Piece ${sh.index + 1}${sh.watertight ? '' : ' (open)'}</span><span class="meta">${fmt(sh.faces)} tri · ${size} mm</span>`;
+                `<span>${window.t(sh.watertight ? 'app.pieces.piece' : 'app.pieces.piece_open', { n: sh.index + 1 })}</span>`
+                + `<span class="meta">${window.t('app.pieces.meta', { tri: fmt(sh.faces), size })}</span>`;
             li.addEventListener('click', e => {
                 const cb = li.querySelector('input');
                 if (e.target !== cb) cb.checked = !cb.checked;
@@ -697,7 +714,7 @@ document.addEventListener('DOMContentLoaded', () => {
             list.appendChild(li);
         });
         syncShellButtons();
-        if (!quiet) logLine(`${shells.length} separate pieces found — review them in the Separate pieces panel`, 'warn');
+        if (!quiet) logLine(window.t('app.pieces.found', { count: shells.length }), 'warn');
     }
     $('btnShellsHighlight').addEventListener('click', e => {
         shellHighlight = !shellHighlight;
@@ -707,23 +724,25 @@ document.addEventListener('DOMContentLoaded', () => {
     $('btnShellsRemove').addEventListener('click', async () => {
         if (!shellSelection.size) return;
         const n = shellSelection.size;
-        setStatus(`Removing ${n} piece(s)…`);
+        setStatus(window.t('app.pieces.removing', { count: n }));
         try {
             const res = await api().remove_shells([...shellSelection]);
             if (!res.success) { setStatus(res.error, 'error', 6000); return; }
             if (!showModel(res)) return;          // its tab is not on screen any more
-            setStatus(`Removed ${n} piece(s)`, 'ok', 3000);
+            setStatus(window.t('app.pieces.removed', { count: n }), 'ok', 3000);
         } catch (e) {
-            setStatus(`Remove failed: ${e.message}`, 'error', 6000);
+            setStatus(window.t('app.pieces.remove_failed', { error: e.message }), 'error', 6000);
         }
     });
 
     /* ---------- about ---------- */
     const LIB_ROLES = {
-        'trimesh': 'loading, geometry, analysis, export', 'NumPy': 'array maths', 'SciPy': 'graph / spatial queries',
-        'PyMeshLab': 'non-manifold repair, hole closing, decimation', 'Manifold3D': 'manifold solid reconstruction',
-        'pymeshfix (MeshFix)': 'hole filling and self-intersection repair', 'fast-simplification': 'fast quadric decimation', 'pyQuadriFlow': 'smart quad retopology (QuadriFlow)',
-        'scikit-image': 'marching cubes (voxel remesh)', 'pywebview': 'desktop window', 'mcp': 'MCP server', 'ufbx': 'FBX fallback loader',
+        'trimesh': () => window.t('app.lib.trimesh'), 'NumPy': () => window.t('app.lib.numpy'), 'SciPy': () => window.t('app.lib.scipy'),
+        'PyMeshLab': () => window.t('app.lib.pymeshlab'), 'Manifold3D': () => window.t('app.lib.manifold3d'),
+        'pymeshfix (MeshFix)': () => window.t('app.lib.pymeshfix'), 'fast-simplification': () => window.t('app.lib.fast_simplification'),
+        'pyQuadriFlow': () => window.t('app.lib.pyquadriflow'),
+        'scikit-image': () => window.t('app.lib.scikit_image'), 'pywebview': () => window.t('app.lib.pywebview'),
+        'mcp': () => window.t('app.lib.mcp'), 'ufbx': () => window.t('app.lib.ufbx'),
     };
     async function showAbout() {
         $('about').classList.remove('hidden');
@@ -740,7 +759,7 @@ document.addEventListener('DOMContentLoaded', () => {
             t.innerHTML = '';
             for (const [name, ver] of Object.entries(info.libraries)) {
                 const tr = document.createElement('tr');
-                tr.innerHTML = `<td>${name}</td><td class="${ver ? '' : 'missing'}">${ver || 'not installed'}</td><td>${LIB_ROLES[name] || ''}</td>`;
+                tr.innerHTML = `<td>${name}</td><td class="${ver ? '' : 'missing'}">${ver || window.t('app.lib.missing')}</td><td>${LIB_ROLES[name] ? LIB_ROLES[name]() : ''}</td>`;
                 t.appendChild(tr);
             }
         } catch { /* static content is still useful offline */ }
@@ -748,6 +767,14 @@ document.addEventListener('DOMContentLoaded', () => {
     /* The window's language (About): "" is the same as Windows, named with the language
        that gives. A change is kept by the engine and used from the next start, so the
        note beside the choice says so until then. */
+    /* The engine's seconds ("0.08") as the language writes them ("0,08"); English as sent. */
+    function shownSeconds(value) {
+        const i18n = window.meshwrightI18n;
+        const x = Number(value);
+        if (!i18n || i18n.language() === 'en' || !Number.isFinite(x)) return value;
+        const decimals = (String(value).split('.')[1] || '').length;
+        return i18n.number(x, decimals);
+    }
     let languageChoice = null;              // what the person picked, once the engine has said
     function languageNote(text, kind) {
         const note = $('languageNote');
@@ -791,6 +818,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             languageChoice = res.choice;
+            if (window.meshwrightI18n && typeof window.meshwrightI18n.remember === 'function') window.meshwrightI18n.remember(res.next, res.catalogue);
             languageNote(res.restart ? res.message : '', 'warn');
         } catch {
             box.value = languageChoice || '';
@@ -829,55 +857,55 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const defaultPath = detected.length ? detected[0] : '';
         const bodyHtml = `
-            <p>Install the <strong>Geekatplay-3D-MeshFix</strong> nodes into ComfyUI, to repair a model, prepare it for your printer, turn its colours into filaments, hollow it or give it a plinth inside a workflow. The nodes use this Meshwright in the background.</p>
+            <p>${window.t('app.comfy.intro', { name: '<strong>Geekatplay-3D-MeshFix</strong>' })}</p>
             <div style="margin: 16px 0;">
-                <label style="display:block;margin-bottom:6px;font-size:13px;font-weight:600;">ComfyUI Directory (or custom_nodes folder):</label>
+                <label style="display:block;margin-bottom:6px;font-size:13px;font-weight:600;">${window.t('app.comfy.folder')}</label>
                 <div style="display:flex;gap:8px;margin-bottom:8px;">
-                    <input id="comfyPathInput" type="text" style="flex:1;padding:8px 10px;background:rgba(255,255,255,0.06);color:inherit;border:1px solid rgba(255,255,255,0.15);border-radius:4px;font-family:monospace;font-size:12px;" value="${defaultPath.replace(/"/g, '&quot;')}" placeholder="e.g. D:\\ComfyUI">
-                    <button id="btnBrowseComfy" class="btn">Browse…</button>
+                    <input id="comfyPathInput" type="text" style="flex:1;padding:8px 10px;background:rgba(255,255,255,0.06);color:inherit;border:1px solid rgba(255,255,255,0.15);border-radius:4px;font-family:monospace;font-size:12px;" value="${defaultPath.replace(/"/g, '&quot;')}" placeholder="${escapeHtml(window.t('app.comfy.placeholder', { path: 'D:\\ComfyUI' }))}">
+                    <button id="btnBrowseComfy" class="btn">${window.t('app.comfy.browse')}</button>
                 </div>
                 ${detected.length > 1 ? `
                     <div style="margin-top:6px;font-size:12px;color:rgba(255,255,255,0.7);">
-                        Detected installs:
+                        ${window.t('app.comfy.detected')}
                         ${detected.map(p => `<button class="link btn-preset-comfy" data-p="${p.replace(/"/g, '&quot;')}" style="margin-right:8px;text-decoration:underline;">${p}</button>`).join('')}
                     </div>
                 ` : ''}
             </div>
-            <p class="hint">Creates <code>Geekatplay-3D-MeshFix</code> in <code>custom_nodes</code>, with six ready workflows.</p>
+            <p class="hint">${window.t('app.comfy.creates', { name: '<code>Geekatplay-3D-MeshFix</code>', folder: '<code>custom_nodes</code>' })}</p>
             <div class="comfy-watch">
-                <p class="hint">Want every model ComfyUI makes to open here by itself? Watch its output folder while Meshwright is open.</p>
-                <button type="button" id="btnComfyWatch" class="btn small">Watch ComfyUI's output folder…</button>
+                <p class="hint">${window.t('app.comfy.watch_hint')}</p>
+                <button type="button" id="btnComfyWatch" class="btn small">${window.t('app.comfy.watch')}</button>
             </div>
         `;
 
-        openModal('Install ComfyUI 3D Nodes', bodyHtml, [
-            { label: 'Cancel' },
+        openModal(window.t('app.comfy.title'), bodyHtml, [
+            { label: window.t('common.cancel') },
             {
-                label: 'Install Nodes',
+                label: window.t('app.comfy.install'),
                 primary: true,
                 action: async () => {
                     const chosen = ($('comfyPathInput').value || '').trim();
                     if (!chosen) {
-                        toast('comfy-err', { kind: 'error', title: 'Path required', body: 'Please specify your ComfyUI path.' });
+                        toast('comfy-err', { kind: 'error', title: window.t('app.comfy.path_required'), body: window.t('app.comfy.path_required_body') });
                         return;
                     }
-                    setStatus('Installing ComfyUI custom nodes…');
+                    setStatus(window.t('app.comfy.installing'));
                     try {
                         const res = await api().install_comfyui_nodes(chosen);
                         if (res && res.success) {
-                            setStatus('ComfyUI nodes installed successfully', 'ok', 5000);
+                            setStatus(window.t('app.comfy.installed_status'), 'ok', 5000);
                             toast('comfy-ok', {
                                 kind: 'ok',
-                                title: 'ComfyUI Nodes Installed',
-                                body: `Installed to ${res.destination}. Restart ComfyUI, then open Templates and choose Geekatplay-3D-MeshFix to try a workflow.`,
+                                title: window.t('app.comfy.installed_title'),
+                                body: window.t('app.comfy.installed_body', { folder: res.destination }),
                                 ms: 12000
                             });
                         } else {
-                            setStatus(res.error || 'Installation failed', 'error', 6000);
-                            toast('comfy-fail', { kind: 'warn', title: 'Installation failed', body: res.error || 'Unknown error' });
+                            setStatus(res.error || window.t('app.comfy.failed'), 'error', 6000);
+                            toast('comfy-fail', { kind: 'warn', title: window.t('app.comfy.failed'), body: res.error || window.t('app.unknown_error') });
                         }
                     } catch (e) {
-                        setStatus(`Error: ${e.message}`, 'error', 6000);
+                        setStatus(window.t('app.error', { error: e.message }), 'error', 6000);
                     }
                 }
             }
@@ -933,8 +961,8 @@ document.addEventListener('DOMContentLoaded', () => {
             copied = await Promise.race([navigator.clipboard.writeText(box.value).then(() => true, () => false), late]);
         }
         toast('mcp-copy', copied
-            ? { kind: 'ok', title: 'Copied', body: `${label} copied. Paste it into the assistant's settings.`, ms: 4000 }
-            : { kind: 'warn', title: 'Select and copy', body: 'The text is selected: press Ctrl+C to copy it.' });
+            ? { kind: 'ok', title: window.t('app.mcp.copied'), body: window.t('app.mcp.copied_body', { what: label }), ms: 4000 }
+            : { kind: 'warn', title: window.t('app.mcp.select_copy'), body: window.t('app.mcp.select_copy_body') });
     }
 
     async function showMcpSetup() {
@@ -942,37 +970,35 @@ document.addEventListener('DOMContentLoaded', () => {
         let info = null;
         try { info = await api().mcp_setup(); } catch (e) { info = { success: false, error: e.message }; }
         if (!info || !info.success) {
-            toast('mcp-err', { kind: 'error', title: 'Could not prepare the setup', body: (info && info.error) || 'Unknown error' });
+            toast('mcp-err', { kind: 'error', title: window.t('app.mcp.prepare_failed'), body: (info && info.error) || window.t('app.unknown_error') });
             return;
         }
         const box = 'width:100%;box-sizing:border-box;padding:8px 10px;background:rgba(255,255,255,0.06);color:inherit;border:1px solid rgba(255,255,255,0.15);border-radius:4px;font-family:monospace;font-size:12px;resize:vertical;';
         const found = info.claude_desktop || [];
         const body = `
-            <p>Let an AI assistant use Meshwright: it can open a model, look at it, repair it, check it against your
-            printer, paint it for colour printing and save it &mdash; with the same safety checks and undo as here.
-            The assistant starts its own copy of Meshwright in the background; this window is not affected.</p>
+            <p>${window.t('app.mcp.intro')}</p>
             ${info.ready ? '' : `<p class="hint" style="color:#f0b04a;">${escapeHtml(info.problem)}</p>`}
             <h4 style="margin:14px 0 6px;">Claude Desktop</h4>
             <p class="hint">${found.length
-                ? 'Claude Desktop is installed. This puts Meshwright in its settings (the old settings are kept as a backup); then restart Claude Desktop.'
-                : 'Claude Desktop was not found on this PC. Install it from claude.ai/download and open it once, or use one of the other ways below.'}</p>
-            ${found.length && info.ready ? '<p style="margin:8px 0 0;"><button id="btnMcpAdd" class="btn btn-primary">Add to Claude Desktop</button></p>' : ''}
+                ? window.t('app.mcp.desktop_found')
+                : window.t('app.mcp.desktop_missing')}</p>
+            ${found.length && info.ready ? `<p style="margin:8px 0 0;"><button id="btnMcpAdd" class="btn btn-primary">${window.t('app.mcp.add')}</button></p>` : ''}
             <details style="margin-top:14px;">
                 <summary style="cursor:pointer;font-weight:600;">Claude Code</summary>
-                <p class="hint">Run this once in a terminal:</p>
+                <p class="hint">${window.t('app.mcp.run_once')}</p>
                 <textarea id="mcpClaudeCode" readonly rows="3" style="${box}">${escapeHtml(info.claude_code)}</textarea>
-                <p style="margin:6px 0 0;"><button id="btnCopyMcpCode" class="btn">Copy command</button></p>
+                <p style="margin:6px 0 0;"><button id="btnCopyMcpCode" class="btn">${window.t('app.mcp.copy_command')}</button></p>
             </details>
             <details style="margin-top:10px;">
-                <summary style="cursor:pointer;font-weight:600;">Other AI apps (Cursor, VS Code, Windsurf, LM Studio&hellip;)</summary>
-                <p class="hint">Paste this into the app's MCP settings file:</p>
+                <summary style="cursor:pointer;font-weight:600;">${window.t('app.mcp.other_apps')}</summary>
+                <p class="hint">${window.t('app.mcp.paste_json')}</p>
                 <textarea id="mcpJson" readonly rows="8" style="${box}">${escapeHtml(info.json)}</textarea>
-                <p style="margin:6px 0 0;"><button id="btnCopyMcpJson" class="btn">Copy settings</button></p>
+                <p style="margin:6px 0 0;"><button id="btnCopyMcpJson" class="btn">${window.t('app.mcp.copy_settings')}</button></p>
             </details>
-            <p class="hint" style="margin-top:14px;">Then ask, for example: <em>&ldquo;Use Meshwright to fix D:\\models\\dragon.fbx for printing on my Bambu A1 and save a 3MF.&rdquo;</em></p>`;
-        openModal('Connect an AI assistant', body, [{ label: 'Close' }]);
-        $('btnCopyMcpCode').addEventListener('click', () => copyText('mcpClaudeCode', 'The Claude Code command'));
-        $('btnCopyMcpJson').addEventListener('click', () => copyText('mcpJson', 'The MCP settings'));
+            <p class="hint" style="margin-top:14px;">${window.t('app.mcp.then_ask', { example: `<em>&ldquo;${escapeHtml(window.t('app.mcp.example', { path: 'D:\\models\\dragon.fbx' }))}&rdquo;</em>` })}</p>`;
+        openModal(window.t('app.mcp.title'), body, [{ label: window.t('common.close') }]);
+        $('btnCopyMcpCode').addEventListener('click', () => copyText('mcpClaudeCode', window.t('app.mcp.code_label')));
+        $('btnCopyMcpJson').addEventListener('click', () => copyText('mcpJson', window.t('app.mcp.json_label')));
         const add = $('btnMcpAdd');
         if (add) add.addEventListener('click', async () => {
             closeModal();
@@ -982,12 +1008,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 const already = !res.written.length;
                 toast('mcp-ok', {
                     kind: 'ok', ms: 15000,
-                    title: already ? 'Claude Desktop already has Meshwright' : 'Added to Claude Desktop',
+                    title: already ? window.t('app.mcp.already') : window.t('app.mcp.added'),
                     body: res.next,
                 });
-                setStatus(already ? 'Claude Desktop already has Meshwright' : 'Meshwright added to Claude Desktop', 'ok', 6000);
+                setStatus(already ? window.t('app.mcp.already') : window.t('app.mcp.added_status'), 'ok', 6000);
             } else {
-                toast('mcp-fail', { kind: 'warn', title: 'Claude Desktop was not changed', body: (res && res.error) || 'Unknown error', ms: 15000 });
+                toast('mcp-fail', { kind: 'warn', title: window.t('app.mcp.not_changed'), body: (res && res.error) || window.t('app.unknown_error'), ms: 15000 });
             }
         });
     }
@@ -996,28 +1022,44 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnAboutMcp) btnAboutMcp.addEventListener('click', showMcpSetup);
 
     /* ---------- keyboard shortcuts ---------- */
-    const SHORTCUTS = [
-        ['Ctrl+O', 'Open a model (in a new tab, or in this one if it is still as opened)'],
-        ['Ctrl+N', 'Open a model in a new tab'], ['Ctrl+V', 'Open a copied web link to a model or a ZIP'],
-        ['Ctrl+W', 'Close this tab'],
-        ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous tab'], ['Ctrl+1 – 8, Ctrl+9', 'Go to that tab, or the last one'],
-        ['Middle-click a tab', 'Close that tab'], ['Drag a tab', 'Put the tabs in another order'],
-        ['Ctrl+S', 'Export model'], ['Ctrl+Shift+S', 'Save the report (JSON)'],
-        ['Ctrl+Z', 'Undo'], ['Ctrl+Y / Ctrl+Shift+Z', 'Redo'], ['Ctrl+R', 'Repair mesh'], ['Ctrl+U', 'Re-analyse'],
-        ['Click', 'Select a piece'], ['Shift+click', 'Add or remove a piece'],
-        ['Ctrl+A', 'Select all pieces'], ['Alt+drag', 'Select pieces inside a box'],
-        ['Right-click', 'What can be done to this piece'], ['R', 'Rotation gizmo'],
-        ['F', 'Fit view'], ['W', 'Wireframe'], ['E', 'Open-edge highlight'], ['G', 'Build plate'],
-        ['1 – 7', 'Top · Front · Right · Iso · Bottom · Back · Left'], ['Esc', 'Clear highlight / close dialog'],
-        ['[  ]  or  Shift+wheel', 'Colour brush smaller / larger, while painting'],
-        ['Ctrl+`', 'Console'],
-        ['Del', 'Remove selected pieces, or close this tab'], ['?', 'This list'],
+    // Built when Help opens, in the language in use.
+    const shortcuts = () => [
+        ['Ctrl+O', window.t('app.keys.open')],
+        ['Ctrl+N', window.t('app.keys.new_tab')],
+        ['Ctrl+V', window.t('app.keys.paste_link')],
+        ['Ctrl+W', window.t('app.keys.close_tab')],
+        ['Ctrl+Tab / Ctrl+Shift+Tab', window.t('app.keys.next_prev')],
+        ['Ctrl+1 – 8, Ctrl+9', window.t('app.keys.go_to')],
+        [window.t('app.keys.key.middle_click'), window.t('app.keys.close_that')],
+        [window.t('app.keys.key.drag_tab'), window.t('app.keys.reorder')],
+        ['Ctrl+S', window.t('app.keys.export')],
+        ['Ctrl+Shift+S', window.t('app.keys.report')],
+        ['Ctrl+Z', window.t('app.keys.undo')],
+        ['Ctrl+Y / Ctrl+Shift+Z', window.t('app.keys.redo')],
+        ['Ctrl+R', window.t('app.keys.repair')],
+        ['Ctrl+U', window.t('app.keys.reanalyse')],
+        [window.t('app.keys.key.click'), window.t('app.keys.select_piece')],
+        [window.t('app.keys.key.shift_click'), window.t('app.keys.add_remove')],
+        ['Ctrl+A', window.t('app.keys.select_all')],
+        [window.t('app.keys.key.alt_drag'), window.t('app.keys.select_box')],
+        [window.t('app.keys.key.right_click'), window.t('app.keys.right_menu')],
+        ['R', window.t('app.keys.gizmo')],
+        ['F', window.t('app.keys.fit')],
+        ['W', window.t('app.keys.wireframe')],
+        ['E', window.t('app.keys.open_edges')],
+        ['G', window.t('app.keys.plate')],
+        ['1 – 7', window.t('app.keys.views')],
+        ['Esc', window.t('app.keys.escape')],
+        [window.t('app.keys.key.brush_keys'), window.t('app.keys.brush')],
+        ['Ctrl+`', window.t('app.keys.console')],
+        ['Del', window.t('app.keys.delete')],
+        ['?', window.t('app.keys.this_list')],
     ];
     function showHelp() {
-        openModal('Help',
-            `<button type="button" class="btn" id="btnGuide">Filament and resin guide…</button>
-             <p class="kn-keys">Keyboard shortcuts</p><div class="keys">${SHORTCUTS.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')}</div>`,
-            [{ label: 'Close', primary: true }]);
+        openModal(window.t('app.help.title'),
+            `<button type="button" class="btn" id="btnGuide">${window.t('app.help.guide')}</button>
+             <p class="kn-keys">${window.t('app.help.keys')}</p><div class="keys">${shortcuts().map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')}</div>`,
+            [{ label: window.t('common.close'), primary: true }]);
         $('btnGuide').addEventListener('click', () => { closeModal(); window.meshwrightKnowledge.open({ from: $('btnHelp') }); });
     }
     $('btnHelp').addEventListener('click', showHelp);
@@ -1176,7 +1218,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     setStatus(res.error, 'error', 5000);
                 }
             } catch (e) {
-                setStatus(`Rotate failed: ${e.message}`, 'error', 5000);
+                setStatus(window.t('app.rotate_failed', { error: e.message }), 'error', 5000);
             }
         });
     };
@@ -1203,9 +1245,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const crit = a.issues.filter(i => i.severity === 'critical').length;
         const warn = a.issues.filter(i => i.severity === 'warning').length;
         $('verdictSub').textContent = a.issues.length === 0
-            ? 'Closed, consistently oriented solid. Ready to slice.'
-            : `${crit} critical · ${warn} ${warn === 1 ? 'warning' : 'warnings'} · `
-              + `${a.issues.length - crit - warn} ${a.issues.length - crit - warn === 1 ? 'note' : 'notes'}`;
+            ? window.t('app.verdict.clean')
+            : [window.t('app.verdict.critical', { count: crit }), window.t('app.verdict.warnings', { count: warn }),
+                window.t('app.verdict.notes', { count: a.issues.length - crit - warn })].join(' · ');
 
         // issues
         const list = $('issueList');
@@ -1218,13 +1260,14 @@ document.addEventListener('DOMContentLoaded', () => {
         // Problems must never land in a card somebody shut on an earlier model.
         if (a.issues.length && window.meshwrightPanel) window.meshwrightPanel.reveal(list);
         if (a.issues.length === 0) {
-            list.innerHTML = '<li class="ok"><div><div class="t">No problems found</div><div class="d">Mesh is watertight, manifold and correctly oriented.</div></div></li>';
+            list.innerHTML = `<li class="ok"><div><div class="t">${window.t('app.issues.none')}</div><div class="d">${window.t('app.issues.none_detail')}</div></div></li>`;
         }
         for (const it of a.issues) {
             const li = document.createElement('li');
             li.className = it.severity;
             const loc = it.location;
-            const where = loc ? `<div class="loc">${loc.total === 1 ? '1 spot' : fmt(loc.total) + ' spots'} · region ≈ ${loc.extent} mm</div>` : '';
+            const where = loc ? `<div class="loc">${window.t('app.issues.where', {
+                spots: window.t('app.issues.spots', { count: loc.total, n: fmt(loc.total) }), extent: asSent(loc.extent) })}</div>` : '';
             li.innerHTML = `<div><div class="t">${it.title}</div><div class="d">${it.detail}</div>${where}</div>`;
             if (loc) {
                 li.classList.add('locatable');
@@ -1234,7 +1277,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (on) { window.viewer.clearHighlight(); return; }
                     li.classList.add('active');
                     window.viewer.highlight(loc);
-                    logLine(`Located ${it.title}: ${loc.total} spot(s) around (${loc.center.join(', ')}) mm`);
+                    logLine(window.t('app.issues.located', { title: it.title, count: loc.total, centre: loc.center.join(', ') }));
                 });
             }
             if (it.id === 'slivers') {
@@ -1242,7 +1285,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const fix = document.createElement('button');
                 fix.type = 'button';
                 fix.className = "btn issue-fix";
-                fix.textContent = 'Fix slivers';
+                fix.textContent = window.t('app.issues.fix_slivers');
                 fix.addEventListener('click', e => { e.stopPropagation(); $('btnSlivers').click(); });
                 li.firstElementChild.appendChild(fix);
             }
@@ -1262,11 +1305,12 @@ document.addEventListener('DOMContentLoaded', () => {
         $('sVerts').textContent = fmt(s.vertex_count);
         $('sEdges').textContent = fmt(s.edge_count);
         $('sBodies').textContent = fmt(s.body_count);
-        $('sDims').textContent = s.dimensions_mm ? `${s.dimensions_mm[0]} × ${s.dimensions_mm[1]} × ${s.dimensions_mm[2]} mm` : '–';
-        $('sVolume').textContent = s.is_watertight ? `${s.volume_cm3} cm³` : 'n/a (open)';
-        $('sArea').textContent = `${s.surface_area_cm2} cm²`;
+        $('sDims').textContent = s.dimensions_mm
+            ? window.t('app.stats.dims', { x: asSent(s.dimensions_mm[0]), y: asSent(s.dimensions_mm[1]), z: asSent(s.dimensions_mm[2]) }) : '–';
+        $('sVolume').textContent = s.is_watertight ? window.t('app.stats.cm3', { value: asSent(s.volume_cm3) }) : window.t('app.stats.open');
+        $('sArea').textContent = window.t('app.stats.cm2', { value: asSent(s.surface_area_cm2) });
         flag('sWater', s.is_watertight, yesno(s.is_watertight));
-        flag('sWinding', s.is_winding_consistent, s.is_winding_consistent ? 'Consistent' : 'Mixed');
+        flag('sWinding', s.is_winding_consistent, s.is_winding_consistent ? window.t('app.stats.consistent') : window.t('app.stats.mixed'));
         flag('sBoundary', s.boundary_edges === 0, fmt(s.boundary_edges));
         flag('sNonMan', s.nonmanifold_edges === 0, fmt(s.nonmanifold_edges));
         $('sGenus').textContent = s.genus == null ? '–' : s.genus;
@@ -1283,7 +1327,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const fixList = $('fixList');
         fixList.innerHTML = '';
         if (!report.fixes || report.fixes.length === 0) {
-            fixList.innerHTML = '<li class="none">Nothing needed changing.</li>';
+            fixList.innerHTML = `<li class="none">${window.t('app.report.nothing')}</li>`;
         }
         for (const f of report.fixes || []) {
             const li = document.createElement('li');
@@ -1293,13 +1337,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (report.passes > 1) {
             const li = document.createElement('li');
             li.className = 'none';
-            li.textContent = `Repair ran ${report.passes} passes until the mesh stopped changing.`;
+            li.textContent = window.t('app.report.passes', { count: report.passes });
             fixList.appendChild(li);
         }
         if (report.after && report.after.issues.length) {
             const li = document.createElement('li');
             li.className = 'warn';
-            li.textContent = `${report.after.issues.length} issue(s) remain — see Diagnostics (verified on the repaired mesh).`;
+            li.textContent = window.t('app.report.remain', { count: report.after.issues.length });
             fixList.appendChild(li);
         }
         const table = $('changeTable');
@@ -1311,7 +1355,7 @@ document.addEventListener('DOMContentLoaded', () => {
             table.appendChild(tr);
         }
         if (!report.changes || report.changes.length === 0) {
-            table.innerHTML = '<tr><td class="muted">No measurable change.</td></tr>';
+            table.innerHTML = `<tr><td class="muted">${window.t('app.report.no_change')}</td></tr>`;
         }
         $('report').classList.remove('hidden');
     }
@@ -1336,28 +1380,28 @@ document.addEventListener('DOMContentLoaded', () => {
         const linkMod = window.meshwrightLink;
         const name = linkMod ? linkMod.logic.baseName(path) : path.split(/[\\/]/).pop();
         if (!found) {
-            setStatus(`Looking inside ${name}…`);
-            setLoadingUI(true, `Looking inside ${name}…`);
+            setStatus(window.t('app.zip.looking', { name }));
+            setLoadingUI(true, window.t('app.zip.looking', { name }));
             try {
                 found = await api().unpack_zip(path);
             } catch (e) {
-                found = { success: false, error: `${name} could not be read (${e.message}). Try opening it again.` };
+                found = { success: false, error: window.t('app.zip.unreadable_because', { name, error: e.message }) };
             } finally {
                 setLoadingUI(false);
             }
         }
         if (!found || !found.success) {
             // The engine words its errors for the person: shown as they are.
-            const error = (found && found.error) || `${name} could not be read. Try opening it again.`;
+            const error = (found && found.error) || window.t('app.zip.unreadable', { name });
             setStatus(error, 'error', 8000);
-            toast('zip', { kind: 'error', title: `Could not open ${name}`, body: error, ms: 12000 });
+            toast('zip', { kind: 'error', title: window.t('app.zip.open_failed', { name }), body: error, ms: 12000 });
             return null;
         }
         const models = found.models || [];
         if (!models.length) {
-            const error = `${name} holds no model Meshwright can open. Unzip it in Windows to see what is in it.`;
+            const error = window.t('app.zip.no_model', { name });
             setStatus(error, 'error', 8000);
-            toast('zip', { kind: 'error', title: `Nothing to open in ${name}`, body: error, ms: 12000 });
+            toast('zip', { kind: 'error', title: window.t('app.zip.nothing', { name }), body: error, ms: 12000 });
             return null;
         }
         if (models.length === 1) {
@@ -1369,21 +1413,20 @@ document.addEventListener('DOMContentLoaded', () => {
             const want = String(wanted).toLowerCase();
             const hit = models.find(m => String(m.name || '').toLowerCase() === want);
             if (hit) {
-                const said = `${name}: opening ${hit.name}, the model chosen in it last time. `
-                    + 'To open another, open the ZIP from its folder.';
+                const said = window.t('app.zip.last_time', { name, model: hit.name });
                 logLine(said, 'info');
                 setStatus(said, 'ok', 8000);
                 return hit.path;
             }
-            logLine(`${name} no longer holds ${wanted}: choose which model to open.`, 'info');
+            logLine(window.t('app.zip.gone', { name, model: wanted }), 'info');
         }
         if (!linkMod) {
-            setStatus(`${name} holds ${models.length} models. Unzip it in Windows and open the one you want.`, 'error', 8000);
+            setStatus(window.t('app.zip.many', { name, count: models.length }), 'error', 8000);
             return null;
         }
         setStatus('');
         const chosen = await linkMod.chooseFromZip(found, name);
-        if (!chosen) { setStatus('Cancelled', 'ok', 2000); return null; }
+        if (!chosen) { setStatus(window.t('app.cancelled'), 'ok', 2000); return null; }
         return chosen;
     }
 
@@ -1399,7 +1442,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function loadFile(path, target = 'new', opts = {}) {
-        if (!api()) { setStatus('Desktop bridge not available', 'error', 4000); return; }
+        if (!api()) { setStatus(window.t('app.no_bridge'), 'error', 4000); return; }
         // A link dropped from a web browser can come with an Internet shortcut too
         // (through the engine's drop handler); the link dialog is already dealing with it.
         if (/\.url$/i.test(path) && window.meshwrightLink && window.meshwrightLink.dialogUp()) return;
@@ -1418,9 +1461,9 @@ document.addEventListener('DOMContentLoaded', () => {
             // Said at once: looking inside a large file takes a while, and a drop that
             // shows nothing looks like a drop that did not work.
             const opening = () => {
-                setStatus(`Opening ${name}…`);
-                setLoadingUI(true, `Opening ${name}…`);
-                if (tabsMod) { tabsMod.endOpen(placeholder); placeholder = tabsMod.beginOpen(`Opening ${name}…`); }
+                setStatus(window.t('app.load.opening', { name }));
+                setLoadingUI(true, window.t('app.load.opening', { name }));
+                if (tabsMod) { tabsMod.endOpen(placeholder); placeholder = tabsMod.beginOpen(window.t('app.load.opening', { name })); }
             };
             opening();
             // A ZIP is opened as the model inside it, whichever way it arrived.
@@ -1437,27 +1480,27 @@ document.addEventListener('DOMContentLoaded', () => {
             let keep = null;
             if (window.meshwrightParts) {
                 const chosen = await window.meshwrightParts.choose(path);
-                if (chosen === false) { setStatus('Cancelled', 'ok', 2000); return; }
+                if (chosen === false) { setStatus(window.t('app.cancelled'), 'ok', 2000); return; }
                 keep = chosen;
             }
 
-            setStatus(`Loading ${name}…`);
-            setLoadingUI(true, `Loading ${name}…`);
+            setStatus(window.t('app.load.loading_dots', { name }));
+            setLoadingUI(true, window.t('app.load.loading_dots', { name }));
             isModelLoading = true;
             const t0 = performance.now();
             onProgress({
                 state: 'start',
                 operation: 'load',
-                label: `Loading ${name}`,
+                label: window.t('app.load.loading', { name }),
                 eta: 4.0,
-                eta_text: 'reading model…'
+                eta_text: window.t('app.load.reading')
             });
             const res = await api().load_model_file(path, keep, target);
             if (tabsMod) tabsMod.endOpen(placeholder);
             placeholder = null;
             if (!res.success) {
                 isModelLoading = false;
-                onProgress({ state: 'error', operation: 'load', label: `Failed loading ${name}`, error: res.error });
+                onProgress({ state: 'error', operation: 'load', label: window.t('app.load.failed', { name }), error: res.error });
                 setStatus(res.error, 'error', 6000);
                 return { opened: false, error: res.error };
             }
@@ -1465,17 +1508,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 // Already open: its tab comes to the front as it was left, nothing reloads.
                 isModelLoading = false;
                 if (tabsMod) await tabsMod.adopt(res); else showModel(res);
-                onProgress({ state: 'done', operation: 'load', label: `${name} was already open`,
+                onProgress({ state: 'done', operation: 'load', label: window.t('app.load.already', { name }),
                              elapsed: ((performance.now() - t0) / 1000).toFixed(2) });
-                setStatus(`${name} is already open — showing its tab`, 'ok', 4000);
+                setStatus(window.t('app.load.already_status', { name }), 'ok', 4000);
                 return { opened: true, error: '' };
             }
             onProgress({
                 state: 'progress',
                 operation: 'load',
-                label: `Rendering ${name}…`,
+                label: window.t('app.load.rendering', { name }),
                 percent: 92,
-                body: 'Preparing 3D geometry…'
+                body: window.t('app.load.preparing')
             });
             await new Promise(r => requestAnimationFrame(r));
             // A new model on screen: what was being looked at is kept with its own tab first.
@@ -1489,17 +1532,17 @@ document.addEventListener('DOMContentLoaded', () => {
             onProgress({
                 state: 'done',
                 operation: 'load',
-                label: `Loaded ${name}`,
+                label: window.t('app.load.loaded', { name }),
                 elapsed: elapsed
             });
-            setStatus(`Analysed ${name}`, 'ok', 2500);
+            setStatus(window.t('app.load.analysed', { name }), 'ok', 2500);
             // A picture of it for the Open dialog's history, once the view has settled.
             if (window.meshwrightBrowser) window.meshwrightBrowser.pictureOfOpened(path);
             return { opened: true, error: '' };
         } catch (e) {
             isModelLoading = false;
-            onProgress({ state: 'error', operation: 'load', label: `Failed loading ${name}`, error: e.message });
-            setStatus(`Failed: ${e.message}`, 'error', 6000);
+            onProgress({ state: 'error', operation: 'load', label: window.t('app.load.failed', { name }), error: e.message });
+            setStatus(window.t('app.failed_because', { error: e.message }), 'error', 6000);
             return { opened: false, error: e.message };
         } finally {
             if (tabsMod && placeholder) tabsMod.endOpen(placeholder);
@@ -1563,6 +1606,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('fileName').textContent = '';
         $('fileName').title = '';
         $('stateBadge').textContent = '';
+        badgeState = null;
         $('reduceResult').textContent = '';
         if (window.meshwrightPrinter) window.meshwrightPrinter.clear();
         if (window.meshwrightRing) window.meshwrightRing.clear();
@@ -1575,10 +1619,10 @@ document.addEventListener('DOMContentLoaded', () => {
         ring.style.setProperty('--pct', 0);
         ring.style.setProperty('--ring-color', 'var(--line)');
         $('scoreValue').textContent = '–';
-        $('verdict').textContent = waitingForTab ? 'Still being worked on' : 'No model loaded';
+        $('verdict').textContent = waitingForTab ? window.t('app.verdict.waiting') : window.t('app.verdict.none');
         $('verdictSub').textContent = waitingForTab
-            ? 'This model appears here as soon as the work on it has finished.'
-            : 'Open a file to run diagnostics. Drag to orbit, scroll to zoom, right-drag to pan.';
+            ? window.t('app.verdict.waiting_sub')
+            : window.t('app.verdict.none_sub');
         for (const id of ['sFaces', 'sVerts', 'sEdges', 'sBodies', 'sDims', 'sVolume',
                           'sArea', 'sWater', 'sWinding', 'sBoundary', 'sNonMan', 'sGenus']) {
             if ($(id)) $(id).textContent = '–';
@@ -1590,7 +1634,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if ($(id)) $(id).disabled = true;
         }
         if (detailSeg) detailSeg.classList.remove('reduced');
-        if (detailValue) detailValue.textContent = '100%';
+        if (detailValue) detailValue.textContent = pctText(100);
         if (detailSlider) detailSlider.value = 100;
         document.querySelectorAll('.rot').forEach(b => b.disabled = true);
         if (!waitingForTab) status.classList.add('hidden');
@@ -1601,16 +1645,16 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 const res = await api().close_model();
                 if (res && res.success === false) {
-                    setStatus(res.error || 'Could not close the model', 'error', 5000);
+                    setStatus(res.error || window.t('app.close_failed'), 'error', 5000);
                     return;
                 }
             } catch (e) {
-                setStatus(`Could not close the model: ${e.message}`, 'error', 5000);
+                setStatus(window.t('app.close_failed_because', { error: e.message }), 'error', 5000);
                 return;
             }
         }
         clearWorkspaceUI();
-        setStatus('Workspace cleared — open a model to start', 'ok', 3000);
+        setStatus(window.t('tabs.cleared'), 'ok', 3000);
     }
 
     /* Close the tab on screen. tabs.js asks first when the model has been changed
@@ -1624,15 +1668,14 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         if (!hasModel) { clearWorkspaceUI(); return; }
-        const modified = current && $('stateBadge').textContent !== 'state #1';
+        const modified = current && badgeState !== 1;
         if (!force && !modified) { resetWorkspace(); return; }
-        const name = $('fileName').textContent || 'the current model';
-        openModal('Close the model?',
-            `<p><strong>${escapeHtml(name)}</strong> will be removed from the workspace.</p>
-             <p>${modified ? 'Unsaved changes and the whole undo history are discarded.'
-                           : 'Nothing has been changed, so nothing is lost.'}
-             Export first if you want to keep the result.</p>`,
-            [{ label: 'Keep working' }, { label: 'Close model', primary: true, action: resetWorkspace }]);
+        const name = $('fileName').textContent || window.t('app.close.current_model');
+        openModal(window.t('tabs.close_title_plain'),
+            `<p>${window.t('app.close.removed', { name: `<strong>${escapeHtml(name)}</strong>` })}</p>
+             <p>${modified ? window.t('app.close.changes') : window.t('tabs.close_nothing_lost')}
+             ${window.t('app.close.export_first')}</p>`,
+            [{ label: window.t('tabs.keep_working') }, { label: window.t('app.close.close_model'), primary: true, action: resetWorkspace }]);
     }
 
     // New: an empty tab with the Open dialog. Cancelling the dialog leaves no tab
@@ -1645,33 +1688,33 @@ document.addEventListener('DOMContentLoaded', () => {
     /* The demo model is built in memory by Python — nothing is downloaded and
        no file is written. It exists so a fresh install can be tried at once. */
     $('btnDemo').addEventListener('click', async () => {
-        if (!api()) { setStatus('Desktop bridge not available', 'error', 4000); return; }
+        if (!api()) { setStatus(window.t('app.no_bridge'), 'error', 4000); return; }
         const tabsMod = window.meshwrightTabs;
-        setStatus('Building the demo model…');
-        setLoadingUI(true, 'Building demo model…');
+        setStatus(window.t('app.demo.building_status'));
+        setLoadingUI(true, window.t('app.demo.building_dots'));
         isModelLoading = true;
         const t0 = performance.now();
         onProgress({
             state: 'start',
             operation: 'load',
-            label: 'Building demo model',
+            label: window.t('app.demo.building'),
             eta: 1.0,
-            eta_text: 'a moment…'
+            eta_text: window.t('app.demo.moment')
         });
         try {
             const res = await api().load_demo_model(keepingCuts('new'));
             if (!res.success) {
                 isModelLoading = false;
-                onProgress({ state: 'error', operation: 'load', label: 'Failed loading demo model', error: res.error });
+                onProgress({ state: 'error', operation: 'load', label: window.t('app.demo.failed'), error: res.error });
                 setStatus(res.error, 'error', 6000);
                 return;
             }
             onProgress({
                 state: 'progress',
                 operation: 'load',
-                label: 'Rendering demo model…',
+                label: window.t('app.demo.rendering'),
                 percent: 92,
-                body: 'Preparing 3D geometry…'
+                body: window.t('app.load.preparing')
             });
             await new Promise(r => requestAnimationFrame(r));
             wantedFaces = 0;
@@ -1684,17 +1727,16 @@ document.addEventListener('DOMContentLoaded', () => {
             onProgress({
                 state: 'done',
                 operation: 'load',
-                label: 'Loaded demo model',
+                label: window.t('app.demo.loaded'),
                 elapsed: elapsed
             });
-            setStatus('Demo model loaded — press Repair to see it fixed', 'ok', 5000);
-            toast('demo', { kind: 'info', title: 'Built-in demo model',
-                body: 'A sphere with a hole, a patch of flipped faces and a loose second piece. ' +
-                      'This is a test object, not a printable part.', ms: 9000 });
+            setStatus(window.t('app.demo.loaded_status'), 'ok', 5000);
+            toast('demo', { kind: 'info', title: window.t('app.demo.title'),
+                body: window.t('app.demo.body'), ms: 9000 });
         } catch (e) {
             isModelLoading = false;
-            onProgress({ state: 'error', operation: 'load', label: 'Failed loading demo model', error: e.message });
-            setStatus(`Failed: ${e.message}`, 'error', 6000);
+            onProgress({ state: 'error', operation: 'load', label: window.t('app.demo.failed'), error: e.message });
+            setStatus(window.t('app.failed_because', { error: e.message }), 'error', 6000);
         } finally {
             isModelLoading = false;
             setLoadingUI(false);
@@ -1845,12 +1887,12 @@ document.addEventListener('DOMContentLoaded', () => {
             },
         },
         confirm: (title, bodyHtml, confirmLabel, onConfirm) => openModal(title, bodyHtml,
-            [{ label: 'Cancel' }, { label: confirmLabel, primary: true, action: onConfirm }]),
+            [{ label: window.t('common.cancel') }, { label: confirmLabel, primary: true, action: onConfirm }]),
     };
 
     /* ---------- repair ---------- */
     $('btnRepair').addEventListener('click', async () => {
-        setStatus('Repairing…');
+        setStatus(window.t('app.repair.busy'));
         $('btnRepair').disabled = true;
         try {
             const res = await api().auto_fix_mesh($('chkStrict').checked, false);
@@ -1861,12 +1903,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const ok = res.analysis && res.analysis.stats.is_watertight;
             const fixes = (res.report.fixes || []).length;
             toast('repair-result', { kind: ok ? 'ok' : 'warn',
-                title: ok ? 'Repair complete — watertight' : 'Repair finished — open edges remain',
-                body: fixes ? `${fixes} fix(es) applied over ${res.report.passes} pass(es)` : 'Nothing needed changing',
+                title: ok ? window.t('app.repair.done_title') : window.t('app.repair.open_left'),
+                body: fixes ? window.t('app.repair.fixes', { count: fixes, passes: window.t('app.repair.passes', { count: res.report.passes }) })
+                    : window.t('app.repair.nothing'),
                 ms: 12000 });
-            setStatus(ok ? 'Repair complete — mesh is watertight' : 'Repair finished — open edges remain', ok ? 'ok' : 'error', 4000);
+            setStatus(ok ? window.t('app.repair.done_status') : window.t('app.repair.open_left'), ok ? 'ok' : 'error', 4000);
         } catch (e) {
-            setStatus(`Repair failed: ${e.message}`, 'error', 6000);
+            setStatus(window.t('app.repair.failed', { error: e.message }), 'error', 6000);
         } finally {
             $('btnRepair').disabled = false;
         }
@@ -1874,29 +1917,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
     /* ---------- re-analyse / revert ---------- */
     $('btnReanalyse').addEventListener('click', async () => {
-        setStatus('Re-analysing current mesh…');
+        setStatus(window.t('app.reanalyse.busy'));
         try {
             const res = await api().analyze_current();
             if (!res.success) { setStatus(res.error, 'error', 5000); return; }
             renderAnalysis(res.analysis);
-            setStatus(`Re-analysed: ${res.analysis.verdict}`, res.analysis.score >= 80 ? 'ok' : 'error', 4000);
+            setStatus(window.t('app.reanalyse.done', { verdict: res.analysis.verdict }), res.analysis.score >= 80 ? 'ok' : 'error', 4000);
         } catch (e) {
-            setStatus(`Analysis failed: ${e.message}`, 'error', 5000);
+            setStatus(window.t('app.reanalyse.failed', { error: e.message }), 'error', 5000);
         }
     });
-    $('btnRevert').addEventListener('click', () => openModal('Revert to original?',
-        '<p>All changes in this session will be discarded and the file reloaded as it was opened. You can still undo this.</p>',
-        [{ label: 'Cancel' }, { label: 'Revert', primary: true, action: doRevert }]));
+    $('btnRevert').addEventListener('click', () => openModal(window.t('app.revert.title'),
+        `<p>${window.t('app.revert.body')}</p>`,
+        [{ label: window.t('common.cancel') }, { label: window.t('app.revert.button'), primary: true, action: doRevert }]));
     async function doRevert() {
-        setStatus('Reverting to the file as loaded…');
+        setStatus(window.t('app.revert.busy'));
         isModelLoading = true;
         const t0 = performance.now();
         onProgress({
             state: 'start',
             operation: 'load',
-            label: 'Reverting to original',
+            label: window.t('app.revert.label'),
             eta: 1.0,
-            eta_text: 'restoring model…'
+            eta_text: window.t('app.revert.eta')
         });
         try {
             const res = await api().revert_to_original();
@@ -1908,7 +1951,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (!res.success) {
                 isModelLoading = false;
-                onProgress({ state: 'error', operation: 'load', label: 'Revert failed', error: res.error });
+                onProgress({ state: 'error', operation: 'load', label: window.t('app.revert.failed_label'), error: res.error });
                 setStatus(res.error, 'error', 5000);
                 return;
             }
@@ -1916,9 +1959,9 @@ document.addEventListener('DOMContentLoaded', () => {
             onProgress({
                 state: 'progress',
                 operation: 'load',
-                label: 'Rendering original…',
+                label: window.t('app.revert.rendering'),
                 percent: 92,
-                body: 'Updating 3D viewport…'
+                body: window.t('app.revert.updating')
             });
             await new Promise(r => requestAnimationFrame(r));
             if (!showModel(res)) {                // its tab is not on screen any more
@@ -1931,31 +1974,31 @@ document.addEventListener('DOMContentLoaded', () => {
             onProgress({
                 state: 'done',
                 operation: 'load',
-                label: 'Reverted to original',
+                label: window.t('app.revert.done'),
                 elapsed: elapsed
             });
-            setStatus('Reverted to original', 'ok', 3000);
+            setStatus(window.t('app.revert.done'), 'ok', 3000);
         } catch (e) {
             isModelLoading = false;
-            onProgress({ state: 'error', operation: 'load', label: 'Revert failed', error: e.message });
-            setStatus(`Revert failed: ${e.message}`, 'error', 5000);
+            onProgress({ state: 'error', operation: 'load', label: window.t('app.revert.failed_label'), error: e.message });
+            setStatus(window.t('app.revert.failed', { error: e.message }), 'error', 5000);
         } finally {
             isModelLoading = false;
         }
     }
 
     async function forceRepair() {
-        setStatus('Repairing (forced)…');
+        setStatus(window.t('app.repair.forced_busy'));
         const res = await api().auto_fix_mesh($('chkStrict').checked, true);
         if (!res.success) { setStatus(res.error, 'error', 6000); return; }
         if (!showModel(res)) return;          // its tab is not on screen any more
         renderReport(res.report);
-        setStatus('Repair applied (forced)', 'ok', 4000);
+        setStatus(window.t('app.repair.forced_done'), 'ok', 4000);
     }
 
     /* ---------- slivers ---------- */
     $('btnSlivers').addEventListener('click', async () => {
-        setStatus('Fixing sliver triangles…');
+        setStatus(window.t('app.slivers.busy'));
         $('btnSlivers').disabled = true;
         try {
             const res = await api().fix_sliver_faces(1.0, false);
@@ -1963,13 +2006,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!res.success) { setStatus(res.error, 'error', 6000); return; }
             if (!showModel(res)) return;          // its tab is not on screen any more
             const i = res.info;
-            const left = i.after ? ` · ${i.after} left in place (removing them would tear the surface)` : '';
+            const left = i.after ? window.t('app.slivers.left', { count: i.after }) : '';
             toast('slivers', { kind: i.after ? 'warn' : 'ok',
-                title: `Slivers ${i.before} → ${i.after}`,
-                body: `merged ${i.collapsed}, flipped ${i.flipped}${left}`, ms: 12000 });
-            setStatus(`Slivers ${i.before} → ${i.after} (merged ${i.collapsed}, flipped ${i.flipped})`, i.after ? 'rejected' : 'ok', 5000);
+                title: window.t('app.slivers.title', { before: i.before, after: i.after }),
+                body: window.t('app.slivers.body', { merged: i.collapsed, flipped: i.flipped, left }), ms: 12000 });
+            setStatus(window.t('app.slivers.status', { before: i.before, after: i.after, merged: i.collapsed, flipped: i.flipped }), i.after ? 'rejected' : 'ok', 5000);
         } catch (e) {
-            setStatus(`Sliver fix failed: ${e.message}`, 'error', 6000);
+            setStatus(window.t('app.slivers.failed', { error: e.message }), 'error', 6000);
         } finally {
             $('btnSlivers').disabled = false;
         }
@@ -1981,9 +2024,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await api().export_report();
             if (res.canceled) return;
             if (!res.success) { setStatus(res.error, 'error', 5000); return; }
-            setStatus(`Report saved: ${res.path.split(/[\\/]/).pop()}`, 'ok', 4000);
+            setStatus(window.t('app.report.saved', { name: res.path.split(/[\\/]/).pop() }), 'ok', 4000);
         } catch (e) {
-            setStatus(`Report failed: ${e.message}`, 'error', 5000);
+            setStatus(window.t('app.report.failed', { error: e.message }), 'error', 5000);
         }
     });
 
@@ -2010,7 +2053,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const keep = 1 - slider.value / 100;
         const t = Math.max(20, Math.round(currentFaces() * keep));
         targetInput.value = t;
-        $('reduceVal').textContent = `${slider.value}%`;
+        $('reduceVal').textContent = pctText(slider.value);
     }
     function setTargetFaces(n) {
         if (!current) return;
@@ -2018,7 +2061,7 @@ document.addEventListener('DOMContentLoaded', () => {
         targetInput.value = t;
         const pct = Math.max(5, Math.min(99.5, 100 * (1 - t / currentFaces())));
         slider.value = pct.toFixed(1);
-        $('reduceVal').textContent = `${(+slider.value).toFixed(1)}%`;
+        $('reduceVal').textContent = english() ? `${(+slider.value).toFixed(1)}%` : window.meshwrightI18n.percent(+slider.value, 1);
     }
     function updateTarget() {
         if (!current) return;
@@ -2045,8 +2088,9 @@ document.addEventListener('DOMContentLoaded', () => {
     $('btnReduce').addEventListener('click', async () => {
         if (!current) return;
         const target = Math.max(20, +targetInput.value || 20);
-        const label = { quadriflow: 'Smart retopology', quadric: 'Decimating', isotropic: 'Uniform remeshing' }[reduceMode];
-        setStatus(`${label} to ${fmt(target)} faces…`);
+        const label = { quadriflow: () => window.t('app.reduce.quadriflow'), quadric: () => window.t('app.reduce.quadric'),
+            isotropic: () => window.t('app.reduce.isotropic') }[reduceMode];
+        setStatus(window.t('app.reduce.busy', { label: label ? label() : undefined, count: target, n: fmt(target) }));
         $('reduceResult').textContent = '';
         $('btnReduce').disabled = true;
         try {
@@ -2056,23 +2100,24 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!showModel(res)) return;          // its tab is not on screen any more
             const i = res.info, d = i.deviation;
             toast('reduce-result', { kind: d.relative_pct < 5 ? 'ok' : 'warn',
-                title: `Reduced to ${fmt(i.final_faces)} faces`,
-                body: `${i.reduction_percentage}% fewer · ${i.method_used} · deviation max ${d.max_mm} mm (${d.relative_pct}%)`,
+                title: window.t('app.reduce.title', { count: i.final_faces, n: fmt(i.final_faces) }),
+                body: window.t('app.reduce.body', { fewer: pctSent(i.reduction_percentage), method: i.method_used,
+                    max: asSent(d.max_mm), relative: pctSent(d.relative_pct) }),
                 ms: 12000 });
             const cls = d.relative_pct < 2 ? 'dev-ok' : 'dev-warn';
             // Measured both ways since 2.4.6: "lost" is original surface the result no longer covers.
             const lost = (d.lost_pct || 0) >= 5 && (d.lost_pct || 0) >= (d.strayed_pct || 0);
-            $('reduceResult').innerHTML = `${fmt(i.initial_faces)} → <strong>${fmt(i.final_faces)}</strong> faces (${escapeHtml(i.method_used)}) · ` +
-                `<span class="${cls}">deviation max ${d.max_mm} mm (${d.relative_pct}% of size), mean ${d.mean_mm} mm</span>` +
-                (lost ? '<br><span class="dev-warn">Detail was lost — thin parts such as fingers or edges may have melted away. ' +
-                        'Undo (Ctrl+Z) and try a higher face count.</span>' : '') +
-                (i.rebake ? ` · texture re-baked at ${i.rebake.size}×${i.rebake.size}` : '') +
+            $('reduceResult').innerHTML = window.t('app.reduce.line_faces', { count: i.final_faces, from: fmt(i.initial_faces),
+                to: `<strong>${fmt(i.final_faces)}</strong>`, method: escapeHtml(i.method_used) }) + ' · ' +
+                `<span class="${cls}">${window.t('app.reduce.line_deviation', { max: asSent(d.max_mm), relative: pctSent(d.relative_pct), mean: asSent(d.mean_mm) })}</span>` +
+                (lost ? `<br><span class="dev-warn">${window.t('app.reduce.lost')}</span>` : '') +
+                (i.rebake ? window.t('app.reduce.rebaked', { size: i.rebake.size }) : '') +
                 (reduceMode === 'quadriflow' && /quadriflow/.test(i.method_used)
-                    ? '<br>Built from quads. To keep them, export as <strong>OBJ — quads</strong>.' : '');
+                    ? `<br>${window.t('app.reduce.quads', { format: '<strong>OBJ — quads</strong>' })}` : '');
             reduceLineState = res.state_id;
-            setStatus(`Reduced ${i.reduction_percentage}% → ${fmt(i.final_faces)} faces`, 'ok', 4000);
+            setStatus(window.t('app.reduce.status', { percent: pctSent(i.reduction_percentage), count: i.final_faces, n: fmt(i.final_faces) }), 'ok', 4000);
         } catch (e) {
-            setStatus(`Reduction failed: ${e.message}`, 'error', 6000);
+            setStatus(window.t('app.reduce.failed', { error: e.message }), 'error', 6000);
         } finally {
             $('btnReduce').disabled = false;
         }
@@ -2085,8 +2130,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (warnings.length === 0) return;   // Python already logged them to the console
         toast('export-warning', {
             kind: 'warn',
-            title: result.is_solid ? 'Saved — check this before printing'
-                                   : 'Saved, but this is not a printable solid',
+            title: result.is_solid ? window.t('app.export.check')
+                                   : window.t('app.export.not_solid'),
             body: warnings.join(' '),
             sticky: true
         });
@@ -2096,7 +2141,7 @@ document.addEventListener('DOMContentLoaded', () => {
        became of the name chosen: said beside the "Saved" status, not over it. */
     function showPlatesNote(note) {
         if (!note) return;
-        toast('export-plates', { kind: 'warn', title: 'About the plates', body: String(note), sticky: true });
+        toast('export-plates', { kind: 'warn', title: window.t('app.export.plates'), body: String(note), sticky: true });
     }
 
     /* ---------- export ---------- */
@@ -2136,19 +2181,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!done.done && done.why) setStatus(done.why, 'rejected', 9000);
             },
             reduce: async () => {
-                setStatus(`Reducing to ${ask.max} colours…`, 'busy');
+                setStatus(window.t('app.export.reducing', { count: ask.max }), 'busy');
                 const done = await colourMod.reduceTo(ask.max);
                 if (done.done) {
-                    setStatus(`Colours reduced to ${done.colours} filaments, shown under Colour printing. `
-                        + 'Press Export to save the 3MF.', 'ok', 9000);
+                    setStatus(window.t('app.export.reduced', { count: done.colours }), 'ok', 9000);
                 } else {
-                    setStatus(done.why || 'The colours were not reduced. Colour printing says why.', 'error', 9000);
+                    setStatus(done.why || window.t('app.export.not_reduced'), 'error', 9000);
                 }
             },
             plain: () => exportFile(true),
         };
         const safely = work => async () => {
-            try { await work(); } catch (e) { setStatus(`That did not finish (${e && e.message ? e.message : e}). Try again; if it keeps happening, the Console has the details.`, 'error', 9000); }
+            try { await work(); } catch (e) { setStatus(window.t('app.export.unfinished', { error: e && e.message ? e.message : e }), 'error', 9000); }
         };
         openModal(ask.title, ask.body.map(p => `<p>${escapeHtml(p)}</p>`).join(''),
             ask.actions.map(a => ({ label: a.label, primary: !!a.primary, focus: !!a.primary,
@@ -2162,7 +2206,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (ask.ask) { offerColourExport(ask); return; }
         }
         dismissToast('export-plates');                     // a note about an earlier save
-        setStatus(`Exporting ${format.split('_')[0].toUpperCase()}…`);
+        setStatus(window.t('app.export.busy', { format: format.split('_')[0].toUpperCase() }));
         $('btnExport').disabled = true;
         try {
             const args = [format, $('selUnit').value, $('chkAlign').checked];
@@ -2177,19 +2221,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             const plates = Array.isArray(res.result.plates) ? res.result.plates : [];
-            const parts = Number(res.result.parts) > 1 ? ` · ${res.result.parts} parts, each its own object` : '';
+            const parts = Number(res.result.parts) > 1 ? window.t('app.export.parts', { count: Number(res.result.parts) }) : '';
             if (plates.length > 1) {
-                setStatus(`Saved ${plates.length} files, one per plate (${res.result.file_size_mb} MB): `
-                    + `${plates[0].filename} and the rest beside it${parts}`, 'ok', 8000);
+                setStatus(window.t('app.export.saved_plates', { count: plates.length, mb: asSent(res.result.file_size_mb),
+                    file: plates[0].filename, parts }), 'ok', 8000);
             } else {
-                setStatus(`Saved ${res.result.filename} (${res.result.file_size_mb} MB)${parts}`, 'ok', 4000);
+                setStatus(window.t('app.export.saved', { file: res.result.filename, mb: asSent(res.result.file_size_mb), parts }), 'ok', 4000);
             }
             showPlatesNote(res.result.plates_note);
             showExportWarnings(res.result);
             // A picture of the whole layout would be wrong for one plate's file.
             if (window.meshwrightBrowser && plates.length < 2) window.meshwrightBrowser.pictureOfSaved(res.result.output_path);
         } catch (e) {
-            setStatus(`Export failed: ${e.message}`, 'error', 6000);
+            setStatus(window.t('app.export.failed', { error: e.message }), 'error', 6000);
         } finally {
             $('btnExport').disabled = false;
         }
@@ -2206,11 +2250,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }));
     $('btnWire').addEventListener('click', e => {
         const heavy = current && current.stats.face_count > 800000;
-        if (heavy && !window.viewer.showWire) setStatus('Building wireframe for a very dense mesh…', 'busy');
+        if (heavy && !window.viewer.showWire) setStatus(window.t('app.wire.building'), 'busy');
         const on = window.viewer.toggleWire();
         e.currentTarget.classList.toggle('active', on);
         if (heavy) {
-            if (on) setStatus(`Wireframe on ${fmt(current.stats.face_count)} faces — this slows the viewport`, 'rejected', 5000);
+            if (on) setStatus(window.t('app.wire.on', { count: current.stats.face_count, n: fmt(current.stats.face_count) }), 'rejected', 5000);
             else status.classList.add('hidden');
         }
     });
@@ -2230,7 +2274,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const light = () => {
         $('valLightAz').textContent = `${$('lightAz').value}°`;
         $('valLightEl').textContent = `${$('lightEl').value}°`;
-        $('valLightPow').textContent = (+$('lightPow').value).toFixed(1);
+        $('valLightPow').textContent = english() ? (+$('lightPow').value).toFixed(1) : window.meshwrightI18n.number(+$('lightPow').value, 1);
         window.viewer.setLight(+$('lightAz').value, +$('lightEl').value, +$('lightPow').value);
     };
     ['lightAz', 'lightEl', 'lightPow'].forEach(id => $(id).addEventListener('input', light));

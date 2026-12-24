@@ -14,6 +14,7 @@
  *
  * window.meshwrightLink.logic is the part without a page (tests/test_link_logic.cjs).
  */
+/* global t */   // i18n.js: the window's words in the language in use
 (function () {
     'use strict';
 
@@ -55,20 +56,24 @@
         return s;
     }
 
+    // English writes its numbers as it always has; another language through i18n.js.
+    const words = () => (typeof window !== 'undefined' && window.meshwrightI18n) || null;
+    const english = () => !words() || words().language() === 'en';
+    const dec = (x, digits) => (english() ? Number(x).toFixed(digits) : words().number(x, digits));
+    const whole = n => (english() ? Number(n).toLocaleString() : words().number(n));
+
     function sizeText(bytes) {
         const n = Number(bytes) || 0;
-        if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
-        if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-        if (n >= 1024) return `${Math.round(n / 1024)} KB`;
-        return `${n} bytes`;
+        if (n >= 1024 ** 3) return t('link.size_gb', { value: dec(n / 1024 ** 3, 1) });
+        if (n >= 1024 ** 2) return t('link.size_mb', { value: dec(n / 1024 ** 2, 1) });
+        if (n >= 1024) return t('link.size_kb', { value: dec(Math.round(n / 1024), 0) });
+        return t('link.size_bytes', { count: n, value: english() ? String(n) : words().number(n) });
     }
 
     function skippedLine(skipped) {
         const n = Math.max(0, Math.floor(Number(skipped) || 0));
         if (!n) return '';
-        return n === 1
-            ? '1 other file in the ZIP was left in it. Only models and their textures are taken out.'
-            : `${n.toLocaleString()} other files in the ZIP were left in it. Only models and their textures are taken out.`;
+        return t('link.zip_skipped', { count: n, n: whole(n) });
     }
 
     /* Which model starts chosen: the one the engine suggests, else the first. */
@@ -81,11 +86,12 @@
     /* What the download line in the link dialog says for one progress event. */
     function progressText(ev) {
         if (!ev) return '';
-        if (ev.state === 'start') return 'Connecting…';
-        if (ev.state === 'done') return 'Downloaded. Opening it…';
+        if (ev.state === 'start') return t('link.connecting');
+        if (ev.state === 'done') return t('link.downloaded');
         if (ev.state === 'progress') {
-            const pct = ev.percent != null && isFinite(ev.percent) ? `${Math.round(ev.percent)}%` : '';
-            return [pct, ev.body || ''].filter(Boolean).join(' · ') || 'Downloading…';
+            const pct = ev.percent != null && isFinite(ev.percent)
+                ? (english() ? `${Math.round(ev.percent)}%` : words().percent(Math.round(ev.percent))) : '';
+            return [pct, ev.body || ''].filter(Boolean).join(' · ') || t('link.downloading');
         }
         return '';
     }
@@ -122,8 +128,8 @@
     function chooseFromZip(found, title) {
         if (zipSettle) zipClose(false);              // never two questions at once
         zipModels = (found && found.models) || [];
-        const name = title || 'This ZIP';
-        $('zipPickTitle').textContent = `${name} holds ${zipModels.length.toLocaleString()} models`;
+        const name = title || t('link.this_zip');
+        $('zipPickTitle').textContent = t('link.zip_holds', { name, count: zipModels.length, n: whole(zipModels.length) });
         const first = startIndex(zipModels, found && found.suggested);
         // Drawn once per question; picking a row only moves the radio, so nothing is
         // rebuilt under the pointer.
@@ -167,7 +173,7 @@
         busy = on;
         $('linkUrl').disabled = on;
         $('btnLinkOpen').disabled = on;
-        $('btnLinkCancel').textContent = on ? 'Cancel download' : 'Cancel';
+        $('btnLinkCancel').textContent = on ? t('link.cancel_download') : t('common.cancel');
         $('linkOpen').setAttribute('aria-busy', on ? 'true' : 'false');
     }
 
@@ -175,7 +181,7 @@
     function openLink(prefill) {
         const tabsMod = window.meshwrightTabs;
         if (tabsMod && tabsMod.explainLock()) return;      // a model pack or a batch has the view
-        if (!api()) { if (app().setStatus) app().setStatus('Desktop bridge not available', 'error', 4000); return; }
+        if (!api()) { if (app().setStatus) app().setStatus(t('app.no_bridge'), 'error', 4000); return; }
         if (window.meshwrightBrowser && window.meshwrightBrowser.isOpen()) window.meshwrightBrowser.close();
         if (!busy) {
             if (prefill) $('linkUrl').value = prefill;
@@ -193,7 +199,7 @@
         if (!busy) return;
         stopped = true;
         $('btnLinkCancel').disabled = true;
-        linkProgress('Stopping the download…', null);
+        linkProgress(t('link.stopping'), null);
         try { api().fetch_cancel(); } catch { /* it ends by itself if the bridge is gone */ }
     }
 
@@ -207,31 +213,31 @@
         if (busy) return;
         const url = $('linkUrl').value.trim();
         linkError('');
-        if (!url) { linkError('Paste a link first.'); $('linkUrl').focus(); return; }
-        if (!api()) { linkError('The window has lost touch with Meshwright. Close it and start Meshwright again.'); return; }
+        if (!url) { linkError(t('link.paste_first')); $('linkUrl').focus(); return; }
+        if (!api()) { linkError(t('link.lost_touch')); return; }
         // The last download may still be winding down after a Cancel: let it finish first.
         // Busy from here, so a second press of Open meanwhile starts nothing.
         linkBusy(true);
         if (running) {
-            linkProgress('Finishing the last download…', null);
+            linkProgress(t('link.finishing_last'), null);
             try { await running; } catch { /* it has said what went wrong already */ }
             if (stopped) {
                 // Cancelled again while waiting: this one never starts.
                 stopped = false;
                 linkBusy(false);
                 $('btnLinkCancel').disabled = false;
-                if (linkOpen()) linkProgress('The download was cancelled. Press Open to try again.', null);
+                if (linkOpen()) linkProgress(t('link.cancelled_try_again'), null);
                 return;
             }
         }
         stopped = false;
-        linkProgress('Connecting…', 0);
+        linkProgress(t('link.connecting'), 0);
         let res;
         try {
             running = Promise.resolve(api().fetch_link(url));
             res = await running;
         } catch (e) {
-            res = { success: false, error: `The download stopped unexpectedly (${e.message}). Try again.` };
+            res = { success: false, error: t('link.stopped_unexpectedly', { error: e.message }) };
         } finally {
             running = null;
             linkBusy(false);
@@ -242,13 +248,13 @@
             // Stopped on purpose: no red toast for it, and whatever did arrive is not opened.
             stopped = false;
             if (mw.dismissToast) setTimeout(() => mw.dismissToast('download'), 0);
-            if (linkOpen()) { linkProgress('The download was cancelled. Press Open to try again.', null); $('linkUrl').focus(); }
-            else if (mw.setStatus) mw.setStatus('Download cancelled', 'ok', 3000);
+            if (linkOpen()) { linkProgress(t('link.cancelled_try_again'), null); $('linkUrl').focus(); }
+            else if (mw.setStatus) mw.setStatus(t('link.cancelled'), 'ok', 3000);
             return;
         }
         if (!res || !res.success) {
             linkProgress('');
-            linkError((res && res.error) || 'The download failed. Check the link and try again.');
+            linkError((res && res.error) || t('link.failed'));
             if (!linkOpen()) $('linkOpen').classList.remove('hidden');
             $('linkUrl').focus();
             return;
@@ -257,7 +263,7 @@
         linkProgress('');
         if (!mw.load) return;
         if (res.path) mw.load(res.path, 'new');
-        else mw.load((res.name || baseName(res.url || url)) || 'The download', 'new', { unpacked: res });
+        else mw.load((res.name || baseName(res.url || url)) || t('link.the_download'), 'new', { unpacked: res });
     }
 
     /* A link arriving by itself (dropped, or pasted into the window) only fills the box. */

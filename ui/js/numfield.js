@@ -14,6 +14,7 @@
    Up and Down: one step; Shift, or Page Up and Page Down: ten.
    The mouse wheel never changes a number: it scrolls the panel, so a value cannot
    change by accident while someone scrolls past it. */
+/* global t */   // i18n.js: the window's words in the language in use
 (function () {
     'use strict';
     const SEL = 'input[type="number"]:not([data-num="off"])';
@@ -71,7 +72,7 @@
     function button(dir, sign, what) {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'num-btn'; b.dataset.dir = String(dir); b.textContent = sign;
-        b.tabIndex = -1; b.setAttribute('aria-hidden', 'true'); b.title = what;
+        b.tabIndex = -1; b.setAttribute('aria-hidden', 'true'); b.title = t(what); b.dataset.i18nTitle = what;
         return b;
     }
 
@@ -86,7 +87,7 @@
             try { box.moveBefore(input, null); } catch (e) { box.append(input); }
         } else box.append(input);
         if (focused && document.activeElement !== input) input.focus();
-        box.append(button(-1, '\u2212', 'Less (Shift: ten steps)'), button(1, '+', 'More (Shift: ten steps)'));
+        box.append(button(-1, '\u2212', 'numfield.less'), button(1, '+', 'numfield.more'));
         ends(input);
     }
     const upgradeIn = root => {

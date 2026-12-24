@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
+const i18n = require('../ui/js/i18n.js');   // the words, in English
 
 function editor() {
     const read = name => fs.readFileSync(path.join(__dirname, '..', 'ui', name), 'utf8');
@@ -33,7 +34,7 @@ function editor() {
         setBrush(b) { this.brush = b; }, clearBrushTrail() {}, modelSize() { return 100; },
         showFur(shapes, hidden) { this.hideParts = hidden; return true; },
     };
-    const window = { viewer, pywebview: { api }, meshwright: { hasModel: true, showModel: res => window.meshwrightFur.refresh(res), setStatus() {} },
+    const window = { t: i18n.t, meshwrightI18n: i18n, viewer, pywebview: { api }, meshwright: { hasModel: true, showModel: res => window.meshwrightFur.refresh(res), setStatus() {} },
         meshwrightColour: { palette: () => [{ slot: 1, name: 'White' }, { slot: 2, name: 'Black' }], stopBrush() {} } };
     const document = {
         getElementById: id => elements[id],

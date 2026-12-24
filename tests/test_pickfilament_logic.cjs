@@ -7,11 +7,13 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+// The window's words: English, as in the window with no other language chosen.
+const i18n = require('../ui/js/i18n.js');
 
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'ui/js/pickfilament.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightPickFilament;
 const kinds = JSON.parse(fs.readFileSync(path.join(root, 'engine/data/knowledge/types.json'), 'utf8'));

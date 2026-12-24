@@ -27,9 +27,12 @@
     const AFTER = new Set(['₽', '₴', '₸', 'zł', 'kr', 'Kč', 'Ft', 'lei', 'R$']);
     const EURO_LANGS = new Set(['de', 'fr', 'es', 'it', 'nl']);
 
-    const group = (n, digits = 0) => Number(n).toLocaleString('en-GB',
-        { minimumFractionDigits: digits, maximumFractionDigits: digits });
-    const plural = (n, one, many) => `${group(n)} ${Number(n) === 1 ? one : (many || `${one}s`)}`;
+    const L = () => window.meshwrightI18n;
+    const t = (key, params) => L().t(key, params);
+    // Thousands grouped and `digits` decimals, as the language writes them: 1,250.5 or 1 250,5.
+    const group = (n, digits = 0) => L().number(Number(n), digits);
+    // A number as String() writes it, with the language's decimal mark (0.4, or 0,4 in Russian).
+    const dec = n => { const s = String(n); return L().language() === 'en' ? s : s.replace('.', L().number(0.5, 1).replace(/[05]/g, '')); };
     const finite = v => (v === '' || v == null ? NaN : Number(v));
 
     const logic = {
@@ -73,23 +76,23 @@
         grams(value) {
             const g = Number(value);
             if (!Number.isFinite(g)) return '?';
-            if (g >= 1000) return `${group(g / 1000, 2)} kg`;
-            if (g < 10) return `${group(g, 1)} g`;
-            return `${group(g)} g`;
+            if (g >= 1000) return t('cost.unit.kg', { value: group(g / 1000, 2) });
+            if (g < 10) return t('cost.unit.g', { value: group(g, 1) });
+            return t('cost.unit.g', { value: group(g) });
         },
 
         /* "0.45 m", "12.1 m", "212 m". */
         metres(value) {
             const m = Number(value);
             if (!Number.isFinite(m)) return '?';
-            return `${group(m, m < 10 ? 2 : m < 100 ? 1 : 0)} m`;
+            return t('cost.unit.m', { value: group(m, m < 10 ? 2 : m < 100 ? 1 : 0) });
         },
 
         /* "4.2 ml", "38 ml", "1,250 ml". */
         ml(value) {
             const v = Number(value);
             if (!Number.isFinite(v)) return '?';
-            return `${group(v, v < 10 ? 1 : 0)} ml`;
+            return t('cost.unit.ml', { value: group(v, v < 10 ? 1 : 0) });
         },
 
         /* Money with its symbol, where people who use it put it: "£0.90", "45.50 ₽",
@@ -108,21 +111,22 @@
            "1 h 05 min", "2 d 3 h". */
         duration(seconds) {
             const minutesAll = Math.round((Number(seconds) || 0) / 60);
-            if (minutesAll < 60) return `${Math.max(1, minutesAll)} min`;
+            const [min, h, d] = [t('unit.min'), t('unit.h'), t('unit.d')];
+            if (minutesAll < 60) return `${Math.max(1, minutesAll)} ${min}`;
             let hours = Math.floor(minutesAll / 60);
             const minutes = minutesAll % 60;
             if (hours >= 24) {
                 const days = Math.floor(hours / 24);
                 hours %= 24;
-                return `${days} d ${hours} h`;
+                return `${days} ${d} ${hours} ${h}`;
             }
-            return `${hours} h ${String(minutes).padStart(2, '0')} min`;
+            return `${hours} ${h} ${String(minutes).padStart(2, '0')} ${min}`;
         },
 
         /* How far off a number may be, in words: "could be 25 % more or less". */
         band(fraction) {
             const p = Math.round((Number(fraction) || 0) * 100);
-            return p > 0 ? `could be ${p} % more or less` : '';
+            return p > 0 ? t('cost.band', { pct: p }) : '';
         },
 
         /* The numbers to show for one estimate from the engine, in words.
@@ -143,20 +147,20 @@
             if (resin) {
                 const share = Math.round((Number(e.supports_share) || 0) * 100);
                 figures.push({
-                    key: 'material', label: 'Resin', value: logic.ml(e.ml),
-                    detail: `about ${logic.grams(e.grams)}`
-                        + (share ? `, with ${share} % added for supports` : ''),
+                    key: 'material', label: t('cost.label.resin'), value: logic.ml(e.ml),
+                    detail: share ? t('cost.resin.about_supports', { grams: logic.grams(e.grams), pct: share })
+                        : t('cost.resin.about', { grams: logic.grams(e.grams) }),
                     band: materialBand,
                 });
             } else {
                 const total = e.total_g != null ? e.total_g : e.grams;
-                const material = e.fur?.areas.some(a => a.material !== e.material) ? 'mixed filaments' : e.material || 'filament';
+                const material = e.fur?.areas.some(a => a.material !== e.material) ? t('cost.mixed') : e.material || t('cost.filament_word');
                 figures.push({
-                    key: 'material', label: 'Filament', value: logic.grams(total),
+                    key: 'material', label: t('cost.label.filament'), value: logic.grams(total),
                     detail: changes && purge > 0
-                        ? `${logic.grams(e.grams)} in the model (${logic.metres(e.metres)} of ${material}) `
-                          + `and ${logic.grams(purge)} purged`
-                        : `${logic.metres(e.metres)} of ${material}`,
+                        ? t('cost.filament.purged', { grams: logic.grams(e.grams), metres: logic.metres(e.metres), material,
+                            purge: logic.grams(purge) })
+                        : t('cost.filament.length', { metres: logic.metres(e.metres), material }),
                     band: materialBand,
                 });
             }
@@ -165,27 +169,27 @@
             if (!noPrice) {
                 const per = resin ? e.price_per_litre : e.price_per_kg;
                 figures.push({
-                    key: 'cost', label: 'Cost', value: logic.money(e.cost, symbol),
-                    detail: e.fur?.areas.some(a => a.price_per_kg !== per) ? 'using the body and fur spool prices'
-                        : per ? `at ${logic.money(per, symbol)} ${resin ? 'a litre' : 'a kg'}` : '',
+                    key: 'cost', label: t('cost.label.cost'), value: logic.money(e.cost, symbol),
+                    detail: e.fur?.areas.some(a => a.price_per_kg !== per) ? t('cost.fur_prices')
+                        : per ? t(resin ? 'cost.at_litre' : 'cost.at_kg', { money: logic.money(per, symbol) }) : '',
                     band: materialBand,
                 });
             }
 
             const layer = Number(e.layer_mm);
             const layerWords = [];
-            if (e.layers) layerWords.push(plural(e.layers, 'layer'));
+            if (e.layers) layerWords.push(t('cost.layers', { count: Number(e.layers), n: group(e.layers) }));
             if (Number.isFinite(layer) && layer > 0) {
                 const first = e.fur?.first_layer_mm;
-                layerWords.push(first && first !== layer ? `${first} mm first, then ${layer} mm` : `${layer} mm each`);
+                layerWords.push(first && first !== layer ? t('cost.layer.first', { first: dec(first), layer: dec(layer) })
+                    : t('cost.layer.each', { layer: dec(layer) }));
             }
             let pace = '';
             if (!resin && !e.calibrated) {
-                pace = e.speed === 'classic' ? 'counted as an older, slower printer'
-                    : 'counted as a fast, modern printer';
+                pace = e.speed === 'classic' ? t('cost.pace.classic') : t('cost.pace.fast');
             }
             figures.push({
-                key: 'time', label: 'Time', value: `about ${e.duration || logic.duration(e.seconds)}`,
+                key: 'time', label: t('cost.label.time'), value: t('cost.about', { value: e.duration || logic.duration(e.seconds) }),
                 detail: [layerWords.join(', '), pace].filter(Boolean).join('; '),
                 band: timeBand,
             });
@@ -193,33 +197,31 @@
             let changesLine = '';
             if (!resin && changes > 0) {
                 const swaps = Number(e.swap_seconds) || 0;
-                const what = e.change_kind === 'toolchanger' ? 'tool changes' : 'swaps';
-                changesLine = `${plural(changes, 'filament change')}: about ${logic.grams(purge)} purged`
-                    + ` and ${logic.duration(swaps)} of ${what}.`;
+                changesLine = t(e.change_kind === 'toolchanger' ? 'cost.changes.tools' : 'cost.changes.swaps',
+                    { count: changes, n: group(changes), purge: logic.grams(purge), time: logic.duration(swaps) });
             }
 
             const parts = [];
-            if (e.height_mm != null) parts.push(`${group(e.height_mm, Number(e.height_mm) < 10 ? 1 : 0)} mm tall`);
+            if (e.height_mm != null) parts.push(t('cost.tall', { mm: group(e.height_mm, Number(e.height_mm) < 10 ? 1 : 0) }));
             const unit = !e.fur && ctx.unit && ctx.unit !== 'mm' && UNIT_WORDS[ctx.unit]
-                ? ` Sized as made in ${UNIT_WORDS[ctx.unit]}, as set in Export file.` : '';
-            const about = `Counted${e.printer ? ` for the ${e.printer}` : ''}, on the model as it stands now`
-                + `${parts.length ? ` (${parts.join(', ')})` : ''}.${unit}`;
+                ? ` ${t(`cost.sized.${ctx.unit}`)}` : '';
+            const size = parts.length ? ` (${parts.join(', ')})` : '';
+            const about = (e.printer ? t('cost.counted.for', { printer: e.printer, size }) : t('cost.counted', { size })) + unit;
 
             const calibration = e.calibrated
-                ? `Matched to what your slicer said for the ${e.printer || 'printer'}.`
-                : 'Rough until you compare it with your slicer once.';
+                ? t('cost.calibrated_line', { printer: e.printer || t('compare.printer_word') })
+                : t('cost.rough');
 
             const notes = (Array.isArray(e.notes) ? e.notes : []).map(String).filter(Boolean);
             for (const row of e.fur?.load?.rows || []) {
-                notes.push(`${row.label} — ${row.name} (${row.hex}), filament ${row.filament}.`);
+                notes.push(t('cost.fur_row', { label: row.label, name: row.name, hex: row.hex, filament: row.filament }));
             }
             return {
                 figures, changes: changesLine, about,
                 notes,
                 calibrated: !!e.calibrated, calibration, noPrice,
                 priceHint: noPrice
-                    ? (resin ? 'Type what a litre of resin costs you to see the money.'
-                        : 'Type what a 1 kg spool costs you to see the money.')
+                    ? (resin ? t('cost.no_price.litre') : t('cost.no_price.kg'))
                     : '',
             };
         },
@@ -236,13 +238,11 @@
             };
             const a = read(amount), h = read(hours), m = read(minutes);
             if (Number.isNaN(a) || Number.isNaN(h) || Number.isNaN(m)) {
-                return { error: 'Type plain numbers, such as 36 and 1 h 20 min.' };
+                return { error: t('cost.cal.plain') };
             }
             const total = h * 60 + m;
             if (!a && !total) {
-                return { error: resin
-                    ? 'Type the resin or the print time your slicer shows for this model.'
-                    : 'Type the grams or the print time your slicer shows for this model.' };
+                return { error: resin ? t('cost.cal.empty_resin') : t('cost.cal.empty') };
             }
             const grams = resin ? a * RESIN_DENSITY : a;
             return { grams: Math.round(grams * 100) / 100, minutes: Math.round(total * 100) / 100 };
@@ -261,8 +261,7 @@
     const FL = () => (window.meshwrightFilaments && window.meshwrightFilaments.logic) || null;
     const REMEMBER = 'meshwright.cost';
     const WAIT_MS = 350;
-    const MISSING = 'This copy of Meshwright cannot estimate cost yet: its desktop part is older than this '
-        + 'window. Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING = () => t('cost.missing');
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -340,20 +339,19 @@
         const printer = printerNow();
         const resin = !!printer && printer.technology === 'resin';
         $('costPrinterName').textContent = printer
-            ? (FL() ? FL().printerLine(printer) : printer.name) : 'No printer chosen yet.';
-        $('btnCostPrinter').textContent = printer ? 'Change printer' : 'Choose printer';
+            ? (FL() ? FL().printerLine(printer) : printer.name) : t('printer.none_yet');
+        $('btnCostPrinter').textContent = printer ? t('common.change_printer') : t('printer.choose_printer');
         $('costMaterialRow').classList.toggle('hidden', resin);
         $('costInfillField').classList.toggle('hidden', resin);
-        $('costPriceLabel').textContent = resin ? 'Price of 1 litre of resin' : 'Price of a 1 kg spool';
+        $('costPriceLabel').textContent = resin ? t('cost.price.litre') : t('cost.price.kg');
         const priceBox = $('costPrice');
         const wanted = resin ? prefs.perLitre : prefs.perKg;
         if (document.activeElement !== priceBox) priceBox.value = wanted == null ? '' : wanted;
         const kept = keptPrice(printer);
-        priceBox.placeholder = kept ? logic.money(kept.value, prefs.symbol) || String(kept.value) : 'optional';
+        priceBox.placeholder = kept ? logic.money(kept.value, prefs.symbol) || String(kept.value) : t('cost.optional');
         $('costPriceHint').textContent = kept
-            ? `Empty uses ${logic.money(kept.value, prefs.symbol)} ${resin ? 'a litre' : 'a kg'}, the price kept for ${kept.nickname} in My printers.`
-            : (resin ? 'What a litre of your resin costs. Leave it empty to skip the money.'
-                : 'What a 1 kg spool of this filament costs. Leave it empty to skip the money.');
+            ? t(resin ? 'cost.price_hint.kept_litre' : 'cost.price_hint.kept_kg', { money: logic.money(kept.value, prefs.symbol), name: kept.nickname })
+            : (resin ? t('cost.price_hint.litre') : t('cost.price_hint.kg'));
         if ($('btnCostMyPrice')) {
             $('btnCostMyPrice').classList.toggle('hidden', !kept);
             $('btnCostMyPrice').dataset.id = kept ? kept.id : '';
@@ -364,10 +362,8 @@
         const showPurge = !!printer && !resin && painted() && hasModel();
         $('costPurgeField').classList.toggle('hidden', !showPurge);
         // Calibration: the box is in ml for resin.
-        $('costCalAmountLabel').textContent = resin ? 'Resin used (ml)' : 'Filament for the model (g)';
-        $('costCalAmountHint').textContent = resin
-            ? 'The volume your slicer shows for this model, supports included.'
-            : 'The model\'s own weight. Leave out the purge or flushing your slicer lists on a line of its own.';
+        $('costCalAmountLabel').textContent = resin ? t('cost.cal.label_resin') : t('cost.cal.label');
+        $('costCalAmountHint').textContent = resin ? t('cost.cal.hint_resin') : t('cost.cal.hint');
     }
 
     function renderPurge(estimate) {
@@ -397,7 +393,7 @@
         if (!message) { box.innerHTML = ''; return; }
         const repair = /\bRepair\b/.test(message) && $('btnRepair');
         box.innerHTML = `<div class="print-doubt">${text(message)}</div>`
-            + (repair ? '<button type="button" class="btn small cost-to-repair" id="btnCostRepair">Go to Repair</button>' : '');
+            + (repair ? `<button type="button" class="btn small cost-to-repair" id="btnCostRepair">${text(t('compare.to_repair'))}</button>` : '');
     }
 
     function clearResult() {
@@ -432,7 +428,7 @@
         }
         parts.push(`<p class="hint cost-about">${text(d.about)}</p>`);
         parts.push(`<p class="cost-cal-line ${d.calibrated ? 'good' : ''}" id="costCalLine">${text(d.calibration)}`
-            + (d.calibrated ? '' : ' <button type="button" class="link" id="btnCostCalOpen">Match my slicer</button>')
+            + (d.calibrated ? '' : ` <button type="button" class="link" id="btnCostCalOpen">${text(t('cost.match'))}</button>`)
             + '</p>');
         const box = $('costResult');
         box.innerHTML = parts.join('');
@@ -446,11 +442,11 @@
         const on = !!(estimate && estimate.calibrated);
         const printer = printerNow();
         $('costCalState').textContent = on
-            ? `Calibrated for the ${estimate.printer || (printer ? printer.name : 'printer')}.` : '';
+            ? t('cost.calibrated_for', { printer: estimate.printer || (printer ? printer.name : t('compare.printer_word')) }) : '';
         $('costCalState').classList.toggle('hidden', !on);
         $('btnCostForget').classList.toggle('hidden', !on);
         $('btnCostCalibrate').disabled = calBusy || !estimate;
-        $('btnCostCalibrate').title = estimate ? '' : 'Estimate first: open a closed model and choose a printer.';
+        $('btnCostCalibrate').title = estimate ? '' : t('cost.cal.first');
     }
 
     /* ---------- asking ---------- */
@@ -467,19 +463,19 @@
         if (!hasModel()) {
             clearTimeout(timer); seq++; askedKey = '';
             clearResult(); showError('');
-            state('Open a model to see how much it takes to print.');
+            state(t('cost.state.no_model'));
             return;
         }
         if (!fn) {
             clearTimeout(timer); seq++; askedKey = '';
-            clearResult(); showError(api() ? MISSING : '');
+            clearResult(); showError(api() ? MISSING() : '');
             state('');
             return;
         }
         if (!printer) {
             clearTimeout(timer); seq++; askedKey = '';
             clearResult(); showError('');
-            state('Choose your printer in Print check to estimate.');
+            state(t('cost.state.no_printer'));
             return;
         }
         const model = modelKey();
@@ -493,7 +489,7 @@
         // Another model: what is on screen is about something else.
         if (shown && JSON.parse(shownKey || '[]')[0] !== model) clearResult();
         if (shown) $('costResult').classList.add('pending');
-        else state('Estimating…');
+        else state(t('cost.state.estimating'));
         clearTimeout(timer);
         const mine = ++seq;
         timer = setTimeout(() => ask(fn, mine, key, model, a), now ? 0 : WAIT_MS);
@@ -504,14 +500,14 @@
         try {
             res = await fn(...a);
         } catch (e) {
-            res = { success: false, error: `The estimate could not be made: ${e && e.message ? e.message : e}.` };
+            res = { success: false, error: t('cost.failed_why', { why: e && e.message ? e.message : e }) };
         }
         if (mine !== seq || model !== modelKey()) return;      // something changed since: a newer ask follows
         if (!res || res.stale) { askedKey = ''; return; }      // its tab was left; showing the tab asks again
         state('');
         if (!res.success) {
             clearResult();
-            showError(res.error || 'The estimate could not be made. Try again.');
+            showError(res.error || t('cost.failed'));
             return;
         }
         showError('');
@@ -540,7 +536,7 @@
     async function calibrate() {
         const fn = bridge('calibrate_cost');
         const printer = printerNow();
-        if (!fn) { calNote(MISSING); return; }
+        if (!fn) { calNote(MISSING()); return; }
         if (!printer || !hasModel() || calBusy) return;
         const resin = printer.technology === 'resin';
         const input = logic.calibrationInput({
@@ -552,14 +548,14 @@
         calNote('');
         const button = $('btnCostCalibrate');
         const was = button.textContent;
-        button.textContent = 'Saving…';
+        button.textContent = t('partp.saving');
         button.disabled = true;
         const model = modelKey();
         const a = args(printer);
         try {
             const res = await fn(input.grams, input.minutes, ...a);
             if (!res || res.stale) return;
-            if (!res.success) { calNote(res.error || 'That could not be saved. Check the numbers and try again.'); return; }
+            if (!res.success) { calNote(res.error || t('cost.cal.not_saved')); return; }
             if (model === modelKey()) {
                 seq++;
                 askedKey = JSON.stringify([model, a, painted()]);
@@ -570,10 +566,10 @@
             $('costCalAmount').value = '';
             $('costCalHours').value = '';
             $('costCalMinutes').value = '';
-            calNote(`Saved. Estimates on the ${printer.name} now follow your slicer.`, true);
-            if (app().setStatus) app().setStatus('Cost estimate matched to your slicer', 'ok', 3000);
+            calNote(t('cost.cal.saved', { printer: printer.name }), true);
+            if (app().setStatus) app().setStatus(t('cost.cal.status'), 'ok', 3000);
         } catch (e) {
-            calNote(`That could not be saved: ${e && e.message ? e.message : e}. Try again.`);
+            calNote(t('cost.cal.not_saved_why', { why: e && e.message ? e.message : e }));
         } finally {
             calBusy = false;
             button.textContent = was;
@@ -588,13 +584,13 @@
         try {
             const res = await fn(printer.id || '');
             if (!res || !res.success) {
-                calNote((res && res.error) || 'That could not be forgotten. Try again.');
+                calNote((res && res.error) || t('cost.forget.failed'));
                 return;
             }
-            calNote(`Forgotten. Estimates on the ${printer.name} are rough again.`);
+            calNote(t('cost.forget.done', { printer: printer.name }));
             refresh();
         } catch (e) {
-            calNote(`That could not be forgotten: ${e && e.message ? e.message : e}.`);
+            calNote(t('cost.forget.failed_why', { why: e && e.message ? e.message : e }));
         }
     }
 

@@ -29,7 +29,11 @@
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const num = n => Number(n).toLocaleString();
+    const L = () => window.meshwrightI18n;
+    const t = (key, params) => L().t(key, params);
+    const num = n => L().number(Number(n), 0);
+    // A number as String() writes it, with the language's decimal mark (0.4, or 0,4 in Russian).
+    const plain = n => { const s = String(n); return L().language() === 'en' ? s : s.replace('.', L().number(0.5, 1).replace(/[05]/g, '')); };
 
     /* ---------- choosing a machine ---------- */
     /* The Maker box: My printers first (when there are any), then every maker A to Z. */
@@ -44,27 +48,27 @@
         // knows about is almost certainly the one you print on, so it is worth saying
         // which those are rather than marking them cryptically.
         const options = ML() ? ML().modelOptions(machines, maker, mineOrder)
-            : machines.filter(m => m.maker === maker).map(m => ({ value: m.id, label: `${m.model}${m.installed ? ' — on this PC' : ''}` }));
+            : machines.filter(m => m.maker === maker).map(m => ({ value: m.id, label: m.installed ? t('myp.on_this_pc', { model: m.model }) : m.model }));
         $('printerModel').innerHTML = options.map(o => `<option value="${text(o.value)}">${text(o.label)}</option>`).join('');
     }
 
     function describe(machine) {
         if (!machine) return '–';
         const plate = Array.isArray(machine.build_mm) && machine.build_mm.some(Number)
-            ? ` · plate ${machine.build_mm.join(' × ')} mm` : '';
+            ? ` · ${t('printer.spec.plate', { size: machine.build_mm.map(plain).join(' × ') })}` : '';
         // One of mine says which machine it is first (or that they made it themselves).
-        const own = machine.mine ? `${machine.based_on_name || 'Your own design'} · ` : '';
+        const own = machine.mine ? `${machine.based_on_name || t('myp.own_design')} · ` : '';
         if (machine.technology === 'resin') {
             const pitch = Number(machine.pixel_um);
             // A resin printer of their own design has a pixel size but no screen size.
             const screen = Array.isArray(machine.resolution) && machine.resolution.length === 2
-                ? `${machine.resolution[0]} × ${machine.resolution[1]} screen · ` : '';
-            return `${own}${screen}${pitch} µm per pixel`
-                + ` · finest detail about ${(pitch * 2 / 1000).toFixed(3)} mm` + plate;
+                ? `${t('printer.spec.screen', { width: machine.resolution[0], height: machine.resolution[1] })} · ` : '';
+            return `${own}${screen}${t('printer.spec.pixel', { um: plain(pitch) })}`
+                + ` · ${t('printer.spec.finest', { mm: L().number(pitch * 2 / 1000, 3) })}` + plate;
         }
         const nozzle = Number(machine.nozzle_mm) || 0.4;
         const system = FL() ? FL().describeSystem(machine) : '';
-        return `${own}${nozzle} mm nozzle · finest detail about ${nozzle.toFixed(2)} mm`
+        return `${own}${t('printer.spec.nozzle', { mm: plain(nozzle) })} · ${t('printer.spec.finest', { mm: L().number(nozzle, 2) })}`
             + plate + (system ? ` · ${system}` : '');
     }
 
@@ -143,12 +147,12 @@
         const resin = !!now && now.technology === 'resin';
         $('colourPrinterName').textContent = now
             ? (FL() ? FL().printerLine(now) : now.name)
-            : 'No printer chosen yet.';
-        $('btnColourPrinter').textContent = now ? 'Change printer' : 'Choose printer';
+            : t('printer.none_yet');
+        $('btnColourPrinter').textContent = now ? t('common.change_printer') : t('printer.choose_printer');
         $('colourHoldsRow').classList.toggle('hidden', !now || resin);
         $('colourHoldsResin').classList.toggle('hidden', !resin);
         if (!now) {
-            $('colourHoldsHint').textContent = 'Choose the printer in Print check to see how many filaments it holds.';
+            $('colourHoldsHint').textContent = t('printer.holds_none');
             return;
         }
         if (resin) { $('colourHoldsHint').textContent = ''; return; }
@@ -158,8 +162,8 @@
         $('btnHoldsMore').disabled = now.holds >= (FL() ? FL().MAX_HOLDS : 64);
         const changed = now.holds !== now.filaments;
         $('btnHoldsReset').classList.toggle('hidden', !changed);
-        $('btnHoldsReset').textContent = `Reset to ${now.filaments}`;
-        $('btnHoldsReset').title = `Back to what the ${now.name} holds as sold`;
+        $('btnHoldsReset').textContent = t('printer.holds_reset', { count: now.filaments });
+        $('btnHoldsReset').title = t('printer.holds_reset_tip', { name: now.name });
         $('colourHoldsHint').textContent = FL() ? FL().holdsHint(now) : '';
     }
 
@@ -196,7 +200,7 @@
         $('printerSpec').textContent = describe(chosen);
         if (!chosen) { renderHolds(); announce(); return; }
         const resin = chosen.technology === 'resin';
-        $('printerUnitLabel').textContent = resin ? 'Pixel (µm)' : 'Nozzle (mm)';
+        $('printerUnitLabel').textContent = resin ? t('printer.unit.pixel') : t('printer.unit.nozzle');
         $('printerUnit').value = resin ? chosen.pixel_um : chosen.nozzle_mm;
         $('printerUnit').step = resin ? 0.5 : 0.05;
         $('printerLayer').value = chosen.layer_mm;
@@ -222,17 +226,16 @@
 
         const lines = [];
         lines.push(`<div class="print-verdict ${verdictClass}">${text(report.verdict)}</div>`);
-        lines.push(`<p class="hint">Measured against ${text(printer.name)} — ${text(printer.basis)},`
-            + ` so the finest thing it can make is about ${printer.min_feature_mm.toFixed(3)} mm.</p>`);
+        lines.push(`<p class="hint">${t('printer.measured', { name: text(printer.name), basis: text(printer.basis),
+            mm: L().number(printer.min_feature_mm, 3) })}</p>`);
 
         if (report.wall) {
-            lines.push(`<dl class="stats"><dt>Thinnest wall</dt><dd>${report.wall.thinnest_mm.toFixed(3)} mm</dd>`
-                + `<dt>Typical wall</dt><dd>${report.wall.median_mm.toFixed(2)} mm</dd></dl>`);
+            lines.push(`<dl class="stats"><dt>${text(t('printer.wall.thinnest'))}</dt><dd>${L().mm(report.wall.thinnest_mm, 3)}</dd>`
+                + `<dt>${text(t('printer.wall.typical'))}</dt><dd>${L().mm(report.wall.median_mm, 2)}</dd></dl>`);
         }
 
         if (!report.issues.length) {
-            lines.push('<p class="hint">Every detail in this model is larger than this printer\'s '
-                + 'smallest feature. Nothing will be lost.</p>');
+            lines.push(`<p class="hint">${t('printer.all_survive')}</p>`);
         }
 
         box.innerHTML = lines.join('');
@@ -244,8 +247,8 @@
             const item = document.createElement('li');
             item.className = issue.severity;
             const where = issue.location
-                ? `<div class="loc">${num(issue.location.total)} spot${issue.location.total === 1 ? '' : 's'}`
-                  + ` · region ≈ ${issue.location.extent} mm · click to show them</div>`
+                ? `<div class="loc">${text(t('printer.spots', { count: Number(issue.location.total),
+                    n: num(issue.location.total), extent: plain(issue.location.extent) }))}</div>`
                 : '';
             item.innerHTML = `<div><div class="t">${text(issue.title)}</div>`
                 + `<div class="d">${text(issue.detail)}</div>${where}</div>`;
@@ -269,8 +272,8 @@
             const fix = document.createElement('button');
             fix.type = 'button';
             fix.className = 'btn wide';
-            fix.textContent = 'Check and thicken thin walls';
-            fix.title = 'Opens Wall thickness, measures the walls and offers to thicken the thin ones';
+            fix.textContent = t('printer.thicken');
+            fix.title = t('printer.thicken_tip');
             fix.addEventListener('click', () => {
                 const card = $('cardWalls');
                 if (window.meshwrightPanel) window.meshwrightPanel.reveal($('wallResult'));
@@ -290,12 +293,11 @@
             const fits = report.suggested_scale_fits;
             const note = document.createElement('p');
             note.className = 'hint print-advice';
-            const tall = report.suggested_height_mm ? ` — about ${report.suggested_height_mm} mm tall` : '';
+            const tall = report.suggested_height_mm ? text(t('printer.scale.tall', { mm: plain(report.suggested_height_mm) })) : '';
+            const scale = `<strong>${text(plain(report.suggested_scale))}×</strong>`;
             note.innerHTML = fits === false
-                ? `Every detail would survive at <strong>${report.suggested_scale}×</strong> this size`
-                  + `${tall}, but that is larger than this printer's plate.`
-                : `Printed at <strong>${report.suggested_scale}×</strong> this size${tall}, every detail `
-                  + `would survive. Nothing has been changed — that is a size to print at, not an edit.`;
+                ? t('printer.scale.too_big', { scale, tall })
+                : t('printer.scale.ok', { scale, tall });
             box.appendChild(note);
         }
 
@@ -303,9 +305,9 @@
         if (report.doubts && report.doubts.length) {
             const caution = document.createElement('div');
             caution.className = 'print-doubt';
-            caution.innerHTML = '<strong>Not confirmed.</strong> '
+            caution.innerHTML = `<strong>${text(t('printer.not_confirmed'))}</strong> `
                 + report.doubts.map(d => text(d.charAt(0).toUpperCase() + d.slice(1)) + '.').join(' ')
-                + ' Repairing the model first makes this check exact.';
+                + ` ${text(t('printer.repair_first'))}`;
             box.appendChild(caution);
         }
     }
@@ -317,7 +319,7 @@
         const button = $('btnPrintCheck');
         button.disabled = true;
         const previous = button.textContent;
-        button.textContent = 'Checking…';
+        button.textContent = t('printer.checking');
         try {
             const resin = chosen.technology === 'resin';
             const unit = parseFloat($('printerUnit').value) || 0;
@@ -329,7 +331,7 @@
             if (result && result.stale) return;    // finished after its tab was left: tabs.js keeps it there
             if (!result || !result.success) {
                 $('printResult').innerHTML =
-                    `<div class="print-doubt">${text((result && result.error) || 'The check could not be made.')}</div>`;
+                    `<div class="print-doubt">${text((result && result.error) || t('printer.check_failed'))}</div>`;
                 return;
             }
             show(result.report);

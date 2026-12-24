@@ -21,10 +21,12 @@ detail's edge, and raised or carved details coloured in one step.**
   carved ones in another, or only those now in one colour, such as the purple letters on a purple body.
   Then click a detail on the model to leave it out, and again to put it back.
 - For AI assistants: `find_details`, `colour_details` and `fix_stray_colours` (123 tools).
-- **Russian, part one.** About has a Language box: Same as Windows, English or Русский, used from the
-  next start. In Russian the toolbar, the tabs, the view buttons, the drop zone, About and every card's
-  title and the cards' contents are translated so far. Messages and the dialogs follow. The installer speaks Russian
-  too, and asks for a language only when Windows speaks neither.
+- **Russian.** About has a Language box: Same as Windows, English or Русский, used from the next
+  start. The whole window is in Russian: the toolbar, every card, the dialogs, the Help guide's frame,
+  and everything the window itself writes (status lines, buttons, counts with Russian plurals, numbers
+  with a decimal comma). What the engine says (errors, warnings, the readiness verdict, the log) is still
+  English and follows next. The installer speaks Russian too, and asks for a language only when Windows
+  speaks neither.
 - **Hair all round the shape.** Hair used to grow on one flat side only, in sparse rows, so it looked
   like a few spikes. Now paint the sides of a head, a tail or a mushroom's fringe and the strands go
   straight out from the skin all round it, one line wide and one layer tall, to a thin wall that

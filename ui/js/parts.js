@@ -27,9 +27,17 @@
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const count = n => Number(n || 0).toLocaleString();
+    const count = n => window.meshwrightI18n.number(Number(n || 0), 0);
+    // As toFixed wrote it, in the language's own decimal mark (no thousands: a size).
+    const fixed = (x, d) => {
+        try {
+            return new Intl.NumberFormat(window.meshwrightI18n.language(),
+                { useGrouping: false, minimumFractionDigits: d, maximumFractionDigits: d }).format(x);
+        } catch { return Number(x).toFixed(d); }
+    };
     const measure = s => (s && s.some(v => v > 0.0005))
-        ? s.map(v => (+v).toFixed(v >= 100 ? 0 : 2)).join(' × ') : '';
+        ? s.map(v => fixed(+v, v >= 100 ? 0 : 2)).join(' × ') : '';
+    const facesText = n => window.t('parts.faces', { count: Number(n || 0), n: count(n) });
 
     function groupsOf(list) {
         const order = [];
@@ -54,17 +62,17 @@
                     <label class="check">
                         <input type="checkbox" data-group="${gi}" ${kept === group.items.length ? 'checked' : ''}
                                ${kept && kept < group.items.length ? 'data-some="1"' : ''}>
-                        <span>${text(group.name || 'Objects')}</span>
+                        <span>${text(group.name || window.t('parts.objects_group'))}</span>
                     </label>
-                    <span class="parts-group-meta">${group.items.length} object${group.items.length === 1 ? '' : 's'} · ${count(faces)} faces</span>
+                    <span class="parts-group-meta">${window.t('parts.objects', { count: group.items.length })} · ${facesText(faces)}</span>
                 </div>`;
             const rows = group.items.map(part => `
                 <label class="parts-row${part.keep ? '' : ' off'}">
                     <input type="checkbox" data-id="${text(part.id)}" ${part.keep ? 'checked' : ''}>
                     <span class="parts-name" title="${text(part.name)}">${text(part.name)}</span>
-                    <span class="parts-meta">${part.faces ? count(part.faces) + ' faces' : 'no geometry'}${
+                    <span class="parts-meta">${part.faces ? facesText(part.faces) : window.t('parts.no_geometry')}${
                         measure(part.size) ? ' · ' + measure(part.size) : ''}${
-                        part.hidden ? ' · hidden in the file' : ''}</span>
+                        part.hidden ? ' · ' + window.t('parts.hidden_in_file') : ''}</span>
                 </label>`).join('');
             return head + `<div class="parts-rows">${rows}</div>`;
         }).join('');
@@ -117,7 +125,7 @@
         const kept = parts.filter(p => p.keep);
         const faces = kept.reduce((n, p) => n + (p.faces || 0), 0);
         $('partsCount').textContent =
-            `${count(kept.length)} of ${count(parts.length)} objects · ${count(faces)} faces`;
+            `${window.t('parts.kept_of', { count: parts.length, kept: count(kept.length), total: count(parts.length) })} · ${facesText(faces)}`;
         $('btnPartsOpen').disabled = kept.length === 0;
     }
 
@@ -148,12 +156,11 @@
         if (parts.length < 2) return null;
 
         const name = path.split(/[\\/]/).pop();
-        $('partsTitle').textContent = `${name} holds ${count(parts.length)} objects`;
+        $('partsTitle').textContent = window.t('parts.title_holds', { count: parts.length, name, n: count(parts.length) });
         const rig = (found.armatures || [])[0];
         $('partsHint').textContent = rig
-            ? `Choose what to open. This project is rigged (${rig.name}, ${count(rig.bones)} bones); `
-              + 'the pose it is saved in is what comes across.'
-            : 'Choose what to open. Everything you leave out stays in the file, untouched.';
+            ? window.t('parts.hint_rigged', { rig: rig.name, bones: count(rig.bones) })
+            : window.t('parts.hint');
         draw();
         $('parts').classList.remove('hidden');
         return new Promise(resolve => { settle = resolve; });

@@ -10,9 +10,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');   // the words, in English
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/js/plinth.js'), 'utf8');
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightPlinth;
 const plain = v => JSON.parse(JSON.stringify(v));   // out of the vm context, so arrays compare as arrays
@@ -306,7 +307,7 @@ test('the app tells the card about every model, and Colour printing shares its f
 });
 
 test('the plinth job has a name, and is announced when it finishes in another tab', () => {
-    const tabsContext = vm.createContext({ window: {}, document: { addEventListener() {} }, console, setTimeout, clearTimeout });
+    const tabsContext = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, document: { addEventListener() {} }, console, setTimeout, clearTimeout });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/js/tabs.js'), 'utf8'), tabsContext);
     const tabs = tabsContext.window.meshwrightTabs.logic;
     assert.equal(tabs.DOING.add_plinth, 'Adding the plinth');
@@ -396,6 +397,7 @@ function driveCard({ palette = [], answer } = {}) {
     const state = { hasModel: false, palette, printer: { technology: 'fdm', id: PRINTER_ID }, statuses: [] };
     const store = new Map();
     const window = {
+        t: i18n.t, meshwrightI18n: i18n,
         pywebview: { api: { add_plinth: async (...args) => { sent.push(args); return answer(args, sent.length); } } },
         meshwright: {
             get hasModel() { return state.hasModel; },

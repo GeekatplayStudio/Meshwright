@@ -9,7 +9,8 @@ export default [
       globals: {
         ...globals.browser,
         THREE: "readonly",
-        pywebview: "readonly"
+        pywebview: "readonly",
+        t: "readonly"
       }
     },
     rules: {

@@ -28,31 +28,31 @@
  * measured by the engine (check_base, engine/base.py).
  * Exposes window.meshwrightAlert = { logic, opened, hide, saveCheckup }.
  */
+/* global t */   // i18n.js: the window's words in the language in use
 (function () {
     'use strict';
 
     // Findings worth an alert, in the order they are named; and what each one does to the print.
     const MESH = {
         holes: {
-            short: it => (it.count === 1 ? '1 open hole' : `${it.count || 'some'} open holes`),
-            line: 'Where the surface is open the slicer cannot tell inside from outside, so those parts may print '
-                + 'wrong or not at all.',
+            short: it => (it.count ? t('alert.short.holes', { count: it.count }) : t('alert.short.holes_some')),
+            line: () => t('alert.line.holes'),
         },
         nonmanifold: {
-            short: () => 'tangled edges',
-            line: 'Some edges are shared by three or more faces, which leaves the slicer guessing what is solid.',
+            short: () => t('alert.short.nonmanifold'),
+            line: () => t('alert.line.nonmanifold'),
         },
         inverted: {
-            short: () => 'an inside-out model',
-            line: 'Every face points inward, so the slicer would print it as a hole.',
+            short: () => t('alert.short.inverted'),
+            line: () => t('alert.line.inverted'),
         },
         inside_out: {
-            short: it => (it.count === 1 ? 'an inside-out piece' : 'inside-out pieces'),
-            line: 'A piece that is inside out is printed as a hole, or left out.',
+            short: it => (it.count === 1 ? t('alert.short.inside_out_one') : t('alert.short.inside_out_many')),
+            line: () => t('alert.line.inside_out'),
         },
         winding: {
-            short: () => 'faces turned the wrong way',
-            line: 'Faces turned the wrong way leave the slicer guessing which side is solid.',
+            short: () => t('alert.short.winding'),
+            line: () => t('alert.line.winding'),
         },
     };
     const REPAIRS = Object.keys(MESH);
@@ -69,6 +69,15 @@
         return a === 0 ? '0' : String(Number(n.toPrecision(2)));
     }
 
+    /* A length as num() writes it, in the words of the language in use: "0.99 mm" / "0,99 мм". */
+    function size(v) {
+        const s = num(v);
+        const I = (typeof window !== 'undefined' && window.meshwrightI18n) || null;
+        if (!I || I.language() === 'en' || s === '?') return t('format.mm', { value: s });
+        const dot = s.indexOf('.');
+        return I.mm(Number(s), dot < 0 ? 0 : s.length - dot - 1);
+    }
+
     const logic = {
         MESH, REPAIRS,
 
@@ -83,18 +92,17 @@
             if (scale) {
                 const longest = analysis.stats && analysis.stats.max_dimension_mm;
                 out.push({
-                    id: 'scale', short: 'a size that looks wrong',
-                    line: `It is ${num(longest)} mm on its longest side, so it was probably made in other units. `
-                        + 'Put the size right first: the other checks mean little until then.',
+                    id: 'scale', short: t('alert.short.scale'),
+                    line: t('alert.line.scale', { size: size(longest) }),
                     location: null,
                 });
             }
             for (const id of REPAIRS) {
                 const it = issues.find(i => i && i.id === id);
-                if (it) out.push({ id, short: MESH[id].short(it), line: MESH[id].line, location: it.location || null });
+                if (it) out.push({ id, short: MESH[id].short(it), line: MESH[id].line(), location: it.location || null });
             }
             if (base && base.uneven && !resin) {
-                out.push({ id: 'base', short: 'an uneven base', line: String(base.words || ''), location: base.location || null });
+                out.push({ id: 'base', short: t('alert.short.base'), line: String(base.words || ''), location: base.location || null });
             }
             return out;
         },
@@ -105,10 +113,11 @@
             if (!names.length) return '';
             let said;
             if (names.length === 1) said = names[0];
-            else if (names.length === 2) said = `${names[0]} and ${names[1]}`;
-            else if (names.length === 3) said = `${names[0]}, ${names[1]} and ${names[2]}`;
-            else said = `${names[0]}, ${names[1]} and ${names.length - 2} more problems`;
-            return `${said.charAt(0).toUpperCase()}${said.slice(1)} found`;
+            else if (names.length === 2) said = t('alert.join_two', { a: names[0], b: names[1] });
+            else if (names.length === 3) said = t('alert.join_three', { a: names[0], b: names[1], c: names[2] });
+            else said = t('alert.join_more', { a: names[0], b: names[1], count: names.length - 2 });
+            const line = t('alert.found', { said });
+            return `${line.charAt(0).toUpperCase()}${line.slice(1)}`;
         },
 
         /* The Make printable steps Fix it runs (empty: nothing it can fix by itself). */
@@ -125,21 +134,21 @@
         primary(findings, base) {
             const ids = new Set((findings || []).map(f => f.id));
             if (ids.has('scale')) {
-                return { act: 'scale', label: 'Put the size right', title: 'Open Fix scale, to give the model its real size' };
+                return { act: 'scale', label: t('alert.scale_label'), title: t('alert.scale_title') };
             }
             const steps = logic.fixSteps(findings, base);
             if (steps.length) {
                 // A flat base a few degrees off is levelled by a cut or a small turn (engine/base.py);
                 // which one is decided again after Repair, so the title promises neither.
-                const fix = base && base.tilt_deg != null ? 'level its base' : 'cut a flat base';
-                const what = steps.length === 2 ? `Repair it and ${fix}`
-                    : steps[0] === 'repair' ? 'Repair it' : fix.charAt(0).toUpperCase() + fix.slice(1);
-                return { act: 'fix', label: 'Fix it',
-                    title: `${what}. Each change is its own step, so Undo takes it back.` };
+                const level = base && base.tilt_deg != null;
+                const what = steps.length === 2 ? (level ? t('alert.fix.repair_level') : t('alert.fix.repair_cut'))
+                    : steps[0] === 'repair' ? t('alert.fix.repair') : (level ? t('alert.fix.level') : t('alert.fix.cut'));
+                return { act: 'fix', label: t('alert.fix_label'),
+                    title: t('alert.fix_title', { what }) };
             }
             if (ids.has('base')) {
-                return { act: 'stand', label: 'Stand it another way',
-                    title: 'Open Stand for printing, to find a side it stands on' };
+                return { act: 'stand', label: t('alert.stand_label'),
+                    title: t('alert.stand_title') };
             }
             return null;
         },
@@ -169,8 +178,8 @@
         fixed(res) {
             const flow = res && res.flow;
             if (!res || !res.success || !flow) {
-                return { title: 'Not fixed', tone: 'bad',
-                    lines: [String((res && res.error) || 'The fix could not run. Try again, or open Repair.')] };
+                return { title: t('alert.not_fixed'), tone: 'bad',
+                    lines: [String((res && res.error) || t('alert.fix_could_not_run'))] };
             }
             const steps = Array.isArray(flow.steps) ? flow.steps : [];
             const lines = steps.map(s => `${s.title}: ${s.detail || ''}`.trim());
@@ -178,9 +187,9 @@
             const left = steps.some(s => s.status === 'failed' || s.status === 'kept' || s.status === 'advice');
             const good = !left && after.watertight && !after.critical;
             return {
-                title: good ? 'Fixed: ready to export' : 'Partly fixed',
+                title: good ? t('alert.fixed_ready') : t('alert.partly_fixed'),
                 tone: good ? 'good' : 'warn',
-                lines: good ? lines : lines.concat(['The Health card lists what is left.']),
+                lines: good ? lines : lines.concat([t('alert.health_lists_rest')]),
             };
         },
 
@@ -263,7 +272,7 @@
         const a = api();
         const say = (msg, kind) => { if (app().setStatus) app().setStatus(msg, kind, 5000); };
         if (!a || typeof a.export_checkup !== 'function') {
-            say('This copy of Meshwright cannot save a checkup report yet: run install.bat again to bring it up to date.', 'error');
+            say(t('alert.checkup_outdated'), 'error');
             return;
         }
         const printer = logic.picked(window.meshwrightPrinter && window.meshwrightPrinter.current
@@ -272,16 +281,16 @@
         const prefs = costPrefs();
         const symbol = prefs.symbol || (C ? C.currencyFor(navigator.language) : '');
         const button = $('btnCheckup');
-        if (button) { button.disabled = true; button.textContent = 'Checking…'; }
+        if (button) { button.disabled = true; button.textContent = t('alert.checking'); }
         try {
             const res = await a.export_checkup(...logic.checkupArgs({ printer, unit: unit(), cost: prefs, symbol }));
             if (!res || res.canceled) return;
-            if (!res.success) { say(res.error || 'The checkup report could not be saved. Try again.', 'error'); return; }
-            say(`Checkup report saved: ${String(res.path).split(/[\\/]/).pop()}`, 'ok');
+            if (!res.success) { say(res.error || t('alert.checkup_not_saved'), 'error'); return; }
+            say(t('alert.checkup_saved', { name: String(res.path).split(/[\\/]/).pop() }), 'ok');
         } catch (e) {
-            say(`The checkup report could not be saved: ${e && e.message ? e.message : e}. Try again.`, 'error');
+            say(t('alert.checkup_not_saved_because', { error: e && e.message ? e.message : e }), 'error');
         } finally {
-            if (button) { button.disabled = !app().hasModel; button.textContent = 'Save checkup report…'; }
+            if (button) { button.disabled = !app().hasModel; button.textContent = t('health.checkup'); }
         }
     }
 
@@ -316,7 +325,7 @@
         card.className = `print-alert ${tone}`;
         card.innerHTML = '<div class="print-alert-head">'
             + `<span class="print-alert-title" id="printAlertTitle">${text(title)}</span>`
-            + '<button type="button" class="toast-x" data-act="close" title="Close" aria-label="Close">×</button></div>'
+            + `<button type="button" class="toast-x" data-act="close" title="${text(t('common.close'))}" aria-label="${text(t('common.close'))}">×</button></div>`
             + `<ul class="print-alert-lines">${lines.map(l => `<li>${text(l)}</li>`).join('')}</ul>`
             + (buttons.length ? `<div class="print-alert-buttons">${buttons.map(b =>
                 `<button type="button" class="btn ${b.primary ? 'btn-primary' : ''}" data-act="${text(b.act)}"`
@@ -331,13 +340,13 @@
         const main = logic.primary(findings, base);
         const buttons = [];
         if (main) buttons.push({ ...main, primary: true, disabled: fixing });
-        buttons.push({ act: 'export', label: 'Export as it is', title: 'Open Export file: the model saves as it is' });
+        buttons.push({ act: 'export', label: t('alert.export_as_is'), title: t('alert.export_as_is_title') });
         const links = [];
-        if (logic.where(findings)) links.push({ act: 'where', label: 'Show me where' });
-        links.push({ act: 'never', label: 'Don’t show this when a model opens' });
+        if (logic.where(findings)) links.push({ act: 'where', label: t('alert.show_where') });
+        links.push({ act: 'never', label: t('alert.never') });
         draw({
-            title: fixing ? 'Fixing…' : logic.title(findings), tone: 'warn',
-            lines: ['Your slicer will open it as it is, but:', ...findings.map(f => f.line)],
+            title: fixing ? t('alert.fixing') : logic.title(findings), tone: 'warn',
+            lines: [t('alert.slicer_opens_but'), ...findings.map(f => f.line)],
             buttons, links,
         });
     }
@@ -356,16 +365,16 @@
         if (res && res.stale) { hide(); return; }
         if (!res) {
             // Make printable was busy, or could not start: say so where the button was.
-            res = { success: false, error: 'Make printable is busy with another run. Try again when it has finished.' };
+            res = { success: false, error: t('alert.flow_busy') };
         }
         const said = logic.fixed(res);
         shown.state = badgeState();
         shown.done = true;
         draw({
             title: said.title, tone: said.tone, lines: said.lines,
-            buttons: [{ act: 'export', label: 'Export…', primary: said.tone === 'good', title: 'Open Export file' },
-                { act: 'flow', label: 'Make printable…', title: 'Every step for your printer: walls, print check, cost' }],
-            links: [{ act: 'checkup', label: 'Save checkup report…' }],
+            buttons: [{ act: 'export', label: t('alert.export'), primary: said.tone === 'good', title: t('alert.export_title') },
+                { act: 'flow', label: t('alert.flow'), title: t('alert.flow_title') }],
+            links: [{ act: 'checkup', label: t('health.checkup') }],
         });
     }
 
@@ -380,7 +389,7 @@
         else if (act === 'scale') { hide(); goTo('cardScale'); }
         else if (act === 'stand') { hide(); goTo('cardStand'); }
         else if (act === 'checkup') saveCheckup();
-        else if (act === 'never') { setOff(true); hide(); if (app().setStatus) app().setStatus('The alert is off. The Health card can turn it back on.', 'ok', 5000); }
+        else if (act === 'never') { setOff(true); hide(); if (app().setStatus) app().setStatus(t('alert.off'), 'ok', 5000); }
         else if (act === 'where') {
             const loc = logic.where(shown.findings);
             if (loc && window.viewer && window.viewer.highlight) window.viewer.highlight(loc);

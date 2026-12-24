@@ -7,9 +7,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');   // the words, in English
 
 // Cost and time's logic words the money and cleans the cost inputs; it loads first, as on the page.
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 for (const file of ['cost.js', 'flow.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/js', file), 'utf8'), context);
 }

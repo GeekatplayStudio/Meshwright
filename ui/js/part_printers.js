@@ -31,7 +31,10 @@
     const isMine = m => !!m && (typeof m === 'string'
         ? m.toLowerCase().startsWith(PREFIX)
         : (m.mine === true || String(m.id || '').toLowerCase().startsWith(PREFIX)));
-    const plural = (n, one, many) => `${n} ${Number(n) === 1 ? one : (many || `${one}s`)}`;
+    const L = () => window.meshwrightI18n;
+    const t = (key, params) => L().t(key, params);
+    // A number as String() writes it, with the language's decimal mark (0.4, or 0,4 in Russian).
+    const dec = s => (L().language() === 'en' ? s : s.replace('.', L().number(0.5, 1).replace(/[05]/g, '')));
 
     const logic = {
         MAX_PARTS, HEADING,
@@ -61,16 +64,17 @@
             const groups = [];
             const mine = logic.mine(machines, order);
             if (mine.length) {
-                groups.push({ group: `★ ${HEADING}`, options: mine.map(m => ({
-                    value: m.id, label: `${logic.nameOf(m)}${m.technology === 'resin' ? ' (resin)' : ''}` })) });
+                groups.push({ group: `★ ${t('check.my_printers')}`, options: mine.map(m => ({
+                    value: m.id, label: `${logic.nameOf(m)}${m.technology === 'resin' ? ` (${t('partp.word.resin')})` : ''}` })) });
             }
             const byMaker = new Map();
             for (const m of machines || []) {
                 if (isMine(m)) continue;
-                const maker = String(m.maker || 'Other');
+                const maker = String(m.maker || t('partp.other_maker'));
                 if (!byMaker.has(maker)) byMaker.set(maker, []);
                 byMaker.get(maker).push({ value: m.id,
-                    label: `${String(m.model || m.id)}${m.technology === 'resin' ? ' (resin)' : ''}${m.installed ? ' (on this PC)' : ''}` });
+                    label: `${String(m.model || m.id)}${m.technology === 'resin' ? ` (${t('partp.word.resin')})` : ''}`
+                        + `${m.installed ? ` (${t('partp.word.on_pc')})` : ''}` });
             }
             [...byMaker.keys()].sort((a, b) => a.localeCompare(b))
                 .forEach(maker => groups.push({ group: maker, options: byMaker.get(maker) }));
@@ -112,17 +116,16 @@
         summary(groups, { unchosen = 0, tooBig = 0 } = {}) {
             const g = groups || [];
             const said = [];
-            const each = g.map(x => `${x.name} (${plural(x.parts.length, 'part')})`).join(', ');
+            const each = g.map(x => `${x.name} (${t('count.parts', { count: x.parts.length })})`).join(', ');
             if (g.length === 1 && !unchosen) {
-                said.push(`1 file: ${each}. Choose another printer for a part to print it on a second machine.`);
+                said.push(t('partp.sum.one_file', { each }));
             } else if (g.length) {
-                said.push(`${plural(g.length, 'file')}: ${each}.`);
+                said.push(t('partp.sum.files', { count: g.length, each }));
             }
             const open = Math.max(0, Number(unchosen) || 0);
             const big = Math.max(0, Number(tooBig) || 0);
-            if (open) said.push(g.length ? `${plural(open, 'part')} still ${open === 1 ? 'needs' : 'need'} a printer.`
-                : 'Choose a printer for each part, or choose one in Print check for them all.');
-            if (big) said.push(big === 1 ? '1 part is too big for its printer.' : `${big} parts are too big for their printers.`);
+            if (open) said.push(g.length ? t('partp.sum.unchosen', { count: open }) : t('partp.sum.choose_all'));
+            if (big) said.push(t('partp.sum.too_big', { count: big }));
             // The plain list of files reads as a list, without a closing full stop.
             if (said.length === 1 && g.length > 1) return said[0].replace(/\.$/, '');
             return said.join(' ');
@@ -144,7 +147,7 @@
             const list = Array.isArray(size) ? size : [];
             return list.map(v => {
                 const n = Number(v) || 0;
-                return n >= 10 ? String(Math.round(n)) : String(Math.round(n * 10) / 10);
+                return n >= 10 ? String(Math.round(n)) : dec(String(Math.round(n * 10) / 10));
             }).join(' × ');
         },
 
@@ -161,8 +164,7 @@
         /* What to say beside a part too big for its printer, or '' when it fits. */
         fitNote(part, machine) {
             if (!part || !machine || logic.fits(part.size_mm, machine.build_mm)) return '';
-            return `Bigger than the ${logic.nameOf(machine)}'s plate (${logic.dims(machine.build_mm)} mm), even turned. `
-                + 'Choose a bigger printer for it, scale the model down, or cut this part smaller (Cut card).';
+            return t('partp.fit_note', { name: logic.nameOf(machine), size: logic.dims(machine.build_mm) });
         },
 
         /* How many parts are too big for the printer chosen, for the line under the list. */
@@ -177,9 +179,7 @@
             const count = Math.max(0, Number(res.count) || 0);
             if (count < 2) return { show: false, tooMany: false, count, message: '' };
             if (res.too_many || count > MAX_PARTS) {
-                return { show: true, tooMany: true, count, message: `This model is in ${count} separate parts, too many to `
-                    + `give each its own printer (${MAX_PARTS} at most). Join the small pieces first in Separate pieces, `
-                    + 'or export the whole model to one printer with Export above.' };
+                return { show: true, tooMany: true, count, message: t('partp.too_many', { count, max: MAX_PARTS }) };
             }
             return { show: true, tooMany: false, count, message: '' };
         },
@@ -189,9 +189,9 @@
             if (!hasModel) return { can: false, state: '' };
             if (!hasBridge) return { can: false, state: '' };
             if (busy) return { can: false, state: '' };
-            if (!loaded) return { can: false, state: 'Reading the printer list…' };
+            if (!loaded) return { can: false, state: t('printer.reading_list') };
             if (!Array.isArray(choices) || !choices.length || choices.some(id => !id)) {
-                return { can: false, state: 'Choose a printer for every part.' };
+                return { can: false, state: t('partp.choose_every') };
             }
             return { can: true, state: '' };
         },
@@ -204,9 +204,9 @@
         /* The status line after saving. */
         savedText(res) {
             const files = (res && Array.isArray(res.files)) ? res.files : [];
-            if (!files.length) return 'Nothing was saved. Choose a printer for each part, then save again.';
-            if (files.length === 1) return `Saved ${files[0].filename}, with every part for the ${files[0].printer}`;
-            return `Saved ${files.length} files, one per printer: ${files[0].filename} and the rest beside it`;
+            if (!files.length) return t('partp.saved.none');
+            if (files.length === 1) return t('partp.saved.one', { file: files[0].filename, printer: files[0].printer });
+            return t('partp.saved.many', { count: files.length, file: files[0].filename });
         },
 
         /* The folder the files went to, from the first file's full name. */
@@ -229,10 +229,10 @@
                     return {
                         filename: String(f.filename || ''),
                         printer: String(f.printer || ''),
-                        what: `${parts.length === 1 ? 'Part' : 'Parts'} ${logic.and(parts.map(String))}`
-                            + ` for the ${String(f.printer || 'printer')}`
-                            + ` · ${resin ? 'STL for a resin slicer' : '3MF, each part its own object'}`
-                            + (Number.isFinite(size) ? ` · ${size} MB` : ''),
+                        what: t(parts.length === 1 ? 'partp.file.part' : 'partp.file.parts', { list: logic.and(parts.map(String)),
+                            printer: String(f.printer || t('partp.word.printer')) })
+                            + ` · ${resin ? t('partp.file.stl') : t('partp.file.3mf')}`
+                            + (Number.isFinite(size) ? ` · ${t('partp.file.mb', { mb: dec(String(size)) })}` : ''),
                         fits: f.fits !== false,
                     };
                 }),
@@ -244,7 +244,7 @@
 
         and(list) {
             if (list.length <= 1) return list.join('');
-            return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+            return t('partp.and', { list: list.slice(0, -1).join(', '), last: list[list.length - 1] });
         },
 
         /* An error the engine gave, or the words for one the page met. */
@@ -264,8 +264,7 @@
     const api = () => (window.pywebview && window.pywebview.api) || null;
     const app = () => window.meshwright || {};
     const setStatus = (...a) => (app().setStatus || (() => {}))(...a);
-    const MISSING = 'This copy of Meshwright cannot save a file per printer yet: its desktop part is older than this '
-        + 'window. Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING = () => t('partp.missing');
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -336,7 +335,7 @@
     /* ---------- the list ---------- */
     function optionsHtml() {
         // First, the box with no printer yet: when Print check has none, or to go back to its.
-        return '<option value="">Choose a printer…</option>'
+        return `<option value="">${text(t('partp.choose_option'))}</option>`
             + logic.options(machines(), mineOrder).map(g => `<optgroup label="${text(g.group)}">`
             + g.options.map(o => `<option value="${text(o.value)}">${text(o.label)}</option>`).join('')
             + '</optgroup>').join('');
@@ -364,12 +363,12 @@
         const options = optionsHtml();
         const choices = choicesNow();
         $('partPrintersList').innerHTML = overview.parts.map((p, i) => `<li class="pp-row" data-i="${i}">`
-            + `<div class="pp-head"><span class="pp-name">Part ${i + 1}</span>`
-            + `<span class="pp-size">${text(logic.dims(p.size_mm))} mm</span>`
+            + `<div class="pp-head"><span class="pp-name">${text(t('partp.row.part', { n: i + 1 }))}</span>`
+            + `<span class="pp-size">${text(t('format.mm', { value: logic.dims(p.size_mm) }))}</span>`
             + `<button type="button" class="btn small pp-show" data-show="${i}" aria-pressed="false" `
-            + `aria-label="Show part ${i + 1} on the model" `
-            + `title="Show where part ${i + 1} is on the model. Press again, or Esc, to stop showing it.">Show</button></div>`
-            + `<select data-part="${i}" aria-label="Printer for part ${i + 1}">${options}</select>`
+            + `aria-label="${text(t('partp.row.show_aria', { n: i + 1 }))}" `
+            + `title="${text(t('partp.row.show_tip', { n: i + 1 }))}">${text(t('partp.row.show'))}</button></div>`
+            + `<select data-part="${i}" aria-label="${text(t('partp.row.printer_aria', { n: i + 1 }))}">${options}</select>`
             + '<p class="pp-fit hidden" role="note"></p>'
             + '</li>').join('');
         $('partPrintersList').querySelectorAll('select[data-part]').forEach(box => {
@@ -413,9 +412,9 @@
         const ready = logic.ready({ hasModel: hasModel(), hasBridge: !!fn, busy,
             loaded: machines().length > 0, choices: choicesNow() });
         $('btnPartPrinters').disabled = !ready.can;
-        $('btnPartPrinters').textContent = busy ? 'Saving…' : 'Save one file per printer';
+        $('btnPartPrinters').textContent = busy ? t('partp.saving') : t('partp.save');
         const missing = hasModel() && api() && !fn;
-        const message = missing ? MISSING : ready.state;
+        const message = missing ? MISSING() : ready.state;
         $('partPrintersState').textContent = message;
         $('partPrintersState').classList.toggle('hidden', !message);
     }
@@ -479,13 +478,13 @@
         busy = true;
         clearResult();
         renderReady();
-        setStatus('Saving one file per printer…');
+        setStatus(t('partp.saving_status'));
         let res = null;
         try {
             res = await fn(...logic.args({ choices, key: overview.key, unit: unit(),
                 align: $('chkAlign') ? $('chkAlign').checked : true }));
         } catch (e) {
-            res = { success: false, error: `The files could not be saved: ${e && e.message ? e.message : e}. Try again.` };
+            res = { success: false, error: t('partp.failed_why', { why: e && e.message ? e.message : e }) };
         } finally {
             busy = false;
         }
@@ -493,7 +492,7 @@
         if (res && res.stale) { setStatus('', 'ok'); return; }          // its tab was left: tabs.js says where it went
         if (res && res.canceled) { setStatus('', 'ok'); return; }
         if (!res || !res.success) {
-            const why = logic.errorText(res, 'The files could not be saved. Try again.');
+            const why = logic.errorText(res, t('partp.failed'));
             $('partPrintersError').textContent = why;
             $('partPrintersError').classList.remove('hidden');
             setStatus(why, 'error', 9000);
@@ -515,8 +514,8 @@
         html.push('<ul class="pp-files">' + d.files.map(f => `<li class="${f.fits ? '' : 'warn'}">`
             + `<span class="pp-file">${text(f.filename)}</span>`
             + `<span class="pp-what">${text(f.what)}</span></li>`).join('') + '</ul>');
-        if (d.folder) html.push(`<p class="hint pp-folder">Saved in ${text(d.folder)}. Open each file in that printer's slicer.</p>`);
-        if (d.replaced.length) html.push(`<p class="hint pp-replaced">Replaced: ${text(d.replaced.join(', '))}</p>`);
+        if (d.folder) html.push(`<p class="hint pp-folder">${t('partp.saved_in', { folder: text(d.folder) })}</p>`);
+        if (d.replaced.length) html.push(`<p class="hint pp-replaced">${t('partp.replaced', { list: text(d.replaced.join(', ')) })}</p>`);
         if (d.notes.length) html.push('<ul class="cost-notes pp-notes">' + d.notes.map(n => `<li>${text(n)}</li>`).join('') + '</ul>');
         const box = $('partPrintersResult');
         box.innerHTML = html.join('');

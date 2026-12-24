@@ -11,11 +11,12 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const test = require('node:test');
+const i18n = require('../ui/js/i18n.js');     // English, as the window starts
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/js/compare.js'), 'utf8');
 const costSource = fs.readFileSync(path.join(__dirname, '../ui/js/cost.js'), 'utf8');
 // Cost and time's logic words the grams, millilitres, money and durations, as on the page.
-const context = vm.createContext({ window: {}, console });
+const context = vm.createContext({ window: { t: i18n.t, meshwrightI18n: i18n }, console });
 vm.runInContext(costSource, context);
 vm.runInContext(source, context);
 const { logic } = context.window.meshwrightCompare;
@@ -289,6 +290,7 @@ function driveCard({ answer } = {}) {
     const state = { hasModel: true, current: 'my|aa' };
     let observer = null;
     const window = {
+        t: i18n.t, meshwrightI18n: i18n,
         pywebview: { api: { compare_printers: async (...args) => { sent.push(args); return answer(args, sent.length); } } },
         meshwright: { get hasModel() { return state.hasModel; }, setStatus: (...a) => statuses.push(a) },
         meshwrightTabs: { active: 't1' },

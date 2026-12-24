@@ -37,6 +37,11 @@
 (function () {
     'use strict';
 
+    const t = (key, params) => window.t(key, params);
+    // A number as the language writes it: "1.5" or "1,5"; thousands grouped.
+    const local = v => String(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
+    const group = n => window.meshwrightI18n.number(n, 0);
+
     // engine/cut.py GAP_MM, and the range cut_plane reads gap_mm in.
     const GAP_DEFAULT = 5;
     const GAP_MIN = 1;
@@ -53,6 +58,7 @@
     const JOINS = ['none', 'pin', 'dowel', 'snap', 'ball'];
     // What each join is called in a sentence.
     const JOIN_WORD = { pin: 'pin', dowel: 'dowel', snap: 'snap pin', ball: 'ball joint' };
+    const joinKey = kind => (JOIN_WORD[kind] ? kind : 'pin');
     const JOIN_MIN = 2;
     const JOIN_MAX = 20;
     const CLEARANCE_MAX = 1;
@@ -68,27 +74,39 @@
        goes away from the camera's home view (viewer -Z): the back. */
     const DIRECTIONS = {
         across: {
-            key: 'across', label: 'Across', normal: [0, 0, 1],
-            title: 'A level cut: the top comes away from the bottom',
-            position: 'Height from the bottom', from: 'bottom', to: 'top', size: 'tall',
-            above: 'Top part only', below: 'Bottom part only',
-            upper: 'top', lower: 'bottom', moved: 'up',
+            key: 'across', normal: [0, 0, 1],
+            get label() { return t('cut.dir.across'); },
+            get title() { return t('cut.dir.across_tip'); },
+            get position() { return t('cut.across.position'); }, get from() { return t('cut.across.from'); },
+            get to() { return t('cut.across.to'); }, size: 'tall',
+            get above() { return t('cut.across.above'); }, get below() { return t('cut.across.below'); },
+            get upper() { return t('cut.across.upper'); }, get lower() { return t('cut.across.lower'); },
+            get moved() { return t('cut.across.moved'); },
         },
         side: {
-            key: 'side', label: 'Side to side', normal: [1, 0, 0],
-            title: 'An upright cut, moved from side to side: the left comes away from the right',
-            position: 'Distance from the left', from: 'left side', to: 'right side', size: 'wide',
-            above: 'Right part only', below: 'Left part only',
-            upper: 'right-hand', lower: 'left-hand', moved: 'to the right',
+            key: 'side', normal: [1, 0, 0],
+            get label() { return t('cut.dir.side'); },
+            get title() { return t('cut.dir.side_tip'); },
+            get position() { return t('cut.side.position'); }, get from() { return t('cut.side.from'); },
+            get to() { return t('cut.side.to'); }, size: 'wide',
+            get above() { return t('cut.side.above'); }, get below() { return t('cut.side.below'); },
+            get upper() { return t('cut.side.upper'); }, get lower() { return t('cut.side.lower'); },
+            get moved() { return t('cut.side.moved'); },
         },
         front: {
-            key: 'front', label: 'Front to back', normal: [0, 1, 0],
-            title: 'An upright cut, moved from front to back: the front comes away from the back',
-            position: 'Distance from the front', from: 'front', to: 'back', size: 'deep',
-            above: 'Back part only', below: 'Front part only',
-            upper: 'back', lower: 'front', moved: 'back',
+            key: 'front', normal: [0, 1, 0],
+            get label() { return t('cut.dir.front'); },
+            get title() { return t('cut.dir.front_tip'); },
+            get position() { return t('cut.front.position'); }, get from() { return t('cut.front.from'); },
+            get to() { return t('cut.front.to'); }, size: 'deep',
+            get above() { return t('cut.front.above'); }, get below() { return t('cut.front.below'); },
+            get upper() { return t('cut.front.upper'); }, get lower() { return t('cut.front.lower'); },
+            get moved() { return t('cut.front.moved'); },
         },
     };
+    /* The two parts' names as each sentence needs them: `on` (a pin on the top part),
+       `lay` (lay the top part on its cut face). English says them the same. */
+    const sideWord = (d, which, form) => t(`cut.${d.key}.${which}_${form}`);
     const ORDER = ['across', 'side', 'front'];
 
     // Fit your printer (engine/fit_plate.py through fit_plan, cut_to_fit and lay_out):
@@ -135,11 +153,11 @@
             const v = Number(value);
             if (!Number.isFinite(v) || v < 0) return '?';
             let text;
-            if (v >= 100) text = String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-            else if (v >= 1) text = v.toFixed(1).replace(/\.0$/, '');
-            else if (v > 0) text = v >= 0.01 ? v.toFixed(2).replace(/0$/, '') : 'under 0.01';
+            if (v >= 100) text = group(Math.round(v));
+            else if (v >= 1) text = local(v.toFixed(1).replace(/\.0$/, ''));
+            else if (v > 0) text = v >= 0.01 ? local(v.toFixed(2).replace(/0$/, '')) : t('cut.area_under', { value: local('0.01') });
             else text = '0';
-            return `${text} mm²`;
+            return t('cut.mm2', { value: text });
         },
 
         /* "a" or "an" before a number as it is said: an 8, an 11, an 18, an 80; a 6.5. */
@@ -149,8 +167,8 @@
 
         /* A number typed in a box: "12,5" is 12.5; empty or not a number is NaN. */
         parse(text) {
-            const t = String(text == null ? '' : text).trim().replace(',', '.');
-            return t === '' ? NaN : Number(t);
+            const typed = String(text == null ? '' : text).trim().replace(',', '.');
+            return typed === '' ? NaN : Number(typed);
         },
 
         /* ---------------- where the cut goes ---------------- */
@@ -174,9 +192,9 @@
             const d = logic.dir(dirKey);
             const L = Number(length), p = Number(position);
             if (!(L > 0)) return '';
-            if (!Number.isFinite(p)) return `Type how far from the ${d.from} to cut, in millimetres.`;
-            if (p <= 1e-9) return `The cut is right at the ${d.from} of the model, so nothing would be cut. Move it further in.`;
-            if (p >= L - 1e-9) return `The cut is right at the ${d.to} of the model, so nothing would be cut. Move it further in.`;
+            if (!Number.isFinite(p)) return t('cut.pos.type', { from: d.from });
+            if (p <= 1e-9) return t('cut.pos.at_end', { end: d.from });
+            if (p >= L - 1e-9) return t('cut.pos.at_end', { end: d.to });
             return '';
         },
 
@@ -212,11 +230,11 @@
             if (blank) return { ok: true, value: 0, error: '' };
             const v = typeof value === 'number' ? value : logic.parse(value);
             if (!Number.isFinite(v)) {
-                return { ok: false, value: 0, error: 'Type the size across in millimetres, or leave the box empty for Auto.' };
+                return { ok: false, value: 0, error: t('cut.err.size_type') };
             }
             if (Math.abs(v) < 1e-9) return { ok: true, value: 0, error: '' };
             if (v < JOIN_MIN || v > JOIN_MAX) {
-                return { ok: false, value: 0, error: `Choose a size from ${JOIN_MIN} to ${JOIN_MAX} mm across, or leave the box empty for Auto.` };
+                return { ok: false, value: 0, error: t('cut.err.size_range', { min: JOIN_MIN, max: JOIN_MAX }) };
             }
             return { ok: true, value: round1(v), error: '' };
         },
@@ -228,12 +246,12 @@
                 || (typeof value === 'number' && Number.isNaN(value));
             if (blank) return { ok: true, value: null, error: '' };
             const v = typeof value === 'number' ? value : logic.parse(value);
-            const usual = `your printer's usual (${CLEARANCE.fdm} mm for filament, ${CLEARANCE.resin} mm for resin)`;
+            const usual = { fdm: local(CLEARANCE.fdm), resin: local(CLEARANCE.resin) };
             if (!Number.isFinite(v)) {
-                return { ok: false, value: null, error: `Type the clearance in millimetres, or leave the box empty for ${usual}.` };
+                return { ok: false, value: null, error: t('cut.err.clear_type', usual) };
             }
             if (v < -1e-9 || v > CLEARANCE_MAX + 1e-9) {
-                return { ok: false, value: null, error: `Choose a clearance from 0 to ${CLEARANCE_MAX} mm, or leave the box empty for ${usual}.` };
+                return { ok: false, value: null, error: t('cut.err.clear_range', { ...usual, max: CLEARANCE_MAX }) };
             }
             return { ok: true, value: Math.max(0, Math.round(v * 100) / 100), error: '' };
         },
@@ -254,30 +272,24 @@
         /* The line under "Join the parts with": what the choice does, or why it cannot. */
         joinHint({ join = 'none', keep = 'both', dir = 'across' } = {}) {
             const d = logic.dir(dir);
-            if (keep !== 'both') return 'Pins, dowels and joints join two parts: choose Both parts under Keep to add them.';
-            if (join === 'pin') {
-                return `A pin on the ${d.lower} part fits a hole in the ${d.upper} part. The gap between the parts grows by itself to clear the pins.`;
-            }
-            if (join === 'dowel') return 'Holes in both parts, and separate dowels printed beside the model to push into them.';
-            if (join === 'snap') {
-                return `Pins with a ridge near the tip on the ${d.lower} part, and holes with a groove in the ${d.upper} part: press them together until they click. No glue.`;
-            }
-            if (join === 'ball') {
-                return `A ball on the ${d.lower} part clicks into a socket in the ${d.upper} part, so it turns and tilts: for a posable arm, leg or head. Cut through one limb only.`;
-            }
-            return 'Pins: a peg on one part fits a hole in the other. Dowels: holes in both parts, and separate dowels to push in. Snap pins click and hold. A ball joint turns.';
+            if (keep !== 'both') return t('cut.hint.one_part');
+            const parts = { lower: sideWord(d, 'lower', 'on'), upper: sideWord(d, 'upper', 'on') };
+            if (join === 'pin') return t('cut.hint.pin', parts);
+            if (join === 'dowel') return t('cut.hint.dowel');
+            if (join === 'snap') return t('cut.hint.snap', parts);
+            if (join === 'ball') return t('cut.hint.ball', parts);
+            return t('cut.hint.none');
         },
 
         /* The label as typed: spaces tidied, empty is Auto (the next free letter), else
            up to 8 characters. {ok, value, error}. */
         labelText(value) {
-            const t = String(value == null ? '' : value).split(/\s+/).filter(Boolean).join(' ');
-            if (!t) return { ok: true, value: '', error: '' };
-            if ([...t].length > LABEL_CHARS) {
-                return { ok: false, value: '', error: `A label can be up to ${LABEL_CHARS} characters, so it stays big enough to read. `
-                    + 'Shorten it, or leave the box empty for the next free letter.' };
+            const words = String(value == null ? '' : value).split(/\s+/).filter(Boolean).join(' ');
+            if (!words) return { ok: true, value: '', error: '' };
+            if ([...words].length > LABEL_CHARS) {
+                return { ok: false, value: '', error: t('cut.err.label_long', { count: LABEL_CHARS }) };
             }
-            return { ok: true, value: t, error: '' };
+            return { ok: true, value: words, error: '' };
         },
 
         /* The smallest letters that print clearly on the printer chosen in Print check. */
@@ -293,31 +305,27 @@
             if (blank) return { ok: true, value: 0, error: '' };
             const v = typeof value === 'number' ? value : logic.parse(value);
             if (!Number.isFinite(v)) {
-                return { ok: false, value: 0, error: 'Type the letter size in millimetres, or leave the box empty for Auto.' };
+                return { ok: false, value: 0, error: t('cut.err.letters_type') };
             }
             if (Math.abs(v) < 1e-9) return { ok: true, value: 0, error: '' };
             const least = logic.labelMin(technology);
             if (v < least - 1e-9 || v > LABEL_MAX + 1e-9) {
-                const kind = technology === 'resin' ? 'resin' : 'filament';
-                return { ok: false, value: 0, error: `Choose letters from ${least} to ${LABEL_MAX} mm tall, or leave the box empty for Auto. `
-                    + `Smaller letters do not print clearly on a ${kind} printer.` };
+                return { ok: false, value: 0, error: t(technology === 'resin' ? 'cut.err.letters_range_resin' : 'cut.err.letters_range_fdm',
+                    { min: least, max: LABEL_MAX }) };
             }
             return { ok: true, value: round1(v), error: '' };
         },
 
         /* The line under "Label both cut faces": what it does, or why it waits. */
         labelHint({ keep = 'both' } = {}) {
-            if (keep !== 'both') return 'Labels mark the two faces that go together: choose Both parts under Keep to add them.';
-            return 'The same letters are cut into both faces, so you can tell which go together. '
-                + 'They are cut in, not raised, so the faces still meet flat.';
+            if (keep !== 'both') return t('cut.label_hint.one_part');
+            return t('cut.label_hint.both');
         },
 
         /* The line under the label boxes, for the printer chosen in Print check. */
         labelBoxHint(technology) {
             const least = logic.labelMin(technology);
-            const kind = technology === 'resin' ? 'resin' : 'filament';
-            return 'Leave Label empty for the next free letter: A, then B, and so on. Leave Letter size empty and Meshwright '
-                + `picks the largest that fits the cut face. Letters smaller than ${least} mm do not print clearly in ${kind}.`;
+            return t(technology === 'resin' ? 'cut.label_hint.boxes_resin' : 'cut.label_hint.boxes_fdm', { min: least });
         },
 
         /* What cut_to_fit is sent: the printer chosen in Print check, the engine's own
@@ -357,7 +365,7 @@
         keepOptions(dirKey) {
             const d = logic.dir(dirKey);
             return [
-                { value: 'both', label: 'Both parts' },
+                { value: 'both', label: t('cut.keep_both') },
                 { value: 'above', label: d.above },
                 { value: 'below', label: d.below },
             ];
@@ -430,12 +438,12 @@
         cutLine(preview, dirKey) {
             const d = logic.dir(dirKey);
             if (!preview) return { text: '', kind: '' };
-            const size = `the model is ${logic.mm(preview.length_mm)} mm ${d.size}`;
+            const size = t(`cut.size.${d.size}`, { mm: logic.shown(preview.length_mm) });
             const a = Number(preview.area_mm2);
             if (!(a > 0)) {
-                return { text: `The cut misses the model here: move it to where the model is (${size}).`, kind: 'warn' };
+                return { text: t('cut.line.misses', { size }), kind: 'warn' };
             }
-            return { text: `Cut face: ${logic.area(a)} · ${size}`, kind: '' };
+            return { text: t('cut.line.face', { area: logic.area(a), size }), kind: '' };
         },
 
         /* The line under Flat bottom: what the model would stand on, and a gentle word
@@ -444,13 +452,14 @@
             if (!preview) return { text: '', note: '', kind: '' };
             const a = Number(preview.area_mm2);
             if (!(a > 0)) {
-                return { text: 'At this height the cut misses the model. Cut a little higher.', note: '', kind: 'warn' };
+                return { text: t('cut.flat.misses'), note: '', kind: 'warn' };
             }
             const side = Math.sqrt(a);
             const square = logic.mm(side >= 10 ? Math.round(side) : side);
-            const text = `Stands on ${logic.area(a)}, about as much as ${logic.article(square)} ${square} × ${square} mm square.`;
+            const text = t(logic.article(square) === 'an' ? 'cut.flat.stands_an' : 'cut.flat.stands_a',
+                { area: logic.area(a), square: local(square) });
             if (a < SMALL_AREA) {
-                return { text, note: 'That is small: add a brim in your slicer, or cut a little higher.', kind: 'warn' };
+                return { text, note: t('cut.flat.small'), kind: 'warn' };
             }
             return { text, note: '', kind: '' };
         },
@@ -465,7 +474,7 @@
         validateCut({ dir = 'across', position, length, keep = 'both', gap, join = 'none', size, clearance, keyed = true,
             label = false, labelText, labelSize, technology } = {}) {
             const d = logic.dir(dir);
-            if (!(Number(length) > 0)) return { ok: false, error: 'Wait a moment: the model is still being measured.' };
+            if (!(Number(length) > 0)) return { ok: false, error: t('cut.wait') };
             const p = Number(position);
             const problem = logic.positionProblem(p, length, d.key);
             if (problem) return { ok: false, error: problem };
@@ -480,11 +489,11 @@
             }
             let labels = null;
             if (k === 'both' && label) {
-                const t = logic.labelText(labelText);
-                if (!t.ok) return { ok: false, error: t.error };
+                const typed = logic.labelText(labelText);
+                if (!typed.ok) return { ok: false, error: typed.error };
                 const h = logic.labelSize(labelSize, technology);
                 if (!h.ok) return { ok: false, error: h.error };
-                labels = { text: t.value, height_mm: h.value };
+                labels = { text: typed.value, height_mm: h.value };
             }
             return { ok: true, error: '', args: [d.normal.slice(), p, k, k === 'both' ? logic.clampGap(gap) : null, connectors, labels] };
         },
@@ -493,15 +502,15 @@
         listWords(words) {
             const w = (Array.isArray(words) ? words : []).map(String);
             if (w.length < 2) return w.join('');
-            return `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}`;
+            return t('cut.and', { list: w.slice(0, -1).join(', '), last: w[w.length - 1] });
         },
 
         /* The texts of labels the engine cut, each once, in order. */
         labelTexts(placed) {
             const seen = [];
             for (const p of Array.isArray(placed) ? placed : []) {
-                const t = p && typeof p.text === 'string' ? p.text : '';
-                if (t && !seen.includes(t)) seen.push(t);
+                const text = p && typeof p.text === 'string' ? p.text : '';
+                if (text && !seen.includes(text)) seen.push(text);
             }
             return seen;
         },
@@ -521,14 +530,17 @@
                 const depths = placed.map(p => Number(p.depth_mm)).filter(v => v > 0);
                 const lo = Math.min(...heights), hi = Math.max(...heights);
                 const parts = [];
-                if (heights.length) parts.push(lo === hi ? `${logic.mm(lo)} mm letters` : `${logic.mm(lo)} to ${logic.mm(hi)} mm letters`);
-                if (depths.length) parts.push(`${logic.mm(Math.max(...depths))} mm deep`);
-                const texts = logic.labelTexts(placed);
-                lines.push(`Labelled both cut faces ${logic.listWords(texts)}${parts.length ? ` (${parts.join(', ')})` : ''}.`);
+                if (heights.length) {
+                    parts.push(lo === hi ? t('cut.labels.letters', { mm: logic.shown(lo) })
+                        : t('cut.labels.letters_range', { lo: logic.shown(lo), hi: logic.shown(hi) }));
+                }
+                if (depths.length) parts.push(t('cut.labels.deep', { mm: logic.shown(Math.max(...depths)) }));
+                const texts = logic.listWords(logic.labelTexts(placed));
+                lines.push(parts.length ? t('cut.labels.done_how', { texts, how: parts.join(', ') }) : t('cut.labels.done', { texts }));
                 const turned = logic.labelTexts(placed.filter(p => p.turned));
                 if (turned.length) {
-                    lines.push(turned.length === 1 ? `Label ${turned[0]} is turned on its side to fit.`
-                        : `Labels ${logic.listWords(turned)} are turned on their side to fit.`);
+                    lines.push(turned.length === 1 ? t('cut.labels.turned_one', { text: turned[0] })
+                        : t('cut.labels.turned_many', { list: logic.listWords(turned) }));
                 }
             }
             return { lines, notes: logic.noteList(made && made.notes) };
@@ -539,43 +551,37 @@
         joinLines(con, dirKey) {
             const d = logic.dir(dirKey);
             const dowel = con.kind === 'dowel';
-            const word = JOIN_WORD[con.kind] || 'pin';
+            const word = joinKey(con.kind);
+            const on = { lower: sideWord(d, 'lower', 'on'), upper: sideWord(d, 'upper', 'on') };
+            const lay = { lower: sideWord(d, 'lower', 'lay'), upper: sideWord(d, 'upper', 'lay') };
             if (con.kind === 'ball') {
                 const ballLines = [
-                    `Added a ${logic.mm(con.ball_diameter_mm || con.diameter_mm)} mm ball joint: the ball on the ${d.lower} part, `
-                        + `the socket ${logic.mm(con.socket_depth_mm || con.depth_mm)} mm deep in the ${d.upper} part, ${logic.fine(con.clearance_mm)} mm clearance.`,
-                    `Joined, the parts sit ${logic.mm(con.apart_mm)} mm apart, so it turns all the way round and tilts about ${Math.round(Number(con.tilt_deg) || 0)}° `
-                        + 'before the cut faces meet. To pose it further, file a bevel round the edge of the cut faces.',
-                    `In your slicer, lay the ${d.upper} part on its cut face (socket down) and stand the ${d.lower} part with the ball pointing up; `
-                        + 'the underside of the ball overhangs, so turn on supports for it if your slicer shows it sagging. '
-                        + 'Print one joint first to check the fit, then press the ball into the socket until it clicks.',
+                    t('cut.ball.added', { ...on, ball: logic.shown(con.ball_diameter_mm || con.diameter_mm),
+                        depth: logic.shown(con.socket_depth_mm || con.depth_mm), clear: logic.shownFine(con.clearance_mm) }),
+                    t('cut.ball.apart', { apart: logic.shown(con.apart_mm), deg: Math.round(Number(con.tilt_deg) || 0) }),
+                    t('cut.ball.slicer', lay),
                 ];
                 return { lines: ballLines, notes: (Array.isArray(con.notes) ? con.notes : []).filter(n => typeof n === 'string' && n) };
             }
             const n = Math.max(0, Math.round(Number(con.count) || 0));
             const across = con.keyed && Number(con.key_diameter_mm) > 0
-                ? `${logic.mm(con.diameter_mm)} and ${logic.mm(con.key_diameter_mm)} mm across`
-                : `${logic.mm(con.diameter_mm)} mm across`;
+                ? t('cut.join.across_two', { a: logic.shown(con.diameter_mm), b: logic.shown(con.key_diameter_mm) })
+                : t('cut.join.across_one', { a: logic.shown(con.diameter_mm) });
             const lines = [];
+            const deep = logic.shown(con.depth_mm), clear = logic.shownFine(con.clearance_mm);
             if (dowel) {
                 const long = Number(con.dowel_length_mm) > 0 ? con.dowel_length_mm : 2 * Number(con.depth_mm);
-                lines.push(`Added ${logic.count(n, word)} (${across}, ${logic.mm(long)} mm long) beside the model: print them standing up.`);
-                lines.push(`The holes in both parts are ${logic.mm(con.depth_mm)} mm deep, with ${logic.fine(con.clearance_mm)} mm clearance.`);
+                lines.push(t('cut.join.added_dowel', { count: n, across, long: logic.shown(long) }));
+                lines.push(t('cut.join.dowel_holes', { deep, clear }));
             } else {
-                lines.push(`Added ${logic.count(n, word)}, ${across}, ${logic.mm(con.depth_mm)} mm deep, ${logic.fine(con.clearance_mm)} mm clearance.`);
+                lines.push(t(word === 'snap' ? 'cut.join.added_snap' : 'cut.join.added_pin', { count: n, across, deep, clear }));
             }
-            if (con.keyed) lines.push(`The smaller key ${word} means the parts only go together one way.`);
-            lines.push(dowel
-                ? 'In your slicer, lay each part on its flat cut face for the cleanest print. Push the dowels into the holes to join the parts, with a little glue if you like.'
-                : con.kind === 'snap'
-                    ? `In your slicer, stand the ${d.lower} part with its snap pins pointing up, and lay the ${d.upper} part on its cut face. Press the parts together until they click.`
-                    : `In your slicer, stand the ${d.lower} part with its pins pointing up, and lay the ${d.upper} part on its cut face. Push the parts together, with a little glue if you like.`);
+            if (con.keyed) lines.push(t(`cut.join.keyed_${word}`));
+            lines.push(dowel ? t('cut.join.slicer_dowel')
+                : con.kind === 'snap' ? t('cut.join.slicer_snap', lay) : t('cut.join.slicer_pin', lay));
             const without = Math.max(0, Math.round(Number(con.outlines_without) || 0));
             const notes = [];
-            if (without > 0) {
-                notes.push(`${without === 1 ? '1 part of the cut face was' : `${without} parts of the cut face were`} too small for a ${word}, `
-                    + `so ${without === 1 ? 'it has' : 'they have'} none: glue ${without === 1 ? 'it' : 'them'} where the parts meet.`);
-            }
+            if (without > 0) notes.push(t(`cut.join.without_${word}`, { count: without }));
             // The engine's own notes: no room for a key pin, very thin pins.
             for (const note of Array.isArray(con.notes) ? con.notes : []) {
                 if (typeof note === 'string' && note) notes.push(note);
@@ -585,15 +591,16 @@
 
         /* Check the Flat bottom part: {ok, error, args: [height_mm]}. */
         validateFlat({ height, length } = {}) {
-            if (!(Number(length) > 0)) return { ok: false, error: 'Wait a moment: the model is still being measured.' };
+            if (!(Number(length) > 0)) return { ok: false, error: t('cut.wait') };
             const top = logic.flatMax(length);
             if (top < FLAT_MIN) {
-                return { ok: false, error: 'This model is too thin to cut a flat bottom off it.' };
+                return { ok: false, error: t('cut.flat.too_thin') };
             }
             const h = Number(height);
-            if (!Number.isFinite(h)) return { ok: false, error: `Type how much to cut off, from ${FLAT_MIN} to ${logic.mm(top)} mm.` };
+            const range = { min: local(FLAT_MIN), max: logic.shown(top) };
+            if (!Number.isFinite(h)) return { ok: false, error: t('cut.flat.type', range) };
             if (h < FLAT_MIN - 1e-9 || h > top + 1e-9) {
-                return { ok: false, error: `Choose a height from ${FLAT_MIN} to ${logic.mm(top)} mm.` };
+                return { ok: false, error: t('cut.flat.range', range) };
             }
             return { ok: true, error: '', args: [h] };
         },
@@ -610,18 +617,18 @@
             const d = logic.dir(dir);
             const area = logic.area(cut.area_mm2);
             if (kind === 'flat') {
-                const h = logic.mm(cut.height_mm);
+                const h = logic.shown(cut.height_mm);
                 const small = Number(cut.area_mm2) > 0 && Number(cut.area_mm2) < SMALL_AREA;
-                const status = `Bottom cut flat ${h} mm up: the model now stands on ${area}.`;
+                const status = t('cut.sum.flat', { h, area });
                 return {
                     status, kind: small ? 'warn' : 'ok',
-                    lines: [status, 'Undo puts the bottom back.'],
-                    notes: small ? ['That is not much to stand on: add a brim in your slicer, or undo and cut a little higher.'] : [],
+                    lines: [status, t('cut.sum.flat_undo')],
+                    notes: small ? [t('cut.sum.flat_small')] : [],
                 };
             }
             const keep = KEEPS.includes(cut.keep) ? cut.keep : 'both';
             if (keep === 'both') {
-                const status = `Cut in two: the ${d.upper} part was moved ${logic.mm(cut.gap_mm)} mm ${d.moved}, so the parts are separate pieces.`;
+                const status = t('cut.sum.two', { upper: d.upper, gap: logic.shown(cut.gap_mm), moved: d.moved });
                 const labelled = cut.labels && typeof cut.labels === 'object'
                     ? logic.labelLines(cut.labels) : { lines: [], notes: [] };
                 const con = cut.connectors;
@@ -632,10 +639,10 @@
                         status, kind: notes.length ? 'warn' : 'ok', notes,
                         lines: [
                             status,
-                            `Both cut faces are closed flat (${area} each).`,
+                            t('cut.sum.closed_both', { area }),
                             ...labelled.lines,
                             ...join.lines,
-                            'Undo puts the model back together.',
+                            t('cut.sum.undo'),
                         ],
                     };
                 }
@@ -643,18 +650,18 @@
                     status, kind: labelled.notes.length ? 'warn' : 'ok', notes: labelled.notes,
                     lines: [
                         status,
-                        `Both cut faces are closed flat (${area} each).`,
+                        t('cut.sum.closed_both', { area }),
                         ...labelled.lines,
-                        'In your slicer, lay each part on its flat cut face for the cleanest print, then glue the parts together.',
-                        'Undo puts the model back together.',
+                        t('cut.sum.glue'),
+                        t('cut.sum.undo'),
                     ],
                 };
             }
             const kept = keep === 'above' ? d.upper : d.lower;
-            const status = `Cut: the ${kept} part was kept.`;
+            const status = t('cut.sum.kept', { kept });
             return {
                 status, kind: 'ok', notes: [],
-                lines: [status, `The cut face is closed flat (${area}).`, 'Undo brings the other part back.'],
+                lines: [status, t('cut.sum.closed_one', { area }), t('cut.sum.undo_other')],
             };
         },
 
@@ -673,10 +680,29 @@
             return `${v} ${word}${v === 1 ? '' : 's'}`;
         },
 
+        /* "1 part", "4 parts", as the language says them. */
+        parts(n) {
+            return t('cut.parts', { count: Math.max(0, Math.round(Number(n) || 0)) });
+        },
+
+        /* "Laid out: 4 parts on 2 plates of the K1." */
+        laidOut(parts, plates, printer) {
+            const count = Math.max(0, Math.round(Number(plates) || 0));
+            return t('cut.lay.done', { parts: logic.parts(parts), plates: t('cut.plates_on', { count }), printer });
+        },
+
+        /* A length or a clearance for a sentence, as the language writes it ("1,2" in Russian). */
+        shown(value) {
+            return local(logic.mm(value));
+        },
+        shownFine(value) {
+            return local(logic.fine(value));
+        },
+
         /* A plate or a model as people read its size: "256 × 256 × 256 mm". */
         size(values) {
             const v = Array.isArray(values) ? values : [];
-            return v.length === 3 ? `${v.map(x => logic.mm(x)).join(' × ')} mm` : '';
+            return v.length === 3 ? t('format.mm', { value: v.map(x => logic.shown(x)).join(' × ') }) : '';
         },
 
         /* How the parts are cut, from the counts along x, y and z: "side to side" when
@@ -716,10 +742,10 @@
            `to_cut`, when it is in several: a plan for each one too big, the only ones cut. */
         planLine(plan) {
             if (!plan) return { text: '', note: '', kind: '' };
-            const printer = plan.printer || 'printer';
+            const printer = plan.printer || t('cut.fit.printer');
             const now = Math.round(Number(plan.parts_now) || 0);
             if (plan.fits) {
-                const text = now > 1 ? `Each of its ${now} parts fits the ${printer}.` : `Fits the ${printer} as it stands.`;
+                const text = now > 1 ? t('cut.plan.each_fits', { count: now, printer }) : t('cut.plan.fits', { printer });
                 return { text, note: '', kind: '' };
             }
             const build = Array.isArray(plan.build_mm) ? plan.build_mm.map(Number) : [];
@@ -734,28 +760,27 @@
                 return ms <= bs && ml <= bl && size[2] <= build[2];
             });
             const plate = logic.size(build);
-            const where = plate ? ` (${plate}${tight ? `, keeping ${logic.mm(margin)} mm clear at the edge` : ''})` : '';
+            const where = plate ? ` ${tight ? t('cut.plan.where_margin', { plate, margin: logic.shown(margin) }) : t('cut.plan.where', { plate })}` : '';
             if (cuts.length) {
                 const n = cuts.length;
                 const made = cuts.reduce((sum, p) => sum + (Math.round(Number(p.parts)) || 0), 0);
                 const way = n === 1 ? logic.howCut(cuts[0].counts) : '';
-                const text = `${n} of its ${now} parts ${n === 1 ? 'is' : 'are'} too big for the ${printer}${where}: cut `
-                    + `${n === 1 ? 'it' : 'them'} into ${logic.count(made, 'part')}${way ? ` ${way}` : ''}.`;
-                return { text, note: n < now ? 'Parts that fit are not cut.' : '', kind: 'warn' };
+                const text = t('cut.plan.some_big', { count: n, now, printer, where, into: logic.parts(made), way: way ? ` ${way}` : '' });
+                return { text, note: n < now ? t('cut.plan.fit_not_cut') : '', kind: 'warn' };
             }
             const how = logic.howCut(plan.counts);
-            const text = `Too big for the ${printer}${where}: cut into ${logic.count(plan.parts, 'part')}${how ? ` ${how}` : ''}.`;
+            const text = t('cut.plan.too_big', { printer, where, into: logic.parts(plan.parts), how: how ? ` ${how}` : '' });
             return { text, note: '', kind: 'warn' };
         },
 
         /* The line when this state is one the card made: cut to fit, or laid out. */
         recordLine(record) {
             if (!record) return { text: '', note: '', kind: '' };
-            const printer = record.printer || 'printer';
+            const printer = record.printer || t('cut.fit.printer');
             if (record.kind === 'layout') {
-                return { text: `Laid out: ${logic.count(record.parts, 'part')} on ${logic.count(record.plates, 'plate')} of the ${printer}.`, note: '', kind: '' };
+                return { text: logic.laidOut(record.parts, record.plates, printer), note: '', kind: '' };
             }
-            return { text: `Cut into ${logic.count(record.parts, 'part')} that each fit the ${printer}. Lay them out next.`, note: '', kind: '' };
+            return { text: t('cut.fit.record_cut', { parts: logic.parts(record.parts), printer }), note: '', kind: '' };
         },
 
         /* Which of the two buttons can be pressed. Cut to fit needs an answer that says
@@ -772,19 +797,19 @@
         /* What the result of Cut to fit says: {status, lines, notes, kind}. */
         fitSummary(res) {
             const fit = (res && res.fit) || {};
-            const printer = fit.printer || 'printer';
+            const printer = fit.printer || t('cut.fit.printer');
             const before = Math.round(Number(fit.parts_before) || 0);      // it was in parts already
             const cuts = Array.isArray(fit.to_cut) ? fit.to_cut.length : 0;
             const status = before > 1
-                ? `Cut ${cuts} of the ${before} parts: ${logic.count(fit.parts, 'part')} now, and each fits the ${printer}. Lay them out next.`
-                : `Cut into ${logic.count(fit.parts, 'part')} so each fits the ${printer}. Lay them out next.`;
-            const which = before > 1 ? 'The new parts' : 'The parts';
-            const apart = Number(fit.gap_mm) > 0 ? `${which} are ${logic.mm(fit.gap_mm)} mm apart` : `${which} are apart`;
-            const lines = [status, `${apart}, and every cut face is closed flat.`];
-            if (before > cuts) lines.push('Parts that already fitted are as they were.');
+                ? t('cut.fit.done_some', { cuts, before, parts: logic.parts(fit.parts), printer })
+                : t('cut.fit.done', { parts: logic.parts(fit.parts), printer });
+            const gap = Number(fit.gap_mm) > 0;
+            const apart = t(`cut.fit.apart${before > 1 ? '_new' : ''}${gap ? '_gap' : ''}`, { gap: logic.shown(fit.gap_mm) });
+            const lines = [status, apart];
+            if (before > cuts) lines.push(t('cut.fit.already'));
             const texts = logic.labelTexts(fit.labels);
-            if (texts.length) lines.push(`Labelled the cut faces ${logic.listWords(texts)}.`);
-            lines.push(before > 1 ? 'Undo puts the cut parts back together.' : 'Undo puts the model back together.');
+            if (texts.length) lines.push(t('cut.fit.labelled', { texts: logic.listWords(texts) }));
+            lines.push(before > 1 ? t('cut.fit.undo_parts') : t('cut.sum.undo'));
             // Labels the engine found no room for, and the like: things to check.
             const notes = logic.noteList(fit.label_notes);
             return { status, kind: notes.length ? 'warn' : 'ok', notes, lines };
@@ -793,27 +818,26 @@
         /* What the result of Lay out says: {status, lines, notes, kind}. */
         layoutSummary(res) {
             const lay = (res && res.layout) || {};
-            const printer = lay.printer || 'printer';
+            const printer = lay.printer || t('cut.fit.printer');
             const parts = Math.round(Number(lay.parts) || 0);
             const plates = Math.round(Number(lay.plates) || 0);
             const turned = Math.round(Number(lay.turned) || 0);
-            const status = `Laid out: ${logic.count(parts, 'part')} on ${logic.count(plates, 'plate')} of the ${printer}.`;
+            const status = logic.laidOut(parts, plates, printer);
             const lines = [status];
             if (turned > 0) {
-                lines.push(turned === 1 && parts === 1 ? 'It was turned a quarter to fit better.'
-                    : `${turned === 1 ? '1 part was' : `${turned} parts were`} turned a quarter to fit better.`);
+                lines.push(turned === 1 && parts === 1 ? t('cut.lay.turned_it') : t('cut.lay.turned', { count: turned }));
             }
             if (plates === 2) {
-                lines.push('The second plate is beside the first.');
+                lines.push(t('cut.lay.second'));
             } else if (plates > 2) {
-                lines.push(`The other ${plates - 1} plates are beside the first.`);
+                lines.push(t('cut.lay.others', { count: plates - 1 }));
             }
             if (parts > 1 && plates > 1) {
-                lines.push(`To print, export as 3MF with Each part its own object ticked: you get ${plates} files, one per plate, to open and print one at a time.`);
+                lines.push(t('cut.lay.export_plates', { count: plates }));
             } else if (parts > 1) {
-                lines.push('To print, export as 3MF with Each part its own object ticked, so your slicer can move each part on its own.');
+                lines.push(t('cut.lay.export'));
             }
-            lines.push('Undo puts the parts back where they were.');
+            lines.push(t('cut.lay.undo'));
             return { status, kind: 'ok', notes: [], lines };
         },
 
@@ -837,21 +861,19 @@
     const app = () => window.meshwright || {};
     const setStatus = (...a) => (app().setStatus || (() => {}))(...a);
     const REMEMBER = 'meshwright.cut';
-    const MISSING = 'This copy of Meshwright cannot cut yet: its desktop part is older than this window. '
-        + 'Close Meshwright and run install.bat again to bring both up to date.';
-    const MISSING_FIT = 'This copy of Meshwright cannot fit a model to a printer yet: its desktop part is older '
-        + 'than this window. Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING = () => t('cut.missing');
+    const MISSING_FIT = () => t('cut.missing_fit');
 
     /* What each button does while it works, and where its refusal is said. */
     const RUNS = {
-        cut: { button: 'btnCut', doing: 'Cutting…', status: 'Cutting the model…', error: 'cutError',
-            stopped: 'Cutting stopped', failed: 'The cut did not work. Nothing was changed.' },
-        flat: { button: 'btnCutFlat', doing: 'Cutting…', status: 'Cutting a flat bottom…', error: 'cutFlatError',
-            stopped: 'Cutting stopped', failed: 'The cut did not work. Nothing was changed.' },
-        fit: { button: 'btnCutFit', doing: 'Cutting…', status: 'Cutting the model to fit the printer…', error: 'cutFitError',
-            stopped: 'Cutting stopped', failed: 'The cut did not work. Nothing was changed.' },
-        layout: { button: 'btnLayOut', doing: 'Laying out…', status: 'Laying out the parts…', error: 'cutFitError',
-            stopped: 'Laying out stopped', failed: 'The parts could not be laid out. Nothing was changed.' },
+        cut: { button: 'btnCut', get doing() { return t('cut.run.cutting'); }, get status() { return t('cut.run.cutting_model'); },
+            error: 'cutError', get stopped() { return t('cut.run.cut_stopped'); }, get failed() { return t('cut.run.cut_failed'); } },
+        flat: { button: 'btnCutFlat', get doing() { return t('cut.run.cutting'); }, get status() { return t('cut.run.cutting_flat'); },
+            error: 'cutFlatError', get stopped() { return t('cut.run.cut_stopped'); }, get failed() { return t('cut.run.cut_failed'); } },
+        fit: { button: 'btnCutFit', get doing() { return t('cut.run.cutting'); }, get status() { return t('cut.run.cutting_fit'); },
+            error: 'cutFitError', get stopped() { return t('cut.run.cut_stopped'); }, get failed() { return t('cut.run.cut_failed'); } },
+        layout: { button: 'btnLayOut', get doing() { return t('cut.run.laying'); }, get status() { return t('cut.run.laying_parts'); },
+            error: 'cutFitError', get stopped() { return t('cut.run.lay_stopped'); }, get failed() { return t('cut.run.lay_failed'); } },
     };
 
     function bridge(name) {
@@ -957,7 +979,7 @@
         try {
             res = await fn(normal, offset);
         } catch (e) {
-            res = { success: false, error: `The cut could not be measured: ${e && e.message ? e.message : e}.` };
+            res = { success: false, error: t('cut.measure_error', { error: e && e.message ? e.message : e }) };
         }
         if (mine !== ch.seq) return;                    // the card started over meanwhile
         ch.inflight = false;
@@ -966,7 +988,7 @@
         if (!res || res.stale) { ch.asked = ''; return; } // its tab was left; showing it again asks again
         if (!res.success) {
             if (logic.fits(key, ch.wanted)) {
-                ch.answer = { key, error: res.error || 'The cut could not be measured. Try again.' };
+                ch.answer = { key, error: res.error || t('cut.measure_failed') };
                 renderLines();
             } else send(kind);
             return;
@@ -1063,7 +1085,7 @@
         try {
             res = await fn(printerId, null, null, unit);
         } catch (e) {
-            res = { success: false, error: `The size could not be checked: ${e && e.message ? e.message : e}. Try again.` };
+            res = { success: false, error: t('cut.plan_error', { error: e && e.message ? e.message : e }) };
         }
         if (mine !== fit.seq) return;                   // the card started over meanwhile
         fit.inflight = false;
@@ -1071,7 +1093,7 @@
         if (!res || res.stale) { fit.asked = ''; return; } // its tab was left; showing it again asks again
         if (!logic.fits(key, fit.wanted)) { sendFit(); return; }   // the printer changed meanwhile
         fit.answer = res.success ? { key, res }
-            : { key, error: res.error || 'The size could not be checked against your printer. Try again.' };
+            : { key, error: res.error || t('cut.plan_failed') };
         renderFit();
     }
 
@@ -1133,8 +1155,8 @@
             b.setAttribute('aria-checked', on ? 'true' : 'false');
             b.tabIndex = on ? 0 : -1;
         });
-        $('cutPosLabel').textContent = `${d.position} (mm)`;
-        $('cutPosNum').setAttribute('aria-label', `${d.position}, in millimetres`);
+        $('cutPosLabel').textContent = t('cut.pos.label', { position: d.position });
+        $('cutPosNum').setAttribute('aria-label', t('cut.pos.aria', { position: d.position }));
         const options = logic.keepOptions(d.key);
         $('cutKeepAboveText').textContent = options[1].label;
         $('cutKeepBelowText').textContent = options[2].label;
@@ -1150,7 +1172,7 @@
                 slider.value = String(position);
                 // Never under the fingers of someone typing: their change event writes it.
                 if (document.activeElement !== box) box.value = logic.mm(position);
-                slider.setAttribute('aria-valuetext', `${logic.mm(position)} mm from the ${dir().from}`);
+                slider.setAttribute('aria-valuetext', t('cut.pos.valuetext', { mm: logic.shown(position), from: dir().from }));
             }
         }
         const FL = lengthOf('across');
@@ -1161,7 +1183,7 @@
         if (h > 0) {
             $('cutFlat').value = String(h);
             if (document.activeElement !== $('cutFlatNum')) $('cutFlatNum').value = logic.mm(h);
-            $('cutFlat').setAttribute('aria-valuetext', `${logic.mm(h)} mm off the bottom`);
+            $('cutFlat').setAttribute('aria-valuetext', t('cut.flat.valuetext', { mm: logic.shown(h) }));
         }
         if (document.activeElement !== $('cutGap')) $('cutGap').value = logic.mm(prefs.gap);
         const k = document.querySelector(`input[name="cutKeep"][value="${prefs.keep}"]`);
@@ -1184,10 +1206,10 @@
         });
         $('cutJoinHint').textContent = logic.joinHint({ join: prefs.join, keep: prefs.keep, dir: prefs.dir });
         $('cutJoinMore').classList.toggle('hidden', !both || prefs.join === 'none');
-        $('cutJoinKeyText').textContent = `Add a smaller key ${JOIN_WORD[prefs.join] || 'pin'} so they only fit one way`;
+        $('cutJoinKeyText').textContent = t(`cut.join.key_${joinKey(prefs.join)}`);
         // A ball turns anyway: there is nothing to key.
         $('cutJoinKey').closest('label').classList.toggle('hidden', prefs.join === 'ball');
-        $('cutJoinClear').placeholder = logic.clearanceEmpty(printerNow(), prefs.join, keptGaps);
+        $('cutJoinClear').placeholder = local(logic.clearanceEmpty(printerNow(), prefs.join, keptGaps));
         renderLabel();
     }
 
@@ -1225,12 +1247,12 @@
         const ch = channels.cut;
         const L = lengthOf(dir().key);
         const problem = position != null && L > 0 ? logic.positionProblem(position, L, dir().key) : '';
-        if (!hasModel()) said = { text: 'Open a model to cut it.', kind: '' };
-        else if (missing) said = { text: MISSING, kind: 'warn' };
+        if (!hasModel()) said = { text: t('cut.open_model'), kind: '' };
+        else if (missing) said = { text: MISSING(), kind: 'warn' };
         else if (problem) said = { text: problem, kind: 'warn' };
         else if (ch.answer && ch.answer.error) said = { text: ch.answer.error, kind: 'warn' };
         else if (ch.answer && ch.answer.res) said = logic.cutLine(ch.answer.res, dir().key);
-        else if (isOpen()) said = { text: 'Measuring the model…', kind: '' };
+        else if (isOpen()) said = { text: t('cut.measuring'), kind: '' };
         cutLine.textContent = said.text;
         cutLine.className = `cut-line${said.kind ? ` ${said.kind}` : ''}`;
         cutLine.classList.toggle('pending', !problem && !!ch.answer && !logic.fits(ch.answer.key, ch.wanted));
@@ -1241,12 +1263,12 @@
         const fl = channels.flat;
         let flat = { text: '', note: '', kind: '' };
         const top = logic.flatMax(lengthOf('across'));
-        if (!hasModel()) flat = { text: 'Open a model to give it a flat bottom.', note: '', kind: '' };
-        else if (missing) flat = { text: MISSING, note: '', kind: 'warn' };
-        else if (lengthOf('across') > 0 && top < FLAT_MIN) flat = { text: 'This model is too thin to cut a flat bottom off it.', note: '', kind: 'warn' };
+        if (!hasModel()) flat = { text: t('cut.flat.open_model'), note: '', kind: '' };
+        else if (missing) flat = { text: MISSING(), note: '', kind: 'warn' };
+        else if (lengthOf('across') > 0 && top < FLAT_MIN) flat = { text: t('cut.flat.too_thin'), note: '', kind: 'warn' };
         else if (fl.answer && fl.answer.error) flat = { text: fl.answer.error, note: '', kind: 'warn' };
         else if (fl.answer && fl.answer.res) flat = logic.flatLine(fl.answer.res);
-        else if (isOpen()) flat = { text: 'Measuring the bottom…', note: '', kind: '' };
+        else if (isOpen()) flat = { text: t('cut.flat.measuring'), note: '', kind: '' };
         flatLine.textContent = flat.text;
         flatLine.className = `cut-line${flat.kind ? ` ${flat.kind}` : ''}`;
         flatLine.classList.toggle('pending', !!fl.answer && !logic.fits(fl.answer.key, fl.wanted));
@@ -1306,8 +1328,8 @@
         const record = hasModel() ? madeNow() : null;
         let said = { text: '', note: '', kind: '' };
         let noPrinter = false;
-        if (!hasModel()) said = { text: 'Open a model to fit it to your printer.', note: '', kind: '' };
-        else if (missing) said = { text: MISSING_FIT, note: '', kind: 'warn' };
+        if (!hasModel()) said = { text: t('cut.fit.open_model'), note: '', kind: '' };
+        else if (missing) said = { text: MISSING_FIT(), note: '', kind: 'warn' };
         else if (record) said = logic.recordLine(record);
         else if (fit.answer && fit.answer.error) {
             noPrinter = logic.needsPrinter(fit.answer.error);
@@ -1315,7 +1337,7 @@
             said = noPrinter ? { text: logic.printerLine(fit.answer.error), note: '', kind: '' }
                 : { text: fit.answer.error, note: '', kind: 'warn' };
         } else if (fit.answer && fit.answer.res) said = logic.planLine(fit.answer.res);
-        else if (isOpen()) said = { text: 'Checking the size against your printer…', note: '', kind: '' };
+        else if (isOpen()) said = { text: t('cut.fit.checking'), note: '', kind: '' };
         line.textContent = said.text;
         line.className = `cut-line${said.kind ? ` ${said.kind}` : ''}`;
         line.classList.toggle('pending', !record && !!fit.answer && !logic.fits(fit.answer.key, fit.wanted));
@@ -1326,7 +1348,7 @@
         const pick = $('btnFitPrinter');
         const canPick = !!(window.meshwrightPrinter && window.meshwrightPrinter.goTo);
         pick.classList.toggle('hidden', !hasModel() || missing || !canPick);
-        pick.textContent = noPrinter || !printerNow().id ? 'Choose your printer' : 'Change printer';
+        pick.textContent = noPrinter || !printerNow().id ? t('cut.fit.choose_printer') : t('common.change_printer');
         renderFitButtons();
     }
 
@@ -1355,7 +1377,7 @@
         box.innerHTML = '';
         box.appendChild(el('span', null, message));
         if (logic.suggestsRepair(message) && $('btnRepair')) {
-            const b = el('button', 'btn small', 'Go to Repair');
+            const b = el('button', 'btn small', t('plinth.go_repair'));
             b.type = 'button';
             b.addEventListener('click', () => {
                 if (window.meshwrightPanel) window.meshwrightPanel.reveal($('btnRepair'));
@@ -1382,7 +1404,7 @@
         said.lines.forEach((line, i) => box.appendChild(el('div', i === 0 ? 'cut-result-line' : 'cut-result-line muted', line)));
         for (const note of said.notes) {
             const n = el('div', 'print-doubt cut-result-note');
-            n.appendChild(el('strong', null, 'Check this. '));
+            n.appendChild(el('strong', null, `${t('figure.check_this')} `));
             n.appendChild(document.createTextNode(note));
             box.appendChild(n);
         }
@@ -1399,8 +1421,8 @@
         if (checking || !app().toast) return;
         checking = true;
         app().toast('cut-after', {
-            kind: 'busy', sticky: true, title: 'Checking the cut model',
-            body: 'Measuring it again and redrawing the view. A large model takes a little while.',
+            kind: 'busy', sticky: true, title: t('cut.checking_title'),
+            body: t('figure.checking_body'),
         });
         setTimeout(() => { if (checking) document.body.classList.add('working'); }, 0);
     }
@@ -1429,7 +1451,7 @@
         try {
             res = await api()[call](...args);
         } catch (e) {
-            res = { success: false, error: `${how.stopped}: ${e && e.message ? e.message : e}. Nothing was changed.` };
+            res = { success: false, error: t('cut.run.stopped_error', { what: how.stopped, error: e && e.message ? e.message : e }) };
         } finally {
             busy = false;
             stopChecking();
@@ -1450,7 +1472,7 @@
                 // "The model already fits the …: nothing to cut." / "The parts are already laid out."
                 showResult({ lines: [res.reason], notes: [] });
                 setStatus(res.reason, 'ok', 4000);
-            } else setStatus('Nothing to change', 'ok', 2500);
+            } else setStatus(t('weld.nothing'), 'ok', 2500);
             return;
         }
         // A new shape: the cut starts again from halfway along it.

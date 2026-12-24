@@ -33,7 +33,12 @@
     const WALL_TOLERANCE = 0.05;          // the thinnest wall may be this share under the one asked for
     const UNITS = ['mm', 'cm', 'in'];
     const RANGES = { wall: WALL, drain: DRAIN };
-    const WHAT = { wall: 'a wall', drain: 'a drain hole size' };
+    const t = (key, params) => window.t(key, params);
+    // What a box wrong says, for each box: typed not a number, or out of range.
+    const SIZE_WRONG = {
+        wall: { type: r => t('hollow.err.wall_type', r), range: r => t('hollow.err.wall_range', r) },
+        drain: { type: r => t('hollow.err.drain_type', r), range: r => t('hollow.err.drain_range', r) },
+    };
     // Steps after which the model is hollow, and steps that start it afresh
     // (MeshService._hollowed_already).
     const HOLLOWING = new Set(['hollow', 'add_drain']);
@@ -41,9 +46,9 @@
 
     const trim = text => text.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
     const round1 = v => Math.round(v * 10) / 10;
-    const group = (n, digits = 0) => Number(n).toLocaleString('en-GB',
-        { minimumFractionDigits: digits, maximumFractionDigits: digits });
-    const plural = (n, one, many) => `${n} ${Number(n) === 1 ? one : (many || `${one}s`)}`;
+    const group = (n, digits = 0) => window.meshwrightI18n.number(Number(n), digits);
+    /* A number as written for a box ("1.5"), with the language's own decimal mark. */
+    const local = v => String(v).replace('.', window.meshwrightI18n.number(1.5, 1).charAt(1));
     const costLogic = () => (typeof window !== 'undefined' && window.meshwrightCost && window.meshwrightCost.logic) || null;
 
     const logic = {
@@ -52,14 +57,14 @@
         /* A number typed in a box: '' and anything not a number are NaN; a comma is a point. */
         parse(text) {
             if (typeof text === 'number') return text;
-            const t = String(text == null ? '' : text).trim().replace(',', '.');
-            return t === '' ? NaN : Number(t);
+            const typed = String(text == null ? '' : text).trim().replace(',', '.');
+            return typed === '' ? NaN : Number(typed);
         },
 
         /* 'resin' or 'fdm' as Print check names it; '' when no printer is chosen. */
         technology(value) {
-            const t = String(value || '').toLowerCase();
-            return t === 'resin' ? 'resin' : t ? 'fdm' : '';
+            const tech = String(value || '').toLowerCase();
+            return tech === 'resin' ? 'resin' : tech ? 'fdm' : '';
         },
 
         /* Export's "Model made in", made safe: mm, cm or in. */
@@ -83,16 +88,17 @@
         /* A wall or drain hole box ('wall' or 'drain'): {ok, value, error}. Empty is the usual. */
         size(value, which) {
             const range = RANGES[which] || WALL;
-            const what = WHAT[which] || 'a wall';
+            const wrong = SIZE_WRONG[which] || SIZE_WRONG.wall;
+            const span = () => ({ min: local(range.min), max: local(range.max) });
             if (value == null || (typeof value === 'string' && value.trim() === '')) {
                 return { ok: true, value: range.fallback, error: '' };
             }
             const v = logic.parse(value);
             if (!Number.isFinite(v)) {
-                return { ok: false, value: range.fallback, error: `Type ${what} in millimetres, from ${range.min} to ${range.max}.` };
+                return { ok: false, value: range.fallback, error: wrong.type(span()) };
             }
             if (v < range.min - 1e-9 || v > range.max + 1e-9) {
-                return { ok: false, value: range.fallback, error: `Choose ${what} from ${range.min} to ${range.max} mm.` };
+                return { ok: false, value: range.fallback, error: wrong.range(span()) };
             }
             return { ok: true, value: round1(v), error: '' };
         },
@@ -131,7 +137,7 @@
             const finite = a => a.length === 3 && a.every(Number.isFinite);
             const length = finite(n) ? Math.hypot(n[0], n[1], n[2]) : 0;
             if (!finite(p) || !(length > 1e-9)) {
-                return { ok: false, error: 'That click missed the model. Click on the model itself, where you want the hole.' };
+                return { ok: false, error: t('hollow.err.missed') };
             }
             const d = logic.size(drain, 'drain');
             if (!d.ok) return { ok: false, error: d.error };
@@ -171,22 +177,18 @@
         /* Beside the controls when the printer in Print check is not a resin printer. */
         printerNote(technology) {
             if (logic.technology(technology) !== 'fdm') return '';
-            return 'Your printer in Print check prints with filament. Hollowing is for resin printers: for filament, '
-                + 'the slicer already fills the inside with sparse infill. You can still hollow the model, '
-                + 'for example to print it on a resin printer.';
+            return t('hollow.printer_note');
         },
 
         /* The line above the buttons: {text, warn}. */
         stateLine({ hasModel = false, bridge = true, hollow = null, picking = false } = {}) {
-            if (!hasModel) return { text: 'Open a model to hollow it.', warn: false };
-            if (!bridge) return { text: MISSING_TEXT, warn: true };
+            if (!hasModel) return { text: t('hollow.open_model'), warn: false };
+            if (!bridge) return { text: MISSING_TEXT(), warn: true };
             if (picking) {
-                return { text: 'Click on the model where you want the hole. Each hole is one Undo step. '
-                    + 'Press Esc or Done adding holes when you have finished.', warn: false };
+                return { text: t('hollow.picking'), warn: false };
             }
             if (hollow === true) {
-                return { text: 'The model is hollow. To change the wall, Undo the hollowing and hollow it again. '
-                    + 'To add another drain hole, press Add a drain hole.', warn: false };
+                return { text: t('hollow.is_hollow'), warn: false };
             }
             return { text: '', warn: false };
         },
@@ -194,23 +196,23 @@
         /* The Hollow button: {label, title, disabled}. `nothing`: the saving worked out for
            these settings says there is nothing to hollow (its note). */
         hollowButton({ busy = '', hollow = null, nothing = '' } = {}) {
-            if (busy === 'hollow') return { label: 'Hollowing…', title: 'Hollowing the model.', disabled: true };
+            if (busy === 'hollow') return { label: t('hollow.btn.hollowing'), title: t('hollow.btn.hollowing_tip'), disabled: true };
             if (hollow === true) {
-                return { label: 'Hollow', disabled: true,
-                    title: 'The model is hollow already. To change the wall, Undo the hollowing and hollow it again.' };
+                return { label: t('hollow.btn.hollow'), disabled: true,
+                    title: t('hollow.btn.already_tip') };
             }
-            if (nothing) return { label: 'Hollow', title: nothing, disabled: true };
-            return { label: 'Hollow', disabled: !!busy,
-                title: 'Hollows the model, with its drain holes. Undo puts it back solid.' };
+            if (nothing) return { label: t('hollow.btn.hollow'), title: nothing, disabled: true };
+            return { label: t('hollow.btn.hollow'), disabled: !!busy,
+                title: t('hollow.btn.hollow_tip') };
         },
 
         previewLabel(busy) {
-            return busy === 'preview' ? 'Working it out…' : 'Work out saving';
+            return busy === 'preview' ? t('hollow.btn.working') : t('hollow.btn.preview');
         },
 
         drainLabel({ picking = false, busy = '' } = {}) {
-            if (busy === 'drain') return 'Drilling the hole…';
-            return picking ? 'Done adding holes' : 'Add a drain hole';
+            if (busy === 'drain') return t('hollow.btn.drilling');
+            return picking ? t('hollow.btn.done_holes') : t('hollow.btn.add_hole');
         },
 
         /* ---------- numbers ---------- */
@@ -221,13 +223,19 @@
             return trim(v.toFixed(Math.abs(v) < 10 ? 2 : 1));
         },
 
+        /* logic.mm as the person reads it: "1,98" in Russian. Boxes keep logic.mm. */
+        shown(value) {
+            const text = logic.mm(value);
+            return text === '?' ? text : local(text);
+        },
+
         /* "4.2 ml", "38 ml", "1,250 ml": as Cost and time says them. */
         ml(value) {
             const c = costLogic();
             if (c) return c.ml(value);
             const v = Number(value);
             if (!Number.isFinite(v)) return '?';
-            return `${group(v, v < 10 ? 1 : 0)} ml`;
+            return t('hollow.ml', { n: group(v, v < 10 ? 1 : 0) });
         },
 
         /* Money as Cost and time says it: "£1.20". */
@@ -249,55 +257,54 @@
             const note = typeof s.note === 'string' ? s.note.trim() : '';
             const warning = typeof s.cup_warning === 'string' ? s.cup_warning.trim() : '';
             if (!cavities) {
-                const said = note || 'There is nothing to hollow in this model at this wall. Try a thinner wall, or print it solid.';
+                const said = note || t('hollow.sum.nothing');
                 return { lines: [said], warning, nothing: said, status: said };
             }
             const share = Math.round((Number(s.saved_share) || 0) * 100);
-            let first = `${done ? 'Hollowed. It now uses' : 'Uses'} ${logic.ml(s.hollow_ml)} instead of ${logic.ml(s.solid_ml)}, `
-                + `before supports: saves ${logic.ml(s.saved_ml)} (${share}%)`;
+            const uses = { hollow: logic.ml(s.hollow_ml), solid: logic.ml(s.solid_ml), saved: logic.ml(s.saved_ml), share };
+            let first = done ? t('hollow.sum.uses_done', uses) : t('hollow.sum.uses', uses);
             const worth = s.saved_cost != null ? logic.money(s.saved_cost, symbol) : '';
             if (worth) {
                 const per = Number(price) > 0 ? logic.money(price, symbol) : '';
-                first += `, about ${worth} of resin${per ? ` at ${per} a litre` : ''}`;
+                first += per ? t('hollow.sum.worth_per', { worth, per }) : t('hollow.sum.worth', { worth });
             }
-            first += done ? '. Undo puts it back solid.' : '.';
+            first += done ? t('hollow.sum.undo_solid') : '.';
             const lines = [first];
-            let wall = `Thinnest wall: ${logic.mm(s.thinnest_mm)} mm`;
             const asked = Number(s.wall_mm), thinnest = Number(s.thinnest_mm);
-            if (Number.isFinite(asked) && Number.isFinite(thinnest) && Math.abs(asked - thinnest) >= 0.05) {
-                wall += ` (you asked for ${logic.mm(asked)} mm)`;
-            }
-            lines.push(`${wall}.`);
+            lines.push(Number.isFinite(asked) && Number.isFinite(thinnest) && Math.abs(asked - thinnest) >= 0.05
+                ? t('hollow.sum.wall_asked', { mm: logic.shown(s.thinnest_mm), asked: logic.shown(asked) })
+                : t('hollow.sum.wall', { mm: logic.shown(s.thinnest_mm) }));
             const holes = Number(s.holes) || 0;
-            let count = `${plural(cavities, 'hollow')} inside, `;
+            const inside = t('hollow.sum.hollows', { count: cavities });
+            let count;
             if (done) {
-                count += `drained by ${plural(holes, 'hole')}`;
-                if (Number(s.drain_mm) > 0) count += ` ${logic.mm(s.drain_mm)} mm across`;
-                count += '.';
+                const drained = t('hollow.sum.holes', { count: holes });
+                count = Number(s.drain_mm) > 0
+                    ? t('hollow.sum.drained_across', { inside, holes: drained, mm: logic.shown(s.drain_mm) })
+                    : t('hollow.sum.drained', { inside, holes: drained });
                 const plugs = Number(s.plugs) || 0;
-                if (plugs) count += ` ${plural(plugs, 'plug')} stand${plugs === 1 ? 's' : ''} beside the model, to glue in after curing.`;
+                if (plugs) count += ' ' + t('hollow.sum.plugs', { count: plugs });
             } else {
-                count += `with ${plural(holes, 'drain hole')}.`;
+                count = t('hollow.sum.with_holes', { inside, holes: t('hollow.sum.drain_holes', { count: holes }) });
             }
             lines.push(count);
             const buried = Number(s.buried) || 0;
             if (buried) {
-                lines.push(`${plural(buried, 'part')} hidden inside the model ${done ? (buried === 1 ? 'was' : 'were') : (buried === 1 ? 'is' : 'are')} `
-                    + `taken out: in the hollow ${buried === 1 ? 'it' : 'they'} would be loose.`);
+                lines.push(done ? t('hollow.sum.buried_done', { count: buried }) : t('hollow.sum.buried', { count: buried }));
             }
-            const status = done ? `Hollowed: saves ${logic.ml(s.saved_ml)} of resin` : `Hollowing would save ${logic.ml(s.saved_ml)} of resin`;
+            const status = done ? t('hollow.sum.status_done', { ml: logic.ml(s.saved_ml) }) : t('hollow.sum.status', { ml: logic.ml(s.saved_ml) });
             return { lines, warning, nothing: '', status };
         },
 
         /* Said after a drain hole is made: {lines, status}. */
         drainSummary(d) {
             const s = d || {};
-            let first = `Drain hole made, ${logic.mm(s.drain_mm)} mm across`;
-            if (Number(s.depth_mm) > 0) first += `, through a ${logic.mm(s.depth_mm)} mm wall`;
-            first += '. Undo takes it back.';
+            const first = Number(s.depth_mm) > 0
+                ? t('hollow.drain_made_wall', { mm: logic.shown(s.drain_mm), wall: logic.shown(s.depth_mm) })
+                : t('hollow.drain_made', { mm: logic.shown(s.drain_mm) });
             const lines = [first];
-            if (s.plug) lines.push('Its plug stands beside the model, to glue in after curing.');
-            return { lines, status: 'Drain hole made' };
+            if (s.plug) lines.push(t('hollow.drain_plug'));
+            return { lines, status: t('hollow.drain_status') };
         },
 
         /* An engine refusal in words, or `fallback`. */
@@ -328,8 +335,7 @@
         },
     };
 
-    const MISSING_TEXT = 'This copy of Meshwright cannot hollow a model yet: its desktop part is older than this window. '
-        + 'Close Meshwright and run install.bat again to bring both up to date.';
+    const MISSING_TEXT = () => t('hollow.missing');
 
     /* ================================================================ the card */
     if (typeof document === 'undefined') {
@@ -462,8 +468,8 @@
         preview.disabled = !can || !!busy || hollow === true || !bridge('hollow_preview');
         preview.textContent = logic.previewLabel(busy);
         preview.title = hollow === true
-            ? 'The model is hollow already.'
-            : 'Works out how much resin hollowing would save. Changes nothing.';
+            ? t('hollow.preview_already')
+            : t('hollow.preview_tip');
 
         const nothing = shown && shown.kind === 'preview' && shownHolds() ? shown.nothing : '';
         const b = logic.hollowButton({ busy, hollow, nothing });
@@ -478,8 +484,8 @@
         drain.setAttribute('aria-pressed', picking ? 'true' : 'false');
         drain.classList.toggle('active', picking);
         drain.title = hollow === false
-            ? 'Hollow the model first. It makes its own drain holes, and you can add more after.'
-            : picking ? 'Stop adding drain holes.' : 'Then click on the model where you want another drain hole.';
+            ? t('hollow.drain_first_tip')
+            : picking ? t('hollow.drain_stop_tip') : t('hollow.drain_tip');
     }
 
     /* ---------- errors and results ---------- */
@@ -510,10 +516,10 @@
         const action = logic.errorAction(message);
         let b = null;
         if (action === 'repair' && $('btnRepair')) {
-            b = el('button', 'btn small', 'Go to Repair');
+            b = el('button', 'btn small', t('hollow.go_repair'));
             b.addEventListener('click', () => goTo('cardRepair', 'btnRepair'));
         } else if (action === 'stand' && $('cardStand')) {
-            b = el('button', 'btn small', 'Go to Stand for printing');
+            b = el('button', 'btn small', t('hollow.go_stand'));
             b.addEventListener('click', () => goTo('cardStand'));
         }
         if (!b) return null;
@@ -538,7 +544,7 @@
         if (said.warning) {
             // Cut's idiom for something to look at before printing.
             const n = el('div', 'print-doubt cut-result-note');
-            n.appendChild(el('strong', null, 'Check this. '));
+            n.appendChild(el('strong', null, t('hollow.check_this') + ' '));
             n.appendChild(document.createTextNode(said.warning));
             const act = actionFor(said.warning);
             if (act) n.appendChild(act);
@@ -557,8 +563,8 @@
         checking = true;
         app().toast('hollow-after', {
             kind: 'busy', sticky: true,
-            title: busy === 'drain' ? 'Checking the model with its new hole' : 'Checking the hollowed model',
-            body: 'Measuring it again and redrawing the view. A large model takes a little while.',
+            title: busy === 'drain' ? t('hollow.checking_hole') : t('hollow.checking_hollow'),
+            body: t('hollow.checking_body'),
         });
         setTimeout(() => { if (checking) document.body.classList.add('working'); }, 0);
     }
@@ -574,7 +580,7 @@
     async function preview() {
         if (busy || !hasModel()) return;
         const fn = bridge('hollow_preview');
-        if (!fn) { showError(MISSING_TEXT); return; }
+        if (!fn) { showError(MISSING_TEXT()); return; }
         const v = logic.previewArgs({ wall: $('hollowWall').value, unit: unitNow(), price: priceNow(), holes: prefs.holes });
         clearError();
         clearResult();
@@ -582,19 +588,19 @@
         const key = previewKeyNow();
         busy = 'preview';
         render();
-        setStatus('Working out what hollowing would save…');
+        setStatus(t('hollow.status.working'));
         let res = null;
         try {
             res = await fn(...v.args);
         } catch (e) {
-            res = { success: false, error: `The saving could not be worked out: ${e && e.message ? e.message : e}.` };
+            res = { success: false, error: t('hollow.err.preview_error', { error: e && e.message ? e.message : e }) };
         } finally {
             busy = '';
             render();
         }
         if (res && res.stale) { setStatus('', 'ok'); return; }
         if (!res || !res.success) {
-            const why = logic.errorText(res, 'The saving could not be worked out. Nothing was changed.');
+            const why = logic.errorText(res, t('hollow.err.preview_failed'));
             setStatus(why, 'error', 9000);
             showError(why);
             return;
@@ -610,7 +616,7 @@
     async function hollow() {
         if (busy || !hasModel()) return;
         const fn = bridge('hollow_model');
-        if (!fn) { showError(MISSING_TEXT); return; }
+        if (!fn) { showError(MISSING_TEXT()); return; }
         const price = priceNow();
         const v = logic.hollowArgs({ wall: $('hollowWall').value, drain: $('hollowDrain').value, holes: prefs.holes,
             plugs: $('hollowPlugs').checked, unit: unitNow(), price });
@@ -619,12 +625,12 @@
         clearResult();
         busy = 'hollow';
         render();
-        setStatus('Hollowing the model…');
+        setStatus(t('hollow.status.hollowing'));
         let res = null;
         try {
             res = await fn(...v.args);
         } catch (e) {
-            res = { success: false, error: `The model could not be hollowed: ${e && e.message ? e.message : e}.` };
+            res = { success: false, error: t('hollow.err.hollow_error', { error: e && e.message ? e.message : e }) };
         } finally {
             stopChecking();
             busy = '';
@@ -632,7 +638,7 @@
         }
         if (res && res.stale) { setStatus('', 'ok'); return; }     // finished after its tab was left: tabs.js keeps it there
         if (!res || !res.success) {
-            const why = logic.errorText(res, 'The model could not be hollowed. Nothing was changed.');
+            const why = logic.errorText(res, t('hollow.err.hollow_failed'));
             setStatus(why, 'error', 9000);
             showError(why);
             return;
@@ -650,11 +656,11 @@
     function startPicking() {
         const v = viewer();
         if (!v || typeof v.setPointPicker !== 'function') {
-            showError('This window cannot place a hole by clicking yet. Close Meshwright and run install.bat again to bring it up to date.');
+            showError(t('hollow.err.no_picker'));
             return;
         }
         if (typeof v.brushActive === 'function' && v.brushActive()) {
-            showError('The colour brush is on, so a click would paint. Turn the brush off in Colour printing, then press Add a drain hole again.');
+            showError(t('hollow.err.brush_on'));
             return;
         }
         clearError();
@@ -662,7 +668,7 @@
         // Something else placed with a click (a cut being drawn) takes over: placing stops.
         v.setPointPicker(onPick, () => { picking = false; render(); });
         render();
-        setStatus('Click on the model where you want the drain hole', 'ok', 5000);
+        setStatus(t('hollow.status.click'), 'ok', 5000);
     }
 
     function stopPicking(quiet) {
@@ -670,25 +676,25 @@
         picking = false;
         const v = viewer();
         if (v && typeof v.setPointPicker === 'function') v.setPointPicker(null);
-        if (!quiet) setStatus('Finished adding drain holes', 'ok', 2500);
+        if (!quiet) setStatus(t('hollow.status.finished'), 'ok', 2500);
         render();
     }
 
     async function onPick(pick) {
         if (!picking || busy || !hasModel()) return;
         const fn = bridge('add_drain_hole');
-        if (!fn) { showError(MISSING_TEXT); return; }
+        if (!fn) { showError(MISSING_TEXT()); return; }
         const v = logic.drainArgs(pick, { drain: $('hollowDrain').value, plug: $('hollowPlugs').checked, unit: unitNow() });
         clearError();
         if (!v.ok) { showError(v.error); return; }
         busy = 'drain';
         render();
-        setStatus('Drilling the drain hole…');
+        setStatus(t('hollow.status.drilling'));
         let res = null;
         try {
             res = await fn(...v.args);
         } catch (e) {
-            res = { success: false, error: `The drain hole could not be made: ${e && e.message ? e.message : e}.` };
+            res = { success: false, error: t('hollow.err.drain_error', { error: e && e.message ? e.message : e }) };
         } finally {
             stopChecking();
             busy = '';
@@ -696,7 +702,7 @@
         }
         if (res && res.stale) { setStatus('', 'ok'); return; }
         if (!res || !res.success) {
-            const why = logic.errorText(res, 'The drain hole could not be made. Nothing was changed.');
+            const why = logic.errorText(res, t('hollow.err.drain_failed'));
             setStatus(why, 'error', 9000);
             showError(why);
             return;

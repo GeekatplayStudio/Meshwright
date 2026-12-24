@@ -13,6 +13,7 @@
  * The level logic is pure and exposed as window.meshwrightResources.logic for
  * tests/test_resources.cjs.
  */
+/* global t */   // i18n.js: the window's words in the language in use
 (function () {
     'use strict';
 
@@ -53,10 +54,19 @@
         cpuSustained: Object.freeze({ warn: 50, bad: 85 }),
     });
     const RANK = { none: 0, ok: 1, warn: 2, bad: 3 };
-    const WORDS = { none: 'not measured yet', ok: 'light', warn: 'heavy', bad: 'very heavy' };
+    const word = level => ({
+        none: () => t('resources.word.none'), ok: () => t('resources.word.ok'),
+        warn: () => t('resources.word.warn'), bad: () => t('resources.word.bad'),
+    }[level])();
 
     const finite = v => typeof v === 'number' && Number.isFinite(v);
-    const pct = (share, digits = 0) => `${(share * 100).toFixed(digits)}%`;
+    // English writes its numbers as it always has; another language through i18n.js.
+    const words = () => (typeof window !== 'undefined' && window.meshwrightI18n) || null;
+    const english = () => !words() || words().language() === 'en';
+    const dec = (x, digits = 0) => (english() ? Number(x).toFixed(digits) : words().number(x, digits));
+    const percentOf = (x, digits = 0) => (english() ? `${Number(x).toFixed(digits)}%` : words().percent(x, digits));
+    const whole = n => (english() ? Number(n).toLocaleString() : words().number(n));
+    const pct = (share, digits = 0) => percentOf(share * 100, digits);
 
     const logic = {
         THRESHOLDS,
@@ -65,10 +75,10 @@
         bytes(n) {
             if (!finite(n) || n < 0) return '–';
             const mb = n / 1048576;
-            if (mb < 1) return '< 1 MB';
-            if (mb < 1024) return `${Math.round(mb)} MB`;
+            if (mb < 1) return t('resources.under_mb');
+            if (mb < 1024) return t('resources.mb', { value: dec(Math.round(mb)) });
             const gb = mb / 1024;
-            return `${gb < 10 ? gb.toFixed(1) : Math.round(gb)} GB`;
+            return t('resources.gb', { value: gb < 10 ? dec(gb, 1) : dec(Math.round(gb)) });
         },
 
         /* One measure against its lines. `lowerIsWorse` for free memory. */
@@ -82,7 +92,7 @@
            with every measure that could be judged and what it said, worst first. */
         level(reading, thresholds = THRESHOLDS) {
             if (!reading || !reading.ready || reading.available === false || !reading.ram) {
-                return { level: 'none', word: WORDS.none, measures: [] };
+                return { level: 'none', word: word('none'), measures: [] };
             }
             const ram = reading.ram || {}, cpu = reading.cpu || {}, vram = reading.vram || {};
             const measures = [];
@@ -92,33 +102,34 @@
             };
             if (finite(ram.bytes) && finite(ram.system_total) && ram.system_total > 0) {
                 const share = ram.bytes / ram.system_total;
-                add('ramShare', share, `Meshwright is using ${pct(share)} of this computer's memory`);
+                add('ramShare', share, t('resources.ram_share', { percent: pct(share) }));
             }
             if (finite(ram.system_available) && finite(ram.system_total) && ram.system_total > 0) {
                 const left = ram.system_available / ram.system_total;
-                add('ramLeft', left, `this computer has ${pct(left)} of its memory free`, true);
+                add('ramLeft', left, t('resources.ram_left', { percent: pct(left) }), true);
             }
             if (vram.available && !vram.shared_memory_card && finite(vram.share)) {
-                add('vramShare', vram.share, `Meshwright is using ${pct(vram.share)} of the graphics card's memory`);
+                add('vramShare', vram.share, t('resources.vram_share', { percent: pct(vram.share) }));
             }
             if (finite(cpu.sustained)) {
                 add('cpuSustained', cpu.sustained,
-                    `Meshwright has kept the processor ${Math.round(cpu.sustained)}% busy for the last 15 seconds`);
+                    t('resources.cpu_sustained', { percent: percentOf(Math.round(cpu.sustained)) }));
             }
-            if (!measures.length) return { level: 'none', word: WORDS.none, measures };
+            if (!measures.length) return { level: 'none', word: word('none'), measures };
             measures.sort((a, b) => RANK[b.level] - RANK[a.level]);
             const level = measures[0].level;
-            return { level, word: WORDS[level], measures };
+            return { level, word: word(level), measures };
         },
 
         /* What helps, for the measure that set an amber or red level. */
         advice(key) {
-            return {
-                ramShare: 'Simplifying the model, or closing the models you have finished with (the × on their tab), frees memory.',
-                ramLeft: 'Closing other programs frees memory for Meshwright.',
-                vramShare: 'Lowering Detail in the 3D view\'s toolbar uses less graphics memory.',
-                cpuSustained: 'This eases when the current job finishes.',
-            }[key] || '';
+            const id = {
+                ramShare: 'resources.advice.ram_share',
+                ramLeft: 'resources.advice.ram_left',
+                vramShare: 'resources.advice.vram_share',
+                cpuSustained: 'resources.advice.cpu_sustained',
+            }[key];
+            return id ? t(id) : '';
         },
 
         /* The sentence for an amber or red level: what is heavy, and what helps. */
@@ -134,22 +145,25 @@
         describe(reading, judged = logic.level(reading)) {
             if (judged.level === 'none') {
                 const why = reading && reading.available === false && reading.reason ? ` ${reading.reason}` : '';
-                return `Resource use: ${judged.word}.${why} Click to show resource use.`;
+                return t('resources.describe_none', { word: judged.word, why });
             }
-            const parts = [`Resource use: ${judged.word}.`];
+            const parts = [t('resources.describe_level', { word: judged.word })];
             if (judged.level !== 'ok') parts.push(logic.headline(judged));
             const cpu = reading.cpu || {}, ram = reading.ram || {}, vram = reading.vram || {};
             const facts = [];
-            if (finite(cpu.percent)) facts.push(`processor ${Math.round(cpu.percent)}%`);
+            if (finite(cpu.percent)) facts.push(t('resources.fact_cpu', { percent: percentOf(Math.round(cpu.percent)) }));
             if (finite(ram.bytes)) {
-                facts.push(`memory ${logic.bytes(ram.bytes)}`
-                    + (finite(ram.system_total) && ram.system_total > 0 ? ` (${logic.share(ram.bytes / ram.system_total)} of this computer)` : ''));
+                facts.push(finite(ram.system_total) && ram.system_total > 0
+                    ? t('resources.fact_ram_share', { amount: logic.bytes(ram.bytes), share: logic.share(ram.bytes / ram.system_total) })
+                    : t('resources.fact_ram', { amount: logic.bytes(ram.bytes) }));
             }
             if (vram.available && finite(vram.bytes)) {
-                facts.push(`graphics memory ${logic.bytes(vram.bytes)}` + (finite(vram.total) ? ` of ${logic.bytes(vram.total)}` : ''));
+                facts.push(finite(vram.total)
+                    ? t('resources.fact_vram_of', { amount: logic.bytes(vram.bytes), total: logic.bytes(vram.total) })
+                    : t('resources.fact_vram', { amount: logic.bytes(vram.bytes) }));
             }
-            if (facts.length) parts.push(`Meshwright: ${facts.join(', ')}.`);
-            parts.push('Click to show resource use.');
+            if (facts.length) parts.push(t('resources.facts', { facts: facts.join(', ') }));
+            parts.push(t('resources.click_to_show'));
             return parts.join(' ');
         },
 
@@ -158,11 +172,11 @@
         engineWords(engine) {
             const e = String(engine || '').toLowerCase();
             if (!e) return '';
-            if (e === '3d' || e.startsWith('graphics')) return 'mostly 3D drawing';
-            if (e.startsWith('copy')) return 'mostly copying data';
-            if (e.startsWith('video') || e.includes('codec')) return 'mostly video';
-            if (e.startsWith('compute')) return 'mostly calculating';
-            return `mostly ${engine}`;
+            if (e === '3d' || e.startsWith('graphics')) return t('resources.engine.3d');
+            if (e.startsWith('copy')) return t('resources.engine.copy');
+            if (e.startsWith('video') || e.includes('codec')) return t('resources.engine.video');
+            if (e.startsWith('compute')) return t('resources.engine.compute');
+            return t('resources.engine.other', { engine });
         },
 
         /* A share as a percentage: one decimal below 10 %, where it still means something. */
@@ -178,14 +192,14 @@
             if (tabs.length < 2) return null;
             const parked = tabs.filter(t => t.status === 'parked').length;
             const held = tabs.reduce((sum, t) => sum + (t.status === 'parked' ? 0 : Number(t.bytes) || 0), 0);
-            const count = parked ? `${tabs.length} (${parked} put away on disk)` : `${tabs.length}`;
+            const count = parked ? t('resources.tabs_parked', { count: tabs.length, parked }) : `${tabs.length}`;
             const ready = Number(memory.max_hot) || 0;
             const budget = Number(memory.hot_budget) || 0;
             const note = ready
-                ? `Up to ${ready} models stay ready in memory${budget ? `, the ones not on screen using at most ${logic.bytes(budget)}` : ''}. `
-                  + 'The rest are put away on disk and come back in a moment when their tab is clicked.'
+                ? (budget ? t('resources.tabs_ready_budget', { count: ready, budget: logic.bytes(budget) })
+                    : t('resources.tabs_ready', { count: ready }))
                 : '';
-            return { count, memory: held < 1048576 ? 'under 1 MB' : `about ${logic.bytes(held)}`, note };
+            return { count, memory: held < 1048576 ? t('resources.under_1mb') : t('resources.about', { amount: logic.bytes(held) }), note };
         },
 
         /* A sparkline as SVG polyline points, in a w x h box. `t` holds seconds before
@@ -296,17 +310,17 @@
         if (!isOpen) return;
 
         if (!reading || !reading.ready) {
-            set('resLevel', reading ? 'Measuring…' : 'Waiting for Meshwright to answer…');
+            set('resLevel', reading ? t('resources.measuring') : t('resources.waiting'));
             return;
         }
         if (reading.available === false) {
-            set('resLevel', `Not available. ${reading.reason || ''}`.trim());
+            set('resLevel', t('resources.not_available_because', { reason: reading.reason || '' }).trim());
             return;
         }
         const level = $('resLevel');
         level.dataset.level = judged.level;
-        set('resLevel', judged.level === 'none' ? 'Measuring…'
-            : judged.level === 'ok' ? 'Light: Meshwright is not straining this computer.'
+        set('resLevel', judged.level === 'none' ? t('resources.measuring')
+            : judged.level === 'ok' ? t('resources.light')
                 : `${judged.word[0].toUpperCase()}${judged.word.slice(1)}. ${logic.headline(judged)}`);
 
         const h = reading.history || null;
@@ -314,25 +328,27 @@
         const total = ram.system_total || 0;
 
         // Processor
-        set('resCpu', `${Math.round(cpu.percent || 0)}%`);
-        set('resCpuNote', `of the whole processor (${cpu.cores || '?'} cores) · ${reading.processes || 1} `
-            + `${reading.processes === 1 ? 'process' : 'processes'}`);
+        set('resCpu', percentOf(Math.round(cpu.percent || 0)));
+        set('resCpuNote', t('resources.cpu_note', {
+            cores: cpu.cores || '?',
+            processes: t('resources.processes', { count: reading.processes, n: reading.processes || 1 }),
+        }));
         if (h) spark('resCpuSpark', h.t, h.cpu, 100);
 
         // Memory
         set('resRam', logic.bytes(ram.bytes));
-        set('resRamNote', total ? `${logic.share(ram.bytes / total)} of this computer's ${logic.bytes(total)}` : '');
+        set('resRamNote', total ? t('resources.ram_note', { share: logic.share(ram.bytes / total), total: logic.bytes(total) }) : '');
         if (h) spark('resRamSpark', h.t, h.ram, Math.max(...h.ram.filter(finite), 1) * 1.25);
 
         // Graphics card
         row('resRowGpu', gpu.available);
         if (gpu.available) {
-            set('resGpu', `${Math.round(gpu.percent || 0)}%`);
+            set('resGpu', percentOf(Math.round(gpu.percent || 0)));
             const doing = logic.engineWords(gpu.engine);
-            set('resGpuNote', !gpu.in_use ? 'The 3D view is not drawing on the graphics card right now.'
+            set('resGpuNote', !gpu.in_use ? t('resources.gpu_idle')
                 : [gpu.adapter, doing].filter(Boolean).join(', ') || '');
         } else {
-            set('resGpu', 'Not available');
+            set('resGpu', t('resources.not_available'));
             set('resGpuNote', gpu.reason || '');
         }
         if (h) spark('resGpuSpark', h.t, h.gpu, 100);
@@ -342,31 +358,33 @@
         if (vram.available) {
             set('resVram', logic.bytes(vram.bytes));
             set('resVramNote', vram.shared_memory_card
-                ? 'This graphics chip uses the computer\'s own memory, so watch Memory (RAM) instead.'
-                : finite(vram.total) ? `${logic.share(vram.share || 0)} of the card's ${logic.bytes(vram.total)}`
-                    : 'The card\'s total memory is not known.');
+                ? t('resources.vram_shared')
+                : finite(vram.total) ? t('resources.vram_note', { share: logic.share(vram.share || 0), total: logic.bytes(vram.total) })
+                    : t('resources.vram_unknown'));
         } else {
-            set('resVram', 'Not available');
+            set('resVram', t('resources.not_available'));
             set('resVramNote', vram.reason || '');
         }
         if (h) spark('resVramSpark', h.t, h.vram, finite(vram.total) && vram.total > 0
             ? vram.total : Math.max(...h.vram.filter(finite), 1) * 1.25);
 
         // The whole computer, for comparison
-        set('resSysCpu', finite(cpu.system_percent) ? `${Math.round(cpu.system_percent)}%` : '–');
-        set('resSysRam', total ? `${logic.bytes(ram.system_used)} of ${logic.bytes(total)}` : '–');
-        set('resSysVram', !vram.available ? 'Not available'
-            : finite(vram.system_bytes) ? `${logic.bytes(vram.system_bytes)}${finite(vram.total) ? ` of ${logic.bytes(vram.total)}` : ''}`
+        set('resSysCpu', finite(cpu.system_percent) ? percentOf(Math.round(cpu.system_percent)) : '–');
+        set('resSysRam', total ? t('resources.of', { used: logic.bytes(ram.system_used), total: logic.bytes(total) }) : '–');
+        set('resSysVram', !vram.available ? t('resources.not_available')
+            : finite(vram.system_bytes)
+                ? (finite(vram.total) ? t('resources.of', { used: logic.bytes(vram.system_bytes), total: logic.bytes(vram.total) })
+                    : logic.bytes(vram.system_bytes))
                 : '–');
 
         // The open model
         const m = reading.model;
         $('resModel').classList.toggle('hidden', !m);
         if (m) {
-            set('resModelFaces', Number(m.faces).toLocaleString());
-            set('resModelVerts', Number(m.vertices).toLocaleString());
-            set('resModelMem', m.bytes < 1048576 ? 'under 1 MB' : `about ${logic.bytes(m.bytes)}`);
-            set('resModelVersions', m.versions > 1 ? `including ${m.versions - 1} undo ${m.versions === 2 ? 'step' : 'steps'}` : 'no undo steps yet');
+            set('resModelFaces', whole(m.faces));
+            set('resModelVerts', whole(m.vertices));
+            set('resModelMem', m.bytes < 1048576 ? t('resources.under_1mb') : t('resources.about', { amount: logic.bytes(m.bytes) }));
+            set('resModelVersions', m.versions > 1 ? t('resources.undo_steps', { count: m.versions - 1 }) : t('resources.no_undo_steps'));
         }
 
         // Every open model, when there are several
@@ -384,8 +402,8 @@
         // What watching costs
         const c = reading.cost || {};
         set('resCost', finite(c.ms)
-            ? `Measuring takes about ${c.ms.toFixed(1)} ms per reading, `
-              + `${c.cpu_percent < 0.1 ? 'under 0.1' : c.cpu_percent.toFixed(1)}% of one processor core.`
+            ? (c.cpu_percent < 0.1 ? t('resources.cost_tiny', { ms: dec(c.ms, 1), percent: percentOf(0.1, 1) })
+                : t('resources.cost', { ms: dec(c.ms, 1), percent: percentOf(c.cpu_percent, 1) }))
             : '');
     }
 

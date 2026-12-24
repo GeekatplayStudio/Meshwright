@@ -14,6 +14,7 @@
  * Every entry does something to the pieces named at the top of the menu, and the
  * menu says how many that is, so there is no doubt about the scope of what follows.
  */
+/* global t */   // i18n.js: the window's words in the language in use
 (function () {
     'use strict';
 
@@ -27,7 +28,7 @@
 
     const text = s => String(s == null ? '' : s).replace(/[&<>"']/g,
         c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const count = n => Number(n || 0).toLocaleString();
+    const count = n => (window.meshwrightI18n ? window.meshwrightI18n.number(Number(n || 0)) : Number(n || 0).toLocaleString());
 
     function close() {
         if (menu) menu.remove();
@@ -38,19 +39,19 @@
     async function run(label, work, done) {
         close();
         const status = app().setStatus || (() => {});
-        status(`${label}…`);
+        status(t('context.busy', { label }));
         try {
             const res = await work();
             if (res && res.stale) { status('', 'ok'); return; }   // finished after its tab was left: tabs.js keeps it there
             if (!res || !res.success) {
-                status((res && res.error) || `${label} failed`, 'error', 7000);
+                status((res && res.error) || t('context.failed', { label }), 'error', 7000);
                 return;
             }
-            if (res.unchanged) { status('Nothing to change', 'ok', 2500); return; }
+            if (res.unchanged) { status(t('context.unchanged'), 'ok', 2500); return; }
             if (app().showModel) app().showModel(res);
-            status(done || `${label} done`, 'ok', 3000);
+            status(done || t('context.done', { label }), 'ok', 3000);
         } catch (e) {
-            status(`${label} failed: ${e.message}`, 'error', 7000);
+            status(t('context.failed_because', { label, error: e.message }), 'error', 7000);
         }
     }
 
@@ -63,11 +64,11 @@
             window.viewer.endMove();
             moving = false;
             if (!offset || offset.every(v => Math.abs(v) < 1e-6)) return;
-            await run('Moving', () => api().move_pieces([...selected], offset),
-                      `Moved ${selected.size} piece${selected.size === 1 ? '' : 's'}`);
+            await run(t('context.moving'), () => api().move_pieces([...selected], offset),
+                      t('context.moved', { count: selected.size }));
         });
         if (!ok) { moving = false; return; }
-        status('Drag the arrows to move the selected piece — release to apply, Esc to cancel', 'busy');
+        status(t('context.move_hint'), 'busy');
     }
 
     function cancelMove() {
@@ -81,7 +82,7 @@
         // The viewport was nudged about while dragging; rebuilding it from the
         // engine is the only honest way back to what the model actually is.
         if (app().refreshViewport) app().refreshViewport();
-        (app().setStatus || (() => {}))('Move cancelled', 'ok', 2500);
+        (app().setStatus || (() => {}))(t('context.move_cancelled'), 'ok', 2500);
     }
 
     /* ---------- building the menu ---------- */
@@ -93,41 +94,41 @@
         const rows = [];
 
         if (n) {
-            rows.push({ label: 'Move…', hint: 'drag handle', act: () => startMove(selected) });
+            rows.push({ label: t('context.move'), hint: t('context.move_how'), act: () => startMove(selected) });
             rows.push({
-                label: 'Simplify', submenu: [0.5, 0.25, 0.1].map(keep => ({
-                    label: `Keep ${Math.round(keep * 100)}%`,
-                    act: () => run(`Simplifying ${n} piece${many ? 's' : ''}`,
+                label: t('context.simplify'), submenu: [0.5, 0.25, 0.1].map(keep => ({
+                    label: t('context.keep_percent', { percent: Math.round(keep * 100) }),
+                    act: () => run(t('context.simplifying', { count: n }),
                                    () => api().optimize_pieces(list, keep),
-                                   'Simplified — the rest of the model is untouched'),
+                                   t('context.simplified')),
                 })),
             });
             if (many) {
-                rows.push({ label: `Merge into one solid`, hint: `${n} pieces`,
-                            act: () => run(`Merging ${n} pieces`, () => api().merge_pieces(list)) });
+                rows.push({ label: t('context.merge'), hint: t('context.pieces', { count: n }),
+                            act: () => run(t('context.merging', { count: n }), () => api().merge_pieces(list)) });
                 // The same panel as Weld selected in Separate pieces, for the pieces named above.
                 if (window.meshwrightWeld) {
-                    rows.push({ label: 'Weld together…', hint: 'like hot glue',
+                    rows.push({ label: t('context.weld'), hint: t('context.weld_how'),
                                 act: () => { close(); window.meshwrightWeld.open(); } });
                 }
             }
             rows.push({ separator: true });
             if (total > n) {
-                rows.push({ label: 'Keep only these', hint: `drops ${count(total - n)}`,
-                            act: () => run('Isolating', () => api().isolate_pieces(list)) });
-                rows.push({ label: `Remove`, danger: true, hint: n === 1 ? '' : `${n} pieces`,
-                            act: () => run(`Removing ${n} piece${many ? 's' : ''}`,
+                rows.push({ label: t('context.keep_only'), hint: t('context.drops', { count: total - n, n: count(total - n) }),
+                            act: () => run(t('context.isolating'), () => api().isolate_pieces(list)) });
+                rows.push({ label: t('context.remove'), danger: true, hint: n === 1 ? '' : t('context.pieces', { count: n }),
+                            act: () => run(t('context.removing', { count: n }),
                                            () => api().remove_shells(list)) });
             }
             rows.push({ separator: true });
         }
 
         if (total > 1) {
-            rows.push({ label: 'Select all pieces', hint: count(total),
+            rows.push({ label: t('context.select_all'), hint: count(total),
                         act: () => { close(); pieces().choose(pieces().all()); } });
         }
-        if (n) rows.push({ label: 'Clear selection', act: () => { close(); pieces().choose([]); } });
-        rows.push({ label: 'Fit view', hint: 'F', act: () => { close(); window.viewer.fit(); } });
+        if (n) rows.push({ label: t('context.clear'), act: () => { close(); pieces().choose([]); } });
+        rows.push({ label: t('context.fit'), hint: 'F', act: () => { close(); window.viewer.fit(); } });
         return rows;
     }
 
@@ -177,10 +178,10 @@
         if (selected.size === 1) {
             const info = pieces() && pieces().info([...selected][0]);
             return info
-                ? `Piece ${info.index + 1} · ${count(info.faces)} triangles`
-                : 'One piece';
+                ? t('context.header_piece', { index: info.index + 1, count: info.faces, triangles: count(info.faces) })
+                : t('context.header_one');
         }
-        return `${count(selected.size)} pieces selected`;
+        return t('context.header_many', { count: selected.size, n: count(selected.size) });
     }
 
     /* ---------- wiring ---------- */

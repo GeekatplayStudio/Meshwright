@@ -8,6 +8,7 @@
 
    The release notes come from the web. They are only ever put on the page as text
    (textContent), never as HTML. */
+/* global t */   // i18n.js: the window's words in the language in use
 (function () {
     'use strict';
 
@@ -22,10 +23,18 @@
     let offer = null;          // the last check's answer, while a notice is up
     let polling = null;
 
-    const mb = bytes => (bytes / 1024 / 1024).toFixed(bytes >= 100 * 1024 * 1024 ? 0 : 1);
+    // English writes its numbers and dates as it always has; another language through i18n.js.
+    const words = () => window.meshwrightI18n || null;
+    const english = () => !words() || words().language() === 'en';
+    const locale = () => (english() ? undefined : words().language());
+    const mb = bytes => {
+        const digits = bytes >= 100 * 1024 * 1024 ? 0 : 1;
+        return english() ? (bytes / 1024 / 1024).toFixed(digits) : words().number(bytes / 1024 / 1024, digits);
+    };
+    const percentOf = x => (english() ? `${x}%` : words().percent(x));
     const day = iso => {
         const d = iso ? new Date(iso) : null;
-        return d && !isNaN(d) ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+        return d && !isNaN(d) ? d.toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
     };
 
     function toast(kind, title, body, ms = 9000) {
@@ -60,19 +69,21 @@
         box.setAttribute('role', 'status');
 
         const head = el('div', 'update-head');
-        head.appendChild(el('h4', null, `Meshwright ${info.latest} is available`));
+        head.appendChild(el('h4', null, t('updater.available', { version: info.latest })));
         const x = el('button', 'update-x', '×');
-        x.title = 'Not now';
+        x.title = t('updater.not_now');
         x.addEventListener('click', closeNotice);
         head.appendChild(x);
         box.appendChild(head);
 
         const released = day(info.published_at);
-        box.appendChild(el('div', 'update-sub', `You have ${info.current}${released ? ` · released ${released}` : ''}`));
+        box.appendChild(el('div', 'update-sub', released
+            ? t('updater.you_have_released', { version: info.current, date: released })
+            : t('updater.you_have', { version: info.current })));
 
         if (info.notes) {
             const notes = el('details', 'update-notes');
-            notes.appendChild(el('summary', null, "What's new"));
+            notes.appendChild(el('summary', null, t('updater.whats_new')));
             notes.appendChild(el('div', 'update-notes-body', info.notes));     // text, never HTML
             box.appendChild(notes);
         }
@@ -104,13 +115,13 @@
         if (!actions || !offer) return;
         actions.innerHTML = '';
         if (offer.can_update) {
-            actions.appendChild(button('Skip this version', false, skipVersion));
-            actions.appendChild(button('Not now', false, closeNotice));
-            actions.appendChild(button('Update now', true, () => startUpdate(false)));
+            actions.appendChild(button(t('updater.skip'), false, skipVersion));
+            actions.appendChild(button(t('updater.not_now'), false, closeNotice));
+            actions.appendChild(button(t('updater.update_now'), true, () => startUpdate(false)));
         } else {
-            actions.appendChild(button('Skip this version', false, skipVersion));
-            actions.appendChild(button('Not now', false, closeNotice));
-            if (offer.kind !== 'git') actions.appendChild(button('Open the download page', true, () => openPage(offer.html_url)));
+            actions.appendChild(button(t('updater.skip'), false, skipVersion));
+            actions.appendChild(button(t('updater.not_now'), false, closeNotice));
+            if (offer.kind !== 'git') actions.appendChild(button(t('updater.open_page'), true, () => openPage(offer.html_url)));
         }
     }
 
@@ -123,9 +134,7 @@
         closeNotice();
         if (!api() || !version) return;
         await api().update_settings(null, version);
-        toast('info', `Version ${version} skipped`,
-            'Meshwright will tell you again when a newer version than that comes out. '
-            + 'About → Check for updates still shows it.');
+        toast('info', t('updater.skipped_title', { version }), t('updater.skipped_body'));
     }
 
     function setMessage(text, kind) {
@@ -157,19 +166,19 @@
         try {
             res = await api().update_start(!!confirmed);
         } catch (e) {
-            res = { success: false, error: `The update could not start: ${e.message}` };
+            res = { success: false, error: t('updater.could_not_start_because', { error: e.message }) };
         }
         if (res && res.needs_confirm) {
             offerButtons();
-            app().openModal(`Close Meshwright to update to ${res.version}?`, `<p>${esc(res.message)}</p>`, [
-                { label: 'Not now' },
-                { label: 'Update now', primary: true, action: () => startUpdate(true) },
+            app().openModal(t('updater.confirm_title', { version: res.version }), `<p>${esc(res.message)}</p>`, [
+                { label: t('updater.not_now') },
+                { label: t('updater.update_now'), primary: true, action: () => startUpdate(true) },
             ]);
             return;
         }
         if (!res || !res.success) {
             offerButtons();
-            setMessage((res && res.error) || 'The update could not start.', 'error');
+            setMessage((res && res.error) || t('updater.could_not_start'), 'error');
             return;
         }
         if (!$('updateNotice') && offer) showNotice(offer);
@@ -181,9 +190,9 @@
         const actions = $('updateActions');
         if (actions) {
             actions.innerHTML = '';
-            actions.appendChild(button('Cancel', false, async () => { await api().update_cancel(); }));
+            actions.appendChild(button(t('common.cancel'), false, async () => { await api().update_cancel(); }));
         }
-        setProgress(undefined, 'Starting the download…');
+        setProgress(undefined, t('updater.starting'));
         polling = setInterval(async () => {
             let st;
             try { st = await api().update_status(false); } catch { return; }
@@ -196,29 +205,30 @@
     function show(st) {
         const actions = $('updateActions');
         if (st.state === 'downloading') {
-            const total = st.total ? ` of ${mb(st.total)} MB` : ' MB';
+            const got = st.total ? t('updater.downloading_of', { received: mb(st.received || 0), total: mb(st.total) })
+                : t('updater.downloading', { received: mb(st.received || 0) });
             setProgress(st.percent != null ? st.percent / 100 : undefined,
-                `Downloading… ${mb(st.received || 0)}${total}${st.percent != null ? ` (${Math.floor(st.percent)}%)` : ''}`);
+                st.percent != null ? t('updater.with_percent', { text: got, percent: percentOf(Math.floor(st.percent)) }) : got);
         } else if (st.state === 'verifying') {
-            setProgress(undefined, 'Checking the download against the fingerprint GitHub publishes…');
+            setProgress(undefined, t('updater.verifying'));
         } else if (st.state === 'preparing') {
-            setProgress(undefined, 'Unpacking the new version…');
+            setProgress(undefined, t('updater.preparing'));
         } else if (st.state === 'closing') {
-            setProgress(1, 'Verified.');
+            setProgress(1, t('updater.verified'));
             setMessage(st.message, 'ok');
             if (actions) actions.innerHTML = '';
         } else if (st.state === 'ready') {
-            setProgress(1, 'Verified.');
+            setProgress(1, t('updater.verified'));
             setMessage(st.message, 'ok');
-            if (actions) { actions.innerHTML = ''; actions.appendChild(button('Close', true, closeNotice)); }
+            if (actions) { actions.innerHTML = ''; actions.appendChild(button(t('common.close'), true, closeNotice)); }
         } else if (st.state === 'failed' || st.state === 'cancelled') {
             setProgress(null, '');
             setMessage(st.message || st.error, st.state === 'failed' ? 'error' : null);
             if (actions && offer) {
                 actions.innerHTML = '';
-                actions.appendChild(button('Close', false, closeNotice));
-                actions.appendChild(button('Open the download page', false, () => openPage(offer.html_url)));
-                actions.appendChild(button('Try again', true, () => startUpdate(false)));
+                actions.appendChild(button(t('common.close'), false, closeNotice));
+                actions.appendChild(button(t('updater.open_page'), false, () => openPage(offer.html_url)));
+                actions.appendChild(button(t('updater.try_again'), true, () => startUpdate(false)));
             }
         }
     }
@@ -238,7 +248,7 @@
             if (s && s.success) {
                 $('aboutUpdateVersion').textContent = s.current || '';
                 $('chkUpdateAuto').checked = !!s.auto_check;
-                aboutState(s.last_check ? `Last checked ${new Date(s.last_check * 1000).toLocaleString()}.` : '');
+                aboutState(s.last_check ? t('updater.last_checked', { when: new Date(s.last_check * 1000).toLocaleString(locale()) }) : '');
             }
         } catch { /* the rest of About still works */ }
     }
@@ -247,20 +257,20 @@
         if (!api()) return;
         const btn = $('btnUpdateCheck');
         btn.disabled = true;
-        aboutState('Asking GitHub…');
+        aboutState(t('updater.asking'));
         try {
             const info = await api().update_check(true);
             if (!info.success) {
-                aboutState(info.error || 'The check did not work. Try again later.', 'error');
+                aboutState(info.error || t('updater.check_failed'), 'error');
             } else if (info.newer) {
-                aboutState(`Version ${info.latest} is available.`, 'warn');
+                aboutState(t('updater.version_available', { version: info.latest }), 'warn');
                 $('about').classList.add('hidden');            // the notice sits under the About overlay
                 showNotice(info);
             } else {
-                aboutState(`You have the latest version (${info.current}).`, 'ok');
+                aboutState(t('updater.latest', { version: info.current }), 'ok');
             }
         } catch (e) {
-            aboutState(`The check did not work: ${e.message}`, 'error');
+            aboutState(t('updater.check_failed_because', { error: e.message }), 'error');
         } finally {
             btn.disabled = false;
         }
@@ -274,9 +284,9 @@
             const st = await api().update_status(true);
             const before = st && st.previous;
             if (before) {
-                if (before.ok) toast('ok', before.message || 'Meshwright was updated.', '', 9000);
-                else toast('error', 'The update did not finish',
-                    `${before.message || ''}${before.log ? ` Details: ${before.log}` : ''}`);
+                if (before.ok) toast('ok', before.message || t('updater.updated'), '', 9000);
+                else toast('error', t('updater.did_not_finish'),
+                    `${before.message || ''}${before.log ? t('updater.details', { log: before.log }) : ''}`);
             }
             if (st && st.active) { follow(); return; }
             const info = await api().update_check(false);
