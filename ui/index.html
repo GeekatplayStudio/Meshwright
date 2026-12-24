@@ -91,32 +91,32 @@
 <!-- Start-up splash: what Meshwright is, and how to support it. A click or tap anywhere
      but its links closes it, and so do Esc and Enter; its links open in the web browser
      and leave it up. Its script follows straight after, so it is live as soon as drawn. -->
-<div id="splash" role="dialog" aria-modal="true" aria-label="Welcome to Meshwright Studio" aria-describedby="splashWhat" tabindex="-1">
+<div id="splash" role="dialog" aria-modal="true" aria-label="Welcome to Meshwright Studio" data-i18n-aria-label="splash.welcome" aria-describedby="splashWhat" tabindex="-1">
     <div class="splash-card">
         <img class="splash-mark" src="assets/icon.png" width="64" height="64" alt="">
         <h1 class="splash-name">Meshwright&trade; Studio <span class="splash-version" id="splashVersion"></span></h1>
-        <p class="splash-by">Made by Geekatplay Studio</p>
-        <p class="splash-lead">Get your 3D models ready to print</p>
-        <p class="splash-what" id="splashWhat">Meshwright checks your 3D models (OBJ, FBX, GLB, STL and more), repairs
+        <p class="splash-by" data-i18n="splash.by">Made by Geekatplay Studio</p>
+        <p class="splash-lead" data-i18n="splash.lead">Get your 3D models ready to print</p>
+        <p class="splash-what" id="splashWhat" data-i18n="splash.what">Meshwright checks your 3D models (OBJ, FBX, GLB, STL and more), repairs
             what would spoil the print, and prepares them for filament or resin printers, colour included.</p>
         <div class="splash-ask">
-            <p class="splash-label">If Meshwright helps you, you can support it:</p>
+            <p class="splash-label" data-i18n="splash.support">If Meshwright helps you, you can support it:</p>
             <a class="splash-coffee" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee"
-               title="Opens in your web browser">&#9749; Buy me a coffee</a>
-            <p class="splash-label">Please subscribe on YouTube for tutorials and new features:</p>
+               title="Opens in your web browser" data-i18n-title="common.opens_in_browser" data-i18n="splash.coffee">&#9749; Buy me a coffee</a>
+            <p class="splash-label" data-i18n="splash.subscribe">Please subscribe on YouTube for tutorials and new features:</p>
             <div class="yt-links">
                 <a class="yt-link" href="https://www.youtube.com/@geekatplay" data-url="https://www.youtube.com/@geekatplay"
-                   title="Opens in your web browser" aria-label="Subscribe to @geekatplay on YouTube, in English">
+                   title="Opens in your web browser" data-i18n-title="common.opens_in_browser" aria-label="Subscribe to @geekatplay on YouTube, in English" data-i18n-aria-label="youtube.subscribe_en">
                     <svg viewBox="0 0 22 16" aria-hidden="true"><rect width="22" height="16" rx="4.5" fill="currentColor"/><path d="M9 4.6v6.8l5.8-3.4z" fill="var(--text)"/></svg>
-                    <span><strong>@geekatplay</strong><small>in English</small></span></a>
+                    <span><strong>@geekatplay</strong><small data-i18n="youtube.in_english">in English</small></span></a>
                 <a class="yt-link" href="https://www.youtube.com/@geekatplay-ru" data-url="https://www.youtube.com/@geekatplay-ru"
-                   title="Opens in your web browser" aria-label="Subscribe to @geekatplay-ru on YouTube, in Russian">
+                   title="Opens in your web browser" data-i18n-title="common.opens_in_browser" aria-label="Subscribe to @geekatplay-ru on YouTube, in Russian" data-i18n-aria-label="youtube.subscribe_ru">
                     <svg viewBox="0 0 22 16" aria-hidden="true"><rect width="22" height="16" rx="4.5" fill="currentColor"/><path d="M9 4.6v6.8l5.8-3.4z" fill="var(--text)"/></svg>
-                    <span><strong>@geekatplay-ru</strong><small>in Russian</small></span></a>
+                    <span><strong>@geekatplay-ru</strong><small data-i18n="youtube.in_russian">in Russian</small></span></a>
             </div>
         </div>
-        <p class="splash-hint">Click anywhere to start &middot; or press <kbd>Enter</kbd></p>
-        <p class="splash-copy">&copy; 2026 Geekatplay Studio. Meshwright&trade; is a trademark of Geekatplay Studio.</p>
+        <p class="splash-hint"><span data-i18n="splash.hint">Click anywhere to start &middot; or press</span> <kbd>Enter</kbd></p>
+        <p class="splash-copy" data-i18n="splash.copyright">&copy; 2026 Geekatplay Studio. Meshwright&trade; is a trademark of Geekatplay Studio.</p>
     </div>
 </div>
 <script id="splashScript">
@@ -271,7 +271,7 @@
 <div class="app">
 
     <header class="topbar">
-        <button class="brand" id="btnAbout" title="About Meshwright Studio">
+        <button class="brand" id="btnAbout" title="About Meshwright Studio" data-i18n-title="chrome.about_tip">
             <img class="brand-mark" src="assets/icon.png" alt="">
             <span class="brand-name">Meshwright&trade; Studio</span>
             <span class="brand-studio">Geekatplay Studio</span>
@@ -281,20 +281,20 @@
                  hidden, for anything that still reads it. -->
             <span class="file-name hidden" id="fileName" aria-hidden="true"></span>
             <!-- Only in a model's own window: puts the model back among the main window's tabs. -->
-            <button type="button" id="btnDock" class="btn dock-back" title="Put this model back in the main window's tabs (Ctrl+W). Closing this window does the same.">&#8617; Back to main window</button>
-            <span class="state-badge" id="stateBadge" title="Current state number — every change creates a new numbered state"></span>
+            <button type="button" id="btnDock" class="btn dock-back" title="Put this model back in the main window's tabs (Ctrl+W). Closing this window does the same." data-i18n-title="chrome.dock_tip" data-i18n="chrome.dock">&#8617; Back to main window</button>
+            <span class="state-badge" id="stateBadge" title="Current state number — every change creates a new numbered state" data-i18n-title="chrome.state_tip"></span>
             <div class="seg small">
-                <button id="btnUndo" title="Undo (Ctrl+Z)" disabled>Undo</button>
-                <button id="btnRedo" title="Redo (Ctrl+Y)" disabled>Redo</button>
+                <button id="btnUndo" title="Undo (Ctrl+Z)" data-i18n-title="chrome.undo_tip" data-i18n="chrome.undo" disabled>Undo</button>
+                <button id="btnRedo" title="Redo (Ctrl+Y)" data-i18n-title="chrome.redo_tip" data-i18n="chrome.redo" disabled>Redo</button>
             </div>
-            <button id="btnNew" class="btn" title="Open a model in a new tab (Ctrl+N). Close a tab with its &times; or Ctrl+W">New</button>
+            <button id="btnNew" class="btn" title="Open a model in a new tab (Ctrl+N). Close a tab with its &times; or Ctrl+W" data-i18n-title="chrome.new_tip" data-i18n="chrome.new">New</button>
             <!-- Shown only while a folder is watched (incoming.js); a click opens the watch dialog. -->
             <button type="button" id="btnWatching" class="watch-chip hidden"><span class="watch-dot" aria-hidden="true"></span><span id="watchingLabel">Watching</span></button>
-            <button id="btnComfyUI" class="btn" title="Install custom nodes into ComfyUI">ComfyUI Nodes</button>
-            <button id="btnHelp" class="btn" title="Help: filament and resin guide, keyboard shortcuts (?)">?</button>
-            <button id="btnConsole" class="btn" title="Show activity log (Ctrl+`)">Console</button>
-            <button id="btnBatch" class="btn" title="Fix every model in a folder, one after another, and save each fixed copy next to its original">Batch fix…</button>
-            <button id="btnOpen" class="btn btn-primary" title="Open model (Ctrl+O)">Open model</button>
+            <button id="btnComfyUI" class="btn" title="Install custom nodes into ComfyUI" data-i18n-title="chrome.comfyui_tip" data-i18n="chrome.comfyui">ComfyUI Nodes</button>
+            <button id="btnHelp" class="btn" title="Help: filament and resin guide, keyboard shortcuts (?)" data-i18n-title="chrome.help_tip">?</button>
+            <button id="btnConsole" class="btn" title="Show activity log (Ctrl+`)" data-i18n-title="chrome.console_tip" data-i18n="chrome.console">Console</button>
+            <button id="btnBatch" class="btn" title="Fix every model in a folder, one after another, and save each fixed copy next to its original" data-i18n-title="chrome.batch_tip" data-i18n="chrome.batch">Batch fix…</button>
+            <button id="btnOpen" class="btn btn-primary" title="Open model (Ctrl+O)" data-i18n-title="chrome.open_tip" data-i18n="chrome.open">Open model</button>
         </div>
     </header>
 
@@ -381,7 +381,7 @@
         <section class="viewport" id="dropZone">
             <!-- One tab per open model (tabs.js). Its own row along the top: the toolbar,
                  the compass and everything else in the view sit below it. -->
-            <nav class="tab-strip hidden" id="tabStrip" aria-label="Open models"></nav>
+            <nav class="tab-strip hidden" id="tabStrip" aria-label="Open models" data-i18n-aria-label="chrome.tabs_label"></nav>
             <div class="global-progress hidden" id="globalProgress">
                 <div class="global-progress-bar" id="globalProgressBar"></div>
             </div>
@@ -393,14 +393,14 @@
                     <path d="M3 7l9 5 9-5M12 12v10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
                 </svg>
                 <div class="empty-spinner hidden" id="emptySpinner"></div>
-                <p id="emptyPrompt">Drop a model here or open one</p>
-                <button type="button" id="btnEmptyLink" class="empty-link" title="Download a model, or a ZIP of models, from a web link">or open one from a link…</button>
+                <p id="emptyPrompt" data-i18n="chrome.empty_prompt">Drop a model here or open one</p>
+                <button type="button" id="btnEmptyLink" class="empty-link" title="Download a model, or a ZIP of models, from a web link" data-i18n-title="chrome.empty_link_tip" data-i18n="chrome.empty_link">or open one from a link…</button>
                 <small>BLEND · OBJ · FBX · GLB · GLTF · STL · PLY · 3MF · DAE · OFF · ZIP</small>
-                <small class="note">Meshwright has no model of its own — it works on your files.</small>
-                <button id="btnDemo" class="demo-link" title="Build a small broken test object in memory">Load demo model</button>
+                <small class="note" data-i18n="chrome.empty_note">Meshwright has no model of its own — it works on your files.</small>
+                <button id="btnDemo" class="demo-link" title="Build a small broken test object in memory" data-i18n-title="chrome.demo_tip" data-i18n="chrome.demo">Load demo model</button>
             </div>
 
-            <div class="drop-overlay hidden" id="dropOverlay"><span>Release to open in a new tab</span></div>
+            <div class="drop-overlay hidden" id="dropOverlay"><span data-i18n="chrome.drop_release">Release to open in a new tab</span></div>
 
             <!-- What would go wrong in the slicer, when a model opens (alert.js). -->
             <div class="print-alert hidden" id="printAlert" role="status" aria-live="polite"></div>
@@ -414,34 +414,34 @@
 
             <div class="viewport-tools">
                 <div class="seg">
-                    <button data-mode="shaded" class="active" title="Shaded">Shaded</button>
-                    <button data-mode="clay" title="Clay">Clay</button>
-                    <button data-mode="normals" title="Normals">Normals</button>
-                    <button data-mode="xray" title="X-ray">X-ray</button>
+                    <button data-mode="shaded" class="active" title="Shaded" data-i18n-title="view.mode.shaded_tip" data-i18n="view.mode.shaded">Shaded</button>
+                    <button data-mode="clay" title="Clay" data-i18n-title="view.mode.clay_tip" data-i18n="view.mode.clay">Clay</button>
+                    <button data-mode="normals" title="Normals" data-i18n-title="view.mode.normals_tip" data-i18n="view.mode.normals">Normals</button>
+                    <button data-mode="xray" title="X-ray" data-i18n-title="view.mode.xray_tip" data-i18n="view.mode.xray">X-ray</button>
                 </div>
                 <div class="seg hidden" id="segPbrModes">
-                    <button data-mode="pbr" title="Full PBR Shading">PBR</button>
-                    <button data-mode="albedo" title="Albedo / Base Color">Albedo</button>
-                    <button data-mode="normal_map" title="Normal Map">Normal</button>
-                    <button data-mode="roughness_map" title="Roughness Map">Rough</button>
-                    <button data-mode="metallic_map" title="Metallic Map">Metal</button>
-                    <button data-mode="ao_map" title="Ambient Occlusion">AO</button>
-                    <button data-mode="height_map" title="Height / displacement map">Height</button>
+                    <button data-mode="pbr" title="Full PBR Shading" data-i18n-title="view.mode.pbr_tip">PBR</button>
+                    <button data-mode="albedo" title="Albedo / Base Color" data-i18n-title="view.mode.albedo_tip" data-i18n="view.mode.albedo">Albedo</button>
+                    <button data-mode="normal_map" title="Normal Map" data-i18n-title="view.mode.normal_map_tip" data-i18n="view.mode.normal_map">Normal</button>
+                    <button data-mode="roughness_map" title="Roughness Map" data-i18n-title="view.mode.roughness_map_tip" data-i18n="view.mode.roughness_map">Rough</button>
+                    <button data-mode="metallic_map" title="Metallic Map" data-i18n-title="view.mode.metallic_map_tip" data-i18n="view.mode.metallic_map">Metal</button>
+                    <button data-mode="ao_map" title="Ambient Occlusion" data-i18n-title="view.mode.ao_map_tip">AO</button>
+                    <button data-mode="height_map" title="Height / displacement map" data-i18n-title="view.mode.height_map_tip" data-i18n="view.mode.height_map">Height</button>
                 </div>
                 <div class="seg">
-                    <button id="btnOpenUv" title="2D UV Island Unfold View" disabled>2D UVs</button>
+                    <button id="btnOpenUv" title="2D UV Island Unfold View" data-i18n-title="view.uv_tip" data-i18n="view.uv" disabled>2D UVs</button>
                 </div>
-                <div class="seg detail-seg" id="segDetail" title="How much of the model the viewport draws. Repair, Simplify and export always use all of it.">
-                    <span class="detail-label">Detail</span>
+                <div class="seg detail-seg" id="segDetail" title="How much of the model the viewport draws. Repair, Simplify and export always use all of it." data-i18n-title="view.detail_tip">
+                    <span class="detail-label" data-i18n="view.detail">Detail</span>
                     <input type="range" id="viewDetail" min="5" max="100" step="5" value="100" disabled>
                     <span class="mono detail-value" id="valDetail">100%</span>
                 </div>
                 <div class="seg">
-                    <button id="btnWire" title="Wireframe">Wire</button>
-                    <button id="btnIssues" class="active" title="Highlight open edges">Edges</button>
-                    <button id="btnGrid" class="active" title="Build plate">Plate</button>
-                    <button id="btnGizmo" title="Rotate with gizmo">Rotate</button>
-                    <button id="btnFit" title="Fit view">Fit</button>
+                    <button id="btnWire" title="Wireframe" data-i18n-title="view.wire_tip" data-i18n="view.wire">Wire</button>
+                    <button id="btnIssues" class="active" title="Highlight open edges" data-i18n-title="view.edges_tip" data-i18n="view.edges">Edges</button>
+                    <button id="btnGrid" class="active" title="Build plate" data-i18n-title="view.plate_tip" data-i18n="view.plate">Plate</button>
+                    <button id="btnGizmo" title="Rotate with gizmo" data-i18n-title="view.rotate_tip" data-i18n="view.rotate">Rotate</button>
+                    <button id="btnFit" title="Fit view" data-i18n-title="view.fit_tip" data-i18n="view.fit">Fit</button>
                 </div>
             </div>
 
@@ -469,21 +469,21 @@
             <div class="nav">
                 <canvas id="compass" width="72" height="72"></canvas>
                 <div class="views">
-                    <button data-view="top">Top</button>
-                    <button data-view="front">Front</button>
-                    <button data-view="right">Right</button>
-                    <button data-view="iso">Iso</button>
-                    <button data-view="bottom">Bottom</button>
-                    <button data-view="back">Back</button>
-                    <button data-view="left">Left</button>
-                    <button id="btnClearHl">Clear</button>
+                    <button data-view="top" data-i18n="view.top">Top</button>
+                    <button data-view="front" data-i18n="view.front">Front</button>
+                    <button data-view="right" data-i18n="view.right">Right</button>
+                    <button data-view="iso" data-i18n="view.iso">Iso</button>
+                    <button data-view="bottom" data-i18n="view.bottom">Bottom</button>
+                    <button data-view="back" data-i18n="view.back">Back</button>
+                    <button data-view="left" data-i18n="view.left">Left</button>
+                    <button id="btnClearHl" data-i18n="view.clear">Clear</button>
                 </div>
             </div>
 
             <div class="console" id="console">
                 <div class="console-head">
-                    <span>Activity</span>
-                    <div><button id="btnConsoleClear" class="link">Clear</button><button id="btnConsoleClose" class="link">Close</button></div>
+                    <span data-i18n="chrome.activity">Activity</span>
+                    <div><button id="btnConsoleClear" class="link" data-i18n="chrome.activity_clear">Clear</button><button id="btnConsoleClose" class="link" data-i18n="common.close">Close</button></div>
                 </div>
                 <div class="console-body" id="consoleBody"></div>
             </div>
@@ -531,7 +531,7 @@
                      title and remembers being open (panel.js; ring.js and colour.js for theirs). -->
 
                 <!-- ============================== Inspect ============================== -->
-                <div class="panel-group" role="heading" aria-level="2">Inspect</div>
+                <div class="panel-group" role="heading" aria-level="2" data-i18n="group.inspect">Inspect</div>
 
                 <!-- Readiness: always shown, it is the verdict -->
                 <section class="card" id="cardHealth">
@@ -553,7 +553,7 @@
                 <!-- Issues -->
                 <section class="card card-fold" id="cardIssues">
                     <details id="issuesFold" data-fold="issues" open>
-                        <summary><h2>Diagnostics <span class="count" id="issueCount"></span></h2></summary>
+                        <summary><h2><span data-i18n="card.diagnostics.title">Diagnostics</span> <span class="count" id="issueCount"></span></h2></summary>
                         <div class="fold-body">
                             <p class="hint" id="issueHint">Click an issue to locate it on the model.</p>
                             <ul class="issues" id="issueList"><li class="muted">—</li></ul>
@@ -568,7 +568,7 @@
                 <!-- Stats -->
                 <section class="card card-fold" id="cardStats">
                     <details id="statsFold" data-fold="stats">
-                        <summary><h2>Measurements</h2></summary>
+                        <summary><h2 data-i18n="card.measure.title">Measurements</h2></summary>
                         <div class="fold-body">
                             <dl class="stats" id="statGrid">
                                 <dt>Faces</dt><dd id="sFaces">–</dd>
@@ -591,7 +591,7 @@
                 <!-- Shells: shown only when the model is in several pieces -->
                 <section class="card card-fold hidden" id="cardShells">
                     <details id="shellsFold" data-fold="shells" open>
-                        <summary><h2>Separate pieces <span class="count" id="shellCount"></span></h2></summary>
+                        <summary><h2><span data-i18n="card.pieces.title">Separate pieces</span> <span class="count" id="shellCount"></span></h2></summary>
                         <div class="fold-body">
                             <div class="shells-pick">
                             <p class="hint">Click a piece in the view to select it. Shift-click adds or removes a piece; click empty space to clear. Selected pieces turn red. Remove selected deletes them; Weld selected attaches a loose detail to the piece it belongs to.</p>
@@ -651,12 +651,12 @@
                 </section>
 
                 <!-- ============================== Fix & shape ============================== -->
-                <div class="panel-group" role="heading" aria-level="2">Fix &amp; shape</div>
+                <div class="panel-group" role="heading" aria-level="2" data-i18n="group.fix">Fix &amp; shape</div>
 
                 <!-- Repair -->
                 <section class="card card-fold" id="cardRepair">
                     <details id="repairFold" data-fold="repair" open>
-                        <summary><h2>Repair</h2></summary>
+                        <summary><h2 data-i18n="card.repair.title">Repair</h2></summary>
                         <div class="fold-body">
                             <p class="hint">Closes holes, turns faces the right way and mends broken edges, then lists what it changed. Undo takes it back.</p>
                             <label class="check"><input type="checkbox" id="chkStrict" checked><span>Force watertight: as a last resort, rebuild the surface (softens fine detail)</span></label>
@@ -676,7 +676,7 @@
                 <!-- Orientation -->
                 <section class="card card-fold" id="cardOrient">
                     <details id="orientFold" data-fold="orient">
-                        <summary><h2>Orientation</h2></summary>
+                        <summary><h2 data-i18n="card.orientation.title">Orientation</h2></summary>
                         <div class="fold-body">
                             <p class="hint">Turn on <strong>Rotate</strong> in the viewport to drag the rings, or step 90° here. It turns the model itself, so every export comes out turned too.</p>
                             <div class="row three">
@@ -691,7 +691,7 @@
                 <!-- Cut: cut.js. A model in two parts, a flat bottom, or cut and laid out to fit the printer; shut until wanted -->
                 <section class="card card-fold" id="cardCut">
                     <details id="cutFold" data-fold="cut">
-                        <summary><h2>Cut <span class="card-sub">in two, a flat bottom, or to fit your printer</span></h2></summary>
+                        <summary><h2><span data-i18n="card.cut.title">Cut</span> <span class="card-sub" data-i18n="card.cut.sub">in two, a flat bottom, or to fit your printer</span></h2></summary>
                         <div class="fold-body">
                             <div class="cut-part" id="cutSplitPart" role="group" aria-labelledby="cutSplitTitle">
                                 <h3 id="cutSplitTitle">Cut into parts</h3>
@@ -786,7 +786,7 @@
                                  looked at as they change (preview_cuts) and made in one step (make_cuts); shut until wanted, then remembered. -->
                             <div class="cut-part" id="cutDrawPart">
                                 <details class="colour-sub draw-cuts" id="drawFold" data-fold="draw-cuts">
-                                    <summary>Draw cuts <span class="card-sub">across a wrist, a neck or a waist</span></summary>
+                                    <summary><span data-i18n="card.cut_draw.title">Draw cuts</span> <span class="card-sub" data-i18n="card.cut_draw.sub">across a wrist, a neck or a waist</span></summary>
                                     <p class="hint">Draw a line across a limb to cut it there, or let Meshwright suggest where. Each cut gets a joint, so the parts go back together. Change them as you like first: nothing is cut until you press Make.</p>
                                     <button type="button" id="btnDrawSuggest" class="btn wide hidden" disabled
                                             title="Finds the narrow places where this model parts well: its base, head, arms, legs, or whatever stands out from it. They go in the list below, for you to keep, change or remove.">Suggest cuts</button>
@@ -835,7 +835,7 @@
                                  the number that fitted best (fit_strip_answer); shut until wanted, then remembered. -->
                             <div class="cut-part" id="cutStripPart">
                                 <details class="colour-sub fit-strip" id="stripFold" data-fold="fit-strip">
-                                    <summary>Fit test strip <span class="card-sub">find the right gap</span></summary>
+                                    <summary><span data-i18n="card.cut_strip.title">Fit test strip</span> <span class="card-sub" data-i18n="card.cut_strip.sub">find the right gap</span></summary>
                                     <p class="hint">How tight a joint turns out depends on your printer. Print one small strip that has the same joint at several gaps, try each one, and say which number fits best. Meshwright then uses that gap for that joint on that printer.</p>
                                     <label class="cut-inline"><span>Joint</span><select id="stripKind"></select></label>
                                     <div class="ft-printer"><span id="stripPrinter">No printer chosen yet.</span>
@@ -875,7 +875,7 @@
                                  cut off, each with its own join, in one step (split_figure); shut until wanted, then remembered. -->
                             <div class="cut-part" id="cutFigurePart">
                                 <details class="colour-sub figure-split" id="figureFold" data-fold="figure-split">
-                                    <summary>Split a figure <span class="card-sub">head, arms and legs</span></summary>
+                                    <summary><span data-i18n="card.cut_split.title">Split a figure</span> <span class="card-sub" data-i18n="card.cut_split.sub">head, arms and legs</span></summary>
                                     <p class="hint">For a character: Meshwright finds the head, arms and legs, and cuts each one off with a join, so you can print the parts on their own and put the figure back together.</p>
                                     <button type="button" id="btnFigureFind" class="btn wide" disabled
                                             title="Look over the model for a head, arms and legs to cut off. Nothing is changed yet.">Find the head, arms and legs</button>
@@ -936,7 +936,7 @@
                      (engine/plinth.py, add_plinth). One Undo step; shut until wanted. -->
                 <section class="card card-fold" id="cardPlinth">
                     <details id="plinthFold" data-fold="plinth">
-                        <summary><h2>Plinth <span class="card-sub">a base with a name</span></h2></summary>
+                        <summary><h2><span data-i18n="card.plinth.title">Plinth</span> <span class="card-sub" data-i18n="card.plinth.sub">a base with a name</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">Stands the model on a base, with a name on the front if you like. The model and the plinth become one solid, so they print together in one go.</p>
 
@@ -1019,7 +1019,7 @@
                      step, and one more for each hole clicked on; shut until wanted. -->
                 <section class="card card-fold" id="cardHollow">
                     <details id="hollowFold" data-fold="hollow">
-                        <summary><h2>Hollow <span class="card-sub">for resin: less resin, drain holes</span></h2></summary>
+                        <summary><h2><span data-i18n="card.hollow.title">Hollow</span> <span class="card-sub" data-i18n="card.hollow.sub">for resin: less resin, drain holes</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">For resin printers. Hollowing leaves a skin of resin all round the model and makes drain holes, so the liquid resin inside can run out after printing. The print uses less resin and is lighter.</p>
                             <p class="hint hollow-printer hidden" id="hollowPrinterNote" role="status"></p>
@@ -1060,7 +1060,7 @@
                 <!-- Fix scale: a file made in cm, metres or inches, read as millimetres -->
                 <section class="card card-fold" id="cardScale">
                     <details id="scaleFold" data-fold="scale">
-                        <summary><h2>Fix scale <span class="card-sub" id="scaleSub"></span></h2></summary>
+                        <summary><h2><span data-i18n="card.scale.title">Fix scale</span> <span class="card-sub" id="scaleSub"></span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">A model file does not say which units its numbers are in, so Meshwright reads them as millimetres, as slicers do. If the model came in far too small or too large, say how it was made.</p>
                             <div class="scale-now" id="scaleNow" role="status">Open a model to see its size.</div>
@@ -1083,7 +1083,7 @@
                 <!-- Simplify: lowers the polygon count (not the colours; that is Colour printing) -->
                 <section class="card card-fold" id="cardSimplify">
                     <details id="simplifyFold" data-fold="simplify">
-                        <summary><h2>Simplify <span class="card-sub">fewer polygons</span></h2></summary>
+                        <summary><h2><span data-i18n="card.simplify.title">Simplify</span> <span class="card-sub" data-i18n="card.simplify.sub">fewer polygons</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">Lowers the number of polygons, for a smaller file or a low-poly look. The line under the button says how far the surface moved.</p>
                             <div class="seg full" id="reduceMode">
@@ -1115,12 +1115,12 @@
                 </section>
 
                 <!-- ============================== Surface & colour ============================== -->
-                <div class="panel-group" role="heading" aria-level="2">Surface &amp; colour</div>
+                <div class="panel-group" role="heading" aria-level="2" data-i18n="group.surface">Surface &amp; colour</div>
 
                 <!-- Texture & PBR -->
                 <section class="card card-fold" id="cardTexture">
                     <details id="textureFold" data-fold="texture">
-                        <summary><h2>Texture &amp; PBR</h2></summary>
+                        <summary><h2 data-i18n="card.texture.title">Texture &amp; PBR</h2></summary>
                         <div class="fold-body">
                             <p class="hint">Lay out UVs, make PBR maps from a picture, edit them in Photoshop, and save a GLB with the maps built in.</p>
                             <div class="row two">
@@ -1152,7 +1152,7 @@
                 <!-- Colour printing: only for multi-filament printers, so it stays shut until wanted -->
                 <section class="card card-fold" id="cardColour">
                     <details id="colourFold">
-                        <summary><h2>Colour printing <span class="card-sub">several filaments</span></h2></summary>
+                        <summary><h2><span data-i18n="card.colour.title">Colour printing</span> <span class="card-sub" data-i18n="card.colour.sub">several filaments</span></h2></summary>
                         <p class="hint">For a printer that holds more than one filament, such as a Bambu Lab
                         with an AMS. Meshwright paints the model with the filaments you will load, shows the
                         result on the model, and exports a 3MF that opens already painted.</p>
@@ -1667,7 +1667,7 @@
 
                 <section class="card card-fold" id="cardFur">
                     <details id="furFold" data-fold="fur">
-                        <summary><h2>Fur and hair <span class="card-sub">experimental 3MF</span></h2></summary>
+                        <summary><h2><span data-i18n="card.fur.title">Fur and hair</span> <span class="card-sub" data-i18n="card.fur.sub">experimental 3MF</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">Grow spikes, bumps, bristles or hair on parts of the model, each area in a filament of its own. Turn and size the model first: Repair and Simplify keep the fur, but turning, moving or resizing removes it (Undo brings it back).</p>
 
@@ -1830,7 +1830,7 @@
                 <!-- Skins and inside: materials.js. A filament for each skin, from the outside in, and the inside -->
                 <section class="card card-fold" id="cardMaterials">
                     <details id="materialsFold" data-fold="materials">
-                        <summary><h2>Skins and inside <span class="card-sub">several materials</span></h2></summary>
+                        <summary><h2><span data-i18n="card.skins.title">Skins and inside</span> <span class="card-sub" data-i18n="card.skins.sub">several materials</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">For a printer that holds two or more filaments. Print the outside of a model in one filament and the inside in another, such as a soft TPU skin on a hard PLA inside. Meshwright saves a 3MF with each as a part of its own, its filament already chosen.</p>
                             <p class="hint hollow-printer hidden" id="materialsPrinterNote" role="status"></p>
@@ -1860,12 +1860,12 @@
                 </section>
 
                 <!-- ============================== Before you print ============================== -->
-                <div class="panel-group" role="heading" aria-level="2">Before you print</div>
+                <div class="panel-group" role="heading" aria-level="2" data-i18n="group.print">Before you print</div>
 
                 <!-- Printer check -->
                 <section class="card card-fold" id="cardPrinter">
                     <details id="printerFold" data-fold="printer">
-                        <summary><h2>Print check <span class="card-sub">will it print?</span></h2></summary>
+                        <summary><h2><span data-i18n="card.check.title">Print check</span> <span class="card-sub" data-i18n="card.check.sub">will it print?</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">Choose the printer this model is going to, and Meshwright measures whether the
                             detail in it is something that machine can physically make &mdash; nozzle size on a
@@ -1909,7 +1909,7 @@
                      Printer recommendations are to come here later, as a card of their own. -->
                 <section class="card card-fold" id="cardFilament">
                     <details id="filamentFold" data-fold="filament">
-                        <summary><h2><span id="pickTitle">Pick the right filament</span> <span class="card-sub">what suits this part</span></h2></summary>
+                        <summary><h2><span id="pickTitle">Pick the right filament</span> <span class="card-sub" data-i18n="card.pick.sub">what suits this part</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">The material decides whether a part bends, softens in a hot car or snaps,
                             and which colours you can get. Choose it before you slice.</p>
@@ -1942,7 +1942,7 @@
                      Shut until wanted. -->
                 <section class="card card-fold" id="cardStand">
                     <details id="standFold" data-fold="stand">
-                        <summary><h2>Stand for printing <span class="card-sub">which way up</span></h2></summary>
+                        <summary><h2><span data-i18n="card.stand.title">Stand for printing</span> <span class="card-sub" data-i18n="card.stand.sub">which way up</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">A surface that faces down and leans out too far prints on thin air, so
                             your slicer holds it up with supports. Supports cost time and plastic and leave marks
@@ -1975,7 +1975,7 @@
                      undo step. -->
                 <section class="card card-fold" id="cardFlow">
                     <details id="flowFold" data-fold="flow" open>
-                        <summary><h2>Make printable <span class="card-sub">every step in one go</span></h2></summary>
+                        <summary><h2><span data-i18n="card.flow.title">Make printable</span> <span class="card-sub" data-i18n="card.flow.sub">every step in one go</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">Repairs the model, checks its size, thickens walls too thin for your
                             printer, gives a model that only touches the plate a flat base, checks it will print
@@ -2022,7 +2022,7 @@
                      by itself while the card is open; the numbers are estimates and say so. -->
                 <section class="card card-fold" id="cardCost">
                     <details id="costFold" data-fold="cost">
-                        <summary><h2>Cost and time <span class="card-sub">rough, before you slice</span></h2></summary>
+                        <summary><h2><span data-i18n="card.cost.title">Cost and time</span> <span class="card-sub" data-i18n="card.cost.sub">rough, before you slice</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">How much filament or resin this model takes, what that costs and roughly
                             how long it prints. Your slicer gives the exact figures; this is for deciding before you
@@ -2089,7 +2089,7 @@
                      to use. Changes nothing; shut until wanted. -->
                 <section class="card card-fold" id="cardCompare">
                     <details id="compareFold" data-fold="compare">
-                        <summary><h2>Compare printers <span class="card-sub">which one to print on</span></h2></summary>
+                        <summary><h2><span data-i18n="card.compare.title">Compare printers</span> <span class="card-sub" data-i18n="card.compare.sub">which one to print on</span></h2></summary>
                         <div class="fold-body">
                             <p class="hint">This model on several printers side by side: whether it fits, how much of
                             its detail each can make, the colours, the material, the cost and the time. Then which one
@@ -2123,7 +2123,7 @@
                      because colour.js runs them. -->
                 <section class="card card-fold" id="cardWalls">
                     <details id="wallsFold" data-fold="walls" open>
-                        <summary><h2>Wall thickness</h2></summary>
+                        <summary><h2 data-i18n="card.walls.title">Wall thickness</h2></summary>
                         <div class="fold-body">
                             <p class="hint">A wall thinner than two lines of plastic prints with gaps, or not at all.
                             Check measures the model everywhere; Thicken pushes the surface out only where it is too
@@ -2144,7 +2144,7 @@
                 <!-- Jewellery: a small audience, so it stays shut until wanted -->
                 <section class="card card-fold" id="cardRing">
                     <details id="ringFold">
-                        <summary><h2>Jewellery <span class="card-sub">rings for wax casting</span></h2></summary>
+                        <summary><h2><span data-i18n="card.jewellery.title">Jewellery</span> <span class="card-sub" data-i18n="card.jewellery.sub">rings for wax casting</span></h2></summary>
                         <p class="hint">For a ring going to lost-wax casting. Meshwright measures it,
                         then hands the geometry to Blender for a true, correctly sized comfort-fit
                         bore and edges taken off without losing the engraving.</p>
@@ -2186,11 +2186,11 @@
                 </section>
 
                 <!-- ============================== Export ============================== -->
-                <div class="panel-group" role="heading" aria-level="2">Export</div>
+                <div class="panel-group" role="heading" aria-level="2" data-i18n="group.export">Export</div>
 
                 <section class="card card-fold" id="cardExport">
                     <details id="exportFold" data-fold="export" open>
-                        <summary><h2>Export file</h2></summary>
+                        <summary><h2 data-i18n="card.export.title">Export file</h2></summary>
                         <div class="fold-body">
                             <p class="hint">Saves the model as a new file, named so it does not replace the one you opened.</p>
                             <div class="row two">
@@ -2262,7 +2262,7 @@
 
                 <section class="card card-fold" id="cardPack">
                     <details id="packFold" data-fold="pack">
-                        <summary><h2>Model pack</h2></summary>
+                        <summary><h2 data-i18n="card.pack.title">Model pack</h2></summary>
                         <div class="fold-body">
                             <p class="hint">Everything a website or shop page needs, in one new folder: the fixed model
                             with its textures, pictures from every side and a turntable video. The pictures are drawn
@@ -2353,11 +2353,11 @@
 
                 <!-- ============================== View ============================== -->
                 <!-- The light is a viewport setting, not a step, so it comes last and shut. -->
-                <div class="panel-group" role="heading" aria-level="2">View</div>
+                <div class="panel-group" role="heading" aria-level="2" data-i18n="group.view">View</div>
 
                 <section class="card card-fold" id="cardLight">
                     <details id="lightFold" data-fold="light">
-                        <summary><h2>Lighting</h2></summary>
+                        <summary><h2 data-i18n="card.light.title">Lighting</h2></summary>
                         <div class="fold-body">
                             <p class="hint">Moves the light in the viewport, to show surface detail. It does not change the model or the file.</p>
                             <div class="row"><span>Angle</span><input type="range" id="lightAz" min="0" max="360" value="45"><span class="mono" id="valLightAz">45°</span></div>
@@ -2378,87 +2378,100 @@
 
 <div class="modal hidden" id="about">
     <div class="modal-card about-card">
-        <button class="about-close" id="btnAboutClose" title="Close (Esc)">&times;</button>
+        <button class="about-close" id="btnAboutClose" title="Close (Esc)" data-i18n-title="common.close_esc">&times;</button>
         <div class="about-head">
             <img src="assets/icon.png" alt="">
             <div>
                 <h2>Meshwright&trade; Studio <span class="mono" id="aboutVersion"></span></h2>
-                <p>Mesh analysis, repair and STL preparation for 3D printing</p>
+                <p data-i18n="about.tagline">Mesh analysis, repair and STL preparation for 3D printing</p>
                 <p class="by">Geekatplay Studio &middot; Vladimir Chopine</p>
             </div>
         </div>
-        <a class="donate" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee">&#9749; Buy me a coffee &mdash; support Meshwright development</a>
+        <a class="donate" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee" data-i18n="about.coffee">&#9749; Buy me a coffee &mdash; support Meshwright development</a>
+
+        <!-- The window's language (app.js): kept by the engine, used from the next start -->
+        <section class="about-language" id="aboutLanguage">
+            <h3 data-i18n="language.label">Language</h3>
+            <div class="language-row">
+                <select id="selLanguage" aria-label="Language" data-i18n-aria-label="language.label">
+                    <option value="">Same as Windows</option>
+                    <option value="en">English</option>
+                    <option value="ru">Русский</option>
+                </select>
+                <span class="update-state" id="languageNote" role="status" aria-live="polite"></span>
+            </div>
+        </section>
 
         <!-- The two YouTube channels; .yt-link is styled with the splash, in <head> -->
         <section class="about-youtube">
-            <h3>Subscribe on YouTube</h3>
-            <p>Tutorials and new features, step by step. Please subscribe: it helps Meshwright keep growing.</p>
+            <h3 data-i18n="about.youtube_title">Subscribe on YouTube</h3>
+            <p data-i18n="about.youtube_text">Tutorials and new features, step by step. Please subscribe: it helps Meshwright keep growing.</p>
             <div class="yt-links">
                 <a class="yt-link" href="https://www.youtube.com/@geekatplay" data-url="https://www.youtube.com/@geekatplay"
-                   title="Opens in your web browser" aria-label="Subscribe to @geekatplay on YouTube, in English">
+                   title="Opens in your web browser" data-i18n-title="common.opens_in_browser" aria-label="Subscribe to @geekatplay on YouTube, in English" data-i18n-aria-label="youtube.subscribe_en">
                     <svg viewBox="0 0 22 16" aria-hidden="true"><rect width="22" height="16" rx="4.5" fill="currentColor"/><path d="M9 4.6v6.8l5.8-3.4z" fill="var(--text)"/></svg>
-                    <span><strong>@geekatplay</strong><small>in English</small></span></a>
+                    <span><strong>@geekatplay</strong><small data-i18n="youtube.in_english">in English</small></span></a>
                 <a class="yt-link" href="https://www.youtube.com/@geekatplay-ru" data-url="https://www.youtube.com/@geekatplay-ru"
-                   title="Opens in your web browser" aria-label="Subscribe to @geekatplay-ru on YouTube, in Russian">
+                   title="Opens in your web browser" data-i18n-title="common.opens_in_browser" aria-label="Subscribe to @geekatplay-ru on YouTube, in Russian" data-i18n-aria-label="youtube.subscribe_ru">
                     <svg viewBox="0 0 22 16" aria-hidden="true"><rect width="22" height="16" rx="4.5" fill="currentColor"/><path d="M9 4.6v6.8l5.8-3.4z" fill="var(--text)"/></svg>
-                    <span><strong>@geekatplay-ru</strong><small>in Russian</small></span></a>
+                    <span><strong>@geekatplay-ru</strong><small data-i18n="youtube.in_russian">in Russian</small></span></a>
             </div>
         </section>
 
         <!-- Updates (updater.js): the version, a check on demand, and the daily check's switch -->
         <section class="about-updates" id="aboutUpdates">
-            <h3>Updates</h3>
-            <p>This is version <span class="mono" id="aboutUpdateVersion"></span>.
+            <h3 data-i18n="about.updates_title">Updates</h3>
+            <p><span data-i18n="about.updates_version">This is version</span> <span class="mono" id="aboutUpdateVersion"></span>.
                <span class="update-state" id="aboutUpdateState"></span></p>
             <div class="update-row">
-                <button id="btnUpdateCheck" class="btn">Check for updates</button>
-                <label class="check"><input type="checkbox" id="chkUpdateAuto" checked><span>Automatically check for updates <span class="hint">(at most once a day, when Meshwright starts)</span></span></label>
+                <button id="btnUpdateCheck" class="btn" data-i18n="about.updates_check">Check for updates</button>
+                <label class="check"><input type="checkbox" id="chkUpdateAuto" checked><span><span data-i18n="about.updates_auto">Automatically check for updates</span> <span class="hint" data-i18n="about.updates_auto_hint">(at most once a day, when Meshwright starts)</span></span></label>
             </div>
         </section>
 
         <section>
-            <h3>What it does</h3>
-            <p>Meshwright takes any common 3D model, tells you exactly why it would fail on a 3D printer, fixes it while
+            <h3 data-i18n="about.does_title">What it does</h3>
+            <p data-i18n="about.does_text">Meshwright takes any common 3D model, tells you exactly why it would fail on a 3D printer, fixes it while
             reporting what changed, and exports a print-ready model resting on the build plate.</p>
         </section>
 
         <section id="aboutStory">
-            <h3>The story so far</h3>
-            <p>Vladimir Chopine started this as a personal project in late 2024. In January 2026 it became Meshwright, and
+            <h3 data-i18n="about.story_title">The story so far</h3>
+            <p data-i18n="about.story_text">Vladimir Chopine started this as a personal project in late 2024. In January 2026 it became Meshwright, and
             in August 2026 it was released to everyone on GitHub. It has grown from a mesh repair tool into a full
             workshop for 3D printing, so it is now called Meshwright&trade; Studio.</p>
         </section>
 
         <section>
-            <h3>How it works</h3>
+            <h3 data-i18n="about.how_title">How it works</h3>
             <ol>
-                <li><strong>Load</strong> &mdash; BLEND (requires an installed Blender), OBJ, FBX, GLB/GLTF, STL, PLY, 3MF, DAE, OFF are read with trimesh (ufbx and MeshLab as fallbacks). Textures and per-face colours are kept beside the geometry, the model is stood upright when the file says which way is up, and duplicate vertices are merged.</li>
-                <li><strong>Diagnose</strong> &mdash; open holes, boundary and non-manifold edges, face winding, inside-out normals, degenerate, duplicate and sliver triangles, unused vertices, separate shells, scale, volume and genus. Every issue carries its location so it can be highlighted on the model. A 0&ndash;100 readiness score summarises the result.</li>
-                <li><strong>Repair</strong> &mdash; a staged pipeline where each stage is measured and kept only if it helps: cleanup &rarr; orientation &rarr; small-hole filling &rarr; MeshFix &rarr; MeshLab non-manifold repair &rarr; Manifold3D solid reconstruction &rarr; voxel remesh as last resort. It re-runs until the mesh stops changing, then re-analyses the final result.</li>
-                <li><strong>Refine</strong> &mdash; sliver triangles are merged into larger neighbours (needles collapsed, caps flipped); polygon count is reduced three ways &mdash; QuadriFlow smart retopology (clean curvature-aligned quads, true low-poly), uniform isotropic remeshing, or topology-preserving quadric collapse &mdash; always with the measured surface deviation; separate pieces can be highlighted and removed; the model can be rotated with a gizmo or in 90&deg; steps.</li>
-                <li><strong>Safeguards</strong> &mdash; every change is a numbered state with undo/redo. A change that would add critical problems or discard most of the geometry is rejected unless you apply it anyway. Every state is snapshotted in the background so a crash can be recovered on the next start.</li>
-                <li><strong>Export</strong> &mdash; STL (binary), OBJ, PLY, OFF, GLB, glTF or 3MF with unit scaling and build-plate alignment, plus a JSON report of the diagnostics and every operation applied. The result is measured as it is written: inside-out models are turned the right way out, and a file that is not a closed solid says so &mdash; a slicer prints an open surface as a single-wall shell with no infill.</li>
+                <li><strong data-i18n="about.how_load">Load</strong> <span data-i18n="about.how_load_text">&mdash; BLEND (requires an installed Blender), OBJ, FBX, GLB/GLTF, STL, PLY, 3MF, DAE, OFF are read with trimesh (ufbx and MeshLab as fallbacks). Textures and per-face colours are kept beside the geometry, the model is stood upright when the file says which way is up, and duplicate vertices are merged.</span></li>
+                <li><strong data-i18n="about.how_diagnose">Diagnose</strong> <span data-i18n="about.how_diagnose_text">&mdash; open holes, boundary and non-manifold edges, face winding, inside-out normals, degenerate, duplicate and sliver triangles, unused vertices, separate shells, scale, volume and genus. Every issue carries its location so it can be highlighted on the model. A 0&ndash;100 readiness score summarises the result.</span></li>
+                <li><strong data-i18n="about.how_repair">Repair</strong> <span data-i18n="about.how_repair_text">&mdash; a staged pipeline where each stage is measured and kept only if it helps: cleanup &rarr; orientation &rarr; small-hole filling &rarr; MeshFix &rarr; MeshLab non-manifold repair &rarr; Manifold3D solid reconstruction &rarr; voxel remesh as last resort. It re-runs until the mesh stops changing, then re-analyses the final result.</span></li>
+                <li><strong data-i18n="about.how_refine">Refine</strong> <span data-i18n="about.how_refine_text">&mdash; sliver triangles are merged into larger neighbours (needles collapsed, caps flipped); polygon count is reduced three ways &mdash; QuadriFlow smart retopology (clean curvature-aligned quads, true low-poly), uniform isotropic remeshing, or topology-preserving quadric collapse &mdash; always with the measured surface deviation; separate pieces can be highlighted and removed; the model can be rotated with a gizmo or in 90&deg; steps.</span></li>
+                <li><strong data-i18n="about.how_safeguards">Safeguards</strong> <span data-i18n="about.how_safeguards_text">&mdash; every change is a numbered state with undo/redo. A change that would add critical problems or discard most of the geometry is rejected unless you apply it anyway. Every state is snapshotted in the background so a crash can be recovered on the next start.</span></li>
+                <li><strong data-i18n="about.how_export">Export</strong> <span data-i18n="about.how_export_text">&mdash; STL (binary), OBJ, PLY, OFF, GLB, glTF or 3MF with unit scaling and build-plate alignment, plus a JSON report of the diagnostics and every operation applied. The result is measured as it is written: inside-out models are turned the right way out, and a file that is not a closed solid says so &mdash; a slicer prints an open surface as a single-wall shell with no infill.</span></li>
             </ol>
         </section>
 
         <section>
-            <h3>Engines in use</h3>
+            <h3 data-i18n="about.engines_title">Engines in use</h3>
             <table class="libs" id="aboutLibs"></table>
-            <p class="small">Viewport: Three.js <span id="aboutThree"></span> &middot; Desktop shell: pywebview (Edge WebView2) &middot; Python <span id="aboutPython"></span> on <span id="aboutPlatform"></span></p>
+            <p class="small"><span data-i18n="about.engines_viewport">Viewport: Three.js</span> <span id="aboutThree"></span> &middot; <span data-i18n="about.engines_shell">Desktop shell: pywebview (Edge WebView2)</span> &middot; Python <span id="aboutPython"></span> <span data-i18n="about.engines_on">on</span> <span id="aboutPlatform"></span></p>
         </section>
 
         <section>
-            <h3>Integrations</h3>
-            <p>AI assistants such as <strong>Claude</strong> can open, check, fix, picture and save models with Meshwright
+            <h3 data-i18n="about.integrations_title">Integrations</h3>
+            <p><span data-i18n="about.integrations_1">AI assistants such as</span> <strong>Claude</strong><span data-i18n="about.integrations_2"> can open, check, fix, picture and save models with Meshwright
             through its MCP server &mdash; the same engine, the same safety checks and undo. The same engine is also
-            available directly from Python (<span class="mono">engine.service.MeshService</span>) and as custom nodes for <strong>ComfyUI</strong>.</p>
-            <p style="margin-top: 8px;"><button id="btnAboutMcp" class="btn btn-primary">Connect an AI assistant</button>
-            <button id="btnAboutComfyUI" class="btn">Install ComfyUI Custom Nodes</button></p>
+            available directly from Python (</span><span class="mono">engine.service.MeshService</span><span data-i18n="about.integrations_3">) and as custom nodes for</span> <strong>ComfyUI</strong>.</p>
+            <p style="margin-top: 8px;"><button id="btnAboutMcp" class="btn btn-primary" data-i18n="about.connect_ai">Connect an AI assistant</button>
+            <button id="btnAboutComfyUI" class="btn" data-i18n="about.install_comfyui">Install ComfyUI Custom Nodes</button></p>
         </section>
 
-        <a class="donate" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee">&#9749; Buy me a coffee &mdash; geekatplay.gumroad.com/coffee</a>
+        <a class="donate" href="https://geekatplay.gumroad.com/coffee" data-url="https://geekatplay.gumroad.com/coffee" data-i18n="about.coffee_link">&#9749; Buy me a coffee &mdash; geekatplay.gumroad.com/coffee</a>
         <p class="small center">&copy; 2026 Geekatplay Studio &middot; Vladimir Chopine &middot; <a href="https://www.geekatplay.com" data-url="https://www.geekatplay.com">geekatplay.com</a><br>
-        Meshwright&trade; and Meshwright&trade; Studio are trademarks of Geekatplay Studio.</p>
+        <span data-i18n="about.trademarks">Meshwright&trade; and Meshwright&trade; Studio are trademarks of Geekatplay Studio.</span></p>
     </div>
 </div>
 

@@ -166,6 +166,69 @@ def test_tagged_text_in_the_page_is_the_english_catalogue():
     assert not wrong, wrong
 
 
+class _Untagged(HTMLParser):
+    """
+    The words in index.html's <body> that no data-i18n covers: each text node with a
+    letter in it, outside scripts, styles and drawings, and each title, placeholder and
+    aria-label with no data-i18n-* of its own. Text that only scripts replace counts as
+    well: it is still English until the scripts that write it speak the language.
+    """
+    VOID = _Tagged.VOID
+    SKIP = frozenset({"script", "style", "svg", "template", "noscript"})
+    ATTRS = (("title", "data-i18n-title"), ("placeholder", "data-i18n-placeholder"), ("aria-label", "data-i18n-aria-label"))
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.open, self.text, self.attrs, self.in_body = [], [], [], False   # open: (tag, tagged, skipped)
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "body":
+            self.in_body = True
+            return
+        attrs = dict(attrs)
+        if self.in_body and not any(skipped for _, _, skipped in self.open):
+            for target, marker in self.ATTRS:
+                value = attrs.get(target)
+                if value and any(c.isalpha() for c in value) and marker not in attrs:
+                    self.attrs.append(f"<{tag} {target}={value!r}>")
+        if tag not in self.VOID:
+            self.open.append((tag, "data-i18n" in attrs, tag in self.SKIP))
+
+    def handle_endtag(self, tag):
+        for at in range(len(self.open) - 1, -1, -1):
+            if self.open[at][0] == tag:
+                del self.open[at:]
+                return
+
+    def handle_data(self, data):
+        if not self.in_body or not any(c.isalpha() for c in data):
+            return
+        if any(tagged or skipped for _, tagged, skipped in self.open):
+            return
+        self.text.append(" ".join(data.split()))
+
+
+# The ratchet: how many of the page's words are not yet tagged for translation. Tag more
+# and lower these to the new counts; they may never go up, so nothing new arrives in
+# English only. (Phase 1a tagged the page's chrome, About, and every card's title.)
+UNTAGGED_TEXT = 803
+UNTAGGED_ATTRS = 184
+
+
+def test_the_untagged_words_in_the_page_only_ever_go_down():
+    page = _Untagged()
+    page.feed((ROOT / "ui" / "index.html").read_text(encoding="utf-8"))
+    text, attrs = len(page.text), len(page.attrs)
+    assert text <= UNTAGGED_TEXT, (
+        f"{text - UNTAGGED_TEXT} more untagged text in index.html than before: give the new words a "
+        f"data-i18n id, in en.json and ru.json. The last ones: {page.text[-5:]}")
+    assert attrs <= UNTAGGED_ATTRS, (
+        f"{attrs - UNTAGGED_ATTRS} more untagged tooltips or labels in index.html: give them a data-i18n-title "
+        f"(or -placeholder, -aria-label) id. The last ones: {page.attrs[-5:]}")
+    assert (text, attrs) == (UNTAGGED_TEXT, UNTAGGED_ATTRS), (
+        f"fewer untagged words now, well done: lower UNTAGGED_TEXT to {text} and UNTAGGED_ATTRS to {attrs}")
+
+
 # ---------------------------------------------------------------- plurals and numbers
 
 # The same table as tests/test_i18n_logic.cjs, which checks Intl.PluralRules gives it.

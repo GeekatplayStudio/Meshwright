@@ -16,7 +16,8 @@
    The engine says which language at start, with one call (api.i18n()) once
    pywebview is ready; `ready` settles when it has. Until then, and wherever the
    engine is not there (the Node tests), it is English. A change of language waits
-   for the next start.
+   for the next start; choices() keeps what the engine said about choosing (About's
+   Language box reads it). In another language the page's <html lang> says which.
 
    Text written in index.html stays there, in English, as its own fallback. An
    element that should change language says which message it is:
@@ -33,7 +34,7 @@
     'use strict';
     const EN = 'en';
     const own = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
-    const state = { language: EN, catalogue: {}, fallback: {} };
+    const state = { language: EN, catalogue: {}, fallback: {}, choices: null };
     const rules = new Map(), formats = new Map();
 
     /* "one", "few", "many" or "other": CLDR's answer, through Intl.PluralRules. */
@@ -122,8 +123,11 @@
 
     const language = () => state.language;
     const has = (key) => own(state.catalogue, key) || own(state.fallback, key);
+    /* What the engine said about choosing (About, Language): {choice, next, system,
+       languages: [{id, name}]}, or null before it has answered (or without it). */
+    const choices = () => (state.choices ? { ...state.choices, languages: [...state.choices.languages] } : null);
 
-    const api = { t, number, mm, percent, pluralForm, language, has, setCatalogue, applyStatic, ready: null };
+    const api = { t, number, mm, percent, pluralForm, language, has, choices, setCatalogue, applyStatic, ready: null };
 
     /* English, from the page's own folder, before anything else runs: the scripts after
        this one can say things at once, long before pywebview is ready. A small file from
@@ -155,7 +159,19 @@
                 if (res && res.success) {
                     const fallback = res.fallback && Object.keys(res.fallback).length ? res.fallback : base;
                     setCatalogue(res.language, res.catalogue, fallback);
-                    if (typeof document !== 'undefined') applyStatic(document);
+                    state.choices = {
+                        choice: typeof res.choice === 'string' ? res.choice : '',
+                        next: typeof res.next === 'string' ? res.next : state.language,
+                        system: typeof res.system === 'string' ? res.system : EN,
+                        languages: Array.isArray(res.languages) ? res.languages : [],
+                    };
+                    if (typeof document !== 'undefined') {
+                        // Screen readers and the spell checker read the page in its language;
+                        // English leaves the page's own lang="en" as written.
+                        const html = document.documentElement;
+                        if (html && state.language !== EN) html.setAttribute('lang', state.language);
+                        applyStatic(document);
+                    }
                 }
             } catch (err) {
                 console.warn('[i18n] the language could not be read; the window stays in English', err);

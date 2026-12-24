@@ -67,6 +67,10 @@ body {
     .brand-studio { display: none; }
     .topbar-actions { gap: 10px; }
 }
+/* Russian buttons run longer: the studio's name gives way sooner, so they never overlap the brand. */
+@media (max-width: 1200px) {
+    html[lang="ru"] .brand-studio { display: none; }
+}
 
 /* Layout */
 /* Columns: the resource monitor (as wide as it is open), the 3D view, the splitter,
@@ -595,6 +599,10 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .libs td.missing { color: var(--bad); }
 .about-updates .update-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
 .about-updates .update-row .check { flex: 1; min-width: 220px; }
+/* The window's language: a choice and, beside it, when it takes effect. */
+.about-language .language-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+.about-language select { width: 240px; }
+.about-language .update-state { flex: 1; min-width: 200px; font-size: 12px; }
 .update-state { color: var(--muted); }
 .update-state.ok { color: var(--good); }
 .update-state.warn { color: var(--accent-2); }

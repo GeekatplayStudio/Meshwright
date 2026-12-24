@@ -148,6 +148,7 @@ function runInPage({ served = true, answer = null, ready = false } = {}) {
     }
     const tagged = fakeElement({ 'data-i18n': 'language.label' }, 'Language');
     const document = fakeRoot([tagged]);
+    document.documentElement = fakeElement({ lang: 'en' });
     const timers = [];
     const context = vm.createContext({
         window: win, document, XMLHttpRequest, console, Intl, Promise,
@@ -155,7 +156,7 @@ function runInPage({ served = true, answer = null, ready = false } = {}) {
     });
     vm.runInContext(SOURCE, context);
     const start = () => { win.pywebview = { api: bridge }; for (const fn of listeners.pywebviewready || []) fn(); };
-    return { win, asked, tagged, start, timers, i18n: win.meshwrightI18n };
+    return { win, asked, tagged, start, timers, html: document.documentElement, i18n: win.meshwrightI18n };
 }
 
 test('in the window: English at once, before the engine is ready', () => {
@@ -179,6 +180,29 @@ test('in the window: English from the engine leaves the page as written', async 
     const page = runInPage({ ready: true, answer: { success: true, language: 'en', catalogue: en, fallback: {} } });
     assert.equal(await page.i18n.ready, 'en');
     assert.equal(page.tagged.textContent, 'Language');
+    assert.equal(page.html.attrs.lang, 'en');
+});
+
+test('in the window: the page says which language it is in, and About can read the choices', async () => {
+    const languages = [{ id: 'en', name: 'English' }, { id: 'ru', name: 'Русский' }];
+    const before = runInPage();
+    assert.equal(before.i18n.choices(), null, 'nothing to say before the engine has answered');
+
+    const page = runInPage({ answer: { success: true, language: 'ru', catalogue: ru, fallback: en,
+        choice: '', next: 'ru', system: 'ru', languages } });
+    page.start();
+    assert.equal(await page.i18n.ready, 'ru');
+    assert.equal(page.html.attrs.lang, 'ru', '<html lang="ru">, for screen readers and spelling');
+    const choices = page.i18n.choices();
+    assert.deepEqual({ ...choices, languages: [...choices.languages] }, { choice: '', next: 'ru', system: 'ru', languages });
+    choices.languages.push({ id: 'xx', name: 'changed' });
+    assert.equal(page.i18n.choices().languages.length, 2, 'a copy: the page cannot change what the engine said');
+
+    const english = runInPage({ ready: true, answer: { success: true, language: 'en', catalogue: en, fallback: {},
+        choice: 'ru', next: 'ru', system: 'en', languages } });
+    assert.equal(await english.i18n.ready, 'en');
+    assert.equal(english.html.attrs.lang, 'en');
+    assert.equal(english.i18n.choices().next, 'ru', 'a change waiting for the next start');
 });
 
 test('in the window: a failed call, or no engine, stays English and does not hang', async () => {

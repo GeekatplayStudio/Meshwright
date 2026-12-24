@@ -235,7 +235,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 spinner.classList.add('hidden');
                 svg.classList.remove('hidden');
-                prompt.textContent = 'Drop a model here or open one';
+                prompt.textContent = window.t('chrome.empty_prompt');
                 if (demo) demo.disabled = false;
                 if (link) link.classList.remove('hidden');
             }
@@ -727,6 +727,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     async function showAbout() {
         $('about').classList.remove('hidden');
+        showLanguage();
         if (!api()) return;
         try {
             const info = await api().about_info();
@@ -744,6 +745,60 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch { /* static content is still useful offline */ }
     }
+    /* The window's language (About): "" is the same as Windows, named with the language
+       that gives. A change is kept by the engine and used from the next start, so the
+       note beside the choice says so until then. */
+    let languageChoice = null;              // what the person picked, once the engine has said
+    function languageNote(text, kind) {
+        const note = $('languageNote');
+        if (!note) return;
+        note.textContent = text || '';
+        note.className = 'update-state' + (text && kind ? ` ${kind}` : '');
+    }
+    async function showLanguage() {
+        const box = $('selLanguage');
+        const i18n = window.meshwrightI18n;
+        if (!box || !i18n) return;
+        if (i18n.ready) await i18n.ready;
+        const info = i18n.choices();
+        box.disabled = !info || !api() || typeof api().set_language !== 'function';
+        if (!info) return;
+        if (languageChoice === null) languageChoice = info.choice;
+        const names = new Map(info.languages.map(l => [l.id, l.name]));
+        if (names.size) {
+            // The languages the engine speaks, each under its own name; the first: as Windows.
+            const wanted = ['', ...names.keys()];
+            const have = [...box.options].map(o => o.value);
+            if (wanted.join('|') !== have.join('|')) {
+                box.replaceChildren(...wanted.map(id => new Option(names.get(id) || '', id)));
+            }
+            for (const option of box.options) if (option.value) option.textContent = names.get(option.value);
+        }
+        box.options[0].textContent = window.t('language.auto_named', { name: names.get(info.system) || info.system });
+        box.value = languageChoice;
+        const next = languageChoice || info.system;
+        languageNote(next !== i18n.language() ? window.t('language.restart_note') : '', 'warn');
+    }
+    if ($('selLanguage')) $('selLanguage').addEventListener('change', async e => {
+        const box = e.currentTarget;
+        const wanted = box.value;
+        box.disabled = true;
+        try {
+            const res = await api().set_language(wanted);
+            if (!res || !res.success) {
+                box.value = languageChoice || '';
+                languageNote(window.t('language.not_saved', { error: (res && res.error) || window.t('language.try_again') }), 'error');
+                return;
+            }
+            languageChoice = res.choice;
+            languageNote(res.restart ? res.message : '', 'warn');
+        } catch {
+            box.value = languageChoice || '';
+            languageNote(window.t('language.not_saved', { error: window.t('language.try_again') }), 'error');
+        } finally {
+            box.disabled = false;
+        }
+    });
     function closeAbout() { $('about').classList.add('hidden'); }
     $('btnAbout').addEventListener('click', showAbout);
     $('btnAboutClose').addEventListener('click', closeAbout);
@@ -1669,7 +1724,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (innerDrag()) return;
         e.preventDefault();
         dragDepth += 1;
-        overlay.firstElementChild.textContent = draggingLink(e) ? 'Release to paste this link' : 'Release to open in a new tab';
+        overlay.firstElementChild.textContent = draggingLink(e) ? window.t('chrome.drop_link') : window.t('chrome.drop_release');
         overlay.classList.remove('hidden');
     });
     document.addEventListener('dragover', e => {

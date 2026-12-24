@@ -236,7 +236,7 @@ test('every element the card uses is on the page, in Fix & shape right after Pli
     const ids = new Set([...source.matchAll(/\$\('([A-Za-z0-9_]+)'\)/g)].map(m => m[1]));
     for (const id of ids) assert.match(html, new RegExp(`id="${id}"`), `#${id}`);
     assert.match(html, /<details id="hollowFold" data-fold="hollow">/, 'shut until wanted, then remembered');
-    assert.match(html, /<h2>Hollow <span class="card-sub">/);
+    assert.match(html, /<h2><span data-i18n="card\.hollow\.title">Hollow<\/span> <span class="card-sub"/);
     for (const n of logic.HOLES) assert.match(html, new RegExp(`data-holes="${n}"`));
     assert.match(html, /id="hollowWall" min="1" max="10" step="0.5" value="2"/);
     assert.match(html, /id="hollowDrain" min="1.5" max="10" step="0.5" value="3"/);

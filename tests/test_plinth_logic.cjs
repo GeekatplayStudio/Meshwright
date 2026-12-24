@@ -280,7 +280,7 @@ test('every element the card uses is on the page, in Fix & shape right after Cut
     for (const shape of logic.SHAPES) assert.match(html, new RegExp(`data-shape="${shape}"`));
     for (const style of logic.STYLES) assert.match(html, new RegExp(`data-style="${style}"`));
     assert.match(html, /<details id="plinthFold" data-fold="plinth">/, 'shut until wanted, then remembered');
-    assert.match(html, /<h2>Plinth <span class="card-sub">a base with a name<\/span><\/h2>/);
+    assert.match(html, /<h2><span data-i18n="card\.plinth\.title">Plinth<\/span> <span class="card-sub" data-i18n="card\.plinth\.sub">a base with a name<\/span><\/h2>/);
     assert.match(html, /id="plinthText" maxlength="24" placeholder="Leave empty for none"/);
     const fix = html.indexOf('Fix &amp; shape');
     const cut = html.indexOf('id="cardCut"');

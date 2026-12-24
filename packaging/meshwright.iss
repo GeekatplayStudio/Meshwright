@@ -32,6 +32,8 @@
 #define WebView2Setup "redist\MicrosoftEdgeWebview2Setup.exe"
 
 [Setup]
+; Ask for a language only when Windows speaks neither English nor Russian.
+ShowLanguageDialog=auto
 ; Never change this GUID: it is how a newer installer recognises and upgrades an older install.
 AppId={{5542CFB7-2759-4BA4-AF35-635E23683E74}
 AppName={#ProductName}
@@ -75,6 +77,7 @@ VersionInfoProductName={#ProductName}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"
