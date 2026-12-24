@@ -20,10 +20,12 @@ A step that would make the model worse is refused by the same guard as everywher
 else, and the flow carries on with the model as it was, saying so.
 """
 import time
+import traceback
 
 import numpy as np
 
 from engine import i18n
+from engine import memory as MEM
 
 # Walls are thickened a gentle step at a time (engine/wall_thickness.py); this many
 # steps at most, stopping early once no wall is too thin or a step changes nothing.
@@ -77,6 +79,11 @@ _IDS = "engine.flow."
 
 def _t(_id: str, **params) -> str:
     return i18n.t(_IDS + _id, **params)
+
+
+def _broke(why: Exception) -> str:
+    """What to say about a step that stopped on an error of its own."""
+    return _t("no_memory") if MEM.ran_out(why) else _t("broke", kind=type(why).__name__, why=why)
 
 
 def _fig(text: str) -> str:
@@ -199,6 +206,13 @@ class FlowMixin:
                                                                     report=list(report)))
                     except ServiceError as why:
                         entry.update(status="failed", detail=str(why))
+                    except Cancelled:
+                        raise
+                    except Exception as why:         # noqa: BLE001 - one step's fault must not lose the others
+                        traceback.print_exc()
+                        entry.update(status="failed", detail=_broke(why))
+                        self.log(f"{_title(step)}: {entry['detail']}", "error")
+                    MEM.let_go()
                     entry["after"] = _summary(self.current)
                     # Undo presses it takes back: the states it made (cut to fit lays the parts
                     # out too; colours may split large triangles first).

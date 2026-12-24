@@ -34,6 +34,7 @@ except ImportError as missing:                       # pragma: no cover - depend
     raise SystemExit(1)
 
 from engine import filament_fit, i18n, knowledge
+from engine import memory as _memory
 from engine.service import ServiceError
 from engine.validation import ValidationError
 from engine.version import __version__
@@ -233,7 +234,8 @@ def _call_raw(fn, *args, heavy=None, about_model=True, **kwargs) -> dict:
         except (ServiceError, ValidationError) as e:
             out = {"success": False, "error": str(e)}
         except Exception as e:                       # noqa: BLE001 - an engine fault must not end the conversation
-            out = {"success": False, "error": f"Meshwright hit an unexpected problem ({type(e).__name__}: {e}). "
+            out = {"success": False, "error": i18n.t("engine.app.no_memory") if _memory.ran_out(e) else
+                                              f"Meshwright hit an unexpected problem ({type(e).__name__}: {e}). "
                                               "The model is as it was before this step; undo is still available."}
         out = dict(out) if isinstance(out, dict) else {"success": True, "result": out}
         if about_model:

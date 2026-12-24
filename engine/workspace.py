@@ -38,6 +38,7 @@ import time
 
 from engine import fetch
 from engine import i18n
+from engine import memory as MEM
 from engine import validation as V
 from engine.demo_model import DEMO_NAME
 from engine.service import MeshService, ServiceError
@@ -988,6 +989,7 @@ class Workspace:
                 self._blank = svc
         else:
             svc.close()
+        MEM.let_go(tab.resident_bytes)
         self._emit(tab, "closed")
         if not last:
             res = dict(res, active=self.active)
@@ -1472,6 +1474,7 @@ class Workspace:
                 self._say(i18n.t("engine.workspace.parked", name=tab.name, mb=_whole(before / 1048576),
                                  reason=reason), "info", tab.id)
                 tab.parked_info = out
+                MEM.let_go(before)
             finally:
                 tab._transient = None
         finally:

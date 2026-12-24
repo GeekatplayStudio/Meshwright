@@ -26,6 +26,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 KINDS = (".glb", ".fbx", ".obj", ".stl", ".3mf", ".ply", ".zip")
@@ -88,6 +89,16 @@ def passed(row: dict) -> bool:
     return not row.get("error") and not [r for r in row["reasons"] if not r.endswith(":advice")]
 
 
+def _used_gb() -> tuple:
+    """What this process has asked Windows for: now, and the most so far."""
+    if os.name != "nt":
+        return 0.0, 0.0
+    import psutil
+
+    info = psutil.Process().memory_info()
+    return info.pagefile / 2**30, info.peak_pagefile / 2**30
+
+
 def one(job: dict) -> dict:
     """One model, in this process."""
     sys.path.insert(0, str(ROOT))
@@ -95,7 +106,12 @@ def one(job: dict) -> dict:
     from engine.service import MeshService
 
     said = []
-    svc = MeshService(log=lambda m, level="info": said.append(f"[{level}] {m}"), autosave=False)
+
+    def log(message, level="info"):
+        now, most = _used_gb()
+        said.append(f"[{level}] ({now:.1f} GB, most {most:.1f}) {message}")
+
+    svc = MeshService(log=log, autosave=False)
     row = {"model": job["model"], "options": job["options"]}
     began = time.perf_counter()
     try:
@@ -108,12 +124,10 @@ def one(job: dict) -> dict:
         row.update(before=flow["before"], after=flow["after"], flow_s=flow["seconds"], reasons=reasons(flow),
                    steps=[{k: e.get(k) for k in ("id", "status", "detail", "report")} for e in flow["steps"]])
     except Exception as why:                                    # noqa: BLE001 - a row, not the end of the run
-        row.update(error=f"{type(why).__name__}: {why}", reasons=["error"])
+        row.update(error=f"{type(why).__name__}: {why}", reasons=["error"], trace=traceback.format_exc()[-3000:])
     row["seconds"] = round(time.perf_counter() - began, 1)
     row["log"] = said[-60:]
-    if os.name == "nt":
-        import psutil
-        row["peak_gb"] = round(psutil.Process().memory_info().peak_pagefile / 2**30, 1)
+    row["peak_gb"] = round(_used_gb()[1], 1)
     return row
 
 

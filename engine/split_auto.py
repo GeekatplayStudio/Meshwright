@@ -30,6 +30,7 @@ from __future__ import annotations
 import numpy as np
 
 from engine import i18n
+from engine import memory as MEM
 
 MOST_UNSURE = 0.2             # of the rays that meet the model, those that may miss a surface and be put right
 GRID = 112                    # cubes along the model's longest side
@@ -74,6 +75,7 @@ def _fill(mesh, lo, pitch, shape):
     gx, gy = np.meshgrid(xs, ys, indexing="ij")
     origins = np.column_stack([gx.ravel(), gy.ravel(), np.full(gx.size, lo[2] - pitch)])
     dirs = np.tile([0.0, 0.0, 1.0], (len(origins), 1))
+    MEM.need_rays(mesh)
     locations, ray, tri = mesh.ray.intersects_location(origins, dirs, multiple_hits=True)
     inside = np.zeros(shape, dtype=bool)
     if not len(ray):
@@ -287,6 +289,7 @@ def _rays(mesh, model, origins, direction, pitch):
     `model`: (corners, faces) of `mesh` as arrays.
     """
     dirs = np.tile(direction, (len(origins), 1))
+    MEM.need_rays(mesh)
     locations, ray, tri = mesh.ray.intersects_location(origins, dirs, multiple_hits=True)
     out = [(np.zeros(0), np.zeros(0, dtype=np.int8), np.zeros((0, 3))) for _ in range(len(origins))]
     if not len(ray):

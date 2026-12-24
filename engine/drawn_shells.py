@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from engine import memory as MEM
+
 # Nearer than this share of the model's size is touching: 1 micron in 100 mm, well over what the
 # rays' single precision gets wrong and far under any gap a printer leaves.
 TOUCH = 1e-5
@@ -46,7 +48,9 @@ def _first_shell_hits(points, faces, start, way, length, step):
     """
     import trimesh
 
-    scene = trimesh.Trimesh(points, faces, process=False).ray
+    whole = trimesh.Trimesh(points, faces, process=False)
+    MEM.need_rays(whole)
+    scene = whole.ray
     rays, at = np.arange(len(start)), np.zeros(len(start))
     seg, tri, where = [], [], []
     for _ in range(200):                                 # a segment through a hundred walls is no model part

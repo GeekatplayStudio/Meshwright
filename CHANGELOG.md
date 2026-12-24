@@ -4,6 +4,11 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [2.32.1] - 2026-12-24
+
+**Big AI-made figures get through Make printable: far less memory, ZIPs with long names open, and Print
+check tells detail that is lost from detail that is only softer.**
+
 ### Changed
 - **Print check tells lost detail from softer detail.** Every sharp edge ends finer than a nozzle, so
   nearly every figure was told *Some detail will be lost*, for 0.0% of the model. Now a detail is lost
@@ -15,6 +20,14 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
   thin. That was nearly every figure.
 
 ### Fixed
+- **Very big figures no longer run the computer out of memory.** Meshwright held on to copies of a model
+  it had finished with: every attempt of Thicken walls, and models already closed. On a 5-million-triangle
+  figure that could reach 20 GB. They are now given back straight away, and Thicken walls itself needs
+  about half the memory and less time, with exactly the same result.
+- When there is not enough memory for a step that measures walls or looks inside the model, Meshwright
+  says so and what to do. Before, the whole window could close.
+- **Make printable** carries on when one step fails, and says which one and why. Before, everything
+  stopped with an error and no report.
 - **Some of Tripo's ZIPs would not open** ("the names inside are too long for Windows"): 20 of 186 real
   ones, because of one texture with a 120-character name. The folder a ZIP is unpacked to now has a
   shorter name when that is needed. If a texture still cannot fit, the model opens without it and the log

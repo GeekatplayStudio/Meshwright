@@ -24,6 +24,8 @@ from scipy import sparse
 from scipy.sparse.csgraph import connected_components
 from trimesh.grouping import group_rows
 
+from engine import memory as MEM
+
 # A piece with holes still has a meaningful volume sign while its holes are small:
 # no more than this share of its edges open.
 NEARLY_CLOSED = 0.02
@@ -128,6 +130,7 @@ def inside_out_bodies(mesh: trimesh.Trimesh, labels=None, count=None, boundary_r
     # rays; an odd count on most of them means it sits in a cavity.
     directions = np.array([[0.5773, 0.5774, 0.5774], [-0.6, 0.48, 0.64], [0.36, -0.8, 0.48]])
     votes = np.zeros(len(suspects))
+    MEM.need_rays(mesh)
     for d in directions:
         d = d / np.linalg.norm(d)
         origins = points

@@ -39,6 +39,7 @@ import numpy as np
 import trimesh
 
 from engine import i18n
+from engine import memory as MEM
 
 # --------------------------------------------------------------------------- what a jeweller knows
 #
@@ -164,6 +165,7 @@ def bore_profile(mesh: trimesh.Trimesh, samples: int = 720, heights: int = 9):
     rows = []
     for height in np.linspace(-half, half, heights):
         origin = np.array([0.0, 0.0, height])
+        MEM.need_rays(standing)
         hits, index, _ = standing.ray.intersects_location(
             np.repeat(origin[None, :], samples, axis=0), directions, multiple_hits=False)
         if len(index) < samples * 0.5:
@@ -230,6 +232,7 @@ def _wall_thickness(mesh: trimesh.Trimesh):
         points = np.asarray(mesh.vertices, float)[faces].mean(axis=1)
         normals = np.asarray(mesh.face_normals, float)
         step = max(1e-4, float(mesh.scale) * 1e-5)
+        MEM.need_rays(mesh)
         hits, index, _ = mesh.ray.intersects_location(points - normals * step, -normals,
                                                       multiple_hits=False)
         if not len(index):

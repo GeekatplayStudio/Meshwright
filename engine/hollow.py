@@ -51,6 +51,7 @@ import numpy as np
 
 from engine import cut as CUT
 from engine import i18n
+from engine import memory as MEM
 
 # The wall asked for, in mm: a default and the range offered. 2 mm is the usual
 # advice for a hollowed resin model (HOLLOW.md, the card's sources); under 1 mm a
@@ -331,6 +332,8 @@ def _crossings(vertices, faces) -> np.ndarray:
     mesh = trimesh.Trimesh(v, f, process=False)
     slack = 1e-6 * float(np.ptp(v, axis=0).max()) + 1e-9
     hair = np.minimum(np.maximum(1e-4 * length, 1e-6 * float(np.abs(v).max())), 0.5 * length)
+
+    MEM.need_rays(mesh)
 
     def meets(rays, multiple):
         """(triangle, ray, crossing?, settled?) for the hits of these rays."""
@@ -1163,6 +1166,7 @@ def drain_at(vertices, faces, point, normal, *, unit_mm: float = 1.0) -> dict:
     # really is: on a big model the view shows a lighter copy, a hair off the real surface),
     # the next the hollow's own.
     start = p + n * (CLICK_SLACK_MM / unit)
+    MEM.need_rays(mesh)
     where, _, _ = mesh.ray.intersects_location([start], [-n], multiple_hits=True)
     if len(where) < 2:
         raise nothing

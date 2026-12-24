@@ -32,6 +32,7 @@ import numpy as np
 import trimesh
 
 from engine import i18n
+from engine import memory as MEM
 from engine.estimation import describe_duration
 
 MAX_LOCATION_POINTS = 400        # what the viewport highlights, as the diagnostics use
@@ -364,6 +365,7 @@ def _wall_thickness(mesh):
         # a confident, uniform, completely wrong answer. The offset scales with the
         # model so it means the same thing on a 5 mm part and a 500 mm one.
         step = max(1e-4, float(mesh.scale) * 1e-5)
+        MEM.need_rays(mesh)
         hits, ray_index, _ = mesh.ray.intersects_location(
             points - normals * step, -normals, multiple_hits=False)
         if not len(ray_index):
