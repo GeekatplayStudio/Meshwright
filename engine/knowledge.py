@@ -10,6 +10,11 @@ The data is plain JSON in `engine/data/knowledge`, meant to be corrected by hand
   person reads about each. Its text holds no figures: those come from the products.
 * `makers.json`: the makers.
 * `products/<maker>.json`: products, each with its sources and its figures.
+* `<name>.<language>.json` (types.ru.json, fields.ru.json, ...): the words of `<name>.json`
+  in another language, laid over the English by `localised_file`: the same ids and the same
+  shape, with only the words a person reads. What one leaves out stays English, and so do the
+  figures, ids and lists of kinds, whatever it says. The products are the makers' own words
+  and stay as they are.
 
 A figure is never alone. It names its source (address, version, date checked), and a
 test result names its test, and what was tested: a printed bar or a moulded one, lying
@@ -28,6 +33,7 @@ import json
 import os
 import re
 
+from engine import i18n
 from engine.runtime import resource_path
 
 MAX_COMPARED = 8
@@ -57,20 +63,94 @@ def _read(*parts):
         return json.load(f)
 
 
-@functools.lru_cache(maxsize=1)
-def load() -> dict:
-    """The whole knowledge base, read once. Treat it as read-only."""
-    fields, types, makers = _read("fields.json"), _read("types.json"), _read("makers.json")
+# Where a list's items are told apart by an id rather than by their place.
+_ITEM_IDS = ("id", "key")
+
+
+def overlay(english, words):
+    """
+    `english` with the text of `words` laid over it: a string of `words` takes the place of
+    the English one at the same place, a list of things with an id is matched by that id, and
+    anything `words` leaves out, or holds in another shape, stays English. Numbers and
+    true/false always stay English, so a translation can never change a figure or a rule.
+    """
+    if isinstance(english, str):
+        return words if isinstance(words, str) and words.strip() else english
+    if isinstance(english, dict):
+        if not isinstance(words, dict):
+            return english
+        return {k: overlay(v, words[k]) if k in words else v for k, v in english.items()}
+    if isinstance(english, list):
+        if not isinstance(words, list):
+            return english
+        key = next((k for k in _ITEM_IDS if english and all(isinstance(x, dict) and k in x for x in english)), None)
+        if key:
+            by_id = {w.get(key): w for w in words if isinstance(w, dict)}
+            return [overlay(x, by_id[x[key]]) if x[key] in by_id else x for x in english]
+        if len(words) != len(english):
+            return english          # a list out of step says nothing for sure about any item
+        return [overlay(x, w) for x, w in zip(english, words)]
+    return english
+
+
+def localised_file(name: str, lang: str | None = None):
+    """
+    `engine/data/knowledge/<name>` in `lang` (this process's language by default): the
+    English file with `<stem>.<lang>.json` laid over it (overlay), or the English alone
+    when there is no such file or it cannot be read.
+    """
+    lang = i18n.known(lang) or i18n.language()
+    english = _read(name)
+    if lang == i18n.DEFAULT:
+        return english
+    stem, ext = os.path.splitext(name)
+    try:
+        words = _read(f"{stem}.{lang}{ext}")
+    except (OSError, ValueError):
+        return english
+    return overlay(english, words)
+
+
+def _assemble(fields: dict, types: dict, makers: dict, products: list | None = None) -> dict:
+    if products is None:
+        products = _products({t["id"]: t for t in types["types"]})
+    return {"groups": fields["groups"], "fields": fields["fields"], "types": types["types"],
+            "guides": types.get("guides", {}), "makers": makers["makers"], "products": products}
+
+
+def _products(kinds: dict) -> list:
     products = []
     folder = resource_path("engine", "data", "knowledge", "products")
     for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
         data = _read("products", os.path.basename(path))
         products += [dict(p, maker=data["maker"]) for p in data["products"]]
-    kinds = {t["id"]: t for t in types["types"]}
     for p in products:
         p["form"] = (kinds.get(p.get("type")) or {}).get("form", "filament")
-    return {"groups": fields["groups"], "fields": fields["fields"], "types": types["types"],
-            "guides": types.get("guides", {}), "makers": makers["makers"], "products": products}
+    return products
+
+
+@functools.lru_cache(maxsize=1)
+def load() -> dict:
+    """The whole knowledge base, read once, in English. Treat it as read-only."""
+    return _assemble(_read("fields.json"), _read("types.json"), _read("makers.json"))
+
+
+def shown(lang: str | None = None) -> dict:
+    """
+    load() as the person reads it: the kinds, fields and makers in `lang` (this process's
+    language by default) where they are written in it, English elsewhere. The products,
+    their figures and every id are the same as load()'s. Treat it as read-only.
+    """
+    return _shown(i18n.known(lang) or i18n.language())
+
+
+@functools.lru_cache(maxsize=4)
+def _shown(lang: str) -> dict:
+    data = load()
+    if lang == i18n.DEFAULT:
+        return data
+    return _assemble(localised_file("fields.json", lang), localised_file("types.json", lang),
+                     localised_file("makers.json", lang), data["products"])
 
 
 def test_family(test) -> str:
@@ -241,9 +321,23 @@ def _middle(fig: dict) -> float | None:
     return sum(ends) / len(ends) if ends else None
 
 
+# What was tested and how, in the person's words: the data's own words are the ids' last part.
+_SPECIMEN_WORDS = {"printed": "printed", "moulded": "moulded", "cast": "cast", "raw filament": "raw_filament",
+                   "resin, cured": "resin_cured"}
+_DIRECTION_WORDS = {"flat": "flat", "on edge": "on_edge", "upright": "upright"}
+_STATE_WORDS = {"as printed": "as_printed", "annealed": "annealed", "dry": "dry", "conditioned": "conditioned",
+                "post-cured": "post_cured", "not post-cured": "not_post_cured"}
+
+
+def _word(kind: str, words: dict, value: str) -> str:
+    return i18n.t(f"engine.knowledge.{kind}.{words[value]}") if value in words else value
+
+
 def _wording(key: tuple) -> str:
     test, specimen, direction, state, load_ = key
-    return ", ".join(v for v in (test or "test not named", specimen, direction, state, load_) if v)
+    return ", ".join(v for v in (test or i18n.t("engine.knowledge.test_not_named"),
+                                 _word("specimen", _SPECIMEN_WORDS, specimen), _word("direction", _DIRECTION_WORDS, direction),
+                                 _word("state", _STATE_WORDS, state), load_) if v)
 
 
 def _row(field: dict, chosen: list[dict]) -> dict | None:
@@ -287,9 +381,9 @@ def _row(field: dict, chosen: list[dict]) -> dict | None:
                     row["cells"][i]["highest"] = True
     have = sum(1 for c in row["cells"] if c["figures"])
     if tested and have >= 2 and common is None:
-        row["note"] = "Each was tested in its own way, so these figures cannot be compared."
+        row["note"] = i18n.t("engine.knowledge.note.own_tests")
     elif tested and any(c["state"] == "different" for c in row["cells"]):
-        row["note"] = "The marked figures come from another test. Do not compare them with the rest."
+        row["note"] = i18n.t("engine.knowledge.note.other_test")
     return row
 
 
@@ -299,17 +393,18 @@ def compare(product_ids, data: dict | None = None) -> dict:
     (may be compared with the other `ok` cells of its row), `different` (measured another
     way) or `unknown` (nobody published it, or it was not found). `highest` marks the top
     figure among the `ok` ones; whether higher is better is for the person to say.
+    The makers' names are in the person's language (shown).
     """
-    data = data or load()
+    data = data or shown()
     ids = list(dict.fromkeys(str(i or "").strip().lower() for i in product_ids or []))
     chosen = [p for p in (product(i, data) for i in ids) if p]
     missing = [i for i in ids if product(i, data) is None]
     if missing:
-        return {"success": False, "error": f"Not in the materials list: {', '.join(missing)}."}
+        return {"success": False, "error": i18n.t("engine.knowledge.not_in_list", list=", ".join(missing))}
     if len(chosen) < 2:
-        return {"success": False, "error": "Choose at least two products to compare."}
+        return {"success": False, "error": i18n.t("engine.knowledge.choose_two")}
     if len(chosen) > MAX_COMPARED:
-        return {"success": False, "error": f"Compare up to {MAX_COMPARED} products at a time."}
+        return {"success": False, "error": i18n.t("engine.knowledge.too_many", count=MAX_COMPARED)}
     makers = {m["id"]: m["name"] for m in data["makers"]}
     rows = [r for r in (_row(f, chosen) for f in data["fields"]) if r]
     return {"success": True, "rows": rows,
@@ -359,8 +454,8 @@ def source_urls(data: dict | None = None) -> set[str]:
 
 
 def library() -> dict:
-    """Everything the Materials window shows, with each kind's spread of figures."""
-    data = load()
+    """Everything the Materials window shows, with each kind's spread of figures, in the person's language."""
+    data = shown()
     spread: dict = {}
     for t in data["types"]:
         spread[t["id"]] = typical(t["id"], data)

@@ -10,6 +10,7 @@ Meshwright opens instead.
 """
 import os
 
+from engine import i18n
 from engine.fetch import SIDE_EXTENSIONS
 from engine.validation import LOAD_EXTENSIONS
 
@@ -22,7 +23,7 @@ KINDS = ", ".join(e.upper().lstrip(".") for e in sorted(LOAD_EXTENSIONS))
 def _names(paths, most=4):
     names = [os.path.basename(p.rstrip("\\/")) or p for p in paths]
     shown = ", ".join(names[:most])
-    return shown + (f" and {len(names) - most} more" if len(names) > most else "")
+    return shown + (i18n.t("engine.dropped.and_more", count=len(names) - most) if len(names) > most else "")
 
 
 def sort_dropped(paths, without_path=()):
@@ -55,30 +56,28 @@ def sort_dropped(paths, without_path=()):
     note = None
     opened = models[:MAX_OPEN]
     lost_models = [n for n in lost if os.path.splitext(n)[1].lower() in LOAD_EXTENSIONS | {".zip"}]
+    # One thing or several: `count` is 1 or 2, so a language with many plural forms
+    # still says "it" or "them" rather than agreeing with a number nobody sees.
     if models and lost_models:
-        one = len(lost_models) == 1
-        note = {"title": f"Could not open {_names(lost_models)}",
-                "body": f"Windows did not say where {'it is' if one else 'they are'} saved, so only the other "
-                        f"{'model opens' if len(opened) == 1 else 'models open'}. Use Open model for "
-                        f"{'it' if one else 'them'}."}
+        lost_n = 1 if len(lost_models) == 1 else 2
+        note = {"title": i18n.t("engine.dropped.not_opened", names=_names(lost_models)),
+                "body": i18n.t("engine.dropped.lost_where", count=lost_n)
+                        + i18n.t("engine.dropped.lost_others", count=1 if len(opened) == 1 else 2)
+                        + i18n.t("engine.dropped.lost_use_open", count=lost_n)}
     if len(models) > MAX_OPEN:
         rest = models[MAX_OPEN:]
-        note = {"title": f"{len(rest)} more {'model was' if len(rest) == 1 else 'models were'} not opened",
-                "body": f"One drop opens up to {MAX_OPEN} models. Not opened: {_names(rest)}. "
-                        "Drop them again once these have opened."}
+        note = {"title": i18n.t("engine.dropped.more_title", count=len(rest)),
+                "body": i18n.t("engine.dropped.more_body", limit=MAX_OPEN, names=_names(rest))}
     elif not models and not links:
         if lost:
-            one = len(lost) == 1
-            note = {"title": f"Could not open {_names(lost)}",
-                    "body": f"Windows did not say where {'this file is' if one else 'these files are'} saved. That "
-                            "happens when dragging from inside a ZIP, from a web page or from some apps. Save "
-                            f"{'it' if one else 'them'} to a folder first and drop {'it' if one else 'them'} from "
-                            "there, or use Open model."}
+            note = {"title": i18n.t("engine.dropped.not_opened", names=_names(lost)),
+                    "body": i18n.t("engine.dropped.lost_only", count=1 if len(lost) == 1 else 2)}
         elif folders:
-            note = {"title": f"{_names(folders)} is a folder" if len(folders) == 1 else "Folders cannot be dropped",
-                    "body": "Drop the model file from inside it, or use Open model to look through the folder."}
+            note = {"title": (i18n.t("engine.dropped.a_folder", name=_names(folders)) if len(folders) == 1
+                              else i18n.t("engine.dropped.folders")),
+                    "body": i18n.t("engine.dropped.folder_body")}
         elif other or paths:
             dropped = other or [p for p in paths if isinstance(p, str)]
-            note = {"title": "Nothing here is a model",
-                    "body": f"Dropped: {_names(dropped)}. Meshwright opens {KINDS} files, or a ZIP holding one."}
+            note = {"title": i18n.t("engine.dropped.no_model"),
+                    "body": i18n.t("engine.dropped.no_model_body", names=_names(dropped), kinds=KINDS)}
     return {"open": opened, "link": "" if models else (links[0] if links else ""), "note": note}

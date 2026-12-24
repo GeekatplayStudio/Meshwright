@@ -236,6 +236,8 @@ test('the answer: the recommendation, the best printer first, notes, and a hint 
     assert.equal(d.tone, 'good');
     assert.equal(d.why, res.why);
     same(d.notes, res.notes);
+    assert.equal(d.repairFirst, false, 'Repair is offered when the engine says so, not when a note says "Repair"');
+    assert.equal(logic.describe({ ...res, repair_first: true }).repairFirst, true);
     assert.match(d.costHint, /^Cost shows only for printers with a price: kept in My printers, or typed in Cost and time/);
     assert.equal(logic.describe({ ...res, rows: res.rows.slice(0, 1) }).costHint, '', 'every printer priced: nothing to add');
     const none = logic.describe({ success: true, best: null, why: 'The model is larger than every one of these printers.', rows: [] });

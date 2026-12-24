@@ -20,13 +20,13 @@ import numpy as np
 
 from engine import connectors as CON
 from engine import cut as CUT
+from engine import i18n
 from engine import joint_ball as J
 
 KIND = J.KIND
 FITS = J.FITS
-WORD = "posable ball"
+WORD = "posable ball"            # its name in the engine; said in a sentence by drawn_cut.Joint.said
 SPARE_MM = 2.0                   # beyond the ball when the parts are shown apart, as the other joints
-TEST_PRINT = "Print one joint first to check the fit on your printer."
 
 
 class CannotShape(CUT.CutError):
@@ -136,12 +136,11 @@ class Posable:
             self._limit(lambda d: self._meets(caps, planned(rings, behind, **{**asked, "ball": d, "at": (self.u, self.v),
                                                                                "flip": self.flip, "sizes": False})))
         if self._meets(caps, j):
-            self.problems.append(D.problem("posable_room", (
-                "Another cut is too close to this ball's hollow. Move the cuts apart, or choose a smaller ball, or put "
-                "the ball on the other part."), self.id))
+            self.problems.append(D.problem("posable_room", i18n.t("engine.posable.room"), self.id))
         else:
             self._told_gap(j)
-        self.problems += [D.problem("other", note, self.id, "note") for note in j["notes"] if note != TEST_PRINT]
+        test_print = J.TEST_PRINT                       # in the language the notes were just said in
+        self.problems += [D.problem("other", note, self.id, "note") for note in j["notes"] if note != test_print]
 
     def _limit(self, meets):
         """The sizes offered, less those whose hollow would come too near another cut."""
@@ -383,7 +382,7 @@ def tilted(lower, upper, joint: dict, unit: float) -> dict:
     turn = 360.0 if got["turns_all_round"] else min(360.0, float(sum(got["turn_deg"])))
     return {"smallest_deg": int(np.floor(got["smallest_deg"])), "largest_deg": int(np.floor(got["largest_deg"])),
             "turns_all_round": bool(got["turns_all_round"]), "turn_deg": int(np.floor(turn)), "rows": rows,
-            "_said": got["message"], "_any_turn": int(np.floor(got["any_turn_deg"])), "_ways": got["turn_deg"]}
+            "_said": got["message"], "_about": got.get("message_about", ""), "_any_turn": int(np.floor(got["any_turn_deg"])), "_ways": got["turn_deg"]}
 
 
 def motion(made: dict, k: int, unit: float) -> dict:
@@ -392,25 +391,28 @@ def motion(made: dict, k: int, unit: float) -> dict:
     joint = made["posable"][k]
     tilt = tilted(lower, upper, joint, unit)
     pull = J.pull_out(lower, upper, joint["frame"], joint["joint"], mm=unit)
-    said, any_turn, ways = tilt.pop("_said"), tilt.pop("_any_turn"), tilt.pop("_ways")
+    said, about = tilt.pop("_said"), tilt.pop("_about")
+    any_turn, ways = tilt.pop("_any_turn"), tilt.pop("_ways")
     low, high = tilt["smallest_deg"], tilt["largest_deg"]
-    words = f"Tilts {low} to {high} degrees" if high > low else f"Tilts {low} degrees every way"
+    # The degrees are a plural in Russian, so `count` is the number the word "degrees" follows.
+    tilts = (i18n.t("engine.posable.tilts_range", low=low, high=high, count=high) if high > low
+             else i18n.t("engine.posable.tilts_every_way", low=low, count=low))
     if tilt["turns_all_round"]:
-        words += " and turns all the way round."
+        words = i18n.t("engine.posable.and_turns_round", tilts=tilts)
     else:
-        words += (f". It does not turn all the way round: {np.floor(ways[0]):.0f} degrees one way and "
-                  f"{np.floor(ways[1]):.0f} the other before it meets another part of the model.")
+        words = i18n.t("engine.posable.not_round", tilts=tilts, one=f"{np.floor(ways[0]):.0f}",
+                       other=f"{np.floor(ways[1]):.0f}")
     notes = [said] if said else []
-    if any_turn < low and not (said and "own length" in said):
-        notes.append(f"Turned about its own length first, it may tilt only about {any_turn} degrees.")
+    if any_turn < low and about != "own_length":         # the joint's own note says it already
+        notes.append(i18n.t("engine.posable.own_length", any_turn=any_turn, count=any_turn))
     if ring:
-        notes.append("Another cut joins the same two parts, so this is how far the joint would move with that one apart.")
-    notes += [n for n in joint["info"]["notes"] if n != TEST_PRINT]
+        notes.append(i18n.t("engine.posable.ring"))
+    test_print = J.TEST_PRINT
+    notes += [n for n in joint["info"]["notes"] if n != test_print]
     return {"tilt": tilt,
             "pull": {"clear": bool(pull["clear"]), "needed_mm": pull["needed_mm"], "squeeze_mm": pull["squeeze_mm"],
-                     "message": pull["message"] or (
-                         f"Nothing is in the way of pulling the parts straight apart. The ball is {pull['squeeze_mm']:g} "
-                         "mm wider than the opening it has to pass.")},
+                     "message": pull["message"] or i18n.t("engine.posable.pulls_clear",
+                                                          squeeze=CUT.num(pull["squeeze_mm"]))},
             "gap_mm": joint["info"]["edge_gap_mm"][1], "message": words, "notes": notes}
 
 

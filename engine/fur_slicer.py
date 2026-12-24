@@ -27,6 +27,8 @@ import json
 import os
 import re
 
+from engine import i18n
+
 # The slicers whose process presets this writes (engine/slicers.py ids).
 PRESET_SLICERS = ("bambu", "orca", "creality", "snapmaker", "elegoo", "anycubic", "qidi", "flashforge")
 # Orca and the slicers made from it (not Bambu Studio) print bridges as round lines a
@@ -37,7 +39,22 @@ _FILLER = {"nozzle", "lab", "the", "mm"}
 # that hold it (the shake should stay within the walls). The slicers' own default is 0.3 and 0.8,
 # a fine felt; the rest are starting points to try on a test print, not measured values.
 FUZZ = {"felt": (0.3, 0.8, 0), "fur": (0.6, 0.4, 0), "shaggy": (1.0, 0.3, 3)}
-FUZZ_WORDS = {"felt": "Felt", "fur": "Fur", "shaggy": "Shaggy"}
+FUZZ_WORDS = {"felt": "engine.fur_slicer.fuzz.felt", "fur": "engine.fur_slicer.fuzz.fur",
+              "shaggy": "engine.fur_slicer.fuzz.shaggy"}
+
+
+# Every message of this module is under one id prefix (ui/locales, "engine.fur_slicer....").
+_IDS = "engine.fur_slicer."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
+
+
+def _row(key: str, value: str, unit: str = "", **params) -> dict:
+    """One setting: `key` and `value` as the slicer's own files write them (never translated), its
+    name in the slicer and why fur needs it in words (engine.fur_slicer.label.<key>, why.<key>)."""
+    return {"key": key, "value": value, "label": _t("label." + key), "unit": unit, "why": _t("why." + key, **params)}
 
 
 def _num(v: float) -> str:
@@ -59,67 +76,45 @@ def settings(areas, slicer: str = "") -> dict:
         layers = {(round(float(a["layer_mm"]), 3), round(float(a["first_layer_mm"]), 3), round(float(a["line_mm"]), 3))
                   for a in hair if all(k in a for k in ("layer_mm", "first_layer_mm", "line_mm"))}
         if len(layers) > 1:
-            conflict = ("The hair areas were made for different layer heights or line widths, and a print has "
-                        "one of each. Give every hair area the same Line width, Layer height and First layer.")
+            conflict = _t("conflict.hair")
         if layers:
             layer, first, line = sorted(layers)[0]
             rows += [
-                {"key": "layer_height", "value": _num(layer), "label": "Layer height", "unit": "mm",
-                 "why": "The hair bars are one layer tall: at another height they print as gaps or blobs."},
-                {"key": "initial_layer_print_height", "value": _num(first), "label": "First layer height", "unit": "mm",
-                 "why": "Every bar sits on a layer counted from the first one."},
-                {"key": "outer_wall_line_width", "value": _num(line), "label": "Outer wall line width", "unit": "mm",
-                 "why": "Each bar is one line this wide."},
-                {"key": "inner_wall_line_width", "value": _num(line), "label": "Inner wall line width", "unit": "mm",
-                 "why": "So a bar is never split into two thinner lines."},
-                {"key": "detect_thin_wall", "value": "1", "label": "Detect thin walls", "unit": "",
-                 "why": "A bar is one line wide: without this the slicer can leave it out."},
+                _row("layer_height", _num(layer), "mm"),
+                _row("initial_layer_print_height", _num(first), "mm"),
+                _row("outer_wall_line_width", _num(line), "mm"),
+                _row("inner_wall_line_width", _num(line), "mm"),
+                _row("detect_thin_wall", "1"),
             ]
         rows += [
-            {"key": "enable_support", "value": "0", "label": "Supports", "unit": "",
-             "why": "Supports would fill the gap under the hair and glue the strands together."},
-            {"key": "reduce_crossing_wall", "value": "1", "label": "Avoid crossing walls", "unit": "",
-             "why": "Travel moves across the hair snag and pull strands."},
+            _row("enable_support", "0"),
+            _row("reduce_crossing_wall", "1"),
         ]
         if slicer in _ROUND_BRIDGES:
-            rows.append({"key": "thick_bridges", "value": "0", "label": "Thick bridges", "unit": "",
-                         "why": "Thick bridges are a nozzle tall; the bars are a layer tall."})
-        notes += ["Keep the orientation and size the 3MF has: the bars are laid for it.",
-                  "Turn off adaptive (variable) layer height for this model.",
-                  "Fans at full speed for bridges help the bars stay straight (a filament setting).",
-                  "Cut the thin wall away after printing, as the print guide shows."]
+            rows.append(_row("thick_bridges", "0"))
+        notes += [_t("note.orientation"), _t("note.adaptive"), _t("note.fans"), _t("note.cut_wall")]
     fuzzy = [a for a in areas if a.get("style") == "fuzzy"]
     if fuzzy:
         strengths = {a.get("fuzz") or "fur" for a in fuzzy}
         strength = max(strengths, key=list(FUZZ).index) if strengths <= set(FUZZ) else "fur"
         if len(strengths) > 1 and conflict is None:
-            conflict = ("The fuzzy areas ask for different Fuzz, and a print has one fuzzy skin setting. "
-                        "Give every fuzzy area the same Fuzz.")
+            conflict = _t("conflict.fuzz")
         thickness, distance, walls = FUZZ[strength]
         rows += [
-            {"key": "fuzzy_skin", "value": "none", "label": "Fuzzy skin (none = on painted areas only)", "unit": "",
-             "why": "Only where the 3MF paints it. In OrcaSlicer, Disabled would ignore the painting too."},
-            {"key": "fuzzy_skin_thickness", "value": _num(thickness), "label": "Fuzzy skin thickness", "unit": "mm",
-             "why": f"How far the wall shakes in and out: {FUZZ_WORDS[strength]}."},
-            {"key": "fuzzy_skin_point_distance", "value": _num(distance), "label": "Fuzzy skin point distance",
-             "unit": "mm", "why": "Closer points make a finer, hairier texture, and a slower print."},
-            {"key": "fuzzy_skin_first_layer", "value": "0", "label": "Fuzzy skin on the first layer", "unit": "",
-             "why": "A shaking first layer holds the plate less well."},
+            _row("fuzzy_skin", "none"),
+            _row("fuzzy_skin_thickness", _num(thickness), "mm", strength=i18n.t(FUZZ_WORDS[strength])),
+            _row("fuzzy_skin_point_distance", _num(distance), "mm"),
+            _row("fuzzy_skin_first_layer", "0"),
         ]
         if walls:
-            rows.append({"key": "wall_loops", "value": str(walls), "label": "Wall loops", "unit": "",
-                         "why": f"A {_num(thickness)} mm shake needs walls at least that thick, or it opens holes."})
-        notes.append(f"The {FUZZ_WORDS[strength]} texture is a starting point: print a small test piece first, "
-                     "and raise or lower the fuzzy skin thickness to taste.")
+            rows.append(_row("wall_loops", str(walls), mm=_num(thickness) if i18n.language() == "en" else _num(thickness).replace(".", ",")))
+        notes.append(_t("note.fuzz_start", strength=i18n.t(FUZZ_WORDS[strength])))
     if styles & {"bumps", "porcupine", "toothbrush"}:
-        notes.append("Spikes and bristles need no special setting. Check the tips in the sliced preview: "
-                     "tips thinner than the nozzle print shorter.")
+        notes.append(_t("note.spikes"))
         if not hair:
-            notes.append("If strands point downwards, the slicer may add supports under them; "
-                         "they break off with the strands, so check before printing.")
+            notes.append(_t("note.downward"))
     if "fuzzy" in styles:
-        notes.append("The fuzzy areas are painted in the 3MF. Check them in the sliced preview; "
-                     "if they are missing, paint them with the slicer's fuzzy skin brush.")
+        notes.append(_t("note.fuzzy_painted"))
     return {"rows": rows, "notes": notes, "conflict": conflict}
 
 

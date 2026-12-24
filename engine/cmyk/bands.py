@@ -40,7 +40,9 @@ the half-layer the slicer allows.
 import numpy as np
 import trimesh
 
+from engine import colour_words as CW
 from engine import filament_changes as FCH
+from engine import i18n
 
 # 6 million triangles is about 300 MB of 3MF text: past that the slicer itself
 # struggles. The person is told the count and what to change.
@@ -60,7 +62,7 @@ def _patterns(patterns):
     """The recipes' layer patterns as a padded (recipes, longest) table and their lengths."""
     rows = [np.asarray(p, dtype=np.int64).reshape(-1) for p in patterns]
     if not rows or any(not len(r) for r in rows):
-        raise BandsError("Every colour needs at least one filament in its recipe.")
+        raise BandsError(i18n.t("engine.cmyk.bands.empty_recipe"))
     lengths = np.array([len(r) for r in rows], dtype=np.int64)
     table = np.zeros((len(rows), int(lengths.max())), dtype=np.int64)
     for index, row in enumerate(rows):
@@ -80,23 +82,22 @@ def layers_between(base: float, top: float, layer_mm: float, first_layer_mm: flo
     """layers_of for a model whose lowest and highest used heights (mm) are known."""
     count = FCH.layer_count(top - base, layer_mm, first_layer_mm)
     if count > FCH.MAX_LAYERS:
-        raise BandsError(f"This model is {top - base:,.0f} mm tall: {count:,} layers of {layer_mm:g} mm, more than "
-                         f"the {FCH.MAX_LAYERS:,} Meshwright cuts. It is probably in the wrong units. Set its "
-                         "real size (Scale), or choose the unit it was made in, then export again.")
+        raise BandsError(i18n.t("engine.cmyk.bands.too_tall", height=CW.num(top - base, ",.0f"),
+                                count=CW.num(count, ","), layer=CW.num(layer_mm, "g"),
+                                most=CW.num(FCH.MAX_LAYERS, ",")))
     return {"base_mm": base, "height_mm": top - base, "count": count}
 
 
 def _refuse_heights(layer_mm: float, first_layer_mm: float) -> None:
     if not (float(layer_mm) > 0 and float(first_layer_mm) > 0):
-        raise BandsError("The layer heights must be more than 0 mm.")
+        raise BandsError(i18n.t("engine.cmyk.bands.zero_height"))
 
 
 def _refuse_past(estimate: int, layer_mm: float) -> None:
     """Refuse, before building anything big, a cut that would make too many triangles."""
     if estimate > MAX_FACES_OUT:
-        raise BandsError(f"Cutting this model into {layer_mm:g} mm layers would make about {estimate:,} triangles, "
-                         f"more than the {MAX_FACES_OUT:,} Meshwright writes. Choose a taller layer height, or "
-                         "reduce the model first (Simplify), then export again.")
+        raise BandsError(i18n.t("engine.cmyk.bands.too_many_faces", layer=CW.num(layer_mm, "g"),
+                                faces=CW.num(estimate, ","), most=CW.num(MAX_FACES_OUT, ",")))
 
 
 def band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, mm_per_unit: float = 1.0,
@@ -139,10 +140,10 @@ def _band(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, m
     n, m = len(vertices), len(faces)
     face_recipe = np.asarray(face_recipe, dtype=np.int64).reshape(-1)
     if len(face_recipe) != m:
-        raise BandsError("There must be one colour for every face. Reduce the colours again, then export.")
+        raise BandsError(i18n.t("engine.cmyk.bands.face_count"))
     table, lengths, mixed_recipe = _patterns(patterns)
     if m and (face_recipe.min() < 0 or face_recipe.max() >= len(table)):
-        raise BandsError("A face is painted with a colour that has no recipe. Reduce the colours again.")
+        raise BandsError(i18n.t("engine.cmyk.bands.no_recipe"))
     if not m:
         return trimesh.Trimesh(vertices, faces, process=False), np.zeros(0, dtype=np.int64), \
             np.zeros(0, dtype=np.int64), 0

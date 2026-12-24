@@ -30,6 +30,7 @@ import numpy as np
 
 from engine import connectors as CON
 from engine import cut as CUT
+from engine import i18n
 
 POINTS = (4, 60)
 # Steeper than this against the pull direction and the parts wedge instead of parting: a print 0.1 mm
@@ -46,11 +47,10 @@ MARGIN = 0.25                    # how far past the loop it goes on bending, as 
 TOO_CLOSE = 0.004                # two points nearer than this share of the way round
 ROUNDS = 14                      # halvings of an edge
 
-FOLDS = "This loop folds back on itself, so the parts could not be pulled apart. Try two cuts."
-STEEP = ("This loop is so steep in one place that the parts would jam instead of pulling apart. Move its points there "
-         "nearer level, or try two cuts.")
-NOT_ROUND = ("This loop does not go round anything. Turn the model as you click, so the points go right round the limb "
-             "and come back to the first.")
+# Ids of what is said, put into words (i18n.t) where they are raised: in the language of that moment.
+FOLDS = "engine.curved_face.folds"
+STEEP = "engine.curved_face.steep"
+NOT_ROUND = "engine.curved_face.not_round"
 
 
 class LoopError(CUT.CutError):
@@ -83,21 +83,20 @@ class Surface:
         loop = np.asarray(loop, dtype=np.float64).reshape(-1, 3)
         self.loop, self.unit = loop, float(unit)
         if not POINTS[0] <= len(loop) <= POINTS[1]:
-            raise LoopError(f"A loop needs at least {POINTS[0]} points round the limb. Click a few more."
-                            if len(loop) < POINTS[0] else f"A loop takes at most {POINTS[1]} points. Remove some.")
+            raise LoopError(i18n.t("engine.curved_face.few_points", least=POINTS[0]) if len(loop) < POINTS[0]
+                            else i18n.t("engine.curved_face.many_points", most=POINTS[1]))
         self._centre = loop.mean(axis=0)
         p = (loop - self._centre) * self.unit
         steps = np.linalg.norm(np.roll(p, -1, axis=0) - p, axis=1)
         around = float(steps.sum())
         k = int(np.argmin(steps))
         if around <= 0 or steps[k] < TOO_CLOSE * around:
-            raise LoopError(f"Points {k + 1} and {(k + 1) % len(p) + 1} of this loop are almost in the same place. Move "
-                            "them apart, or remove one.", "loop_points")
+            raise LoopError(i18n.t("engine.curved_face.points_close", a=k + 1, b=(k + 1) % len(p) + 1), "loop_points")
         area = np.cross(p, np.roll(p, -1, axis=0)).sum(axis=0) / 2
         size = float(np.linalg.norm(area))
         if size < 0.03 * around ** 2 / (4 * np.pi):      # a circle's share is 1, a 10 by 1 oval's 0.3
             # A zigzag also encloses next to nothing, but says so by crossing itself.
-            raise LoopError(FOLDS if self._zigzag(p) else NOT_ROUND, "loop_folds" if self._zigzag(p) else "loop")
+            raise LoopError(i18n.t(FOLDS if self._zigzag(p) else NOT_ROUND), "loop_folds" if self._zigzag(p) else "loop")
         n = area / size
         found = self._along(p, n)
         if isinstance(found, LoopError):
@@ -147,17 +146,17 @@ class Surface:
         u, v = CUT._basis(n)
         flat, high = np.column_stack([p @ u, p @ v]), p @ n
         if crossing(flat, np.roll(flat, -1, axis=0), flat, np.roll(flat, -1, axis=0)).any():
-            return LoopError(FOLDS, "loop_folds")
+            return LoopError(i18n.t(FOLDS), "loop_folds")
         # Two points over one place, at two heights: no surface has both.
         a, b = np.triu_indices(len(p), 1)
         apart = np.linalg.norm(flat[a] - flat[b], axis=1)
         if (np.abs(high[a] - high[b]) > np.tan(np.radians(80.0)) * np.maximum(apart, 1e-9)).any():
-            return LoopError(FOLDS, "loop_folds")
+            return LoopError(i18n.t(FOLDS), "loop_folds")
         size = float(np.ptp(flat, axis=0).max())
         try:
             fit = RBFInterpolator(flat / size, high / size, kernel="thin_plate_spline", degree=1)
         except (np.linalg.LinAlgError, ValueError):
-            return LoopError(FOLDS, "loop_folds")
+            return LoopError(i18n.t(FOLDS), "loop_folds")
         low = flat.min(axis=0) / size
         x, y = (np.linspace(low[i], low[i] + np.ptp(flat[:, i]) / size, 41) for i in (0, 1))
         places = np.stack(np.meshgrid(x, y, indexing="ij"), axis=-1)
@@ -165,7 +164,7 @@ class Surface:
         steep = np.hypot(*np.gradient(z, np.maximum(np.diff(x[:2])[0], 1e-12), np.maximum(np.diff(y[:2])[0], 1e-12)))
         inside = CON._inside(places.reshape(-1, 2), *CON._edges([flat / size])).reshape(41, 41)
         most = float(np.degrees(np.arctan(steep[inside].max(initial=0.0))))
-        return LoopError(STEEP, "loop_folds") if most > STEEP_DEG else (most,)
+        return LoopError(i18n.t(STEEP), "loop_folds") if most > STEEP_DEG else (most,)
 
     def _fit(self, flat, high):
         from scipy import ndimage

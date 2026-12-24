@@ -15,6 +15,7 @@ import tempfile
 
 from PIL import Image, ImageOps
 
+from engine import i18n
 from engine import settings as SETTINGS
 
 CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
@@ -40,40 +41,49 @@ def folder() -> str:
     return path
 
 
+def _whole(n) -> str:
+    """A count as f"{n:,}" writes it in English; with a narrow space between thousands in Russian."""
+    return f"{n:,}".replace(",", "\u00a0") if i18n.language() == "ru" else f"{n:,}"
+
+
+def _g(x) -> str:
+    """A setting as f"{x:g}" writes it in English (0.04); with a decimal comma in Russian."""
+    return f"{x:g}".replace(".", ",") if i18n.language() == "ru" else f"{x:g}"
+
+
 def _read_source(source, what: str):
     """An image from a file path or a data: URL, as (PIL image, a name to show)."""
     from engine.model_pack import decode_data_url
 
     text = str(source or "").strip()
     if not text:
-        raise BrandError(f"Choose a picture file for the {what}.")
+        raise BrandError(i18n.t(f"engine.pack_brand.choose_{what}"))
     if text.startswith("data:"):
         try:
             data = decode_data_url(text)
         except Exception:
-            raise BrandError(f"That {what} picture could not be read. Save it as a PNG or JPEG file and choose that.")
+            raise BrandError(i18n.t(f"engine.pack_brand.unreadable_{what}"))
         name = f"pasted {what}"
     else:
         if not os.path.isfile(text):
-            raise BrandError(f"There is no file at {text}. Check the path, or choose the picture again.")
+            raise BrandError(i18n.t("engine.pack_brand.no_file", path=text))
         if os.path.getsize(text) > MAX_FILE_MB * 1048576:
-            raise BrandError(f"That picture is over {MAX_FILE_MB} MB. Save a smaller copy (under "
-                             f"{BACKGROUND_MAX_PX} pixels across is plenty) and choose that.")
+            raise BrandError(i18n.t("engine.pack_brand.file_too_big", mb=MAX_FILE_MB, pixels=BACKGROUND_MAX_PX))
         with open(text, "rb") as handle:
             data = handle.read()
         name = os.path.basename(text)
     try:
         image = Image.open(io.BytesIO(data))
         if image.width * image.height > MAX_PIXELS:
-            raise BrandError(f"That picture is {image.width:,} x {image.height:,} pixels, too big to use. "
-                             f"Save a copy under {BACKGROUND_MAX_PX} pixels across and choose that.")
+            raise BrandError(i18n.t("engine.pack_brand.too_many_pixels", width=_whole(image.width),
+                                    height=_whole(image.height), pixels=BACKGROUND_MAX_PX))
         image.load()
         # A phone photo is stored on its side with a note saying which way is up.
         image = ImageOps.exif_transpose(image)
     except BrandError:
         raise
     except Exception:
-        raise BrandError(f"'{name}' is not a picture Meshwright can read. Use a PNG, JPEG, WebP or BMP file.")
+        raise BrandError(i18n.t("engine.pack_brand.not_a_picture", name=name))
     return image, name[:120]
 
 
@@ -113,9 +123,9 @@ def _number(value, low, high, default, what):
     try:
         value = float(value)
     except (TypeError, ValueError):
-        raise BrandError(f"The logo {what} must be a number between {low:g} and {high:g}.")
+        raise BrandError(i18n.t(f"engine.pack_brand.not_number_{what}", low=_g(low), high=_g(high)))
     if not low <= value <= high:
-        raise BrandError(f"The logo {what} must be between {low:g} and {high:g}; {value:g} was given.")
+        raise BrandError(i18n.t(f"engine.pack_brand.out_of_range_{what}", low=_g(low), high=_g(high), value=_g(value)))
     return round(value, 3)
 
 
@@ -165,7 +175,7 @@ def set_logo(source=None, corner=None, size=None, opacity=None) -> dict:
     if corner not in (None, ""):
         corner = str(corner).strip().lower().replace(" ", "-").replace("_", "-")
         if corner not in CORNERS:
-            raise BrandError(f"The logo goes in one of the corners: {', '.join(CORNERS)}.")
+            raise BrandError(i18n.t("engine.pack_brand.bad_corner", corners=', '.join(CORNERS)))
     size = _number(size, *SIZE_RANGE, logo.get("size", DEFAULT_SIZE), "size")
     opacity = _number(opacity, *OPACITY_RANGE, logo.get("opacity", DEFAULT_OPACITY), "strength")
     if source not in (None, ""):
@@ -174,8 +184,7 @@ def set_logo(source=None, corner=None, size=None, opacity=None) -> dict:
         _write(image, "logo.png", "PNG")
         logo.update(file="logo.png", name=name, width=image.width, height=image.height)
     elif not logo.get("file") or not os.path.isfile(os.path.join(folder(), "logo.png")):
-        raise BrandError("There is no logo yet. Choose a logo picture first (a PNG with a see-through "
-                         "background looks best).")
+        raise BrandError(i18n.t("engine.pack_brand.no_logo"))
     if corner not in (None, ""):
         logo["corner"] = corner
     logo.setdefault("corner", DEFAULT_CORNER)
@@ -188,7 +197,7 @@ def set_logo(source=None, corner=None, size=None, opacity=None) -> dict:
 def clear(what: str = "both") -> dict:
     what = str(what or "both").strip().lower()
     if what not in ("background", "logo", "both"):
-        raise BrandError("Say what to remove: background, logo or both.")
+        raise BrandError(i18n.t("engine.pack_brand.what_to_remove"))
     found = _stored()
     for kind, file in (("background", "background.jpg"), ("logo", "logo.png")):
         if what in (kind, "both"):

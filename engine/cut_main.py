@@ -9,12 +9,12 @@ from __future__ import annotations
 import numpy as np
 
 from engine import cut as CUT
+from engine import i18n
 from engine import drawn_shells as DS
 
 SMALL = 0.02                                     # of the model's volume: less than this is left on
 BLOCK = 500_000                                  # faces measured at a time
-NOTHING_LARGE = ("This cut only takes off small bits. To cut them off as well, choose Through the whole model; or move the "
-                 "cut.")
+NOTHING_LARGE = "engine.cut_main.nothing_large"    # an id: said in the language of the moment it is raised
 
 
 def place(model, at_plane, s, d, n, at):
@@ -31,7 +31,7 @@ def place(model, at_plane, s, d, n, at):
     whole = _whole(model, at_plane, sub, lines, s, d, n, at)
     cut = [k for k in range(lines.rings) if whole[k]]
     if not cut:
-        raise CUT.Misses(NOTHING_LARGE)
+        raise CUT.Misses(i18n.t(NOTHING_LARGE))
     # What runs inside an outline that is cut is cut with it: the wall of a hollow, a piece pushed in.
     for k in np.flatnonzero(~whole):
         point = lines.p2[np.flatnonzero(lines.ring == k)[0]]

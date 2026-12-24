@@ -26,6 +26,8 @@ from __future__ import annotations
 import numpy as np
 
 from engine import connectors as CON
+from engine import cut as CUT
+from engine import i18n
 from engine import text_mesh as TM
 
 HEIGHTS_MM = (15.0, 12.0, 10.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0)
@@ -119,8 +121,8 @@ def _spots(own, grid, back, w, h, margin, pins, lines):
 def _names(texts, shown: int = 3) -> str:
     """A1, A2 and A3 / A1, A2, A3 and 97 more."""
     if len(texts) <= shown + 1:
-        return texts[0] if len(texts) == 1 else f"{', '.join(texts[:-1])} and {texts[-1]}"
-    return f"{', '.join(texts[:shown])} and {len(texts) - shown} more"
+        return texts[0] if len(texts) == 1 else i18n.t("engine.labels.and", names=", ".join(texts[:-1]), last=texts[-1])
+    return i18n.t("engine.labels.and_more", names=", ".join(texts[:shown]), count=len(texts) - shown)
 
 
 def _cells(rings, lines):
@@ -182,8 +184,7 @@ def plan(rings, texts, *, margin: float, depth_box, up_angle: float = 0.0, pins=
     if height:
         height = float(height)
         if not least <= height <= MAX_HEIGHT_MM:
-            raise TM.TextError(f"Choose letters from {least:g} to {MAX_HEIGHT_MM:g} mm tall, or leave the size on "
-                               f"Auto: smaller ones do not print clearly on this printer.")
+            raise TM.TextError(i18n.t("engine.labels.height_range", least=CUT.num(least), most=CUT.num(MAX_HEIGHT_MM)))
     sizes = [height] if height else [s for s in HEIGHTS_MM if s >= least]
     back = -up_angle + np.pi / 2                 # turns this view so the text's up is +y
     placed, no_room, too_thin = [], [], []
@@ -223,18 +224,16 @@ def plan(rings, texts, *, margin: float, depth_box, up_angle: float = 0.0, pins=
                        "height": size, "depth": cut_depth,
                        "rings": [_rotate(r, angle) + at for r in shape]})
     if height and not placed:
-        raise TM.TextError(f"There is no room for {height:g} mm letters on this cut face: choose a smaller size, "
-                           "or leave the size on Auto.")
+        raise TM.TextError(i18n.t("engine.labels.no_room_at", height=CUT.num(height)))
     notes = []
-    smallest = "" if height else f" (even {least:g} mm tall)"
+    smallest = "" if height else i18n.t("engine.labels.even", least=CUT.num(least))
+    # One label or several by the list, not by a plural rule: Russian "one" is also 21.
     if no_room:
-        notes.append(f"No room for the label{'s' if len(no_room) > 1 else ''} {_names(no_room)}{smallest} on "
-                     f"{'those parts' if len(no_room) > 1 else 'that part'} of the cut face: write on it by hand, "
-                     "or cut somewhere wider.")
+        notes.append(i18n.t("engine.labels.no_room_many" if len(no_room) > 1 else "engine.labels.no_room_one",
+                            names=_names(no_room), smallest=smallest))
     if too_thin:
-        notes.append(f"The part behind the cut face is too thin for the label{'s' if len(too_thin) > 1 else ''} "
-                     f"{_names(too_thin)} to be cut in with a wall under {'them' if len(too_thin) > 1 else 'it'}: "
-                     "write on it by hand, or cut somewhere thicker.")
+        notes.append(i18n.t("engine.labels.too_thin_many" if len(too_thin) > 1 else "engine.labels.too_thin_one",
+                            names=_names(too_thin)))
     if len(groups) > count:
-        notes.append(f"Only the {count} largest parts of the cut face were labelled.")
+        notes.append(i18n.t("engine.labels.only_largest", count=count))
     return placed, notes

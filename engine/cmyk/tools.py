@@ -21,8 +21,10 @@ changes take in minutes and purged plastic.
 import numpy as np
 
 from engine import colour_math as CM
+from engine import colour_words as CW
 from engine import cost as COST
 from engine import filament_colours as FC
+from engine import i18n
 from engine import settings as SETTINGS
 from engine.cmyk import plan as MIX
 
@@ -55,18 +57,31 @@ KNOWN_INKS = tuple(MIX.DEFAULT_INKS) + SPOT_INKS
 _BY_NAME = {ink["name"].lower(): ink for ink in KNOWN_INKS}
 _BY_HEX = {ink["hex"].upper(): ink for ink in KNOWN_INKS}
 
-SINGLE_NOZZLE_WARNING = ("This printer has one nozzle, so every change of filament purges plastic. "
-                         "Mixing makes many changes; expect waste and time.")
-FEW_COLOURS_WARNING = ("Mixing needs at least two colour tools. Mark another tool as Colour, "
-                       "or choose a printer with more tools.")
-# A printer that holds one filament has no other tool to mark: the advice above would
-# send the person looking for one.
-ONE_FILAMENT_WARNING = ("This printer holds one filament at a time, so it cannot mix colours. To try "
-                        "mixing, choose a printer with several tools or an AMS in Print check.")
-GENERIC_WARNING = ("No printer is chosen, so these are five tools on one nozzle. Choose your printer "
-                   "in Print check to see its own tools.")
-STALE_WARNING = ("Your own tool settings for this printer no longer fit it, so its standard tools are "
-                 "shown. Set the tools again.")
+# The warnings, by the id of their words. ONE_FILAMENT is for a printer that holds one
+# filament: it has no other tool to mark, and the advice of FEW_COLOURS would send the
+# person looking for one. Read as TOOLS.SINGLE_NOZZLE_WARNING and so on (__getattr__
+# below), they are the words in the language of the moment, not of when this was imported.
+_WARNINGS = {
+    "SINGLE_NOZZLE_WARNING": "engine.cmyk.tools.single_nozzle",
+    "FEW_COLOURS_WARNING": "engine.cmyk.tools.few_colours",
+    "ONE_FILAMENT_WARNING": "engine.cmyk.tools.one_filament",
+    "GENERIC_WARNING": "engine.cmyk.tools.generic",
+    "STALE_WARNING": "engine.cmyk.tools.stale",
+}
+
+
+def __getattr__(name: str):
+    if name in _WARNINGS:
+        return i18n.t(_WARNINGS[name])
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def one_filament_warning() -> str:
+    return i18n.t(_WARNINGS["ONE_FILAMENT_WARNING"])
+
+
+def _warning(name: str) -> str:
+    return i18n.t(_WARNINGS[name])
 
 
 class ToolsError(ValueError):
@@ -153,11 +168,10 @@ def _hex(value, number: int) -> str:
     try:
         return CM.rgb_to_hex(CM.hex_to_rgb(value))
     except ValueError:
-        raise ToolsError(f"Tool {number}'s colour '{str(value)[:20]}' is not a colour like #1F5FD0. "
-                         "Pick it again with the colour picker.")
+        raise ToolsError(i18n.t("engine.cmyk.tools.bad_colour", n=number, value=str(value)[:20]))
 
 
-def normalise(tools, count: int, change: dict, name: str = "This printer") -> dict:
+def normalise(tools, count: int, change: dict, name: str | None = None) -> dict:
     """
     `tools` checked and put in the one shape: every slot with a role, every colour slot
     with a colour, a name and a short code. `count` is how many tools the machine has
@@ -167,8 +181,10 @@ def normalise(tools, count: int, change: dict, name: str = "This printer") -> di
     letter. Any other colour is named for what it looks like, and its letter follows
     from that: a slot that was cyan and is now red must not keep calling itself C.
     """
+    if name is None:
+        name = i18n.t("engine.cmyk.tools.this_printer")
     if not isinstance(tools, dict) or not isinstance(tools.get("slots"), (list, tuple)):
-        raise ToolsError("The tool list was not understood. Reset to this printer's tools and try again.")
+        raise ToolsError(i18n.t("engine.cmyk.tools.list_unknown"))
     slots = list(tools["slots"])
     said = tools.get("count")
     try:
@@ -177,20 +193,18 @@ def normalise(tools, count: int, change: dict, name: str = "This printer") -> di
     except (TypeError, ValueError, OverflowError):
         agrees = False
     if not agrees:
-        raise ToolsError(f"The tool list says {said} tools but describes {len(slots)}. "
-                         "Give one entry for each tool.")
+        raise ToolsError(i18n.t("engine.cmyk.tools.count_disagrees", said=said, count=len(slots)))
     if len(slots) != count:
-        raise ToolsError(f"{name} has {count} tool{'s' if count != 1 else ''}, but {len(slots)} "
-                         f"{'were' if len(slots) != 1 else 'was'} given. Give one entry for each of its tools.")
+        raise ToolsError(i18n.t("engine.cmyk.tools.count_wrong", name=name, count=count,
+                                given=i18n.t("engine.cmyk.tools.given", count=len(slots))))
 
     out = []
     for number, raw in enumerate(slots, start=1):
         if not isinstance(raw, dict):
-            raise ToolsError(f"Tool {number} was not understood. Give it a role: Colour, Support, Spare or Off.")
+            raise ToolsError(i18n.t("engine.cmyk.tools.tool_unknown", n=number))
         role = str(raw.get("role") or "").strip().lower().replace("color", "colour")
         if role not in ROLES:
-            raise ToolsError(f"Tool {number}'s role must be Colour, Support, Spare or Off; "
-                             f"'{str(raw.get('role'))[:20]}' is not one of them.")
+            raise ToolsError(i18n.t("engine.cmyk.tools.bad_role", n=number, role=str(raw.get('role'))[:20]))
         slot = {"role": role}
         filament = str(raw.get("filament") or "").strip()[:40]
         hex_ = _hex(raw["hex"], number) if raw.get("hex") not in (None, "") else None
@@ -210,22 +224,21 @@ def normalise(tools, count: int, change: dict, name: str = "This printer") -> di
             except (TypeError, ValueError):
                 nozzle = -1.0
             if not NOZZLE_RANGE[0] <= nozzle <= NOZZLE_RANGE[1]:
-                raise ToolsError(f"Tool {number}'s nozzle must be between {NOZZLE_RANGE[0]:g} and "
-                                 f"{NOZZLE_RANGE[1]:g} mm. Type the size printed on the nozzle, such as 0.4.")
+                raise ToolsError(i18n.t("engine.cmyk.tools.bad_nozzle", n=number,
+                                        low=CW.num(NOZZLE_RANGE[0], "g"), high=CW.num(NOZZLE_RANGE[1], "g"),
+                                        example=CW.num(0.4, "g")))
             slot["nozzle_mm"] = round(nozzle, 3)
         out.append(slot)
 
     colour = [s for s in out if s["role"] == "colour"]
     if not colour:
-        raise ToolsError("At least one tool must be a colour tool. Set a tool's role to Colour.")
+        raise ToolsError(i18n.t("engine.cmyk.tools.no_colour"))
     # A printer with several tools must keep two for colour, or there is nothing to mix:
     # refused here, in words, rather than by the mixer's own count of "filaments given".
     if count >= MIX.MIN_INKS and len(colour) < MIX.MIN_INKS:
-        raise ToolsError("Keep at least two colour tools: mixing needs two or more. "
-                         "To change this one, set another tool to Colour first.")
+        raise ToolsError(i18n.t("engine.cmyk.tools.keep_two"))
     if len(colour) > MIX.MAX_INKS:
-        raise ToolsError(f"Mixing takes at most {MIX.MAX_INKS} colour tools; {len(colour)} are marked Colour. "
-                         "Mark the rest as Support, Spare or Off.")
+        raise ToolsError(i18n.t("engine.cmyk.tools.too_many", most=MIX.MAX_INKS, count=len(colour)))
     # A tool just switched to Colour arrives without one: it gets the first default
     # ink no other colour tool has, so turning a spare into colour does something useful.
     taken = {s["hex"] for s in colour if s["hex"]}
@@ -233,7 +246,7 @@ def normalise(tools, count: int, change: dict, name: str = "This printer") -> di
         if slot["role"] == "colour" and not slot["hex"]:
             ink = next((i for i in KNOWN_INKS if i["hex"] not in taken), None)
             if ink is None:
-                raise ToolsError(f"Choose a colour for tool {number}.")
+                raise ToolsError(i18n.t("engine.cmyk.tools.choose_colour", n=number))
             slot["hex"] = ink["hex"]
             taken.add(ink["hex"])
     asked = [dict(_BY_HEX[s["hex"]]) if s["hex"] in _BY_HEX else {"hex": s["hex"]} for s in colour]
@@ -277,11 +290,9 @@ def machine(printer_id: str) -> dict | None:
         return None
     found = P.find(printer_id)
     if found is None:
-        raise ToolsError(f"Meshwright does not know the printer '{printer_id}'. Choose one from the list in "
-                         "Print check, or leave it empty for five tools on one nozzle.")
+        raise ToolsError(i18n.t("engine.cmyk.tools.unknown_printer", printer=printer_id))
     if found.get("technology") == "resin":
-        raise ToolsError("A resin printer prints in one material at a time, so it has no tools to mix "
-                         "filaments with. Choose a filament printer in Print check.")
+        raise ToolsError(i18n.t("engine.cmyk.tools.resin"))
     return found
 
 
@@ -297,7 +308,7 @@ def _saved() -> dict:
 
 def _name(machine_: dict | None) -> str:
     from engine import printers as P
-    return P.display_name(machine_) if machine_ else "A printer with no model chosen"
+    return P.display_name(machine_) if machine_ else i18n.t("engine.cmyk.tools.no_model")
 
 
 def answer(machine_: dict | None) -> dict:
@@ -311,23 +322,23 @@ def answer(machine_: dict | None) -> dict:
             count = len(kept["slots"])
         try:
             if not 1 <= count <= MAX_TOOLS:
-                raise ToolsError(STALE_WARNING)
+                raise ToolsError(_warning("STALE_WARNING"))
             tools = normalise(kept, count, tools["change"], _name(machine_))
             custom = True
         except ToolsError:
             # A saved entry that no longer fits (the table changed, the file was edited)
             # is not used and not deleted: it is said, and a reset or new setting replaces it.
-            warnings.append(STALE_WARNING)
+            warnings.append(_warning("STALE_WARNING"))
     colours = sum(1 for s in tools["slots"] if s["role"] == "colour")
     if machine_ is None:
-        warnings.append(GENERIC_WARNING)
+        warnings.append(_warning("GENERIC_WARNING"))
     if int(tools["count"]) <= 1:
-        warnings.append(ONE_FILAMENT_WARNING)
+        warnings.append(_warning("ONE_FILAMENT_WARNING"))
     else:
         if tools["change"]["kind"] == "single_nozzle":
-            warnings.append(SINGLE_NOZZLE_WARNING)
+            warnings.append(_warning("SINGLE_NOZZLE_WARNING"))
         if colours < MIX.MIN_INKS:
-            warnings.append(FEW_COLOURS_WARNING)
+            warnings.append(_warning("FEW_COLOURS_WARNING"))
     printer = ({"id": machine_["id"], "maker": machine_.get("maker", ""), "model": machine_.get("model", "")}
                if machine_ else None)
     return {"success": True, "printer": printer, "tools": tools, "custom": custom,
@@ -347,7 +358,7 @@ def set_tools(machine_: dict | None, tools=None) -> dict:
             # A printer not in the table may have any number of tools; the person knows.
             count = len(tools.get("slots") or []) if isinstance(tools, dict) else 0
             if not 1 <= count <= MAX_TOOLS:
-                raise ToolsError(f"Give between 1 and {MAX_TOOLS} tools.")
+                raise ToolsError(i18n.t("engine.cmyk.tools.between", most=MAX_TOOLS))
         clean = normalise(tools, count, base["change"], _name(machine_))
         if _same(clean, base):
             # Set back by hand to exactly the printer's own: nothing to keep, so it

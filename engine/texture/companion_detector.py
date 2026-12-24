@@ -12,6 +12,8 @@ import re
 import trimesh
 from PIL import Image
 
+from engine import i18n
+
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tga", ".bmp"}
 
 # Meshy, Hi3D and several other generators write a 2x2 stub into the FBX material and
@@ -249,7 +251,7 @@ def decode_fbx_textures(blobs: dict, log=None) -> dict[str, Image.Image]:
             img = Image.open(io.BytesIO(source) if isinstance(source, bytes) else source)
             img.load()
         except Exception as exc:
-            log(f"Could not read the {channel} texture this FBX declares: {exc}", "warn")
+            log(i18n.t("engine.texture.companion_detector.unreadable", channel=channel, error=exc), "warn")
             continue
         if _is_placeholder(img):
             continue
@@ -257,10 +259,9 @@ def decode_fbx_textures(blobs: dict, log=None) -> dict[str, Image.Image]:
 
     if maps:
         detail = ", ".join(f"{c} {maps[c].size[0]}x{maps[c].size[1]}" for c in sorted(maps))
-        log(f"FBX material supplied {len(maps)} texture map(s): {detail}", "ok")
+        log(i18n.t("engine.texture.companion_detector.supplied", count=len(maps), maps=detail), "ok")
     if unused:
-        log(f"{unused} other texture(s) in this FBX were not used — Meshwright carries "
-            f"one set of maps for the whole model", "info")
+        log(i18n.t("engine.texture.companion_detector.unused", count=unused), "info")
     return maps
 
 

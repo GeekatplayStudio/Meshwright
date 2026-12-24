@@ -38,6 +38,8 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
+from engine import i18n
+
 # --------------------------------------------------------------------------- what a jeweller knows
 #
 # Every figure here is published, and the source is named. A number invented in this
@@ -97,9 +99,9 @@ def finger_axis(mesh: trimesh.Trimesh) -> np.ndarray:
         components = np.asarray(mesh.principal_inertia_components, dtype=float)
         vectors = np.asarray(mesh.principal_inertia_vectors, dtype=float)
     except Exception as trouble:
-        raise NotARing("This model's shape could not be measured.") from trouble
+        raise NotARing(i18n.t("engine.jewellery.unmeasurable")) from trouble
     if components.shape != (3,) or not np.isfinite(components).all():
-        raise NotARing("This model's shape could not be measured.")
+        raise NotARing(i18n.t("engine.jewellery.unmeasurable"))
     axis = vectors[int(np.argmax(components))]
     return axis / np.linalg.norm(axis)
 
@@ -144,16 +146,14 @@ def bore_profile(mesh: trimesh.Trimesh, samples: int = 720, heights: int = 9):
     standing.apply_transform(canonical_transform(mesh))
     half = float(np.percentile(np.abs(standing.vertices[:, 2]), 98)) * 0.8
     if half <= 0:
-        raise NotARing("This model is flat — there is no band to measure.")
+        raise NotARing(i18n.t("engine.jewellery.flat"))
 
     # Is there a hole at all? Rays fired from the middle of a *solid* still hit its
     # far side, so without this a pendant or a bead measures as a ring and is handed
     # back a confident, invented finger size — which is the worst thing this could do.
     try:
         if standing.is_watertight and bool(standing.contains(np.zeros((1, 3)))[0]):
-            raise NotARing(
-                "This model is solid through the middle, so it is not a ring. The jewellery "
-                "check only understands rings — a pendant or a bead has no bore to measure.")
+            raise NotARing(i18n.t("engine.jewellery.solid"))
     except NotARing:
         raise
     except Exception:
@@ -171,9 +171,7 @@ def bore_profile(mesh: trimesh.Trimesh, samples: int = 720, heights: int = 9):
         radius = np.linalg.norm(hits - origin, axis=1)
         rows.append((float(height), radius))
     if not rows:
-        raise NotARing(
-            "No ring-shaped hole was found in this model. The jewellery check only "
-            "understands rings — a pendant or a solid shape has nothing to measure.")
+        raise NotARing(i18n.t("engine.jewellery.no_hole"))
     return standing, rows
 
 
@@ -413,12 +411,13 @@ def fix(mesh: trimesh.Trimesh, *, target_circumference_mm: float = 0.0,
         with open(settings_path, "w", encoding="utf-8") as handle:
             json.dump(options, handle)
 
-        log("Handing the ring to Blender")
+        log(i18n.t("engine.jewellery.to_blender"))
+        # "ring": which job, for _run's words (engine.blend_import.slow_ring, failed_ring).
         _run(BLENDER_SCRIPT,
              [str(source), str(destination), str(settings_path), str(report_path)],
-             folder, "correct this ring")
+             folder, "ring")
         if not destination.is_file():
-            raise RuntimeError("Blender returned no geometry for this ring.")
+            raise RuntimeError(i18n.t("engine.jewellery.no_geometry"))
         fixed = trimesh.load(str(destination), force="mesh", process=True)
         report = {}
         if report_path.is_file():
@@ -429,7 +428,7 @@ def fix(mesh: trimesh.Trimesh, *, target_circumference_mm: float = 0.0,
                 report = {}
 
     if not len(fixed.faces):
-        raise RuntimeError("Blender returned an empty ring.")
+        raise RuntimeError(i18n.t("engine.jewellery.empty"))
     # Back where it came from, so undo, export and every measurement already taken
     # still line up with it.
     fixed.apply_transform(np.linalg.inv(to_canonical))

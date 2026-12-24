@@ -21,6 +21,11 @@
  */
 (function () {
     'use strict';
+    // A filament colour's name as the person reads it (colour.js: "blue" is «синий» in Russian).
+    const colourWord = name => {
+        const c = typeof window !== 'undefined' && window.meshwrightColour;
+        return c && c.logic && typeof c.logic.colourName === 'function' ? c.logic.colourName(name) : name;
+    };
 
     // engine/plinth.py: the shapes and letter styles, and the sizes it takes.
     const SHAPES = ['round', 'rectangle', 'outline'];
@@ -193,7 +198,7 @@
                 : { value: 0, label: t('plinth.slot.model'), hex: '' };
             return [first, ...logic.palette(palette).map(e => ({
                 value: e.slot,
-                label: e.name ? t('plinth.slot.named', { slot: e.slot, name: e.name }) : t('plinth.slot.n', { slot: e.slot }),
+                label: e.name ? t('plinth.slot.named', { slot: e.slot, name: colourWord(e.name) }) : t('plinth.slot.n', { slot: e.slot }),
                 hex: e.hex,
             }))];
         },
@@ -332,8 +337,9 @@
         /* Where a refusal sends the person: 'repair', 'pieces' or ''. */
         errorAction(message) {
             const m = String(message || '');
-            if (/\brepair\b/i.test(m)) return 'repair';
-            if (/\bPieces\b/.test(m)) return 'pieces';
+            // The cards by name, as the engine writes them in the person's language too.
+            if (/\brepair\b/i.test(m) || m.includes(t('engine.cut.repair_stem'))) return 'repair';
+            if (/\bPieces\b/.test(m) || m.includes(t('card.pieces.title'))) return 'pieces';
             return '';
         },
 

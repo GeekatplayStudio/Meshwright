@@ -22,6 +22,7 @@ import math
 
 import numpy as np
 
+from engine import i18n
 from engine import orient_print as OP
 from engine import overhang as OH
 from engine.flow import Cancelled
@@ -53,9 +54,9 @@ def _mesh(raw, what: str):
         vertices = np.array(vertices, dtype=np.float64).reshape(-1, 3)
         faces = np.array(faces, dtype=np.int64).reshape(-1, 3)
     except (TypeError, ValueError):
-        raise SavingsError(f"{what} must be a list of corners and a list of triangles.")
+        raise SavingsError(i18n.t("engine.cut_savings.not_lists", what=what))
     if len(faces) and (faces.min() < 0 or faces.max() >= len(vertices)):
-        raise SavingsError(f"{what} has a triangle that points at a corner it does not have.")
+        raise SavingsError(i18n.t("engine.cut_savings.bad_corner", what=what))
     return trimesh.Trimesh(vertices, faces, process=False)
 
 
@@ -93,7 +94,8 @@ def _best_way(mesh, technology: str, threshold: float, mm: float):
 
 
 def _words(value: float) -> str:
-    return f"{value:.2f}".rstrip("0").rstrip(".") if abs(value) < 10 else f"{value:.1f}".rstrip("0").rstrip(".")
+    text = f"{value:.2f}".rstrip("0").rstrip(".") if abs(value) < 10 else f"{value:.1f}".rstrip("0").rstrip(".")
+    return text if i18n.language() == "en" else text.replace(".", ",")
 
 
 def measure(whole, parts, mm: float, technology: str, progress=None, stop=None) -> dict:
@@ -113,19 +115,18 @@ def measure(whole, parts, mm: float, technology: str, progress=None, stop=None) 
     """
     technology = str(technology or "").lower()
     if technology not in TECHNOLOGIES:
-        raise SavingsError("The printer is either 'fdm' (filament) or 'resin'.")
+        raise SavingsError(i18n.t("engine.cut_savings.technology"))
     try:
         mm = float(mm)
     except (TypeError, ValueError):
         mm = float("nan")
     if not math.isfinite(mm) or mm <= 0:
-        raise SavingsError("The size of one unit of the model, in millimetres, must be more than zero.")
+        raise SavingsError(i18n.t("engine.cut_savings.unit"))
     parts = list(parts or [])
     if not parts:
-        raise SavingsError("There are no parts to measure. Draw a cut first.")
+        raise SavingsError(i18n.t("engine.cut_savings.no_parts"))
     if len(parts) > MAX_PARTS:
-        raise SavingsError(f"Up to {MAX_PARTS} parts can be measured at once; this is {len(parts)}. "
-                           "Use fewer cuts.")
+        raise SavingsError(i18n.t("engine.cut_savings.too_many", most=MAX_PARTS, count=len(parts)))
 
     def check():
         if stop is not None and stop():
@@ -138,9 +139,9 @@ def measure(whole, parts, mm: float, technology: str, progress=None, stop=None) 
             progress(done, total)
 
     check()
-    whole_mesh = _mesh(whole, "The model")
+    whole_mesh = _mesh(whole, i18n.t("engine.cut_savings.the_model"))
     if not len(whole_mesh.faces):
-        raise SavingsError("The model has no surface to measure.")
+        raise SavingsError(i18n.t("engine.cut_savings.no_surface"))
     threshold = OH.threshold_for(technology)
     here = OH.measure(whole_mesh, (0, 0, 1), threshold, mm, islands=False)
     before_mm3, before_height = here["support_volume_mm3"], here["height_mm"]
@@ -153,7 +154,7 @@ def measure(whole, parts, mm: float, technology: str, progress=None, stop=None) 
     lay, opened, sampled, empty = 0, 0, 0, 0
     for number, raw in enumerate(parts, start=1):
         check()
-        part = _mesh(raw, f"Part {number}")
+        part = _mesh(raw, i18n.t("engine.cut_savings.part_n", n=number))
         if not len(part.faces):
             empty += 1
             told(number + 1)
@@ -172,31 +173,25 @@ def measure(whole, parts, mm: float, technology: str, progress=None, stop=None) 
     saved = None if before_cm3 < NEAR_NONE_CM3 else int(round(100 * (before_cm3 - after_cm3) / before_cm3))
     notes = []
     if saved is None:
-        notes.append(f"The whole model needs almost no support (under {_words(NEAR_NONE_CM3)} cm³), "
-                     "so there is no saving to show as a percentage.")
+        notes.append(i18n.t("engine.cut_savings.near_none", least=_words(NEAR_NONE_CM3)))
         if after_cm3 > before_cm3:
-            notes.append(f"Cut like this, the parts need {_words(after_cm3 - before_cm3)} cm³ more.")
+            notes.append(i18n.t("engine.cut_savings.more", more=_words(after_cm3 - before_cm3)))
     elif saved < 0:
-        notes.append(f"Cut like this the parts need more support than the whole model, "
-                     f"{_words(after_cm3)} cm³ against {_words(before_cm3)} cm³, "
-                     f"{_words(after_cm3 - before_cm3)} cm³ more. Another cut may do better.")
+        notes.append(i18n.t("engine.cut_savings.worse", after=_words(after_cm3), before=_words(before_cm3),
+                            more=_words(after_cm3 - before_cm3)))
     else:
-        notes.append(f"Laid its best way up, each part needs {_words(after_cm3)} cm³ of support "
-                     f"against {_words(before_cm3)} cm³ for the whole model as it stands.")
+        notes.append(i18n.t("engine.cut_savings.each_part", after=_words(after_cm3), before=_words(before_cm3)))
     if saved is not None and turned_mm3 <= TURN_HELPS * before_mm3:
-        notes.append(f"Turned its best way up and not cut, the whole model would need "
-                     f"{_words(turned_mm3 / 1000)} cm³.")
-    notes.append("This is the space under overhangs, not what a slicer will use.")
+        notes.append(i18n.t("engine.cut_savings.turned", turned=_words(turned_mm3 / 1000)))
+    notes.append(i18n.t("engine.cut_savings.space"))
     if lay:
-        notes.append(f"{lay} part{' is' if lay == 1 else 's are'} too small or too flat to stand another way "
-                     "and measured as it lies.")
+        notes.append(i18n.t("engine.cut_savings.lay", count=lay))
     if opened:
-        notes.append(f"{opened} part{' is' if opened == 1 else 's are'} not closed, so "
-                     f"{'its figure' if opened == 1 else 'their figures'} may be off.")
+        notes.append(i18n.t("engine.cut_savings.opened", count=opened))
     if empty:
-        notes.append(f"{empty} part{' has' if empty == 1 else 's have'} no surface and {'was' if empty == 1 else 'were'} left out.")
+        notes.append(i18n.t("engine.cut_savings.empty", count=empty))
     if sampled:
-        notes.append("A large part is ranked on a sample of its faces, then its best ways measured on all of them.")
+        notes.append(i18n.t("engine.cut_savings.sampled"))
     return {
         "technology": technology,
         "before": {"support_cm3": round(before_cm3, 2), "height_mm": round(before_height, 1)},

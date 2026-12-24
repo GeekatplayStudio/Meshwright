@@ -12,12 +12,19 @@ import atexit
 import os
 import shutil
 
-from engine.fit_strip import FitStripError  # noqa: F401 - what a caller catches
+from engine import i18n
+from engine.fit_strip import FitStripError, _Said  # noqa: F401 - what a caller catches
 from engine.park import FIT_PREFIX                                  # swept with the app's other temporary folders
 
-# What a joint is called in the file name, and in a sentence.
+# What a joint is called in the file name: English whatever the window speaks, as a file name is not words
+# on the screen and the slicer lists it as it is.
 FILE_WORD = {"tab": "locking tab", "pin": "pin", "dowel": "dowel", "snap": "snap pin", "ball": "ball joint",
              "posable_hold": "posable ball joint", "posable_free": "free ball joint"}
+# And in a sentence, in the person's language: as a subject (WORD), after "for the" (WORD_OF), after "try the"
+# (WORD_ACC). In English all three are FILE_WORD.
+WORD = _Said({k: f"engine.fit_strip_service.word_{k}" for k in FILE_WORD})
+WORD_OF = _Said({k: f"engine.fit_strip_service.word_{k}_of" for k in FILE_WORD})
+WORD_ACC = _Said({k: f"engine.fit_strip_service.word_{k}_acc" for k in FILE_WORD})
 
 
 class FitStripMixin:
@@ -37,8 +44,7 @@ class FitStripMixin:
         except ValueError as why:                                   # a my|... printer that has gone
             raise FitStripError(str(why)) from why
         if printer and machine is None:
-            raise FitStripError("That printer is not in the list. Choose your printer from the printer list "
-                                "(Print check), or add it to My printers, then make the strip again.")
+            raise FitStripError(i18n.t("engine.fit_strip_service.no_printer"))
         return (machine["id"] if machine else ""), P.profile(printer_id=printer)
 
     @staticmethod
@@ -72,7 +78,7 @@ class FitStripMixin:
         """A path for `name` in the person's own folder; a file already there is never replaced."""
         folder = os.path.abspath(os.path.expanduser(str(folder).strip()))
         if not os.path.isdir(folder):
-            raise FitStripError(f"There is no folder {folder}. Choose one that is there, such as Documents.")
+            raise FitStripError(i18n.t("engine.fit_strip_service.no_folder", folder=folder))
         stem, ext = os.path.splitext(name)
         path, n = os.path.join(folder, name), 2
         while os.path.exists(path):
@@ -87,7 +93,7 @@ class FitStripMixin:
         """
         from engine import fit_strip as FS
 
-        return f"Fit test - {FILE_WORD[kind]} {FS._mm(min(values))} to {FS._mm(max(values))} mm.stl"
+        return f"Fit test - {FILE_WORD[kind]} {FS._mm(min(values), False)} to {FS._mm(max(values), False)} mm.stl"
 
     # ------------------------------------------------------------------ the strip
     def fit_strip(self, kind, printer_id: str = "", centre=None, folder: str = "") -> dict:
@@ -121,23 +127,24 @@ class FitStripMixin:
         try:
             export_to_format(mesh, path, "stl", "mm", align_origin=False)
         except OSError as why:
-            raise FitStripError(f"The strip could not be saved ({why.strerror or why}). Free some disk space, then "
-                                "make it again.") from why
+            raise FitStripError(i18n.t("engine.fit_strip_service.not_saved", why=why.strerror or why)) from why
 
         warnings = self._fit_plate(found["size_mm"], profile)
-        word = FILE_WORD[kind]
-        message = (f"Print {os.path.basename(path)} on your {profile['name']}. It has a bar with {len(values)} holes, "
-                   f"numbered 1 to {len(values)}, and "
-                   + ("one peg" if len([p for p in strip if p['name'].startswith(('Peg', 'Dowel'))]) == 1
-                      else "a numbered peg for each hole")
-                   + f". Try the {word} in each hole, then tell Meshwright which number fits best: choose "
-                   f"{FS.fits_best(kind)}.")
+        # The pieces' names are data ("Peg", "Dowel"), not words on the screen.
+        one = len([p for p in strip if p['name'].startswith(('Peg', 'Dowel'))]) == 1
+        # `how` is what to do with the strip once it is printed: the message less its first sentence,
+        # for a screen that says elsewhere that it is to be printed.
+        how = i18n.t("engine.fit_strip_service.how_one" if one else "engine.fit_strip_service.how_numbered",
+                     holes=len(values), word=WORD_ACC[kind], fits=FS.fits_best(kind))
+        message = i18n.t("engine.fit_strip_service.print_on", file=os.path.basename(path),
+                         printer=profile["name"]) + " " + how
         if hasattr(self, "log"):
-            self.log(f"Fit test strip for a {word} saved: {path}", "ok")
+            self.log(i18n.t("engine.fit_strip_service.saved", word=WORD_OF[kind], path=path), "ok")
         return {"success": True, "kind": kind, "printer": profile["name"], "printer_id": printer, "technology": tech,
                 "steps": values, "current_mm": self._fit_current(printer, kind, tech), "size_mm": found["size_mm"],
                 "volume_cm3": found["volume_cm3"], "file": path, "temporary": not folder, "pieces": [p["name"] for p in strip],
-                "estimate": found["estimate"], "notes": list(strip.notes), "warnings": warnings, "message": message}
+                "estimate": found["estimate"], "notes": list(strip.notes), "warnings": warnings, "message": message,
+                "how": how}
 
     @staticmethod
     def _fit_plate(size, profile: dict) -> list:
@@ -149,9 +156,10 @@ class FitStripMixin:
         fits = z <= plate[2] and ((x <= plate[0] and y <= plate[1]) or (x <= plate[1] and y <= plate[0]))
         if fits:
             return []
-        return [f"The strip is {x:g} by {y:g} mm and {z:g} mm tall, and this printer's plate is {plate[0]:g} by "
-                f"{plate[1]:g} mm and {plate[2]:g} mm tall, so it does not fit as it is laid out. Print the bar and "
-                "the pegs one after the other, or let your slicer put them on separate plates."]
+        from engine.cut import num
+
+        return [i18n.t("engine.fit_strip_service.too_big", x=num(x), y=num(y), z=num(z), px=num(plate[0]),
+                       py=num(plate[1]), pz=num(plate[2]))]
 
     def fit_strip_current(self, printer_id: str = "") -> dict:
         """
@@ -178,7 +186,7 @@ class FitStripMixin:
         from engine import my_printers as MY
 
         if not printer:
-            raise FitStripError("Choose your printer first: the gap is kept for a printer.")
+            raise FitStripError(i18n.t("engine.fit_strip_service.choose_printer_gap"))
         try:
             MY.remember_clearance(printer, kind, None)
         except MY.MyPrinterError as why:
@@ -186,7 +194,8 @@ class FitStripMixin:
         mm = float(FS.usual_mm(kind, profile["technology"]))
         return {"success": True, "kind": kind, "printer": profile["name"], "printer_id": printer, "clearance_mm": mm,
                 "remembered": False, "next_steps": None, "next_centre_mm": None,
-                "message": f"Meshwright uses the usual {FS._mm(mm)} mm for the {FILE_WORD[kind]} on {profile['name']} again."}
+                "message": i18n.t("engine.fit_strip_service.usual_again", mm=FS._mm(mm), word=WORD_OF[kind],
+                                  printer=profile["name"])}
 
     def fit_strip_answer(self, kind, printer_id: str = "", steps=None, answer=None) -> dict:
         """
@@ -215,25 +224,27 @@ class FitStripMixin:
         if isinstance(answer, str) and answer.strip().lower() == "usual":
             return self._fit_forget(kind, printer, profile)
         advice = FS.advice(kind, tech, steps, answer)
-        mm, nxt, remembered, message = advice["clearance_mm"], advice["next_steps"], False, advice["message"]
+        mm, nxt, remembered = advice["clearance_mm"], advice["next_steps"], False
+        more = ""                                        # said after both the message and its short form
         if mm is not None:
             if kind not in MY.JOINT_KINDS:
-                message += (f" Meshwright cannot keep a clearance for the {FILE_WORD[kind]} yet: type {FS._mm(mm)} mm "
-                            "in the clearance box of the joint when you place one.")
+                more = i18n.t("engine.fit_strip_service.cannot_keep", word=WORD_OF[kind], mm=FS._mm(mm))
             elif not printer:
-                raise FitStripError("Choose your printer first, so the clearance is kept for it.")
+                raise FitStripError(i18n.t("engine.fit_strip_service.choose_printer"))
             else:
                 try:
                     MY.remember_clearance(printer, kind, mm)
                 except MY.MyPrinterError as why:
                     raise FitStripError(str(why)) from why
                 remembered = True
-                message += (f" Meshwright will use {FS._mm(mm)} mm for it on this printer until you keep another."
-                            if nxt else f" Meshwright will use {FS._mm(mm)} mm for it on this printer from now on.")
+                more = i18n.t("engine.fit_strip_service.kept_until" if nxt else "engine.fit_strip_service.kept_now",
+                              mm=FS._mm(mm))
                 if hasattr(self, "log"):
-                    self.log(f"Clearance kept: {FILE_WORD[kind]} {FS._mm(mm)} mm on {profile['name']}", "ok")
+                    self.log(i18n.t("engine.fit_strip_service.kept_log", word=WORD[kind], mm=FS._mm(mm),
+                                    printer=profile["name"]), "ok")
         elif nxt is not None or "all " in str(answer).lower():
-            message += " Nothing was kept, and the clearance kept before is as it was."
+            more = i18n.t("engine.fit_strip_service.nothing_kept")
         return {"success": True, "kind": kind, "printer": profile["name"], "printer_id": printer, "clearance_mm": mm,
                 "remembered": remembered, "next_steps": nxt,
-                "next_centre_mm": None if nxt is None else round((nxt[0] + nxt[-1]) / 2, 4), "message": message}
+                "next_centre_mm": None if nxt is None else round((nxt[0] + nxt[-1]) / 2, 4),
+                "message": advice["message"] + more, "said": advice["said"] + more}

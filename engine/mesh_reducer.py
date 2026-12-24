@@ -1,6 +1,8 @@
 import numpy as np
 import trimesh
 
+from engine import i18n
+
 try:
     import fast_simplification as fs
     HAS_FAST_SIMPLIFY = True
@@ -36,7 +38,7 @@ def reduce_mesh(mesh: trimesh.Trimesh, target_factor: float = 0.5, target_faces:
     log = log or (lambda m, level="info": None)
     initial_faces = len(mesh.faces)
     if initial_faces < 10:
-        return mesh, {"reduced": False, "reason": "Mesh face count too low to reduce."}
+        return mesh, {"reduced": False, "reason": i18n.t("engine.reducer.too_few")}
 
     if target_faces > 0:
         target_count = max(10, min(initial_faces, target_faces))
@@ -73,7 +75,7 @@ def reduce_mesh(mesh: trimesh.Trimesh, target_factor: float = 0.5, target_faces:
                     reduced_mesh = cand
                     method_used = "fast_simplification"
         except Exception as e:
-            log(f"fast_simplification skipped: {e}", "warn")
+            log(i18n.t("engine.reducer.fast_skipped", error=e), "warn")
             reduced_mesh = None
 
     # Strategy 2: PyMeshLab Quadric Edge Collapse (topology preserving)
@@ -89,7 +91,7 @@ def reduce_mesh(mesh: trimesh.Trimesh, target_factor: float = 0.5, target_faces:
             reduced_mesh = trimesh.Trimesh(vertices=res_m.vertex_matrix(), faces=res_m.face_matrix(), process=True)
             method_used = "pymeshlab"
         except Exception as e:
-            log(f"PyMeshLab decimation skipped: {e}", "warn")
+            log(i18n.t("engine.reducer.meshlab_skipped", error=e), "warn")
             reduced_mesh = None
 
     # Strategy 3: Trimesh simplify_quadric_decimation fallback
@@ -98,7 +100,7 @@ def reduce_mesh(mesh: trimesh.Trimesh, target_factor: float = 0.5, target_faces:
             reduced_mesh = mesh.simplify_quadric_decimation(face_count=target_count)
             method_used = "trimesh_quadric"
         except Exception as e:
-            log(f"Trimesh quadric simplification failed: {e}", "warn")
+            log(i18n.t("engine.reducer.trimesh_failed", error=e), "warn")
             reduced_mesh = mesh.copy()
             method_used = "failed_fallback"
 

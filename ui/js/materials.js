@@ -429,12 +429,14 @@
         $('btnMaterialsSave').title = nothing || window.t('materials.save_tip');
     }
 
-    function showError(message) {
+    /* The engine's refusals that Repair puts right (engine/material_areas.py _WHY), by their
+       code: the words are in the person's language, so they are not read. */
+    const REPAIR_FIRST = new Set(['engine.materials.why.open', 'engine.materials.why.inside_out']);
+
+    function showError(message, code) {
         const box = $('materialsError');
         box.replaceChildren(el('span', null, message));
-        // The engine says "Repair" in English; in another language its own word for the card.
-        const word = window.t('materials.repair_word');
-        if ((/\bRepair\b/.test(message) || (word !== 'Repair' && message.includes(word))) && $('btnRepair')) {
+        if (REPAIR_FIRST.has(String(code || '')) && $('btnRepair')) {
             const b = el('button', 'btn small', window.t('materials.go_repair'));
             b.type = 'button';
             b.addEventListener('click', () => {
@@ -489,7 +491,7 @@
         }
         if (res && (res.stale || res.canceled)) { setStatus('', 'ok'); return null; }
         if (!res || !res.success) {
-            if (keyNow() === key) showError(logic.errorText(res, failed));
+            if (keyNow() === key) showError(logic.errorText(res, failed), res && res.error_code);
             return null;
         }
         return res;

@@ -24,6 +24,7 @@ import tempfile
 import threading
 import time
 
+from engine import i18n
 from engine import validation as V
 from engine import watch
 from engine.runtime import subprocess_flags, worker_argv
@@ -85,10 +86,10 @@ def scan(folder: str) -> dict:
 
 def _folder(folder) -> str:
     if not isinstance(folder, str) or not folder.strip():
-        raise BatchError("Choose a folder of models first.")
+        raise BatchError(i18n.t("engine.batch.choose"))
     p = os.path.abspath(os.path.expanduser(folder.strip()))
     if not os.path.isdir(p):
-        raise BatchError("That folder is not there any more. Choose it again.")
+        raise BatchError(i18n.t("engine.batch.gone"))
     return p
 
 
@@ -200,13 +201,13 @@ class BatchRunner:
     def start(self, folder: str, subfolders: bool, options: dict) -> dict:
         with self._lock:
             if self.state in ("running", "paused", "stopping"):
-                raise BatchError("A batch is already running. Stop it first, or wait for it to finish.")
+                raise BatchError(i18n.t("engine.batch.running"))
             folder = _folder(folder)
             options = check_options(options)
             paths, _ = find_models(folder, V.boolean(subfolders, False))
             if not paths:
-                raise BatchError("There are no 3D models to fix in that folder. Meshwright opens "
-                                 + ", ".join(e.lstrip(".").upper() for e in MODEL_EXTENSIONS) + " files.")
+                raise BatchError(i18n.t("engine.batch.none", kinds=", ".join(e.lstrip(".").upper()
+                                                                             for e in MODEL_EXTENSIONS)))
             self._reset()
             self.folder, self.options, self.state = folder, options, "running"
             self.items = [{"path": p, "rel": os.path.relpath(p, folder), "status": "waiting", "message": "",
@@ -216,7 +217,7 @@ class BatchRunner:
             self._thread = threading.Thread(target=self._run, name="meshwright-batch", daemon=True)
             self._thread.start()
             what = self._describe(options)
-            self.log(f"Batch: {len(paths)} model{'s' if len(paths) != 1 else ''} in {folder} — {what}", "info")
+            self.log(i18n.t("engine.batch.started", count=len(paths), folder=folder, what=what), "info")
             return {"success": True, "total": len(paths)}
 
     def pause(self) -> dict:
@@ -228,7 +229,7 @@ class BatchRunner:
                 cur = self.current
                 if cur and cur.get("proc") is not None and cur["proc"].poll() is None:
                     _suspend(cur["proc"].pid, True)
-                self.log("Batch paused", "info")
+                self.log(i18n.t("engine.batch.paused"), "info")
             return {"success": True, "state": self.state}
 
     def resume(self) -> dict:
@@ -240,7 +241,7 @@ class BatchRunner:
                 cur = self.current
                 if cur and cur.get("proc") is not None and cur["proc"].poll() is None:
                     _suspend(cur["proc"].pid, False)
-                self.log("Batch resumed", "info")
+                self.log(i18n.t("engine.batch.resumed"), "info")
             return {"success": True, "state": self.state}
 
     def stop(self) -> dict:
@@ -298,7 +299,7 @@ class BatchRunner:
             current = None
             if self.current and self.state in ("running", "paused", "stopping"):
                 idx = self.current["index"]
-                step, since = "Starting", self.current["started"]
+                step, since = i18n.t("engine.batch.starting"), self.current["started"]
                 with contextlib.suppress(OSError, ValueError, KeyError), \
                         open(os.path.join(self.current["work"], "progress.json"), encoding="utf-8") as fh:
                     p = json.load(fh)
@@ -338,8 +339,7 @@ class BatchRunner:
                     self._one(index, item)
                 except Exception as why:              # noqa: BLE001 - one model must not end the batch
                     if item["status"] in ("waiting", "working"):
-                        self._fail(item, f"Meshwright hit an unexpected problem with this model "
-                                         f"({type(why).__name__}: {why}). The batch went on with the next one.")
+                        self._fail(item, i18n.t("engine.batch.unexpected", error=f"{type(why).__name__}: {why}"))
         finally:
             with self._lock:
                 self._resume_clock()
@@ -350,9 +350,10 @@ class BatchRunner:
             fixed = sum(1 for it in self.items if it["status"] == "fixed")
             failed = sum(1 for it in self.items if it["status"] == "failed")
             from engine.estimation import describe_duration
-            verb = "stopped" if self.state == "stopped" else "finished"
-            self.log(f"Batch {verb}: {fixed} fixed, {failed} failed, in {describe_duration(self._elapsed())}"
-                     + (f". Report: {self.report}" if self.report else ""), "ok" if not failed else "warn")
+            ended = "engine.batch.stopped" if self.state == "stopped" else "engine.batch.finished"
+            self.log(i18n.t(ended, fixed=fixed, failed=failed, took=describe_duration(self._elapsed()))
+                     + (i18n.t("engine.batch.report", path=self.report) if self.report else ""),
+                     "ok" if not failed else "warn")
 
     def _one(self, index: int, item: dict):
         fmt, ext = output_format(item["path"], self.options)
@@ -383,21 +384,20 @@ class BatchRunner:
                 spent = time.time() - started - self.current["paused_s"]
                 item["seconds"] = round(spent, 1)
                 if self._stop:
-                    item["status"], item["message"] = "stopped", "Stopped before it was finished; not saved."
+                    item["status"], item["message"] = "stopped", i18n.t("engine.batch.stopped_one")
                     return
             result = None
             with contextlib.suppress(OSError, ValueError), open(out_path, encoding="utf-8") as fh:
                 result = json.load(fh)
             if result is None:
                 last = (err or b"").decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
-                why = last[0] or f"the helper process ended with code {proc.returncode}"
-                self._fail(item, f"Meshwright could not work on this model ({why}). "
-                                 "Try opening it on its own to see what is wrong.")
+                why = last[0] or i18n.t("engine.batch.exit_code", code=proc.returncode)
+                self._fail(item, i18n.t("engine.batch.worker_failed", why=why))
                 return
             item["before"], item["after"] = result.get("before") or {}, result.get("after") or {}
             item["warnings"] = list(result.get("warnings") or [])
             if not result.get("success"):
-                self._fail(item, result.get("error") or "It could not be fixed.")
+                self._fail(item, result.get("error") or i18n.t("engine.batch.not_fixed"))
                 return
             trouble = self._move_out(out_dir, os.path.dirname(item["path"]), result.get("files") or [])
             item["output"] = os.path.join(os.path.dirname(item["path"]), name)
@@ -409,8 +409,8 @@ class BatchRunner:
             item["status"] = "fixed"
             item["message"] = (f"{b.get('verdict', '')} → {a.get('verdict', '')}"
                                if b.get("verdict") != a.get("verdict") else (a.get("verdict") or ""))
-            self.log(f"Batch {index + 1}/{len(self.items)}: {item['rel']} fixed in {item['seconds']:.0f} s"
-                     f" → {name}", "ok")
+            self.log(i18n.t("engine.batch.fixed", n=index + 1, total=len(self.items), file=item["rel"],
+                            seconds=f"{item['seconds']:.0f}", name=name), "ok")
             for w in item["warnings"]:
                 self.log(f"  {item['rel']}: {w}", "warn")
         finally:
@@ -420,7 +420,7 @@ class BatchRunner:
 
     def _fail(self, item, message):
         item["status"], item["message"] = "failed", message
-        self.log(f"Batch: {item['rel']} — {message}", "warn")
+        self.log(i18n.t("engine.batch.failed", file=item["rel"], message=message), "warn")
 
     @staticmethod
     def _move_out(src: str, dst: str, files) -> str | None:
@@ -445,11 +445,9 @@ class BatchRunner:
                 with contextlib.suppress(OSError):
                     os.remove(target)
             if isinstance(why, FileExistsError):
-                taken = os.path.basename(str(why.args[0])) if why.args else "a file"
-                return (f"The fixed model was not saved: {taken} is already in this folder and "
-                        "Meshwright will not overwrite it. Move or rename that file, then run the batch again.")
-            return ("The fixed model could not be saved beside the original: the folder may be "
-                    "read-only or full. Copy the models to a folder you can write to and run it again.")
+                taken = os.path.basename(str(why.args[0])) if why.args else i18n.t("engine.batch.a_file")
+                return i18n.t("engine.batch.taken", name=taken)
+            return i18n.t("engine.batch.unwritable")
 
     def _write_report(self):
         if not self.items or not self.folder:
@@ -458,6 +456,8 @@ class BatchRunner:
         try:
             with open(path, "w", encoding="utf-8-sig", newline="") as fh:
                 w = csv.writer(fh)
+                # The report is a file, so it stays in English like every file Meshwright
+                # writes; the notes are the messages the window showed, as it showed them.
                 w.writerow(["File", "Result", "Saved as", "Triangles before", "Triangles after",
                             "Score before", "Score after", "Watertight after", "Seconds", "Notes"])
                 for it in self.items:
@@ -471,20 +471,22 @@ class BatchRunner:
                                 "" if it["seconds"] is None else it["seconds"], notes])
             return path
         except OSError as why:
-            self.log(f"The batch report could not be written into {self.folder} ({why}).", "warn")
+            self.log(i18n.t("engine.batch.no_report", folder=self.folder, why=why), "warn")
             return None
 
     @staticmethod
     def _describe(o: dict) -> str:
-        parts = ["repair"]
+        parts = [i18n.t("engine.batch.do.repair")]
         if o["slivers"]:
-            parts.append("small triangles")
+            parts.append(i18n.t("engine.batch.do.slivers"))
         if o["reduce"] == "percent":
-            parts.append(f"keep {o['reduce_value']:g}% of triangles")
+            value = f"{o['reduce_value']:g}"
+            parts.append(i18n.t("engine.batch.do.keep", percent=value if i18n.language() == "en" else value.replace(".", ",")))
         elif o["reduce"] == "faces":
-            parts.append(f"reduce to {o['reduce_value']:,} triangles")
-        parts.append("save as OBJ quads" if o["quads"] else
-                     ("save in the same format" if o["format"] == "same" else f"save as {o['format'].upper()}"))
+            parts.append(i18n.t("engine.batch.do.reduce", faces=i18n.number(o["reduce_value"])))
+        parts.append(i18n.t("engine.batch.do.quads") if o["quads"] else
+                     (i18n.t("engine.batch.do.same") if o["format"] == "same"
+                      else i18n.t("engine.batch.do.as", format=o["format"].upper())))
         return ", ".join(parts)
 
 

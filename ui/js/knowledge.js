@@ -21,6 +21,14 @@
     // The engine's words for how a piece was printed and where a figure comes from: the message for each.
     const DIRECTION = { flat: 'kn.direction.flat', 'on edge': 'kn.direction.edge', upright: 'kn.direction.upright' };
     const SOURCE = { 'maker sheet': 'kn.source.sheet', 'maker page': 'kn.source.page', 'copy of maker sheet': 'kn.source.copy' };
+    // What was tested and in what state (engine/knowledge.py SPECIMENS, STATES), and the answers of a choice field.
+    const SPECIMEN = { printed: 'kn.specimen.printed', moulded: 'kn.specimen.moulded', cast: 'kn.specimen.cast',
+        'raw filament': 'kn.specimen.raw_filament', 'resin, cured': 'kn.specimen.resin_cured' };
+    const STATE = { 'as printed': 'kn.state.as_printed', annealed: 'kn.state.annealed', dry: 'kn.state.dry',
+        conditioned: 'kn.state.conditioned', 'post-cured': 'kn.state.post_cured', 'not post-cured': 'kn.state.not_post_cured' };
+    const CHOICE = { 'not needed': 'kn.choice.not_needed', recommended: 'kn.choice.recommended', required: 'kn.choice.required',
+        works: 'kn.choice.works', 'with limits': 'kn.choice.with_limits', 'not supported': 'kn.choice.not_supported' };
+    const word = (words, v) => (own(words, v) ? t(words[v]) : v);
     const L = () => window.meshwrightI18n;
     const t = (key, params) => L().t(key, params);
     const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -47,6 +55,7 @@
             if (!fig) return '';
             const unit = field && field.unit ? `\u00a0${field.unit}` : '';
             // Words may name their unit themselves: "1.75, 2.85" needs one, "1.75 mm only" does not.
+            if (fig.text != null && field && field.kind === 'choice') return word(CHOICE, fig.text);
             if (fig.text != null) return /\d$/.test(fig.text) && !fig.text.includes(unit.trim() || '\n') ? `${fig.text}${unit}` : String(fig.text);
             const n = logic.number;
             if (fig.min != null && fig.max != null) return t('kn.range', { min: n(fig.min), max: n(fig.max), unit });
@@ -60,9 +69,9 @@
             if (!fig) return '';
             const parts = [];
             if (field && field.test) parts.push(fig.test || t('kn.untested'));
-            if (fig.direction) parts.push(own(DIRECTION, fig.direction) ? t(DIRECTION[fig.direction]) : fig.direction);
-            else if (fig.specimen) parts.push(fig.specimen);
-            if (fig.state) parts.push(fig.state);
+            if (fig.direction) parts.push(word(DIRECTION, fig.direction));
+            else if (fig.specimen) parts.push(word(SPECIMEN, fig.specimen));
+            if (fig.state) parts.push(word(STATE, fig.state));
             if (fig.load) parts.push(fig.load);
             if (fig.cond) parts.push(fig.cond);
             if (fig.note) parts.push(fig.note);

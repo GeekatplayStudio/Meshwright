@@ -34,6 +34,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+from engine import i18n
 from engine.validation import LOAD_EXTENSIONS, MAX_FILE_MB, ValidationError
 from engine.version import __version__
 
@@ -259,21 +260,25 @@ def unpack(zip_path: str) -> dict:
     return found
 
 
+def _n(x, spec: str) -> str:
+    """A number as the English has always written it (`spec`); with a decimal comma in Russian."""
+    text = format(x, spec)
+    return text if i18n.language() == "en" else text.replace(".", ",")
+
+
 def _plain(exc: OSError) -> str:
     """An OSError in words a person can act on."""
     if getattr(exc, "errno", None) == 28:
-        return "the disk is full. Free some space and try again"
+        return i18n.t("engine.fetch.disk_full")
     if isinstance(exc, PermissionError):
-        return ("Windows did not allow it (security software may be checking the files). Try again in a "
-                "moment")
-    return (f"Windows said \"{exc.strerror or exc}\". Unpack it in Windows instead (right-click, Extract All) "
-            "and open the model from the folder")
+        return i18n.t("engine.fetch.not_allowed")
+    return i18n.t("engine.fetch.windows_said", said=exc.strerror or exc)
 
 
 def _unpack(zip_path: str) -> dict:
     name = os.path.basename(zip_path)
     if not os.path.isfile(zip_path):
-        raise FetchError(f"{zip_path} was not found. It may have been moved or deleted.")
+        raise FetchError(i18n.t("engine.fetch.zip_missing", path=zip_path))
     stem = _safe_part(os.path.splitext(name)[0])[:40] or "zip"
     final = os.path.join(imports_folder(), f"{stem}-{_stamp(zip_path)}")
     if os.path.isfile(os.path.join(final, DONE_MARK)):
@@ -285,16 +290,14 @@ def _unpack(zip_path: str) -> dict:
     try:
         archive = zipfile.ZipFile(zip_path)
     except zipfile.BadZipFile as exc:
-        raise FetchError(f"{name} is not a ZIP Meshwright can read; it may be damaged or only partly "
-                         "downloaded. Download it again, or unpack it in Windows (right-click, Extract All) "
-                         "and open the model from the folder.") from exc
+        raise FetchError(i18n.t("engine.fetch.bad_zip", name=name)) from exc
     except OSError as exc:
-        raise FetchError(f"{name} could not be read: {_plain(exc)}.") from exc
+        raise FetchError(i18n.t("engine.fetch.zip_unreadable", name=name, why=_plain(exc))) from exc
     with archive:
         infos = archive.infolist()
         if len(infos) > MAX_ENTRIES:
-            raise FetchError(f"{name} holds {len(infos):,} files, more than Meshwright will unpack "
-                             f"({MAX_ENTRIES:,}). Unpack it in Windows and open the model from the folder.")
+            raise FetchError(i18n.t("engine.fetch.too_many_files", name=name, count=i18n.number(len(infos)),
+                                    limit=i18n.number(MAX_ENTRIES)))
         wanted, skipped, nested = [], 0, 0
         for info in infos:
             if info.is_dir():
@@ -310,25 +313,21 @@ def _unpack(zip_path: str) -> dict:
                 continue
             wanted.append((info, parts))
         if not any(os.path.splitext(p[-1])[1].lower() in LOAD_EXTENSIONS for _, p in wanted):
-            inner = (f" It holds {nested} other ZIP{'s' if nested != 1 else ''}: unpack it in Windows "
-                     "(right-click, Extract All) and open the ZIP inside." if nested else "")
-            raise FetchError(f"{name} has no model Meshwright can open ({KINDS}).{inner}")
+            inner = i18n.t("engine.fetch.nested", count=nested) if nested else ""
+            raise FetchError(i18n.t("engine.fetch.no_model", name=name, kinds=KINDS) + inner)
         if any(info.flag_bits & 0x1 for info, _ in wanted):
-            raise FetchError(f"{name} is protected by a password. Unpack it in Windows (right-click, "
-                             "Extract All, type the password) and open the model from the folder.")
+            raise FetchError(i18n.t("engine.fetch.password", name=name))
         total = 0
         for info, _ in wanted:
             if info.file_size > MAX_ONE_BYTES:
-                raise FetchError(f"{info.filename} in {name} is {info.file_size / 1e9:.1f} GB unpacked, "
-                                 f"more than Meshwright opens ({MAX_FILE_MB / 1024:.0f} GB).")
+                raise FetchError(i18n.t("engine.fetch.one_too_big", file=info.filename, name=name,
+                                        gb=_n(info.file_size / 1e9, ".1f"), limit=_n(MAX_FILE_MB / 1024, ".0f")))
             if info.file_size > RATIO_FLOOR and info.file_size > MAX_RATIO * max(info.compress_size, 1):
-                raise FetchError(f"{name} would grow far larger than any real model when unpacked, which "
-                                 "is how ZIPs built to fill a disk work. It was not unpacked.")
+                raise FetchError(i18n.t("engine.fetch.bomb", name=name))
             total += info.file_size
         if total > MAX_TOTAL_BYTES:
-            raise FetchError(f"{name} would take {total / 1e9:.1f} GB unpacked, more than Meshwright will "
-                             f"unpack ({MAX_TOTAL_BYTES / 1024 ** 3:.0f} GB). Unpack it in Windows and open "
-                             "the model from the folder.")
+            raise FetchError(i18n.t("engine.fetch.all_too_big", name=name, gb=_n(total / 1e9, ".1f"),
+                                    limit=_n(MAX_TOTAL_BYTES / 1024 ** 3, ".0f")))
         # Per process: the window and an AI assistant's Meshwright may unpack the same ZIP.
         work = f"{final}.part-{os.getpid()}"
         with contextlib.suppress(FileNotFoundError):
@@ -339,9 +338,7 @@ def _unpack(zip_path: str) -> dict:
             for info, parts in wanted:
                 target = os.path.join(work, *parts)
                 if len(target) > 250:
-                    raise FetchError(f"The names inside {name} are too long for Windows to unpack here. Unpack "
-                                     "it in Windows (right-click, Extract All) into a short folder such as "
-                                     "C:\\Models and open the model from there.")
+                    raise FetchError(i18n.t("engine.fetch.long_names", name=name))
                 key = os.path.normcase(target)
                 if key in seen:
                     continue            # two names that are one on Windows: the first stays
@@ -355,8 +352,7 @@ def _unpack(zip_path: str) -> dict:
                             break
                         written += len(block)
                         if written > info.file_size:      # the header said less than there is
-                            raise FetchError(f"{name} is damaged inside, so it was not unpacked. "
-                                             "Download it again.")
+                            raise FetchError(i18n.t("engine.fetch.damaged_inside", name=name))
                         out.write(block)
             with open(os.path.join(work, DONE_MARK), "w", encoding="utf-8") as fh:
                 json.dump({"zip": os.path.abspath(zip_path), "skipped": skipped, "time": time.time()}, fh)
@@ -378,12 +374,10 @@ def _unpack(zip_path: str) -> dict:
             raise
         except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, NotImplementedError, RuntimeError) as exc:
             shutil.rmtree(work, ignore_errors=True)
-            raise FetchError(f"{name} could not be unpacked: it is damaged or uses a kind of compression "
-                             "Meshwright does not read. Unpack it in Windows (right-click, Extract All) and open "
-                             "the model from the folder.") from exc
+            raise FetchError(i18n.t("engine.fetch.odd_compression", name=name)) from exc
         except OSError as exc:
             shutil.rmtree(work, ignore_errors=True)
-            raise FetchError(f"{name} could not be unpacked: {_plain(exc)}.") from exc
+            raise FetchError(i18n.t("engine.fetch.not_unpacked", name=name, why=_plain(exc))) from exc
     return _listing(final)
 
 
@@ -457,12 +451,12 @@ def pick(found: dict, model: str | None = None) -> str:
         hits = [m for m in models if os.path.basename(m["path"]).lower() == os.path.basename(want)]
         if len(hits) == 1:
             return hits[0]["path"]
-        raise FetchError(f"The ZIP has no model called '{model}'. It holds: "
-                         f"{', '.join(m['name'] for m in models[:20])}{' …' if len(models) > 20 else ''}.")
+        raise FetchError(i18n.t("engine.fetch.no_such_model", model=model,
+                                names=", ".join(m["name"] for m in models[:20]) + (" …" if len(models) > 20 else "")))
     if len(models) == 1:
         return models[0]["path"]
     shown = ", ".join(m["name"] for m in models[:12]) + (" …" if len(models) > 12 else "")
-    raise ChooseModel(f"The ZIP holds {len(models)} models: {shown}. Say which one to open.", found)
+    raise ChooseModel(i18n.t("engine.fetch.choose", count=len(models), names=shown), found)
 
 
 # ---------------------------------------------------------------------- links
@@ -524,7 +518,7 @@ def _vetted_ips(host: str, port: int) -> list:
     try:
         found = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     except (socket.gaierror, UnicodeError, OSError) as exc:
-        raise FetchError(f"{host} could not be found. Check the link, and that this computer is online.") from exc
+        raise FetchError(i18n.t("engine.fetch.no_host", host=host)) from exc
     chosen = []
     for family, _, _, _, address in found:
         try:
@@ -532,13 +526,11 @@ def _vetted_ips(host: str, port: int) -> list:
         except ValueError:
             ip = None
         if ip is None or not _public(ip):
-            raise FetchError(f"{host} is on this computer or the local network, and Meshwright only downloads "
-                             "from the internet. If the file is on your network, open it from its folder with "
-                             "Open model.")
+            raise FetchError(i18n.t("engine.fetch.local_host", host=host))
         if str(address[0]) not in chosen:
             chosen.append(str(address[0]))
     if not chosen:
-        raise FetchError(f"{host} could not be found. Check the link, and that this computer is online.")
+        raise FetchError(i18n.t("engine.fetch.no_host", host=host))
     return chosen
 
 
@@ -548,10 +540,9 @@ def _check_address(url: str) -> str:
         parts = urllib.parse.urlsplit(url)
         port = parts.port
     except ValueError as exc:
-        raise FetchError("That is not a web address Meshwright can read. Copy the link again.") from exc
+        raise FetchError(i18n.t("engine.fetch.bad_address")) from exc
     if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
-        raise FetchError("Only web links (starting with https:// or http://) can be opened this way. "
-                         "For a file on this computer, use Open model.")
+        raise FetchError(i18n.t("engine.fetch.web_only"))
     _vetted_ip(parts.hostname, port or (443 if parts.scheme.lower() == "https" else 80))
     return parts.hostname
 
@@ -654,39 +645,32 @@ def looks_like_page(head: bytes, content_type: str = "") -> bool:
 def _page_advice(host: str) -> str:
     h = host.lower()
     if "drive.google" in h or "usercontent.google" in h:
-        return ("Google Drive showed a web page instead of the file (it does this for large files and for files "
-                "that are not shared with everyone). Download it in the web browser and open the file with Open "
-                "model.")
+        return i18n.t("engine.fetch.google_drive")
     if any(site in h for site in ("printables.com", "thingiverse.com", "makerworld.com", "cults3d.com",
                                   "myminifactory.com", "sketchfab.com", "thangs.com")):
-        return ("That link is the model's web page, not the file. On the page, use its Download button; then "
-                "open the downloaded file (a ZIP works too) with Open model, or right-click the download button, "
-                "copy that link and paste it here.")
-    return ("That link opens a web page, not a model file. Find the download link on the page (right-click it, Copy "
-            "link) and paste that here, or download the file and open it with Open model.")
+        return i18n.t("engine.fetch.model_page")
+    return i18n.t("engine.fetch.web_page")
 
 
 def _network_advice(exc, host: str) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         if exc.code in (401, 403):
-            return (f"{host} refused the download (error {exc.code}): the file may need you to be signed in. "
-                    "Download it in the web browser and open it with Open model.")
+            return i18n.t("engine.fetch.sign_in", host=host, code=exc.code)
         if exc.code == 404:
-            return f"{host} has no file at that address (error 404). Check the link."
+            return i18n.t("engine.fetch.not_there", host=host)
         if exc.code == 429:
-            return f"{host} is asking for fewer downloads just now (error 429). Try again in a few minutes."
+            return i18n.t("engine.fetch.slow_down", host=host)
         if exc.code >= 500:
-            return f"{host} is having trouble (error {exc.code}). Try again later."
-        return f"{host} refused the download (error {exc.code})."
+            return i18n.t("engine.fetch.server_trouble", host=host, code=exc.code)
+        return i18n.t("engine.fetch.refused", host=host, code=exc.code)
     reason = getattr(exc, "reason", exc)
     if isinstance(reason, FetchError):
         return str(reason)
     if isinstance(reason, (ssl.SSLError, ssl.CertificateError)) or isinstance(exc, ssl.SSLError):
-        return (f"A secure connection to {host} could not be made. Security software, a company network, or a "
-                "wrong date and time on this computer can cause this.")
+        return i18n.t("engine.fetch.ssl", host=host)
     if isinstance(reason, TimeoutError) or isinstance(exc, TimeoutError):
-        return f"{host} did not answer in time. Try again in a minute."
-    return f"Meshwright could not reach {host}. Check that this computer is online; a firewall may also block it."
+        return i18n.t("engine.fetch.timeout", host=host)
+    return i18n.t("engine.fetch.unreachable", host=host)
 
 
 KINDS = ", ".join(e.upper().lstrip(".") for e in sorted(LOAD_EXTENSIONS))
@@ -702,8 +686,7 @@ def _whole_gltf(path: str) -> None:
     uris = [entry.get("uri", "") for key in ("buffers", "images") for entry in data.get(key) or []
             if isinstance(entry, dict)] if isinstance(data, dict) else []
     if any(u and not str(u).startswith("data:") for u in uris):
-        raise FetchError("This model comes in several files (a .gltf with its .bin and textures beside it), and "
-                         "the link gives only one of them. Download the ZIP or the .glb version instead.")
+        raise FetchError(i18n.t("engine.fetch.lone_gltf"))
 
 
 def download(url: str, progress=None, cancelled=None) -> dict:
@@ -724,7 +707,7 @@ def download(url: str, progress=None, cancelled=None) -> dict:
         except (http.client.InvalidURL, ValueError, UnicodeError) as exc:
             if isinstance(exc, FetchError):
                 raise
-            raise FetchError("That is not a web address Meshwright can read. Copy the link again.") from exc
+            raise FetchError(i18n.t("engine.fetch.bad_address")) from exc
         except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError,
                 ssl.SSLError) as exc:
             raise FetchError(_network_advice(exc, host)) from exc
@@ -733,9 +716,8 @@ def download(url: str, progress=None, cancelled=None) -> dict:
             length = response.headers.get("Content-Length")
             total = int(length) if length and length.isdigit() else None
             if total and total > MAX_DOWNLOAD_BYTES:
-                raise FetchError(f"The file is {total / 1e9:.1f} GB, more than Meshwright downloads "
-                                 f"({MAX_DOWNLOAD_BYTES / 1024 ** 3:.0f} GB). Download it in the web browser and "
-                                 "open it with Open model.")
+                raise FetchError(i18n.t("engine.fetch.download_too_big", gb=_n(total / 1e9, ".1f"),
+                                        limit=_n(MAX_DOWNLOAD_BYTES / 1024 ** 3, ".0f")))
             name = (_disposition_name(response.headers.get("Content-Disposition", ""))
                     or urllib.parse.unquote(os.path.basename(urllib.parse.urlsplit(response.geturl()).path)))
             name = _safe_part(os.path.basename(name.replace("\\", "/"))) or "download"
@@ -743,16 +725,14 @@ def download(url: str, progress=None, cancelled=None) -> dict:
             try:
                 head = response.read(CHUNK)
             except (http.client.HTTPException, ConnectionError, TimeoutError, ssl.SSLError) as exc:
-                raise FetchError(f"The connection to {final_host} broke off. Try again.") from exc
+                raise FetchError(i18n.t("engine.fetch.broke_off", host=final_host)) from exc
             if not head:
-                raise FetchError(f"{final_host} sent an empty file. Check the link.")
+                raise FetchError(i18n.t("engine.fetch.empty", host=final_host))
             if looks_like_page(head, content_type if not sniff(head) else ""):
                 raise FetchError(_page_advice(f"{host} {final_host}"))
             name, ext = settle_name(name, head)
             if ext not in LOAD_EXTENSIONS and ext != ".zip":
-                raise FetchError(f"The link gave a file Meshwright cannot open ({name}). It opens "
-                                 f"{KINDS} and ZIPs of them. If the file is one of those, download it in the web "
-                                 "browser and open it with Open model.")
+                raise FetchError(i18n.t("engine.fetch.wrong_kind", name=name, kinds=KINDS))
             # A folder per download, so the file keeps its own name (it names the tab).
             stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{threading.get_ident() % 100000}"
             holder = os.path.join(downloads_folder(), stamp)
@@ -765,31 +745,29 @@ def download(url: str, progress=None, cancelled=None) -> dict:
                 block = head
                 while block:
                     if cancelled and cancelled():
-                        raise FetchError("The download was cancelled.")
+                        raise FetchError(i18n.t("engine.fetch.cancelled"))
                     if time.monotonic() - started > MAX_SECONDS:
-                        raise FetchError(f"{final_host} is sending the file too slowly to finish "
-                                         f"({received / 1e6:.0f} MB in {MAX_SECONDS // 60} minutes). Download it in "
-                                         "the web browser and open it with Open model.")
+                        raise FetchError(i18n.t("engine.fetch.too_slow", host=final_host, mb=_n(received / 1e6, ".0f"),
+                                                minutes=MAX_SECONDS // 60))
                     received += len(block)
                     if received > MAX_DOWNLOAD_BYTES or (total and received > total):
-                        raise FetchError(f"The file from {final_host} turned out larger than it said it was, so "
-                                         "it was not used.")
+                        raise FetchError(i18n.t("engine.fetch.larger", host=final_host))
                     out.write(block)
                     if progress:
                         progress(received, total)
                     try:
                         block = response.read(CHUNK)
                     except (http.client.HTTPException, ConnectionError, TimeoutError, ssl.SSLError) as exc:
-                        raise FetchError(f"The connection to {final_host} broke off during the download. "
-                                         "Try again.") from exc
+                        raise FetchError(i18n.t("engine.fetch.broke_during", host=final_host)) from exc
             if total and received != total:
-                raise FetchError(f"The download stopped early ({received:,} of {total:,} bytes). Try again.")
+                raise FetchError(i18n.t("engine.fetch.stopped_early", received=i18n.number(received),
+                                        total=i18n.number(total)))
         if ext == ".gltf":
             _whole_gltf(part)
         os.replace(part, final)
         part = None
     except OSError as exc:
-        raise FetchError(f"The download could not be saved: {_plain(exc)}.") from exc
+        raise FetchError(i18n.t("engine.fetch.not_saved", why=_plain(exc))) from exc
     finally:
         if part:
             with contextlib.suppress(OSError):

@@ -7,6 +7,8 @@ from __future__ import annotations
 import numpy as np
 import trimesh
 
+from engine import cut as CUT
+from engine import i18n
 from engine import validation as V
 
 
@@ -53,8 +55,7 @@ class PlinthMixin:
             asked = str(printer_id or "")[:120]
             profile = P.profile(printer_id=asked or getattr(self, "_panel_printer", "") or "")
             if asked and not profile.get("id"):
-                raise ServiceError("That printer is not in Meshwright's list. Choose it in Print check, or leave "
-                                   "the printer empty to use the one chosen there.")
+                raise ServiceError(i18n.t("engine.plinth_service.no_printer"))
             tech = profile["technology"]
             text = " ".join(str(text or "").split())
             if text:
@@ -67,14 +68,13 @@ class PlinthMixin:
             least = LB.MIN_HEIGHT_MM.get(tech, 5.0)
             letters = float(V.number(text_mm, "text_mm", 0.0, LB.MAX_HEIGHT_MM, 0.0)) or PL.TEXT_MM
             if text and letters < least:
-                raise ServiceError(f"Choose letters at least {least:g} mm tall for the {profile['name']}: smaller "
-                                   "ones do not print clearly.")
+                raise ServiceError(i18n.t("engine.plinth_service.letters_small", least=CUT.num(least),
+                                          printer=profile["name"]))
             relief = PL.RELIEF_MM.get(tech, 0.6)
             # On the top an engraving goes down into the plinth; on the side it goes in
             # sideways, where the plinth is as deep as the model's footprint and the margin.
             if text and name_on == "top" and style == "engraved" and relief >= height - 1.0:
-                raise ServiceError(f"Engraved letters need a plinth at least {relief + 1.0:g} mm tall. Make it "
-                                   "taller, or raise the letters instead.")
+                raise ServiceError(i18n.t("engine.plinth_service.engraved_low", height=CUT.num(relief + 1.0)))
             slots = {}
             for name, value in (("plinth_slot", plinth_slot), ("text_slot", text_slot)):
                 try:
@@ -83,9 +83,8 @@ class PlinthMixin:
                     k = -1
                 if isinstance(value, bool) or k < 0 or (k and (st.paint is None or k > len(st.paint["palette"]))):
                     have = len(st.paint["palette"]) if st.paint is not None else 0
-                    raise ServiceError(f"Choose a filament from 1 to {have}, or 0 for the model's own colour."
-                                       if have else "The model has no filaments yet: choose them in Colour "
-                                                    "printing first, or leave the plinth in the model's colour.")
+                    raise ServiceError(i18n.t("engine.plinth_service.slot_range", have=have) if have
+                                       else i18n.t("engine.plinth_service.no_filaments"))
                 slots[name] = k
             replacing = bool(replace) and st.operation == "add_plinth" and len(self._states) > 1
             if not replacing:
@@ -97,22 +96,17 @@ class PlinthMixin:
                     if state.operation != "add_plinth":
                         continue
                     if back == 0 and len(self._states) > 1:
-                        raise ServiceError("The model is already on a plinth. Change the settings and press Update "
-                                           "plinth to swap it.")
+                        raise ServiceError(i18n.t("engine.plinth_service.on_plinth_update"))
                     if back == 0:
-                        raise ServiceError("The model is already on a plinth, and the step before it is no longer "
-                                           "kept, so it cannot be swapped. Open the file again to start over.")
-                    raise ServiceError("The model already stands on a plinth, added a few steps back. To change it, "
-                                       "Undo back to that step and press Update plinth.")
+                        raise ServiceError(i18n.t("engine.plinth_service.on_plinth_lost"))
+                    raise ServiceError(i18n.t("engine.plinth_service.on_plinth_back"))
             if replacing:
                 # Built on the step before the old plinth; the old one goes only once the new one is made.
                 self._bring_back(self._states[-2])
                 st = self._states[-2]
             parts, lows, _ = self._parts(st)
             if len(parts) > 1 and float(np.ptp(np.asarray(lows)[:, 2])) > sink / mm + 2.0 / mm:
-                raise ServiceError("The model is in parts at different heights (cut apart, or laid out on plates): "
-                                   "a plinth goes under parts that stand side by side. Keep only the part you want "
-                                   "(Pieces), then add the plinth.")
+                raise ServiceError(i18n.t("engine.plinth_service.parts_heights"))
 
             values = {}
             if st.rgb is not None and len(st.rgb) == len(st.mesh.faces):
@@ -120,14 +114,14 @@ class PlinthMixin:
             layers = self._layers(st.paint)
             if layers is not None:
                 values["paint"] = layers
-            with self._job("add_plinth", "Adding the plinth", faces=len(st.mesh.faces)):
+            with self._job("add_plinth", i18n.t("tabs.doing.add_plinth"), faces=len(st.mesh.faces)):
                 try:
                     out = PL.build(st.mesh.vertices, st.mesh.faces, unit_mm=mm, shape=shape, margin_mm=margin,
                                    height_mm=height, sink_mm=sink, text=text, text_mm=letters, style=style, relief_mm=relief,
                                    corner_uv=st.uv, face_values=values or None, name_on=name_on,
                                    least_text_mm=least)
                 except PL.PlinthError as why:
-                    raise ServiceError(f"{why} Nothing was changed.")
+                    raise ServiceError(i18n.t("engine.cut.nothing_changed", said=why))
                 paint = None
                 if "paint" in out["face_values"] and st.paint is not None:
                     paint = dict(st.paint)
@@ -159,11 +153,16 @@ class PlinthMixin:
                 detail = {k: info[k] for k in ("shape", "width_mm", "depth_mm", "height_mm", "margin_mm")}
                 if text:
                     detail.update(text=info["text"], text_mm=info["text_mm"], style=style, name_on=info["name_on"])
-                said = (f"Stood the model on a {shape} plinth {info['width_mm']:g} x {info['depth_mm']:g} mm, "
-                        f"{info['height_mm']:g} mm tall; it stands on {info['contact_mm2']:,.1f} mm²")
+                # The shape and style are words the person reads here, so each is said in their
+                # language; the detail keeps the values themselves.
+                said = i18n.t("engine.plinth_service.stood", shape=i18n.t(f"engine.plinth_service.shape_{shape}"),
+                              width=CUT.num(info["width_mm"]), depth=CUT.num(info["depth_mm"]),
+                              height=CUT.num(info["height_mm"]), area=i18n.number(info["contact_mm2"], 1))
                 if text:
-                    said += f", with '{info['text']}' {style} " + ("on its front side" if info["name_on"] == "side"
-                                                                    else "in front")
+                    said += i18n.t("engine.plinth_service.stood_text", text=info["text"],
+                                   style=i18n.t(f"engine.plinth_service.style_{style}"),
+                                   where=i18n.t("engine.plinth_service.on_side" if info["name_on"] == "side"
+                                                else "engine.plinth_service.in_front"))
                 self.log(said, "ok")
                 if info.get("warning"):
                     self.log(info["warning"], "warn")

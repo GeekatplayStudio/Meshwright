@@ -17,6 +17,7 @@ import numpy as np
 
 from engine import colour_math as CM
 from engine import filament_colours as FC
+from engine import i18n
 from engine.cmyk import gamut as GAMUT
 from engine.cmyk import palette as PALETTE
 
@@ -58,7 +59,7 @@ def _inks(inks) -> list:
         return [dict(i) for i in DEFAULT_INKS]
     inks = list(inks)
     if not MIN_INKS <= len(inks) <= MAX_INKS:
-        raise ValueError(f"Mixing needs between {MIN_INKS} and {MAX_INKS} filaments; {len(inks)} were given.")
+        raise ValueError(i18n.t("engine.cmyk.plan.ink_count", low=MIN_INKS, high=MAX_INKS, count=len(inks)))
     out, used = [], set()
     for number, ink in enumerate(inks, start=1):
         ink = {"hex": ink} if isinstance(ink, str) else dict(ink or {})

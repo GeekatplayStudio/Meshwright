@@ -32,6 +32,8 @@ import struct
 
 import numpy as np
 
+from engine import i18n
+
 # Formats that can only ever hold one object. Asking about them is noise.
 SINGLE_OBJECT = {".stl", ".ply", ".off"}
 
@@ -225,7 +227,7 @@ def list_parts(path: str, log=None) -> dict:
             try:
                 return _finish(threemf.list_objects(path))
             except Exception as trouble:
-                log(f"Listing the 3MF's objects the standard way ({trouble})", "info")
+                log(i18n.t("engine.scene_parts.3mf_fallback", why=trouble), "info")
         if ext == ".fbx" or (ext == ".obj" and _obj_is_one(path)):
             # An FBX has always opened whole: nothing here reads its objects.
             return _finish([{"name": os.path.basename(path), "faces": 0, "size": [0, 0, 0]}])
@@ -233,7 +235,7 @@ def list_parts(path: str, log=None) -> dict:
     except Exception as trouble:
         # Being unable to list the parts is not a reason to refuse the file; it just
         # means the usual behaviour — open all of it — is the only one on offer.
-        log(f"Could not list what is in this file ({trouble}); it will be opened whole", "warn")
+        log(i18n.t("engine.scene_parts.not_listed", why=trouble), "warn")
         return _finish([{"name": os.path.basename(path), "faces": 0, "size": [0, 0, 0]}])
 
 
@@ -261,5 +263,5 @@ def assemble(path: str, keep):
         piece.apply_transform(transform)
         pieces.append(piece)
     if not pieces:
-        raise ValueError("None of the chosen objects are in this file.")
+        raise ValueError(i18n.t("engine.scene_parts.none_chosen"))
     return trimesh.util.concatenate(pieces) if len(pieces) > 1 else pieces[0]

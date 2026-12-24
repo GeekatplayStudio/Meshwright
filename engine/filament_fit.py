@@ -19,7 +19,7 @@ import functools
 import json
 import math
 
-from engine import knowledge, printers
+from engine import i18n, knowledge, printers
 from engine.runtime import resource_path
 from engine.validation import ValidationError
 
@@ -31,9 +31,11 @@ LIMITS = {
     "enclosure": ("enclosed", "open", "optional"), "hardened_nozzle": ("fitted", "optional", "not fitted"),
     "extruder": ("direct drive", "bowden"),
 }
-# What each is called when a number cannot be used, and its unit.
-CALLED = {"nozzle_max": ("the hottest the nozzle gets", " °C"), "bed_max": ("the hottest the bed gets", " °C"),
-          "chamber_max": ("the heated chamber", " °C"), "wavelength": ("the printer's UV light", " nm")}
+# What each is called when a number cannot be used (a message id), and its unit's.
+CALLED = {"nozzle_max": ("engine.filament_fit.called.nozzle_max", "engine.filament_fit.unit.c"),
+          "bed_max": ("engine.filament_fit.called.bed_max", "engine.filament_fit.unit.c"),
+          "chamber_max": ("engine.filament_fit.called.chamber_max", "engine.filament_fit.unit.c"),
+          "wavelength": ("engine.filament_fit.called.wavelength", "engine.filament_fit.unit.nm")}
 LIMIT_KEYS = {"value", "text", "source", "note"}
 FOR = {"fdm": ("nozzle_max", "bed_max", "chamber_max", "enclosure", "hardened_nozzle", "extruder"),
        "resin": ("wavelength",)}
@@ -43,10 +45,29 @@ class FitError(ValidationError):
     """What was asked cannot be worked out; the message says what to change."""
 
 
-@functools.lru_cache(maxsize=1)
+def _g(x) -> str:
+    """A number as f"{x:g}" writes it, with the decimal comma in Russian."""
+    text = f"{x:g}"
+    return text if i18n.language() == "en" else text.replace(".", ",")
+
+
+# Every message of this module is under one id prefix (ui/locales, "engine.filament_fit....").
+_IDS = "engine.filament_fit."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
+
+
 def rules() -> dict:
-    with open(resource_path("engine", "data", "knowledge", "fit_rules.json"), "r", encoding="utf-8") as f:
-        return json.load(f)
+    """The rules, their words in this process's language (engine/knowledge.py lays the Russian
+    over the English; the levels, kinds and phrases matched stay the same)."""
+    return _rules(i18n.language())
+
+
+@functools.lru_cache(maxsize=4)
+def _rules(lang: str) -> dict:
+    return knowledge.localised_file("fit_rules.json", lang)
 
 
 @functools.lru_cache(maxsize=1)
@@ -69,7 +90,7 @@ def _limit(key: str, raw):
     if isinstance(allowed[0], str):
         word = str(raw).strip().lower()
         if word not in allowed:
-            raise FitError(f"{key} is one of: {', '.join(allowed)}.")
+            raise FitError(_t("one_of", field=key, allowed=", ".join(allowed)))
         return word
     name, unit = CALLED[key]
     try:
@@ -77,7 +98,8 @@ def _limit(key: str, raw):
     except (TypeError, ValueError, OverflowError):
         x = float("nan")
     if not allowed[0] <= x <= allowed[1]:
-        raise FitError(f"For {name} ({key}), give a number from {allowed[0]:g} to {allowed[1]:g}{unit}, or leave it empty.")
+        raise FitError(_t("limit_range", name=i18n.t(name), field=key, low=_g(allowed[0]), high=_g(allowed[1]),
+                          unit=i18n.t(unit)))
     return x
 
 
@@ -142,14 +164,14 @@ def printer(printer_id: str, own: dict | None = None) -> dict:
     """
     machine = printers.find_or_refuse(str(printer_id or "")[:120]) if printer_id else None
     if not machine:
-        raise FitError("Choose your printer in Print check first, so its limits can be checked.")
+        raise FitError(_t("no_printer"))
     tech = machine["technology"]
     held = printer_facts().get(machine.get("based_on") or machine["id"], {})
     if own is not None and not isinstance(own, dict):
-        raise FitError("The printer's limits must be named values, such as nozzle_max: 300.")
+        raise FitError(_t("limits_named"))
     unknown = set(own or {}) - set(LIMITS)
     if unknown:
-        raise FitError(f"A printer has no limit called {', '.join(sorted(map(str, unknown)))}. There are: {', '.join(LIMITS)}.")
+        raise FitError(_t("no_such_limit", names=", ".join(sorted(map(str, unknown))), known=", ".join(LIMITS)))
     facts = {}
     for key in FOR[tech]:
         typed = _limit(key, (own or {}).get(key))
@@ -172,18 +194,18 @@ def _asked(needs, feel, hottest_c) -> tuple:
     known = [n["id"] for n in r["needs"]] + ["food"]
     wrong = [n for n in wanted if n not in known]
     if wrong:
-        raise FitError(f"Not a need this guide knows: {', '.join(wrong)[:80]}. There are: {', '.join(known)}.")
+        raise FitError(_t("no_such_need", names=", ".join(wrong)[:80], known=", ".join(known)))
     feel = str(feel or "any").strip().lower()
     if feel not in r["feel"]:
-        raise FitError(f"feel is one of: {', '.join(r['feel'])}.")
+        raise FitError(_t("one_of", field="feel", allowed=", ".join(r["feel"])))
     heat = None
     if hottest_c not in (None, "", 0):
         try:
             heat = float(hottest_c)
         except (TypeError, ValueError):
-            raise FitError("The hottest it gets must be a number in °C.") from None
+            raise FitError(_t("heat_number")) from None
         if not math.isfinite(heat) or not HEAT_C[0] <= heat <= HEAT_C[1]:
-            raise FitError(f"The hottest it gets must be from {HEAT_C[0]:g} to {HEAT_C[1]:g} °C, or empty.")
+            raise FitError(_t("heat_range", low=_g(HEAT_C[0]), high=_g(HEAT_C[1])))
     return wanted, feel, heat
 
 
@@ -215,20 +237,21 @@ def _hot_enough(what: str, figs: list, fact: dict | None) -> dict | None:
     ask = _wanted_range(figs)
     if ask is None and figs and what == "bed":
         return None                                          # "up to 50 °C": a cold bed will do
+    # One message each for the nozzle and the bed: in Russian they differ in more than the word.
     if ask is None:
-        return _reason(what, "care", f"The maker's {what} temperature is not known to us. Look on the spool.")
+        return _reason(what, "care", _t(f"{what}.unknown"))
     low, high = ask
     if what == "bed" and high <= 40:
         return None                                          # next to no heat asked for
-    asks = f"{low:g} to {high:g} °C" if high > low else f"{low:g} °C"
+    asks = _t("range_c", low=_g(low), high=_g(high)) if high > low else _t("one_c", value=_g(low))
     if fact is None:
-        return _reason(what, "care", f"It asks for a {what} at {asks}. We do not know how hot yours gets.")
+        return _reason(what, "care", _t(f"{what}.not_known", asks=asks))
     most = fact["value"]
     if most < low:
-        return _reason(what, "no", f"It asks for a {what} at {asks}. Yours reaches {most:g} °C.")
+        return _reason(what, "no", _t(f"{what}.too_cold", asks=asks, most=_g(most)))
     if most < (low + high) / 2:
-        return _reason(what, "care", f"It asks for a {what} at {asks}. Yours reaches {most:g} °C, the cooler end of that.")
-    return _reason(what, "fits", f"It asks for a {what} at {asks}, and yours reaches {most:g} °C.")
+        return _reason(what, "care", _t(f"{what}.cool_end", asks=asks, most=_g(most)))
+    return _reason(what, "fits", _t(f"{what}.fits", asks=asks, most=_g(most)))
 
 
 def _choice(figs: dict, field: str, kind: str, required=(), recommended=()) -> str:
@@ -244,13 +267,13 @@ def _printer_reasons(kind: str, figs: dict, p: dict) -> list:
         fact, waves = facts.get("wavelength"), figs.get("wavelength", [])
         ends = [(lo if lo is not None else hi, hi if hi is not None else lo) for lo, hi in map(_ends, waves)]
         if not ends:
-            return [_reason("light", "care", "The maker's light for this resin is not known to us. Check that it suits your printer.")]
+            return [_reason("light", "care", _t("light.unknown"))]
         low, high = min(e[0] for e in ends), max(e[1] for e in ends)
-        asks = f"{low:g} to {high:g} nm" if high > low else f"{low:g} nm"
+        asks = _t("range_nm", low=_g(low), high=_g(high)) if high > low else _t("one_nm", value=_g(low))
         if fact is None:
-            return [_reason("light", "care", f"It hardens with light of {asks}. We do not know your printer's.")]
+            return [_reason("light", "care", _t("light.not_known", asks=asks))]
         ok = low <= fact["value"] <= high
-        return [_reason("light", "fits" if ok else "no", f"It hardens with light of {asks}, and your printer has {fact['value']:g} nm.")]
+        return [_reason("light", "fits" if ok else "no", _t("light.yours", asks=asks, nm=_g(fact["value"])))]
 
     out.append(_hot_enough("nozzle", figs.get("nozzle_temp", []), facts.get("nozzle_max")))
     out.append(_hot_enough("bed", figs.get("bed_temp", []), facts.get("bed_max")))
@@ -260,54 +283,50 @@ def _printer_reasons(kind: str, figs: dict, p: dict) -> list:
     if ask and ask[0] > rules()["limits"]["closed_box_c"]:
         if chamber is None:
             out.append(_reason("chamber", "no" if kind in r["hot_chamber"] else "care",
-                               f"It asks for air at {ask[0]:g} °C round the part. We know of no heated chamber on your printer."))
+                               _t("chamber.none", air=_g(ask[0]))))
         elif chamber["value"] < ask[0]:
-            out.append(_reason("chamber", "no", f"It asks for air at {ask[0]:g} °C round the part. Yours reaches {chamber['value']:g} °C."))
+            out.append(_reason("chamber", "no", _t("chamber.too_cold", air=_g(ask[0]), most=_g(chamber["value"]))))
         else:
-            out.append(_reason("chamber", "fits", f"It asks for air at {ask[0]:g} °C round the part, and yours reaches {chamber['value']:g} °C."))
+            out.append(_reason("chamber", "fits", _t("chamber.fits", air=_g(ask[0]), most=_g(chamber["value"]))))
     elif kind in r["hot_chamber"]:
-        out.append(_reason("chamber", "care" if chamber else "no", "It needs a heated chamber. " + (
-            f"Yours reaches {chamber['value']:g} °C: compare that with the maker's settings." if chamber
-            else "We know of none on your printer.")))
+        out.append(_reason("chamber", "care" if chamber else "no",
+                           _t("chamber.needed_yours", most=_g(chamber["value"])) if chamber else _t("chamber.needed_none")))
 
     closed = _choice(figs, "enclosure", kind, recommended=r["closed"])
     if closed in ("required", "recommended"):
         have = (facts.get("enclosure") or {}).get("value")
         must = closed == "required"
         if have == "enclosed":
-            out.append(_reason("closed", "fits", "It wants a closed printer, and yours is."))
+            out.append(_reason("closed", "fits", _t("closed.fits")))
         elif have == "open":
-            out.append(_reason("closed", "no" if must else "care", "It needs a closed printer. Yours is open." if must else
-                               "It prints better in a closed printer. Yours is open, so it may warp or split."))
+            out.append(_reason("closed", "no" if must else "care", _t("closed.open_needed") if must else _t("closed.open_better")))
         elif have == "optional":
-            out.append(_reason("closed", "care", "It wants a closed printer. Yours needs the enclosure its maker sells."))
+            out.append(_reason("closed", "care", _t("closed.optional")))
         else:
-            out.append(_reason("closed", "care", "It wants a closed printer. We do not know whether yours is."))
+            out.append(_reason("closed", "care", _t("closed.unknown")))
 
     if _choice(figs, "hardened_nozzle", kind, recommended=r["hardened"]) in ("required", "recommended"):
         have = (facts.get("hardened_nozzle") or {}).get("value")
-        out.append(_reason("wear", "fits", "It wears a soft nozzle out, and yours is hardened.") if have == "fitted" else
-                   _reason("wear", "care", "It wears a brass nozzle out. Fit a hardened one first."
-                           + ("" if have else " We do not know which yours has.")))
+        out.append(_reason("wear", "fits", _t("wear.fits")) if have == "fitted" else
+                   _reason("wear", "care", _t("wear.fit_one") if have else _t("wear.fit_one_unknown")))
 
     feed = _choice(figs, "direct_drive", kind, r["direct_required"], r["direct"])
     if feed in ("required", "recommended"):
         have = (facts.get("extruder") or {}).get("value")
         if have == "direct drive":
-            out.append(_reason("feed", "fits", "Soft filament wants a direct drive, and yours has one."))
+            out.append(_reason("feed", "fits", _t("feed.fits")))
         elif have == "bowden":
             out.append(_reason("feed", "no" if feed == "required" else "care",
-                               "It needs a direct drive. Yours pushes the filament through a long tube." if feed == "required" else
-                               "It prints better with a direct drive. Yours pushes the filament through a long tube: go slowly."))
+                               _t("feed.bowden_needed") if feed == "required" else _t("feed.bowden_better")))
         else:
-            out.append(_reason("feed", "care", "Soft filament wants a direct drive. We do not know whether yours has one."))
+            out.append(_reason("feed", "care", _t("feed.unknown")))
 
     widest = max((_ends(f)[0] or 0.0 for f in figs.get("nozzle_min", [])), default=0.0)
     if widest and p.get("nozzle_mm") and p["nozzle_mm"] < widest - 1e-6:
-        out.append(_reason("nozzle size", "care", f"The maker asks for a {widest:g} mm nozzle or wider. Yours is {p['nozzle_mm']:g} mm."))
+        out.append(_reason("nozzle size", "care", _t("nozzle_size", wanted=_g(widest), yours=_g(p["nozzle_mm"]))))
     sizes = "".join(f.get("text", "") for f in figs.get("diameters", []))
     if sizes and "1.75" not in sizes:
-        out.append(_reason("width", "care", f"Sold only {sizes} mm thick. Most printers take 1.75 mm."))
+        out.append(_reason("width", "care", _t("width", sizes=sizes if i18n.language() == "en" else sizes.replace(".", ","))))
     return [x for x in out if x]
 
 
@@ -330,19 +349,18 @@ def _heat(figs: dict, hottest: float, kin: list = ()) -> dict:
             (after if f.get("state") == "annealed" else plain).append(low)
     if not plain and not after:
         if len(kin) >= rules()["limits"]["kin"] and max(kin) < hottest:
-            return _reason("heat", "no", f"The maker gives no softening figure, and all {len(kin)} others of this kind soften "
-                                         f"at {max(kin):g} °C or sooner, as printed.")
-        return _reason("heat", "care", "The maker gives no softening figure we can use. Ask before it gets warm.")
+            return _reason("heat", "no", _t("heat.kin", count=len(kin), c=_g(max(kin))))
+        return _reason("heat", "care", _t("heat.no_figure"))
     if plain and min(plain) >= hottest + spare:
-        return _reason("heat", "fits", f"It softens at {min(plain):g} °C under a light load.")
+        return _reason("heat", "fits", _t("heat.softens", c=_g(min(plain))))
     if after and min(after) >= hottest + spare:
-        return _reason("heat", "care", f"Only after heating the part in an oven: then it softens at {min(after):g} °C.")
+        return _reason("heat", "care", _t("heat.annealed", c=_g(min(after))))
     best = min(plain) if plain else min(after)
     if best >= hottest:
-        return _reason("heat", "care", f"It softens at {best:g} °C under a light load: very close.")
+        return _reason("heat", "care", _t("heat.close", c=_g(best)))
     if after and min(after) >= hottest:
-        return _reason("heat", "care", f"Only after heating the part in an oven, and then very close: it softens at {min(after):g} °C.")
-    return _reason("heat", "no", f"It softens at {best:g} °C under a light load.")
+        return _reason("heat", "care", _t("heat.annealed_close", c=_g(min(after))))
+    return _reason("heat", "no", _t("heat.softens", c=_g(best)))
 
 
 def _food(figs: dict) -> dict:
@@ -397,7 +415,7 @@ def check(printer_id: str, needs=None, feel: str = "any", hottest_c=None, limits
     """
     p = printer(printer_id, limits)
     wanted, feel, hottest = _asked(needs, feel, hottest_c)
-    data = knowledge.load()
+    data = knowledge.shown()
     makers = {m["id"]: m["name"] for m in data["makers"]}
     form = "resin" if p["technology"] == "resin" else "filament"
     made: dict = {}
@@ -419,7 +437,7 @@ def check(printer_id: str, needs=None, feel: str = "any", hottest_c=None, limits
         for product, figs in sheets:
             reasons = _part_reasons(t["id"], figs, wanted, feel, hottest, kin, model) + _printer_reasons(t["id"], figs, p)
             if product.get("discontinued"):
-                reasons.append(_reason("sold", "care", "No longer sold."))
+                reasons.append(_reason("sold", "care", _t("not_sold")))
             rows.append({"id": product["id"], "name": product["name"], "maker": makers[product["maker"]],
                          "level": _worst(reasons), "reasons": reasons})
         rows.sort(key=lambda x: (x["maker"].lower(), x["name"].lower()))
@@ -433,7 +451,7 @@ def check(printer_id: str, needs=None, feel: str = "any", hottest_c=None, limits
                       {x["rule"] for own in alike for x in own if x["level"] == level} - told)
         else:
             shared = _part_reasons(t["id"], {}, wanted, feel, None, [], model) + [
-                _reason("held", "care", "We hold no product of this kind, so its printer settings are not checked.")]
+                _reason("held", "care", _t("none_held"))]
             level, varies = _worst(shared), set()
         groups[level].append({"id": t["id"], "name": t["name"], "reasons": shared, "products": rows,
                               "varies": [words for rule, words in rules()["rules"].items() if rule in varies],

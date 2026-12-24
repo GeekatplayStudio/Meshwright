@@ -48,6 +48,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from engine import i18n
+
 KINDS = ("pin", "dowel", "snap", "ball")
 # How far a snap pin's ridge stands proud of the hole wall: what has to give as it goes
 # in (beyond the clearance). Filament bends a little more than resin, which cracks.
@@ -89,8 +91,31 @@ class ConnectorError(ValueError):
 
 
 # ------------------------------------------------------------------ the flat view
-NO_KEY = ("There is no room for a second, smaller key pin on this cut face, so the parts could go "
-          "together turned round: mark them before you take them apart.")
+# NO_KEY: no room for the key pin. Looked up when used (module __getattr__), so it is in
+# the language of that moment rather than of whenever this module was imported.
+def __getattr__(name):
+    if name == "NO_KEY":
+        return i18n.t("engine.connectors.no_key")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+# The joins by the words the engine names them with (`word`), and the two sizes a
+# diameter is chosen for (`what`), in the forms each sentence needs.
+_WORDS = {"pin": "pin", "dowel": "dowel", "snap pin": "snap_pin", "ball joint": "ball_joint", "ball": "ball"}
+
+
+def _word(word: str, form: str) -> str:
+    """`word` ("pin", "ball joint"...) in the form a sentence needs: "acc", "gen", "gen_pl"."""
+    slug = _WORDS.get(word)
+    if slug is None:
+        return word if form != "gen_pl" else word + "s"
+    return i18n.t(f"engine.connectors.word.{slug}.{form}")
+
+
+def _g(x) -> str:
+    """A size as the English has always written it ("2.5"); with a decimal comma in Russian."""
+    text = f"{x:g}"
+    return text if i18n.language() == "en" else text.replace(".", ",")
 
 
 def _segment_distance(points, a, b):
@@ -218,16 +243,15 @@ def depth_for(d: float, fits: float, wall: float, typed=None, word: str = "pin")
     if typed:
         typed = float(typed)
         if typed < least - 1e-9:
-            raise ConnectorError(f"Holes for a {d:g} mm {word} need to be at least {least:g} mm deep to hold: "
-                                 "choose a deeper one, or leave the depth on Auto.")
+            raise ConnectorError(i18n.t("engine.connectors.too_shallow", d=_g(d), word=_word(word, "acc"),
+                                        least=_g(least)))
         if typed > fits + 1e-9:
-            raise ConnectorError(f"There is only room for {room_for:g} mm deep holes behind this cut face with "
-                                 f"{wall:g} mm of wall: choose a shallower depth, or leave it on Auto.")
+            raise ConnectorError(i18n.t("engine.connectors.too_deep", room=_g(room_for), wall=_g(wall)))
         return typed
     depth = float(min(np.clip(1.5 * d, 4.0, 20.0), room_for))
     if depth < least:
-        raise ConnectorError(f"The part behind this cut face is too thin for holes {least:g} mm deep with "
-                             f"{wall:g} mm of wall. Move the cut to a thicker place, or cut without {word}s.")
+        raise ConnectorError(i18n.t("engine.connectors.too_thin", least=_g(least), wall=_g(wall),
+                                    words=_word(word, "gen_pl")))
     return depth
 
 
@@ -235,8 +259,7 @@ def _key_for(own, points, r, centre, d, depth, clearance, wall, depth_room):
     """The key pin: smaller, as far from the main one as there is room and depth. (pin, note)."""
     dk = round(d * KEY_SHARE * 2) / 2
     if dk < MIN_DIAMETER_MM:
-        return None, ("The pin is already the smallest size, so there is no smaller key pin: the parts could go "
-                      "together turned round, so mark them before you take them apart.")
+        return None, i18n.t("engine.connectors.smallest_pin")
     need = hole_radius(d / 2 + clearance) + wall
     need_k = hole_radius(dk / 2 + clearance) + wall
     distance = np.linalg.norm(points - centre, axis=1)
@@ -253,7 +276,7 @@ def _key_for(own, points, r, centre, d, depth, clearance, wall, depth_room):
             if room_for >= least and (best is None or room_for > best[1]):
                 best = (k, float(room_for))
     if best is None:
-        return None, NO_KEY
+        return None, i18n.t("engine.connectors.no_key")
     k, key_depth = best
     return {"x": float(points[k][0]), "y": float(points[k][1]), "d": dk, "depth": key_depth, "role": "key"}, None
 
@@ -318,10 +341,9 @@ def plan(rings, *, clearance: float, wall: float, depth_room, diameter=None, dep
     if not pins:
         raise refusal or ConnectorError(too_narrow(wall, word))
     if skipped > 0 and len(groups) - skipped >= MAX_PINS:
-        notes.append(f"Only the {MAX_PINS} largest parts of the cut face were given pins.")
+        notes.append(i18n.t("engine.connectors.largest_only", count=MAX_PINS))
     if technology == "fdm" and min(p["d"] for p in pins) < 3.0:
-        notes.append("A pin under 3 mm across, printed in filament, can snap along its layers: handle it gently, "
-                     "or use dowels, which print standing up.")
+        notes.append(i18n.t("engine.connectors.thin_pin"))
     return pins, skipped, notes
 
 
@@ -504,12 +526,12 @@ def sizes(most_room: float, clearance: float, wall: float, diameter=None, word: 
     if diameter:
         d = float(diameter)
         if not least <= d <= most:
-            raise ConnectorError(f"Choose a {what} between {least:g} and {most:g} mm across.")
+            raise ConnectorError(i18n.t("engine.connectors.choose_size", what=_word(what, "acc"), least=_g(least),
+                                        most=_g(most)))
         if d > fits + 1e-9:
             if fits >= least:
-                raise ConnectorError(f"A {d:g} mm {what} does not fit this cut face with {wall:g} mm of wall round "
-                                     f"it. The largest that fits is {np.floor(fits * 2) / 2:g} mm: choose that, "
-                                     "or leave the size on Auto.")
+                raise ConnectorError(i18n.t("engine.connectors.does_not_fit", d=_g(d), what=_word(what, "nom"),
+                                            wall=_g(wall), largest=_g(np.floor(fits * 2) / 2)))
             raise ConnectorError(too_narrow(wall, word))
         return d
     if fits < least:
@@ -539,9 +561,8 @@ def snap_profiles(d: float, depth: float, clearance: float, technology: str = "f
     proud = SNAP_PROUD_MM.get(technology, 0.3)
     bump = c + proud                                   # the ridge, out from the peg
     if depth < 2 * bump + 0.6 - 1e-9:
-        raise ConnectorError(f"A snap pin {depth:g} mm long has no room for its ridge with {c:g} mm of clearance: "
-                             f"it needs to be at least {np.ceil((2 * bump + 0.6) * 2) / 2:g} mm long. Choose a smaller "
-                             "clearance, move the cut to a thicker place, or use plain pins.")
+        raise ConnectorError(i18n.t("engine.connectors.snap_short", depth=_g(depth), clearance=_g(c),
+                                    least=_g(np.ceil((2 * bump + 0.6) * 2) / 2)))
     at = float(max(2 * bump + 0.5, 0.6 * depth))       # the ridge's crest, from the face
     at = min(at, depth - bump - 0.3)
     peg = [(r, 0.0), (r, at - bump), (r + bump, at), (r, at + bump), (r, depth), (0.0, depth)]
@@ -617,5 +638,5 @@ def revolved(profile, centre, n, u, v, start: int, cavity: bool):
 
 def too_narrow(wall: float, word: str = "pin") -> str:
     least, _, _, _, what = _limits(word)
-    return (f"The cut face is too narrow for a {what} of {least:g} mm with {wall:g} mm of wall round it. "
-            f"Move the cut to a thicker place, or cut without {word}s.")
+    return i18n.t("engine.connectors.too_narrow", what=_word(what, "gen"), least=_g(least), wall=_g(wall),
+                  words=_word(word, "gen_pl"))

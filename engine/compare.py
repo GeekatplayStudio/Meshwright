@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from engine import i18n
+
 MAX_PRINTERS = 8
 # Less than this share of the surface too fine is noise at the edges, not lost detail.
 LOST_NOISE = 0.001
@@ -71,20 +73,27 @@ def _key(row: dict) -> tuple:
 
 
 def _share(share: float) -> str:
-    """'30 %', '3 %', '0.4 %', as the card writes it."""
+    """'30 %', '3 %', '0.4 %', as the card writes it (the decimal comma in Russian)."""
     p = float(share) * 100.0
-    return f"{p:.0f} %" if p >= 1 else f"{max(0.1, round(p, 1)):g} %"
+    text = f"{p:.0f} %" if p >= 1 else f"{max(0.1, round(p, 1)):g} %"
+    return text if i18n.language() == "en" else text.replace(".", ",")
+
+
+# Every message of this module is under one id prefix (ui/locales, "engine.compare....").
+_IDS = "engine.compare."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
 
 
 def recommend(rows: list[dict]) -> dict:
     """{"best": printer id or None, "why": sentence}. Rows with an error are never chosen."""
     usable = [r for r in rows if not r.get("error")]
     if not usable:
-        return {"best": None, "why": "None of these printers could be measured for this model. "
-                                     "Each row says why."}
+        return {"best": None, "why": _t("none_measured")}
     if all(not r.get("estimate") and not r.get("detail") for r in usable):
-        return {"best": None, "why": "The model could not be weighed or measured: it is not a closed solid. "
-                                     "Press Repair, then compare again."}
+        return {"best": None, "why": _t("not_closed")}
     by_cost = all((r.get("estimate") or {}).get("cost") is not None for r in usable) and len(usable) > 1
     for r in usable:
         r["_by_cost"] = by_cost
@@ -95,36 +104,35 @@ def recommend(rows: list[dict]) -> dict:
     reasons = []
     fits = (best.get("fit") or {}).get("fits", True)
     if not fits:
-        return {"best": None, "why": "The model is larger than every one of these printers. "
-                                     "Scale it down, or cut it into parts (Cut card), and compare again."}
-    reasons.append("fits")
+        return {"best": None, "why": _t("too_big")}
+    reasons.append(_t("why.fits"))
     det = best.get("detail") or {}
     losses = [(r.get("detail") or {}).get("lost_share") for r in usable]
     if det.get("lost_share") is None:
         pass
     elif det["keeps_all"]:
-        reasons.append("keeps all its detail")
+        reasons.append(_t("why.keeps_detail"))
     elif det["lost_share"] <= min(v for v in losses if v is not None):
-        reasons.append(f"loses the least detail ({_share(det['lost_share'])} of the surface)")
+        reasons.append(_t("why.loses_least", share=_share(det["lost_share"])))
     else:
-        reasons.append(f"loses {_share(det['lost_share'])} of its detail")
+        reasons.append(_t("why.loses", share=_share(det["lost_share"])))
     col = best.get("colours") or {}
     if col.get("used", 0) > 1:
         swaps = [int((r.get("colours") or {}).get("by_hand") or 0) for r in usable if r.get("colours")]
         if not col.get("by_hand"):
-            reasons.append(f"holds all {col['used']} filaments")
+            reasons.append(_t("why.holds_all", count=col["used"]))
         elif col["by_hand"] <= min(swaps):
-            reasons.append(f"needs the fewest spool swaps by hand ({col['by_hand']})")
+            reasons.append(_t("why.fewest_swaps", n=col["by_hand"]))
         else:
-            reasons.append(f"needs {col['by_hand']} spool swaps by hand")
+            reasons.append(_t("why.swaps", count=col["by_hand"]))
     est = best.get("estimate") or {}
     if len(usable) > 1 and est:
         # Only said when it is true of every printer compared, not just of those left.
         costs = [(r.get("estimate") or {}).get("cost") for r in usable]
         times = [(r.get("estimate") or {}).get("seconds") for r in usable]
         if by_cost and est.get("cost") is not None and est["cost"] <= min(costs):
-            reasons.append("costs least")
+            reasons.append(_t("why.cheapest"))
         elif est.get("seconds") is not None and None not in times and est["seconds"] <= min(times):
-            reasons.append(f"is quickest ({est['duration']})")
-    words = ", ".join(reasons[:-1]) + (" and " if len(reasons) > 1 else "") + reasons[-1]
-    return {"best": best["id"], "why": f"{best['name']}: {words}."}
+            reasons.append(_t("why.quickest", duration=est["duration"]))
+    words = ", ".join(reasons[:-1]) + (_t("and") if len(reasons) > 1 else "") + reasons[-1]
+    return {"best": best["id"], "why": _t("best", name=best["name"], words=words)}

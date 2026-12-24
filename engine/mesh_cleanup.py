@@ -25,6 +25,8 @@ manages to make the topology worse, it is discarded and the previous mesh kept.
 import numpy as np
 import trimesh
 
+from engine import i18n
+
 
 def _sliver_mask(mesh: trimesh.Trimesh, min_angle_deg: float) -> np.ndarray:
     if len(mesh.faces) == 0:
@@ -76,7 +78,7 @@ def _one_pass(mesh: trimesh.Trimesh, min_angle_deg: float, log) -> tuple[trimesh
     faces = np.asarray(mesh.faces)
     verts = np.asarray(mesh.vertices)
     sliver_idx = np.nonzero(mask)[0]
-    log(f"Sliver pass: {len(sliver_idx)} thin triangles")
+    log(i18n.t("engine.cleanup.pass", count=len(sliver_idx), n=len(sliver_idx)))
 
     # Edge lengths per sliver face: edge k is opposite vertex k -> (v[k+1], v[k+2])
     tri = verts[faces[sliver_idx]]
@@ -195,7 +197,7 @@ def fix_slivers(mesh: trimesh.Trimesh, min_angle_deg: float = 1.0, max_passes: i
         if b > base_boundary or nm > base_nm:
             # Should not happen now that both operations are validated, but never
             # hand back a torn mesh: drop this pass and stop.
-            log_safe("A sliver pass would have opened the mesh; it was discarded", "warn")
+            log_safe(i18n.t("engine.cleanup.discarded"), "warn")
             skipped = int(_sliver_mask(work, min_angle_deg).sum())
             break
         work = candidate
@@ -206,7 +208,7 @@ def fix_slivers(mesh: trimesh.Trimesh, min_angle_deg: float = 1.0, max_passes: i
     work.fix_normals()
     after = int(_sliver_mask(work, min_angle_deg).sum())
     if skipped:
-        log_safe(f"{skipped} sliver(s) left in place — removing them would tear the surface", "warn")
+        log_safe(i18n.t("engine.cleanup.left", count=skipped, n=skipped), "warn")
 
     info = {
         "before": before,

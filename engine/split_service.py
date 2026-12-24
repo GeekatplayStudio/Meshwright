@@ -8,6 +8,7 @@ from __future__ import annotations
 import numpy as np
 import trimesh
 
+from engine import i18n
 from engine.split_auto import MAX_CUTS
 from engine.validation import ValidationError
 
@@ -52,10 +53,11 @@ class FigureSplitMixin:
                              "joint": c["joint"]})
             note = found["note"]
             if not st.mesh.is_watertight:
-                note = ("This model is not closed (it has holes or loose surfaces), so its parts are hard to tell "
-                        "apart. Run Repair first, then find the parts again." + (f" {note}" if note else ""))
-            self.log(f"Found {len(cuts)} place{'' if len(cuts) == 1 else 's'} to cut this figure: "
-                     + (", ".join(c["name"] for c in cuts) if cuts else "none"), "ok" if cuts else "warn")
+                note = i18n.t("engine.split_service.not_closed") + (f" {note}" if note else "")
+            # The names are the cuts' own (data the window sends back), said as they are.
+            self.log(i18n.t("engine.split_service.found", count=len(cuts),
+                            names=", ".join(c["name"] for c in cuts) if cuts else i18n.t("engine.split_service.none")),
+                     "ok" if cuts else "warn")
             return {"success": True, "cuts": cuts, "parts": len(cuts) + 1, "note": note}
 
     def _posable_spec(self, scale_unit) -> dict:
@@ -80,48 +82,49 @@ class FigureSplitMixin:
         with self.lock:
             st = self._require()
             if not isinstance(cuts, (list, tuple)) or not cuts:
-                raise SplitServiceError("Choose at least one place to cut: Find the parts first, then tick the ones "
-                                        "to cut.")
+                raise SplitServiceError(i18n.t("engine.split_service.choose_one"))
             if len(cuts) > MAX_CUTS:
-                raise SplitServiceError(f"Split into at most {MAX_CUTS + 1} parts at once: untick some cuts, split, "
-                                        "then cut the rest.")
+                raise SplitServiceError(i18n.t("engine.split_service.too_many", count=MAX_CUTS + 1))
             gap = float(V.number(gap_mm, "gap_mm", 1.0, 200.0, CUT.GAP_MM))
             planes, names = [], []
             for k, c in enumerate(cuts):
                 if not isinstance(c, dict):
-                    raise SplitServiceError("Each cut needs a normal and a point.")
-                name = str(c.get("name") or f"Cut {k + 1}")[:40]
+                    raise SplitServiceError(i18n.t("engine.split_service.needs_plane"))
+                name = str(c.get("name") or i18n.t("engine.split_service.cut_n", n=k + 1))[:40]
                 try:
                     n = CUT._unit(c.get("normal"))
                 except (CUT.CutError, TypeError, ValueError):
-                    raise SplitServiceError(f"{name}: the cut needs a direction, three numbers.")
+                    raise SplitServiceError(i18n.t("engine.split_service.no_direction", name=name))
                 at = self._point(c.get("at"), f"{name}: at")
                 if at is None:
-                    raise SplitServiceError(f"{name}: the cut needs a point on the limb.")
+                    raise SplitServiceError(i18n.t("engine.split_service.no_point", name=name))
                 joint = str(c.get("joint") or "none").lower()
                 if joint not in JOINS:
-                    raise SplitServiceError(f"{name}: choose no join, pins, dowels, snap pins, a ball joint or a "
-                                            "posable ball.")
+                    raise SplitServiceError(i18n.t("engine.split_service.choose_join", name=name))
                 if joint == "posable":
                     spec = self._posable_spec(scale_unit)
                 else:
                     spec = self._connector_spec({"kind": joint, "scale_unit": scale_unit}) if joint != "none" else None
                 planes.append((n, at, at, spec))
                 names.append(name)
-            with self._job("split_figure", f"Splitting the figure into {len(planes) + 1} parts",
+            with self._job("split_figure", i18n.t("engine.split_service.splitting", count=len(planes) + 1),
                            faces=len(st.mesh.faces)):
                 try:
                     vertices, faces, uv, rgb, paint, info, _ = self._cuts(st, planes, "both", gap, names=names)
                 except ServiceError as why:
                     cause = why.__cause__
-                    if isinstance(cause, CUT.StillJoined):
-                        where = str(why).split(":", 1)[0]
-                        raise SplitServiceError(f"{where}: this part is still joined to the figure somewhere else (a "
-                                                "hand on a hip, a foot on a base). Untick it and split the rest, or "
-                                                "cut it by hand with Cut into parts.") from why
                     text = str(why)
-                    if isinstance(cause, CUT.CutError) and not isinstance(cause, CannotShape) and "ball" in text and "socket" in text:
-                        text = text.replace(" Nothing was changed.", " Or choose Pins for it. Nothing was changed.")
+                    # Which cut it is about: the message starts with its name (the person may have
+                    # typed a colon into one, so the names are matched rather than the text split).
+                    where = next((n for n in names if text.startswith(f"{n}: ")), text.split(":", 1)[0])
+                    if isinstance(cause, CUT.StillJoined):
+                        raise SplitServiceError(i18n.t("engine.split_service.still_joined", name=where)) from why
+                    # A ball's socket with no room behind it (by the cut's reason, not its words): pins
+                    # need much less. Said again whole, so the hint goes before "Nothing was changed".
+                    if isinstance(cause, CUT.CutError) and not isinstance(cause, CannotShape) \
+                            and getattr(cause, "reason", "") == "socket":
+                        text = i18n.t("engine.cut.nothing_changed",
+                                      said=f"{where}: {cause} " + i18n.t("engine.split_service.or_pins"))
                     raise SplitServiceError(text) from why
                 made = []
                 for name, (_, _, _, spec), joined in zip(names, planes, info["all_connectors"]):
@@ -133,8 +136,8 @@ class FigureSplitMixin:
                                     if joined.get(k) is not None})
                         row["notes"] = list(joined.get("notes") or [])
                     made.append(row)
-                    what = "posable ball" if row["joint"] == "posable" else f"{row['joint']} join"
-                    self.log(f"{name}: cut off" + (f", with a {what}" if spec else ""), "ok")
+                    self.log(i18n.t(f"engine.split_service.cut_off_{row['joint']}" if spec
+                                    else "engine.split_service.cut_off", name=name), "ok")
                 res = self._commit(trimesh.Trimesh(vertices, faces, process=False), "split_figure",
                                    {"cuts": names}, guard=False, uv=uv, rgb=rgb, paint=paint,
                                    part_of=info.get("part_of"))

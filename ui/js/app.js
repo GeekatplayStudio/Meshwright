@@ -1331,7 +1331,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         for (const f of report.fixes || []) {
             const li = document.createElement('li');
-            li.innerHTML = `<strong>${f.stage}</strong> — ${f.description}`;
+            // `title`: the stage in the person's language; `stage` is its name in code (older
+            // reports, kept in a session, have only that).
+            li.innerHTML = `<strong>${f.title || f.stage}</strong> — ${f.description}`;
             fixList.appendChild(li);
         }
         if (report.passes > 1) {
@@ -2113,7 +2115,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 (lost ? `<br><span class="dev-warn">${window.t('app.reduce.lost')}</span>` : '') +
                 (i.rebake ? window.t('app.reduce.rebaked', { size: i.rebake.size }) : '') +
                 (reduceMode === 'quadriflow' && /quadriflow/.test(i.method_used)
-                    ? `<br>${window.t('app.reduce.quads', { format: '<strong>OBJ — quads</strong>' })}` : '');
+                    ? `<br>${window.t('app.reduce.quads', { format: `<strong>${window.t('app.reduce.quads_format')}</strong>` })}` : '');
             reduceLineState = res.state_id;
             setStatus(window.t('app.reduce.status', { percent: pctSent(i.reduction_percentage), count: i.final_faces, n: fmt(i.final_faces) }), 'ok', 4000);
         } catch (e) {
@@ -2168,10 +2170,10 @@ document.addEventListener('DOMContentLoaded', () => {
     /* A 3MF of a full-colour paint would want a spool for every mixed colour (and the
        engine refuses one of more than 32): ask first, in a dialog, and do what is
        chosen. The question and its words are mix.js exportAsk's; colour.js runs the
-       answers. `error` is the engine's refusal, when it came anyway. */
-    function colourExportAsk(format, error) {
+       answers. `failed` is the engine's refusal (its whole answer), when it came anyway. */
+    function colourExportAsk(format, failed) {
         const colourMod = window.meshwrightColour;
-        return colourMod && colourMod.exportAsk ? colourMod.exportAsk(format, error || '') : { ask: false };
+        return colourMod && colourMod.exportAsk ? colourMod.exportAsk(format, failed || '') : { ask: false };
     }
     function offerColourExport(ask) {
         const colourMod = window.meshwrightColour;
@@ -2215,7 +2217,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (res.canceled) { status.classList.add('hidden'); return; }
             if (!res.success) {
                 // Refused for too many colours by a way not foreseen above: the same question.
-                const ask = colourExportAsk(format, res.error);
+                // The whole answer: the refusal is known by its error_code, not its words.
+                const ask = colourExportAsk(format, res);
                 if (ask.ask) { status.classList.add('hidden'); offerColourExport(ask); return; }
                 setStatus(res.error, 'error', 6000);
                 return;

@@ -10,6 +10,7 @@ millimetres arrives ten times too large.
 Nothing here guesses silently. The size is shown, the likely unit is suggested, and the
 person chooses; changing it is one undoable step.
 """
+from engine import i18n
 from engine.mesh_analysis import TINY_MODEL_MM
 
 # Millimetres in one of each unit a file's numbers might have been written in.
@@ -30,7 +31,9 @@ HUGE_MODEL_MM = 1000.0
 LIKELY_MM = (20.0, 400.0)
 
 # Every fix offered, as (key, what it says, factor). "Made in X" multiplies; "too large"
-# divides by the same factors for the opposite mistake.
+# divides by the same factors for the opposite mistake. The English here is the words;
+# fix_words() says them in the person's language, with the short and "If it" forms the
+# Fix scale card shows (it used to cut those out of the English with a regex).
 FIXES = (
     ("m", "It was made in metres", 1000.0),
     ("in", "It was made in inches", 25.4),
@@ -40,6 +43,20 @@ FIXES = (
     ("mm-from-m", "It is 1000 times too large", 0.001),
 )
 FIX_FACTORS = {key: factor for key, _, factor in FIXES}
+
+
+def fix_words(key: str) -> dict:
+    """
+    How a fix reads: "label" ("It was made in metres"), "short" for the card's list, after
+    "The model" ("made in metres"), and "if_label" for a guess ("If it was made in metres").
+    """
+    base = "engine.units.fix." + key.replace("-", "_")
+    return {"label": i18n.t(base), "short": i18n.t(base + ".short"), "if_label": i18n.t(base + ".if")}
+
+
+def fixes() -> list[dict]:
+    """Every fix as the card lists it: {"key", "label", "short", "if_label", "factor"}."""
+    return [{"key": key, **fix_words(key), "factor": factor} for key, _, factor in FIXES]
 
 
 def looks_wrong(largest_mm: float) -> bool:
@@ -60,10 +77,10 @@ def suggestions(largest_mm: float, likely=LIKELY_MM) -> list[dict]:
         return []
     low, high = likely
     out = []
-    for key, label, factor in FIXES:
+    for key, _, factor in FIXES:
         after = largest * factor
         if low <= after <= high:
-            out.append({"key": key, "label": label, "factor": factor, "largest_mm": round(after, 1)})
+            out.append({"key": key, **fix_words(key), "factor": factor, "largest_mm": round(after, 1)})
     return out
 
 

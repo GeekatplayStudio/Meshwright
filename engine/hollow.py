@@ -49,6 +49,9 @@ import time
 
 import numpy as np
 
+from engine import cut as CUT
+from engine import i18n
+
 # The wall asked for, in mm: a default and the range offered. 2 mm is the usual
 # advice for a hollowed resin model (HOLLOW.md, the card's sources); under 1 mm a
 # hollow model is fragile and the wall may not survive washing.
@@ -607,7 +610,7 @@ def _lighter_shell(pieces, *, tree, solid, lo, h, wall_mm, sure, progress=None):
     if fs is None or not trimesh.ray.has_embree or not any(len(piece[1]) >= SHELL_MIN_FACES for piece in pieces):
         return [(*made(i), False) for i in range(len(pieces))], 0
     say = progress or (lambda *_: None)
-    say("Simplifying the inner wall")
+    say(i18n.t("engine.hollow.step_simplify"))
     dims = np.asarray(solid.shape)
     floor_mm = wall_mm * (1 - WALL_TOLERANCE)
 
@@ -706,7 +709,7 @@ def _grid(v, f, h, say) -> dict:
     part, parts = _components(f, len(v))
     buried, buried_parts = np.zeros(0, dtype=np.int64), 0
     while True:
-        say("Finding the surface")
+        say(i18n.t("engine.hollow.step_surface"))
         pts = surface_points(v, f, h * 0.25)
         idx = np.floor((pts - lo) / h).astype(np.int32)
         shell = np.zeros(dims, dtype=bool)
@@ -715,8 +718,7 @@ def _grid(v, f, h, say) -> dict:
         solid = _filled(shell)
         inside = solid & ~shell
         if not inside.any():
-            raise HollowError("This model is not a closed solid, so it has no inside to hollow. Press Repair first.",
-                              why="open")
+            raise HollowError(i18n.t("engine.hollow.not_closed"), why="open")
         if parts > 1:
             # A part with no corner near the outside is buried in another (an eye inside a
             # head): left in, it would lie loose in the hollow. Planned without it.
@@ -728,12 +730,9 @@ def _grid(v, f, h, say) -> dict:
             seen[part[open_vertex[f].any(axis=1)]] = True
             inward = _signed_volumes(v, f, part, parts) < -SPECK_MM3
             if (inward & ~seen).any():
-                raise HollowError("This model is hollow inside already: it has a closed space within it. Rather than "
-                                  "hollowing it again, press Add a drain hole and click on the model to let the resin "
-                                  "out of that space.", why="hollow")
+                raise HollowError(i18n.t("engine.hollow.hollow_inside"), why="hollow")
             if (inward & seen).any():
-                raise HollowError("Part of this model is inside out (its faces point inwards), so its inside cannot be "
-                                  "found. Press Repair first, then hollow it.", why="inside-out")
+                raise HollowError(i18n.t("engine.hollow.inside_out"), why="inside-out")
             if not seen.all():
                 buried, buried_parts = np.nonzero(~seen[part])[0], int(np.count_nonzero(~seen))
                 f, parts = np.delete(f, buried, axis=0), 1
@@ -831,11 +830,11 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
     skin = grids is not None
     sure = thin_to(wall) if skin else WALL_SURE * wall
     if not (limits[0] <= wall <= limits[1]):
-        raise HollowError(f"Choose a wall from {limits[0]:g} to {limits[1]:g} mm thick.")
+        raise HollowError(i18n.t("engine.hollow.wall_range", least=CUT.num(limits[0]), most=CUT.num(limits[1])))
     v = np.asarray(vertices, dtype=np.float64) * unit
     f = np.asarray(faces, dtype=np.int64)
     if not len(f):
-        raise HollowError("There is no model to hollow.")
+        raise HollowError(i18n.t("engine.hollow.no_model"))
     h = float(voxel_mm) or voxel_for(v.max(axis=0) - v.min(axis=0), wall)
     grid = grids.get(h) if skin else None
     if grid is None:
@@ -878,7 +877,7 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
                          "point": ((lo + (top + 0.5) * h) / unit).tolist()})
     del plate, cupped
 
-    say("Measuring the inside")
+    say(i18n.t("engine.hollow.step_inside"))
     field = grid.get("field")
     if field is None:
         field = grid["field"] = _distance_inside(inside, h)
@@ -924,7 +923,7 @@ def plan(vertices, faces, *, wall_mm: float = WALL_MM, unit_mm: float = 1.0, vox
                 pieces.append((pv, pf, corner, best, least))
         return pieces
 
-    say("Making the inner wall")
+    say(i18n.t("engine.hollow.step_inner"))
     level = wall
     pieces = cavities_at(level)
     relevelled = False
@@ -1026,8 +1025,7 @@ def drill(vertices, faces, holes, *, unit_mm: float = 1.0, drain_mm: float = DRA
     except Exception:                                    # noqa: BLE001 - its own error type only exists in 4.0
         clean = False
     if not clean:
-        raise HollowError("The hollowed model is not a clean closed solid, so the drain holes cannot be cut. "
-                          "Press Repair, then hollow again.")
+        raise HollowError(i18n.t("engine.hollow.not_clean"))
 
     # The model's own surface, as dense points, to find how far out each hole must go.
     outer_pts = surface_points(v, f[:n_outer], r / 2)
@@ -1052,7 +1050,7 @@ def drill(vertices, faces, holes, *, unit_mm: float = 1.0, drain_mm: float = DRA
             # From a point on the outside, inwards: as deep as the wall there, found from
             # the hollow's own surface (the faces after the model's).
             if len(f) <= n_outer:
-                raise HollowError("This model has no hollow to drain. Hollow it first.")
+                raise HollowError(i18n.t("engine.hollow.no_hollow"))
             if inner is None:
                 inner = cKDTree(surface_points(v, f[n_outer:], r / 2))
             depth = float(inner.query(p)[0])
@@ -1086,7 +1084,7 @@ def drill(vertices, faces, holes, *, unit_mm: float = 1.0, drain_mm: float = DRA
     except Exception:                                    # noqa: BLE001 - its own error type only exists in 4.0
         clean = False
     if not clean:
-        raise HollowError("The drain holes could not be cut. Try a smaller hole, or Repair the model first.")
+        raise HollowError(i18n.t("engine.hollow.holes_failed"))
     mesh = result.to_mesh64()
     nv = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3]
     nf = np.asarray(mesh.tri_verts, dtype=np.int64)
@@ -1156,12 +1154,11 @@ def drain_at(vertices, faces, point, normal, *, unit_mm: float = 1.0) -> dict:
     p = np.asarray(point, dtype=np.float64)
     if n.shape != (3,) or p.shape != (3,) or not np.all(np.isfinite(n)) or not np.all(np.isfinite(p)) \
             or float(np.linalg.norm(n)) < 1e-9:
-        raise HollowError("Click on the model's surface to place a drain hole.")
+        raise HollowError(i18n.t("engine.hollow.click_surface"))
     n = n / float(np.linalg.norm(n))
     mesh = trimesh.Trimesh(np.asarray(vertices, dtype=np.float64), np.asarray(faces, dtype=np.int64), process=False)
     step = max(1e-4, float(mesh.scale) * 1e-5)
-    nothing = HollowError("There is no hollow behind that spot. Click on the model where it is hollow inside "
-                          "(Hollow it first).")
+    nothing = HollowError(i18n.t("engine.hollow.nothing_behind"))
     # From a little outside, inwards: the first surface met is the outside (where the click
     # really is: on a big model the view shows a lighter copy, a hair off the real surface),
     # the next the hollow's own.
@@ -1179,8 +1176,7 @@ def drain_at(vertices, faces, point, normal, *, unit_mm: float = 1.0) -> dict:
     p, hit = where[0], where[1]
     depth = float(np.linalg.norm(hit - p))
     if depth * unit > WALL_MAX_MM * 2:
-        raise HollowError(f"The model is more than {WALL_MAX_MM * 2:g} mm thick there, too thick for a drain hole "
-                          "(or solid there). Click where the wall is thinner, over the hollow.")
+        raise HollowError(i18n.t("engine.hollow.too_thick", most=CUT.num(WALL_MAX_MM * 2)))
     # Behind the wall: a closed hollow meets the model whichever way a ray goes.
     probe = hit - n * max(step * 10, 0.05 / unit)
     ways = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
@@ -1240,16 +1236,11 @@ def cup_warning(cups) -> str:
     if not cups:
         return ""
     biggest = max(float(c["volume_mm3"]) for c in cups)
-    where = "one place" if len(cups) == 1 else f"{len(cups)} places"
-    return (f"The model is hollow underneath, open towards the build plate, in {where} (the biggest "
-            f"{biggest / 1000.0:.1f} ml). On a resin printer that pulls like a suction cup each time a layer peels "
-            "and can tear the print off. Stand it another way up (Stand for printing), or add a drain hole into "
-            "that hollow to let the air in.")
+    return i18n.t("engine.hollow.cups", count=len(cups), biggest=CUT.num(biggest / 1000.0, ".1f"))
 
 
 def thin_note(plan_out: dict) -> str:
     """Said when the model has no room for a hollow at this wall, or ''."""
     if plan_out["cavities"]:
         return ""
-    return (f"The model is nowhere thicker than two {plan_out['wall']['asked_mm']:g} mm walls, so there is nothing "
-            "to hollow (or it is hollow already). Try a thinner wall, or print it solid.")
+    return i18n.t("engine.hollow.too_thin", wall=CUT.num(plan_out["wall"]["asked_mm"]))

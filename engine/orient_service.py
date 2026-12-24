@@ -13,12 +13,26 @@ import time
 
 import numpy as np
 
+from engine import i18n
+
+# How each reason reads (the English is the words; engine.orient.reason.<reason> says
+# them in the person's language). The reasons themselves are data the window reads.
 _REASON_WORDS = {
     "fewest_supports": "fewest supports",
     "balanced": "supports and height balanced",
     "steadiest": "steadiest on the plate",
     "gentlest_layers": "gentlest layers",
 }
+
+
+def _t(key: str, **params) -> str:
+    return i18n.t(f"engine.orient.{key}", **params)
+
+
+def _g(x) -> str:
+    """A number as f"{x:g}" writes it, with a decimal comma in Russian."""
+    text = f"{x:g}"
+    return text if i18n.language() == "en" else text.replace(".", ",")
 
 
 class OrientMixin:
@@ -43,8 +57,7 @@ class OrientMixin:
         pid = asked or getattr(self, "_panel_printer", "") or ""
         profile = P.profile(printer_id=pid) if pid else None
         if asked and profile is not None and not profile.get("id"):
-            raise ServiceError("That printer is not in Meshwright's list. Choose it in Print check (list_printers "
-                               "for AI assistants), or leave the printer empty to use the one chosen there.")
+            raise ServiceError(_t("unknown_printer"))
         tech = str(technology or (profile["technology"] if profile else "fdm")).lower()
         try:
             wanted = float(threshold_deg or 0.0)
@@ -52,9 +65,8 @@ class OrientMixin:
             wanted = float("nan")
         if isinstance(threshold_deg, bool) or not math.isfinite(wanted) or \
                 (wanted and not OH.MIN_THRESHOLD_DEG <= wanted <= OH.MAX_THRESHOLD_DEG):
-            raise ServiceError(f"Choose an overhang angle from {OH.MIN_THRESHOLD_DEG:g} to "
-                               f"{OH.MAX_THRESHOLD_DEG:g} degrees from level, or 0 for the printer's own "
-                               f"({OH.THRESHOLD_DEG['fdm']:g} for filament, {OH.THRESHOLD_DEG['resin']:g} for resin).")
+            raise ServiceError(_t("bad_angle", low=_g(OH.MIN_THRESHOLD_DEG), high=_g(OH.MAX_THRESHOLD_DEG),
+                                  fdm=_g(OH.THRESHOLD_DEG['fdm']), resin=_g(OH.THRESHOLD_DEG['resin'])))
         threshold = OH.threshold_for(tech, wanted)
         layer = float(profile.get("layer_mm") or 0.0) if profile else 0.0
         try:
@@ -94,8 +106,7 @@ class OrientMixin:
         count = len(self._parts(st)[0])
         if count < 2:
             return None
-        return (f"The model is in {count} parts, and they are stood together as one: the shorter ones may end up "
-                "in the air. To stand one part its own way, keep only that part (Pieces), stand it, then save it.")
+        return _t("parts_note", count=count, n=count)
 
     def overhang_map(self, printer_id: str = "", threshold_deg: float = 0.0, scale_unit: str = "mm",
                      layer_mm: float = 0.0) -> dict:
@@ -140,12 +151,13 @@ class OrientMixin:
                 found = self._orient_cache[1]
             else:
                 began = time.perf_counter()
-                with self._job("orient", "Trying ways to stand the model", faces=len(mesh.faces)):
+                with self._job("orient", _t("job"), faces=len(mesh.faces)):
                     found = OP.best(mesh, tech, threshold, mm, on_plate_mm=on_plate,
                                     max_height_mm=tall)
                 self._orient_cache = (key, found)
-                self.log(f"Tried {found['tried']} ways to stand the model in "
-                         f"{time.perf_counter() - began:.1f} s", "info")
+                took = f"{time.perf_counter() - began:.1f}"
+                self.log(_t("log.tried", count=found['tried'], n=found['tried'],
+                            seconds=took if i18n.language() == "en" else took.replace(".", ",")), "info")
             out = {"options": [self._plain(o) for o in found["options"]], "current": self._plain(found["current"]),
                    "threshold_deg": threshold, "technology": tech, "printer": profile["name"] if profile else "",
                    "tried": found["tried"]}
@@ -176,20 +188,18 @@ class OrientMixin:
             number = int(number) if float(number).is_integer() else 0
         with self.lock:
             if expect_state_id is not None and str(self._require().id) != str(expect_state_id):
-                raise ServiceError("The model has changed since these ways were found. Find them again, then "
-                                   "choose one.")
+                raise ServiceError(_t("changed"))
             offered = self.orient_options(printer_id, threshold_deg, scale_unit, technology, layer_mm)["orient"]
             count = len(offered["options"])
             if not 1 <= number <= count:
-                raise ServiceError(f"Choose a way from 1 to {count}, as Stand for printing lists them.")
+                raise ServiceError(_t("bad_choice", count=count))
             option = offered["options"][number - 1]
-            words = _REASON_WORDS.get(option["reason"], option["reason"])
+            words = _t("reason." + option["reason"]) if option["reason"] in _REASON_WORDS else option["reason"]
             if option.get("current"):
                 return {"success": True, "unchanged": True, "state_id": self.current.id,
-                        "reason": f"The model already stands this way ({words}).", "orient": option}
+                        "reason": _t("already", words=words), "orient": option}
             res = self.rotate(np.asarray(option["matrix"], dtype=np.float64))
-            self.log(f"Stood the model for printing: {words}, {option['support_area_cm2']:g} cm² to support, "
-                     f"{option['height_mm']:g} mm tall", "ok")
+            self.log(_t("log.stood", words=words, area=_g(option['support_area_cm2']), height=_g(option['height_mm'])), "ok")
             res["orient"] = option
             if offered.get("note"):
                 res["note"] = offered["note"]

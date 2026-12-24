@@ -30,6 +30,8 @@ from dataclasses import dataclass, fields, replace
 import numpy as np
 
 from engine import colour_math as CM
+from engine import colour_words as CW
+from engine import i18n
 
 
 @dataclass(frozen=True)
@@ -61,7 +63,7 @@ class Params:
         calibration file edited by hand must not send every prediction somewhere odd.
         """
         if not isinstance(data, dict):
-            raise ValueError("The mixing model's settings were not understood.")
+            raise ValueError(i18n.t("engine.cmyk.model.unknown"))
         out = {}
         for f in fields(cls):
             if f.name not in data:
@@ -73,8 +75,8 @@ class Params:
                 value = math.nan
             low, high = FIT_BOUNDS.get(f.name) or FIXED_BOUNDS[f.name]
             if isinstance(data[f.name], bool) or not math.isfinite(value) or not low <= value <= high:
-                raise ValueError(f"The mixing model's setting {f.name} cannot be {str(data[f.name])[:20]}; "
-                                 f"it must lie between {low:g} and {high:g}.")
+                raise ValueError(i18n.t("engine.cmyk.model.out_of_range", name=f.name, value=str(data[f.name])[:20],
+                                        low=CW.num(low, "g"), high=CW.num(high, "g")))
             out[f.name] = value
         return cls(**out)
 

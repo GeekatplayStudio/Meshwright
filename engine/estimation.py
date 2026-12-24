@@ -3,6 +3,8 @@ Runtime and duration estimators for MeshService operations.
 """
 import math
 
+from engine import i18n
+
 
 def estimate_seconds(operation: str, faces: int) -> float:
     """
@@ -108,13 +110,14 @@ def estimate_retopo(method: str, faces: int, target: int) -> tuple:
 def describe_duration(seconds: float) -> str:
     """Human-friendly duration string."""
     if seconds < 3:
-        return "a moment"
+        return i18n.t("engine.estimation.moment")
     if seconds < 60:
-        return f"about {int(round(seconds / 5.0)) * 5} seconds"
+        n = int(round(seconds / 5.0)) * 5
+        return i18n.t("engine.estimation.seconds", count=n, n=n)
     mins = seconds / 60.0
     lo = max(1, int(mins))
     hi = max(lo + 1, int(math.ceil(mins * 1.4)))
-    return f"about {lo}–{hi} minutes"
+    return i18n.t("engine.estimation.minutes", count=hi, lo=lo, hi=hi)
 
 
 def describe_estimate(typical: float, at_most: float) -> str:
@@ -128,5 +131,7 @@ def describe_estimate(typical: float, at_most: float) -> str:
     if at_most <= typical * 1.5 or typical < 5:
         return text
     if at_most < 60:
-        return f"{text}, at most about {int(math.ceil(at_most / 5.0)) * 5} seconds"
-    return f"{text}, at most about {int(math.ceil(at_most / 60.0))} minutes"
+        n = int(math.ceil(at_most / 5.0)) * 5
+        return i18n.t("engine.estimation.at_most_seconds", count=n, text=text, n=n)
+    n = int(math.ceil(at_most / 60.0))
+    return i18n.t("engine.estimation.at_most_minutes", count=n, text=text, n=n)

@@ -37,6 +37,7 @@ import os
 import threading
 import time
 
+from engine import i18n
 from engine.validation import LOAD_EXTENSIONS, ValidationError
 
 INTERVAL = 1.5
@@ -90,16 +91,14 @@ def _inside(child: str, parent: str) -> bool:
 def check_folder(folder, subfolders: bool = False) -> str:
     """The folder to watch, as a full path, or ValidationError saying why not."""
     if not isinstance(folder, str) or not folder.strip():
-        raise ValidationError("Choose a folder to watch.")
+        raise ValidationError(i18n.t("engine.watch.choose"))
     full = os.path.abspath(os.path.expanduser(folder.strip().strip('"')))
     if not os.path.isdir(full):
-        raise ValidationError(f"There is no folder at {full}.")
+        raise ValidationError(i18n.t("engine.watch.no_folder", folder=full))
     # Through a junction or a short (8.3) name the same folder has another spelling.
     real, app = os.path.realpath(full), os.path.realpath(_app_folder())
     if _inside(real, app) or (subfolders and _inside(app, real)):
-        raise ValidationError(
-            "That folder holds Meshwright's own working files, which change whenever a model is "
-            "opened. Choose the folder your models are saved in instead.")
+        raise ValidationError(i18n.t("engine.watch.own_folder"))
     return full
 
 
@@ -119,9 +118,7 @@ class WatchedElsewhere(ValidationError):
 
 
 def elsewhere_message(folder: str) -> str:
-    return (f"Another Meshwright window is already watching {folder}, so new models open there. "
-            "To watch it here instead, stop watching in that window (or close it), then choose it here "
-            "(Open model, then Watch a folder…).")
+    return i18n.t("engine.watch.elsewhere", folder=folder)
 
 
 _kernel = None
@@ -285,11 +282,10 @@ class FolderWatch:
         try:
             known = scan(full, bool(subfolders))
         except TooMany:
-            raise ValidationError(
-                f"{full} holds more than {MAX_ENTRIES:,} files{' with its subfolders' if subfolders else ''}, "
-                "too many to watch. Choose the folder your models are saved in.") from None
+            raise ValidationError(i18n.t("engine.watch.too_many_sub" if subfolders else "engine.watch.too_many",
+                                         folder=full, limit=i18n.number(MAX_ENTRIES))) from None
         except OSError as exc:
-            raise ValidationError(f"{full} cannot be read ({exc.strerror or exc}).") from None
+            raise ValidationError(i18n.t("engine.watch.unreadable", folder=full, why=exc.strerror or exc)) from None
         with self._lock:
             # Decided and swapped under the lock: a stop on the watching thread (the folder
             # gone) cannot let go of the hold between the look and the swap.
@@ -344,13 +340,11 @@ class FolderWatch:
         try:
             now_seen = scan(folder, subfolders)
         except TooMany:
-            self._give_up(generation, f"{folder} now holds more than {MAX_ENTRIES:,} files, too many to "
-                                      "watch. Watching stopped.")
+            self._give_up(generation, i18n.t("engine.watch.grew", folder=folder, limit=i18n.number(MAX_ENTRIES)))
             return []
         except OSError:
             if not os.path.isdir(folder):
-                self._give_up(generation, f"{folder} is no longer there (renamed, deleted, or a drive "
-                                          "taken out). Watching stopped.")
+                self._give_up(generation, i18n.t("engine.watch.gone", folder=folder))
             return []
         now = self.clock()
         candidates: list[str] = []
@@ -391,10 +385,8 @@ class FolderWatch:
             self.on_found(taken)
         rest = [os.path.basename(p) for _, p in ready[PER_SCAN:]]
         if rest:
-            named = ", ".join(rest[:5]) + (f" and {len(rest) - 5} more" if len(rest) > 5 else "")
-            self.on_note(f"{len(rest)} more new model{'s' if len(rest) != 1 else ''} arrived in {folder} at once "
-                         f"and {'were' if len(rest) != 1 else 'was'} not opened, so the window does not fill with "
-                         f"tabs: {named}. Open {'them' if len(rest) != 1 else 'it'} from Open model.", "info")
+            named = ", ".join(rest[:5]) + (i18n.t("engine.watch.and_more", count=len(rest) - 5) if len(rest) > 5 else "")
+            self.on_note(i18n.t("engine.watch.not_opened", count=len(rest), folder=folder, names=named), "info")
         return taken
 
     def _give_up(self, generation, because: str) -> None:

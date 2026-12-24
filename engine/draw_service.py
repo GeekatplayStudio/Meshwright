@@ -19,6 +19,7 @@ import weakref
 import numpy as np
 import trimesh
 
+from engine import i18n
 from engine.validation import ValidationError
 
 MAX_DRAWN = 24                   # cuts made together; more can be drawn on the parts afterwards
@@ -35,11 +36,11 @@ TILT_FACES = 4_000_000
 NUMBERS = ("u", "v", "angle_deg", "width_mm", "thick_mm", "diameter_mm", "depth_mm")
 
 
+# Said only to a program that sent the cuts wrong (an assistant, in English): the window sends them right.
 CHOOSE = "choose no join, a locking tab, pins, dowels, snap pins, a ball joint or a posable ball"
 
 
-NO_CREASE = ("Follow the crease is not available: it was not reliable enough. The cut goes through the points where you "
-             "clicked them.")
+NO_CREASE = "engine.draw_service.no_crease"      # an id: said in the language of the moment
 
 
 class DrawCutError(ValidationError):
@@ -60,10 +61,9 @@ class DrawCutMixin:
         if not isinstance(cuts, (list, tuple)):
             raise DrawCutError("The cuts need to be a list.")
         if len(cuts) > most > MAX_DRAWN:
-            raise DrawCutError(f"A file holds at most {most} cuts, and this is {len(cuts)}.")
+            raise DrawCutError(i18n.t("engine.draw_service.file_most", most=most, count=len(cuts)))
         if len(cuts) > most:
-            raise DrawCutError(f"Make at most {MAX_DRAWN} cuts at once: make these first, then draw the rest on the "
-                               "parts.")
+            raise DrawCutError(i18n.t("engine.draw_service.at_most", most=MAX_DRAWN))
         out = []
         for k, c in enumerate(cuts):
             if not isinstance(c, dict):
@@ -102,9 +102,9 @@ class DrawCutMixin:
         if not isinstance(points, (list, tuple)):
             raise DrawCutError(f"{where}The loop needs to be a list of points.")
         if len(points) < POINTS[0]:
-            raise DrawCutError(f"{where}A loop needs at least {POINTS[0]} points round the limb. Click a few more.")
+            raise DrawCutError(where + i18n.t("engine.draw_service.loop_few", count=POINTS[0]))
         if len(points) > POINTS[1]:
-            raise DrawCutError(f"{where}A loop takes at most {POINTS[1]} points. Remove some.")
+            raise DrawCutError(where + i18n.t("engine.draw_service.loop_many", count=POINTS[1]))
         out = []
         for k, p in enumerate(points):
             if p is None or (isinstance(p, (list, tuple)) and (not len(p) or any(isinstance(x, bool) for x in p))):
@@ -131,7 +131,7 @@ class DrawCutMixin:
         if not isinstance(given, (list, tuple)):
             raise DrawCutError(f"{name}: joints placed by hand need to be a list.")
         if len(given) > MAX_JOINTS:
-            raise DrawCutError(f"{name}: place at most {MAX_JOINTS} joints on one cut.")
+            raise DrawCutError(f"{name}: " + i18n.t("engine.draw_service.joints_most", most=MAX_JOINTS))
         items = []
         for i, raw in enumerate(given):
             if not isinstance(raw, dict) or str(raw.get("kind") or "").lower() not in JOINTS[1:]:
@@ -189,8 +189,7 @@ class DrawCutMixin:
         printer = asked or getattr(self, "_panel_printer", "") or ""
         profile = P.profile(printer_id=printer)
         if asked and not profile.get("id"):              # joints for some other printer would not fit, unseen
-            raise DrawCutError("That printer is not in Meshwright's list. Choose it in Print check (list_printers "
-                               "for AI assistants), or leave the printer empty to use the one chosen there.")
+            raise DrawCutError(i18n.t("engine.draw_service.no_printer"))
         tech = profile["technology"]
         kept = getattr(my_printers, "joint_clearance", None)
         clearance = {}
@@ -217,6 +216,11 @@ class DrawCutMixin:
                     "plans": {}, "meets": {}, "separated": None, "wider": {}, "curves": {}, "fine": None, "smooth": set(),
                     "ways": {}}
             self._draw_cache = kept
+        # Sections, plans and suggestions carry their problems and notes in words: in another
+        # language they are worked out again (what is only geometry is kept).
+        if kept.get("language") != i18n.language():
+            kept.update(language=i18n.language(), sections={}, plans={}, curves={})
+            kept.pop("suggested", None)
         return kept
 
     def _planned(self, st, cuts, unit: float, printer_id: str = "") -> dict:
@@ -278,11 +282,8 @@ class DrawCutMixin:
                 crossing |= {i, j}
                 for one, two in ((i, j), (j, i)):
                     name = rows[two]["cut"]["name"]
-                    rows[one]["problems"].append(D.problem("cuts_cross", (
-                        f"This cut crosses {name} inside the model. Move one of them, or make one first and then draw "
-                        "the other on the parts." if how == "cross" else
-                        f"This cut is too close to {name}: nothing would be left between them. Move them apart, or "
-                        "remove one.")))
+                    rows[one]["problems"].append(D.problem("cuts_cross", i18n.t(
+                        "engine.draw_service.crosses" if how == "cross" else "engine.draw_service.too_close", name=name)))
         good = sorted((i for i in usable if i not in crossing), key=lambda i: D.canonical(rows[i]["cut"]))
 
         # All the cuts at once: what they leave.
@@ -317,28 +318,24 @@ class DrawCutMixin:
                 for one, two in D.holes_meet(rows[i]["plan"], rows[j]["plan"], settings.wall):
                     for mine, joint, other in ((i, one, j), (j, two, i)):
                         name = rows[other]["cut"]["name"]
-                        rows[mine]["problems"].append(D.problem("posable_room", (
-                            f"This posable ball runs into the joint of {name} inside the model. Move the cuts apart, or "
-                            "choose a smaller ball."), joint.id) if joint.kind == POSE.KIND else D.problem(
-                            "joint_overlap", f"The hole for this {joint.word} runs into a hole of {name} inside the "
-                            "model. Make one of them shorter, or move it.", joint.id))
+                        rows[mine]["problems"].append(D.problem(
+                            "posable_room", i18n.t("engine.draw_service.ball_meets", name=name), joint.id)
+                            if joint.kind == POSE.KIND else D.problem(
+                                "joint_overlap", i18n.t("engine.draw_service.holes_meet", word=D._w(joint.kind, "gen"),
+                                                        name=name), joint.id))
                 for mine, other in ((i, j), (j, i)):
                     for joint in D.through_pads(rows[mine]["plan"], rows[other], settings.wall):
-                        rows[mine]["problems"].append(D.problem("pin_deep", (
-                            f"There is not enough material between this {joint.word} and {rows[other]['cut']['name']}. Make "
-                            "it shorter, or move one of the cuts."), joint.id))
+                        rows[mine]["problems"].append(D.problem("pin_deep", i18n.t(
+                            "engine.draw_service.between", word=D._w(joint.kind, "ins"), name=rows[other]["cut"]["name"]),
+                            joint.id))
 
         if good:
             parts = separated.count()
             overlapping = separated.overlapping()
             for k in overlapping:
-                rows[good[k]]["problems"].append(D.problem("still_joined", (
-                    "This model is in pieces that overlap, and one of them reaches into both sides of this cut, so "
-                    "the part would not come off. Move the cut clear of where the pieces overlap, or add another cut "
-                    "there. Or join the pieces first with Make printable.")))
+                rows[good[k]]["problems"].append(D.problem("still_joined", i18n.t("engine.draw_service.overlapping")))
             for k in set(separated.still_joined()) - set(overlapping):
-                rows[good[k]]["problems"].append(D.problem("still_joined", "This part is still joined somewhere else. "
-                                                                           "Add another cut there."))
+                rows[good[k]]["problems"].append(D.problem("still_joined", i18n.t("engine.draw_service.still_joined")))
             edges = separated.edges()
             loose = [k for k in range(len(good)) if k not in separated.still_joined()]
             for k in loose:
@@ -348,9 +345,7 @@ class DrawCutMixin:
                     if (k, reach) not in kept["ways"]:
                         kept["ways"][k, reach] = D.way_out(separated, k, reach)
                     if not kept["ways"][k, reach]:
-                        r["problems"].append(D.problem("no_way_out", (
-                            "Something on the model is in the way of pulling this part straight out of its cut. Move the "
-                            "points of the loop clear of it, or try two cuts.")))
+                        r["problems"].append(D.problem("no_way_out", i18n.t("engine.draw_service.no_way_out")))
             try:
                 D.arrange(len(separated.cells), edges, [rows[i]["section"].n for i in good],
                           D.gaps_for([rows[i]["plan"] for i in good], CUT.GAP_MM) / unit,
@@ -467,12 +462,13 @@ class DrawCutMixin:
     def _ready(self, st, cuts, unit, doing: str, printer_id: str = "") -> dict:
         """The cuts planned, with every stop problem refused in words, the cut named."""
         if not cuts:
-            raise DrawCutError("Draw at least one cut first: click two points across the place to cut.")
+            raise DrawCutError(i18n.t("engine.draw_service.none_drawn"))
         planned = self._planned(st, cuts, unit, printer_id)
         for r in planned["rows"]:
             for p in r["problems"]:
                 if p["level"] == "stop":
-                    raise DrawCutError(f"{r['cut']['name']}: {p['message']} {doing}")
+                    # `doing`: an id, what to do once it is put right
+                    raise DrawCutError(f"{r['cut']['name']}: {p['message']} {i18n.t(doing)}")
         return planned
 
     def _assembled(self, st, planned, gap, labels=None, apart=True, carry=True) -> dict:
@@ -530,20 +526,17 @@ class DrawCutMixin:
             unit = self._unit_mm(scale_unit)
             a, b, view = self._point(a, "a"), self._point(b, "b"), self._point(view, "view")
             if a is None or b is None:
-                raise DrawCutError("Click two points on the model, one on each side of the place to cut.")
+                raise DrawCutError(i18n.t("engine.draw_service.two_points"))
             if view is None or np.linalg.norm(view) < 1e-12:
-                raise DrawCutError("The cut needs to know which way you are looking: turn the view a little, then draw "
-                                   "the line again.")
+                raise DrawCutError(i18n.t("engine.draw_service.no_view"))
             line, view = b - a, view / np.linalg.norm(view)
             length = float(np.linalg.norm(line))
             size = float(np.max(np.ptp(np.asarray(st.mesh.vertices), axis=0)))
             if length <= 1e-6 * max(size, 1e-12):
-                raise DrawCutError("Both points are in the same place. Click two points, one on each side of the place "
-                                   "to cut.")
+                raise DrawCutError(i18n.t("engine.draw_service.same_place"))
             normal = np.cross(line / length, view)
             if np.linalg.norm(normal) < 0.02:            # about one degree: the plane would swing with every pixel
-                raise DrawCutError("This line runs straight away from you, so it does not say which way to cut. Turn "
-                                   "the model and draw the line across the limb.")
+                raise DrawCutError(i18n.t("engine.draw_service.away_from_you"))
             normal /= np.linalg.norm(normal)
             at = (a + b) / 2
             model = self._draw_kept(st)["model"]
@@ -581,7 +574,7 @@ class DrawCutMixin:
             try:
                 loop = self._settled(kept["model"], points)
                 if follow_crease:
-                    notes.append(NO_CREASE)
+                    notes.append(i18n.t(NO_CREASE))
                 curve, said = self._facing_smaller(kept, D.FACE.Surface(loop, unit))
             except CUT.CutError as why:
                 raise DrawCutError(str(why)) from why
@@ -618,16 +611,14 @@ class DrawCutMixin:
                     lambda told: any(told["section"].refused(j) for j in told["plan"].joints))
             cuts, parts, notes = copy.deepcopy(given[key])
             if not st.mesh.is_watertight:
-                holes = "This model has holes or loose surfaces, which can hide places to cut. "
-                notes = [*notes, holes + "Repair it first for the best suggestions."] if cuts else [
-                    "No natural place to cut was found. " + holes + "Repair it, then press Suggest cuts again."]
+                notes = [*notes, i18n.t("engine.draw_service.holes_repair_first")] if cuts else [
+                    i18n.t("engine.draw_service.holes_none_found")]
             # Cuts and joints keep millimetres apart: on a model a few millimetres across, most places are too close.
             across = float(np.ptp(np.asarray(st.mesh.vertices), axis=0).max()) * unit
             if across < SMALL_MM:
-                notes = [*notes, f"This model is only {across:.1f} mm across, so most places are too close together to cut. If "
-                                 "it should be larger, put that right with Fix scale, then press Suggest cuts again."]
-            self.log(f"Suggested {len(cuts)} cut{'' if len(cuts) == 1 else 's'}" + (": " + ", ".join(c["name"] for c in cuts)
-                                                                                    if cuts else ""), "ok" if cuts else "warn")
+                notes = [*notes, i18n.t("engine.draw_service.small", across=i18n.number(across, 1))]
+            self.log(i18n.t("engine.draw_service.suggested_names" if cuts else "engine.draw_service.suggested",
+                            count=len(cuts), names=", ".join(c["name"] for c in cuts)), "ok" if cuts else "warn")
             return {"success": True, "cuts": cuts, "parts": parts, "notes": notes}
 
     @staticmethod
@@ -684,12 +675,12 @@ class DrawCutMixin:
         with self.lock:
             st = self._require()
             unit = self._unit_mm(scale_unit)
-            planned = self._ready(st, self._drawn(cuts), unit, "Put that right first, then see what the cuts save.",
-                                  printer_id)
+            again = "engine.draw_service.then_savings"
+            planned = self._ready(st, self._drawn(cuts), unit, again, printer_id)
             try:
                 made = self._assembled(st, planned, CUT.GAP_MM, apart=False, carry=False)
             except CUT.CutError as why:
-                raise DrawCutError(f"{why} Put that right first, then see what the cuts save.") from why
+                raise DrawCutError(f"{why} {i18n.t(again)}") from why
             state_id = st.id
             whole = (np.array(st.mesh.vertices, dtype=np.float64), np.array(st.mesh.faces, dtype=np.int64))
             technology = planned["settings"].technology
@@ -698,8 +689,7 @@ class DrawCutMixin:
         each = [DS.welded(*solid) for solid in [whole, *D.pieces(made)]]
         found = dict(cut_savings.measure(each[0][:2], [e[:2] for e in each[1:]], unit, technology))
         if not all(e[2] for e in each):
-            found["note"] += (" Some pieces of this model overlap and could not be joined to measure them, so the "
-                              "figures count surfaces inside it too.")
+            found["note"] += " " + i18n.t("engine.draw_service.savings_overlap")
         return {"success": True, "state_id": state_id, **found, "parts": made["parts"]}
 
     def check_motion(self, cuts, cut_id, scale_unit: str = "mm", printer_id: str = "") -> dict:
@@ -719,17 +709,16 @@ class DrawCutMixin:
             asked = self._drawn(cuts)
             at = next((i for i, c in enumerate(asked) if c["id"] == str(cut_id)), None)
             if at is None:
-                raise DrawCutError("That cut is not in the list any more. Choose one of the cuts, then check it again.")
+                raise DrawCutError(i18n.t("engine.draw_service.cut_gone"))
             name = asked[at]["name"]
-            again = "Put that right first, then check the motion."
+            again = "engine.draw_service.then_motion"
             planned = self._ready(st, asked, unit, again, printer_id)
             if planned["rows"][at]["plan"].kind() != POSE.KIND:
-                raise DrawCutError(f"{name}: this cut has no posable ball, so there is no motion to check. Choose "
-                                   "Posable ball for it first.")
+                raise DrawCutError(i18n.t("engine.draw_service.no_posable", name=name))
             try:
                 made = self._assembled(st, planned, CUT.GAP_MM, apart=False, carry=False)
             except CUT.CutError as why:
-                raise DrawCutError(f"{why} {again}") from why
+                raise DrawCutError(f"{why} {i18n.t(again)}") from why
             state_id, k = st.id, planned["order"].index(at)
         # Measured without the lock: the model may be looked at meanwhile.
         return {"success": True, "state_id": state_id, "cut_id": asked[at]["id"], **POSE.motion(made, k, unit)}
@@ -754,9 +743,9 @@ class DrawCutMixin:
             unit = self._unit_mm(scale_unit)
             gap = float(V.number(gap_mm, "gap_mm", -np.inf, np.inf, CUT.GAP_MM))
             if isinstance(gap_mm, bool) or not 1.0 <= gap <= 200.0:
-                raise DrawCutError("The parts can be moved from 1 to 200 mm apart. Nothing was changed.")
+                raise DrawCutError(i18n.t("engine.draw_service.gap_range"))
             asked = self._drawn(cuts)
-            planned = self._ready(st, asked, unit, "Nothing was changed.", printer_id)
+            planned = self._ready(st, asked, unit, "engine.draw_service.nothing_changed", printer_id)
             spec = None
             if labels:
                 labels = dict(labels, text="", scale_unit=scale_unit) if isinstance(labels, dict) \
@@ -766,12 +755,12 @@ class DrawCutMixin:
                 plain = [planned["rows"][i]["plan"].kind() != POSE.KIND and not planned["rows"][i]["cut"].get("loop")
                          for i in planned["order"]]
                 spec = self._label_spec(labels, count=max(sum(plain), 1), printer_id=str(printer_id or "")[:120])
-            with self._job("make_cuts", f"Making {len(asked)} cut{'' if len(asked) == 1 else 's'}",
+            with self._job("make_cuts", i18n.t("engine.draw_service.making", count=len(asked)),
                            faces=len(st.mesh.faces)):
                 try:
                     made = self._assembled(st, planned, gap, labels=spec)
                 except CUT.CutError as why:
-                    raise DrawCutError(f"{why} Nothing was changed.") from why
+                    raise DrawCutError(i18n.t("engine.cut.nothing_changed", said=str(why))) from why
                 values = made["face_values"]
                 paint = None
                 if "paint" in values:
@@ -800,12 +789,9 @@ class DrawCutMixin:
                 if made["labels"]:
                     detail["labels"] = self._log_labels(made["labels"])
                 for row in told:
-                    word = {"none": "no join", "mixed": f"{row['joints']} joints", "tab": "a locking tab",
-                            "ball": "a ball joint",
-                            "posable": "a posable ball"}.get(row["joint"]) or f"{row['joints']} " \
-                        + {"pin": "pin", "dowel": "dowel", "snap": "snap pin"}[row["joint"]] \
-                        + ("" if row["joints"] == 1 else "s")
-                    self.log(f"{row['name']}: cut, with {word}", "ok")
+                    # "none", "tab", "ball", "posable" are one sentence each; "mixed", "pin", "dowel", "snap" a count.
+                    self.log(i18n.t(f"engine.draw_service.log_{row['joint']}", name=row["name"], count=row["joints"]),
+                             "ok")
                 for note in made["notes"]:
                     self.log(note, "warn")
                 self._draw_cache = None                  # the model is about to change
@@ -846,13 +832,12 @@ class DrawCutMixin:
             p = V.output_path(path, ".json")
             if cuts is None:
                 if self._made_recipe is None or self._made_recipe[0]() is not st:
-                    raise DrawCutError("There are no cuts to save: draw one first. Cuts that were made can be saved until "
-                                       "something else is done to the model; after that, Undo back to them.")
+                    raise DrawCutError(i18n.t("engine.draw_service.nothing_to_save_made"))
                 doc = self._made_recipe[1]
             else:
                 asked = self._drawn(cuts, MAX_KEPT)
                 if not asked:
-                    raise DrawCutError("There are no cuts to save: draw one first.")
+                    raise DrawCutError(i18n.t("engine.draw_service.nothing_to_save"))
                 for c, given in zip(asked, cuts):
                     c["use"] = given.get("use") is not False
                 doc = self._recipe_of(st, asked, self._unit_mm(scale_unit))
@@ -864,7 +849,7 @@ class DrawCutMixin:
             except OSError as why:
                 raise DrawCutError(_cannot_write(p, why)) from why
             count = len(doc["cuts"])
-            self.log(f"Saved {count} cut{'' if count == 1 else 's'} to {p}", "ok")
+            self.log(i18n.t("engine.draw_service.saved", count=count, path=p), "ok")
             return {"success": True, "path": p, "filename": os.path.basename(p), "cuts": count}
 
     def open_cut_recipe(self, path: str, scale_unit: str = "mm") -> dict:
@@ -883,20 +868,18 @@ class DrawCutMixin:
             p = V.input_path(path, {".json"})
             try:
                 if os.path.getsize(p) > R.MAX_BYTES:
-                    raise R.RecipeError("This file is too large to be saved cuts. Choose a file that Draw cuts saved.")
+                    raise R.RecipeError(i18n.t("engine.draw_service.too_large"))
                 with open(p, encoding="utf-8-sig") as fh:
                     recipe = R.read(fh.read())
                 found = R.fitted(recipe, R.box_of(st.mesh.vertices, unit), unit)
                 try:
                     cuts = self._drawn(found["cuts"], MAX_KEPT)
                 except ValidationError as why:
-                    raise DrawCutError("A cut in this file is damaged. Save the cuts again from the model they were drawn "
-                                       f"on. What is wrong: {why}") from why
+                    raise DrawCutError(i18n.t("engine.draw_service.damaged", why=str(why))) from why
             except UnicodeDecodeError:
-                raise DrawCutError("This file does not hold saved cuts. Choose a file that Draw cuts saved.") from None
+                raise DrawCutError(i18n.t("engine.draw_service.not_cuts")) from None
             except OSError as why:
-                raise DrawCutError(f"The file could not be read: {why.strerror or why}. Check that it is still there, then "
-                                   "try again.") from why
+                raise DrawCutError(i18n.t("engine.draw_service.unreadable", why=str(why.strerror or why))) from why
             except R.RecipeError as why:
                 raise DrawCutError(str(why)) from why
             for c, given in zip(cuts, found["cuts"]):
@@ -913,6 +896,6 @@ class DrawCutMixin:
                         c["normal"], c["at"] = self._up(c["normal"]), self._middle(c)      # preview_cuts says what is wrong
                 c["normal"], c["at"] = np.asarray(c["normal"]).tolist(), np.asarray(c["at"]).tolist()
             notes = R.said(found, any(c["joint"].get("items") for c in cuts))
-            self.log(f"Opened {len(cuts)} cut{'' if len(cuts) == 1 else 's'} from {p}", "warn" if found["fit"] == "other" else "ok")
+            self.log(i18n.t("engine.draw_service.opened", count=len(cuts), path=p), "warn" if found["fit"] == "other" else "ok")
             return {"success": True, "path": p, "filename": os.path.basename(p), "cuts": cuts, "fit": found["fit"],
                     "scale": round(found["scale"], 4), "saved_on": recipe["name"], "notes": notes}

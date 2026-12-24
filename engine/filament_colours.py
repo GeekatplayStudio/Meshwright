@@ -28,6 +28,9 @@ from scipy import sparse
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse import csgraph
 
+from engine import colour_words as CW
+from engine import i18n
+
 MODES = ("families", "closest", "primary")
 # What gives way when there are more colours than filaments:
 #   "area"        the colours covering least surface (a small red loses to a second blue)
@@ -646,7 +649,7 @@ def reduce(face_rgb, face_area, count: int = 4, mode: str = "families", filament
     """
     rgb = np.asarray(face_rgb, dtype=np.uint8).reshape(-1, 3)
     if not len(rgb):
-        raise ValueError("There are no coloured faces to work from.")
+        raise ValueError(i18n.t("engine.filament_colours.no_faces"))
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     if priority not in PRIORITIES:
@@ -687,8 +690,7 @@ def reduce(face_rgb, face_area, count: int = 4, mode: str = "families", filament
             choice[rows] = cols
         else:
             choice = np.argmin(cost, axis=1)
-            notes.append(f"Only {len(owned)} filament colours were given, so some of the model's "
-                         "colours share a spool.")
+            notes.append(i18n.t("engine.filament_colours.few_owned", count=len(owned)))
         merged = {}
         for index, pick in enumerate(choice):
             merged[int(pick)] = (_merge(merged[int(pick)], clusters[index], lab, weights)
@@ -714,16 +716,13 @@ def reduce(face_rgb, face_area, count: int = 4, mode: str = "families", filament
         big = [i for i in includes if i["share"] >= MIN_FAMILY_SHARE]
         extra = [i for i in big if i["family"] not in palette[-1]["name"]]
         if extra and len(big) > 1 and mode != "closest":
-            listed = ", ".join(f"{i['family']} ({i['share']:.0%})" for i in extra)
-            several = len(extra) > 1
-            notes.append(f"{listed} {'were' if several else 'was'} merged into {palette[-1]['name']}: "
-                         f"there were not enough filaments to keep {'them' if several else 'it'} separate.")
+            listed = ", ".join(f"{CW.name(i['family'])} ({CW.pct(i['share'])})" for i in extra)
+            notes.append(i18n.t("engine.filament_colours.merged", count=len(extra), listed=listed,
+                                into=CW.name(palette[-1]['name'])))
 
     slots = slot_of_bin[bin_of_face]
     if len(palette) < count:
-        notes.insert(0, f"This model has {len(palette)} distinct colour"
-                        f"{'s' if len(palette) != 1 else ''}, so {len(palette)} filament"
-                        f"{'s are' if len(palette) != 1 else ' is'} used rather than {count}.")
+        notes.insert(0, i18n.t("engine.filament_colours.fewer", count=len(palette), asked=count))
     return {"slots": slots, "palette": measure(slots, area, palette), "notes": notes,
             "mode": mode, "requested": count, "priority": priority}
 

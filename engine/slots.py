@@ -21,6 +21,7 @@ from __future__ import annotations
 import numpy as np
 
 from engine import filament_colours as FC
+from engine import i18n
 
 # Slots in one unit of a chain of filament units. Every unit sold for these printers
 # holds four (Bambu AMS and AMS lite, Creality CFS, Anycubic ACE Pro, QIDI Box).
@@ -75,14 +76,17 @@ def unit_name(machine: dict | None) -> str:
 
 
 def slot_label(index: int, kind: str, unit: str = "unit") -> str:
-    """The name of slot `index` (0-based) as the printer shows it."""
+    """The name of slot `index` (0-based) as the printer shows it, in the person's language.
+
+    Shown in the window only; what the code matches on is the slot number beside it."""
     if kind == "toolchanger":
-        return f"Tool {index + 1}"
+        return i18n.t("engine.slots.tool", n=index + 1)
     if kind == "mmu":
-        return f"{unit} slot {index + 1}" if unit != "unit" else f"Slot {index + 1}"
+        return (i18n.t("engine.slots.unit_slot", unit=unit, n=index + 1) if unit != "unit"
+                else i18n.t("engine.slots.slot", n=index + 1))
     if kind == "ams_chain":
-        return f"{unit} {index // UNIT_SLOTS + 1}, slot {index % UNIT_SLOTS + 1}"
-    return "The spool holder" if index == 0 else f"Spool {index + 1}"
+        return i18n.t("engine.slots.chain", unit=unit, box=index // UNIT_SLOTS + 1, n=index % UNIT_SLOTS + 1)
+    return i18n.t("engine.slots.holder") if index == 0 else i18n.t("engine.slots.spool", n=index + 1)
 
 
 def _lab(hexes) -> np.ndarray:
@@ -260,11 +264,9 @@ def purge(palette: list[dict], transitions, machine: dict | None = None, tower_l
     grams = total / 1000.0 * density
     notes = []
     if kind == "flush" and changes:
-        notes.append("Each change is priced by its two colours: a pale colour after a dark one flushes "
-                     "the most. Merging two near colours (Merge, in the filament list) saves the most.")
+        notes.append(i18n.t("engine.slots.priced_by_pair"))
         if by_hand < changes:
-            notes.append("The prime tower's own walls are not counted; flushing into infill or supports "
-                         "in the slicer lowers the purge.")
+            notes.append(i18n.t("engine.slots.tower_walls"))
     return {"purge": {"kind": kind, "changes": changes, "material": "PLA" if density == PLA_DENSITY else None, "mm3": round(total, 1), "grams": round(grams, 1),
                       "each_g": round(grams / changes, 3) if changes else 0.0,
                       "pairs": priced[:LISTED_PAIRS], "tower_layers": int(tower_layers),

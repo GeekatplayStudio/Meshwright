@@ -43,6 +43,7 @@ import numpy as np
 
 from engine import connectors as CON
 from engine import drawn_cut as D
+from engine import i18n
 from engine import joint_ball as JB
 from engine import joint_tab as TAB
 from engine import labels as LAB
@@ -52,8 +53,32 @@ from engine.validation import ValidationError
 
 KINDS = ("tab", "pin", "dowel", "snap", "ball", "posable_hold", "posable_free")
 TECHNOLOGIES = ("fdm", "resin")
-NAMES = {"tab": "locking tab", "pin": "pin", "dowel": "dowel", "snap": "snap pin", "ball": "ball joint",
-         "posable_hold": "posable ball joint (holds a pose)", "posable_free": "free ball joint (swings)"}
+
+
+class _Said(dict):
+    """
+    Each kind's words by id: read, they are in the language of the moment (engine/i18n.py), so a
+    table made at import still speaks the language the window set later.
+    """
+
+    def __getitem__(self, key):
+        return i18n.t(super().__getitem__(key))
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
+
+    def values(self):
+        return [self[k] for k in self]
+
+    def items(self):
+        return [(k, self[k]) for k in self]
+
+
+# What each joint is called in a sentence: as a subject (NAMES), and after "for a" (OF) and "make a" (ACC),
+# which in English are the same words and in Russian are not.
+NAMES = _Said({k: f"engine.fit_strip.name_{k}" for k in KINDS})
+OF = _Said({k: f"engine.fit_strip.name_{k}_of" for k in KINDS})
+ACC = _Said({k: f"engine.fit_strip.name_{k}_acc" for k in KINDS})
 
 # The joint's own size on a strip, mm: the tab's width, a pin's, dowel's, snap pin's or ball's
 # diameter. What the cut makes on Auto for a limb about 20 mm across: the design's trial tab
@@ -96,15 +121,14 @@ class FitStripError(ValidationError):
 def _kind(kind) -> str:
     wanted = str(kind or "").strip().lower()
     if wanted not in KINDS:
-        raise FitStripError("Choose the joint to test: a locking tab, pin, dowel, snap pin, ball joint, posable ball "
-                            "joint or free ball joint.")
+        raise FitStripError(i18n.t("engine.fit_strip.choose_kind"))
     return wanted
 
 
 def _tech(technology) -> str:
     wanted = str(technology or "").strip().lower()
     if wanted not in TECHNOLOGIES:
-        raise FitStripError("Say whether the printer uses filament (fdm) or resin.")
+        raise FitStripError(i18n.t("engine.fit_strip.choose_tech"))
     return wanted
 
 
@@ -123,8 +147,13 @@ def usual_mm(kind: str, technology: str) -> float:
     return float(CON.CLEARANCE_MM[tech])
 
 
-def _mm(x: float) -> str:
-    return f"{x:.3f}".rstrip("0").rstrip(".") or "0"
+def _mm(x: float, words: bool = True) -> str:
+    """
+    A clearance as people read it: "0.2", "0.15", never "0.150"; with a decimal comma in Russian.
+    `words` False: for a file name, which keeps the point whatever the window speaks.
+    """
+    text = f"{x:.3f}".rstrip("0").rstrip(".") or "0"
+    return text if not words or i18n.language() == "en" else text.replace(".", ",")
 
 
 def _window(first: float, step: float, count: int, top: float) -> list:
@@ -142,7 +171,7 @@ def steps(kind, technology, centre=None, count: int = COUNT) -> list:
     """
     kind, tech = _kind(kind), _tech(technology)
     if isinstance(count, bool) or not isinstance(count, (int, np.integer)) or not COUNT_RANGE[0] <= count <= COUNT_RANGE[1]:
-        raise FitStripError(f"Choose from {COUNT_RANGE[0]} to {COUNT_RANGE[1]} holes for the strip.")
+        raise FitStripError(i18n.t("engine.fit_strip.count_range", least=COUNT_RANGE[0], most=COUNT_RANGE[1]))
     top = top_mm(kind)
     if centre is None:
         centre = usual_mm(kind, tech)
@@ -151,9 +180,9 @@ def steps(kind, technology, centre=None, count: int = COUNT) -> list:
             raise TypeError
         centre = float(centre)
     except (TypeError, ValueError):
-        raise FitStripError("The clearance to centre the strip on must be a number of millimetres.") from None
+        raise FitStripError(i18n.t("engine.fit_strip.centre_number")) from None
     if not np.isfinite(centre) or not 0.0 <= centre <= top:
-        raise FitStripError(f"Choose a clearance from 0 to {_mm(top)} mm to centre the strip on.")
+        raise FitStripError(i18n.t("engine.fit_strip.centre_range", most=_mm(top)))
     step = STEP_MM[tech]
     return _window(centre - step * (count - 1) / 2.0, step, int(count), top)
 
@@ -162,33 +191,20 @@ def _checked_steps(kind: str, values) -> list:
     try:
         out = [float(v) for v in values]
     except (TypeError, ValueError):
-        raise FitStripError("The steps must be a list of clearances in millimetres.") from None
+        raise FitStripError(i18n.t("engine.fit_strip.steps_list")) from None
     top = top_mm(kind)
     if not COUNT_RANGE[0] <= len(out) <= COUNT_RANGE[1] or any(not np.isfinite(v) or not 0.0 <= v <= top
                                                               for v in out):
-        raise FitStripError(f"A strip has {COUNT_RANGE[0]} to {COUNT_RANGE[1]} holes, each with a clearance from 0 to "
-                            f"{_mm(top)} mm.")
+        raise FitStripError(i18n.t("engine.fit_strip.steps_range", least=COUNT_RANGE[0], most=COUNT_RANGE[1],
+                                   top=_mm(top)))
     if any(b - a <= 1e-9 for a, b in zip(out, out[1:])) or np.ptp(np.diff(out)) > 1e-6:
-        raise FitStripError("The steps must rise, evenly spaced.")
+        raise FitStripError(i18n.t("engine.fit_strip.steps_even"))
     return out
 
 
 # ------------------------------------------------------------------ what "fits best" means
 # What to look for, written as what the person does and feels. None of it says what the joint will do.
-FITS_BEST = {
-    "tab": "the lowest number whose tab goes into its hole by hand, one way round only, and then does not wobble when "
-           "you push it from side to side. If you feel the ridge pass on the way in, that is the click",
-    "pin": "the lowest number whose pin goes into its hole by hand without a tool and then does not rattle",
-    "dowel": "the lowest number whose hole takes the dowel by hand without a tool and then does not rattle",
-    "snap": "the lowest number whose pin goes in with a firm push of the fingers, where you feel it click past the ridge, "
-            "and then stays in without glue and does not rattle",
-    "ball": "the lowest number whose ball pushes into its socket by hand, past the socket's rim, and then turns and "
-            "tilts smoothly without falling out and without rattling",
-    "posable_hold": "the lowest number whose ball goes into its socket by hand and then stays where you put it when you "
-                    "tilt it, while your fingers can still move it",
-    "posable_free": "the number whose ball goes into its socket by hand and then swings freely when you tilt and turn it, "
-                    "without catching and without falling out when you shake it gently",
-}
+FITS_BEST = _Said({k: f"engine.fit_strip.fits_{k}" for k in KINDS})
 
 
 def fits_best(kind) -> str:
@@ -198,12 +214,7 @@ def fits_best(kind) -> str:
 
 # The ridge that clicks stands as far past the hole's wall at every clearance, so a looser strip does not help
 # a peg that only its ridge keeps out.
-RIDGE = {
-    "tab": " If a tab goes in until its ridge and no further, whatever the number, the click is too strong for this "
-           "printer and material: untick Click ridge on the cut, and try the strip for a pin for the gap.",
-    "snap": " If a pin goes in until its ridge and no further, whatever the number, the click is too strong for this "
-            "printer and material: use plain pins, with a little glue.",
-}
+RIDGE = _Said({"tab": "engine.fit_strip.ridge_tab", "snap": "engine.fit_strip.ridge_snap"})
 
 
 def advice(kind, technology, steps, answer) -> dict:
@@ -212,7 +223,8 @@ def advice(kind, technology, steps, answer) -> dict:
     clearances (as built); `answer`: the number (1 to N) of the one that fits best, "all
     loose" (every one is too slack) or "all tight" (none goes in).
 
-    Returns {"clearance_mm", "next_steps", "message"}.
+    Returns {"clearance_mm", "next_steps", "message", "said"}: `said` is the message without what "fits
+    best" means, for a screen that showed that above the numbers when they were pressed.
       - An answer by number always gives that number's clearance in "clearance_mm", to be kept at once.
       - At the tight or loose end of the strip the answer may lie further on, so "next_steps" also holds the
         clearances of one more strip (overlapping this one, to compare); the number's clearance is still kept, as
@@ -240,57 +252,50 @@ def advice(kind, technology, steps, answer) -> dict:
         mine, here = [p[0] for p in pairs], [p[1] for p in pairs]
 
         def listed(numbers):
-            return (f"{', '.join(map(str, numbers[:-1]))} and {numbers[-1]}" if len(numbers) > 1 else str(numbers[0]))
-        return (f" Numbers {listed(mine)} on it repeat numbers {listed(here)} of this strip, to compare."
-                if len(pairs) > 1 else f" Number {mine[0]} on it repeats number {here[0]} of this strip, to compare.")
+            return (i18n.t("engine.labels.and", names=", ".join(map(str, numbers[:-1])), last=numbers[-1])
+                    if len(numbers) > 1 else str(numbers[0]))
+        return (i18n.t("engine.fit_strip.repeat_many", mine=listed(mine), here=listed(here)) if len(pairs) > 1
+                else i18n.t("engine.fit_strip.repeat_one", mine=mine[0], here=here[0]))
+
+    def told(clearance, nxt, lead, tail=""):
+        """`lead`, then another strip to print, and what to choose on it (left out of "said")."""
+        strip = " " + i18n.t("engine.fit_strip.another", first=_mm(nxt[0]), last=_mm(nxt[-1]))
+        choose = i18n.t("engine.fit_strip.and_choose", what=what)
+        return {"clearance_mm": clearance, "next_steps": nxt, "message": f"{lead}{strip}{choose}.{again(nxt)}{tail}",
+                "said": f"{lead}{strip}.{again(nxt)}{tail}"}
+
+    def only(clearance, message, said=None):
+        return {"clearance_mm": clearance, "next_steps": None, "message": message,
+                "said": message if said is None else said}
 
     said = str(answer).strip().lower() if isinstance(answer, str) else answer
     if said in ("all loose", "loose"):
         if values[0] <= 1e-9:
-            return {"clearance_mm": None, "next_steps": None, "message": (
-                f"Every {word} on this strip was loose, and the tightest one already has no clearance, which is as "
-                "tight as Meshwright can make it. Check the printer is making sizes true (print a small cube and measure "
-                "it), then print the strip again.")}
-        nxt = another(values[0] - step * (n - 1))
-        return {"clearance_mm": None, "next_steps": nxt, "message": (
-            f"All loose means the best clearance is lower than {_mm(values[0])} mm. Print another strip with "
-            f"{_mm(nxt[0])} to {_mm(nxt[-1])} mm and choose {what}.{again(nxt)}")}
+            return only(None, i18n.t("engine.fit_strip.loose_at_limit", word=word))
+        return told(None, another(values[0] - step * (n - 1)),
+                    i18n.t("engine.fit_strip.all_loose", low=_mm(values[0])))
     if said in ("all tight", "tight"):
         if values[-1] >= top - 1e-9:
-            return {"clearance_mm": None, "next_steps": None, "message": (
-                f"No {word} on this strip went in, and the loosest one is already {_mm(top)} mm each side, the most "
-                "Meshwright makes. Check the printer is making sizes true (print a small cube and measure it) and that "
-                f"the strip is printed as it lies in the file, then print it again.{RIDGE.get(kind, '')}")}
-        nxt = another(values[-1])
-        return {"clearance_mm": None, "next_steps": nxt, "message": (
-            f"All tight means the best clearance is higher than {_mm(values[-1])} mm. Print another strip with "
-            f"{_mm(nxt[0])} to {_mm(nxt[-1])} mm and choose {what}.{again(nxt)}{RIDGE.get(kind, '')}")}
+            return only(None, i18n.t("engine.fit_strip.tight_at_limit", word=word, top=_mm(top)) + RIDGE.get(kind, ""))
+        return told(None, another(values[-1]), i18n.t("engine.fit_strip.all_tight", high=_mm(values[-1])),
+                    RIDGE.get(kind, ""))
     try:
         k = int(said) if not isinstance(said, bool) and float(said) == int(float(said)) else 0
     except (TypeError, ValueError):
         k = 0
     if not 1 <= k <= n:
-        raise FitStripError(f"Say which number fits best, from 1 to {n}, or answer 'all loose' or 'all tight'.")
+        raise FitStripError(i18n.t("engine.fit_strip.which_number", count=n))
     best = values[k - 1]
     if k == 1 and best > 1e-9:
-        nxt = another(best + step - step * (n - 1))
-        return {"clearance_mm": float(best), "next_steps": nxt, "message": (
-            f"Number 1 is the tightest hole, so a lower clearance than {_mm(best)} mm may fit even better. "
-            f"{_mm(best)} mm is kept for now. Print another strip with {_mm(nxt[0])} to {_mm(nxt[-1])} mm "
-            f"and choose {what}.{again(nxt)}")}
+        return told(float(best), another(best + step - step * (n - 1)),
+                    i18n.t("engine.fit_strip.tightest_hole", best=_mm(best)))
     if k == n and best < top - 1e-9:
-        nxt = another(best - step)
-        return {"clearance_mm": float(best), "next_steps": nxt, "message": (
-            f"Number {n} is the loosest hole, so a higher clearance than {_mm(best)} mm may fit even better. "
-            f"{_mm(best)} mm is kept for now. Print another strip with {_mm(nxt[0])} to {_mm(nxt[-1])} mm "
-            f"and choose {what}.{again(nxt)}")}
+        return told(float(best), another(best - step), i18n.t("engine.fit_strip.loosest_hole", n=n, best=_mm(best)))
     edge = ""
     if k == 1 or k == n:
-        edge = (" This is the tightest Meshwright can make, so there is nothing tighter to try." if k == 1 else
-                " This is the most clearance Meshwright can make, so there is nothing looser to try.")
-    return {"clearance_mm": float(best), "next_steps": None, "message": (
-        f"Number {k} fits best, so use {_mm(best)} mm each side for a {word} on this printer.{edge} "
-        f"Fits best means {what}.")}
+        edge = i18n.t("engine.fit_strip.edge_tightest" if k == 1 else "engine.fit_strip.edge_loosest")
+    fits = i18n.t("engine.fit_strip.fits", k=k, best=_mm(best), word=OF[kind]) + edge
+    return only(float(best), fits + " " + i18n.t("engine.fit_strip.means", what=what), fits)
 
 
 # ------------------------------------------------------------------ the real joint, on a plane of its own
@@ -348,11 +353,11 @@ def _real_joint(kind: str, tech: str, clearance: float, size: float, wall: float
     joint.settle({-1: _Room(), 1: _Room()})
     stops = [p["message"] for p in joint.problems if p["level"] == "stop"]
     if stops:
-        raise FitStripError(f"A {NAMES[kind]} of {size:g} mm with {_mm(clearance)} mm of clearance cannot be made: "
-                            + stops[0])
-    # The real joint's remark about how far it tilts is about a cut face, which the strip does not have.
-    notes = [p["message"] for p in joint.problems if p["level"] == "note"
-             and not p["message"].startswith("This joint will tilt")]
+        raise FitStripError(i18n.t("engine.fit_strip.cannot_make", word=ACC[kind], size=D.CUT.num(size),
+                                   clearance=_mm(clearance)) + stops[0])
+    # The real joint's remark about how far it tilts is about a cut face, which the strip does not have
+    # (known by its code, not its words).
+    notes = [p["message"] for p in joint.problems if p["level"] == "note" and p["code"] != "tilt"]
     return joint, notes
 
 
@@ -367,8 +372,7 @@ def _manifold(vertices, faces):
     except Exception:                                                    # noqa: BLE001 - 4.0's own error type
         ok = False
     if not ok:
-        raise FitStripError("A piece of the strip is not a clean closed solid, so it cannot be made. Report this, "
-                            "with the joint and its size.")
+        raise FitStripError(i18n.t("engine.fit_strip.not_solid"))
     return out
 
 
@@ -522,8 +526,7 @@ def _flat_note(ball: float, grip: float, clearance: float, technology: str):
     mouth = float(np.degrees(np.arcsin((R - grip / 2) / (R + clearance))))
     if mouth + DESIGN_TILT_DEG + TILT_SPARE_DEG <= 180.0 - _flat_deg(technology):
         return None
-    return ("The flat on the ball's far end, which lets it print without supports, comes near the socket's rim when "
-            "the ball is tilted a long way: judge the fit by how it moves, not with the ball tilted right over.")
+    return i18n.t("engine.fit_strip.flat_near_rim")
 
 
 def _ball_peg(kind, tech, values, size, plans):
@@ -538,8 +541,7 @@ def _ball_peg(kind, tech, values, size, plans):
         R = size / 2
         rel = [np.array([(r, h - (f["height"] - R)) for r, h in male[1:]]) for male, _, f in profiles]
         if any(not np.allclose(rel[0], other, atol=1e-9) for other in rel[1:]):
-            raise FitStripError("The ball is not the same at every clearance, so one peg cannot stand for them all. "
-                                "Report this, with the joint and its size.")
+            raise FitStripError(i18n.t("engine.fit_strip.ball_differs"))
         below = max(f["socket_depth"] - (R + c) for (_, _, f), c in zip(profiles, values))
         neck = float(rel[0][0][0])
         rise = _cone_rise(tech, KNOB_RADIUS_MM - neck)
@@ -558,8 +560,7 @@ def _ball_peg(kind, tech, values, size, plans):
         R, w, sections = first["diameter_mm"] / 2, first["neck_mm"] / 2, first["sections"]
         if any(abs(p["diameter_mm"] - first["diameter_mm"]) > 1e-9 or abs(p["neck_mm"] - first["neck_mm"]) > 1e-9
                for p in plans[1:]):
-            raise FitStripError("The ball is not the same at every clearance, so one peg cannot stand for them all. "
-                                "Report this, with the joint and its size.")
+            raise FitStripError(i18n.t("engine.fit_strip.ball_differs"))
         arc = JB._arc(R, float(np.arcsin(w / R)), np.pi, sections, False)
         z_neck = min(-(max(p["height_mm"] for p in plans) + HANDLE_CLEAR_MM), float(arc[0][1]) - 1.0)
         z_cone = z_neck - _cone_rise(tech, KNOB_RADIUS_MM - w)
@@ -658,14 +659,12 @@ def _clean(vertices, faces, name: str):
     mesh = trimesh.Trimesh(vertices, faces, process=False)
     if (not mesh.is_watertight or not mesh.is_winding_consistent or mesh.volume <= 0
             or len(mesh.split(only_watertight=False)) != 1):
-        raise FitStripError(f"The {name} could not be made as one closed solid. Report this, with the joint, "
-                            "its size and the clearances.")
+        raise FitStripError(i18n.t("engine.fit_strip.piece_not_solid", name=name))
     return mesh
 
 
 def _ball_note() -> str:
-    return ("The ball is printed ball down, with a small flat at its far end where it meets the bed, so that it needs "
-            "no supports. The socket's rim does not reach that end of the ball.")
+    return i18n.t("engine.fit_strip.ball_note")
 
 
 def build(kind, technology, steps, *, wall, size=None) -> "Strip":
@@ -686,15 +685,13 @@ def build(kind, technology, steps, *, wall, size=None) -> "Strip":
         wall = float(wall)
         size = SIZE_MM[kind] if size in (None, "") else float(size)
     except (TypeError, ValueError):
-        raise FitStripError("The wall and the joint's size must be numbers of millimetres.") from None
+        raise FitStripError(i18n.t("engine.fit_strip.wall_number")) from None
     if not np.isfinite(wall) or not 0.4 <= wall <= 5.0:
-        raise FitStripError("Choose a wall from 0.4 to 5 mm: the least the printer makes, three of its lines.")
+        raise FitStripError(i18n.t("engine.fit_strip.wall_range"))
     if not np.isfinite(size):
-        raise FitStripError("The joint's size must be a number of millimetres.")
+        raise FitStripError(i18n.t("engine.fit_strip.size_number"))
     th, te = text_height(tech, wall), LAB.DEPTH_MM[tech]
-    notes = ["Print every piece as it lies in the file. Nothing needs supports.",
-             "The bar prints with its holes opening upwards. The pegs stand on their handles, the way a real peg stands "
-             "on the cut face of a part lying on the bed."]
+    notes = [i18n.t("engine.fit_strip.note_as_lies"), i18n.t("engine.fit_strip.note_bar")]
 
     pegs = []                                   # (solid, name, number or None, seat, turned to go in)
     if kind.startswith("posable"):
@@ -713,7 +710,7 @@ def build(kind, technology, steps, *, wall, size=None) -> "Strip":
             points, faces = drawn[0]
             pegs.append((_manifold(points - np.array([0.0, 0.0, points[:, 2].min()]), faces), "Dowel", None,
                          np.array([0.0, 0.0, float(joints[0].depth)]), True))
-            notes.append("The dowel's other half is its handle: push it in as far as it goes.")
+            notes.append(i18n.t("engine.fit_strip.note_dowel"))
         elif all(_same(drawn[0][0], p[0]) and _same(drawn[0][1], p[1]) for p in drawn[1:]):
             solid, seat = _peg_on_plate(*drawn[0], None, wall, th, te)
             pegs.append((solid, "Peg", None, seat, True))
@@ -721,10 +718,9 @@ def build(kind, technology, steps, *, wall, size=None) -> "Strip":
             for i, (points, faces) in enumerate(drawn):
                 solid, seat = _peg_on_plate(points, faces, i + 1, wall, th, te)
                 pegs.append((solid, f"Peg {i + 1}", i + 1, seat, True))
-            notes.append("Each peg has its own number, because its ridge or its taper depends on the clearance: try peg 1 "
-                         "in hole 1, peg 2 in hole 2, and so on. Turn a peg over and push it in with its handle up.")
+            notes.append(i18n.t("engine.fit_strip.note_numbered"))
     if len(pegs) == 1:
-        notes.append("There is one peg for all the holes: try it in each hole, starting with number 1.")
+        notes.append(i18n.t("engine.fit_strip.one_peg"))
 
     bar, rows, (length, width, top) = _bar(holes, wall, th, te)
     # Laid out: the bar first, the pegs in rows under it, each flat on z = 0.

@@ -5,6 +5,7 @@ if the diagnostics actually changed, so the report reflects real fixes.
 import numpy as np
 import trimesh
 
+from engine import i18n
 from engine.mesh_analysis import analyze_mesh, compare_analyses
 from engine.orientation import fix_orientation, wrong_way_faces
 
@@ -25,6 +26,27 @@ try:
     HAS_MESHFIX = True
 except ImportError:
     HAS_MESHFIX = False
+
+
+def _t(key: str, **params) -> str:
+    return i18n.t(f"engine.repair.{key}", **params)
+
+
+def _int(n) -> str:
+    """A count as the English has always written it here (no thousands comma); grouped in another language."""
+    return str(n) if i18n.language() == "en" else i18n.number(n)
+
+
+def _fix(stage: str, description: str) -> dict:
+    """One fix: `stage` is its name in code (compared, and read by the self-test); `title`
+    is that name in the person's language, as the Repair panel shows it."""
+    return {"stage": stage, "title": _t("stage." + stage.lower()), "description": description}
+
+
+def _sentence(parts) -> str:
+    """Parts joined into one sentence with a capital: str.capitalize() without lowering the rest."""
+    text = ", ".join(parts)
+    return text[:1].upper() + text[1:]
 
 
 def quick_stats(mesh: trimesh.Trimesh) -> dict:
@@ -114,7 +136,7 @@ def repair_mesh(mesh: trimesh.Trimesh, strict_watertight: bool = True, voxel_pit
     for p in range(max_passes):
         passes += 1
         if p:
-            log(f"Repair pass {p + 1}: problems remain, running the pipeline again")
+            log(_t("log.pass", n=p + 1))
         prev_faces, prev_verts = len(work.faces), len(work.vertices)
         work, pass_fixes, pass_method = _repair_pass(work, strict_watertight, voxel_pitch, log)
         fixes.extend(pass_fixes)
@@ -134,19 +156,18 @@ def repair_mesh(mesh: trimesh.Trimesh, strict_watertight: bool = True, voxel_pit
     if after["stats"]["sliver_faces"] > before["stats"]["sliver_faces"]:
         try:
             from engine.mesh_cleanup import fix_slivers
-            log("The repair left a few thin triangles behind; merging them away")
+            log(_t("log.slivers_left"))
             tidied, _ = fix_slivers(work, log=log)
             check = analyze_mesh(tidied)
             serious = lambda a: sorted(i["id"] for i in a["issues"] if i["severity"] != "info")
             if (check["stats"]["sliver_faces"] < after["stats"]["sliver_faces"]
                     and serious(check) == serious(after)
                     and check["stats"]["is_watertight"] == after["stats"]["is_watertight"]):
-                fixes.append({"stage": "slivers",
-                              "description": f"Merged {after['stats']['sliver_faces'] - check['stats']['sliver_faces']} "
-                                             "thin triangles left by the repair"})
+                merged = after['stats']['sliver_faces'] - check['stats']['sliver_faces']
+                fixes.append(_fix("slivers", _t("fix.slivers", count=merged, n=_int(merged))))
                 work, after = tidied, check
         except Exception as exc:
-            log(f"Sliver tidy after repair skipped: {exc}", "warn")
+            log(_t("log.slivers_skipped", error=exc), "warn")
 
     report = {
         "before": before,
@@ -162,7 +183,7 @@ def repair_mesh(mesh: trimesh.Trimesh, strict_watertight: bool = True, voxel_pit
         "final_faces": after["stats"]["face_count"],
         "initial_watertight": before["stats"]["is_watertight"],
         "repaired_watertight": after["stats"]["is_watertight"],
-        "steps_applied": [f"{f['stage']}: {f['description']}" for f in fixes],
+        "steps_applied": [f"{f['title']}: {f['description']}" for f in fixes],
     }
     return work, report
 
@@ -177,7 +198,7 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
         return quick_stats(work)
 
     # Stage 1: remove junk geometry
-    log("Stage 1: removing degenerate and duplicate geometry")
+    log(_t("log.stage1"))
     s = snapshot()
     work.update_faces(work.nondegenerate_faces())
     work.update_faces(work.unique_faces())
@@ -189,41 +210,39 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
     if removed_faces or merged:
         parts = []
         if removed_faces:
-            parts.append(f"removed {removed_faces} degenerate/duplicate triangles")
+            parts.append(_t("fix.removed_faces", count=removed_faces, n=_int(removed_faces)))
         if merged:
-            parts.append(f"merged {merged} duplicate or unused vertices")
-        fixes.append({"stage": "Cleanup", "description": ", ".join(parts).capitalize()})
+            parts.append(_t("fix.merged_vertices", count=merged, n=_int(merged)))
+        fixes.append(_fix("Cleanup", _sentence(parts)))
 
     # Stage 2: orientation
-    log("Stage 2: unifying face orientation")
+    log(_t("log.stage2"))
     s = snapshot()
     wrong_way = int(wrong_way_faces(work).sum()) if not s["is_winding_consistent"] else 0
     trimesh.repair.fix_normals(work)                    # the whole model, as before
     pieces = fix_orientation(work)["inside_out_pieces"]  # then piece by piece
     n = snapshot()
     if not s["is_winding_consistent"] and n["is_winding_consistent"]:
-        fixes.append({"stage": "Orientation",
-                      "description": (f"Turned {wrong_way:,} wrong-way faces round so all normals agree" if wrong_way
-                                      else "Unified face winding so all normals agree")})
+        fixes.append(_fix("Orientation", _t("fix.turned_faces", count=wrong_way, n=i18n.number(wrong_way)) if wrong_way
+                          else _t("fix.unified")))
     if s["inverted_normals"] and not n["inverted_normals"]:
-        fixes.append({"stage": "Orientation", "description": "Flipped inside-out mesh to point normals outward"})
+        fixes.append(_fix("Orientation", _t("fix.flipped")))
     elif pieces:
-        fixes.append({"stage": "Orientation",
-                      "description": f"Turned {pieces} inside-out piece{'s' if pieces != 1 else ''} the right way out"})
+        fixes.append(_fix("Orientation", _t("fix.pieces", count=pieces, n=_int(pieces))))
 
     # Stage 3: hole filling (trimesh, small holes only)
     if not work.is_watertight:
-        log("Stage 3: filling small holes")
+        log(_t("log.stage3"))
         s = snapshot()
         try:
             trimesh.repair.fill_holes(work)
         except Exception as e:
-            log(f"Trimesh hole filling skipped: {e}", "debug")
+            log(_t("log.fill_skipped", error=e), "debug")
         n = snapshot()
         if s["boundary_edges"] > n["boundary_edges"]:
             closed = analyze_mesh(mesh)["stats"]["holes"] - analyze_mesh(work)["stats"]["holes"] if n["boundary_edges"] else None
-            desc = f"Closed {closed} small hole(s) with new triangles" if closed else "Closed all small holes with new triangles"
-            fixes.append({"stage": "Holes", "description": desc})
+            desc = _t("fix.closed_some", count=closed, n=_int(closed)) if closed else _t("fix.closed_all")
+            fixes.append(_fix("Holes", desc))
 
     # Stage 4b: PyMeshLab for non-manifold edges and larger holes. A model with only a few
     # such defects tries it first: on a 5M-face figure MeshFix took 277 s for one open edge and
@@ -231,7 +250,7 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
     # runs only if the model is still not sound.
     def meshlab_stage():
         nonlocal work, method
-        log("Stage 4: MeshLab non-manifold repair and hole closing")
+        log(_t("log.stage4_meshlab"))
         s = snapshot()
         try:
             ms = ml.MeshSet()
@@ -254,13 +273,15 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
                     trimesh.repair.fix_normals(work)
                     desc = []
                     if s["nonmanifold_edges"] > cand_stats["nonmanifold_edges"]:
-                        desc.append(f"repaired {s['nonmanifold_edges'] - cand_stats['nonmanifold_edges']} non-manifold edges")
+                        gone = s['nonmanifold_edges'] - cand_stats['nonmanifold_edges']
+                        desc.append(_t("fix.repaired_nonmanifold", count=gone, n=_int(gone)))
                     if s["boundary_edges"] > cand_stats["boundary_edges"]:
-                        desc.append(f"closed larger holes ({s['boundary_edges']} → {cand_stats['boundary_edges']} open edges)")
-                    fixes.append({"stage": "Topology", "description": (", ".join(desc) or "Repaired mesh topology").capitalize()})
+                        desc.append(_t("fix.closed_larger", count=cand_stats['boundary_edges'],
+                                       before=_int(s['boundary_edges']), after=_int(cand_stats['boundary_edges'])))
+                    fixes.append(_fix("Topology", _sentence(desc) if desc else _t("fix.topology")))
                     method = "meshlab"
         except Exception as e:
-            log(f"MeshLab topology repair skipped: {e}", "warn")
+            log(_t("log.meshlab_skipped", error=e), "warn")
 
     tried = None                                      # the model as MeshLab left it
     if not _healthy(work) and HAS_PYMESHLAB:
@@ -271,7 +292,7 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
 
     # Stage 4a: MeshFix (Attene) — strongest single-shell hole / self-intersection repair
     if not _healthy(work) and HAS_MESHFIX:
-        log("Stage 4: MeshFix hole filling and self-intersection repair")
+        log(_t("log.stage4_meshfix"))
         s = snapshot()
         try:
             mf = pymeshfix.MeshFix(np.asarray(work.vertices, dtype=np.float64), np.asarray(work.faces, dtype=np.int32))
@@ -286,13 +307,15 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
                     trimesh.repair.fix_normals(work)
                     parts = []
                     if s["boundary_edges"] > n["boundary_edges"]:
-                        parts.append(f"closed open boundaries ({s['boundary_edges']} → {n['boundary_edges']} open edges)")
+                        parts.append(_t("fix.closed_boundaries", count=n['boundary_edges'],
+                                        before=_int(s['boundary_edges']), after=_int(n['boundary_edges'])))
                     if s["nonmanifold_edges"] > n["nonmanifold_edges"]:
-                        parts.append(f"removed {s['nonmanifold_edges'] - n['nonmanifold_edges']} non-manifold edges")
-                    fixes.append({"stage": "MeshFix", "description": (", ".join(parts) or "Repaired surface").capitalize()})
+                        gone = s['nonmanifold_edges'] - n['nonmanifold_edges']
+                        parts.append(_t("fix.removed_nonmanifold", count=gone, n=_int(gone)))
+                    fixes.append(_fix("MeshFix", _sentence(parts) if parts else _t("fix.surface")))
                     method = "meshfix"
         except Exception as e:
-            log(f"MeshFix skipped: {e}", "warn")
+            log(_t("log.meshfix_skipped", error=e), "warn")
 
     # Again after MeshFix, unless MeshFix left the model exactly as MeshLab already had it.
     if not _healthy(work) and HAS_PYMESHLAB and (tried is None or work is not tried):
@@ -300,7 +323,7 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
 
     # Stage 5: Manifold3D solid reconstruction
     if not _healthy(work) and HAS_MANIFOLD:
-        log("Stage 5: Manifold3D solid reconstruction")
+        log(_t("log.stage5"))
         try:
             m_obj = m3d.Manifold(m3d.Mesh(vert_properties=np.asarray(work.vertices, dtype=np.float32),
                                           tri_verts=np.asarray(work.faces, dtype=np.uint32)))
@@ -309,14 +332,14 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
             if len(cand.faces) > 0 and cand.is_watertight:
                 work = cand
                 trimesh.repair.fix_normals(work)
-                fixes.append({"stage": "Solidify", "description": "Rebuilt the surface as a guaranteed manifold solid"})
+                fixes.append(_fix("Solidify", _t("fix.solidify")))
                 method = "manifold3d"
         except Exception as e:
-            log(f"Manifold3D solid reconstruction skipped: {e}", "warn")
+            log(_t("log.manifold_skipped", error=e), "warn")
 
     # Stage 6: voxel remesh — last resort, changes geometry detail
     if strict_watertight and not work.is_watertight:
-        log("Stage 6: voxel remesh (last resort, detail will be smoothed)", "warn")
+        log(_t("log.stage6"), "warn")
         try:
             extents = work.extents
             max_extent = float(max(extents)) if len(extents) and max(extents) > 0 else 100.0
@@ -325,18 +348,17 @@ def _repair_pass(mesh: trimesh.Trimesh, strict_watertight: bool, voxel_pitch: fl
             if len(cand.faces) > 0:
                 cand.fix_normals()
                 work = cand
-                fixes.append({"stage": "Remesh",
-                              "description": f"Rebuilt the whole surface from a solid voxel grid ({round(pitch, 3)} mm cells). Fine detail is smoothed."})
+                cell = str(round(pitch, 3))
+                fixes.append(_fix("Remesh", _t("fix.remesh", mm=cell if i18n.language() == "en" else cell.replace(".", ","))))
                 method = "voxel_remesh"
         except Exception as e:
-            log(f"Voxel remesh unavailable: {e}", "error")
+            log(_t("log.voxel_unavailable", error=e), "error")
 
     # The heavier stages rebuild the surface and orient it as a whole; a piece of
     # several can still come out inside out, so the last word is piece by piece.
     trimesh.repair.fix_normals(work)
     late = fix_orientation(work)
     if late["inside_out_pieces"] and not any(f["stage"] == "Orientation" for f in fixes):
-        fixes.append({"stage": "Orientation",
-                      "description": f"Turned {late['inside_out_pieces']} inside-out piece"
-                                     f"{'s' if late['inside_out_pieces'] != 1 else ''} the right way out"})
+        fixes.append(_fix("Orientation", _t("fix.pieces", count=late['inside_out_pieces'],
+                                            n=_int(late['inside_out_pieces']))))
     return work, fixes, method

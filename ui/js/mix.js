@@ -1950,22 +1950,27 @@
            before saving, and what. A Full colour paint is a list of mixes, not of spools:
            a plain 3MF would want one spool per colour, and refuses more than `max` of
            them (engine/service.py export_model_file). `error` is the engine's answer when
-           it refused anyway ("This model has 41 colours, more than the 32 filaments…"),
-           so the same question is asked whichever way the refusal came.
+           it refused anyway, so the same question is asked whichever way the refusal came.
+           The refusal is known by its `code` (engine/service.py's id, ending
+           ".too_many_colours", or ".too_many_filaments") and its numbers by `params`
+           ({count or colours, most}), never by its words, which are in the person's
+           language; any other failure (`error` without that code) is shown as it is.
            Returns {ask: false} or {ask: true, kind: 'full' | 'over', colours, max, title,
            body: [plain-text paragraphs], actions: [{id, label, primary}]}, where id is
            'full' (Export full colour), 'reduce' (Reduce to `max` colours), 'plain' (save
            the plain 3MF anyway) or 'cancel'. */
-        exportAsk({ format = '', paint = null, error = '', max = 32 } = {}) {
+        exportAsk({ format = '', paint = null, error = '', code = '', params = null, max = 32 } = {}) {
             const no = { ask: false };
             const said = String(error || '');
-            const refused = /more than the (\d+) filaments/i.exec(said);
-            if (said && !refused) return no;                    // another failure: shown as it is
+            const refused = /\.too_many_(colours|filaments)$/.test(String(code || ''));
+            if ((said || code) && !refused) return no;          // another failure: shown as it is
             if (!refused && String(format).toLowerCase() !== '3mf') return no;
             const list = paint && typeof paint === 'object' && Array.isArray(paint.palette) ? paint.palette : [];
-            const counted = /has (\d+) colours/i.exec(said);
-            const top = refused ? Number(refused[1]) || max : max;
-            const n = counted ? Number(counted[1]) : list.length;
+            const told = refused && params && typeof params === 'object' ? params : {};
+            const most = Math.round(Number(told.most));
+            const counted = Math.round(Number(told.colours != null ? told.colours : told.count));
+            const top = refused && most > 0 ? most : max;
+            const n = refused && counted > 0 ? counted : list.length;
             // Refused with no paint known here (the panel had not caught up): the engine
             // only refuses a paint that is too big for filaments, which is Full colour's.
             const full = logic.isFull(paint) || (!!refused && !paint);
@@ -1978,10 +1983,11 @@
                     actions: [{ id: 'reduce', label: t('mix.ask.reduce', { top }), primary: true },
                         { id: 'cancel', label: t('common.cancel') }] };
             }
+            // In the person's language (inkName), and a one-word name in lower case mid-sentence.
             const names = (paint && Array.isArray(paint.inks) ? paint.inks : [])
-                .map(i => String((i && i.name) || '').trim())
-                .filter(Boolean)
-                .map(s => (/^[A-Za-z]+$/.test(s) ? s.toLowerCase() : s));
+                .filter(i => String((i && i.name) || '').trim())
+                .map(i => logic.inkName(i))
+                .map(s => (/^\p{L}+$/u.test(s) ? s.toLowerCase() : s));
             const lead = names.length >= MIN_INKS
                 ? t('mix.ask.full_lead_inks', { count: n, inks: t('mix.and_list', { first: names.slice(0, -1).join(', '), last: names[names.length - 1] }) })
                 : t('mix.ask.full_lead', { count: n });

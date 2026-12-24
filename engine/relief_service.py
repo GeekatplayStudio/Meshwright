@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from engine import colour_words as CW
+from engine import i18n
 from engine import relief as R
 from engine import validation as V
 
@@ -23,7 +25,7 @@ class ReliefMixin:
         if kept is not None and kept[0] is st.mesh and kept[1] == steep_deg:
             return kept[2]
         self._relief_cache = None                 # let the old one go before the new one is built
-        with self._job("colours", "Finding raised and carved details", faces=len(st.mesh.faces)):
+        with self._job("colours", i18n.t("engine.relief_service.job_find"), faces=len(st.mesh.faces)):
             mesh = st.mesh
             found = R.analyse(mesh.vertices, mesh.faces, mesh.face_adjacency, steep_deg,
                               centres=mesh.triangles_center, normals=mesh.face_normals, areas=mesh.area_faces)
@@ -63,17 +65,20 @@ class ReliefMixin:
                 pick = keep & (found.kind == kind)
                 out[name] = {"details": int(pick.sum()), "faces": int(found.faces[pick].sum()),
                              "share": round(float(found.area[pick].sum()) / total, 4)}
-            what = f" mostly filament {only}" if only else ""
-            self.log(f"{out['raised']['details']:,} raised and {out['carved']['details']:,} carved details{what}", "ok")
+            words = dict(raised=CW.num(out['raised']['details'], ","), carved=CW.num(out['carved']['details'], ","),
+                         count=out['carved']['details'])
+            self.log(i18n.t("engine.relief_service.found_in", slot=only, **words) if only
+                     else i18n.t("engine.relief_service.found", **words), "ok")
             return {"success": True, "state_id": st.id, "steep_deg": steep, "only_slot": only, **out}
 
-    def _paint_step(self, st, slots, hand, operation: str, detail: dict, message: str) -> dict:
+    def _paint_step(self, st, slots, hand, operation: str, detail: dict, message: str, **words) -> dict:
+        """`message` is the id of the log line, told the faces changed as {faces} (and `count`)."""
         changed = int((slots != st.paint["slots"]).sum())
         if not changed:
             return None
         new = self._push_paint(st, self._measured(st, dict(st.paint, slots=slots, hand=hand)), operation,
                                dict(detail, faces=changed))
-        self.log(message.format(changed=changed), "ok")
+        self.log(i18n.t(message, faces=CW.num(changed, ","), count=changed, **words), "ok")
         out = self._result(new)
         out["repainted"] = changed
         return out
@@ -97,7 +102,7 @@ class ReliefMixin:
             raised = self._slot_or_none(st, raised_slot, "raised_slot")
             carved = self._slot_or_none(st, carved_slot, "carved_slot")
             if not raised and not carved:
-                _fail("Choose a filament for the raised details, the carved ones, or both.")
+                _fail(i18n.t("engine.relief_service.choose_filament"))
             steep = self._steep(steep_deg)
             only = self._slot_or_none(st, only_slot, "only_slot")
             smallest = int(V.number(smallest, "smallest", 1, 100_000, 12))
@@ -117,9 +122,9 @@ class ReliefMixin:
             hand[mask & (slots != before)] = 1
             pieces = int(np.count_nonzero(target))
             out = self._paint_step(st, slots, hand, "colour_details", {"raised": raised, "carved": carved},
-                                   f"{{changed:,}} faces on {pieces:,} details repainted")
+                                   "engine.relief_service.repainted", details=CW.num(pieces, ","))
             if out is None:
-                return self._unchanged(st, "No detail matched, or every one is that filament already.")
+                return self._unchanged(st, i18n.t("engine.relief_service.none_matched"))
             # What a click on a detail goes back to, and what it puts on. A click is taken
             # only on the paint this made, or one a click made from it (Undo and Redo among
             # them included): after any other change of paint, its filament numbers and
@@ -141,18 +146,18 @@ class ReliefMixin:
             session = getattr(self, "_detail_session", None)
             if (not session or session["mesh"] is not st.mesh or st.id not in session["states"]
                     or len(st.paint["palette"]) != session["filaments"]):
-                _fail("Colour the details first, then click one to leave it out or put it back.")
+                _fail(i18n.t("engine.relief_service.colour_first"))
             found = session["relief"]
             face = int(self._centres(st).query(self._points(point)[:1], k=1)[1][0])
             piece = int(found.segment[face])
             if found.parent[piece] < 0:
-                return self._unchanged(st, "That is the body, not a detail on it.")
+                return self._unchanged(st, i18n.t("engine.relief_service.is_body"))
             if not R.details(found, smallest=1)[piece]:
-                return self._unchanged(st, "That is a part of the figure, not a detail on it.")
+                return self._unchanged(st, i18n.t("engine.relief_service.is_part"))
             colour = session["carved"] if found.kind[piece] == -1 else session["raised"]
             colour = int(colour or session["raised"] or session["carved"])
             if not 1 <= colour <= len(st.paint["palette"]):
-                _fail("Colour the details again: the filaments have changed since.")
+                _fail(i18n.t("engine.relief_service.colour_again"))
             mask = found.segment == piece
             slots = st.paint["slots"].copy()
             hand = st.paint["hand"].copy() if "hand" in st.paint else np.zeros(len(slots), dtype=np.uint8)
@@ -162,14 +167,14 @@ class ReliefMixin:
                 slots[mask] = before[mask]
                 old_hand = session["hand"]
                 hand[mask] = old_hand[mask] if old_hand is not None and len(old_hand) == len(hand) else 0
-                message, operation = "{changed:,} faces of that detail put back as before", "leave_detail"
+                message, operation = "engine.relief_service.put_back", "leave_detail"
             else:
                 slots[mask] = colour
                 hand[mask] = 1
-                message, operation = f"{{changed:,}} faces of that detail now filament {colour}", "add_detail"
-            out = self._paint_step(st, slots, hand, operation, {"slot": int(colour)}, message)
+                message, operation = "engine.relief_service.now_filament", "add_detail"
+            out = self._paint_step(st, slots, hand, operation, {"slot": int(colour)}, message, slot=colour)
             if out is None:
-                return self._unchanged(st, "That detail is the same either way.")
+                return self._unchanged(st, i18n.t("engine.relief_service.same_either_way"))
             session["states"].add(self.current.id)
             out["left_out"] = coloured
             return out
@@ -192,16 +197,16 @@ class ReliefMixin:
             sides = V.boolean(sides, True)
             steep = self._steep(steep_deg)
             found = self._relief(st, steep) if follow else None
-            with self._job("colours", "Fixing stray colours", faces=len(st.mesh.faces)):
+            with self._job("colours", i18n.t("engine.relief_service.job_stray"), faces=len(st.mesh.faces)):
                 slots, stats = R.fix_strays(st.mesh.face_adjacency, st.paint["slots"], max_faces, found,
                                             sides=sides and follow, areas=st.mesh.area_faces)
             # Like Tidy: a repair, not a choice made by hand, so the hand layer stays as it was.
             hand = st.paint["hand"] if "hand" in st.paint else np.zeros(len(slots), dtype=np.uint8)
             out = self._paint_step(st, slots, hand, "fix_stray_colours",
                                    {"max_faces": max_faces, "follow_shape": follow, "sides": sides and follow},
-                                   f"{{changed:,}} faces in stray patches of up to {max_faces:,} triangles"
-                                   + (" and on detail sides" if sides and follow else "") + " repainted")
+                                   "engine.relief_service.stray_sides" if sides and follow
+                                   else "engine.relief_service.stray", most=CW.num(max_faces, ","))
             if out is None:
-                return self._unchanged(st, f"No stray patches of up to {max_faces:,} triangles were found.")
+                return self._unchanged(st, i18n.t("engine.relief_service.no_stray", most=CW.num(max_faces, ","), count=max_faces))
             out["stray"] = stats
             return out

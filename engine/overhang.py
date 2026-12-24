@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from engine import i18n
+
 # Below this many degrees from the horizontal, a surface facing down needs support.
 THRESHOLD_DEG = {"fdm": 45.0, "resin": 30.0}
 MIN_THRESHOLD_DEG, MAX_THRESHOLD_DEG = 5.0, 85.0
@@ -55,7 +57,7 @@ def unit(vector) -> np.ndarray:
     v = np.asarray(vector, dtype=np.float64).reshape(3)
     n = float(np.linalg.norm(v))
     if not np.isfinite(n) or n < 1e-12:
-        raise ValueError("The up direction must be three numbers, not all zero, such as [0, 0, 1].")
+        raise ValueError(i18n.t("engine.overhang.bad_up"))
     return v / n
 
 

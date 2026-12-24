@@ -689,14 +689,20 @@ test('the printer sent is the one chosen in Print check; no printer is not a fau
     assert.equal(logic.printerArg({}), '');
     assert.notEqual(logic.fitKey('t1#state #2', 'a'), logic.fitKey('t1#state #2', 'b'), 'another printer is asked again');
     assert.notEqual(logic.fitKey('t1#state #2', 'a'), logic.fitKey('t1#state #3', 'a'), 'another state is asked again');
-    assert.equal(logic.needsPrinter('Choose your printer in Print check first, so Meshwright knows the size of its plate.'), true);
-    assert.equal(logic.needsPrinter('The model has no size to fit.'), false);
+    // Told apart by the engine's code, not its words (which are in the person's language).
+    const noPrinter = { success: false, error_code: 'engine.fit_plate.no_printer',
+        error: 'Choose your printer in Print check first, so Meshwright knows the size of its plate. '
+            + 'A printer not in the list: type its build size.' };
+    assert.equal(logic.needsPrinter(noPrinter), true);
+    assert.equal(logic.needsPrinter({ success: false, error: 'Choose your printer in Print check first.' }), false,
+        'the words alone do not count');
+    assert.equal(logic.needsPrinter({ success: false, error: 'The model has no size to fit.' }), false);
     assert.equal(logic.needsPrinter(null), false);
-    // The window has no box for a build size: that part of the engine's words is left out.
-    assert.equal(logic.printerLine('Choose your printer in Print check first, so Meshwright knows the size of its '
-        + 'plate. A printer not in the list: type its build size.'),
-    'Choose your printer in Print check first, so Meshwright knows the size of its plate.');
-    assert.equal(logic.printerLine('Choose your printer in Print check first.'), 'Choose your printer in Print check first.');
+    // The window has no box for a build size: it says the refusal without that part.
+    assert.equal(logic.printerLine(noPrinter),
+        'Choose your printer in Print check first, so Meshwright knows the size of its plate.');
+    assert.equal(logic.printerLine({ success: false, error: 'The model has no size to fit. ' }), 'The model has no size to fit.');
+    assert.equal(logic.printerLine(null), '');
 });
 
 test('what Cut to fit and Lay out did is said in plain words, with what Undo does', () => {

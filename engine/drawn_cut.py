@@ -46,13 +46,14 @@ from engine import connectors as CON
 from engine import curved_face as FACE
 from engine import cut as CUT
 from engine import cut_main as CM
+from engine import i18n
 from engine import drawn_loop as LOOP
 from engine import drawn_shells as DS
 from engine import joint_tab as TAB
 from engine import posable as POSE
 
 KINDS = ("tab",) + CON.KINDS
-WORD = {"tab": "tab", "pin": "pin", "dowel": "dowel", "snap": "snap pin", "ball": "ball"}
+WORD = {"tab": "tab", "pin": "pin", "dowel": "dowel", "snap": "snap pin", "ball": "ball"}    # the engine's names
 DEPTH_MOST_MM = 100.0            # as a cut with pins takes today
 CLEARANCE_MOST_MM = 1.0
 # Two cut faces nearer than this leave a sheet no printer makes, and one that touches another
@@ -66,6 +67,27 @@ COLLIDE_FACES = 6_000_000        # past this the check that parts stand clear is
 
 def problem(code: str, message: str, joint_id=None, level: str = "stop") -> dict:
     return {"level": level, "code": code, "message": message, "joint_id": joint_id}
+
+
+# A joint by its kind, or by the name the engine gives it ("snap pin", "ball joint"), in the form
+# a sentence needs: "nom", "cap" (opening a sentence), "gen", "acc", "ins". English has one form of
+# each, so every English sentence reads as it always has; Russian declines them.
+_SLUG = {"snap pin": "snap", "ball joint": "ball_joint", "posable ball": "posable"}
+
+
+def _w(kind: str, form: str = "nom") -> str:
+    return i18n.t(f"engine.drawn_cut.word.{_SLUG.get(kind, kind)}.{form}")
+
+
+# Said where they are read (module __getattr__), so they are in the language of that moment.
+_SAID = {"MAY_BE_FOLDED": "engine.drawn_cut.may_be_folded", "TAB_NARROW": "engine.drawn_cut.tab_narrow",
+         "ONE_PIN": "engine.drawn_cut.one_pin"}
+
+
+def __getattr__(name):
+    if name in _SAID:
+        return i18n.t(_SAID[name])
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class HeldPart(CUT.CutError):
@@ -275,9 +297,8 @@ class Section:
         s = np.sign(d).astype(np.int8)
         if not (s > 0).any() or not (s < 0).any():
             if surface is not None:
-                raise FACE.LoopError(FACE.NOT_ROUND)
-            raise CUT.Misses("The cut plane misses the model: move it so it passes through the model, then cut "
-                             "again.")
+                raise FACE.LoopError(i18n.t(FACE.NOT_ROUND))
+            raise CUT.Misses(i18n.t(CUT.MISSES))
         # One byte a corner, so a million faces are sorted into above, below and at the plane at once.
         code = np.where(s > 0, 1, np.where(s < 0, 2, 4)).astype(np.uint8)
         any_of = code[F[:, 0]] | code[F[:, 1]] | code[F[:, 2]]
@@ -290,10 +311,9 @@ class Section:
                 place = CM.place(model, at_plane, s, d, n, self.at) if scope == "main" else \
                     CUT._place(V, sub, s, d, n, self.at if surface is None else surface.loop[0])
             except CUT.Misses as why:
-                raise (why if surface is None else FACE.LoopError(FACE.NOT_ROUND)) from why
+                raise (why if surface is None else FACE.LoopError(i18n.t(FACE.NOT_ROUND))) from why
             if place is None:
-                raise CUT.Misses("The cut plane only touches the model: move it so it passes through, then cut "
-                                 "again.")
+                raise CUT.Misses(i18n.t(CUT.ONLY_TOUCHES_SHORT))
             only, corners, self.places, raised = place
             corners &= s == 0
         else:
@@ -310,7 +330,7 @@ class Section:
         loops = CUT._loops(F2[side < 0], on)
         CUT._loops(F2[side > 0], on)                     # the other part's face must close as well
         if not loops:
-            raise CUT.Misses("The cut plane only touches the model: move it so it passes through, then cut again.")
+            raise CUT.Misses(i18n.t(CUT.ONLY_TOUCHES_SHORT))
         self._pieces = (V2, F2[on[F2].any(axis=1)], side[on[F2].any(axis=1)])
         self.loops = [V2[lp] for lp in loops]
         self.rings = [self.flat(V2[lp[::-1]]) for lp in loops]
@@ -322,7 +342,7 @@ class Section:
             if CON._area(hole) < 0 and (not any(CON._inside(hole[:1], *CON._edges([r]))[0] for r in outlines)
                                         or any(CUT._cross(hole, np.roll(hole, -1, axis=0), r, np.roll(r, -1, axis=0))
                                                for r in outlines)):
-                raise CUT.CutError(CUT.RUN_THROUGH)
+                raise CUT.CutError(i18n.t(CUT.RUN_THROUGH))
         self.groups = CON.outline_groups(self.rings)
         self.cap = V2[CUT._cap(V2, loops, n)] if surface is None else self._sheet_cap()
         if surface is not None:
@@ -376,21 +396,17 @@ class Section:
         k = int(np.argmax(off))
         if off[k] > max(0.1, 0.004 * surface.size):
             # One point off the limb bends the face all round, so the furthest off can be another one.
-            raise FACE.LoopError(f"This loop does not follow one part of the model all the way. Look at point {k + 1}, "
-                                 "and at any point you have just moved: each has to be on the same limb, in order "
-                                 "round it.")
+            raise FACE.LoopError(i18n.t("engine.drawn_cut.loop_off_limb", n=k + 1))
         # Along the skin instead of through it: a patch on one side, with no limb inside.
         t = self.model.V[self.model.F[self.crossed]]
         skin = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         size = np.linalg.norm(skin, axis=1)
         grazes = np.abs(skin @ self.n) > 0.95 * size     # under 18 degrees between the two
         if size[grazes].sum() > 0.5 * size.sum():
-            raise FACE.LoopError("This loop lies on one side of the model, so the cut would only shave the surface. Turn "
-                                 "the model as you click, so the points go right round the limb.")
+            raise FACE.LoopError(i18n.t("engine.drawn_cut.loop_one_side"))
         far = FACE.outside(surface.ring, self.flat(ring))
         if far.max() > 0.3 * surface.size:
-            return ["The cut goes on round a side where no point was clicked. Look at it there, and add a point to "
-                    "move it."]
+            return [i18n.t("engine.drawn_cut.loop_unclicked_side")]
         return []
 
     def _sheet_cap(self) -> np.ndarray:
@@ -404,8 +420,7 @@ class Section:
         """
         whole = [self.flat(r[::-1]) for r in self.loops]
         if sum(CON._area(r) for r in whole) <= 0:
-            raise CUT.OpenAtCut("The model's surface faces inwards where the cut goes, so the cut face cannot be "
-                                "closed the right way round. Run Repair first, then cut again.")
+            raise CUT.OpenAtCut(i18n.t(CUT.FACES_INWARDS), reason="inwards")
         area = sum(max(CON._area(r), 0.0) for r in whole)
         spacing = FACE.spacing_for(self.surface.size, area, 2000)
         for room in (400, 200, 100):                     # corners of the outlines, and again as many round the pads
@@ -844,10 +859,11 @@ class Joint:
         return FACE.Pad(self.surface, outline, (self.x, self.y), self.settings.wall, gap).ok
 
     def _edge_words(self, gap: float, smaller: str) -> str:
+        """`smaller`: "smaller" or "narrower", which way to make it."""
         if self.surface is None or gap < self.settings.wall + FACE.PAD_SPARE_MM:
-            return f"This {self.word} is too close to the edge. Move it in, or make it {smaller}."
-        return (f"The cut curves too much round this {self.word} to give it a level place to stand. Make it smaller, or move "
-                "it to where the cut is flatter.")
+            return i18n.t("engine.drawn_cut.too_close_edge", word=_w(self.kind),
+                          smaller=i18n.t(f"engine.drawn_cut.make_{smaller}"))
+        return i18n.t("engine.drawn_cut.curves_round", word=_w(self.kind, "gen"))
 
     # does it fit
     def settle(self, rooms):
@@ -856,34 +872,34 @@ class Joint:
         ({-1, +1}: within and within_box). Every problem is kept, with what to do.
         """
         if not np.isfinite(self.clearance) or not 0.0 <= self.clearance <= CLEARANCE_MOST_MM:
-            self.stop("joint_size", f"Choose a clearance from 0 to {CLEARANCE_MOST_MM:g} mm on each side, or leave it "
-                                    "empty.")
+            self.stop("joint_size", i18n.t("engine.drawn_cut.clearance_range", most=CUT.num(CLEARANCE_MOST_MM)))
             self.clearance = float(self.settings.clearance[self.kind])
         self._settle_tab(rooms) if self.kind == "tab" else self._settle_round(rooms)
 
     def _outside(self) -> bool:
         if self.region is None:
-            self.stop("pin_edge", f"This {self.word} is not on the cut face. Move it in.")
+            self.stop("pin_edge", i18n.t("engine.drawn_cut.not_on_face", word=_w(self.kind)))
             return True
         if self.surface is not None and len(_regions(self.section.groups, (self.x, self.y))) > 1:
-            self.stop("pin_edge", f"Two pieces of the model overlap under this {self.word}, so it cannot be made on a "
-                                  "curved cut. Join the pieces first (Weld pieces), or choose No join.")
+            self.stop("pin_edge", i18n.t("engine.drawn_cut.overlap_under", word=_w(self.kind, "ins")))
             return True
         return False
 
     def _between_limits(self, value, limits, what) -> bool:
         if limits[0] - 1e-9 <= value <= limits[1] + 1e-9:
             return True
-        self.stop("joint_size", f"Choose a {self.word} from {limits[0]:g} to {limits[1]:g} mm {what}.")
+        # `what`: "wide", "thick" or "across"
+        self.stop("joint_size", i18n.t(f"engine.drawn_cut.size_{what}", word=_w(self.kind, "acc"),
+                                       low=CUT.num(limits[0]), high=CUT.num(limits[1])))
         return False
 
     def _too_deep(self, most, least):
         if most >= least - 1e-9:
-            self.stop("pin_deep", f"There is not enough material behind this {self.word}. Make it shorter: up to "
-                                  f"{np.floor(most * 10 + 1e-6) / 10:g} mm fits here.")
+            self.stop("pin_deep", i18n.t("engine.drawn_cut.deep_up_to", word=_w(self.kind, "ins"),
+                                         most=CUT.num(np.floor(most * 10 + 1e-6) / 10)))
         else:
-            self.stop("pin_deep", f"There is not enough material behind this {self.word}, even at its shortest "
-                                  f"({least:g} mm). Move it, or move the cut to a thicker place.")
+            self.stop("pin_deep", i18n.t("engine.drawn_cut.deep_even_shortest", word=_w(self.kind, "ins"),
+                                         least=CUT.num(least)))
 
     def _settle_tab(self, rooms):
         s, wall, c, tech = self.section, self.settings.wall, self.clearance, self.settings.technology
@@ -927,9 +943,9 @@ class Joint:
                 if not at_edge:
                     self._too_deep(most, least)
         elif typed_depth < least - 1e-9 or typed_depth > TAB.DEPTH_MM[1]:
-            self.stop("joint_size", f"Choose a tab from {least:g} to {TAB.DEPTH_MM[1]:g} mm deep"
-                                    + (", or turn its click off to make it shorter." if self.ridge and least
-                                       > TAB.DEPTH_MM[0] and typed_depth < least else "."))
+            click = self.ridge and least > TAB.DEPTH_MM[0] and typed_depth < least
+            self.stop("joint_size", i18n.t("engine.drawn_cut.tab_depth_click" if click else "engine.drawn_cut.tab_depth",
+                                           least=CUT.num(least), most=CUT.num(TAB.DEPTH_MM[1])))
         elif not at_edge and typed_depth > most + 1e-9:
             self._too_deep(most, least)
 
@@ -954,11 +970,9 @@ class Joint:
                                                   else np.floor(most * 10 + 1e-6) / 10))]}
         if self.ok:
             if not TAB.one_way(self.width, self.thick, self.depth, c):
-                self.note("joint_size", f"With {c:g} mm of clearance this tab is small enough to go in turned round "
-                                        "too. Make it thicker, or the clearance smaller, so it goes in one way only.")
+                self.note("joint_size", i18n.t("engine.drawn_cut.tab_turned_round", clearance=CUT.num(c)))
             if tech == "fdm" and self.thick < TAB.THIN_MM:
-                self.note("other", f"A tab under {TAB.THIN_MM:g} mm thick, printed standing up in filament, can snap "
-                                   "along its layers: handle it gently.")
+                self.note("other", i18n.t("engine.drawn_cut.tab_thin", thin=CUT.num(TAB.THIN_MM)))
 
     def _settle_round(self, rooms):
         s, wall, c, tech = self.section, self.settings.wall, self.clearance, self.settings.technology
@@ -1000,13 +1014,14 @@ class Joint:
             self.depth = facts["socket_depth"]
             self.limits["depth_mm"] = [round(self.depth, 3)] * 2
             if good and not at_edge and behind - wall < self.depth - 1e-9:
-                self.stop("pin_deep", f"The socket for a {d:g} mm ball needs {self.depth:.1f} mm of material behind the "
-                                      f"cut face, and there is {max(behind - wall, 0):.1f} mm. Choose a smaller ball, "
-                                      "or move the cut to a thicker place.")
+                self.stop("pin_deep", i18n.t("engine.drawn_cut.socket_room", d=CUT.num(d),
+                                             depth=CUT.num(self.depth, ".1f"),
+                                             free=CUT.num(max(behind - wall, 0), ".1f")))
             if self.ok:
                 # The flat faces meet at the edge nearest the ball, long before its neck stops it.
                 tilt = min(facts["tilt"], float(np.degrees(np.arcsin(min(1.0, facts["gap"] / max(edge, 1e-9))))))
-                self.note("other", f"This joint will tilt about {tilt:.0f} degrees before the parts touch.")
+                # Its own code, so fit_strip can leave it out without reading the words.
+                self.note("tilt", i18n.t("engine.drawn_cut.tilts", tilt=f"{tilt:.0f}", count=int(f"{tilt:.0f}")))
             return
         most = min(-1.0 if at_edge else CON.hole_room(room_behind, here, need + 1e-4 - wall, self.wide, wall), DEPTH_MOST_MM)
         least = max(CON.MIN_DEPTH_MM, 0.5 * d)
@@ -1015,7 +1030,8 @@ class Joint:
             least = max(least, float(np.ceil((2 * bump + 0.6) * 10 - 1e-9) / 10))     # room for its ridge
         if typed_depth:
             if typed_depth < least - 1e-9 or typed_depth > DEPTH_MOST_MM:
-                self.stop("joint_size", f"Choose a depth from {least:g} to {DEPTH_MOST_MM:g} mm for this {self.word}.")
+                self.stop("joint_size", i18n.t("engine.drawn_cut.depth_range", least=CUT.num(least),
+                                               most=CUT.num(DEPTH_MOST_MM), word=_w(self.kind, "gen")))
             elif not at_edge and typed_depth > most + 1e-9:
                 self._too_deep(most, least)
         else:
@@ -1027,9 +1043,8 @@ class Joint:
         self.limits["depth_mm"] = [least, float(max(least, min(self.depth, DEPTH_MOST_MM) if at_edge
                                                     else np.floor(most * 10 + 1e-6) / 10))]
         if self.ok and tech == "fdm" and d < 3.0:
-            self.note("other", f"A {self.word} under 3 mm across, printed in filament, can snap along its layers: "
-                               "handle it gently, or use dowels." if self.kind != "dowel" else
-                               "A dowel under 3 mm across is easy to snap: handle it gently.")
+            self.note("other", i18n.t("engine.drawn_cut.thin_round", word=_w(self.kind, "cap")) if self.kind != "dowel"
+                      else i18n.t("engine.drawn_cut.thin_dowel"))
 
 
     def _widest_level(self, room, fits, least, most) -> float:
@@ -1121,7 +1136,7 @@ def plan(section: Section, joint: dict, others, settings: Settings, wider=None) 
     rooms = rooms_behind(section, others)
     curved = section.surface is not None
     if curved and joint["mode"] == "auto" and joint["kind"] in ("ball", POSE.KIND):
-        out.problems.append(problem("ball_curved", NEEDS_FLAT.format(_a_ball(joint["kind"]))))
+        out.problems.append(problem("ball_curved", i18n.t("engine.drawn_cut.needs_flat", ball=_a_ball(joint["kind"]))))
         return out
     if joint["mode"] == "hand":
         items = joint["items"]
@@ -1137,24 +1152,23 @@ def plan(section: Section, joint: dict, others, settings: Settings, wider=None) 
         if balls and curved:
             for j in balls:
                 j.problems = []
-                j.stop("ball_curved", NEEDS_FLAT.format(_a_ball(j.kind)))
+                j.stop("ball_curved", i18n.t("engine.drawn_cut.needs_flat", ball=_a_ball(j.kind)))
         elif balls and section.scope != "limb":
             for j in balls:
-                j.stop("ball_alone", ONE_LIMB.format(_a_ball(j.kind)))
+                j.stop("ball_alone", i18n.t("engine.drawn_cut.one_limb", ball=_a_ball(j.kind)))
         elif balls and len(out.joints) > 1:
             for j in balls:
-                j.stop("ball_alone", f"{_a_ball(j.kind)} turns, so it must be the only joint on its cut. Remove the "
-                                     "others, or use pins or a tab instead of the ball.")
+                j.stop("ball_alone", i18n.t("engine.drawn_cut.ball_only_joint", ball=_a_ball(j.kind)))
         tabs = [j for j in out.joints if j.kind == "tab" and j.region is not None
                 and any(p["code"] == "pin_edge" for p in j.problems)]
         if tabs and not _tab_fits(section, settings, tabs[0].clearance):
-            why = _thin_wall(section, rooms, settings) or TAB_NARROW
+            why = _thin_wall(section, rooms, settings) or i18n.t(_SAID["TAB_NARROW"])
             for j in tabs:
                 j.problems = [p for p in j.problems if p["code"] != "pin_edge"]
                 j.stop("tab_narrow", why)
     elif joint["kind"] == POSE.KIND:
         if section.scope != "limb":
-            out.problems.append(problem("ball_alone", ONE_LIMB.format(_a_ball(POSE.KIND))))
+            out.problems.append(problem("ball_alone", i18n.t("engine.drawn_cut.one_limb", ball=_a_ball(POSE.KIND))))
             return out
         made = _posable(section, {"id": "auto1", "fit": joint["fit"]}, rooms, others, settings, wider)
         if made.joint is None:                           # nothing to show: what is wrong is the cut's
@@ -1190,20 +1204,14 @@ def _side_by_side(section, out: Plan, wall: float):
         if pad.ok:
             out.pads.append(pad)
         elif next_ < edge:
-            j.stop("joint_overlap", f"This {j.word} is too close to another joint for a curved cut, where each needs a level "
-                                    "place to stand. Move them apart, or make one smaller.")
+            j.stop("joint_overlap", i18n.t("engine.drawn_cut.too_close_curved", word=_w(j.kind)))
         else:
             j.stop("pin_edge", j._edge_words(edge, "narrower"))
 
 
-NEEDS_FLAT = ("{} turns, so it needs a flat cut. Draw a line across the limb here instead of a loop, or choose a locking tab "
-              "or pins.")
-ONE_LIMB = "{} joins one limb. Set this cut to go through one limb only, or use pins or a tab."
-
-
 def _a_ball(kind) -> str:
     """The two balls are two joints: each is called by its own name, or the person looks for the other one."""
-    return "A posable ball" if kind == POSE.KIND else "A ball joint"
+    return i18n.t("engine.drawn_cut.a_posable_ball" if kind == POSE.KIND else "engine.drawn_cut.a_ball_joint")
 
 
 def _posable(section, item, rooms, others, settings, wider):
@@ -1214,15 +1222,8 @@ def _posable(section, item, rooms, others, settings, wider):
         if why:
             made.stop("other", why)
         elif why is None:                                # other cuts are needed to free this part
-            made.problems.append(problem("other", MAY_BE_FOLDED, made.id, "note"))
+            made.problems.append(problem("other", i18n.t(_SAID["MAY_BE_FOLDED"]), made.id, "note"))
     return made
-
-
-MAY_BE_FOLDED = ("The model's surface folds over itself where this cut goes, so this ball may be refused when the cuts are "
-                 "made. If it is, move the cut a little along the limb, or use a locking tab or pins.")
-
-
-TAB_NARROW = ("This cut is too narrow for a locking tab. Use a pin, or move the cut to a thicker place.")
 
 
 def _tab_fits(section, settings, clearance) -> bool:
@@ -1264,7 +1265,7 @@ def _either_way(section, kind, rooms, settings) -> Plan:
                 _side_by_side(section, out, settings.wall)
                 if out.joints and not stops(out):
                     if kind != "tab" and not keyed:
-                        out.problems.append(problem("other", ONE_PIN, level="note"))
+                        out.problems.append(problem("other", i18n.t(_SAID["ONE_PIN"]), level="note"))
                     return out
                 first = first or out
         narrow = "tab_narrow" if kind == "tab" else "pin_edge"
@@ -1275,8 +1276,8 @@ def _either_way(section, kind, rooms, settings) -> Plan:
                 first = plain
             else:                                        # nobody placed these, so how to move one is no help
                 first.joints = []
-                first.problems = [problem(narrow, TOO_CURVED.format(
-                    "a locking tab. Use a pin, or make" if kind == "tab" else f"a {WORD[kind]}. Make"))]
+                first.problems = [problem(narrow, i18n.t("engine.drawn_cut.too_curved_tab") if kind == "tab"
+                                          else i18n.t("engine.drawn_cut.too_curved", word=_w(kind, "gen")))]
         return first
 
     first = made(False)
@@ -1284,11 +1285,6 @@ def _either_way(section, kind, rooms, settings) -> Plan:
         return first
     other = made(True)
     return first if stops(other) else other
-
-
-TOO_CURVED = "This cut curves too much to give a level place to {} the loop flatter."
-ONE_PIN = ("There is room for one joint only on this curved cut. The shape of the cut shows which way round the parts go; on "
-           "a nearly flat one, mark them.")
 
 
 def _thin_wall(section, rooms, settings) -> str | None:
@@ -1304,9 +1300,7 @@ def _thin_wall(section, rooms, settings) -> str | None:
         return None                                      # twice what the least pin takes: something else is in the way
     if any(j.ok for kind in ("pin", "tab") for j in _either_way(section, kind, rooms, settings).joints):
         return None
-    return (f"The model is hollow where this cut goes, and its wall, about {thick:.1f} mm thick here, has no room for a "
-            "tab or a pin. Choose No join and glue the parts, move the cut to where the wall is thicker, or cut the "
-            "model before you hollow it.")
+    return i18n.t("engine.drawn_cut.thin_wall", thick=CUT.num(thick, ".1f"))
 
 
 def _given(section, spot, name) -> dict:
@@ -1345,29 +1339,26 @@ def _auto_tabs(section, rooms, settings, out: Plan, flip: bool = False, spare: f
         out.joints.append(made)
     if not out.joints:
         if shallow is None:
-            out.problems.append(problem("tab_narrow", TAB_NARROW))
+            out.problems.append(problem("tab_narrow", i18n.t(_SAID["TAB_NARROW"])))
         else:
-            out.problems.append(problem("pin_deep", "There is not enough material behind this cut for a locking tab: "
-                                                    f"it needs {TAB.DEPTH_MM[0]:g} mm or more, and "
-                                                    f"{max(shallow['shallow'], 0):.1f} mm is free. Move the cut to a "
-                                                    "thicker place, or choose No join."))
+            out.problems.append(problem("pin_deep", i18n.t("engine.drawn_cut.tab_shallow", need=CUT.num(TAB.DEPTH_MM[0]),
+                                                           free=CUT.num(max(shallow["shallow"], 0), ".1f"))))
     else:
         served = {k for j in out.joints for k in _regions(section.groups, (j.x, j.y))}
         _without(out, min(without, len(section.groups) - len(served)), "tab")
 
 
 def _without(out, count, word):
+    """`word`: the kind, or the engine's name of it ("snap pin", "ball joint")."""
     if count:
-        many = count != 1
-        out.problems.append(problem("other", f"{count} part{'s' if many else ''} of the cut face had no room for a "
-                                             f"{word} and {'have' if many else 'has'} none: glue "
-                                             f"{'them' if many else 'it'} there.", level="note"))
+        out.problems.append(problem("other", i18n.t("engine.drawn_cut.without", count=count, word=_w(word, "gen")),
+                                    level="note"))
 
 
 def _auto_round(section, kind, rooms, settings, out: Plan, flip: bool = False, spare: float = 0.0, keyed: bool = True):
     """Pins, dowels, snap pins or a ball, placed as cut_plane places them (connectors.plan). `spare`: see _auto_tabs."""
     if kind == "ball" and section.scope != "limb":
-        out.problems.append(problem("ball_alone", ONE_LIMB.format(_a_ball("ball"))))
+        out.problems.append(problem("ball_alone", i18n.t("engine.drawn_cut.one_limb", ball=_a_ball("ball"))))
         return
     c, wall, tech = settings.clearance[kind], settings.wall + spare, settings.technology
     wide = 2 * c + CON.SNAP_PROUD_MM.get(tech, 0.3) if kind == "snap" else c
@@ -1393,7 +1384,8 @@ def _auto_round(section, kind, rooms, settings, out: Plan, flip: bool = False, s
         made.settle(rooms)
         out.joints.append(made)
     # What each joint says about itself (a thin pin) is not said again for the cut.
-    out.problems += [problem("other", note, level="note") for note in notes if "under 3 mm" not in note]
+    thin = i18n.t("engine.connectors.thin_pin")
+    out.problems += [problem("other", note, level="note") for note in notes if note != thin]
     _without(out, without, name)
 
 
@@ -1454,7 +1446,7 @@ def _overlaps(out: Plan, wall: float):
                 touching |= {i, k}
     for i in sorted(touching):
         j = out.joints[i]
-        j.stop("joint_overlap", f"This {j.word} is too close to another joint. Move them apart, or make one smaller.")
+        j.stop("joint_overlap", i18n.t("engine.drawn_cut.too_close_joint", word=_w(j.kind)))
 
 
 def closed_solid(points, faces, **kw):
@@ -1886,7 +1878,7 @@ class Separated:
         Raises cut.StillJoined where the cut frees nothing.
         """
         if self.still_joined():
-            raise CUT.StillJoined("This part is still joined somewhere else.")
+            raise CUT.StillJoined(i18n.t("engine.drawn_cut.still_joined"))
         at = self.sections[0].at
         far = np.flatnonzero(~self.near)
         out = {}
@@ -2006,11 +1998,10 @@ def arrange(count, edges, normals, gaps, sizes=None, jointed=(), names=None):
             # smallest moves that clear every cut, found as a least-distance problem.
             ring = [e for e in mine if _in_ring(e, mine, cells)]
             cuts = sorted({e[0] for e in ring})
-            said = " and ".join(names[k] for k in cuts[:3])
+            said = i18n.t("engine.drawn_cut.and").join(names[k] for k in cuts[:3])
             fixed = [k for k in cuts if k in jointed]
             if any(np.linalg.norm(np.cross(normals[i], normals[fixed[0]])) > 1e-6 for i in fixed[1:]):
-                raise HeldPart(f"{said} hold the same part at both ends and face different ways, so it could not be "
-                               "pushed onto joints at both. Choose No join for one of them.", cuts)
+                raise HeldPart(i18n.t("engine.drawn_cut.held_both_ends", cuts=said), cuts)
             order = {c: i for i, c in enumerate(sorted(cells))}
             G = np.zeros((len(mine), 3 * len(order)))
             h = np.zeros(len(mine))
@@ -2026,8 +2017,7 @@ def arrange(count, edges, normals, gaps, sizes=None, jointed=(), names=None):
             found = -rest[:-1] / rest[-1] if abs(rest[-1]) > 1e-9 else None
             # Nearly parallel faces leave a way out only far beyond the model: no way a hand would find.
             if found is None or (G @ found < h * (1 - 1e-6)).any() or np.abs(found).max() > 20 * h.max():
-                raise HeldPart(f"{said} leave a part held between two others, with no way to take it out. Turn one of "
-                               "the cuts a little, so the part can slide free.", cuts)
+                raise HeldPart(i18n.t("engine.drawn_cut.held_between", cuts=said), cuts)
             moves = {c: found[3 * i:3 * i + 3] - found[3 * order[start]:3 * order[start] + 3]
                      for c, i in order.items()}
         for c, move in moves.items():
@@ -2200,8 +2190,7 @@ def _curved_faces(section, cut, pads, joints, holes, points, add) -> list:
     rings = [section.flat(points[i]) for i in ids]
     area = sum(CON._area(r) for r in rings)
     if area <= 0:
-        raise CUT.OpenAtCut("The model's surface faces inwards where the cut goes, so the cut face cannot be closed the "
-                            "right way round. Run Repair first, then cut again.")
+        raise CUT.OpenAtCut(i18n.t(CUT.FACES_INWARDS), reason="inwards")
     places, faces, edges = FACE.graded(rings, pads, FACE.spacing_for(section.surface.size, area, FACE.FACE_MOST),
                                        2 * FACE.FACE_MOST + 2 * sum(len(r) for r in rings),
                                        lambda p: FACE.padded(section.surface, pads, p))
@@ -2293,10 +2282,10 @@ def assemble(sep: Separated, plans, gap: float, *, values=None, uv=None, known=N
         holes, islands = {-1: [], 1: []}, {-1: [], 1: []}
         if labels and k in balls:                        # both its faces are reshaped: no flat place is left
             marked.append({"text": "", "labels": [],
-                           "notes": ["No label: both faces of a posable ball's cut are rounded."]})
+                           "notes": [i18n.t("engine.drawn_cut.no_label_ball")]})
         elif labels and s.surface is not None:
             marked.append({"text": "", "labels": [],
-                           "notes": ["No label: the faces of this cut are curved. Write one on by hand."]})
+                           "notes": [i18n.t("engine.drawn_cut.no_label_curved")]})
         for j in joints.joints if k not in balls else ():
             through = _regions(cut["groups"], (j.x, j.y))
             g = through[0]
@@ -2433,11 +2422,9 @@ def assemble(sep: Separated, plans, gap: float, *, values=None, uv=None, known=N
                 for k, low, up, *_ in edges:
                     gaps[k] = max(gaps[k], float((moves[up] - moves[low]) @ normals[k]) * unit)
             else:
-                notes.append("Some parts overlap where they now stand, because something is in their way. Use Lay "
-                             "out on the plate to set them apart.")
+                notes.append(i18n.t("engine.drawn_cut.overlap_now"))
         if not clear.sure:
-            notes.append("Meshwright could not check that the parts stand clear of each other where they now are: "
-                         "look before you save, or use Lay out on the plate.")
+            notes.append(i18n.t("engine.drawn_cut.not_checked_clear"))
 
     # A corner two parts share (they met at a point) is given to each.
     at = np.full(len(V), -1, dtype=np.int64)

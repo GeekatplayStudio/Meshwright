@@ -51,7 +51,9 @@ from scipy.optimize import minimize
 from scipy.sparse import csgraph
 
 from engine import colour_math as CM
+from engine import colour_words as CW
 from engine import filament_colours as FC
+from engine import i18n
 
 PICTURE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
 # The picture is read at most this many pixels on its longest side: the raccoon's 1728 x 2304
@@ -254,22 +256,17 @@ def read_picture(path: str, side: int = WORK_SIDE):
     # Pillow says a file is broken in several ways: some of its readers raise ValueError or
     # even SyntaxError on a damaged header.
     except (UnidentifiedImageError, Image.DecompressionBombError, ValueError, SyntaxError):
-        raise PictureNotUsable(f"{name} could not be opened as a picture. It may be damaged, or not really a "
-                               "picture. Open it in a picture viewer and save it again as PNG or JPG, then try again.")
+        raise PictureNotUsable(i18n.t("engine.picture_colours.not_a_picture", file=name))
     except OSError:
-        raise PictureNotUsable(f"{name} could not be read. It may be damaged or still downloading. Save it again "
-                               "as PNG or JPG, then try again.")
+        raise PictureNotUsable(i18n.t("engine.picture_colours.unreadable", file=name))
     if min(out.shape[:2]) < MIN_SIDE:
         # Said of the picture as it is, not as it was read: a 4000 x 300 strip is not small,
         # it is too narrow, and "only 1024 x 77" would send the person looking for a bigger file.
         wide, tall = original
         if min(wide, tall) >= MIN_SIDE:
             shape = "short" if wide > tall else "narrow"
-            raise PictureNotUsable(f"{name} ({wide} x {tall} pixels) is too {shape} for its size: the figure in it "
-                                   "is too small to see where its colours are. Use a picture about as tall as it "
-                                   "is wide, or taller, with the figure filling most of it.")
-        raise PictureNotUsable(f"{name} is only {wide} x {tall} pixels: too small to see where its colours are. "
-                               "Use a picture at least 400 pixels tall.")
+            raise PictureNotUsable(i18n.t(f"engine.picture_colours.too_{shape}", file=name, w=wide, h=tall))
+        raise PictureNotUsable(i18n.t("engine.picture_colours.too_small", file=name, w=wide, h=tall))
     return out, (alpha >= 128 if alpha is not None else None)
 
 
@@ -350,11 +347,8 @@ def _busy_reason(lab, ys, xs, terms) -> str:
         keep = np.linalg.norm(values - basis @ fit, axis=1) <= SUBJECT_DE
     plain = float(keep.mean())
     if plain >= TOUCHING_PLAIN:
-        return ("The figure runs off the edge of the picture, so its outline is cut off there and cannot be "
-                "matched to the model. Use a picture with some plain background all round the figure.")
-    return ("The picture's background is not plain, or the figure touches the edge of the picture, so Meshwright "
-            "cannot tell the figure from the background. Use a picture of the figure alone on a plain light "
-            "background, with some background left all round it, or a PNG with the background removed.")
+        return i18n.t("engine.picture_colours.runs_off")
+    return i18n.t("engine.picture_colours.busy_background")
 
 
 def _fill_small_holes(mask, lab):
@@ -373,12 +367,9 @@ def _fill_small_holes(mask, lab):
 def _checked(mask):
     share = float(mask.mean())
     if share < MIN_SUBJECT:
-        raise PictureNotUsable("Meshwright could not find the figure in the picture: it is too small, or too like "
-                               "the background. Use a picture where the figure fills most of the frame, on a plain "
-                               "background of another colour.")
+        raise PictureNotUsable(i18n.t("engine.picture_colours.no_figure"))
     if share > MAX_SUBJECT:
-        raise PictureNotUsable("The figure fills the whole picture, so its outline cannot be seen. Use a picture "
-                               "with some plain background all round the figure.")
+        raise PictureNotUsable(i18n.t("engine.picture_colours.fills_picture"))
     return mask
 
 
@@ -621,8 +612,7 @@ def picture_palette(rgb, mask, count: int = 0, lab=None, seed: int = 0) -> Palet
         while len(groups) < count and _split_widest(groups, centres, counts):
             pass
         if len(groups) < count:
-            notes.append(f"The picture has only {len(groups)} distinct colours, so {len(groups)} were used "
-                         f"rather than {count}.")
+            notes.append(i18n.t("engine.picture_colours.fewer_colours", count=len(groups), asked=count))
 
     group_of = np.zeros(len(centres), dtype=np.int64)
     for g, members in enumerate(groups):
@@ -1270,8 +1260,7 @@ def colour_model(vertices, faces, face_area, adjacency, border, rgb, alpha, grou
     mask = subject_mask(rgb, alpha, lab)
     palette = picture_palette(rgb, mask, count, lab)
     if len(palette.rgb) < 2:
-        raise PictureNotUsable("The picture shows only one colour, so there is nothing to place. Use a picture "
-                               "with the colours you want the model to have.")
+        raise PictureNotUsable(i18n.t("engine.picture_colours.one_colour"))
     vertices = np.asarray(vertices, dtype=np.float64)
     faces = np.asarray(faces, dtype=np.int64)
     area = np.asarray(face_area, dtype=np.float64)
@@ -1303,9 +1292,7 @@ def colour_model(vertices, faces, face_area, adjacency, border, rgb, alpha, grou
             tries.append((consistency(groups, trusted, area, colours), pose_, fit_, seen_))
         agree, pose, fit, read = max(tries, key=lambda t: t[0])
     elif len(near) > 1 and not confirm:
-        notes.append("The figure's outline is much the same from the front and from behind, and this model's own "
-                     "colours cannot tell which side the picture shows. Check that the front came out in front; if "
-                     "not, paint it by hand or use a picture from a little to one side.")
+        notes.append(i18n.t("engine.picture_colours.front_or_back"))
     model_outline = outline(frame, final.points, pose, final.shape, final.zoom)
     out = {"palette": palette, "fit": float(fit), "pose": pose, "notes": notes, "consistency": agree,
            "overlay": overlay_png(rgb, model_outline, final.mask), "seen_share": 0.0}
@@ -1313,33 +1300,27 @@ def colour_model(vertices, faces, face_area, adjacency, border, rgb, alpha, grou
     if groups is not None and face_rgb is not None:
         alike = likeness(mean_lab(face_rgb, area, groups), palette.lab)
 
-    advice = "Use a picture of this very figure, whole, on a plain background, seen from the front or a little to the side."
+    # Sentences put together from parts, each in the language of the moment. The note
+    # that says how the colours were put on is always the first (`out["notes"][0]`), and
+    # the window finds it there, not by its words.
+    advice = i18n.t("engine.picture_colours.advice")
     if fit < MIN_FIT:
-        why = (f"The model and the picture are not the same shape, or not seen the same way round (their outlines "
-               f"agree only {fit:.0%})")
+        why = i18n.t("engine.picture_colours.why_shape", fit=CW.pct(fit))
     elif confirm and agree < MIN_CONSISTENT:
-        why = (f"The model's outline agrees with the picture's ({fit:.0%}), but its own colours do not line up with "
-               "the picture's: where the model has one colour, the picture shows several. It may be another figure "
-               "of much the same shape, or this one flipped left to right")
-        advice = ("If the picture is of this very figure, check the outline in the overlay, and flip a mirrored "
-                  "picture back before trying again.")
+        why = i18n.t("engine.picture_colours.why_flipped", fit=CW.pct(fit))
+        advice = i18n.t("engine.picture_colours.advice_flipped")
     elif not confirm and fit < MIN_FIT_ALONE:
-        unsure = ("This model's own colours are too few, or one of them covers most of it, so they cannot"
-                  if few else "This model has no colours of its own, so it cannot")
-        why = (f"The model's outline agrees with the picture's {fit:.0%}, and other figures of much the same shape "
-               f"reach that too. {unsure} confirm the picture is of it, and Meshwright needs the outlines to agree "
-               f"{MIN_FIT_ALONE:.0%} before placing colours by where they are")
+        why = i18n.t("engine.picture_colours.why_unconfirmed_few" if few else "engine.picture_colours.why_unconfirmed_none",
+                     fit=CW.pct(fit), need=CW.pct(MIN_FIT_ALONE))
         if groups is None:
-            raise PictureNotUsable(f"{why}. {advice}")
+            raise PictureNotUsable(i18n.t("engine.picture_colours.why_advice", why=why, advice=advice))
     else:
         why = None
     if why is not None:
         if alike is None:
-            raise PictureNotUsable(f"{why}, and this model has no colours of its own to match by likeness "
-                                   f"instead. {advice}")
+            raise PictureNotUsable(i18n.t("engine.picture_colours.no_likeness", why=why, advice=advice))
         out.update(method="likeness", colour=alike[groups])
-        out["notes"].insert(0, f"{why}, so each of the model's colours was given the most alike colour of the "
-                               f"picture, not the colour in the same place. {advice}")
+        out["notes"].insert(0, i18n.t("engine.picture_colours.likeness", why=why, advice=advice))
         return out
 
     face_colour, facing = read if read is not None else read_faces(vertices, faces, area, frame, pose,
@@ -1352,10 +1333,9 @@ def colour_model(vertices, faces, face_area, adjacency, border, rgb, alpha, grou
                        island_area=ISLAND_PX / max(pose.scale, 1e-12) ** 2)
         out["colour"] = placed["colour"]
         hidden = 1.0 - out["seen_share"]
-        out["notes"].insert(0, f"Colours were placed from the picture: the model's outline agrees with the figure's "
-                               f"to {fit:.0%}, and the picture shows {out['seen_share']:.0%} of its surface. The rest "
-                               f"({hidden:.0%}: its back and whatever is hidden) took the colour of the part of the "
-                               "model it belongs to.")
+        out["rest"] = i18n.t("engine.picture_colours.rest_parts", hidden=CW.pct(hidden))
+        out["notes"].insert(0, i18n.t("engine.picture_colours.placed", fit=CW.pct(fit),
+                                      share=CW.pct(out['seen_share']), rest=out["rest"]))
     else:
         trusted = (face_colour >= 0) & (facing >= GRAZING_COS)
         start = _majority(np.where(trusted, face_colour, -1), neighbour_table(adjacency, len(faces)), trusted)
@@ -1370,9 +1350,7 @@ def colour_model(vertices, faces, face_area, adjacency, border, rgb, alpha, grou
             seen = reached >= 0
             reached[~seen] = int(np.argmax(np.bincount(reached[seen], area[seen], colours))) if seen.any() else 0
         out["colour"] = reached
-        out["notes"].insert(0, f"Colours were placed from the picture: the model's outline agrees with the figure's "
-                               f"to {fit:.0%}, and the picture shows {out['seen_share']:.0%} of its surface. This "
-                               "model has " + ("too few colours of its own" if few else "no colours of its own")
-                               + " to say which parts belong together, so what the picture does not show took the "
-                               "colour of the nearest part it does. Check the back.")
+        out["rest"] = i18n.t("engine.picture_colours.rest_few" if few else "engine.picture_colours.rest_none")
+        out["notes"].insert(0, i18n.t("engine.picture_colours.placed", fit=CW.pct(fit),
+                                      share=CW.pct(out['seen_share']), rest=out["rest"]))
     return out

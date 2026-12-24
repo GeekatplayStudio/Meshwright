@@ -1,6 +1,11 @@
 /* Solid fur drafts live with the tab. Apply commits the ordered recipe to model history. */
 (function () {
     'use strict';
+    // A filament colour's name as the person reads it (colour.js: "blue" is «синий» in Russian).
+    const colourWord = name => {
+        const c = typeof window !== 'undefined' && window.meshwrightColour;
+        return c && c.logic && typeof c.logic.colourName === 'function' ? c.logic.colourName(name) : name;
+    };
     const $ = id => document.getElementById(id);
     const t = (key, params) => window.t(key, params);
     /* A number as it comes ("0.4", "2.5"), with the language's own decimal mark; and with its thousands. */
@@ -157,7 +162,7 @@
     const filaments = () => window.meshwrightColour?.palette?.() || [];
     const filamentWords = slot => {
         const e = filaments().find(f => Number(f.slot) === slot);
-        return e ? t('fur.filament_named', { slot, name: e.name }) : t('fur.filament_n', { slot });
+        return e ? t('fur.filament_named', { slot, name: colourWord(e.name) }) : t('fur.filament_n', { slot });
     };
 
     /* "On colour": the body's filaments as chips, as Replace colour shows them in Filament colours.
@@ -189,7 +194,7 @@
                 return b;
             };
             box.replaceChildren(...(list.length ? [chip(0, '', t('fur.any_colour'), t('fur.any_colour_tip'))] : []),
-                ...list.map(e => chip(Number(e.slot), e.hex, e.name, t('fur.filament_tip', { slot: e.slot, name: e.name }))),
+                ...list.map(e => chip(Number(e.slot), e.hex, e.name, t('fur.filament_tip', { slot: e.slot, name: colourWord(e.name) }))),
                 ...(slot === -1 ? [chip(-1, '', t('fur.side.assistant'), t('fur.assistant_tip'))] : []));
             box.dataset.sig = sig;
         }
@@ -750,7 +755,7 @@
             const dt = document.createElement('dt');
             dt.textContent = r.label;
             const dd = document.createElement('dd');
-            const value = r.value === '1' && !r.unit ? t('fur.slicer.on') : r.value === '0' && !r.unit ? t('fur.slicer.off') : r.value + (r.unit ? ' ' + r.unit : '');
+            const value = r.value === '1' && !r.unit ? t('fur.slicer.on') : r.value === '0' && !r.unit ? t('fur.slicer.off') : r.unit === 'mm' ? t('format.mm', { value: local(r.value) }) : r.value + (r.unit ? ' ' + r.unit : '');
             const strong = document.createElement('strong');
             strong.textContent = value;
             const why = document.createElement('span');

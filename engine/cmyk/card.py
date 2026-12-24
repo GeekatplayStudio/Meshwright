@@ -26,6 +26,7 @@ import os
 import numpy as np
 import trimesh
 
+from engine import i18n
 from engine.cmyk import palette as PALETTE
 
 TILE_MM = 10.0
@@ -95,11 +96,9 @@ def geometry(count: int) -> tuple:
         mesh = trimesh.boolean.union(solids, engine="manifold")
     except Exception as exc:
         # manifold3d ships with the full edition; without it (or if it fails) say so in words.
-        raise CardError("The calibration card could not be built on this PC (the part that joins solids "
-                        "is missing or failed). Reinstall Meshwright with install.bat, then try again.") from exc
+        raise CardError(i18n.t("engine.cmyk.card.no_booleans")) from exc
     if not mesh.is_watertight:
-        raise CardError("The calibration card did not come out as one closed solid. Try again; if it happens "
-                        "again, report it with the printer you chose.")
+        raise CardError(i18n.t("engine.cmyk.card.not_closed"))
 
     centre = mesh.triangles_center
     part = np.full(len(mesh.faces), -1, dtype=np.int64)

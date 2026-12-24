@@ -388,10 +388,14 @@
         line.classList.toggle('hidden', !message);
     }
 
-    function showError(message) {
+    // The engine's refusals that Repair puts right, by code: their words are in the
+    // window's language, so "Repair" is not searched for in them.
+    const REPAIR_FIRST = new Set(['engine.cost.not_closed', 'engine.cost.no_volume']);
+
+    function showError(message, code) {
         const box = $('costError');
         if (!message) { box.innerHTML = ''; return; }
-        const repair = /\bRepair\b/.test(message) && $('btnRepair');
+        const repair = REPAIR_FIRST.has(String(code || '')) && $('btnRepair');
         box.innerHTML = `<div class="print-doubt">${text(message)}</div>`
             + (repair ? `<button type="button" class="btn small cost-to-repair" id="btnCostRepair">${text(t('compare.to_repair'))}</button>` : '');
     }
@@ -507,7 +511,7 @@
         state('');
         if (!res.success) {
             clearResult();
-            showError(res.error || t('cost.failed'));
+            showError(res.error || t('cost.failed'), res.error_code);
             return;
         }
         showError('');

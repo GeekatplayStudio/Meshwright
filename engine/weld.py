@@ -56,6 +56,7 @@ import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
 
+from engine import i18n
 from engine.printers import FDM_MIN_NOZZLES, FRAGILE_MULTIPLE
 
 CLEARANCE_MM = 0.1          # where "move closer" leaves the detail: near, never inside
@@ -1358,33 +1359,26 @@ def _seam_closed(PA, PB, tubes):
 
 # --------------------------------------------------------------------------- messages
 def _mm(value):
-    return f"{value:.2f}" if value < 1 else f"{value:.1f}"
+    text = f"{value:.2f}" if value < 1 else f"{value:.1f}"
+    return text if i18n.language() == "en" else text.replace(".", ",")
 
 
 def _say(refusal, diameter, suggestion, floor):
-    side = "the detail" if refusal.side == "B" else "the piece it joins"
+    # Which piece: "detail" (B) or "joins" (A), each said whole in its own sentence, so that
+    # a language which declines "the piece it joins" does so itself.
+    side = "detail" if refusal.side == "B" else "joins"
     if refusal.kind == "faces_away":
-        return ("The detail and the piece it should join do not face each other where they come "
-                "closest, so there is nowhere to start a bridge. Turn or move the detail so it faces "
-                "the surface it belongs on, then weld again.")
+        return i18n.t("engine.weld.faces_away")
     if refusal.kind == "overlap":
-        return ("These two pieces pass into each other here, over an area wider than the weld. A "
-                "slicer prints them joined where they overlap; if that join looks too small to hold, "
-                "try a larger weld.")
+        return i18n.t("engine.weld.overlap")
     if refusal.kind == "through":
-        x, y, z = refusal.where
-        return (f"A bridge here would pass through another part of the model, near ({x:.1f}, {y:.1f}, "
-                f"{z:.1f}) mm. Use 'Move it closer, then weld' so the bridge is short, or move the detail nearer to "
-                "where it belongs and weld again.")
+        x, y, z = (f"{v:.1f}" if i18n.language() == "en" else f"{v:.1f}".replace(".", ",") for v in refusal.where)
+        return i18n.t("engine.weld.through", x=x, y=y, z=z)
     if suggestion is not None:
-        return (f"{side.capitalize()} is too small where they meet for a {_mm(diameter)} mm weld - the "
-                f"bridge would take up most of it. Try a {_mm(suggestion)} mm weld instead.")
+        return i18n.t(f"engine.weld.smaller_{side}", size=_mm(diameter), suggested=_mm(suggestion))
     if refusal.kind == "small":
-        return (f"{side.capitalize()} is too small where they meet for even the thinnest weld that "
-                f"prints reliably ({_mm(floor)} mm). Scale the model up, or remove the detail if the "
-                "model does not need it.")
-    return (f"The surface of {side} is too tangled where they meet to cut a clean hole in (it folds "
-            "over itself or has gaps there). Run Repair first, or try a different weld size.")
+        return i18n.t(f"engine.weld.too_small_{side}", floor=_mm(floor))
+    return i18n.t(f"engine.weld.tangled_{side}")
 
 
 # --------------------------------------------------------------------------- the weld
@@ -1443,20 +1437,20 @@ def weld(mesh, target_rows, piece_rows, *, mode="bridge", diameter_mm=1.2, spots
     except (TypeError, ValueError):
         diameter = float("nan")
     if not math.isfinite(diameter) or diameter <= 0:
-        raise WeldError(f"The weld size must be a number of millimetres, such as {_mm(default_diameter())}.")
+        raise WeldError(i18n.t("engine.weld.size_number", example=_mm(default_diameter())))
     if not isinstance(spots, (int, np.integer)) or not 1 <= int(spots) <= MAX_SPOTS:
-        raise WeldError(f"Choose between 1 and {MAX_SPOTS} weld spots.")
+        raise WeldError(i18n.t("engine.weld.spots_range", most=MAX_SPOTS))
     spots = int(spots)
     if len(target_rows) == 0 or len(piece_rows) == 0:
-        raise WeldError("Choose two pieces: the detail, and the piece it should be attached to.")
+        raise WeldError(i18n.t("engine.weld.choose_two"))
     if (min(target_rows.min(), piece_rows.min()) < 0
             or max(target_rows.max(), piece_rows.max()) >= F):
-        raise WeldError("Those pieces are not part of this model any more. Choose them again.")
+        raise WeldError(i18n.t("engine.weld.pieces_gone"))
     if corner_uv is not None and np.shape(corner_uv)[:2] != (F, 3):
-        raise WeldError("The texture coordinates do not match this model. Reload it, then weld again.")
+        raise WeldError(i18n.t("engine.weld.uv_mismatch"))
     for name, values in (face_values or {}).items():
         if values is not None and len(values) != F:
-            raise WeldError(f"The {name} data does not match this model. Reload it, then weld again.")
+            raise WeldError(i18n.t("engine.weld.data_mismatch", name=name))
 
     radius = diameter / 2
     spacing = REFINE_EDGE * radius
@@ -1464,8 +1458,7 @@ def weld(mesh, target_rows, piece_rows, *, mode="bridge", diameter_mm=1.2, spots
     A, B = _Piece(geo, target_rows, spacing), _Piece(geo, piece_rows, spacing)
     # A face in both lists puts its corners in both pieces, so this one test covers it.
     if A.vmask[B.vids].any():
-        raise WeldError("These are already one piece, so there is nothing to weld. Choose the loose "
-                        "detail and the piece it should be attached to.")
+        raise WeldError(i18n.t("engine.weld.one_piece"))
 
     # ---- where they come closest
     def measure():
@@ -1476,8 +1469,7 @@ def weld(mesh, target_rows, piece_rows, *, mode="bridge", diameter_mm=1.2, spots
     where_b, dist_b, first = measure()
     gap0 = first["gap"]
     if first["overlap"] >= radius:
-        raise WeldError("These two pieces already pass well into each other, so a slicer will print "
-                        "them joined where they overlap - there is no gap to weld.")
+        raise WeldError(i18n.t("engine.weld.already_joined"))
     moved = 0.0
     if mode == "move":
         if gap0 > CLEARANCE_MM:
@@ -1493,13 +1485,10 @@ def weld(mesh, target_rows, piece_rows, *, mode="bridge", diameter_mm=1.2, spots
                     break
                 step = max(0.0, step - (CLEARANCE_MM - again["gap"]) - CLEARANCE_MM * 0.25)
             else:
-                raise WeldError("The detail could not be moved up to the surface without going into it. "
-                                "Use 'bridge' to weld it where it is.")
+                raise WeldError(i18n.t("engine.weld.cannot_move"))
             moved, first = step, again
     elif gap0 > max_bridge_mm:
-        raise WeldError(f"The detail is {_mm(gap0)} mm from the piece it should join - too far for a "
-                        f"bridge, which is limited to {_mm(max_bridge_mm)} mm. Use 'Move it closer, then weld' to bring "
-                        "it up against the surface first, then weld.")
+        raise WeldError(i18n.t("engine.weld.too_far", gap=_mm(gap0), most=_mm(max_bridge_mm)))
 
     # ---- where the welds go
     contacts = [_middle(geo, A, B, where_b, dist_b, first, radius)]
@@ -1585,7 +1574,7 @@ def weld(mesh, target_rows, piece_rows, *, mode="bridge", diameter_mm=1.2, spots
                           "gap_mm": round(float(c["gap"]), 4)})
     if len(tubes) < spots:
         skipped.append(_spot_skip(last_refusal) if last_refusal is not None
-                       else "There is not room for another weld along where these pieces meet.")
+                       else i18n.t("engine.weld.no_room_more"))
 
     seam = _seam_closed(PA, PB, tubes)
     known = _known_watertight(mesh)
@@ -1651,13 +1640,9 @@ def _holes(geo, PA, PB, c, axis, hole, taken_a, taken_b):
 
 
 def _spot_skip(refusal):
-    if refusal.kind == "crowded":
-        return "A further weld would overlap one already placed, so it was left out."
-    if refusal.kind == "through":
-        return "A further weld would have passed through another part of the model, so it was left out."
-    if refusal.kind == "edge":
-        return "A further weld would have sat across an edge of the detail, so it was left out."
-    return "A further weld could not be placed cleanly where these pieces meet, so it was left out."
+    if refusal.kind in ("crowded", "through", "edge"):
+        return i18n.t(f"engine.weld.skip_{refusal.kind}")
+    return i18n.t("engine.weld.skip_other")
 
 
 def _smaller(patch, centre, towards, diameter, floor):

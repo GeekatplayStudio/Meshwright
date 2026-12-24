@@ -14,6 +14,8 @@ import json
 
 import numpy as np
 
+from engine import i18n
+
 FORMAT = "meshwright-cuts"
 VERSION = 1
 MAX_BYTES = 4_000_000            # 24 cuts of 60 points are under 100 KB
@@ -68,14 +70,12 @@ def read(text: str) -> dict:
     except (ValueError, RecursionError):
         doc = None
     if not isinstance(doc, dict) or doc.get("format") != FORMAT:
-        raise RecipeError("This file does not hold saved cuts. Choose a file that Draw cuts saved; its name usually "
-                          "ends in _cuts.json.")
+        raise RecipeError(i18n.t("engine.cut_recipe.not_cuts"))
     version = doc.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
-        raise RecipeError("This file of saved cuts is damaged. Save the cuts again from the model they were drawn on.")
+        raise RecipeError(i18n.t("engine.cut_recipe.damaged"))
     if version > VERSION:
-        raise RecipeError("These cuts were saved by a newer Meshwright. Update Meshwright (About, Check for updates), "
-                          "then open them again.")
+        raise RecipeError(i18n.t("engine.cut_recipe.newer"))
     model, cuts = doc.get("model"), doc.get("cuts")
     try:
         box = np.array([model["min"], model["max"]], dtype=np.float64)
@@ -83,7 +83,7 @@ def read(text: str) -> dict:
     except (TypeError, KeyError, ValueError, OverflowError):
         good = False
     if not good or not isinstance(cuts, list) or not cuts or not all(isinstance(c, dict) for c in cuts):
-        raise RecipeError("This file of saved cuts is damaged. Save the cuts again from the model they were drawn on.")
+        raise RecipeError(i18n.t("engine.cut_recipe.damaged"))
     return {"box": box, "name": str(model.get("name") or "")[:120], "cuts": cuts}
 
 
@@ -128,7 +128,7 @@ def fitted(recipe: dict, box, unit: float) -> dict:
 
     cuts = []
     for k, c in enumerate(recipe["cuts"]):
-        wrong = f"Cut {k + 1} in this file is damaged. Save the cuts again from the model they were drawn on."
+        wrong = i18n.t("engine.cut_recipe.cut_damaged", n=k + 1)
         row = {"id": f"c{k + 1}", "name": c.get("name"), "scope": c.get("scope")}
         if c.get("normal") is not None:
             try:
@@ -162,13 +162,15 @@ def said(found: dict, hand: bool) -> list:
     if found["fit"] == "same":
         return []
     if found["turned"]:
-        return ["This model looks turned compared with the one these cuts were saved on. Turn it to stand the same way, "
-                "then open the cuts again. Or look at every cut before you press Make."]
+        return [i18n.t("engine.cut_recipe.turned")]
     if found["fit"] == "scaled":
         percent = found["scale"] * 100
-        size = "almost the size" if 99.5 <= percent <= 100.5 else \
-            f"{percent:.0f}% of the size" if percent >= 1 else "under 1% of the size"
-        return [f"This model is {size} these cuts were saved on, so the cuts were moved to match."
-                + (" Joints placed by hand were resized too; the gap round them was not." if hand else "")]
-    return ["This model has another shape than the one these cuts were saved on. Each cut was put at the same share of "
-            "its width, depth and height, so look at every one before you press Make."]
+        if 99.5 <= percent <= 100.5:
+            said = i18n.t("engine.cut_recipe.scaled_almost")
+        elif percent >= 1:
+            share = f"{percent:.0f}%" if i18n.language() == "en" else i18n.percent(percent, 0)
+            said = i18n.t("engine.cut_recipe.scaled_share", share=share)
+        else:
+            said = i18n.t("engine.cut_recipe.scaled_tiny")
+        return [said + (i18n.t("engine.cut_recipe.hand_resized") if hand else "")]
+    return [i18n.t("engine.cut_recipe.other_shape")]

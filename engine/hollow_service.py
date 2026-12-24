@@ -8,6 +8,8 @@ from __future__ import annotations
 import numpy as np
 import trimesh
 
+from engine import cut as CUT
+from engine import i18n
 from engine import validation as V
 
 
@@ -18,8 +20,7 @@ class HollowMixin:
     # the same wall works it out once. Keyed on the mesh object itself, not the state id:
     # ids start again at 1 for each model opened.
     _hollow_cache = None
-    _HOLLOW_MEMORY = ("There is not enough memory to hollow a model this big at this wall. Choose a thicker wall, "
-                      "or close other models and try again.")
+    _HOLLOW_MEMORY = "engine.hollow_service.memory"             # an id: said in the language of the moment
 
     def _hollow_args(self, wall_mm, scale_unit):
         from engine import hollow as H
@@ -44,17 +45,15 @@ class HollowMixin:
         if cache is not None and cache[0] is st.mesh and cache[1] == round(wall, 4) and cache[2] == mm:
             return cache[3]
         if self._hollowed_already():
-            raise ServiceError("The model is hollow already. To change the wall, Undo the hollowing and hollow it "
-                               "again; to add a drain hole, press Add a drain hole and click on the model.")
+            raise ServiceError(i18n.t("engine.hollow_service.hollow_already"))
         if not st.mesh.is_watertight:
-            raise ServiceError("This model is not a closed solid, so it has no inside to hollow. Press Repair first, "
-                               "then hollow it.")
+            raise ServiceError(i18n.t("engine.hollow_service.not_closed"))
         try:
             out = H.plan(st.mesh.vertices, st.mesh.faces, wall_mm=wall, unit_mm=mm)
         except H.HollowError as why:
             raise ServiceError(str(why))
         except MemoryError:
-            raise ServiceError(self._HOLLOW_MEMORY)
+            raise ServiceError(i18n.t(self._HOLLOW_MEMORY))
         self._hollow_cache = (st.mesh, round(wall, 4), mm, out)
         return out
 
@@ -88,7 +87,7 @@ class HollowMixin:
         with self.lock:
             st = self._require()
             wall, mm = self._hollow_args(wall_mm, scale_unit)
-            with self._job("hollow", "Working out the hollow", faces=len(st.mesh.faces)):
+            with self._job("hollow", i18n.t("engine.hollow_service.working_out"), faces=len(st.mesh.faces)):
                 plan = self._hollow_plan(st, wall, mm)
             return {"success": True, "state_id": st.id, "hollow": self._hollow_summary(plan, price, holes)}
 
@@ -156,7 +155,7 @@ class HollowMixin:
             try:
                 res, summary = self._hollow_now(st, wall, mm, drain, holes, with_plugs, price)
             except MemoryError:
-                raise ServiceError(self._HOLLOW_MEMORY + " Nothing was changed.")
+                raise ServiceError(i18n.t("engine.cut.nothing_changed", said=i18n.t(self._HOLLOW_MEMORY)))
             finally:
                 self._hollow_cache = None                       # its arrays are not needed now
             res["hollow"] = summary
@@ -166,10 +165,10 @@ class HollowMixin:
         from engine import hollow as H
         from engine.service import ServiceError
 
-        with self._job("hollow", "Hollowing the model", faces=len(st.mesh.faces)):
+        with self._job("hollow", i18n.t("tabs.doing.hollow_model"), faces=len(st.mesh.faces)):
             plan = self._hollow_plan(st, wall, mm)
             if not plan["cavities"]:
-                raise ServiceError(H.thin_note(plan) + " Nothing was changed.")
+                raise ServiceError(i18n.t("engine.cut.nothing_changed", said=H.thin_note(plan)))
             from scipy.spatial import cKDTree
 
             ov = np.asarray(st.mesh.vertices, dtype=np.float64)
@@ -201,7 +200,7 @@ class HollowMixin:
                 out = H.drill(v, f, H.drain_points(plan, holes), unit_mm=mm, drain_mm=drain,
                               outer_faces=len(of), face_values=values, corner_uv=uv)
             except H.HollowError as why:
-                raise ServiceError(f"{why} Nothing was changed.")
+                raise ServiceError(i18n.t("engine.cut.nothing_changed", said=why))
             extra = None
             if with_plugs and out["holes"]:
                 extra = H.plugs(out["holes"], unit_mm=mm, drain_mm=drain,
@@ -210,16 +209,14 @@ class HollowMixin:
             summary.update(holes=len(out["holes"]), drain_mm=drain, plugs=len(out["holes"]) if extra else 0)
             detail = {"wall_mm": wall, "thinnest_mm": summary["thinnest_mm"], "saved_ml": summary["saved_ml"],
                       "holes": summary["holes"], "drain_mm": drain}
-            said = (f"Hollowed the model to a {wall:g} mm wall (thinnest {summary['thinnest_mm']:g} mm), with "
-                    f"{summary['holes']} drain hole{'s' if summary['holes'] != 1 else ''} of {drain:g} mm: it "
-                    f"takes {summary['hollow_ml']:g} ml of resin instead of {summary['solid_ml']:g} ml")
+            said = i18n.t("engine.hollow_service.hollowed", count=summary["holes"], wall=CUT.num(wall),
+                          thinnest=CUT.num(summary["thinnest_mm"]), drain=CUT.num(drain),
+                          hollow=CUT.num(summary["hollow_ml"]), solid=CUT.num(summary["solid_ml"]))
             if extra:
-                said += f", and {summary['plugs']} plug{'s' if summary['plugs'] != 1 else ''} beside it"
+                said += i18n.t("engine.hollow_service.plugs", count=summary["plugs"])
             self.log(said, "ok")
             if summary["buried"]:
-                n = summary["buried"]
-                self.log(f"Took out {n} part{'s' if n != 1 else ''} hidden inside the model: in the hollow "
-                         f"{'they' if n != 1 else 'it'} would have been loose.", "warn")
+                self.log(i18n.t("engine.hollow_service.buried", count=summary["buried"]), "warn")
             if summary["cup_warning"]:
                 self.log(summary["cup_warning"], "warn")
             res = self._commit_drilled(st, out, "hollow", detail, extra)
@@ -245,7 +242,7 @@ class HollowMixin:
             mm = self._unit_mm(scale_unit)
             # No look at the history: a model hollowed elsewhere, or saved and opened again,
             # takes holes too. drain_at refuses where there is no hollow behind the spot.
-            with self._job("add_drain", "Drilling the drain hole", faces=len(st.mesh.faces)):
+            with self._job("add_drain", i18n.t("tabs.doing.add_drain_hole"), faces=len(st.mesh.faces)):
                 try:
                     hole = H.drain_at(st.mesh.vertices, st.mesh.faces, point, normal, unit_mm=mm)
                     uv = np.asarray(st.uv, dtype=np.float64) if st.uv is not None and \
@@ -255,15 +252,14 @@ class HollowMixin:
                 except H.HollowError as why:
                     raise ServiceError(str(why))
                 except MemoryError:
-                    raise ServiceError("There is not enough memory to drill this model. Close other models and "
-                                       "try again.")
+                    raise ServiceError(i18n.t("engine.hollow_service.memory_drill"))
                 extra = None
                 if with_plug and out["holes"]:
                     extra = H.plugs(out["holes"], unit_mm=mm, drain_mm=drain,
                                     bounds=[out["vertices"].min(axis=0), out["vertices"].max(axis=0)])
                 depth = out["holes"][0]["depth_mm"] if out["holes"] else 0.0
-                self.log(f"Drilled a {drain:g} mm drain hole through a {depth:g} mm wall"
-                         + (", with a plug beside the model" if extra else ""), "ok")
+                self.log(i18n.t("engine.hollow_service.drilled_plug" if extra else "engine.hollow_service.drilled",
+                                drain=CUT.num(drain), depth=CUT.num(depth)), "ok")
                 res = self._commit_drilled(st, out, "add_drain", {"drain_mm": drain, "depth_mm": depth}, extra)
             res["drain"] = {"drain_mm": drain, "depth_mm": depth, "plug": bool(extra)}
             return res

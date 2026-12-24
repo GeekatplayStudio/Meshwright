@@ -64,6 +64,8 @@ from collections import OrderedDict
 
 import numpy as np
 
+from engine import i18n
+
 SCHEMA = 2
 BUNDLE = "tab.json"
 UI_PAYLOAD = "maps_ui.json"
@@ -167,23 +169,29 @@ def _encode(data: np.ndarray, halted):
     return pieces
 
 
+def _n(x, spec: str) -> str:
+    """A number as the English has always written it (`spec`); with a decimal comma in Russian."""
+    text = format(x, spec)
+    return text if i18n.language() == "en" else text.replace(".", ",")
+
+
 def _decode(blob: bytes) -> np.ndarray:
     """An array from `_encode`'s bytes, or ValueError. Plain numbers only: nothing here can run code."""
     if blob[:4] != _MAGIC or len(blob) < 8:
-        raise ValueError("not a compressed Meshwright array")
+        raise ValueError(i18n.t("engine.park.not_packed"))
     (length,) = struct.unpack_from("<I", blob, 4)
     header = json.loads(blob[8:8 + length].decode("ascii"))
     dtype = np.dtype(header["dtype"])
     if dtype.kind not in "biuf" or dtype.fields is not None:
-        raise ValueError(f"an array of {dtype} cannot be in this format")
+        raise ValueError(i18n.t("engine.park.bad_kind", kind=dtype))
     shape = tuple(int(n) for n in header["shape"])
     shuffle = int(header["shuffle"])
     if shuffle not in (0, dtype.itemsize):
-        raise ValueError("its header does not describe it")
+        raise ValueError(i18n.t("engine.park.bad_header"))
     nbytes = int(np.prod(shape, dtype=np.int64)) * dtype.itemsize
     raw = zlib.decompress(memoryview(blob)[8 + length:], bufsize=max(nbytes, 1))
     if len(raw) != nbytes:
-        raise ValueError(f"it holds {len(raw)} bytes, not {nbytes}")
+        raise ValueError(i18n.t("engine.park.wrong_size", found=len(raw), wanted=nbytes))
     flat = np.frombuffer(raw, np.uint8)
     # Either way a copy, so the array is writable as np.load's would be.
     flat = np.ascontiguousarray(flat.reshape(shuffle, -1).T) if shuffle else flat.copy()
@@ -674,7 +682,7 @@ class ParkStore:
 
     def ref_array(self, array, name: str) -> ArrayRef:
         if array.dtype.hasobject:
-            raise Unspillable("an array of Python objects")
+            raise Unspillable(i18n.t("engine.park.object_array"))
         from trimesh.caching import TrackedArray
         meta = dict(dtype=array.dtype.str, shape=array.shape, nbytes=array.nbytes,
                     tracked=isinstance(array, TrackedArray), name=name)
@@ -691,7 +699,7 @@ class ParkStore:
         except Exception:                              # noqa: BLE001
             same = False
         if not same:
-            raise Unspillable(f"a {image.mode} image")
+            raise Unspillable(i18n.t("engine.park.odd_image", mode=image.mode))
         info = pack(dict(getattr(image, "info", {}) or {}), self, name + ".info")
         w, h = image.size
         meta = dict(mode=image.mode, fmt=getattr(image, "format", None), info=info,
@@ -708,7 +716,7 @@ class ParkStore:
         # attribute arrays. A mesh with a colour visual stays in memory rather than
         # come back without it.
         if getattr(mesh.visual, "kind", None) is not None:
-            raise Unspillable("a mesh with colours on it")
+            raise Unspillable(i18n.t("engine.park.coloured_mesh"))
         data = mesh._data.data
         ref = MeshRef(self._new_key(name), self.ref_array(data["vertices"], name + ".vertices"),
                       self.ref_array(data["faces"], name + ".faces"),
@@ -763,10 +771,9 @@ class ParkStore:
                 # The rare value a park could not write (a texture in an unusual
                 # format) went with the Meshwright that kept it in memory. The rest of
                 # the model is still worth having.
-                self.log("One value of this model was not saved with it and is missing "
-                         "(most likely one texture map).", "warn")
+                self.log(i18n.t("engine.park.value_missing"), "warn")
                 return None
-            raise BundleError("it needs a value that was kept in memory by another session")
+            raise BundleError(i18n.t("engine.park.foreign_value"))
         return self._inline[ref.token]
 
     # ------------------------------------------------------------ writing
@@ -864,8 +871,7 @@ class ParkStore:
         except OSError as why:
             if not self._warned_write:
                 self._warned_write = True
-                self.log(f"Undo steps could not be saved to {self.root} ({why}). "
-                         "They stay in memory instead.", "warn")
+                self.log(i18n.t("engine.park.undo_not_saved", folder=self.root, why=why), "warn")
             if keep is None:
                 raise
         if written:
@@ -887,8 +893,7 @@ class ParkStore:
             self._warned_low = False
         elif not self._warned_low:
             self._warned_low = True
-            self.log(f"The drive Meshwright keeps its undo steps on has only {free / GB:.1f} GB free. "
-                     "Free some space, or close models you have finished with.", "warn")
+            self.log(i18n.t("engine.park.low_disk", gb=_n(free / GB, ".1f")), "warn")
 
     # ------------------------------------------------------------ reading
     def array(self, ref: ArrayRef):
@@ -901,7 +906,7 @@ class ParkStore:
         if data.dtype.str != ref.dtype:
             data = data.astype(np.dtype(ref.dtype))
         if tuple(data.shape) != tuple(ref.shape):
-            raise BundleError(f"{ref.key} is not the shape it was written as")
+            raise BundleError(i18n.t("engine.park.wrong_shape", name=ref.key))
         if ref.tracked:
             data = self._tracked(data)
         self._register(data, ref.key)
@@ -926,9 +931,9 @@ class ParkStore:
                 except FileNotFoundError as why:
                     if i == 0:
                         continue
-                    raise BundleError(f"{key} could not be read ({why})") from None
+                    raise BundleError(i18n.t("engine.park.unreadable", name=key, why=why)) from None
                 except (OSError, ValueError, zlib.error) as why:
-                    raise BundleError(f"{key} could not be read ({why})") from None
+                    raise BundleError(i18n.t("engine.park.unreadable", name=key, why=why)) from None
 
     @staticmethod
     def _tracked(array):
@@ -945,7 +950,7 @@ class ParkStore:
         pixels = self._load(ref.key)
         image = Image.fromarray(pixels)
         if image.mode != ref.mode:
-            raise BundleError(f"{ref.key}.npy came back as a {image.mode} image, not {ref.mode}")
+            raise BundleError(i18n.t("engine.park.wrong_mode", name=ref.key, found=image.mode, wanted=ref.mode))
         image.info = unpack(ref.info, self) or {}
         if ref.format is not None:
             # trimesh writes a JPEG texture back as JPEG and everything else as PNG,
@@ -1209,20 +1214,20 @@ def read_bundle(root: str) -> dict:
     """
     path = os.path.join(root, BUNDLE)
     if not os.path.isfile(path):
-        raise BundleError("it was not put away completely")
+        raise BundleError(i18n.t("engine.park.incomplete"))
     try:
         with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
     except (OSError, ValueError) as why:
-        raise BundleError(f"its description is damaged ({why})") from None
+        raise BundleError(i18n.t("engine.park.doc_damaged", why=why)) from None
     if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
         found = doc.get("schema") if isinstance(doc, dict) else None
-        raise BundleError(f"it was written in a different format ({found!r}, expected {SCHEMA})")
+        raise BundleError(i18n.t("engine.park.other_schema", found=repr(found), wanted=SCHEMA))
     # Either form will do: an older step may have been compressed since (`ParkStore.compact`).
     missing = sorted({key for key in _keys_in(doc)
                       if not any(os.path.isfile(os.path.join(root, key + suffix)) for suffix in (".npy", PACKED))})
     if missing:
-        raise BundleError(f"{len(missing)} of its files are missing ({', '.join(missing[:3])})")
+        raise BundleError(i18n.t("engine.park.files_missing", count=len(missing), names=", ".join(missing[:3])))
     return doc
 
 
@@ -1242,7 +1247,7 @@ def verify_bundle(root: str, doc: dict) -> None:
                 with open(packed, "rb") as fh:
                     head = fh.read(8)
                 if head[:4] != _MAGIC or len(head) < 8:
-                    raise BundleError(f"{key}{PACKED} is damaged")
+                    raise BundleError(i18n.t("engine.park.file_damaged", file=key + PACKED))
                 continue
             with open(raw, "rb") as fh:
                 major, _minor = np.lib.format.read_magic(fh)
@@ -1253,9 +1258,9 @@ def verify_bundle(root: str, doc: dict) -> None:
         except BundleError:
             raise
         except (OSError, ValueError) as why:
-            raise BundleError(f"{key}.npy is damaged ({why})") from None
+            raise BundleError(i18n.t("engine.park.npy_damaged", file=key + ".npy", why=why)) from None
         if size < start + int(np.prod(shape, dtype=np.int64)) * dtype.itemsize:
-            raise BundleError(f"{key}.npy is cut short")
+            raise BundleError(i18n.t("engine.park.cut_short", file=key + ".npy"))
 
 
 def _keys_in(doc):
@@ -1404,9 +1409,9 @@ class ParkMixin:
         except OSError as why:
             if required:
                 from engine.service import ServiceError
-                raise ServiceError(f"There is nowhere to put the model away: {why}")
+                raise ServiceError(i18n.t("engine.park.nowhere", why=why))
             self._park_unavailable = True
-            self.log(f"Undo steps will stay in memory: no folder could be made for them ({why}).", "warn")
+            self.log(i18n.t("engine.park.no_folder", why=why), "warn")
             return None
         return self._park
 
@@ -1558,8 +1563,8 @@ class ParkMixin:
             self._checkpoint(self._autosave_signature())
         store.collect(self._park_trees())
         if dropped:
-            self.log(f"Undo goes back {len(self._states) - 1} steps now: the oldest {dropped} were "
-                     f"dropped to keep this model's undo files under {self.park_cap_bytes / GB:g} GB.", "warn")
+            self.log(i18n.t("engine.park.dropped", steps=len(self._states) - 1, count=dropped,
+                            gb=_n(self.park_cap_bytes / GB, "g")), "warn")
 
     def _bring_back(self, st) -> None:
         """Read a spilled step back, or refuse in words if its files are gone."""
@@ -1567,8 +1572,7 @@ class ParkMixin:
             st.load()
         except (BundleError, OSError) as why:
             from engine.service import ServiceError
-            raise ServiceError(f"That undo step could not be read back from disk ({why}). "
-                               "The steps after it are still there.") from None
+            raise ServiceError(i18n.t("engine.park.step_unreadable", why=why)) from None
 
     # ------------------------------------------------------------ compaction
     def _near_steps(self, reach: int) -> list:
@@ -1777,7 +1781,7 @@ class ParkMixin:
                 base = unpack(entry["tree"], self._park)
             except (BundleError, OSError) as why:
                 # Not worth refusing an undo over: the copy is built again instead.
-                self.log(f"A stored display copy could not be read ({why}); building it again.", "warn")
+                self.log(i18n.t("engine.park.display_unreadable", why=why), "warn")
                 del self._displays[(st.gid, key)]
                 return
             entry["base"] = base
@@ -1906,10 +1910,9 @@ class ParkMixin:
                         self._park.relocate(folder)
                     return self._park_summary(0.0)
             except OSError as why:
-                raise ServiceError(f"The model could not be moved to {folder} ({why}). "
-                                   "It is still put away where it was.") from None
+                raise ServiceError(i18n.t("engine.park.not_moved", folder=folder, why=why)) from None
             if not self._states:
-                raise ServiceError("There is no model open to put away.")
+                raise ServiceError(i18n.t("engine.park.nothing_open"))
             t0 = time.perf_counter()
             self._park_generation += 1           # a compaction under way stops (and see drop_bundle)
             # With autosave the folder's tab.json is the recovery copy: it stays until the
@@ -1923,7 +1926,7 @@ class ParkMixin:
                 else:
                     store.drop_bundle()
             except OSError as why:
-                raise ServiceError(f"There is nowhere to put the model away ({why}). It is still open.") from None
+                raise ServiceError(i18n.t("engine.park.nowhere_open", why=why)) from None
             held = list(self._states) + list(self._redo)
             try:
                 for st in held:
@@ -1948,7 +1951,7 @@ class ParkMixin:
                 if not recovery:
                     store.drop_bundle()
                 # Nothing is lost: a reference that was not written still holds its array.
-                raise ServiceError(f"The model could not be put away on disk ({why}). It is still open.") from None
+                raise ServiceError(i18n.t("engine.park.not_parked", why=why)) from None
             if recovery:
                 self._autosave_doc = doc
                 self._autosave_sig = self._autosave_signature()
@@ -2007,8 +2010,7 @@ class ParkMixin:
                 fields[name] = tree
             elif not self._autosave_warned:
                 self._autosave_warned = True
-                self.log(f"The recovery copy of this model leaves out its {name}: it is in a form "
-                         "that cannot be saved. Everything else is kept.", "warn")
+                self.log(i18n.t("engine.park.left_out", what=name), "warn")
         return fields
 
     def _bundle_tree(self, store, maps, live: bool = False) -> dict:
@@ -2101,7 +2103,7 @@ class ParkMixin:
             def state(d):
                 analysis = unpack(d["analysis"], store)
                 if not isinstance(analysis, dict):
-                    raise BundleError(f"step #{d['id']} was saved without its measurements")
+                    raise BundleError(i18n.t("engine.park.no_measurements", step=d["id"]))
                 st = _State(d["id"], None, analysis, d["operation"], [], gid=d["gid"])
                 st.shells = shells[d["shells"]]
                 st.letters = frozenset(str(x) for x in d.get("letters") or ())
@@ -2123,14 +2125,13 @@ class ParkMixin:
                         for d in doc["displays"]}
             history = unpack(doc["history"], store) or []
             if not states:
-                raise BundleError("it holds no steps")
+                raise BundleError(i18n.t("engine.park.no_steps"))
             maps = None
             if load:
                 maps = unpack(doc["materials"]["maps"], store) or {}
                 states[-1].load()
         except (BundleError, KeyError, IndexError, TypeError, OSError) as why:
-            raise ServiceError(f"This model could not be brought back from disk ({why}). "
-                               "Open the file again.") from None
+            raise ServiceError(i18n.t("engine.park.not_back", why=why)) from None
         self._states[:] = states
         self._redo[:] = redo
         self._origin = origin
@@ -2221,13 +2222,13 @@ class ParkMixin:
         with self.lock:
             store = getattr(self, "store", None)
             if store is None:
-                raise ServiceError("There is no saved model to bring back.")
+                raise ServiceError(i18n.t("engine.park.no_saved"))
             if self._states:
-                raise ServiceError("A model is already open here.")
+                raise ServiceError(i18n.t("engine.park.already_open"))
             try:
                 verify_bundle(store.dir, read_bundle(store.dir))
             except BundleError as why:
-                raise ServiceError(f"its saved copy is incomplete or damaged ({why}).") from None
+                raise ServiceError(i18n.t("engine.park.copy_damaged", why=why)) from None
             park = ParkStore(store.dir, self.log, owned=False)
             park.adopt_files()
             park.foreign = True
@@ -2342,8 +2343,7 @@ class ParkMixin:
         except (OSError, BundleError) as why:
             if not self._autosave_warned:
                 self._autosave_warned = True
-                self.log(f"Meshwright could not save a recovery copy of this model in {store.root} ({why}). "
-                         "Your work is still open: export it if you want to be sure of keeping it.", "warn")
+                self.log(i18n.t("engine.park.recovery_failed", folder=store.root, why=why), "warn")
             return False
         self._autosave_doc = doc
         self._autosave_sig = sig

@@ -149,9 +149,11 @@
             return { ok: true, error: '', args: [indices, into, how, diameter, count, s.known ? s.nozzle : 0] };
         },
 
-        /* An engine refusal that "Move it closer" would get round, asked in Bridge mode. */
+        /* An engine refusal that "Move it closer" would get round, asked in Bridge mode: the
+           engine quotes the choice by its label, in the person's language too. */
         suggestsMove(error, mode) {
-            return mode !== 'move' && /move (it )?closer/i.test(String(error || ''));
+            const e = String(error || '');
+            return mode !== 'move' && (/move (it )?closer/i.test(e) || e.includes(t('weld.move')));
         },
 
         /* "1.1 mm" or "1.1 to 1.3 mm" for the spots of one piece. */

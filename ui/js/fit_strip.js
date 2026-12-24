@@ -106,7 +106,9 @@
                 kind, printer: printer.id, name: words(res.printer) || printer.name, steps: res.steps.slice(), made: now,
                 centre: length(centre) ? centre : null, gap: length(res.current_mm) ? res.current_mm : null,
                 answer: null, message: '', next: null,
-                how: words(res.message), notes: lines(res.notes), warnings: lines(res.warnings),
+                // `how`: what to do once it is printed, said by the engine apart from "print it", in
+                // whatever language it speaks (an answer without one: its whole message).
+                how: words(res.how) || words(res.message), notes: lines(res.notes), warnings: lines(res.warnings),
             };
         },
 
@@ -114,21 +116,25 @@
         answered(strip, answer, res) {
             return { ...strip, answer, gap: length(res.clearance_mm) ? res.clearance_mm : strip.gap,
                 next: gaps(res.next_steps) ? res.next_steps.slice() : null,
-                message: words(res.message) || logic.fallback(strip, answer, res) };
+                message: words(res.said) || words(res.message) || logic.fallback(strip, answer, res) };
         },
 
         /* What the engine says of an answer, without what "fits best" means: that stood above the
-           numbers when they were pressed. */
+           numbers when they were pressed. The engine says it that way itself (`said`, kept as the
+           message); this trims an English message kept before it did. */
         answerSaid(message) {
             return words(message).replace(/\s*Fits best means .+?\.(?=\s|$)/, '').replace(/( mm) and choose .+?\.(?=\s|$)/, '$1.').trim();
         },
 
         /* What to do with the printed strip: the engine's own words, from what the strip has on it
-           (that it is to be printed is said above), or, for a strip made before they were kept, ours. */
+           (that it is to be printed is said above), or, for a strip made before they were kept, ours.
+           `how` is the engine's field for exactly that, in any language; the pattern only trims the
+           English message a strip kept from before the field existed holds in its place. */
         howTo(strip) { return strip.how.replace(/^Print .+?\. (?=It has )/, '') || t('strip.try_each', { best: JOINTS[strip.kind].best }); },
 
-        /* What to know about printing it. One peg for all the holes is already in `how`. */
-        printNotes(strip) { return strip.notes.filter(n => !(strip.how && /^There is one peg for all the holes/.test(n))); },
+        /* What to know about printing it. One peg for all the holes is already in `how`: the engine's
+           own sentence for it, from the catalogue both share, so in any language. */
+        printNotes(strip) { return strip.notes.filter(n => !(strip.how && n === t('engine.fit_strip.one_peg'))); },
 
         fallback(strip, answer, res) {
             if (length(res.clearance_mm)) {

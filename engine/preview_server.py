@@ -43,6 +43,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
+from engine import i18n
 from engine.preview import binary_layout, to_base64
 
 # How long a preview nobody has fetched waits before it is dropped. The page fetches
@@ -203,7 +204,7 @@ class PreviewServer:
         before it, and return `{preview_url, preview_layout}` for the answer.
         """
         if self._httpd is None:
-            raise RuntimeError("The preview server is not running.")
+            raise RuntimeError(i18n.t("engine.preview_server.not_running"))
         arrays, layout = binary_layout(preview)
         tab = tab_key(tab_id)
         pid = next(self._ids)

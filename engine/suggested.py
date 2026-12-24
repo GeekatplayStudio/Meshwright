@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import numpy as np
 
-from engine import cut_curved, cut_places
+from engine import cut_curved, cut_places, i18n
 
 FIXED = ("tab", "pin", "none")                   # the joints tried, in turn
 POSABLE = ("posable",) + FIXED
 NUDGE = 0.8                                      # cubes of the grid a cut is moved out or in, where its place does not work
 ROUNDS = 30                                      # times the cuts are worked out before what still fails is left out
-NOTHING = ("No natural place to cut was found: nothing narrow parts this model. Use Draw a cut or Draw a curved cut where you "
-           "want one.")
+NOTHING = "engine.suggested.nothing"             # an id: said in the language of the moment
 ON_TOP = 0.6                                     # a cut whose part is above it, its normal this far up,
 THROUGH = 12.0                                   # may go through everything there this much wider: see _settle
 WIDER = 2.0                                      # a cut this many times the size the grid saw goes through something else
@@ -73,11 +72,10 @@ def places(vertices, faces) -> dict:
     from engine import split_auto as S
 
     if not len(faces):
-        raise S.SplitError("There is no model to cut. Open a model first.")
+        raise S.SplitError(i18n.t("engine.suggested.no_model"))
     inside, lo, pitch, _ = S._grid(vertices, np.asarray(faces, dtype=np.int64).reshape(-1, 3))
     if int(inside.sum()) < 50:
-        raise S.SplitError("This model is too thin or too open to find places to cut. Run Repair first, then try again, "
-                           "or draw the cuts by hand.")
+        raise S.SplitError(i18n.t("engine.suggested.too_thin"))
     from engine import drawn_loop
 
     found, ids = cut_places.find(inside), np.argwhere(inside)
@@ -168,7 +166,7 @@ def fitted(found, planned, unit=1.0, posable=False, refused=None) -> tuple:
         for r in again:
             r["ways"], r["kinds"], r["flat"] = r.pop("flat"), _kinds(r, posable), None
     if not rows:
-        return [], before, [NOTHING]
+        return [], before, [i18n.t(NOTHING)]
     _numbered(rows)
     cuts = [asked(r, r["kinds"][0]) for r in rows]
     for c, told in zip(cuts, answer["rows"]):
@@ -246,17 +244,18 @@ def _said(cuts, rows, lost, parts, before) -> tuple:
     notes = []
     # Only what a person would look for: which side of a scene was tried in vain tells nobody anything.
     missed = sorted({_plain(name) for name in lost if name.startswith(("Head", "Arm", "Leg"))} - {_plain(r["name"]) for r in rows})
+    # One name or several by the list, not by a plural rule: Russian "one" is also 21. The names are
+    # the cuts' own (data the window sends back), said as they are.
     if missed:
-        notes.append(f"{_listed(missed)}: no single cut worked there. Draw one cut at each place "
-                     f"{'it is' if len(missed) == 1 else 'they are'} joined, or a curved cut of your own.")
+        notes.append(i18n.t("engine.suggested.missed_one" if len(missed) == 1 else "engine.suggested.missed_many",
+                            names=_listed(missed)))
     bare = [c["name"] for c in cuts if c["joint"]["kind"] == "none"]
     if bare:
-        notes.append(f"{_listed(bare)}: no joint fits there, so {'it is' if len(bare) == 1 else 'they are'} for gluing. A "
-                     "larger model leaves room for one.")
+        notes.append(i18n.t("engine.suggested.bare_one" if len(bare) == 1 else "engine.suggested.bare_many",
+                            names=_listed(bare)))
     extra = parts - before - len(cuts)
     if extra > 0:
-        notes.append(f"{'One small bit comes' if extra == 1 else f'{extra} small bits come'} off as well. If the model "
-                     "is in loose pieces, join them first with the Make printable card.")
+        notes.append(i18n.t("engine.suggested.extra", count=extra))
     return cuts, parts, notes
 
 
@@ -297,4 +296,4 @@ def _kinds(row, posable) -> tuple:
 
 
 def _listed(names) -> str:
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return names[0] if len(names) == 1 else i18n.t("engine.labels.and", names=", ".join(names[:-1]), last=names[-1])

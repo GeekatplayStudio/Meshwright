@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from engine import i18n
+
 MOST_UNSURE = 0.2             # of the rays that meet the model, those that may miss a surface and be put right
 GRID = 112                    # cubes along the model's longest side
 MIN_SHARE = 0.004             # a limb is at least this share of the model's volume
@@ -118,7 +120,7 @@ def _grid(vertices, faces):
     lo, hi = mesh.bounds
     pitch = float((hi - lo).max()) / GRID
     if pitch <= 0:
-        raise SplitError("The model has no size to split. Open a figure first.")
+        raise SplitError(i18n.t("engine.split_auto.no_size"))
     lo = lo - pitch
     shape = tuple(int(v) for v in np.ceil((hi - lo) / pitch) + 2)
     return _fill(mesh, lo, pitch, shape), lo, pitch, mesh
@@ -820,12 +822,11 @@ def suggest(vertices, faces) -> dict:
     vertices = np.asarray(vertices, dtype=np.float64)
     faces = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
     if not len(faces):
-        raise SplitError("There is no model to split. Open a figure first.")
+        raise SplitError(i18n.t("engine.split_auto.no_model"))
     inside, lo, pitch, mesh = _grid(vertices, faces)
     total = int(inside.sum())
     if total < 50:
-        raise SplitError("This model is too thin or too open to tell its parts apart. Run Repair first, "
-                         "then try again, or cut it by hand on the Cut card.")
+        raise SplitError(i18n.t("engine.split_auto.too_thin"))
     least = max(8, int(MIN_SHARE * total))
     floor = float(vertices[:, 2].min())
     shape = np.array(inside.shape)
@@ -1005,15 +1006,19 @@ def suggest(vertices, faces) -> dict:
     if not out and left:
         note = ""
     elif not out:
-        note = ("No head, arms or legs were found to cut off: the figure may be one solid shape, or its limbs may "
-                "touch its body. Try Suggest cuts under Draw cuts, which looks for narrow places on any shape. Or cut it by "
-                "hand on the Cut card.")
+        note = i18n.t("engine.split_auto.none_found")
     elif not limbs & {"Head", "Leg"}:
-        note = ("No head or legs were found, so the figure may be lying down. Stand it upright first (Stand for "
-                "printing), then find the parts again.")
+        note = i18n.t("engine.split_auto.lying_down")
     else:
         note = ""
     return {"cuts": out, "parts": len(out) + 1, "note": " ".join(filter(None, (left, note)))}
+
+
+def _limb_words(name: str) -> str:
+    """"left arm" in the person's words; a limb with no words of its own as it is."""
+    key = f"engine.split_auto.limb_{name.replace(' ', '_')}"
+    said = i18n.t(key)
+    return name if said == key else said
 
 
 def _left_on(failed, rows, total) -> str:
@@ -1037,19 +1042,19 @@ def _left_on(failed, rows, total) -> str:
             continue
         names.sort()
         many = len(names) > 1
-        listed = " and the ".join(filter(None, (", the ".join(names[:-1]), names[-1])))
-        who = "The " + listed + (" are" if many else " is") + " left on: "
-        it = "each one" if many else "it"
+        # "left arm" is data (kind and side); said in the person's words, "the" and all, by its own id.
+        spoken = [_limb_words(name) for name in names]
+        listed = i18n.t("engine.split_auto.list_last").join(
+            filter(None, (i18n.t("engine.split_auto.list_sep").join(spoken[:-1]), spoken[-1])))
+        who = i18n.t("engine.split_auto.who_many" if many else "engine.split_auto.who_one", names=listed)
+        who = who[:1].upper() + who[1:]
+        it = i18n.t("engine.split_auto.it_many" if many else "engine.split_auto.it_one")
+        it_whom = i18n.t("engine.split_auto.it_many_whom" if many else "engine.split_auto.it_one_whom")
         if group == "overlap":
-            said.append(f"{who}separate pieces of the model overlap where the cut would go. Join the pieces into one "
-                        "first (Weld pieces, or Make printable), then find the parts again.")
+            said.append(i18n.t("engine.split_auto.left_overlap", who=who))
         elif group == "leg":
-            said.append(f"{who}{it} is joined to the figure in more than one place, so one cut cannot take it off. If "
-                        "the figure stands on a base, cut the base off first (Cut into parts on the Cut card), then "
-                        "find the parts again.")
+            said.append(i18n.t("engine.split_auto.left_leg", who=who, it=it))
         else:
-            such = "long hair resting on the shoulders" if names == ["head"] else "a hand resting on a hip"
-            said.append(f"{who}{it} is joined to the figure in more than one place ({such}, say), so "
-                        f"one cut cannot take it off. Cut {it} off by hand with Draw cuts on the Cut card: draw a cut "
-                        "at every place where it is joined.")
+            such = i18n.t("engine.split_auto.such_hair" if names == ["head"] else "engine.split_auto.such_hand")
+            said.append(i18n.t("engine.split_auto.left_arm", who=who, it=it, it_whom=it_whom, such=such))
     return " ".join(said)

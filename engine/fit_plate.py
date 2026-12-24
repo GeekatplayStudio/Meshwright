@@ -23,6 +23,8 @@ import math
 
 import numpy as np
 
+from engine import i18n
+
 # Kept clear on the plate's width and depth when planning cuts, in mm: room for a
 # brim or a skirt, and for the slicer's own margin at the plate's edge.
 MARGIN_MM = 5.0
@@ -36,19 +38,34 @@ AXES = ("x", "y", "z")
 TOLERANCE = 1e-9
 
 
+# The code of "choose your printer first": the window tells that refusal apart by it (cut.js
+# needsPrinter), not by its words, which are in the person's language.
+NO_PRINTER = "engine.fit_plate.no_printer"
+
+
 class FitError(ValueError):
-    """The fit cannot be worked out as asked; the message says what to change."""
+    """The fit cannot be worked out as asked; the message says what to change. `code`, when
+    given, says which message it is (NO_PRINTER), for the service to pass on as `error_code`."""
+
+    def __init__(self, message, code: str | None = None):
+        super().__init__(message)
+        self.code = code
+
+
+def _g(x) -> str:
+    """A number as f"{x:g}" writes it, with the decimal comma in Russian."""
+    text = f"{x:g}"
+    return text if i18n.language() == "en" else text.replace(".", ",")
 
 
 def _room(build_mm, margin_mm):
     build = [float(v) for v in list(build_mm or [])[:3]]
     if len(build) != 3 or not all(math.isfinite(v) and v > 0 for v in build):
-        raise FitError("Choose your printer in Print check first, so Meshwright knows the size of its plate.")
+        raise FitError(i18n.t(NO_PRINTER), code=NO_PRINTER)
     margin = max(0.0, float(margin_mm))
     width, depth = build[0] - margin, build[1] - margin
     if width <= 0 or depth <= 0:
-        raise FitError(f"A margin of {margin:g} mm leaves no room on a {build[0]:g} × {build[1]:g} mm plate. "
-                       "Choose a smaller margin.")
+        raise FitError(i18n.t("engine.fit_plate.no_room", margin=_g(margin), width=_g(build[0]), depth=_g(build[1])))
     return build, (width, depth, build[2])
 
 
@@ -72,7 +89,7 @@ def plan(size_mm, build_mm, margin_mm: float = MARGIN_MM) -> dict:
     """
     size = [float(v) for v in list(size_mm)[:3]]
     if len(size) != 3 or not all(math.isfinite(v) and v >= 0 for v in size):
-        raise FitError("The model has no size to fit.")
+        raise FitError(i18n.t("engine.fit_plate.no_size"))
     build, room = _room(build_mm, margin_mm)
     best = None
     for turned in (False, True):
@@ -154,7 +171,7 @@ def pack(footprints, bed_mm, spacing_mm: float = SPACING_MM) -> dict:
     """
     bed = [float(v) for v in list(bed_mm)[:2]]
     if len(bed) != 2 or not all(math.isfinite(v) and v > 0 for v in bed):
-        raise FitError("Choose your printer in Print check first, so Meshwright knows the size of its plate.")
+        raise FitError(i18n.t(NO_PRINTER), code=NO_PRINTER)
     gap = max(0.0, float(spacing_mm))
     slack = 1e-6 * max(bed)
 

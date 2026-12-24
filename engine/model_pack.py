@@ -32,6 +32,7 @@ import time
 import numpy as np
 from PIL import Image
 
+from engine import i18n
 from engine.validation import ValidationError
 
 try:
@@ -98,16 +99,16 @@ def decode_data_url(data) -> bytes:
     if text.startswith("data:"):
         comma = text.find(",")
         if comma < 0:
-            raise PackError("A picture arrived damaged. Try making the pack again.")
+            raise PackError(i18n.t("engine.model_pack.picture_damaged"))
         text = text[comma + 1:]
     try:
         raw = base64.b64decode(text, validate=False)
     except Exception as exc:
-        raise PackError("A picture arrived damaged. Try making the pack again.") from exc
+        raise PackError(i18n.t("engine.model_pack.picture_damaged")) from exc
     if not raw:
-        raise PackError("A picture arrived empty. Try making the pack again.")
+        raise PackError(i18n.t("engine.model_pack.picture_empty"))
     if len(raw) > MAX_PICTURE_BYTES:
-        raise PackError("A picture was far larger than expected and was not saved.")
+        raise PackError(i18n.t("engine.model_pack.picture_huge"))
     return raw
 
 
@@ -176,7 +177,7 @@ class _Video:
         try:
             write_mp4(self.path, self.size[0], self.size[1], self.fps, self.samples, self.keys, avcc)
         except ValueError as exc:
-            raise PackError(f"The turntable video could not be written: {exc} Try making the pack again.") from exc
+            raise PackError(i18n.t("engine.model_pack.video_failed", error=exc)) from exc
         self.frames = len(self.samples)
         self.range_fixed = False
         if self.small and self._looks_full_range():
@@ -225,7 +226,7 @@ class PackWriter:
 
     def __init__(self, parent: str, name: str, log=None):
         if not parent or not os.path.isdir(parent):
-            raise PackError("The folder for the pack does not exist. Choose another folder.")
+            raise PackError(i18n.t("engine.model_pack.no_folder"))
         self.log = log or (lambda message, level="info": None)
         self.name = safe_name(name)
         base = os.path.join(parent, f"{self.name} - model pack")
@@ -235,8 +236,8 @@ class PackWriter:
         try:
             os.makedirs(root)
         except OSError as exc:
-            raise PackError(f"The pack folder could not be made in {parent}: {exc.strerror or exc}. "
-                            "Choose a folder you can save into, such as Documents.") from exc
+            raise PackError(i18n.t("engine.model_pack.folder_failed", folder=parent,
+                                   error=exc.strerror or exc)) from exc
         self.root = root
         self.dirs = {}
         self.pictures = []                    # (shape, view, relative path)
@@ -294,7 +295,7 @@ class PackWriter:
             image = Image.open(io.BytesIO(raw))
             image.load()
         except Exception as exc:
-            raise PackError("A picture arrived damaged. Try making the pack again.") from exc
+            raise PackError(i18n.t("engine.model_pack.picture_damaged")) from exc
         image.save(path, optimize=False, compress_level=6)
 
     def add_picture(self, shape: str, view: str, data) -> str:
@@ -326,8 +327,7 @@ class PackWriter:
             raise PackError("Unknown video shape.")
         video = _Video(self.folder("turntable"), key, VIDEO_SHAPES[key], FPS, encoded=encoded)
         if video.writer is None and not video.encoded:
-            self.log("No video encoder is available on this computer, so the turntable is saved as "
-                     "animated GIF and WebP only.", "warn")
+            self.log(i18n.t("engine.model_pack.no_encoder"), "warn")
         self._open[key] = video
         return {"key": key, "width": video.size[0], "height": video.size[1], "fps": FPS,
                 "frames": FPS * TURN_SECONDS, "codec": video.codec, "encoded": video.encoded,
@@ -336,7 +336,7 @@ class PackWriter:
     def _video(self, key):
         video = self._open.get(key)
         if video is None:
-            raise PackError("The turntable was not started. Try making the pack again.")
+            raise PackError(i18n.t("engine.model_pack.not_started"))
         return video
 
     def add_encoded(self, key: str, chunks) -> int:
@@ -357,7 +357,7 @@ class PackWriter:
         except PackError:
             raise
         except Exception as exc:
-            raise PackError("A turntable frame arrived damaged. Try making the pack again.") from exc
+            raise PackError(i18n.t("engine.model_pack.frame_damaged")) from exc
         video.add_small(image)
         return len(video.small)
 
@@ -371,27 +371,24 @@ class PackWriter:
         except PackError:
             raise
         except Exception as exc:
-            raise PackError("A turntable frame arrived damaged. Try making the pack again.") from exc
+            raise PackError(i18n.t("engine.model_pack.frame_damaged")) from exc
         video.add(image)
         return video.frames
 
     def end_video(self, key: str, animations: bool = True, avcc=None) -> dict:
         video = self._open.pop(key, None)
         if video is None:
-            raise PackError("The turntable was not started. Try making the pack again.")
+            raise PackError(i18n.t("engine.model_pack.not_started"))
         video.close()
         if video.encoded:
             video.finish_encoded(decode_data_url(avcc) if avcc else b"")
             if video.range_fixed:
-                self.log(f"Turntable {key}: the video encoder used full brightness range without marking it; "
-                         "marked it so players show the true colours.")
+                self.log(i18n.t("engine.model_pack.range_fixed", shape=key))
         info = {"key": key, "frames": video.frames, "codec": video.codec, "files": []}
         if video.codec and os.path.exists(video.path) and video.frames:
             info["files"].append(("MP4", self.rel(video.path)))
             if video.codec != "H.264":
-                self.log("Windows' H.264 encoder is not available, so the MP4 uses MPEG-4 Part 2: it plays in "
-                         "VLC and Films & TV but not in a web browser. For a browser, use the WebP or GIF, or "
-                         "install the Media Feature Pack from Windows Settings > Apps > Optional features.", "warn")
+                self.log(i18n.t("engine.model_pack.no_h264"), "warn")
         if animations and video.small:
             duration = int(round(1000.0 / ANIMATION_FPS))
             webp = os.path.join(self.folder("turntable"), f"turntable-{key}.webp")

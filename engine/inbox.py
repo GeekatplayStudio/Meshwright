@@ -44,6 +44,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from engine import i18n
 from engine.validation import LOAD_EXTENSIONS, MAX_FILE_MB, ValidationError
 
 HANDOFF_NAME = "inbox.json"
@@ -74,7 +75,10 @@ def handoff_file() -> str:
     return os.path.join(app_folder(), HANDOFF_NAME)
 
 
-OFF_MESSAGE = ("Meshwright is open, but it is not taking models from ComfyUI or AI assistants. In Meshwright, click Open model, then Watch a folder…, and tick 'Let ComfyUI and AI assistants send models to this window'.")
+def off_message() -> str:
+    """What a sender is told when the window that is open has Send to Meshwright turned off."""
+    return i18n.t("engine.inbox.off")
+
 
 
 def mark_off(folder: str | None = None) -> None:
@@ -116,27 +120,25 @@ def _write_json(path: str, data: dict) -> None:
 def check_model(path) -> str:
     """The model file to open, as a full path, or ValidationError saying why not."""
     if not isinstance(path, str) or not path.strip():
-        raise ValidationError("No file was named. Send the path of a model file.")
+        raise ValidationError(i18n.t("engine.inbox.no_path"))
     text = path.strip().strip('"').strip("'").strip()
     full = os.path.abspath(os.path.expanduser(text))
     # Judged after the path is made whole: "/\\server\\share" and "\\/server/share" become
     # "\\\\server\\share" too. Opening one would make Windows sign in to that server.
     if os.name == "nt" and (full.startswith("\\\\") or not re.fullmatch(r"[A-Za-z]:", os.path.splitdrive(full)[0])):
-        raise ValidationError(
-            "That file is on another computer on the network. Meshwright only opens files on "
-            "this computer's own drives: copy it to a folder here first, then send it again.")
+        raise ValidationError(i18n.t("engine.inbox.network"))
     name = os.path.basename(full)
     ext = os.path.splitext(name)[1].lower()
     if ext not in OPEN_EXTENSIONS:
         kinds = ", ".join(sorted(e.lstrip(".").upper() for e in OPEN_EXTENSIONS))
-        raise ValidationError(f"{name} is not a model Meshwright opens. It opens {kinds}.")
+        raise ValidationError(i18n.t("engine.inbox.not_model", name=name, kinds=kinds))
     if not os.path.isfile(full):
-        raise ValidationError(f"There is no file at {full}. Check that it was saved there.")
+        raise ValidationError(i18n.t("engine.inbox.no_file", path=full))
     size = os.path.getsize(full)
     if size <= 0:
-        raise ValidationError(f"{name} is empty (0 bytes). It may still be being saved: send it again in a moment.")
+        raise ValidationError(i18n.t("engine.inbox.empty", name=name))
     if size > MAX_FILE_MB * 1024 * 1024:
-        raise ValidationError(f"{name} is larger than {MAX_FILE_MB // 1024} GB, more than Meshwright opens.")
+        raise ValidationError(i18n.t("engine.inbox.too_large", name=name, gb=MAX_FILE_MB // 1024))
     return full
 
 
@@ -301,8 +303,7 @@ class InboxServer:
             now = self.clock()
             self._opens = [t for t in self._opens if now - t < 60.0]
             if len(self._opens) >= OPEN_LIMIT:
-                return 429, {"ok": False, "error": f"More than {OPEN_LIMIT} models were sent in a minute. "
-                                                   "Wait a minute, then send again."}
+                return 429, {"ok": False, "error": i18n.t("engine.inbox.too_many", count=OPEN_LIMIT)}
             self._opens.append(now)
             self.received += 1
         try:
@@ -310,8 +311,8 @@ class InboxServer:
         except ValidationError as exc:
             return 400, {"ok": False, "error": str(exc)}
         except Exception:                           # noqa: BLE001 - the sender gets a plain answer
-            return 500, {"ok": False, "error": "Meshwright could not take the model just now. Try again."}
-        return 200, {"ok": True, "path": full, "message": f"Sent to Meshwright: {os.path.basename(full)}"}
+            return 500, {"ok": False, "error": i18n.t("engine.inbox.not_taken")}
+        return 200, {"ok": True, "path": full, "message": i18n.t("engine.inbox.sent", name=os.path.basename(full))}
 
     # ----------------------------------------------------------- the hand-off file
     def _handoff(self) -> dict:
@@ -390,16 +391,15 @@ def _read_handoff(folder: str | None = None) -> dict:
         with open(path, encoding="utf-8") as handle:
             found = json.load(handle)
     except FileNotFoundError:
-        raise InboxError("Meshwright is not open. Start it, then send the model again.", not_open=True) from None
+        raise InboxError(i18n.t("engine.inbox.not_running"), not_open=True) from None
     except (OSError, ValueError):
-        raise InboxError("Meshwright's inbox.json could not be read. Restart Meshwright, then try again.",
-                         not_open=True) from None
+        raise InboxError(i18n.t("engine.inbox.unreadable"), not_open=True) from None
     if isinstance(found, dict) and found.get("off"):
         if isinstance(found.get("pid"), int) and _pid_alive(found["pid"]):
-            raise InboxError(OFF_MESSAGE)
-        raise InboxError("Meshwright is not open. Start it, then send the model again.", not_open=True)
+            raise InboxError(off_message())
+        raise InboxError(i18n.t("engine.inbox.not_running"), not_open=True)
     if not isinstance(found, dict) or not isinstance(found.get("port"), int) or not found.get("token"):
-        raise InboxError("Meshwright's inbox.json is damaged. Restart Meshwright, then try again.", not_open=True)
+        raise InboxError(i18n.t("engine.inbox.damaged"), not_open=True)
     return found
 
 
@@ -412,8 +412,7 @@ def _request(method: str, route: str, body: dict | None, timeout: float, folder:
         found = _read_handoff(folder)
         if (found.get("port"), found.get("token")) == tried:
             if time.monotonic() >= deadline:
-                raise InboxError("Meshwright is not answering. It may have closed: start it, then send the "
-                                 "model again.", not_open=True)
+                raise InboxError(i18n.t("engine.inbox.no_answer"), not_open=True)
             time.sleep(0.25)
             continue
         tried = (found.get("port"), found.get("token"))
@@ -436,23 +435,20 @@ def _ask(found: dict, method: str, route: str, body: dict | None, timeout: float
         reply = conn.getresponse()
         raw = reply.read(MAX_BODY)
     except ConnectionRefusedError:
-        exc = InboxError("Meshwright is not answering. It may have closed: start it, then send the model again.",
-                         not_open=True)
+        exc = InboxError(i18n.t("engine.inbox.no_answer"), not_open=True)
         exc.refused = True
         raise exc from None
     except (ConnectionError, socket.timeout, OSError):
-        raise InboxError("Meshwright is not answering. It may have closed: start it, then send the model again.",
-                         not_open=True) from None
+        raise InboxError(i18n.t("engine.inbox.no_answer"), not_open=True) from None
     finally:
         conn.close()
     try:
         answer = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
-        raise InboxError("Something else answered in Meshwright's place. Restart Meshwright, then try again.",
-                         not_open=True) from None
+        raise InboxError(i18n.t("engine.inbox.impostor"), not_open=True) from None
     if not isinstance(answer, dict) or not answer.get("ok"):
         error = answer.get("error") if isinstance(answer, dict) else None
-        raise InboxError(error or "Meshwright refused the model.")
+        raise InboxError(error or i18n.t("engine.inbox.refused"))
     return answer
 
 

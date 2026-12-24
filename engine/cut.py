@@ -31,6 +31,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from engine import i18n
+
 # How far the upper part is moved from the lower one when both are kept, in
 # millimetres: far enough apart to be two pieces, near enough to see they fit.
 GAP_MM = 5.0
@@ -44,7 +46,16 @@ KEEPS = ("both", "above", "below")
 
 
 class CutError(ValueError):
-    """The cut cannot be made as asked; the message says what to change."""
+    """
+    The cut cannot be made as asked; the message says what to change, in the person's language.
+    `reason`, where a caller needs to tell kinds apart without reading the words: "open", "crosses"
+    (the outline crosses itself), "inwards" (the surface faces inwards) or "socket" (no room behind a
+    ball joint's socket, where pins would fit).
+    """
+
+    def __init__(self, *args, reason: str = ""):
+        super().__init__(*args)
+        self.reason = reason
 
 
 class StillJoined(CutError):
@@ -59,15 +70,28 @@ class OpenAtCut(CutError):
     """The model's surface is open, or inside out, where the cut goes, so no face can close it."""
 
 
-ONLY_TOUCHES = ("The cut plane only touches the model here, so it would cut nothing off: move it a little along the limb, "
-                "so it passes through, then cut again.")
+# Ids of what is said, put into words (i18n.t) where they are raised: in the language of that moment.
+ONLY_TOUCHES = "engine.cut.only_touches_here"
+ONLY_TOUCHES_SHORT = "engine.cut.only_touches"
+MISSES = "engine.cut.misses"
+FACES_INWARDS = "engine.cut.faces_inwards"
+
+
+def num(x, spec: str = "g") -> str:
+    """
+    `x` as format(x, spec) for a message: in English exactly that (so "{x:g}" and "{x:.1f}"
+    read as they always have, with no thousands comma); in Russian with a decimal comma.
+    The cut's family of modules (joints, welds, plinths, hollows) say their numbers through it.
+    """
+    text = format(x, spec)
+    return text if i18n.language() == "en" else text.replace(".", ",")
 
 
 def _unit(normal) -> np.ndarray:
     n = np.asarray(normal, dtype=np.float64).reshape(3)
     length = float(np.linalg.norm(n))
     if not np.isfinite(length) or length < 1e-12:
-        raise CutError("The cut needs a direction: choose an axis, or turn the plane.")
+        raise CutError(i18n.t("engine.cut.no_direction"))
     return n / length
 
 
@@ -274,7 +298,7 @@ def _outlines(vertices, faces, s, d, n, fixed=None) -> "_Outlines | None":
     rows, p, q = rows[keep], p[keep], q[keep]
     if not len(rows):
         if len(skirt):
-            raise Misses(ONLY_TOUCHES)
+            raise Misses(i18n.t(ONLY_TOUCHES))
         return None
     f = faces[rows]
     # Faces are joined through the edges the plane crosses and the corners on it.
@@ -327,7 +351,7 @@ def _place(vertices, faces, s, d, n, near, fixed=None):
         k = np.arange(len(skirt))
         away = _from_segments(near, vertices[f_on[k, (off + 1) % 3]], vertices[f_on[k, (off + 2) % 3]])
         if away < _from_segments(near, p, q) * (1 - 1e-9) and not inside((near @ u, near @ w), best):
-            raise Misses(ONLY_TOUCHES)
+            raise Misses(i18n.t(ONLY_TOUCHES))
 
     def loose(which):
         """Whether it is in the hollow of another piece, clear of its wall: the two do not touch, and cannot be joined."""
@@ -349,12 +373,10 @@ def _place(vertices, faces, s, d, n, near, fixed=None):
         # wall of a hollow has its own outline round it, the same way as this one), and holds the limb's end.
         if around or (within and same_way):
             if loose(best if around else other):
-                raise CutError(LOOSE_INSIDE)
-            raise CutError("Two separate pieces of the model overlap where this cut goes, so it cannot cut just "
-                           "one of them. Join the pieces into one first (Weld pieces, or Make printable), then "
-                           "cut again.")
+                raise CutError(i18n.t(LOOSE_INSIDE))
+            raise CutError(i18n.t("engine.cut.pieces_overlap"))
         if not same_way and _cross(p2[ring == other], q2[ring == other], p2[ring == best], q2[ring == best]):
-            raise CutError(RUN_THROUGH)                  # no hollow: half of it is outside
+            raise CutError(i18n.t(RUN_THROUGH))                  # no hollow: half of it is outside
         if within:
             chosen.append(other)                         # the inner wall of a hollow
     pick = np.isin(ring, chosen)
@@ -365,12 +387,8 @@ def _place(vertices, faces, s, d, n, near, fixed=None):
     return only, corners, int(np.count_nonzero(np.sign(area) == outer)), lines.raised
 
 
-LOOSE_INSIDE = ("One piece of the model lies loose inside the hollow of another where this cut goes, so it cannot cut just "
-                "one of them. Cut through the whole model here instead, which cuts both.")
-
-RUN_THROUGH = ("Two pieces of the model run through each other where this cut goes, one of them facing inwards, so the "
-               "cut face cannot be closed. Move the cut clear of them, or join the pieces into one first (Make "
-               "printable), then cut again.")
+LOOSE_INSIDE = "engine.cut.loose_inside"
+RUN_THROUGH = "engine.cut.run_through"
 
 
 def _cross(a, b, c, d) -> bool:
@@ -422,9 +440,7 @@ def _sides_by_connection(V, Fo, side, on_loop, pinned=None):
     below = np.bincount(piece[touching & (side < 0)], minlength=count)
     above = np.bincount(piece[touching & (side > 0)], minlength=count)
     if np.any((below > 0) & (above > 0)):
-        raise StillJoined("Cutting only here does not free this part: it is still joined to the rest somewhere "
-                          "else (a hand resting on a hip, say). Move the cut, or cut through every place the "
-                          "plane crosses.")
+        raise StillJoined(i18n.t("engine.cut.still_joined"))
     out = np.where(above[piece] > 0, 1, np.where(below[piece] > 0, -1, 0)).astype(np.int8)
     if pinned is not None:
         held = np.zeros(count, dtype=bool)
@@ -636,8 +652,7 @@ def _loops(faces, on_plane):
         while True:
             nexts = following.get(at)
             if not nexts:
-                raise OpenAtCut("The model is open where the cut goes, so the cut face cannot be closed. "
-                                "Run Repair first, then cut again.")
+                raise OpenAtCut(i18n.t("engine.cut.open"), reason="open")
             nxt = nexts.pop()
             if not nexts:
                 del following[at]
@@ -646,8 +661,7 @@ def _loops(faces, on_plane):
             loop.append(nxt)
             at = nxt
             if len(loop) > len(boundary):
-                raise CutError("The cut outline crosses itself, so it cannot be closed. Move the plane "
-                               "a little, then cut again.")
+                raise CutError(i18n.t("engine.cut.crosses_itself"), reason="crosses")
         if len(loop) >= 3:
             loops.append(loop)
     return loops
@@ -721,8 +735,7 @@ def _cap_rings(vertices, loops, outward, holes, islands):
         import manifold3d  # noqa: F401
     except ImportError as why:
         # Optional (requirements-optional.txt); the full installer carries it.
-        raise CutError("Closing the cut face needs Manifold (manifold3d), which is not part of this copy of "
-                       "Meshwright. Install Meshwright with the full installer (Meshwright-Setup) to get it.") from why
+        raise CutError(i18n.t("engine.cut.no_manifold")) from why
 
     # A 2D view with `outward` toward the viewer: the side's edges, reversed, then go
     # round an outline anticlockwise and round a hole clockwise, as triangulate wants.
@@ -738,8 +751,7 @@ def _cap_rings(vertices, loops, outward, holes, islands):
         rings.append(ids)
         flat.append(p)
     if area <= 0:
-        raise OpenAtCut("The model's surface faces inwards where the cut goes, so the cut face cannot be "
-                        "closed the right way round. Run Repair first, then cut again.")
+        raise OpenAtCut(i18n.t(FACES_INWARDS), reason="inwards")
     return rings, flat, u, v
 
 
@@ -819,7 +831,7 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
 
     kind = spec.get("kind")
     if kind not in CON.KINDS:
-        raise CutError("Choose pins, dowels, snap pins or a ball joint.")
+        raise CutError(i18n.t("engine.cut.choose_kind"))
     unit = float(spec.get("unit") or 1.0)
     c, wall = float(spec.get("clearance", 0.2)), float(spec.get("wall", 1.2))
     technology = spec.get("technology", "fdm")
@@ -831,7 +843,7 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
     # Planned in millimetres, in the cut's flat view: across the plane, and how far from it.
     view = view or _FaceView(V, Fo, side, on_plane, n, origin, unit)
     if not view.loops:
-        raise CutError("The cut has no face to put pins on. Move the plane so it passes through the model.")
+        raise CutError(i18n.t("engine.cut.no_face_pins"))
     u, v, h0, rings = view.u, view.v, view.h0, view.rings
     behind = [view.behind(which) for which in ((-1, 1) if kind == "dowel" else (1,))]
 
@@ -849,16 +861,14 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
     ball = None
     if kind == "ball":
         if len(pins) > 1 or skipped:
-            raise CutError(f"A ball joint joins one limb, and this cut passes through {len(pins) + skipped} separate "
-                           "places. Move the cut so it crosses one arm, leg or neck only, or use pins.")
+            raise CutError(i18n.t("engine.cut.ball_one_limb", count=len(pins) + skipped))
         p = pins[0]
         _, _, ball = CON.ball_profiles(p["d"], c, technology)
         need = CON.hole_radius(p["d"] / 2 + c) + wall
         room_for = depth_room(np.array([p["x"], p["y"]]), need) - wall
         if room_for < ball["socket_depth"] - 1e-9:
-            raise CutError(f"The socket for a {p['d']:g} mm ball needs {ball['socket_depth']:.1f} mm of material "
-                           f"behind the cut face with {wall:g} mm of wall, and there is {max(room_for, 0):.1f} mm. "
-                           "Move the cut to a thicker place, choose a smaller ball, or use pins.")
+            raise CutError(i18n.t("engine.cut.socket_room", ball=num(p["d"]), need=num(ball["socket_depth"], ".1f"),
+                                  wall=num(wall), room=num(max(room_for, 0), ".1f")), reason="socket")
         p["depth"] = ball["socket_depth"]
         # The flat cut faces meet when the upper part has turned far enough to close the gap
         # at the face's edge nearest the axis: that, not the neck, usually stops it first.
@@ -932,12 +942,7 @@ def _connectors(V, Fo, side, on_plane, n, origin, spec, view=None):
     main = pins[0]
     key = next((p for p in pins if p["role"] == "key"), None)
     if kind == "snap":
-        notes = notes + ["Snap pins are made to hold without glue: press the parts together until they click. "
-                         "Print one pair first to check the fit on your printer. "
-                         + ("Resin is brittle, so press gently and straight; if one cracks, glue it."
-                            if technology == "resin" else
-                            "In your slicer, lay the part with the holes on its cut face, and stand the part with "
-                            "the pins on another flat face, pins pointing up.")]
+        notes = notes + [i18n.t("engine.cut.snap_note_resin" if technology == "resin" else "engine.cut.snap_note_fdm")]
     made = {"kind": kind, "count": len(pins), "keyed": key is not None,
             "diameter_mm": round(main["d"], 3), "key_diameter_mm": round(key["d"], 3) if key else None,
             "depth_mm": round(main["depth"], 3), "clearance_mm": round(c, 3), "wall_mm": round(wall, 3),
@@ -989,7 +994,7 @@ def _labels(V, Fo, side, on_plane, n, origin, spec, clear=(), view=None):
     wall = float(spec.get("wall", 1.2))
     view = view or _FaceView(V, Fo, side, on_plane, n, origin, unit)
     if not view.loops:
-        raise CutError("The cut has no face to label. Move the plane so it passes through the model.")
+        raise CutError(i18n.t("engine.cut.no_face_label"))
     u, v, h0, rings = view.u, view.v, view.h0, view.rings
     behind = [view.behind(which) for which in (-1, 1)]
 
@@ -1023,8 +1028,8 @@ def _labels(V, Fo, side, on_plane, n, origin, spec, clear=(), view=None):
             return [base]
         room = TM.MAX_CHARACTERS - len(str(count))
         if len(base) > room:
-            raise TM.TextError(f"This cut makes {count} joints, so its label is numbered ({base[:room]}1, "
-                               f"{base[:room]}2...): use up to {room} characters.")
+            raise TM.TextError(i18n.t("engine.cut.label_numbered", count=count, first=f"{base[:room]}1",
+                                      second=f"{base[:room]}2", room=room))
         return [f"{base}{k + 1}" for k in range(count)]
 
     try:
@@ -1125,23 +1130,23 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
     per face, with `near`): parts already cut off, left where they are and never cut.
     """
     if keep not in KEEPS:
-        raise CutError("Choose which part to keep: both, the one above the cut, or the one below.")
+        raise CutError(i18n.t("engine.cut.choose_keep"))
     n = _unit(normal)
     vertices = np.asarray(vertices, dtype=np.float64)
     faces = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
     F = len(faces)
     if not F:
-        raise CutError("There is no model to cut. Open one first.")
+        raise CutError(i18n.t("engine.cut.no_model"))
     if corner_uv is not None and np.shape(corner_uv)[:2] != (F, 3):
-        raise CutError("The texture coordinates do not match this model. Reload it, then cut again.")
+        raise CutError(i18n.t("engine.cut.uv_mismatch"))
     for name, values in (face_values or {}).items():
         if values is not None and len(values) != F:
-            raise CutError(f"The {name} data does not match this model. Reload it, then cut again.")
+            raise CutError(i18n.t("engine.cut.data_mismatch", name=name))
 
     d = _distances(vertices, origin, n)
     s = np.sign(d).astype(np.int8)
     if not (s > 0).any() or not (s < 0).any():
-        raise Misses("The cut plane misses the model: move it so it passes through the model, then cut again.")
+        raise Misses(i18n.t(MISSES))
     place = _place(vertices, faces, s, d, n, near, fixed) if near is not None else None
     only = place[0] if place is not None else None
     V, Fo, side, source, uv, faces_cut = _split(vertices, faces, n, d, s, corner_uv, only,
@@ -1158,11 +1163,11 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
     if connectors or labels:
         unit = float((connectors or labels).get("unit") or 1.0)
         if labels and connectors and float(labels.get("unit") or 1.0) != unit:
-            raise CutError("Pins and labels must be measured in the same unit.")
+            raise CutError(i18n.t("engine.cut.same_unit"))
         view = _FaceView(V, Fo, side, on_plane, n, origin, unit)
     if connectors:
         if keep != "both":
-            raise CutError("Pins and dowels join two parts: keep both parts to add them.")
+            raise CutError(i18n.t("engine.cut.keep_both_pins"))
         added, holes, extra_faces, dowels, made, gap_needed = _connectors(V, Fo, side, on_plane, n, origin,
                                                                           connectors, view)
         gap = max(float(gap), gap_needed)                # each pin clear of the other part
@@ -1170,7 +1175,7 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
         V = np.vstack([V, added])
     if labels:
         if keep != "both":
-            raise CutError("Labels mark the two faces that go together: keep both parts to add them.")
+            raise CutError(i18n.t("engine.cut.keep_both_labels"))
         clear = made.pop("_clear") if made else ()
         added, label_holes, islands, label_faces, labelled = _labels(V, Fo, side, on_plane, n, origin, labels, clear,
                                                                      view)
@@ -1192,7 +1197,7 @@ def cut(vertices, faces, origin, normal, *, keep: str = "both", gap: float = 0.0
     for which in (-1, 1):
         rows = np.flatnonzero(side == which)
         if not len(rows):
-            raise Misses("The cut plane only touches the model: move it so it passes through, then cut again.")
+            raise Misses(i18n.t(ONLY_TOUCHES_SHORT))
         f = Fo[rows]
         loops = _loops(f, on_plane)
         outward = n if which < 0 else -n

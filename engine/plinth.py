@@ -39,6 +39,9 @@ import math
 
 import numpy as np
 
+from engine import cut as CUT
+from engine import i18n
+
 SHAPES = ("round", "rectangle", "outline")
 STYLES = ("raised", "engraved")
 MARGIN_MM = 5.0             # plinth beyond the model, all round
@@ -158,10 +161,8 @@ def _fill(rings2d, where: str = "top") -> np.ndarray:
     outlines = len(rings) - holes
     if len(tris) != corners + 2 * holes - 2 * outlines:
         if where == "side":
-            raise PlinthError("The name could not be set on the plinth's front side. Try the top, or another "
-                              "shape.")
-        raise PlinthError("The plinth's top could not be made round this model. Try another shape or a wider "
-                          "margin.")
+            raise PlinthError(i18n.t("engine.plinth.side_fill"))
+        raise PlinthError(i18n.t("engine.plinth.top_fill"))
     return tris
 
 
@@ -283,15 +284,13 @@ def _half_up(v: float) -> float:
     return math.ceil(v * 2.0 - 1e-9) / 2.0
 
 
-# What the cut says, said for a plinth (the person asked for no cut).
-_CUT_WORDS = (
-    ("open", "The model is open near its base, so the plinth cannot join it. Run Repair first, then add the "
-             "plinth again."),
-    ("crosses itself", "The model's base folds over itself where the plinth would join it. Run Repair first, "
-                       "or sink it a little deeper, then add the plinth again."),
-    ("faces inwards", "The model's surface faces inwards near its base. Run Repair first, then add the plinth "
-                      "again."),
-)
+# What the cut says, said for a plinth (the person asked for no cut): by the cut's reason, not its
+# words, which are in the person's language.
+_CUT_WORDS = {
+    "open": "engine.plinth.base_open",
+    "crosses": "engine.plinth.base_folds",
+    "inwards": "engine.plinth.base_inwards",
+}
 # Said when the model barely stands on its plinth.
 LEAST_CONTACT_MM2 = 10.0
 HOVER_MM = 2.0              # a part this close above the plinth, not touching it, is said
@@ -316,28 +315,26 @@ def build(vertices, faces, *, unit_mm: float = 1.0, shape: str = "round", margin
     plinth's and the letters' faces take the values of the model's faces along the cut
     (as a cut face does).
     """
-    from engine import cut as CUT
     from engine import text_mesh as TM
 
     if shape not in SHAPES:
-        raise PlinthError("Choose a plinth shape: round, rectangle or outline.")
+        raise PlinthError(i18n.t("engine.plinth.choose_shape"))
     if style not in STYLES:
-        raise PlinthError("Choose raised or engraved letters.")
+        raise PlinthError(i18n.t("engine.plinth.choose_style"))
     if name_on not in PLACES:
-        raise PlinthError("Choose where the name goes: on the top or on the front side.")
+        raise PlinthError(i18n.t("engine.plinth.choose_place"))
     on_side = bool(text) and name_on == "side"
     mu = 1.0 / float(unit_mm)                            # model units in a millimetre
     vertices = np.asarray(vertices, dtype=np.float64)
     faces = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
     if not len(faces):
-        raise PlinthError("There is no model to stand on a plinth. Open one first.")
+        raise PlinthError(i18n.t("engine.plinth.no_model"))
     height = float(height_mm) * mu
     sink = float(sink_mm) * mu
     margin = float(margin_mm) * mu
     z_low = float(vertices[:, 2].min())
     if float(vertices[:, 2].max()) - z_low <= sink:
-        raise PlinthError("The model is flatter than the depth it sinks into the plinth: a plinth would "
-                          "swallow it. Choose a smaller sink.")
+        raise PlinthError(i18n.t("engine.plinth.too_flat"))
     z0 = z_low + sink
 
     # 1. The model above the cut, with its cap.
@@ -345,21 +342,19 @@ def build(vertices, faces, *, unit_mm: float = 1.0, shape: str = "round", margin
         cut = CUT.cut(vertices, faces, (0.0, 0.0, z0), (0.0, 0.0, 1.0), keep="above",
                       corner_uv=corner_uv, face_values=face_values)
     except CUT.CutError as why:
-        said = next((words for key, words in _CUT_WORDS if key in str(why)),
-                    "The plinth cannot join the model at its base. Run Repair first, then add the plinth again.")
-        raise PlinthError(said) from why
+        raise PlinthError(i18n.t(_CUT_WORDS.get(getattr(why, "reason", ""), "engine.plinth.cannot_join"))) from why
     V = np.array(cut["vertices"], dtype=np.float64)
     F = cut["faces"]
     cap = cut["source"] < 0
     if not cap.any():
-        raise PlinthError("The model has no flat place to stand on the plinth. Run Repair first, then try again.")
+        raise PlinthError(i18n.t("engine.plinth.no_flat"))
     on = np.zeros(len(V), dtype=bool)
     on[F[cap].ravel()] = True                              # the cap adds no corners: its are the outline's
     V[on, 2] = z0
     model = F[~cap]
     loops = CUT._loops(model, on)
     if not loops:
-        raise PlinthError("The model's bottom could not be found. Run Repair first, then try again.")
+        raise PlinthError(i18n.t("engine.plinth.no_bottom"))
     first_cap = int(np.flatnonzero(cap)[0])
     signed = [_area(V[np.asarray(loop)][:, :2]) for loop in loops]
     contact = float(sum(signed))                          # outlines less the holes in them
@@ -534,7 +529,7 @@ def _side_fit(outline, width, tall, *, height, chamfer, margin, text_mm, chamfer
     ratio = tall / text_mm if text_mm > 0 else 1.0       # a g, a y or the dot of an i reach past the capitals
     band = _front(outline)
     if band is None:
-        raise PlinthError("This plinth has no side facing the front for the name. Put the name on the top.")
+        raise PlinthError(i18n.t("engine.plinth.no_front"))
     room = max(float(np.linalg.norm(np.diff(outline[band], axis=0), axis=1).sum()) * unit_mm - 2.0 * gap, 0.0)
     low, long = tall > room_mm + 1e-9, width > room + 1e-9
     if not (low or long):
@@ -551,45 +546,43 @@ def _side_fit(outline, width, tall, *, height, chamfer, margin, text_mm, chamfer
 
     def letters_up_to(size):                             # smaller letters, with the plinth they need
         if size * ratio <= room_mm + 1e-9:
-            return f"choose letters up to {size:g} mm"
+            return i18n.t("engine.plinth.way_letters", size=CUT.num(size))
         if need(size * ratio) <= HEIGHT_MAX_MM:
-            return f"choose letters up to {size:g} mm on a plinth at least {need(size * ratio):g} mm tall"
+            return i18n.t("engine.plinth.way_letters_taller", size=CUT.num(size), height=CUT.num(need(size * ratio)))
         return ""
 
     ways = []
     if long:
         # Only shorter or smaller mends the length; a taller plinth alone never does.
-        said = (f"The name is too long for the front side of this plinth: it is {width:.0f} mm long and the front "
-                f"has room for {room:.0f} mm")
+        said = i18n.t("engine.plinth.too_long", width=CUT.num(width, ".0f"), room=CUT.num(room, ".0f"))
         first = _first_that_fit(text, text_mm, room)
         if first:
-            said += f", its first {first} character{'s' if first > 1 else ''} at this size"
+            said += i18n.t("engine.plinth.first_fit", count=first)
         if low:
-            said += f", and the plinth is too low for letters {text_mm:g} mm tall"
+            said += i18n.t("engine.plinth.and_too_low", size=CUT.num(text_mm))
             if need(tall) <= HEIGHT_MAX_MM:
-                ways.append(f"shorten it and make the plinth at least {need(tall):g} mm tall")
+                ways.append(i18n.t("engine.plinth.way_shorten_taller", height=CUT.num(need(tall))))
         else:
-            ways.append("shorten it")
+            ways.append(i18n.t("engine.plinth.way_shorten"))
         fit = _half_down(text_mm * room / width)        # a name's width follows its size
         if readable(fit):
             ways.append(letters_up_to(fit))
     else:
         if need(tall) <= HEIGHT_MAX_MM:
-            said = f"Letters {text_mm:g} mm tall need a plinth at least {need(tall):g} mm tall to go on its front side"
-            ways.append("make the plinth taller")
+            said = i18n.t("engine.plinth.letters_need", size=CUT.num(text_mm), height=CUT.num(need(tall)))
+            ways.append(i18n.t("engine.plinth.way_taller"))
         else:
-            said = f"Letters {text_mm:g} mm tall are too tall for the front side of a plinth"
+            said = i18n.t("engine.plinth.letters_too_tall", size=CUT.num(text_mm))
         fit = _half_down(max(room_mm, 0.0) / ratio)
         if readable(fit):
-            ways.append(f"choose letters up to {fit:g} mm")
+            ways.append(i18n.t("engine.plinth.way_letters", size=CUT.num(fit)))
         elif least and text_mm > least and need(least * ratio) <= HEIGHT_MAX_MM:
-            ways.append(f"choose {least:g} mm letters (the smallest that print clearly) on a plinth at least "
-                        f"{need(least * ratio):g} mm tall")
+            ways.append(i18n.t("engine.plinth.way_smallest", size=CUT.num(least), height=CUT.num(need(least * ratio))))
     ways = [w for w in ways if w]
     if not ways:
-        raise PlinthError(f"{said}. Put the name on the top.")
-    raise PlinthError(f"{said}. {ways[0][0].upper()}{ways[0][1:]}{''.join(', ' + w for w in ways[1:])}, or put "
-                      "the name on the top.")
+        raise PlinthError(i18n.t("engine.plinth.put_on_top", said=said))
+    raise PlinthError(i18n.t("engine.plinth.ways_or_top", said=said,
+                             ways=f"{ways[0][0].upper()}{ways[0][1:]}{''.join(', ' + w for w in ways[1:])}"))
 
 
 def _side_panel(edge, ids_low, ids_high, z_low, z_high, rings, mu, style, relief, add3):
@@ -625,8 +618,7 @@ def _side_panel(edge, ids_low, ids_high, z_low, z_high, rings, mu, style, relief
         mitre[1:-1] = (a + b) / (1.0 + np.sum(a * b, axis=1))[:, None]
     moved = edge + (relief if style == "raised" else -relief) * mitre
     if (np.sum(np.diff(moved, axis=0) * tangent, axis=1) <= 0).any():
-        raise PlinthError("The plinth's corners are too tight for letters this deep on its side. Give it a wider "
-                          "margin, or put the name on the top.")
+        raise PlinthError(i18n.t("engine.plinth.corners_tight"))
 
     def place(points, depth):
         s, z = points[:, 0], points[:, 1]
@@ -662,11 +654,16 @@ def _side_panel(edge, ids_low, ids_high, z_low, z_high, rings, mu, style, relief
 
 
 def name_words(why) -> str:
-    """A text_mesh refusal, said of a name on a plinth rather than a label on a cut."""
-    return (str(why).replace("A label can be up to", "The name can be up to")
-            .replace(", so it stays big enough to read: shorten it.", ": shorten it.")
-            .replace("The label font has no", "The font has no")
-            .replace("Type the label to cut, or leave it on Auto.", "Type the name, or leave it empty for none."))
+    """A text_mesh refusal, said of a name on a plinth rather than a label on a cut (by which message it is)."""
+    said = _NAME_WORDS.get(getattr(why, "code", None))
+    return i18n.t(said, **why.params) if said else str(why)
+
+
+_NAME_WORDS = {
+    "engine.text_mesh.too_long": "engine.plinth.name_too_long",
+    "engine.text_mesh.no_glyph": "engine.plinth.name_no_glyph",
+    "engine.text_mesh.empty": "engine.plinth.name_empty",
+}
 
 
 def _standing(V, model, on, z0, contact_mm2, mu) -> str | None:
@@ -700,11 +697,7 @@ def _standing(V, model, on, z0, contact_mm2, mu) -> str | None:
         grounded = np.unique(piece[used & on])
         hanging = len(np.setdiff1d(pieces, grounded))
     if hanging:
-        where = "one spot" if hanging == 1 else f"{hanging} spots"
-        return (f"Part of the model hangs just above the plinth without touching it (in {where}, less than "
-                f"{HOVER_MM:g} mm up), so it would start in mid-air. Raise Sink into plinth until it reaches, "
-                f"then press Update plinth.")
+        return i18n.t("engine.plinth.hangs", count=hanging, hover=CUT.num(HOVER_MM))
     if contact_mm2 < LEAST_CONTACT_MM2:
-        return (f"The model touches the plinth on only {contact_mm2:.1f} mm², so it may snap off. Raise Sink into "
-                f"plinth, or use Cut flat bottom on the Cut card first, then press Update plinth.")
+        return i18n.t("engine.plinth.small_contact", area=CUT.num(contact_mm2, ".1f"))
     return None

@@ -25,6 +25,8 @@ import numpy as np
 
 from engine import colour_export as CE
 from engine import colour_math as CM
+from engine import colour_words as CW
+from engine import i18n
 from engine.cmyk import plan as MIX
 from engine.cmyk import tools as TOOLS
 
@@ -64,26 +66,27 @@ class ExportError(ValueError):
 
 # ---------------------------------------------------------------- heights
 def _height(value, default: float, span: tuple, what: str) -> float:
+    # `what` is "layer" or "first": which height, as the words the message picks.
     try:
         number = float(value or 0)
     except (TypeError, ValueError):
-        raise ExportError(f"The {what} must be a number of millimetres, such as {default:g}.")
+        raise ExportError(i18n.t(f"engine.cmyk.export.height_number_{what}", example=CW.num(default, "g")))
     if not math.isfinite(number):
-        raise ExportError(f"The {what} must be a number of millimetres, such as {default:g}.")
+        raise ExportError(i18n.t(f"engine.cmyk.export.height_number_{what}", example=CW.num(default, "g")))
     if number == 0:
         return default
     if not span[0] <= number <= span[1]:
         # Not clamped: a file cut at another height than the one asked for prints the
         # colours in the wrong layers, and the person would never know why.
-        raise ExportError(f"The {what} must be between {span[0]:g} and {span[1]:g} mm; {number:g} mm was asked "
-                          f"for. Choose a height in that range, such as {default:g} mm.")
+        raise ExportError(i18n.t(f"engine.cmyk.export.height_range_{what}", low=CW.num(span[0], "g"),
+                                 high=CW.num(span[1], "g"), asked=CW.num(number, "g"), example=CW.num(default, "g")))
     return round(number, 4)
 
 
 def heights(layer_mm=0, first_layer_mm=0, default_layer: float = DEFAULT_LAYER_MM) -> tuple:
     """(layer, first layer) in mm, 0 taking the defaults; outside the ranges refused in words."""
-    return (_height(layer_mm, default_layer, LAYER_RANGE, "layer height"),
-            _height(first_layer_mm, DEFAULT_FIRST_MM, FIRST_RANGE, "first layer height"))
+    return (_height(layer_mm, default_layer, LAYER_RANGE, "layer"),
+            _height(first_layer_mm, DEFAULT_FIRST_MM, FIRST_RANGE, "first"))
 
 
 # ---------------------------------------------------------------- the tools
@@ -152,11 +155,9 @@ def choose_backing(choice: str, tools: dict, printed=None, for_card: bool = Fals
     """
     choice = str(choice or "auto").strip().lower()
     if choice not in BACKINGS:
-        raise ExportError(f"The backing must be Auto, White, Black or None; '{str(choice)[:20]}' is not one "
-                          "of them.")
+        raise ExportError(i18n.t("engine.cmyk.export.bad_backing", value=str(choice)[:20]))
     if choice == "matched":
-        raise ExportError("White or black under each colour works only for Full colour saved for Bambu Studio's "
-                          "mixed filaments. Choose Auto, White, Black or None here.")
+        raise ExportError(i18n.t("engine.cmyk.export.matched_only_full"))
     if choice == "none":
         return None, []
     inks = TOOLS.colour_inks(tools)
@@ -169,34 +170,28 @@ def choose_backing(choice: str, tools: dict, printed=None, for_card: bool = Fals
 
     if choice in ("white", "black"):
         if found[choice] is None:
-            other = "Black" if choice == "white" else "White"
-            raise ExportError(f"No tool holds {choice}, so it cannot be the backing. Choose Auto, {other} or None, "
-                              f"or set a tool to {choice} under What each tool holds.")
-        return backing(choice, f"You chose {choice} as the backing."), []
+            raise ExportError(i18n.t(f"engine.cmyk.export.no_{choice}_tool"))
+        return backing(choice, i18n.t(f"engine.cmyk.export.chose_{choice}")), []
 
     notes = []
     lightness = mean_lightness(printed or [])
     if for_card or lightness is None:
         wanted = "white"
-        reason = ("Auto chose white: the card holds every colour, light and dark, and white is the backing "
-                  "the Fast preset prints with.")
+        reason = i18n.t("engine.cmyk.export.auto_card")
     elif lightness >= AUTO_L:
         wanted = "white"
-        reason = (f"Auto chose white: the colours are light on average (lightness {lightness:.0f} of 100), "
-                  "and white behind them keeps them bright.")
+        reason = i18n.t("engine.cmyk.export.auto_white", lightness=CW.num(lightness, ".0f"))
     else:
         wanted = "black"
-        reason = (f"Auto chose black: the colours are dark on average (lightness {lightness:.0f} of 100), "
-                  "and black behind them keeps them deep.")
+        reason = i18n.t("engine.cmyk.export.auto_black", lightness=CW.num(lightness, ".0f"))
     if found[wanted] is not None:
         return backing(wanted, reason), notes
     other = "black" if wanted == "white" else "white"
     if found[other] is not None:
-        why = f"Auto would take {wanted}, but no tool holds {wanted}, so {other} backs the colours instead."
+        why = i18n.t(f"engine.cmyk.export.auto_instead_{other}")
         notes.append(why)
         return backing(other, why), notes
-    notes.append("No tool holds white or black, so there is no backing: the colour fills the part. "
-                 "Load white or black on a tool for brighter or deeper colours.")
+    notes.append(i18n.t("engine.cmyk.export.no_backing_tool"))
     return None, notes
 
 
@@ -212,11 +207,9 @@ def matched_backing(tools, printed) -> dict:
     found = {"white": white_ink(inks), "black": MIX.black_ink(inks)}
     lacking = [k for k, v in found.items() if v is None]
     if lacking:
-        raise ExportError(f"No tool holds {' or '.join(lacking)}, so there cannot be white under the light colours "
-                          f"and black under the dark. Set a tool to {' and '.join(lacking)} under What each tool "
-                          "holds, or choose one backing (Auto, White or Black).")
+        raise ExportError(i18n.t(f"engine.cmyk.export.matched_lacking_{'_'.join(lacking)}"))
     if found["white"] == found["black"]:
-        raise ExportError("The white and the black are the same tool. Choose one backing (Auto, White or Black).")
+        raise ExportError(i18n.t("engine.cmyk.export.matched_same_tool"))
     out = {k: {"tool": numbers[i], "hex": inks[i]["hex"], "name": inks[i]["name"]} for k, i in found.items()}
     lightness = [float(CM.hex_to_lab(h)[0]) for h in printed]
     out["light"] = [v >= AUTO_L for v in lightness]
@@ -228,23 +221,27 @@ def matched_steps(matched: dict, built: dict) -> list:
     """The slicer steps a matched-backing export adds, in place of the single backing's."""
     tools = {"white": matched["white"], "black": matched["black"]}
     inside, zone = tools[built["inside"]], (tools[built["zone"]] if built.get("zone") else None)
-    steps = [f"Under the multi-material settings, set 'Maximum width of a segmented region' to "
-             f"{matched['colour_mm']:g} mm, so the mixes are the outer {matched['colour_mm']:g} mm and the backing "
-             "shows just behind them. Left at 0, the mixes fill the whole model and there is no backing."]
+    steps = [i18n.t("engine.cmyk.export.matched_segment", mm=CW.num(matched['colour_mm'], "g"))]
     if zone:
-        steps.append(f"The model comes in as one object of two parts: {built['parts'][0]['name']} on T{inside['tool']} "
-                     f"{inside['name']}, and {built['parts'][1]['name']} on T{zone['tool']} {zone['name']} "
-                     f"({matched['colour_mm'] + matched['backing_mm']:g} mm deep under the "
-                     f"{'dark' if built['zone'] == 'black' else 'light'} colours). Check them in the Objects list: "
-                     "if either shows another filament, right-click it, Change filament, and pick the one named here.")
+        steps.append(i18n.t(f"engine.cmyk.export.matched_two_parts_{'dark' if built['zone'] == 'black' else 'light'}",
+                            first=built['parts'][0]['name'], first_tool=inside['tool'],
+                            first_name=CW.name(inside['name']), second=built['parts'][1]['name'],
+                            second_tool=zone['tool'], second_name=CW.name(zone['name']),
+                            mm=CW.num(matched['colour_mm'] + matched['backing_mm'], "g")))
     else:
-        why = {"small": f"the {'dark' if built.get('other') == 'black' else 'light'} colours are in places too "
-                        f"small or thin to put {built.get('other', 'the other backing')} behind them on their own",
-               "failed": f"{built.get('other', 'the other backing')} could not be cut out of this model"
-               }.get(built.get("alone"), "every colour wants the same backing")
-        steps.append(f"The model is one part on T{inside['tool']} {inside['name']}: {why}. Check it in the Objects "
-                     "list, and if it shows another filament, right-click it, Change filament, and pick that one.")
-    steps.append(f"White is under {built['white_share']:.0%} of the surface.")
+        other = built.get("other")
+        other_word = (i18n.t(f"filaments.colour.{other}") if other in ("white", "black")
+                      else i18n.t("engine.cmyk.export.other_backing"))
+        if built.get("alone") == "small":
+            why = i18n.t(f"engine.cmyk.export.alone_small_{'dark' if other == 'black' else 'light'}",
+                         other=other_word)
+        elif built.get("alone") == "failed":
+            why = i18n.t("engine.cmyk.export.alone_failed", other=other_word)
+        else:
+            why = i18n.t("engine.cmyk.export.alone_same")
+        steps.append(i18n.t("engine.cmyk.export.matched_one_part", tool=inside['tool'], name=CW.name(inside['name']),
+                            why=why))
+    steps.append(i18n.t("engine.cmyk.export.white_share", share=CW.pct(built['white_share'])))
     return steps
 
 
@@ -258,10 +255,11 @@ FLAT_SHARE = 0.05
 
 def layers_words(layers: int, layer_mm: float, first_mm: float = 0.0) -> str:
     """'12 layers of 0.12 mm', or '12 layers (the first 0.2 mm, then 0.12 mm)'."""
-    noun = f"{layers:,} layer{'s' if layers != 1 else ''}"
     if first_mm > 0 and abs(first_mm - layer_mm) > 1e-9 and layers > 1:
-        return f"{noun} (the first {first_mm:g} mm, then {layer_mm:g} mm)"
-    return f"{noun} of {(first_mm if layers == 1 and first_mm > 0 else layer_mm):g} mm"
+        return i18n.t("engine.cmyk.export.layers_first", count=layers, layers=CW.num(layers, ","),
+                      first=CW.num(first_mm, "g"), mm=CW.num(layer_mm, "g"))
+    return i18n.t("engine.cmyk.export.layers_of", count=layers, layers=CW.num(layers, ","),
+                  mm=CW.num(first_mm if layers == 1 and first_mm > 0 else layer_mm, "g"))
 
 
 def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int | None, layer_mm: float,
@@ -279,41 +277,44 @@ def cannot_mix_notes(mesh_mm, face_recipe, pattern_list, labels, layers: int | N
     flat = on_mixed & (np.abs(np.asarray(mesh_mm.face_normals)[:, 2]) > FLAT_NORMAL_Z)
     share = float(area[flat].sum() / max(float(area[on_mixed].sum()), 1e-12))
     if flat_too and share >= FLAT_SHARE:
-        notes.append(f"About {share * 100:.0f}% of the mixed colour lies on flat faces (tops and bottoms). A flat "
-                     "face is printed in one layer, so it shows one filament of its recipe, not the mix. Turn the "
-                     "model so those colours are on its sides, or expect them in a single colour.")
+        notes.append(i18n.t("engine.cmyk.export.flat", share=CW.num(share * 100, ".0f")))
     used = np.unique(face_recipe[on_mixed])
     longest = max(used, key=lambda r: len(pattern_list[r]))
     if layers is not None and layers < len(pattern_list[longest]):
-        notes.append(f"This model is only {layers_words(layers, layer_mm, first_mm)} tall, fewer "
-                     f"than the {len(pattern_list[longest])} that {labels[longest]} takes to mix, so it prints as "
-                     "single filaments. Check its size (Scale) and the unit it was made in, then export again.")
+        notes.append(i18n.t("engine.cmyk.export.too_few_layers", layers=layers_words(layers, layer_mm, first_mm),
+                            count=len(pattern_list[longest]), label=labels[longest]))
     return notes
 
 
 # ---------------------------------------------------------------- what to do in the slicer
 def slicer_steps(layer_mm: float, first_layer_mm: float, backing, filament_list) -> list:
     """The settings the person must make in the slicer, as plain sentences, in order."""
-    steps = [f"Set the layer height to {layer_mm:g} mm and the first layer to {first_layer_mm:g} mm. "
-             "Any other height prints the colours in the wrong layers."]
+    steps = [i18n.t("engine.cmyk.export.step_heights", layer=CW.num(layer_mm, "g"), first=CW.num(first_layer_mm, "g"))]
     if backing:
-        steps.append(f"Set the object's filament to {backing['tool']} ({backing['name']}): right-click it, "
-                     "Change filament. That is the backing inside the walls.")
-        steps.append(f"Under the multi-material settings, set 'Maximum width of a segmented region' to "
-                     f"{SEGMENT_MM:g} mm, so only the outer walls are coloured and the inside is the backing.")
-    colours = [f"T{f['tool']} {f['name']}" for f in filament_list if f["role"] == "colour"]
+        steps.append(i18n.t("engine.cmyk.export.step_backing", tool=backing['tool'], name=CW.name(backing['name'])))
+        steps.append(i18n.t("engine.cmyk.export.step_segment", mm=CW.num(SEGMENT_MM, "g")))
+    colours = [f"T{f['tool']} {CW.name(f['name'])}" for f in filament_list if f["role"] == "colour"]
     unused = [f"T{f['tool']}" for f in filament_list if f["role"] != "colour"]
-    line = (f"Load the filaments as listed: {', '.join(colours)} (Sync in Bambu Studio reads them from the "
-            "printer).")
+    line = i18n.t("engine.cmyk.export.step_load", list=", ".join(colours))
     if unused:
-        line += f" {_and(unused)} {'is' if len(unused) == 1 else 'are'} not used by this print."
+        line += _unused(unused)
     steps.append(line)
     return steps
 
 
 def _and(items) -> str:
     items = list(items)
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+    return items[0] if len(items) == 1 else i18n.t("engine.cmyk.export.and_list", first=", ".join(items[:-1]),
+                                                   last=items[-1])
+
+
+def _unused(unused) -> str:
+    return i18n.t("engine.cmyk.export.unused", count=len(unused), tools=_and(unused))
+
+
+def _role(f) -> str:
+    # The name of a tool that holds no colour, in words (ROLE_NAMES is what the 3MF says).
+    return i18n.t(f"engine.cmyk.export.role_{f['role']}") if f["role"] in ROLE_NAMES else str(f["name"])
 
 
 def readme_path(path: str) -> str:
@@ -322,24 +323,30 @@ def readme_path(path: str) -> str:
 
 
 def write_readme(path: str, title: str, steps, filament_list, backing, notes=(), more=(),
-                 intro: str = "Before you slice, in Bambu Studio, Orca Slicer or Creality Print:",
-                 ending=None) -> str:
-    """Write the steps and the filament list beside the 3MF; returns its path."""
+                 intro: str | None = None, ending=None) -> str:
+    """
+    Write the steps and the filament list beside the 3MF; returns its path. It is the
+    person's own how-to-print text, beside the very steps the window shows, so it is in
+    the person's language (the 3MF itself names its filaments in English).
+    """
+    if intro is None:
+        intro = i18n.t("engine.colour_service.readme_intro_any")
     lines = [title, "=" * len(title), "", intro, ""]
     lines += [f"{number}. {step}" for number, step in enumerate(steps, start=1)]
-    lines += ["", "Filaments (filament number = tool number):", ""]
+    lines += ["", i18n.t("engine.cmyk.export.readme_filaments"), ""]
     for f in filament_list:
-        what = f"{f['name']} ({f['hex']})" if f["role"] == "colour" else f"{f['name']}, not used"
+        what = (f"{CW.name(f['name'])} ({f['hex']})" if f["role"] == "colour"
+                else i18n.t("engine.cmyk.export.readme_not_used", name=_role(f)))
         lines.append(f"  T{f['tool']}  {what}")
     lines += [""]
     if backing:
-        lines += [f"Backing: T{backing['tool']} {backing['name']}. {backing['why']}", ""]
+        lines += [i18n.t("engine.cmyk.export.readme_backing", tool=backing['tool'], name=CW.name(backing['name']),
+                         why=backing['why']), ""]
     else:
-        lines += ["Backing: none. The painted colour fills the part.", ""]
+        lines += [i18n.t("engine.cmyk.export.readme_no_backing"), ""]
     lines += list(notes) + ([""] if notes else []) + list(more)
     lines += [""] + list(ending if ending is not None else
-                         ["Do the steps above: the colours only mix if the slicer's layers are the ones the",
-                          "file was cut for."]) + [""]
+                         [i18n.t("engine.cmyk.export.readme_end_1"), i18n.t("engine.cmyk.export.readme_end_2")]) + [""]
     out = readme_path(path)
     with open(out, "w", encoding="utf-8", newline="\r\n") as handle:
         handle.write("\n".join(lines))
@@ -405,8 +412,8 @@ def mixed_definitions(recipes, numbers, tool_count: int, slicer: str = "Bambu St
     filaments a mix too; `slicer` names the one the words are about.
     """
     if tool_count > MAX_PHYSICAL:
-        raise ExportError(f"Exporting {slicer}'s mixed filaments works with at most {MAX_PHYSICAL} tools; this printer has "
-                          f"{tool_count}. Choose the Layer bands method instead.")
+        raise ExportError(i18n.t("engine.cmyk.export.too_many_tools", slicer=slicer, most=MAX_PHYSICAL,
+                                 count=tool_count))
     states, rows, seen = [], [], {}
     for parts in (r["parts"] for r in recipes):
         by_tool = sorted((int(numbers[int(ink)]), int(round(float(share)))) for ink, share in parts)
@@ -418,21 +425,19 @@ def mixed_definitions(recipes, numbers, tool_count: int, slicer: str = "Bambu St
             tools = [t for t, _ in by_tool]
             shares = [p for _, p in by_tool]
             if len(set(tools)) != len(tools) or sum(shares) != 100 or min(shares) <= 0:
-                raise ExportError("A mix has shares that do not add up. Make full colour again, then export.")
+                raise ExportError(i18n.t("engine.cmyk.export.shares_off"))
             if len(by_tool) == 2:
                 row = f"{tools[0]},{tools[1]},1,1,{shares[1]}"
             elif len(by_tool) == 3:
                 row = f"{tools[0]},{tools[1]},1,1,50,g{_ids(tools)},w{'/'.join(str(p) for p in shares)},m0"
             else:
-                raise ExportError(f"A mix uses more than three filaments, which {slicer}'s mixed filaments do not "
-                                  "take. Make full colour again, then export.")
+                raise ExportError(i18n.t("engine.cmyk.export.over_three", slicer=slicer))
             seen[key] = tool_count + 1 + len(rows)
             rows.append({"state": seen[key], "tools": tools, "parts": [list(p) for p in by_tool], "row": row})
         states.append(seen[key])
     if len(rows) > MAX_MIXES:
-        raise ExportError(f"This paint needs {len(rows)} mixed colours, more than the {MAX_MIXES} "
-                          f"{'Bambu Studio takes' if slicer == 'Bambu Studio' else 'this export takes'}. "
-                          "Make full colour again with 64 colours or fewer, or choose the Layer bands method.")
+        raise ExportError(i18n.t("engine.cmyk.export.too_many_mixes_bambu" if slicer == "Bambu Studio"
+                                 else "engine.cmyk.export.too_many_mixes", count=len(rows), most=MAX_MIXES))
     return states, rows, ";".join(r["row"] for r in rows)
 
 
@@ -470,47 +475,36 @@ def full_steps(method: str, layer_mm: float, first_layer_mm: float, backing, fil
     """The slicer steps of a full-colour export, as plain sentences, in order."""
     if method == "dither":
         return slicer_steps(layer_mm, first_layer_mm, backing, filament_list) + [
-            "Each mixed colour is cut into small patches of its filaments, so the preview in the slicer looks "
-            "speckled up close. That is the mix: a step or two back it reads as one colour, sooner the shorter the patches."]
+            i18n.t("engine.cmyk.export.step_dither")]
     if method not in MIXING_METHODS:
         return slicer_steps(layer_mm, first_layer_mm, backing, filament_list)
-    colours = [f"T{f['tool']} {f['name']}" for f in filament_list if f["role"] == "colour"]
+    colours = [f"T{f['tool']} {CW.name(f['name'])}" for f in filament_list if f["role"] == "colour"]
     unused = [f"T{f['tool']}" for f in filament_list if f["role"] != "colour"]
-    loaded = f"The filaments come in as {', '.join(colours)}"
-    loaded += (f" and {mixes} mixed colour{'s' if mixes != 1 else ''} after them." if mixes else
-               ". Every colour here is one filament, so there are no mixed colours.")
+    # PrusaSlicer calls them extruders where Bambu Studio says filaments: the same line in its words.
+    kind = "extruders" if method == "prusa" else "filaments"
+    loaded = (i18n.t(f"engine.cmyk.export.loaded_{kind}_mixes", list=", ".join(colours), count=mixes) if mixes
+              else i18n.t(f"engine.cmyk.export.loaded_{kind}", list=", ".join(colours)))
     if unused:
-        loaded += f" {_and(unused)} {'is' if len(unused) == 1 else 'are'} not used by this print."
+        loaded += _unused(unused)
     if method == "prusa":
         tools = len(filament_list)
-        steps = [f"Open this file in PrusaSlicer {PRUSA_MIN} or later with File > Open Project (Ctrl+O). Dragged in, "
-                 "double-clicked or imported, it comes in without its mixes.",
-                 loaded.replace("filaments come in as", "extruders come in as").replace("mixed colours", "mixed extruders")
-                 .replace("mixed colour", "mixed extruder"),
-                 f"Your printer in PrusaSlicer needs {tools} extruder{'s' if tools != 1 else ''} or more. Its extruder "
-                 "colours change to these filaments' colours, so the preview shows the mixes as they will print.",
-                 "PrusaSlicer prints a mix as whole layers of each filament in turn, in a short repeat close to these "
-                 f"shares. Use layers of {PRUSA_MAX_LAYER_MM:g} mm or thinner ({PRUSA_BEST_LAYER_MM:g} mm mixes best), "
-                 "so the layers blend."]
+        steps = [i18n.t("engine.cmyk.export.prusa_open", version=PRUSA_MIN), loaded,
+                 i18n.t("engine.cmyk.export.prusa_extruders", count=tools),
+                 i18n.t("engine.cmyk.export.prusa_layers", most=CW.num(PRUSA_MAX_LAYER_MM, "g"),
+                        best=CW.num(PRUSA_BEST_LAYER_MM, "g"))]
         if backing:
-            steps.append(f"Set the object's extruder to {backing['tool']} ({backing['name']}): right-click it, "
-                         "Change extruder. That is the backing inside the walls.")
-            steps.append(f"Switch to Expert mode (top right), then under Print Settings > Multiple Extruders set "
-                         f"'Maximum width of a segmented region' to {SEGMENT_MM:g} mm, so only the outer walls are "
-                         "coloured and the inside is the backing.")
-        steps.append("Mixed colours work best on upright walls; flat tops show one filament.")
+            steps.append(i18n.t("engine.cmyk.export.prusa_backing", tool=backing['tool'],
+                                name=CW.name(backing['name'])))
+            steps.append(i18n.t("engine.cmyk.export.prusa_segment", mm=CW.num(SEGMENT_MM, "g")))
+        steps.append(i18n.t("engine.cmyk.export.upright"))
         return steps
-    steps = [f"Open this file on its own in Bambu Studio {BAMBU_MIN} or later, on an empty plate (double-click it, or "
-             "File > Open). Added to a plate that has other things on it, the mixes are lost.",
-             "In Snapmaker Orca, bring it in with File > Import on an empty plate instead, and choose geometry "
-             "only if asked: opening it as a project would replace your printer settings.", loaded,
-             f"Turn on '{SUBLAYER_SETTING}' under Quality for the smoothest mixes. Bambu's guide suggests "
-             f"{MIXED_LAYER_MM:g} mm layers with a 0.4 mm nozzle.",
-             "When you save, use File > Save Project As, so this file stays as Meshwright saved it."]
+    steps = [i18n.t("engine.cmyk.export.bambu_open", version=BAMBU_MIN), i18n.t("engine.cmyk.export.snapmaker"),
+             loaded,
+             i18n.t("engine.cmyk.export.sublayer", setting=SUBLAYER_SETTING, mm=CW.num(MIXED_LAYER_MM, "g"),
+                    nozzle=CW.num(0.4, "g")),
+             i18n.t("engine.cmyk.export.save_as")]
     if backing:
-        steps.append(f"Set the object's filament to {backing['tool']} ({backing['name']}): right-click it, "
-                     "Change filament. That is the backing inside the walls.")
-        steps.append(f"Under the multi-material settings, set 'Maximum width of a segmented region' to "
-                     f"{SEGMENT_MM:g} mm, so only the outer walls are coloured and the inside is the backing.")
-    steps.append("Mixed colours work best on upright walls; flat tops show one filament.")
+        steps.append(i18n.t("engine.cmyk.export.step_backing", tool=backing['tool'], name=CW.name(backing['name'])))
+        steps.append(i18n.t("engine.cmyk.export.step_segment", mm=CW.num(SEGMENT_MM, "g")))
+    steps.append(i18n.t("engine.cmyk.export.upright"))
     return steps

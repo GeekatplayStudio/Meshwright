@@ -15,7 +15,7 @@ import re
 import threading
 import uuid
 
-from engine import printers, settings
+from engine import i18n, printers, settings
 
 KEY = "my_printers"
 # The clearance a person settled on for each kind of joint, per printer, as {printer: {kind: {"mm":
@@ -45,17 +45,34 @@ class MyPrinterError(ValueError):
     """A printer entry that cannot be kept; the message says what to change."""
 
 
+# Every message of this module is under one id prefix (ui/locales, "engine.my_printers....").
+_IDS = "engine.my_printers."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
+
+
+def _g(x) -> str:
+    """A number as f"{x:g}" writes it, with the decimal comma in Russian."""
+    text = f"{x:g}"
+    return text if i18n.language() == "en" else text.replace(".", ",")
+
+
 def _number(value, what: str, low: float, high: float, default=None, unit: str = ""):
+    """`what`: which value, as the end of a message id (what.<what>); `unit`: "mm", "um" or ""."""
     if value is None or value == "":
         return default
+    named = _t("what." + what)
     if isinstance(value, bool):
-        raise MyPrinterError(f"{what} must be a number.")
+        raise MyPrinterError(_t("not_number", what=named))
     try:
         x = float(value)
     except (TypeError, ValueError):
-        raise MyPrinterError(f"{what} must be a number.")
+        raise MyPrinterError(_t("not_number", what=named))
     if not math.isfinite(x) or not (low <= x <= high):
-        raise MyPrinterError(f"{what} must be from {low:g} to {high:g}{unit}.")
+        raise MyPrinterError(_t("out_of_range", what=named, low=_g(low), high=_g(high),
+                                unit=_t("unit." + unit) if unit else ""))
     return round(x, 4)
 
 
@@ -67,12 +84,12 @@ def _text(value, limit: int) -> str:
 
 def _spool(raw) -> dict:
     if not isinstance(raw, dict):
-        raise MyPrinterError("Each spool needs a colour.")
+        raise MyPrinterError(_t("spool_colour"))
     found = _HEX.match(str(raw.get("hex") or "").strip())
     if not found:
-        raise MyPrinterError("A spool's colour must be a hex colour such as #FF8800.")
+        raise MyPrinterError(_t("spool_hex"))
     material = _text(raw.get("material"), MATERIAL_MAX)
-    price = _number(raw.get("price"), "A spool's price", 0.0, PRICE_MAX, None)
+    price = _number(raw.get("price"), "spool_price", 0.0, PRICE_MAX, None)
     out = {"hex": "#" + found.group(1).upper()}
     if material:
         out["material"] = material
@@ -85,45 +102,44 @@ def clean(raw: dict, base: dict | None = None) -> dict:
     """One entry as it is kept, every field checked. Raises MyPrinterError in words.
     `base`: printers._base() already built, when checking several."""
     if not isinstance(raw, dict):
-        raise MyPrinterError("Choose a printer from the list, or give your own printer's name and sizes.")
+        raise MyPrinterError(_t("choose"))
     printer_id = _text(raw.get("printer_id"), 120).lower()
     machine = printers.find_base(printer_id, base) if printer_id else None
     if printer_id and machine is None:
-        raise MyPrinterError("That printer is not in the list. Choose one from the printer list (Print check), "
-                             "or leave it empty and type its nozzle and build size yourself.")
+        raise MyPrinterError(_t("not_listed"))
     nickname = _text(raw.get("nickname"), NAME_MAX)
     if not nickname:
-        nickname = printers.display_name(machine) if machine else "My printer"
+        nickname = printers.display_name(machine) if machine else _t("default_name")
     tech = (machine or {}).get("technology") or str(raw.get("technology") or "fdm").lower()
     if tech not in ("fdm", "resin"):
-        raise MyPrinterError("A printer is either 'fdm' (filament) or 'resin'.")
+        raise MyPrinterError(_t("technology"))
     spools = raw.get("spools") or []
     if not isinstance(spools, list):
-        raise MyPrinterError("Spools must be a list of colours.")
+        raise MyPrinterError(_t("spools_list"))
     if len(spools) > MAX_SPOOLS:
-        raise MyPrinterError(f"Up to {MAX_SPOOLS} spools per printer.")
+        raise MyPrinterError(_t("too_many_spools", count=MAX_SPOOLS))
     out = {
         "id": re.sub(r"[^a-z0-9_-]", "", str(raw.get("id") or "").strip().lower())[:16] or uuid.uuid4().hex[:8],
         "printer_id": printer_id,
         "nickname": nickname,
         "technology": tech,
-        "nozzle_mm": _number(raw.get("nozzle_mm"), "The nozzle", *NOZZLE_MM, None, " mm") if tech == "fdm" else None,
-        "layer_mm": _number(raw.get("layer_mm"), "The layer height", *LAYER_MM, None, " mm"),
-        "price_per_kg": _number(raw.get("price_per_kg"), "The price per kilogram", 0.0, PRICE_MAX, None),
-        "price_per_litre": _number(raw.get("price_per_litre"), "The price per litre", 0.0, PRICE_MAX, None),
+        "nozzle_mm": _number(raw.get("nozzle_mm"), "nozzle", *NOZZLE_MM, None, "mm") if tech == "fdm" else None,
+        "layer_mm": _number(raw.get("layer_mm"), "layer", *LAYER_MM, None, "mm"),
+        "price_per_kg": _number(raw.get("price_per_kg"), "price_kg", 0.0, PRICE_MAX, None),
+        "price_per_litre": _number(raw.get("price_per_litre"), "price_litre", 0.0, PRICE_MAX, None),
         "spools": [_spool(s) for s in spools] if tech == "fdm" else [],
     }
     if not printer_id:
         build = raw.get("build_mm")
         if not (isinstance(build, (list, tuple)) and len(build) == 3):
-            raise MyPrinterError("For a printer not in the list, give its build size: width, depth and height in mm.")
-        out["build_mm"] = [_number(v, "Each build size", 1.0, 5000.0, None, " mm") for v in build]
+            raise MyPrinterError(_t("build_needed"))
+        out["build_mm"] = [_number(v, "build", 1.0, 5000.0, None, "mm") for v in build]
         if None in out["build_mm"]:
-            raise MyPrinterError("Give all three build sizes: width, depth and height in mm.")
+            raise MyPrinterError(_t("build_three"))
         if tech == "resin":
-            out["pixel_um"] = _number(raw.get("pixel_um"), "The pixel size", 5.0, 500.0, None, " µm")
+            out["pixel_um"] = _number(raw.get("pixel_um"), "pixel", 5.0, 500.0, None, "um")
             if out["pixel_um"] is None:
-                raise MyPrinterError("For a resin printer not in the list, give its pixel size in µm.")
+                raise MyPrinterError(_t("pixel_needed"))
         elif out["nozzle_mm"] is None:
             out["nozzle_mm"] = 0.4
     return {k: v for k, v in out.items() if v is not None or k in ("printer_id",)}
@@ -158,7 +174,7 @@ def listing() -> list[dict]:
         base = machines.get(entry["printer_id"]) if entry["printer_id"] else None
         machine = printers.own_machine(entry, base)
         shown = dict(entry)
-        shown.update(machine_id=machine["id"], machine=printers.display_name(base) if base else "Your own",
+        shown.update(machine_id=machine["id"], machine=printers.display_name(base) if base else _t("own_design"),
                      build_mm=machine.get("build_mm"), slots=machine.get("slots"),
                      nozzle_mm=machine.get("nozzle_mm") if entry["technology"] == "fdm" else None,
                      pixel_um=machine.get("pixel_um") if entry["technology"] == "resin" else None)
@@ -171,7 +187,7 @@ def save(raw: dict, merge: bool = False) -> dict:
     empty) keep what was kept (an assistant changing only the nickname). Returns
     {printer, printers}."""
     if not isinstance(raw, dict):
-        raise MyPrinterError("Choose a printer from the list, or give your own printer's name and sizes.")
+        raise MyPrinterError(_t("choose"))
     with _lock:
         base = printers._base()
         kept = stored(base)
@@ -189,7 +205,7 @@ def save(raw: dict, merge: bool = False) -> dict:
             entry["nickname"] = f"{stem} ({n})"
         if at is None:
             if len(kept) >= MAX_PRINTERS:
-                raise MyPrinterError(f"Up to {MAX_PRINTERS} printers. Remove one you no longer have first.")
+                raise MyPrinterError(_t("too_many", count=MAX_PRINTERS))
             kept.append(entry)
         else:
             if kept[at]["technology"] != entry["technology"]:
@@ -213,7 +229,7 @@ def remove(printer_ref: str) -> dict:
         kept = stored()
         left = [e for e in kept if e["id"] != ref and e["nickname"].lower() != ref]
         if len(left) == len(kept):
-            raise MyPrinterError("There is no printer by that name in My printers.")
+            raise MyPrinterError(_t("no_such"))
         settings.put(KEY, left)
         gone = {printers.MINE_PREFIX + e["id"] for e in kept} - {printers.MINE_PREFIX + e["id"] for e in left}
         remembered = _clearances()
@@ -285,8 +301,7 @@ def _joint_kind(kind) -> str:
     wanted = str(kind or "").strip().lower()
     if wanted not in JOINT_KINDS:
         shown = _text(kind, 20)
-        raise MyPrinterError("A joint is a tab, pin, dowel, snap, ball or posable ball: "
-                             + (f"'{shown}' is not one." if shown else "say which."))
+        raise MyPrinterError(_t("joint_not", name=shown) if shown else _t("joint_which"))
     return wanted
 
 
@@ -311,10 +326,9 @@ def remember_clearance(printer_id: str, kind: str, mm) -> None:
     with _lock:
         ref = _clearance_ref(printer_id)
         if ref is None:
-            raise MyPrinterError("That printer is not in the list or in My printers. Choose one from the printer "
-                                 "list, or add your own printer first.")
+            raise MyPrinterError(_t("not_listed_or_mine"))
         wanted = _joint_kind(kind)
-        value = _number(mm, "The clearance", CLEARANCE_MM[0], _most_clearance(wanted), None, " mm")
+        value = _number(mm, "clearance", CLEARANCE_MM[0], _most_clearance(wanted), None, "mm")
         kept = _clearances()
         row = dict(kept.get(ref, {}))
         if value is None:

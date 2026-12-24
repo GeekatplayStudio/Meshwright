@@ -52,6 +52,9 @@ model is never handed back worse than it came in.
 import numpy as np
 import trimesh
 
+from engine import cut as CUT
+from engine import i18n
+
 # A struck surface counts as the far side of the wall only when it faces within 60
 # degrees of straight back along the ray. Beyond that the ray length overstates the
 # true wall by more than 2x (1 / cos 60), which is too wrong to report as a number.
@@ -90,7 +93,7 @@ def _prepare(mesh):
     order intact — only the vertex numbering changes — so everything maps straight back.
     """
     if mesh is None or len(getattr(mesh, "faces", ())) == 0 or len(mesh.vertices) == 0:
-        return None, None, "There is no model to measure. Open a model first."
+        return None, None, i18n.t("engine.wall_thickness.no_model")
     vertices = np.asarray(mesh.vertices, np.float64)
     faces = np.asarray(mesh.faces, np.int64)
     digits = trimesh.util.decimal_to_digits(trimesh.tol.merge)
@@ -98,14 +101,11 @@ def _prepare(mesh):
     joined = trimesh.Trimesh(vertices=vertices[unique], faces=inverse[faces], process=False)
 
     if not joined.is_watertight:
-        return None, None, ("The model has open edges, so its walls have no inside to measure. "
-                            "Run Repair first, then check the walls again.")
+        return None, None, i18n.t("engine.wall_thickness.open")
     if not joined.is_winding_consistent:
-        return None, None, ("Some of the model's faces point inwards and others outwards, so a "
-                            "wall cannot be told from a gap. Run Repair first, then check the walls again.")
+        return None, None, i18n.t("engine.wall_thickness.mixed")
     if not joined.volume > 0:
-        return None, None, ("The model is inside out — its surface faces inwards. "
-                            "Run Repair first, then check the walls again.")
+        return None, None, i18n.t("engine.wall_thickness.inside_out")
     return joined, inverse, None
 
 
@@ -222,7 +222,7 @@ def _summary(thickness, area, limit):
 def _check_limit(min_wall_mm):
     limit = float(min_wall_mm)
     if not np.isfinite(limit) or limit <= 0:
-        raise ValueError("The minimum wall thickness must be a number greater than zero.")
+        raise ValueError(i18n.t("engine.wall_thickness.bad_limit"))
     return limit
 
 
@@ -249,8 +249,7 @@ def measure(mesh, min_wall_mm: float, max_samples: int = 200_000) -> dict:
     found = _summary(thickness, area, limit)
     if found is None:
         return {"available": False, "min_wall_mm": limit,
-                "reason": "No wall on this model could be measured. Run Repair first, then "
-                          "check the walls again."}
+                "reason": i18n.t("engine.wall_thickness.none_measured")}
 
     asked = count if rows is None else len(rows)
     measured = np.isfinite(thickness)
@@ -629,8 +628,7 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6, most_mm=None) -> tupl
     current = joined
     original = state = _state(joined, limit)
     if original["summary"] is None:
-        raise ValueError("No wall on this model could be measured. Run Repair first, then "
-                         "check the walls again.")
+        raise ValueError(i18n.t("engine.wall_thickness.none_measured"))
 
     # Each face's own goal: the limit, or its starting thickness plus one step, whichever
     # is less. `enough` is what counts as done; `aim` is a little past it, so rounding
@@ -669,9 +667,7 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6, most_mm=None) -> tupl
         cramped_seen = max(cramped_seen, cramped)
         if not np.any(move):
             if passes == 0 and cramped:
-                notes.append(f"The thin walls have another surface close by on both sides, so "
-                             f"there is no room to grow them without closing a gap narrower than "
-                             f"{limit:g} mm. Nothing was changed.")
+                notes.append(i18n.t("engine.wall_thickness.cramped", limit=CUT.num(limit)))
             break
         accepted = None
         scale = 1.0
@@ -693,8 +689,7 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6, most_mm=None) -> tupl
             else:
                 scale *= 0.5
         if accepted is None:
-            notes.append("A further pass would have turned faces over or made the model worse, "
-                         "so it was stopped there.")
+            notes.append(i18n.t("engine.wall_thickness.stopped"))
             break
         before_wanting = int(wanting(state).sum())
         before_thinnest = state["summary"]["thinnest_mm"]
@@ -712,14 +707,14 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6, most_mm=None) -> tupl
         # the last pass against the one before it.
         whole = trimesh.Trimesh(vertices=final, faces=faces, process=False)
         if not (whole.is_watertight and whole.is_winding_consistent and _no_worse(state, original, tolerance)):
-            notes.append("The thickened model failed its final check, so the original was kept.")
+            notes.append(i18n.t("engine.wall_thickness.failed_check"))
             changed = False
 
     if not changed:
         if original["summary"]["thin"].any() and not notes:
-            notes.append("The thin walls could not be moved without harming the model, so nothing was changed.")
+            notes.append(i18n.t("engine.wall_thickness.cannot_move"))
         if not original["summary"]["thin"].any():
-            notes.append(f"No wall is thinner than {limit:g} mm, so nothing was changed.")
+            notes.append(i18n.t("engine.wall_thickness.none_thin", limit=CUT.num(limit)))
         result = mesh.copy()
         state = original
         moved_count, largest = 0, 0.0
@@ -737,23 +732,17 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6, most_mm=None) -> tupl
     # Walls that stopped short only because one Thicken adds at most one step.
     stepped = bool(changed and np.isfinite(most) and (state["summary"]["thin"] & (enough < limit)).any())
     if stepped:
-        notes.append(f"Each Thicken adds at most {most:g} mm to a wall, so spikes, claws and edges keep "
-                     f"their shape. The thinnest walls grew by that much and are still under "
-                     f"{limit:g} mm; Thicken again adds up to {most:g} mm more.")
+        notes.append(i18n.t("engine.wall_thickness.stepped", most=CUT.num(most), limit=CUT.num(limit)))
     elif changed and remaining > 0:
-        notes.append(f"{remaining:.1%} of the surface is still thinner than {limit:g} mm "
-                     f"after {passes} pass{'es' if passes != 1 else ''}.")
+        share = f"{remaining:.1%}" if i18n.language() == "en" else i18n.percent(remaining * 100, 1)
+        notes.append(i18n.t("engine.wall_thickness.remaining", count=passes, share=share, limit=CUT.num(limit)))
     if changed and remaining > 0:
         if cramped_seen:
-            notes.append(f"Some walls have another surface close by on both sides and stop short: "
-                         f"growing them further would have closed a gap narrower than {limit:g} mm.")
+            notes.append(i18n.t("engine.wall_thickness.cramped_some", limit=CUT.num(limit)))
     if changed and held.any() and state["summary"]["thin"].any():
-        notes.append("Some thin places were left as modelled: moving them would have turned faces "
-                     "over or thinned the wall beside them. These are usually the tips of spikes, "
-                     "teeth and claws, which a slicer simply prints a little blunter.")
+        notes.append(i18n.t("engine.wall_thickness.held"))
     if knife_seen.any() and state["summary"]["thin"].any():
-        notes.append(f"{int(knife_seen.sum())} points sit on a sharp edge where both sides of a thin "
-                     "wall meet. An edge cannot be thickened by moving it, so they were left as modelled.")
+        notes.append(i18n.t("engine.wall_thickness.knife", count=int(knife_seen.sum())))
 
     return result, {
         "changed": bool(changed),

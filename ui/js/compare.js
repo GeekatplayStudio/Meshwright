@@ -360,6 +360,9 @@
             }
             return {
                 why: String(r.why || ''), tone: r.best ? 'good' : 'warn', rows: ordered, notes, costHint,
+                // The engine says when Repair would let it measure detail: the note's words are
+                // in the window's language, so they are not searched for "Repair".
+                repairFirst: !!r.repair_first,
                 anyFilament: !rows.length || rows.some(x => !x.error && !x.resin),
             };
         },
@@ -604,7 +607,7 @@
                     + `${text(t('compare.open_mine'))}</button></li>` : '')
                 + '</ul>');
         }
-        if (d.notes.some(n => /\bRepair\b/.test(n)) && $('btnRepair')) {
+        if (d.repairFirst && $('btnRepair')) {
             html.push(`<button type="button" class="btn small compare-to-repair" id="btnCompareRepair">${text(t('compare.to_repair'))}</button>`);
         }
         const box = $('compareResult');

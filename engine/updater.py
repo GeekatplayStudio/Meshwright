@@ -53,7 +53,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from engine import settings, update_helper
+from engine import i18n, settings, update_helper
 from engine.runtime import FROZEN, resource_path
 from engine.version import __version__
 
@@ -232,31 +232,32 @@ def _local_feed():
     return os.path.abspath(path) if path else None
 
 
-def explain_network_error(exc, what="check for updates") -> str:
-    """One sentence for each way asking GitHub can fail, with what to do about it."""
-    page = f"You can also look yourself: {RELEASES_PAGE}"
+def explain_network_error(exc, what="check") -> str:
+    """
+    One sentence for each way asking GitHub can fail, with what to do about it.
+    `what`: what was being asked, "check" (for updates) or "download" (the update).
+    """
+    page = i18n.t("engine.updater.look_yourself", page=RELEASES_PAGE)
+    doing = "download" if what == "download" else "check"
     if isinstance(exc, urllib.error.HTTPError):
         remaining = exc.headers.get("X-RateLimit-Remaining") if exc.headers else None
         if exc.code in (403, 429) and (remaining == "0" or exc.code == 429):
             when = ""
             with contextlib.suppress(TypeError, ValueError, OverflowError, OSError):
-                when = f" after {time.strftime('%H:%M', time.localtime(int(exc.headers.get('X-RateLimit-Reset'))))}"
-            return (f"GitHub limits how often one internet connection can ask it (60 times an hour), "
-                    f"and that limit is used up for now. Try again{when or ' in an hour'}. {page}")
+                when = i18n.t("engine.updater.after", time=time.strftime(
+                    "%H:%M", time.localtime(int(exc.headers.get("X-RateLimit-Reset")))))
+            return i18n.t("engine.updater.rate_limit", when=when or i18n.t("engine.updater.in_an_hour"), page=page)
         if exc.code == 404:
-            return f"GitHub has no published Meshwright release to compare with. {page}"
+            return i18n.t("engine.updater.no_release", page=page)
         if exc.code >= 500:
-            return f"GitHub is having trouble right now (error {exc.code}). Try again later. {page}"
-        return f"GitHub refused the request (error {exc.code}). Try again later. {page}"
+            return i18n.t("engine.updater.github_trouble", code=exc.code, page=page)
+        return i18n.t("engine.updater.github_refused", code=exc.code, page=page)
     reason = getattr(exc, "reason", exc)
     if isinstance(reason, (ssl.SSLError, ssl.CertificateError)) or isinstance(exc, ssl.SSLError):
-        return ("A secure connection to GitHub could not be made. Security software or a company "
-                "network that inspects web traffic can cause this; so can a wrong date and time on "
-                f"this computer. {page}")
+        return i18n.t("engine.updater.ssl", page=page)
     if isinstance(reason, TimeoutError) or isinstance(exc, TimeoutError):     # socket.timeout is TimeoutError
-        return f"GitHub did not answer in time, so Meshwright could not {what}. Try again in a minute. {page}"
-    return (f"Meshwright could not reach GitHub to {what}. Check that this computer is online; "
-            f"a firewall may also be blocking it. {page}")
+        return i18n.t(f"engine.updater.timeout_{doing}", page=page)
+    return i18n.t(f"engine.updater.unreachable_{doing}", page=page)
 
 
 def fetch_release(timeout: float = CHECK_TIMEOUT_S) -> dict:
@@ -272,13 +273,12 @@ def fetch_release(timeout: float = CHECK_TIMEOUT_S) -> dict:
                 data = json.loads(response.read(4 * 1024 * 1024).decode("utf-8"))
     except (urllib.error.URLError, OSError, ssl.SSLError, http.client.HTTPException) as exc:
         if local and not isinstance(exc, urllib.error.URLError):
-            raise UpdateError(f"The test feed {local} could not be read: {exc}") from exc
+            raise UpdateError(i18n.t("engine.updater.test_feed", path=local, error=exc)) from exc
         raise UpdateError(explain_network_error(exc)) from exc
     except (ValueError, UnicodeDecodeError) as exc:
-        raise UpdateError("GitHub's answer could not be read, so Meshwright cannot tell whether "
-                          f"there is a newer version. Try again later, or look yourself: {RELEASES_PAGE}") from exc
+        raise UpdateError(i18n.t("engine.updater.unreadable_answer", page=RELEASES_PAGE)) from exc
     if not isinstance(data, dict):
-        raise UpdateError(f"GitHub's answer was not what Meshwright expects. Look yourself: {RELEASES_PAGE}")
+        raise UpdateError(i18n.t("engine.updater.odd_answer", page=RELEASES_PAGE))
     return data
 
 
@@ -308,11 +308,10 @@ def source_asset_name(version: str) -> str:
 def parse_release(data: dict, current: str = __version__) -> dict:
     """What the interface needs from GitHub's release JSON. Raises UpdateError for a release it cannot read."""
     if not isinstance(data, dict):
-        raise UpdateError(f"GitHub's answer was not what Meshwright expects. Look yourself: {RELEASES_PAGE}")
+        raise UpdateError(i18n.t("engine.updater.odd_answer", page=RELEASES_PAGE))
     latest = clean_version(data.get("tag_name") or data.get("name"))
     if parse_version(latest) is None:
-        raise UpdateError(f"The latest release's version ('{data.get('tag_name')}') could not be read. "
-                          f"Look yourself: {RELEASES_PAGE}")
+        raise UpdateError(i18n.t("engine.updater.bad_version", version=data.get("tag_name"), page=RELEASES_PAGE))
     assets = [_asset(a) for a in (data.get("assets") or []) if isinstance(a, dict)]
     by_name = {a["name"].lower(): a for a in assets}
     setup = by_name.get(setup_asset_name(latest).lower())
@@ -341,22 +340,19 @@ def parse_release(data: dict, current: str = __version__) -> dict:
 def _how(kind: str, info: dict) -> dict:
     """Whether this copy can update itself, and the sentence that says how."""
     version = info["latest"]
-    mb = lambda a: f"{a['size'] / 1024 / 1024:.0f} MB" if a and a.get("size") else "a download"
+    def mb(a):
+        if not (a and a.get("size")):
+            return i18n.t("engine.updater.a_download")
+        size = f"{a['size'] / 1024 / 1024:.0f}" if i18n.language() == "en" else i18n.number(a["size"] / 1024 / 1024)
+        return i18n.t("engine.updater.mb", value=size)
     if kind == "installer":
-        return {"can_update": True,
-                "how": f"Update now downloads the new installer ({mb(info['setup'])}), checks it, closes "
-                       "Meshwright and installs it. Meshwright starts again by itself."}
+        return {"can_update": True, "how": i18n.t("engine.updater.how_installer", size=mb(info["setup"]))}
     if kind == "zip":
-        return {"can_update": True,
-                "how": f"Update now downloads the new files ({mb(info['source'])}), checks them and closes "
-                       "Meshwright. A window then puts them in place and installs anything new they need; "
-                       "Meshwright starts again by itself."}
+        return {"can_update": True, "how": i18n.t("engine.updater.how_zip", size=mb(info["source"]))}
     if kind == "git":
-        return {"can_update": False,
-                "how": f"This copy is a git checkout: run git pull to get version {version}."}
+        return {"can_update": False, "how": i18n.t("engine.updater.how_git", version=version)}
     return {"can_update": False,
-            "how": f"This copy of Meshwright cannot update itself. Download version {version} from "
-                   f"the download page: {info['html_url']}"}
+            "how": i18n.t("engine.updater.how_none", version=version, page=info["html_url"])}
 
 
 def check(force: bool = False, now=None, current: str = __version__, fetch=None, kind=None) -> dict:
@@ -380,8 +376,7 @@ def check(force: bool = False, now=None, current: str = __version__, fetch=None,
                 "current": clean_version(current)}
     except Exception as exc:                          # noqa: BLE001 - a shape nobody foresaw
         return {"success": False, "checked": True, "page": RELEASES_PAGE, "current": clean_version(current),
-                "error": f"Meshwright could not tell whether there is a newer version ({type(exc).__name__}). "
-                         f"Look yourself: {RELEASES_PAGE}"}
+                "error": i18n.t("engine.updater.could_not_tell", error=type(exc).__name__, page=RELEASES_PAGE)}
     where = kind or install_kind()
     info["kind"] = where["kind"]
     info.update(_how(where["kind"], info))
@@ -408,19 +403,15 @@ def verify_file(path: str, expected) -> tuple:
     want = parse_digest(text if ":" in text else f"sha256:{text}")
     if not want:
         _remove(path)
-        return False, (f"GitHub did not publish a fingerprint (SHA-256) for {name}, so Meshwright cannot "
-                       "check that the download is complete and genuine. It was not used. Download it "
-                       f"yourself from {RELEASES_PAGE}")
+        return False, i18n.t("engine.updater.no_fingerprint_used", name=name, page=RELEASES_PAGE)
     try:
         got = sha256_of(path)
     except OSError as exc:
         _remove(path)
-        return False, f"The downloaded {name} could not be read back ({exc}). Try the update again."
+        return False, i18n.t("engine.updater.read_back", name=name, error=exc)
     if got != want:
         _remove(path)
-        return False, (f"The downloaded {name} does not match the fingerprint GitHub published for it, so it "
-                       "was deleted and not used. The download was probably damaged on the way; try again. "
-                       f"If it keeps happening, download it yourself from {RELEASES_PAGE}")
+        return False, i18n.t("engine.updater.mismatch", name=name, page=RELEASES_PAGE)
     return True, ""
 
 
@@ -444,8 +435,7 @@ def _open_download(url: str):
         path = url[len("file:///"):] if is_file_url else url
         path = path if os.path.isabs(path) else os.path.join(os.path.dirname(feed), path)
         return open(path, "rb"), os.path.getsize(path)
-    raise UpdateError(f"The download address for this update is not Meshwright's own release page, so it was "
-                      f"not used. Download the update yourself from {RELEASES_PAGE}")
+    raise UpdateError(i18n.t("engine.updater.foreign_address", page=RELEASES_PAGE))
 
 
 def download(asset: dict, folder: str, progress=None, cancelled=None) -> str:
@@ -455,11 +445,9 @@ def download(asset: dict, folder: str, progress=None, cancelled=None) -> str:
     """
     name = os.path.basename(asset.get("name") or "")
     if not name or name != asset.get("name"):
-        raise UpdateError(f"The update's file name is not usable. Download it yourself from {RELEASES_PAGE}")
+        raise UpdateError(i18n.t("engine.updater.bad_name", page=RELEASES_PAGE))
     if not asset.get("sha256"):
-        raise UpdateError(f"GitHub did not publish a fingerprint (SHA-256) for {name}, so Meshwright cannot "
-                          "check that a download is complete and genuine, and will not use one. Download it "
-                          f"yourself from {RELEASES_PAGE}")
+        raise UpdateError(i18n.t("engine.updater.no_fingerprint", name=name, page=RELEASES_PAGE))
     final = os.path.join(folder, name)
     part = final + ".part"
     digest = hashlib.sha256()
@@ -470,34 +458,30 @@ def download(asset: dict, folder: str, progress=None, cancelled=None) -> str:
             stream, size = _open_download(asset.get("url") or "")
         except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError,
                 ssl.SSLError) as exc:
-            raise UpdateError(explain_network_error(exc, "download the update")) from exc
+            raise UpdateError(explain_network_error(exc, "download")) from exc
         total = asset.get("size") or size
         with stream, open(part, "wb") as out:
             while True:
                 if cancelled and cancelled():
-                    raise UpdateError("The download was cancelled. Nothing was changed.")
+                    raise UpdateError(i18n.t("engine.updater.download_cancelled"))
                 try:
                     block = stream.read(CHUNK)
                 except (http.client.HTTPException, ConnectionError, TimeoutError, ssl.SSLError) as exc:
-                    raise UpdateError("The connection to GitHub broke off during the download. Check the "
-                                      "internet connection and try again.") from exc
+                    raise UpdateError(i18n.t("engine.updater.broke_off")) from exc
                 if not block:
                     break
                 received += len(block)
                 if received > MAX_DOWNLOAD_BYTES or (total and received > total):
-                    raise UpdateError(f"{name} turned out larger than GitHub said it is, so it was not used. "
-                                      "Try the update again later.")
+                    raise UpdateError(i18n.t("engine.updater.larger", name=name))
                 digest.update(block)
                 out.write(block)
                 if progress:
                     progress(received, total)
         if total and received != total:
-            raise UpdateError(f"The download of {name} stopped early ({received:,} of {total:,} bytes). "
-                              "Check the internet connection and try again.")
+            raise UpdateError(i18n.t("engine.updater.stopped_early", name=name, received=i18n.number(received),
+                                     total=i18n.number(total)))
         if digest.hexdigest() != asset["sha256"]:
-            raise UpdateError(f"The downloaded {name} does not match the fingerprint GitHub published for it, so "
-                              "it was deleted and not used. The download was probably damaged on the way; try "
-                              f"again. If it keeps happening, download it yourself from {RELEASES_PAGE}")
+            raise UpdateError(i18n.t("engine.updater.mismatch", name=name, page=RELEASES_PAGE))
         os.replace(part, final)
         return final
     except UpdateError:
@@ -505,8 +489,7 @@ def download(asset: dict, folder: str, progress=None, cancelled=None) -> str:
         raise
     except OSError as exc:              # the network ones were turned into UpdateError above
         _remove(part)
-        raise UpdateError(f"The update could not be saved in {folder}: {exc}. Free some disk space and "
-                          "try again.") from exc
+        raise UpdateError(i18n.t("engine.updater.not_saved", folder=folder, error=exc)) from exc
 
 
 # ================================================================ the ZIP kind
@@ -532,23 +515,20 @@ def unpack_source(zip_path: str, work: str, version: str) -> str:
             for member in archive.infolist():
                 name = member.filename.replace("\\", "/")
                 if name.startswith("/") or ":" in name or ".." in name.split("/"):
-                    raise UpdateError(f"The update contains a file with an unsafe name ({member.filename}), so "
-                                      "it was not used.")
+                    raise UpdateError(i18n.t("engine.updater.unsafe_name", name=member.filename))
             archive.extractall(target)
     except (zipfile.BadZipFile, OSError) as exc:
-        raise UpdateError(f"The downloaded update could not be unpacked: {exc}") from exc
+        raise UpdateError(i18n.t("engine.updater.not_unpacked", error=exc)) from exc
     top = target
     entries = os.listdir(target)
     if len(entries) == 1 and os.path.isdir(os.path.join(target, entries[0])):
         top = os.path.join(target, entries[0])
     for needed in ("app.py", "install.ps1", "start.bat", os.path.join("engine", "version.py")):
         if not os.path.isfile(os.path.join(top, needed)):
-            raise UpdateError(f"The downloaded update is not a complete Meshwright ({needed} is missing), so it "
-                              "was not used.")
+            raise UpdateError(i18n.t("engine.updater.incomplete", name=needed))
     found = _version_in(top)
     if compare_versions(found, version) != 0:
-        raise UpdateError(f"The downloaded files say they are version {found}, not {version}, so they were "
-                          "not used.")
+        raise UpdateError(i18n.t("engine.updater.wrong_version", found=found, wanted=version))
     return top
 
 
@@ -593,8 +573,8 @@ def take_outcome(current: str = __version__):
         return None
     if found.get("ok") and compare_versions(found.get("version"), current) not in (0, None):
         found["ok"] = False
-        found["message"] = (f"The installer finished, but this is still Meshwright {clean_version(current)}, "
-                            f"not {found.get('version')}. Download it yourself from {RELEASES_PAGE}")
+        found["message"] = i18n.t("engine.updater.still_old", current=clean_version(current),
+                                  version=found.get("version"), page=RELEASES_PAGE)
     return found
 
 
@@ -661,7 +641,9 @@ def launch_zip_update(new_dir: str, root: str, version: str, pid: int, work: str
     log = os.path.join(root, "update-log.txt")
     plan = {"root": root, "new_dir": new_dir, "backup_dir": os.path.join(work, "backup"), "pid": pid,
             "version": version, "from_version": __version__, "log": log, "result": outcome_path(),
-            "package": True, "relaunch": True}
+            "package": True, "relaunch": True,
+            # The helper may import nothing of Meshwright's, so it is handed its words.
+            "words": {key: i18n.t(f"engine.update_helper.{key}") for key in update_helper.WORDS}}
     plan_path = os.path.join(work, "plan.json")
     with open(plan_path, "w", encoding="utf-8") as fh:
         json.dump(plan, fh, indent=1)
@@ -680,12 +662,10 @@ def closing_words(version: str, open_models) -> str:
     is kept whole and comes back when Meshwright starts again (MODEL_TABS.md §5f).
     """
     count = 1 if isinstance(open_models, bool) else max(1, int(open_models or 0))
-    head = f"Meshwright will close to install version {version}, and start again by itself. "
+    head = i18n.t("engine.updater.will_close", version=version)
     if count == 1:
-        return head + ("Your model is kept as it is, with its colours, textures and undo history, "
-                       "and comes back in its tab when Meshwright starts again.")
-    return head + (f"Your {count} open models are kept as they are, with their colours, textures and "
-                   "undo history, and come back in their tabs when Meshwright starts again.")
+        return head + i18n.t("engine.updater.kept_one")
+    return head + i18n.t("engine.updater.kept_many", count=count)
 
 
 # ================================================================ the whole job
@@ -748,7 +728,7 @@ class UpdateManager:
         # assistant) cannot both download into the same folder.
         with self._lock:
             if self._state["state"] in self.ACTIVE or self._starting:
-                return {"success": True, "started": False, "already": True, "message": "The update is already under way."}
+                return {"success": True, "started": False, "already": True, "message": i18n.t("engine.updater.under_way")}
             self._starting = True
         try:
             return self._start(confirmed, fetch)
@@ -766,7 +746,7 @@ class UpdateManager:
             if not info.get("success"):
                 return info
             if not info.get("newer"):
-                return {"success": False, "error": f"This is already the latest version ({info['current']})."}
+                return {"success": False, "error": i18n.t("engine.updater.latest", version=info["current"])}
         kind = self.kind()["kind"]
         if not info.get("can_update"):
             return {"success": False, "error": info["how"], "page": info["html_url"], "kind": kind}
@@ -774,20 +754,18 @@ class UpdateManager:
         wanted = setup_asset_name(info["latest"]) if kind == "installer" else source_asset_name(info["latest"])
         if not asset:
             return {"success": False, "page": info["html_url"], "kind": kind,
-                    "error": f"Version {info['latest']} has no {wanted} to update from. Download it from the "
-                             f"release page instead: {info['html_url']}"}
+                    "error": i18n.t("engine.updater.no_asset", version=info["latest"], name=wanted,
+                                    page=info["html_url"])}
         if not asset.get("sha256"):
             return {"success": False, "page": info["html_url"], "kind": kind,
-                    "error": f"GitHub did not publish a fingerprint (SHA-256) for {asset['name']}, so Meshwright "
-                             "cannot check that a download is complete and genuine, and will not use one. "
-                             f"Download it from the release page instead: {info['html_url']}"}
+                    "error": i18n.t("engine.updater.no_fingerprint_page", name=asset["name"], page=info["html_url"])}
         open_models = self._has_model()
         if open_models and not confirmed:
             return {"success": False, "needs_confirm": True, "version": info["latest"],
                     "message": closing_words(info["latest"], open_models)}
         self._cancel.clear()
         self._set(state="downloading", version=info["latest"], received=0, total=asset.get("size"),
-                  message=f"Downloading {asset['name']}", error=None, log=None)
+                  message=i18n.t("engine.updater.downloading", name=asset["name"]), error=None, log=None)
         threading.Thread(target=self._run, args=(info, asset, kind, bool(confirmed)), daemon=True,
                          name="mw-update").start()
         return {"success": True, "started": True, "version": info["latest"]}
@@ -808,25 +786,23 @@ class UpdateManager:
             os.makedirs(work, exist_ok=True)
             path = download(asset, work, progress=lambda got, total: self._set(received=got, total=total),
                             cancelled=self._cancel.is_set)
-            self._set(state="verifying", message="Checking the download against GitHub's fingerprint")
+            self._set(state="verifying", message=i18n.t("engine.updater.verifying"))
             ok, why = verify_file(path, asset["sha256"])           # once more, from the disk
             if not ok:
                 raise UpdateError(why)
             new_dir = None
             root = self.kind()["root"]
             if kind == "zip":
-                self._set(state="preparing", message="Unpacking the new version")
+                self._set(state="preparing", message=i18n.t("engine.updater.unpacking"))
                 new_dir = unpack_source(path, work, version)
                 try:
                     update_helper.build_plan(new_dir, root)           # fails here, before closing, if it would fail
                 except update_helper.UpdateFailed as exc:
                     raise UpdateError(str(exc)) from exc
                 if not _writable(root):
-                    raise UpdateError(f"Meshwright's folder cannot be written to ({root}), so the new files "
-                                      "cannot be put in. Move the folder somewhere like C:\\Meshwright and "
-                                      "run install.bat there.")
+                    raise UpdateError(i18n.t("engine.updater.read_only", folder=root))
             if self._cancel.is_set():
-                raise UpdateError("The update was cancelled. Nothing was changed.")
+                raise UpdateError(i18n.t("engine.updater.cancelled"))
             why = self._busy()
             if why:
                 raise UpdateError(why)
@@ -834,21 +810,16 @@ class UpdateManager:
             # closing; a model opened during the download must not be closed unasked.
             if self._has_model() and not confirmed:
                 self._cancel.set()               # shown as a pause, not as an error
-                raise UpdateError(f"A model was opened while version {version} downloaded, so Meshwright "
-                                  "did not close to install it. Choose Try again when you are ready: "
-                                  "Meshwright asks before it closes.")
+                raise UpdateError(i18n.t("engine.updater.model_opened", version=version))
             if os.environ.get(DRY_RUN_ENV):
-                self._set(state="ready", message=f"Dry run: version {version} was downloaded and verified, "
-                                                 f"and nothing was installed ({DRY_RUN_ENV} is set).")
+                self._set(state="ready", message=i18n.t("engine.updater.dry_run", version=version, setting=DRY_RUN_ENV))
                 return
             if kind == "installer":
                 handed = launch_installer_update(path, version, self.kind()["exe"], os.getpid(), work)
-                closing = (f"Closing Meshwright to install version {version}. The installer shows its "
-                           "progress, then Meshwright starts again.")
+                closing = i18n.t("engine.updater.closing_installer", version=version)
             else:
                 handed = launch_zip_update(new_dir, root, version, os.getpid(), work)
-                closing = (f"Closing Meshwright to put version {version} in place. A window shows the "
-                           "progress, then Meshwright starts again.")
+                closing = i18n.t("engine.updater.closing_zip", version=version)
             self._set(state="closing", message=closing, log=handed["log"])
             time.sleep(1.5)                      # long enough to read why the window is closing
             # The helper waits for this process, so it must still be running. If it has already
@@ -856,15 +827,14 @@ class UpdateManager:
             # with no Meshwright and no update.
             proc = handed.get("process")
             if proc is not None and proc.poll() is not None:
-                raise UpdateError(f"The update helper stopped straight away (code {proc.returncode}), so "
-                                  f"Meshwright stays open and nothing was changed. Its log: {handed['log']}. "
-                                  f"You can update by hand from {RELEASES_PAGE}")
+                raise UpdateError(i18n.t("engine.updater.helper_stopped", code=proc.returncode, log=handed["log"],
+                                         page=RELEASES_PAGE))
             self._quit()
         except UpdateError as exc:
             cancelled = self._cancel.is_set()
             self._set(state="cancelled" if cancelled else "failed", error=str(exc), message=str(exc))
             shutil.rmtree(work, ignore_errors=True)
         except Exception as exc:                # noqa: BLE001 - the interface must hear of it either way
-            self._set(state="failed", message=f"The update stopped unexpectedly: {exc}. Nothing was changed.",
+            self._set(state="failed", message=i18n.t("engine.updater.unexpected", error=exc),
                       error=f"{type(exc).__name__}: {exc}")
             shutil.rmtree(work, ignore_errors=True)

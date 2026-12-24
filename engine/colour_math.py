@@ -29,7 +29,8 @@ def hex_to_rgb(value) -> np.ndarray:
     if len(text) == 3:
         text = "".join(ch * 2 for ch in text)
     if len(text) != 6 or any(ch not in "0123456789abcdefABCDEF" for ch in text):
-        raise ValueError(f"'{value}' is not a colour like #1F5FD0")
+        from engine import i18n
+        raise ValueError(i18n.t("engine.colour_math.not_a_colour", value=value))
     return np.array([int(text[i:i + 2], 16) for i in (0, 2, 4)], dtype=np.float64)
 
 

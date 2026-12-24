@@ -687,8 +687,11 @@ def test_an_old_paint_is_not_exported_as_full_colour_and_a_big_full_paint_not_as
     st = svc.current
     _push_full(svc, st, 40)
     with pytest.raises(ServiceError, match="40 colours, more than the 32 filaments a 3MF can hold. Use Export full "
-                                           "colour"):
+                                           "colour") as refused:
         svc.export_model(str(tmp_path / "big.3mf"), "3mf")
+    # The window knows the refusal by its code, whatever language its words are in.
+    assert refused.value.code == "engine.service.export.too_many_colours"
+    assert refused.value.params == {"count": 40, "most": 32}
     assert svc.export_model(str(tmp_path / "big.obj"), "obj")["success"]
 
 

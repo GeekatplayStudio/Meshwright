@@ -12,6 +12,8 @@ prefixed with its length in four bytes.
 """
 import struct
 
+from engine import i18n
+
 TIMESCALE = 90_000          # the usual clock for video: divides evenly by 24, 25, 30 and 60
 
 
@@ -68,12 +70,12 @@ def write_mp4(path: str, width: int, height: int, fps: float, samples, keyframes
     """
     samples = [bytes(s) for s in samples]
     if not samples:
-        raise ValueError("There are no video frames to write.")
+        raise ValueError(i18n.t("engine.mp4_mux.no_frames"))
     keys = sorted({int(k) for k in keyframes if 0 <= int(k) < len(samples)})
     if not keys or keys[0] != 0:
-        raise ValueError("The video does not start on a full frame, so it would not play.")
+        raise ValueError(i18n.t("engine.mp4_mux.no_keyframe"))
     if not avcc or avcc[0] != 1:
-        raise ValueError("The video encoder gave no usable decoder setup.")
+        raise ValueError(i18n.t("engine.mp4_mux.no_setup"))
     media = sum(len(s) for s in samples)
     ftyp = _box(b"ftyp", b"isom", struct.pack(">I", 0x200), b"isomiso2avc1mp41")
     wide = media > 0xFFFFFFFF - (1 << 20)

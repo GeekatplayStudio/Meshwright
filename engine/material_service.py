@@ -10,6 +10,7 @@ import time
 
 import numpy as np
 
+from engine import i18n
 from engine import validation as V
 
 
@@ -34,17 +35,17 @@ class MaterialMixin:
         self._material_cache = None
         try:
             if not st.mesh.is_watertight:
-                raise M.MaterialError(M._WHY["open"])
+                raise M.why_error("open")
             if not st.mesh.is_winding_consistent:
-                raise M.MaterialError(M._WHY["inside-out"])
+                raise M.why_error("inside-out")
             eta = M.expected_seconds(st.mesh.extents * mm, len(st.mesh.faces), key[0], add_outside)
-            with self._job("materials", "Finding the skins and the inside", faces=len(st.mesh.faces), eta=eta):
+            with self._job("materials", i18n.t("engine.materials.job"), faces=len(st.mesh.faces), eta=eta):
                 out = M.split(st.mesh.vertices, st.mesh.faces, key[0], add_outside=add_outside, unit_mm=mm)
         except M.MaterialError as why:
-            raise ServiceError(str(why)) from why
+            # The code goes with it: the window offers Repair for the ones Repair puts right.
+            raise ServiceError(str(why), code=why.code) from why
         except MemoryError:
-            raise ServiceError("There is not enough memory to find the skins of a model this big. Choose thicker "
-                               "skins, or close other models and try again.") from None
+            raise ServiceError(i18n.t("engine.materials.no_memory")) from None
         self._material_cache = (st.mesh, *key, out)
         return out
 
@@ -57,7 +58,7 @@ class MaterialMixin:
         try:
             return M.asked(skins, inside, outside), outside
         except M.MaterialError as why:
-            raise ServiceError(str(why)) from why
+            raise ServiceError(str(why), code=why.code) from why
 
     def _material_summary(self, st, asked: list, out: dict, outside: bool) -> dict:
         from engine import material_areas as M
@@ -70,10 +71,11 @@ class MaterialMixin:
         note = ""
         if missing:
             deep = sum(p["mm"] for p in asked[1 if outside else 0:-1])
-            names = ["the inside" if n == "Inside" else n for n in missing]
-            listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-            note = (f"This model is nowhere thick enough for {listed}: its skins go {deep:g} mm deep from every side. "
-                    "Choose thinner or fewer skins. If you have hollowed this model, use it as it was before.")
+            # English as it always said them ("Skin 2", "the inside"); another language its own words.
+            names = [("the inside" if n == "Inside" else n) if i18n.language() == "en" else M._say(n, "of")
+                     for n in missing]
+            listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + i18n.t("engine.materials.and") + names[-1]
+            note = i18n.t("engine.materials.not_thick", listed=listed, mm=M._g(deep))
         return {"parts": parts, "add_outside": outside, "pieces": out["pieces"], "closed": out["closed"],
                 "buried": out["buried_parts"], "overlap_cm3": round((out["overlap_mm3"] or 0.0) / 1000.0, 2),
                 "overlap_unknown": out["overlap_mm3"] is None, "painted": st.paint is not None, "note": note,
@@ -121,7 +123,7 @@ class MaterialMixin:
             out = self._material_split(st, asked, outside, scale_unit)
             summary = self._material_summary(st, asked, out, outside)
             if not summary["can_save"]:
-                raise ServiceError(summary["note"] + " Nothing was saved.")
+                raise ServiceError(summary["note"] + i18n.t("engine.materials.nothing_saved"))
             if p is None:
                 return {"success": True, "state_id": st.id, "materials": summary}
             mm = self._unit_mm(scale_unit)
@@ -134,19 +136,19 @@ class MaterialMixin:
                 shift = np.array([-(low[0] + high[0]) / 2.0, -(low[1] + high[1]) / 2.0, -low[2]])
             parts = [{"vertices": np.asarray(v) * mm + shift, "faces": f, "name": M.part_name(a),
                       "filament": a["filament"], "hex": a["colour"]} for a, (v, f) in made]
-            with self._job("export", f"Saving {os.path.basename(p)}"):
+            with self._job("export", i18n.t("engine.materials.saving", file=os.path.basename(p))):
                 try:
                     faces = M.write_3mf(parts, p, whole=out["whole"])
                 except OSError as why:
                     raise ServiceError(_cannot_write(p, why)) from why
             said = [{"name": part["name"], "filament": part["filament"]} for part in parts]
-            self.log(f"Saved {os.path.basename(p)} in {len(parts)} parts: "
-                     + ", ".join(f"{s['name']} in filament {s['filament']}" for s in said), "ok")
+            self.log(i18n.t("engine.materials.saved", count=len(parts), file=os.path.basename(p), n=len(parts),
+                            parts=", ".join(i18n.t("engine.materials.saved_part", name=M.part_words(a), filament=a["filament"])
+                                            for a, _ in made)), "ok")
             if summary["note"]:
                 self.log(summary["note"], "warn")
             if summary["painted"]:
-                self.log("The filament colours painted in Colour printing are not in this file: here each part is one "
-                         "filament.", "warn")
+                self.log(i18n.t("engine.materials.painted"), "warn")
             self.history.append({"operation": "export_materials_3mf", "path": p, "time": time.strftime("%H:%M:%S")})
             self._remember_save(p, "3mf")
             return {"success": True, "state_id": st.id, "output_path": p, "filename": os.path.basename(p),

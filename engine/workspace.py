@@ -37,6 +37,7 @@ import threading
 import time
 
 from engine import fetch
+from engine import i18n
 from engine import validation as V
 from engine.demo_model import DEMO_NAME
 from engine.service import MeshService, ServiceError
@@ -230,7 +231,8 @@ class HeavyGate:
 
 # The heavy operations by the names the window gives them (its buttons and cards), for
 # the notice a queued request gets: "Queued: Simplify on b.stl". Decimate, Smart
-# retopology and Reduce by % are all the Simplify card.
+# retopology and Reduce by % are all the Simplify card. The English here is the key
+# set; what the person reads is engine.workspace.doing.<operation> (see _doing).
 _DOING = {
     "load": "Opening", "repair": "Repair", "fix_slivers": "Fix slivers",
     "simplify": "Simplify", "retopo": "Simplify", "optimize_pieces": "Simplify pieces",
@@ -252,14 +254,25 @@ _DOING = {
 }
 
 
+def _doing(operation, otherwise: str) -> str:
+    """An operation by its card's name in the person's language; `otherwise` (an id) if it has none."""
+    return i18n.t(f"engine.workspace.doing.{operation}" if operation in _DOING else otherwise)
+
+
 def queued_words(mine: str, mine_on, theirs: str, theirs_on) -> tuple:
     """
     Title and body of the notice for a request that waits its turn: what it is and which
     model it is for, then what it waits for and on which model (`*_on` a file name, or None).
     """
-    title = f"Queued: {mine}" + (f" on {mine_on}" if mine_on else "")
-    other = f"{theirs} on {theirs_on}" if theirs_on else theirs
-    return title, f"It starts by itself as soon as {other} has finished."
+    title = (i18n.t("engine.workspace.queued_on", what=mine, name=mine_on) if mine_on
+             else i18n.t("engine.workspace.queued", what=mine))
+    other = i18n.t("engine.workspace.job_on", what=theirs, name=theirs_on) if theirs_on else theirs
+    return title, i18n.t("engine.workspace.queued_body", other=other)
+
+
+def _whole(x) -> str:
+    """A whole number as the English has always written it ("1234"); grouped in other languages."""
+    return f"{x:.0f}" if i18n.language() == "en" else i18n.number(x, 0)
 
 
 def _accepts(fn, name: str) -> bool:
@@ -295,9 +308,9 @@ def _file_stamp(path) -> tuple | None:
 
 def _tab_name(path) -> str:
     if not path:
-        return "untitled"
+        return i18n.t("engine.workspace.untitled")
     if path == DEMO_NAME:
-        return "demo"
+        return i18n.t("engine.workspace.demo")
     return os.path.basename(str(path))
 
 
@@ -337,14 +350,16 @@ def _never_saved(folder: str) -> bool:
 def _restored_words(out: dict) -> str:
     """The console line after tabs came back at start."""
     n = out.get("restored") or 0
-    why = {"crash": "Meshwright did not close properly last time", "update": "after the update",
-           "quit": "from last time"}.get(out.get("reason"), "from last time")
     parts = []
     if n:
-        parts.append(f"{n} model{'s' if n != 1 else ''} came back {why}" if out.get("reason") != "crash"
-                     else f"{why}: {n} model{'s' if n != 1 else ''} came back as they were when it stopped")
+        if out.get("reason") == "crash":
+            parts.append(i18n.t("engine.workspace.restored_crash", count=n))
+        elif out.get("reason") == "update":
+            parts.append(i18n.t("engine.workspace.restored_update", count=n))
+        else:
+            parts.append(i18n.t("engine.workspace.restored", count=n))
     for s in out.get("skipped") or []:
-        parts.append(f"{s['name']} could not be brought back: {str(s['why']).rstrip('.')}")
+        parts.append(i18n.t("engine.workspace.not_back", name=s["name"], why=str(s["why"]).rstrip(".")))
     return ". ".join(parts) + "."
 
 
@@ -530,8 +545,7 @@ class Workspace:
         except OSError as why:
             if not getattr(self, "_run_warned", False):
                 self._run_warned = True
-                self._say(f"The list of open models could not be saved in {run.dir} ({why}). "
-                          "The models themselves are still saved.", "warn")
+                self._say(i18n.t("engine.workspace.list_not_saved", folder=run.dir, why=why), "warn")
 
     def _orphans(self, entries) -> list:
         """Tab folders of this run with a whole copy that no entry, closed tab or damaged one names."""
@@ -610,7 +624,7 @@ class Workspace:
     def _tab(self, tab_id) -> Tab:
         tab = self.tabs.get(str(tab_id)) if tab_id is not None else None
         if tab is None:
-            raise ServiceError("That model is not open any more.")
+            raise ServiceError(i18n.t("engine.workspace.not_open"))
         return tab
 
     def _sync(self) -> None:
@@ -702,8 +716,8 @@ class Workspace:
         def queued(holder):
             told.append(True)
             other = self.tabs.get(holder.get("tab_id"))
-            what = _DOING.get(holder.get("operation"), "another job")
-            mine = _DOING.get(operation, "This")
+            what = _doing(holder.get("operation"), "engine.workspace.another_job")
+            mine = _doing(operation, "engine.workspace.this_job")
             title, body = queued_words(mine, tab.name if tab is not None else None,
                                        what, other.name if other is not None else None)
             self._raw_progress(state="queued", operation=operation, tab_id=tab_id,
@@ -719,7 +733,11 @@ class Workspace:
                 begun()
                 if outer:
                     with contextlib.suppress(Exception):
-                        self.enforce_budget(f"before {operation}", exclude={tab_id})
+                        # English has always named the operation as the engine does; other
+                        # languages name its card, which is what the person knows it by.
+                        before = operation if i18n.language() == "en" else _doing(operation, "engine.workspace.this_job")
+                        self.enforce_budget(i18n.t("engine.workspace.reason_before", what=before),
+                                            exclude={tab_id})
                 yield
         finally:
             begun()
@@ -783,7 +801,7 @@ class Workspace:
             if self.on_focus_window is not None:
                 with contextlib.suppress(Exception):
                     self.on_focus_window(tab.id)
-            raise ServiceError(f"{tab.name} is already open, in a window of its own.")
+            raise ServiceError(i18n.t("engine.workspace.open_elsewhere", name=tab.name))
         if how == "focus":
             res = self.switch(tab.id)
             res["focused_existing"] = True
@@ -901,7 +919,7 @@ class Workspace:
             self._sync()
             tab = self._tab(tab_id)
             if tab.detached:
-                raise ServiceError(f"{tab.name} is in a window of its own. Put it back first.")
+                raise ServiceError(i18n.t("engine.workspace.in_window", name=tab.name))
             previous, self.active = self.active, tab.id
             tab.last_used = time.monotonic()
         if previous and previous != tab.id and previous in self.tabs:
@@ -947,8 +965,7 @@ class Workspace:
             else:
                 tab = self._tab(tab_id if tab_id is not None else self.active)
                 if tab.busy and tab._transient != "parking":
-                    raise ServiceError(f"{tab.name} is still being worked on. Wait for it to finish, "
-                                       "then close it.")
+                    raise ServiceError(i18n.t("engine.workspace.still_busy", name=tab.name))
                 at = self.order.index(tab.id)
                 del self.tabs[tab.id]
                 self.order.remove(tab.id)
@@ -999,7 +1016,7 @@ class Workspace:
             if tab.detached:
                 return {"success": True, "tab_id": tab.id, "active": self.active, "already": True}
             if not tab.has_model():
-                raise ServiceError("Open a model in this tab first.")
+                raise ServiceError(i18n.t("engine.workspace.open_first"))
             tab.detached = True
             if self.active == tab.id:
                 self.active = self._nearest_docked(self.order.index(tab.id))
@@ -1051,7 +1068,7 @@ class Workspace:
             self._sync()
             wanted = [str(i) for i in (ids or [])]
             if sorted(wanted) != sorted(self.order):
-                raise ServiceError("The tabs have changed since then. Try moving it again.")
+                raise ServiceError(i18n.t("engine.workspace.tabs_changed"))
             self.order = wanted
         self._save_workspace()
         return list(self.order)
@@ -1064,7 +1081,7 @@ class Workspace:
     def set_thumbnail(self, tab_id, data: str) -> dict:
         tab = self._tab(tab_id)
         if not isinstance(data, str) or not data.startswith("data:image/") or len(data) > 2_000_000:
-            raise ServiceError("That picture of the tab could not be used.")
+            raise ServiceError(i18n.t("engine.workspace.bad_thumb"))
         tab.thumb = data
         return {"success": True, "tab_id": tab.id}
 
@@ -1098,8 +1115,7 @@ class Workspace:
                 tab.svc.close(keep_recovery=keep and tab.has_model(), reason=reason)
                 kept += 1 if keep and tab.has_model() else 0
             except Exception as why:                # noqa: BLE001 - every other tab must still be closed
-                self._say(f"{tab.name} could not be closed cleanly ({why}). Its saved copy is kept.",
-                          "warn", tab.id)
+                self._say(i18n.t("engine.workspace.close_failed", name=tab.name, why=why), "warn", tab.id)
                 kept += 1 if keep else 0
         if blank is not None:
             with contextlib.suppress(Exception):
@@ -1233,8 +1249,7 @@ class Workspace:
                     with contextlib.suppress(OSError):
                         os.makedirs(dest, exist_ok=True)
                         os.rmdir(dest)
-                    self._say(f"A model from an earlier session could not be brought back yet ({why}). "
-                              "Meshwright tries again next time it starts.", "warn")
+                    self._say(i18n.t("engine.workspace.move_failed", why=why), "warn")
                     continue
                 moved.append(dict(entry, folder=dest, id=None))
         finally:
@@ -1256,27 +1271,27 @@ class Workspace:
         if os.path.isdir(folder) and _never_saved(folder):
             # Opened, listed, and Meshwright stopped before its first copy was whole: there
             # is nothing of it to keep but the file it came from.
-            name = name or "A model"
+            name = name or i18n.t("engine.workspace.a_model")
             where = entry.get("file_path")
-            text = (f"it had not been saved yet when Meshwright stopped. Open {where} again."
-                    if where else "it had not been saved yet when Meshwright stopped. Open it again.")
+            text = (i18n.t("engine.workspace.never_saved_file", file=where) if where
+                    else i18n.t("engine.workspace.never_saved"))
             out["skipped"].append({"name": name, "folder": folder, "why": text, "kept": False})
-            self._say(f"{name} could not be brought back: {text}", "warn")
+            self._say(i18n.t("engine.workspace.not_back", name=name, why=text), "warn")
             self.run.remove_tab_folder(folder)
             return None
         try:
             if not os.path.isdir(folder):
-                raise ServiceError("its saved copy is missing.")
+                raise ServiceError(i18n.t("engine.workspace.copy_missing"))
             svc.store = SessionStore(run=self.run, folder=folder)
             svc.adopt_parked()
         except Exception as why:                    # noqa: BLE001 - one damaged tab must not stop the others
             text = str(why)
             if entry.get("file_path"):
-                text += f" The file it came from can be opened again: {entry['file_path']}"
-            name = name or "A model"
+                text += i18n.t("engine.workspace.file_again", file=entry["file_path"])
+            name = name or i18n.t("engine.workspace.a_model")
             out["skipped"].append({"name": name, "folder": folder, "why": text, "kept": True})
             self.run.mark_damaged(os.path.basename(folder), name, text)
-            self._say(f"{name} could not be brought back: {text} Its files are kept in {folder}.", "warn")
+            self._say(i18n.t("engine.workspace.not_back_kept", name=name, why=text, folder=folder), "warn")
             svc.store = None                         # its folder is kept as it is
             return None
         tab = Tab(f"t{next(self._ids)}", svc)
@@ -1362,7 +1377,7 @@ class Workspace:
         if now - self._low_at < 10.0:
             return
         self._low_at = now
-        self.enforce_budget("memory is low", memory=(total, available))
+        self.enforce_budget(i18n.t("engine.workspace.reason_low"), memory=(total, available))
 
     def footprint(self) -> dict | None:
         """The resource monitor's model figures: the tab on screen, plus all tabs together."""
@@ -1412,7 +1427,7 @@ class Workspace:
                     self._pending.discard((kind, tab_id))
                 self._run_job(kind, tab_id, reason, allow_active)
             except Exception as why:              # noqa: BLE001 - the thread must outlive one bad job
-                self._say(f"A model could not be put aside ({why}). It stays in memory.", "warn")
+                self._say(i18n.t("engine.workspace.aside_failed", why=why), "warn")
             finally:
                 self._jobs.task_done()
 
@@ -1451,12 +1466,11 @@ class Workspace:
             try:
                 out = svc.park(tab.park_dir)
             except ServiceError as why:
-                self._say(f"{tab.name} could not be put away on disk ({why}). It stays in memory.",
-                          "warn", tab.id)
+                self._say(i18n.t("engine.workspace.park_failed", name=tab.name, why=why), "warn", tab.id)
             else:
                 tab.resident_bytes = 0
-                self._say(f"Put {tab.name} away on disk to free {before / 1048576:.0f} MB of memory "
-                          f"({reason}); it comes back when you go to it.", "info", tab.id)
+                self._say(i18n.t("engine.workspace.parked", name=tab.name, mb=_whole(before / 1048576),
+                                 reason=reason), "info", tab.id)
                 tab.parked_info = out
             finally:
                 tab._transient = None
@@ -1498,7 +1512,7 @@ class Workspace:
         if active is not None and active.has_model():
             stats = active.svc._states[-1].analysis["stats"]
             big = int(stats.get("face_count", 0)) > self.policy.BATCH_ACTIVE_FACES
-        self.enforce_budget("a batch is starting", everything=True, include_active=big)
+        self.enforce_budget(i18n.t("engine.workspace.reason_batch"), everything=True, include_active=big)
         return res
 
     def batch_status(self) -> dict:

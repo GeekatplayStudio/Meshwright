@@ -32,7 +32,11 @@ import time
 
 import numpy as np
 
+from engine import i18n
+
 # How each change made in Meshwright is said in the report; others by their own name.
+# The English here is the words; the id engine.checkup.op.<operation> says them in the
+# person's language (the operation names themselves are data and stay as they are).
 OPERATIONS = {
     "load": "Opened", "repair": "Repaired", "fix_slivers": "Fixed thin triangles", "fix_scale": "Size put right",
     "scale": "Resized", "reduce": "Simplified", "retopo": "Rebuilt the surface", "rotate": "Turned",
@@ -42,6 +46,10 @@ OPERATIONS = {
     "full_colour": "Made full colour", "split_figure": "Split the figure", "make_cuts": "Made the drawn cuts", "revert": "Went back to the file as opened",
 }
 SEVERITY_WORD = {"critical": "Must fix", "warning": "Should fix", "info": "Note"}
+
+
+def _t(key: str, **params) -> str:
+    return i18n.t(f"engine.checkup.{key}", **params)
 
 
 def _esc(value) -> str:
@@ -57,14 +65,16 @@ def _n(value, digits: int = 1) -> str:
     if not np.isfinite(v):
         return "–"
     if abs(v) >= 1000:
-        return f"{v:,.0f}"
-    text = f"{v:.{digits}f}".rstrip("0").rstrip(".")
-    return text or "0"
+        return i18n.number(v, 0)
+    text = f"{v:.{digits}f}".rstrip("0").rstrip(".") or "0"
+    return text if i18n.language() == "en" else text.replace(".", ",")
 
 
 def operation_words(entry: dict) -> str:
     op = str(entry.get("operation", ""))
-    return OPERATIONS.get(op, op.replace("_", " ").capitalize() or "Changed")
+    if op in OPERATIONS:
+        return _t("op." + op)
+    return op.replace("_", " ").capitalize() or _t("op_changed")
 
 
 # ---------------------------------------------------------------------------- the page
@@ -106,7 +116,7 @@ def _rows(pairs) -> str:
 
 
 def _section_missing(section: dict) -> str:
-    return f'<p class="muted">{_esc(section.get("why") or "Not measured.")}</p>'
+    return f'<p class="muted">{_esc(section.get("why") or _t("not_measured"))}</p>'
 
 
 def render_html(doc: dict) -> str:
@@ -114,11 +124,11 @@ def render_html(doc: dict) -> str:
     m = doc["model"]
     score = doc.get("score")
     tone = "good" if (score or 0) >= 80 else "warn" if (score or 0) >= 50 else "bad"
-    parts = ["<!DOCTYPE html>", '<html lang="en"><head><meta charset="utf-8">',
+    parts = ["<!DOCTYPE html>", f'<html lang="{i18n.language()}"><head><meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
-             f"<title>Checkup: {_esc(doc['file'])}</title><style>{CSS}</style></head><body><main>",
+             f"<title>{_esc(_t('page_title', file=doc['file']))}</title><style>{CSS}</style></head><body><main>",
              f"<h1>{_esc(doc['file'])}</h1>",
-             f'<p class="sub">Model checkup · {_esc(doc["generated"])} · Meshwright {_esc(doc["version"])}</p>',
+             f'<p class="sub">{_esc(_t("subtitle", generated=doc["generated"], version=doc["version"]))}</p>',
              f'<div class="verdict {tone}"><div class="score">{_esc(score if score is not None else "–")}</div>'
              f'<div><strong>{_esc(doc.get("verdict", ""))}</strong><span class="muted">{_esc(doc.get("summary", ""))}'
              "</span></div></div>"]
@@ -130,89 +140,89 @@ def render_html(doc: dict) -> str:
             f'<figcaption>{_esc(p["caption"])}</figcaption></figure>' for p in pictures) + "</div>")
 
     size = m["size_mm"]
-    parts.append("<h2>The model</h2>")
+    parts.append(f"<h2>{_esc(_t('h_model'))}</h2>")
     parts.append(_rows([
-        ("Size", f"{_n(size[0])} × {_n(size[1])} × {_n(size[2])} mm (width × depth × height)"),
-        ("Made in", m["unit_words"]),
-        ("Volume", f"{_n(m['volume_cm3'], 2)} cm³" if m["watertight"] else "Not measurable: the surface is open"),
-        ("Surface", f"{_n(m['area_cm2'], 1)} cm²"),
-        ("Triangles", f"{m['faces']:,}"),
-        ("Pieces", f"{m['pieces']:,}" + ("" if m["pieces"] == 1 else " separate pieces")),
-        ("Closed solid (watertight)", "Yes" if m["watertight"] else "No"),
-        ("Colours", m["colours"]),
+        (_t("size"), _t("size_value", x=_n(size[0]), y=_n(size[1]), z=_n(size[2]))),
+        (_t("made_in"), m["unit_words"]),
+        (_t("volume"), _t("volume_value", value=_n(m['volume_cm3'], 2)) if m["watertight"] else _t("volume_open")),
+        (_t("surface"), _t("surface_value", value=_n(m['area_cm2'], 1))),
+        (_t("triangles"), i18n.number(m['faces'])),
+        (_t("pieces"), i18n.number(m['pieces']) if m["pieces"] == 1
+         else _t("pieces_value", count=m["pieces"], n=i18n.number(m['pieces']))),
+        (_t("closed"), _t("yes") if m["watertight"] else _t("no")),
+        (_t("colours"), m["colours"]),
     ]))
 
-    parts.append("<h2>Mesh health</h2>")
+    parts.append(f"<h2>{_esc(_t('h_health'))}</h2>")
     issues = doc.get("issues") or []
     if not issues:
-        parts.append('<ul class="issues"><li class="ok"><strong>No problems found.</strong> '
-                     "The surface is closed and every face points the right way.</li></ul>")
+        parts.append(f'<ul class="issues"><li class="ok"><strong>{_esc(_t("no_problems"))}</strong> '
+                     f"{_esc(_t('no_problems_detail'))}</li></ul>")
     else:
         parts.append('<ul class="issues">' + "".join(
-            f'<li class="{_esc(i["severity"])}"><span class="tag">{_esc(SEVERITY_WORD.get(i["severity"], ""))}</span>'
+            f'<li class="{_esc(i["severity"])}"><span class="tag">'
+            f'{_esc(_t("severity." + i["severity"]) if i["severity"] in SEVERITY_WORD else "")}</span>'
             f'<br><strong>{_esc(i["title"])}</strong>. {_esc(i["detail"])}</li>' for i in issues) + "</ul>")
 
-    parts.append("<h2>On the print bed</h2>")
+    parts.append(f"<h2>{_esc(_t('h_bed'))}</h2>")
     base, over = doc["base"], doc["overhangs"]
     rows = []
     if base.get("ok"):
-        rows.append(("Base", base["words"]))
+        rows.append((_t("base"), base["words"]))
     else:
-        rows.append(("Base", base.get("why")))
+        rows.append((_t("base"), base.get("why")))
     if over.get("ok"):
-        rows.append((f"Overhangs (leaning more than {_n(over['threshold_deg'], 0)}° from upright)",
-                     "None: it prints without supports, standing as it is." if over["support_area_cm2"] < 0.05 else
-                     f"{_n(over['support_area_cm2'], 1)} cm² to hold up with supports, standing as it is."))
-        rows.append(("Points that start in mid-air", f"{over['islands']:,}"))
+        rows.append((_t("overhangs_leaning", degrees=_n(over['threshold_deg'], 0)),
+                     _t("overhangs_none") if over["support_area_cm2"] < 0.05 else
+                     _t("overhangs_area", area=_n(over['support_area_cm2'], 1))))
+        rows.append((_t("islands"), i18n.number(over['islands'])))
     else:
-        rows.append(("Overhangs", over.get("why")))
+        rows.append((_t("overhangs"), over.get("why")))
     parts.append(_rows(rows))
 
     printer = doc["printer"]
-    parts.append("<h2>On your printer</h2>")
+    parts.append(f"<h2>{_esc(_t('h_printer'))}</h2>")
     if printer.get("ok"):
         parts.append(_rows([
-            ("Printer", printer["name"]),
-            ("Verdict", printer["verdict"]),
-            ("Fits the build volume", printer["fits"]),
-            ("Narrowest detail", printer.get("narrowest")),
-            ("Thinnest wall", printer.get("thinnest")),
+            (_t("printer"), printer["name"]),
+            (_t("verdict"), printer["verdict"]),
+            (_t("fits"), printer["fits"]),
+            (_t("narrowest"), printer.get("narrowest")),
+            (_t("thinnest"), printer.get("thinnest")),
         ]))
         if printer.get("issues"):
             parts.append('<ul class="issues">' + "".join(
                 f'<li class="{_esc(i["severity"])}"><strong>{_esc(i["title"])}</strong>. {_esc(i["detail"])}</li>'
                 for i in printer["issues"]) + "</ul>")
         for doubt in printer.get("doubts") or []:
-            parts.append(f'<p class="muted">Not confirmed: {_esc(doubt)}</p>')
+            parts.append(f'<p class="muted">{_esc(_t("not_confirmed", doubt=doubt))}</p>')
     else:
         parts.append(_section_missing(printer))
 
     cost = doc["cost"]
-    parts.append("<h2>Material, cost and time</h2>")
+    parts.append(f"<h2>{_esc(_t('h_cost'))}</h2>")
     if cost.get("ok"):
         parts.append(_rows([
-            ("Material", cost["material"]),
-            ("Amount", cost["amount"]),
-            ("Cost", cost.get("cost")),
-            ("Print time", cost["time"]),
+            (_t("material"), cost["material"]),
+            (_t("amount"), cost["amount"]),
+            (_t("cost"), cost.get("cost")),
+            (_t("print_time"), cost["time"]),
         ]))
         for note in cost.get("notes") or []:
             parts.append(f'<p class="muted">{_esc(note)}</p>')
     else:
         parts.append(_section_missing(cost))
 
-    parts.append("<h2>Changes made in Meshwright</h2>")
+    parts.append(f"<h2>{_esc(_t('h_changes'))}</h2>")
     changes = doc.get("changes") or []
     if len(changes) <= 1:
-        parts.append('<p class="muted">None: this is the model as it was opened.</p>')
+        parts.append(f'<p class="muted">{_esc(_t("no_changes"))}</p>')
     else:
         parts.append('<ol class="changes">' + "".join(
-            f"<li>{_esc(c['words'])} <span class=\"muted\">(score {_esc(c['score'])})</span></li>"
+            f"<li>{_esc(c['words'])} <span class=\"muted\">{_esc(_t('change_score', score=c['score']))}</span></li>"
             for c in changes) + "</ol>")
 
-    parts.append(f"<footer>Checked by Meshwright {_esc(doc['version'])} on {_esc(doc['generated'])}. "
-                 "Times and amounts are estimates, with how far off they may be; supports are not counted. "
-                 "Your slicer has the last word.</footer>")
+    parts.append(f"<footer>{_esc(_t('footer', version=doc['version'], generated=doc['generated']))}</footer>")
     parts.append("</main></body></html>")
     return "\n".join(parts)
 

@@ -35,7 +35,9 @@ visit, so a layer costs one change per filament in it, as with sublayers.
 """
 import numpy as np
 
+from engine import colour_words as CW
 from engine import filament_changes as FCH
+from engine import i18n
 from engine.cmyk import bands as BANDS
 
 # PRD rule 2: a wall segment shorter than about 3-5 mm with a 0.4 mm nozzle is more
@@ -216,13 +218,12 @@ def _band_some(vertices, faces, used, face_recipe, patterns, layer_mm: float, fi
 
 def _cut_along(vertices, faces, used, cut_mask, axis: int, cell_mm: float, why: str, longer: bool):
     """Cut the faces in `cut_mask` at every multiple of `cell_mm` along `axis`, counted
-    from the model's lowest point on it. Returns (vertices, faces, source face, used)."""
+    from the model's lowest point on it. Returns (vertices, faces, source face, used).
+    `why` is "tops" or "walls": which cells, for the words of a refusal."""
     try:
         return _band_some(vertices, faces, used, cut_mask, [[0], [0, 1]], cell_mm, cell_mm, axis)
     except BANDS.BandsError as error:
-        raise DitherError(f"Cutting this model into {why} would make too many triangles for a slicer to open. "
-                          f"Choose {'longer patches or ' if longer else ''}a taller layer height, or reduce the model "
-                          "first (Simplify), then export again.") from error
+        raise DitherError(i18n.t(f"engine.cmyk.dither.too_many_{why}", mm=CW.num(cell_mm, "g"))) from error
 
 
 def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, segment_mm: float = SEGMENT_MM,
@@ -237,18 +238,18 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
 
     segment_mm, top_mm = float(segment_mm), float(top_mm)
     if not (segment_mm > 0 and top_mm > 0):
-        raise DitherError("The patch sizes must be more than 0 mm.")
+        raise DitherError(i18n.t("engine.cmyk.dither.zero_size"))
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64).reshape(-1, 3)
     face_recipe = np.asarray(face_recipe, dtype=np.int64).reshape(-1)
     table, lengths, mixed_recipe = BANDS._patterns(patterns)
     if len(face_recipe) != len(faces):
-        raise DitherError("There must be one colour for every face. Make full colour again, then export.")
+        raise DitherError(i18n.t("engine.cmyk.dither.face_count"))
     if not len(faces):
         return trimesh.Trimesh(vertices, faces, process=False), np.zeros(0, dtype=np.int64), \
             np.zeros(0, dtype=np.int64)
     if face_recipe.min() < 0 or face_recipe.max() >= len(table):
-        raise DitherError("A face is painted with a colour that has no recipe. Make full colour again.")
+        raise DitherError(i18n.t("engine.cmyk.dither.no_recipe"))
     # Counted from the lowest corner the faces use, as bands.band counts its planes.
     # `used` marks those vertices, and follows the cuts so each pass reads its extent
     # without gathering every face's corners again.
@@ -258,9 +259,8 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
     origin = on_model.min(axis=0)
     span = on_model.max(axis=0) - origin
     if max(span[0], span[1]) / min(segment_mm, top_mm) > FCH.MAX_LAYERS:
-        raise DitherError(f"This model is {max(span[0], span[1]):,.0f} mm across, too wide to cut into "
-                          f"{min(segment_mm, top_mm):g} mm patches. It is probably in the wrong units. Set its real "
-                          "size (Scale), or choose the unit it was made in, then export again.")
+        raise DitherError(i18n.t("engine.cmyk.dither.too_wide", size=CW.num(max(span[0], span[1]), ",.0f"),
+                                 mm=CW.num(min(segment_mm, top_mm), "g")))
 
     normals = np.asarray(mesh.face_normals, dtype=np.float64)
     top_like = np.abs(normals[:, 2]) >= TOP_NZ
@@ -274,17 +274,15 @@ def dither(mesh, face_recipe, patterns, layer_mm: float, first_layer_mm: float, 
         raise DitherError(str(error)) from error
     for axis in (0, 1):
         # The tops' squares are fixed; only the walls' patches can be made longer.
-        for size, which, why, longer in ((top_mm, top_like, f"{top_mm:g} mm squares on its tops", False),
-                                         (segment_mm, ~top_like, f"{segment_mm:g} mm segments on its walls", True)):
+        for size, which, why, longer in ((top_mm, top_like, "tops", False), (segment_mm, ~top_like, "walls", True)):
             mask = mixed[source] & which[source]
             if not mask.any() or size >= span[axis]:
                 continue
             v, f, step, used = _cut_along(v, f, used, mask, axis, size, why, longer)
             source = source[step]
     if len(f) > BANDS.MAX_FACES_OUT:
-        raise DitherError(f"Dithering this model would make {len(f):,} triangles, more than the "
-                          f"{BANDS.MAX_FACES_OUT:,} Meshwright writes. Choose longer patches or a taller layer height, "
-                          "or reduce the model first (Simplify), then export again.")
+        raise DitherError(i18n.t("engine.cmyk.dither.too_many_faces", faces=CW.num(len(f), ","),
+                                 most=CW.num(BANDS.MAX_FACES_OUT, ",")))
 
     # Each output face's cell: from its centre, which lies inside one cell on every
     # axis it was cut along (a face on a boundary takes the cell above, as the layers do).

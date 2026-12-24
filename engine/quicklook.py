@@ -29,7 +29,7 @@ import zipfile
 
 import numpy as np
 
-from engine import axes, text_numbers
+from engine import axes, i18n, text_numbers
 from engine.estimation import describe_duration, estimate_seconds
 
 PREVIEW_PX = 320
@@ -63,13 +63,20 @@ class Unreadable(Exception):
 
 # --------------------------------------------------------------------------- small helpers
 def size_text(n: int) -> str:
+    """A file's size in words: "918 KB", "918 КБ" (English with no thousands comma, as always)."""
     if n < 1024:
-        return f"{n} bytes"
+        return i18n.t("engine.quicklook.bytes", count=n)
     if n < 1024 ** 2:
-        return f"{n / 1024:.0f} KB"
+        return i18n.t("engine.quicklook.kb", value=_n(n / 1024, ".0f"))
     if n < 1024 ** 3:
-        return f"{n / 1024 ** 2:.1f} MB"
-    return f"{n / 1024 ** 3:.2f} GB"
+        return i18n.t("engine.quicklook.mb", value=_n(n / 1024 ** 2, ".1f"))
+    return i18n.t("engine.quicklook.gb", value=_n(n / 1024 ** 3, ".2f"))
+
+
+def _n(x, spec: str) -> str:
+    """A number as the English has always written it (`spec`); with a decimal comma in Russian."""
+    text = format(x, spec)
+    return text if i18n.language() == "en" else text.replace(".", ",")
 
 
 def is_cloud_only(path: str) -> bool:
@@ -91,11 +98,11 @@ def _read_at(handle, offset: int, length: int, limit: int) -> bytes:
     here is mapped: ranges are checked and then read.
     """
     if offset < 0 or length < 0 or offset + length > limit:
-        raise Unreadable("This file is damaged — it points at data that is not in it.")
+        raise Unreadable(i18n.t("engine.quicklook.damaged_points"))
     handle.seek(offset)
     data = handle.read(length)
     if len(data) != length:
-        raise Unreadable("This file is damaged — it ends sooner than it says it does.")
+        raise Unreadable(i18n.t("engine.quicklook.damaged_short"))
     return data
 
 
@@ -128,7 +135,7 @@ def _sample_surface(tri: np.ndarray, budget: int):
     normals = (normals / np.maximum(twice_area, 1e-20)[:, None]).astype(np.float32)
     solid = twice_area > 0
     if not solid.any():
-        raise Unreadable("Every triangle in this file is flat — there is nothing to show.")
+        raise Unreadable(i18n.t("engine.quicklook.all_flat"))
     tri, normals, twice_area = tri[solid], normals[solid], twice_area[solid]
 
     rng = np.random.default_rng(0)                    # a fixed seed: the same file looks the same twice
@@ -155,7 +162,7 @@ def _read_stl(path, size, budget):
     with open(path, "rb") as f:
         head = f.read(84)
         if len(head) < 84:
-            raise Unreadable("This STL file is too short to be a model.")
+            raise Unreadable(i18n.t("engine.quicklook.stl_short"))
         count = struct.unpack("<I", head[80:84])[0]
         if 84 + 50 * count != size:
             return _read_stl_ascii(path, size, budget)
@@ -181,29 +188,29 @@ def _read_stl(path, size, budget):
                 break
     triangles = np.concatenate(kept) if kept else np.zeros((0, 3, 3), np.float32)
     if not len(triangles):
-        raise Unreadable("This STL file contains no triangles.")
+        raise Unreadable(i18n.t("engine.quicklook.stl_empty"))
     if not exact:
         flat = triangles.reshape(-1, 3)
         low, high = flat.min(0), flat.max(0)
-    facts = {"format": "STL (binary)", "faces": count, "vertices": count * 3,
+    facts = {"format": i18n.t("engine.quicklook.stl_binary"), "faces": count, "vertices": count * 3,
              "bounds": (low, high), "bounds_exact": exact}
     return facts, _sample_surface(triangles, budget)
 
 
 def _read_stl_ascii(path, size, budget):
     if size > TEXT_LIMIT:
-        raise Unreadable("This STL file is written as text and is too large to look inside quickly.")
+        raise Unreadable(i18n.t("engine.quicklook.stl_text_large"))
     with open(path, "rb") as f:
         data = f.read()
     if b"facet" not in data:
-        raise Unreadable("This does not look like an STL file.")
+        raise Unreadable(i18n.t("engine.quicklook.not_stl"))
     count = data.count(b"facet normal")
     corners = _floats(b" ".join(re.findall(rb"vertex\s+([^\r\n]+)", data)), 3)
     usable = (len(corners) // 3) * 3
     if not usable:
-        raise Unreadable("This STL file contains no triangles.")
+        raise Unreadable(i18n.t("engine.quicklook.stl_empty"))
     triangles = corners[:usable].reshape(-1, 3, 3)
-    facts = {"format": "STL (text)", "faces": count or len(triangles), "vertices": len(corners),
+    facts = {"format": i18n.t("engine.quicklook.stl_text"), "faces": count or len(triangles), "vertices": len(corners),
              "bounds": (corners.min(0), corners.max(0)), "bounds_exact": True}
     return facts, _sample_surface(triangles, budget)
 
@@ -212,25 +219,25 @@ def _read_glb(path, size, budget):
     with open(path, "rb") as f:
         header = f.read(20)                       # 12-byte file header, then the JSON chunk's own
         if len(header) < 20 or header[:4] != b"glTF":
-            raise Unreadable("This does not look like a GLB file.")
+            raise Unreadable(i18n.t("engine.quicklook.not_glb"))
         json_length = struct.unpack("<I", header[12:16])[0]
         if json_length <= 0 or 20 + json_length > size:
-            raise Unreadable("This GLB file is damaged — its description does not fit inside it.")
+            raise Unreadable(i18n.t("engine.quicklook.glb_damaged"))
         try:
             scene = json.loads(f.read(json_length))            # the read continues from byte 20
         except (ValueError, UnicodeDecodeError):
-            raise Unreadable("This GLB file's description is damaged.")
+            raise Unreadable(i18n.t("engine.quicklook.glb_description"))
         return _from_gltf(scene, f, 20 + json_length + 8, size, budget, "GLB")
 
 
 def _read_gltf(path, size, budget):
     if size > TEXT_LIMIT:
-        raise Unreadable("This glTF file is too large to look inside quickly.")
+        raise Unreadable(i18n.t("engine.quicklook.gltf_large"))
     try:
         with open(path, "rb") as f:
             scene = json.loads(f.read())
     except (ValueError, UnicodeDecodeError):
-        raise Unreadable("This glTF file could not be read.")
+        raise Unreadable(i18n.t("engine.quicklook.gltf_unreadable"))
     buffers = scene.get("buffers") or [{}]
     source = buffers[0].get("uri")
     if not source or source.startswith("data:"):
@@ -240,7 +247,7 @@ def _read_gltf(path, size, budget):
     companion = os.path.join(os.path.dirname(path), source.replace("/", os.sep))
     if not os.path.isfile(companion):
         facts = _gltf_facts(scene, "glTF")
-        facts["note"] = f"Its geometry lives in {os.path.basename(companion)}, which is not in this folder."
+        facts["note"] = i18n.t("engine.quicklook.companion_missing", name=os.path.basename(companion))
         return facts, None
     with open(companion, "rb") as f:
         return _from_gltf(scene, f, 0, os.path.getsize(companion), budget, "glTF")
@@ -277,7 +284,7 @@ def _from_gltf(scene, handle, binary_at, binary_size, budget, label):
     accessors, views = scene.get("accessors") or [], scene.get("bufferViews") or []
     if facts["compressed"]:
         # Draco or meshopt: the positions in the file are packed, not coordinates.
-        facts["note"] = "This file is compressed, so its picture appears once it is open."
+        facts["note"] = i18n.t("engine.quicklook.compressed")
         return facts, None
     if not facts["vertices"]:
         return facts, None
@@ -317,7 +324,7 @@ def _from_gltf(scene, handle, binary_at, binary_size, budget, label):
                 picked = np.asarray(faces[::_stride_for(len(faces), share)], np.int64)
                 points = fetch(position, 3, np.float32)
                 if picked.max(initial=0) >= len(points):
-                    raise Unreadable("This file is damaged — it refers to points it does not contain.")
+                    raise Unreadable(i18n.t("engine.quicklook.damaged_refs"))
                 triangles.append(points[picked])
             else:
                 points = fetch(position, 3, np.float32)
@@ -331,12 +338,12 @@ def _from_gltf(scene, handle, binary_at, binary_size, budget, label):
 
 def _read_obj(path, size, budget):
     if size > TEXT_LIMIT:
-        raise Unreadable("This OBJ file is too large to look inside quickly.")
+        raise Unreadable(i18n.t("engine.quicklook.obj_large"))
     with open(path, "rb") as f:
         data = f.read()
     vertex_lines = re.findall(rb"(?m)^v[ \t]+([^\r\n]+)", data)
     if not vertex_lines:
-        raise Unreadable("This OBJ file contains no points.")
+        raise Unreadable(i18n.t("engine.quicklook.obj_empty"))
     columns = max(3, len(vertex_lines[0].split()))
     points = _floats(b"\n".join(vertex_lines), columns)[:, :3]
     face_count = data.count(b"\nf ") + data.count(b"\nf\t") + (1 if data[:2] in (b"f ", b"f\t") else 0)
@@ -366,7 +373,7 @@ def _read_obj(path, size, budget):
     ids = np.where(ids < 0, ids + len(points), ids - 1)            # OBJ counts from 1, or back from the end
     ids = ids[(ids >= 0).all(1) & (ids < len(points)).all(1)]
     if not len(ids):
-        raise Unreadable("This OBJ file's triangles point outside its own list of points.")
+        raise Unreadable(i18n.t("engine.quicklook.obj_bad_refs"))
     return facts, _sample_surface(points[ids], budget)
 
 
@@ -376,10 +383,10 @@ def _read_ply(path, size, budget):
         while b"end_header" not in header:
             chunk = f.read(4096)
             if not chunk:
-                raise Unreadable("This PLY file has no readable header.")
+                raise Unreadable(i18n.t("engine.quicklook.ply_header"))
             header += chunk
             if len(header) > 1 << 20:
-                raise Unreadable("This PLY file has no readable header.")
+                raise Unreadable(i18n.t("engine.quicklook.ply_header"))
         text = header[:header.index(b"end_header")].decode("ascii", "replace")
         body_at = header.index(b"end_header") + len(b"end_header")
         body_at += 2 if header[body_at:body_at + 2] == b"\r\n" else 1
@@ -396,10 +403,10 @@ def _read_ply(path, size, budget):
             elif parts[:1] == ["property"] and element:
                 properties[element].append(parts[1:])
         vertices, faces = counts.get("vertex", 0), counts.get("face", 0)
-        facts = {"format": f"PLY ({'text' if encoding == 'ascii' else 'binary'})",
+        facts = {"format": i18n.t("engine.quicklook.ply_text" if encoding == "ascii" else "engine.quicklook.ply_binary"),
                  "faces": faces, "vertices": vertices, "bounds": None, "bounds_exact": True}
         if not vertices:
-            raise Unreadable("This PLY file contains no points.")
+            raise Unreadable(i18n.t("engine.quicklook.ply_empty"))
 
         # Points only: a PLY face is a variable-length list, which cannot be sampled
         # by arithmetic, and scans — the usual source of PLY — are point clouds anyway.
@@ -409,22 +416,22 @@ def _read_ply(path, size, budget):
         names = [p[-1] for p in properties.get("vertex", [])]
         kinds = [p[-2] if len(p) > 1 else "float" for p in properties.get("vertex", [])]
         if names[:3] != ["x", "y", "z"] or encoding == "big":
-            facts["note"] = "Its picture appears once it is open."
+            facts["note"] = i18n.t("engine.quicklook.picture_later")
             return facts, None
         if encoding == "ascii":
             if size > TEXT_LIMIT:
-                raise Unreadable("This PLY file is written as text and is too large to look inside quickly.")
+                raise Unreadable(i18n.t("engine.quicklook.ply_text_large"))
             f.seek(body_at)
             rows = f.read().splitlines()[:vertices]
             points = _floats(b"\n".join(rows), max(3, len(names) or 3))[:, :3]
         else:
             if any(k not in sizes for k in kinds):
-                facts["note"] = "Its picture appears once it is open."
+                facts["note"] = i18n.t("engine.quicklook.picture_later")
                 return facts, None
             row = sum(sizes[k] for k in kinds)
             kind = kinds[0]
             if kind not in ("float", "float32", "double", "float64"):
-                facts["note"] = "Its picture appears once it is open."
+                facts["note"] = i18n.t("engine.quicklook.picture_later")
                 return facts, None
             dtype = np.float32 if sizes[kind] == 4 else np.float64
             stride = _stride_for(vertices, budget)
@@ -436,7 +443,7 @@ def _read_ply(path, size, budget):
             points = np.array(_strided(_read_at(f, body_at, span, size), reach, 3, dtype, row)[::stride],
                               np.float32)
     if not len(points):
-        raise Unreadable("This PLY file contains no points.")
+        raise Unreadable(i18n.t("engine.quicklook.ply_empty"))
     facts["bounds"] = (points.min(0), points.max(0))
     facts["bounds_exact"] = len(points) == vertices
     return facts, (points, None)
@@ -444,20 +451,20 @@ def _read_ply(path, size, budget):
 
 def _read_off(path, size, budget):
     if size > TEXT_LIMIT:
-        raise Unreadable("This OFF file is too large to look inside quickly.")
+        raise Unreadable(i18n.t("engine.quicklook.off_large"))
     with open(path, "rb") as f:
         data = re.sub(rb"#[^\r\n]*", b"", f.read())            # OFF allows comments anywhere
     marker = data.split(None, 1)
     if not marker or not marker[0].upper().endswith(b"OFF"):   # OFF, COFF, NOFF, STOFF…
-        raise Unreadable("This does not look like an OFF file.")
+        raise Unreadable(i18n.t("engine.quicklook.not_off"))
     # After the marker the file is just numbers: three counts, then the points.
     numbers = text_numbers.parse(data[len(marker[0]):], sep=" ", dtype=np.float64)
     if len(numbers) < 3:
-        raise Unreadable("This OFF file's header could not be read.")
+        raise Unreadable(i18n.t("engine.quicklook.off_header"))
     vertices, faces = int(numbers[0]), int(numbers[1])
     points = numbers[3:3 + vertices * 3]
     if len(points) < 3:
-        raise Unreadable("This OFF file contains no points.")
+        raise Unreadable(i18n.t("engine.quicklook.off_empty"))
     points = points[: (len(points) // 3) * 3].reshape(-1, 3).astype(np.float32)
     facts = {"format": "OFF", "faces": faces, "vertices": vertices,
              "bounds": (points.min(0), points.max(0)), "bounds_exact": len(points) == vertices}
@@ -469,10 +476,10 @@ def _read_3mf(path, size, budget):
         archive = zipfile.ZipFile(path)
         names = archive.namelist()
     except (zipfile.BadZipFile, OSError):
-        raise Unreadable("This 3MF file could not be opened — it may be damaged.")
+        raise Unreadable(i18n.t("engine.quicklook.3mf_unopened"))
     model = next((n for n in names if n.lower().endswith(".model")), None)
     if model is None:
-        raise Unreadable("This 3MF file contains no model.")
+        raise Unreadable(i18n.t("engine.quicklook.3mf_empty"))
     thumbnail = next((n for n in names if n.lower().endswith((".png", ".jpg", ".jpeg"))
                       and "thumbnail" in n.lower()), None)
     info = archive.getinfo(model)
@@ -498,7 +505,7 @@ def _read_3mf(path, size, budget):
                 points += buffer[max(0, held - len(vertex_tag) + 1):].count(vertex_tag)
                 tail = buffer[-carry:]
         facts.update(faces=triangles, vertices=points)
-        facts["note"] = "It is too large to draw quickly; its picture appears once it is open."
+        facts["note"] = i18n.t("engine.quicklook.too_large_draw")
         return facts, (None if thumbnail is None else ("embedded", archive.read(thumbnail)))
 
     with archive.open(model) as stream:
@@ -530,17 +537,16 @@ def _read_fbx(path, size, budget):
     process down with it — and only below a size where that is quick.
     """
     if size > FBX_LIMIT:
-        raise Unreadable("This FBX file is too large to look inside quickly — "
-                         "its picture appears once it is open.")
+        raise Unreadable(i18n.t("engine.quicklook.fbx_large"))
     from engine.model_loader import HAS_UFBX, _load_fbx
     if not HAS_UFBX:
-        raise Unreadable("FBX files can only be pictured once they are open.")
+        raise Unreadable(i18n.t("engine.quicklook.fbx_later"))
     try:
         mesh, _blobs, declared = _load_fbx(path)
     except Exception:
-        raise Unreadable("This FBX file could not be read.")
+        raise Unreadable(i18n.t("engine.quicklook.fbx_unreadable"))
     if mesh is None or not len(mesh.faces):
-        raise Unreadable("This FBX file contains no geometry.")
+        raise Unreadable(i18n.t("engine.quicklook.fbx_empty"))
     low, high = mesh.bounds[0], mesh.bounds[1]
     # An FBX says which way is up, so the picture need not fall back to the habit
     # of the format: it is drawn the same way up as the model will open.
@@ -556,6 +562,8 @@ READERS = {
     ".ply": _read_ply, ".off": _read_off, ".3mf": _read_3mf, ".fbx": _read_fbx,
 }
 DESCRIBE_ONLY = {".blend": "Blender project (requires Blender)", ".dae": "COLLADA", ".3ds": "3D Studio"}
+# Said in the person's language where the name is words rather than a product's own.
+_DESCRIBE_WORDS = {".blend": "engine.quicklook.blend_kind"}
 
 
 # --------------------------------------------------------------------------- drawing
@@ -629,7 +637,7 @@ def _png(points, normals, up, px) -> bytes:
     import cv2
     ok, buffer = cv2.imencode(".png", _shade(points, normals, up, px))
     if not ok:
-        raise Unreadable("The picture could not be drawn.")
+        raise Unreadable(i18n.t("engine.quicklook.no_picture"))
     return buffer.tobytes()
 
 
@@ -642,7 +650,10 @@ def cache_dir() -> str:
 
 
 def _key(path: str, stat, px: int) -> str:
-    raw = f"{os.path.normcase(os.path.abspath(path))}|{stat.st_size}|{int(stat.st_mtime)}|{px}|1"
+    # The facts kept with a picture include sentences, so each language keeps its own.
+    # English keeps the key it always had, and with it the pictures already drawn.
+    lang = "" if i18n.language() == "en" else "|" + i18n.language()
+    raw = f"{os.path.normcase(os.path.abspath(path))}|{stat.st_size}|{int(stat.st_mtime)}|{px}|1{lang}"
     return hashlib.sha1(raw.encode("utf-8", "replace")).hexdigest()
 
 
@@ -688,6 +699,17 @@ def _dimensions(bounds, exact):
             "odd_scale": bool(largest and (largest < 1.0 or largest > 1000.0))}
 
 
+_MONTHS_RU = ("янв.", "февр.", "мар.", "апр.", "мая", "июн.", "июл.", "авг.", "сент.", "окт.", "нояб.", "дек.")
+
+
+def _when(stamp: float) -> str:
+    """When a file was changed: "24 Dec 2026, 14:05"; in Russian with its own month, "24 дек. 2026, 14:05"."""
+    local = time.localtime(stamp)
+    if i18n.language() == "ru":
+        return f"{local.tm_mday:02d} {_MONTHS_RU[local.tm_mon - 1]} {local.tm_year}, {local.tm_hour:02d}:{local.tm_min:02d}"
+    return time.strftime("%d %b %Y, %H:%M", local)
+
+
 def look(path: str, px: int = PREVIEW_PX) -> dict:
     """
     Everything the browser shows about one file: its facts and, when it can be had
@@ -701,11 +723,11 @@ def look(path: str, px: int = PREVIEW_PX) -> dict:
     try:
         stat = os.stat(path)
     except OSError:
-        result["note"] = "This file is no longer there."
+        result["note"] = i18n.t("engine.quicklook.gone")
         return result
     result["size_bytes"] = stat.st_size
     result["size_text"] = size_text(stat.st_size)
-    result["modified"] = time.strftime("%d %b %Y, %H:%M", time.localtime(stat.st_mtime))
+    result["modified"] = _when(stat.st_mtime)
 
     ext = result["ext"]
     if ext == ".zip":
@@ -713,28 +735,28 @@ def look(path: str, px: int = PREVIEW_PX) -> dict:
         models = peek(path)
         result["format"] = "ZIP"
         if not models:
-            result["note"] = "This ZIP has no model Meshwright can open."
+            result["note"] = i18n.t("engine.quicklook.zip_empty")
         elif len(models) == 1:
-            result["note"] = f"A ZIP holding {models[0]}. Open it to unpack and open the model."
+            result["note"] = i18n.t("engine.quicklook.zip_one", name=models[0])
         else:
             shown = ", ".join(models[:6]) + (" …" if len(models) > 6 else "")
-            result["note"] = f"A ZIP holding {len(models)} models ({shown}). Open it to choose one."
+            result["note"] = i18n.t("engine.quicklook.zip_many", count=len(models), names=shown)
         return result
     if ext in DESCRIBE_ONLY:
-        result["format"] = DESCRIBE_ONLY[ext]
-        result["note"] = "Its picture appears once it is open."
+        result["format"] = i18n.t(_DESCRIBE_WORDS[ext]) if ext in _DESCRIBE_WORDS else DESCRIBE_ONLY[ext]
+        result["note"] = i18n.t("engine.quicklook.picture_later")
         return result
     if ext not in READERS:
-        result["format"] = (ext[1:].upper() or "File")
-        result["note"] = "Meshwright cannot open this kind of file."
+        result["format"] = (ext[1:].upper() or i18n.t("engine.quicklook.file"))
+        result["note"] = i18n.t("engine.quicklook.unknown_kind")
         return result
     if not stat.st_size:
         result["format"] = ext[1:].upper()
-        result["note"] = "This file is empty."
+        result["note"] = i18n.t("engine.quicklook.empty")
         return result
     if is_cloud_only(path):
         result["format"] = ext[1:].upper()
-        result["note"] = "This file is kept in the cloud. Open it to download it."
+        result["note"] = i18n.t("engine.quicklook.cloud")
         return result
 
     folder = cache_dir()
@@ -775,9 +797,9 @@ def look(path: str, px: int = PREVIEW_PX) -> dict:
     except Unreadable as trouble:
         result["note"] = str(trouble)
     except MemoryError:
-        result["note"] = "This file is too large to look inside without opening it."
+        result["note"] = i18n.t("engine.quicklook.too_large")
     except Exception:
-        result["note"] = "This file could not be read without opening it."
+        result["note"] = i18n.t("engine.quicklook.unreadable")
 
     try:
         keep = {k: v for k, v in result.items() if k != "picture"}

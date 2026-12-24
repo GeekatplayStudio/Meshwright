@@ -316,8 +316,9 @@
         /* Where a message sends the person: 'repair', 'stand' or ''. */
         errorAction(message) {
             const m = String(message || '');
-            if (/\bRepair\b/.test(m)) return 'repair';
-            if (/\bStand for printing\b/.test(m)) return 'stand';
+            // The cards by name, as the engine writes them in the person's language too.
+            if (/\bRepair\b/.test(m) || m.includes(t('engine.cut.repair_stem'))) return 'repair';
+            if (/\bStand for printing\b/.test(m) || m.includes(t('card.stand.title'))) return 'stand';
             return '';
         },
 

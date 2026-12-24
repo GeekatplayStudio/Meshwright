@@ -15,7 +15,9 @@ import time
 
 import numpy as np
 
+from engine import colour_words as CW
 from engine import filament_colours as FC
+from engine import i18n
 from engine import units as UNITS
 from engine import validation as V
 from engine.estimation import estimate_seconds
@@ -29,9 +31,9 @@ MIN_COUNT, MAX_COUNT = 2, FC.MAX_FILAMENTS
 MAX_HOLDS = 64
 # With nothing else to go on: two lines of a 0.4 mm nozzle.
 DEFAULT_NOZZLE_MM = 0.4
-# Said when a full-colour export is asked of a model without a full-colour paint.
-NOT_FULL_YET = ("This model's colours are not full colour yet. Choose Full colour under How to print the colours, "
-                "press Make full colour, then export.")
+# Said when a full-colour export is asked of a model without a full-colour paint (an id:
+# the words are looked up when said, in the language of the moment).
+NOT_FULL_YET = "engine.colour_service.not_full_yet"
 # A model whose longest side is under this many minimum walls is not a model with
 # thin walls; it is a model in the wrong units (8 mm across at the usual 0.8 mm).
 TOO_SMALL_WALLS = 10.0
@@ -60,11 +62,8 @@ def _printer_name(machine) -> str | None:
 def _cannot_write(path: str, error: OSError | None = None) -> str:
     # 28 is "no space left" (errno); 112 and 39 are what Windows calls a full disk.
     if error is not None and (error.errno == 28 or getattr(error, "winerror", None) in (112, 39)):
-        return (f"Meshwright could not save {os.path.basename(path)}: there is not enough room left on that "
-                "drive. Free some space or choose a folder on another drive, then try again.")
-    return (f"Meshwright could not save {os.path.basename(path)} in {os.path.dirname(path)}. The file may be "
-            "open in another program, its name may hold a character Windows does not allow, or the folder may "
-            "not allow saving. Close it there or choose another name or folder, then try again.")
+        return i18n.t("engine.colour_service.disk_full", file=os.path.basename(path))
+    return i18n.t("engine.colour_service.cannot_save", file=os.path.basename(path), folder=os.path.dirname(path))
 
 
 def _side_readme(path: str, write, notes: list):
@@ -76,8 +75,7 @@ def _side_readme(path: str, write, notes: list):
     try:
         return write()
     except OSError:
-        notes.append(f"{os.path.basename(path)} was saved, but its how-to-print notes could not be saved beside "
-                     "it. The steps are listed here and in the log.")
+        notes.append(i18n.t("engine.colour_service.readme_failed", file=os.path.basename(path)))
         return None
 
 
@@ -222,10 +220,10 @@ class ColourServiceMixin:
     def _painted(self):
         st = self._require()
         if st.paint is None:
-            _fail("The colours have not been reduced to filaments yet. Do that first.")
+            _fail(i18n.t("engine.colour_service.not_reduced"))
         return st
 
-    def _detail(self, st, asked_mm: float, again: str = "reduce the colours again"):
+    def _detail(self, st, asked_mm: float, again: str = "engine.colour_service.again_reduce"):
         """
         The smallest patch of colour worth keeping, and a note if it had to be adjusted.
 
@@ -239,12 +237,11 @@ class ColourServiceMixin:
         if UNITS.looks_wrong(size):
             # The line the Diagnostics card and Fix scale draw: only under it is the
             # unit doubted. A 40 mm box is a small model, not one made in metres.
-            return size / 100.0, (f"This model measures only {size:.3g} mm across, so it is probably in metres or "
-                                  f"inches. Specks were judged against its own size instead of {asked_mm:g} mm. "
-                                  "Set its real size when you export.")
-        return size / 100.0, (f"This model is {size:.3g} mm across, so specks were judged at {size / 100.0:.2g} mm, "
-                              f"a hundredth of its size, instead of {asked_mm:g} mm: that keeps its small "
-                              f"colours. If it should be bigger, set its real size (Scale), then {again}.")
+            return size / 100.0, i18n.t("engine.colour_service.detail_units", size=CW.num(size, ".3g"),
+                                        asked=CW.num(asked_mm, "g"))
+        return size / 100.0, i18n.t("engine.colour_service.detail_scaled", size=CW.num(size, ".3g"),
+                                    judged=CW.num(size / 100.0, ".2g"), asked=CW.num(asked_mm, "g"),
+                                    again=i18n.t(again))
 
     # ------------------------------------------------------------------ reduce
     def _refine_for_colour(self, st, source):
@@ -263,7 +260,7 @@ class ColourServiceMixin:
         if source == "texture" and len(st.uv) == len(st.mesh.faces) \
                 and len(st.mesh.faces) * 4 <= FC.REFINE_MAX_FACES \
                 and FC.mixed_share(st.uv, self.materials.albedo, st.mesh.area_faces) > FC.REFINE_MIXED_SHARE:
-            with self._job("colours", "Splitting large triangles so colour edges stay sharp",
+            with self._job("colours", i18n.t("engine.colour_service.job_refine"),
                            faces=len(st.mesh.faces)):
                 mesh, uv, levels = FC.refine(st.mesh, st.uv)
             if levels:
@@ -306,18 +303,17 @@ class ColourServiceMixin:
 
             source = self._colour_source(st)
             if source is None:
-                _fail("This model has no colours to work from. Open a model with a texture or "
-                      "vertex colours, or load its colour image in the Textures panel first.")
+                _fail(i18n.t("engine.colour_service.no_colours"))
 
             st, refined, failed = self._refine_for_colour(st, source)
             if failed is not None:
                 return failed
 
-            with self._job("colours", f"Reducing the colours to {count} filaments", faces=len(st.mesh.faces)):
+            with self._job("colours", i18n.t("engine.colour_service.job_reduce", count=count),
+                           faces=len(st.mesh.faces)):
                 face_rgb = self._face_colours(st)
                 if face_rgb is None or len(face_rgb) != len(st.mesh.faces):
-                    _fail("The colours could not be read off this model's surface. Try Unwrap UV "
-                          "again in the Textures panel, or re-open the file.")
+                    _fail(i18n.t("engine.colour_service.unreadable"))
                 area = np.asarray(st.mesh.area_faces, dtype=np.float64)
                 hand = self._hand(st)
                 if hand is not None:
@@ -346,15 +342,14 @@ class ColourServiceMixin:
             if size_note:
                 notes.append(size_note)
             if refined:
-                notes.append(f"The model's triangles were larger than the detail in its colours, so they were "
-                             f"split ({refined[0]:,} → {refined[1]:,} faces) to keep colour edges sharp. "
-                             "The shape is unchanged.")
+                notes.append(i18n.t("engine.colour_service.refined", before=CW.num(refined[0], ","),
+                                    after=CW.num(refined[1], ",")))
             if repainted:
-                notes.append(f"{repainted:,} faces in specks smaller than {speck:.3g} mm, or sticking out "
-                             "of a colour's edge, were repainted to match their surroundings.")
+                notes.append(i18n.t("engine.colour_service.repainted", count=repainted, faces=CW.num(repainted, ","),
+                                    mm=CW.num(speck, ".3g")))
             if hand is not None:
-                notes.append(f"{int(hand.sum()):,} faces you painted by hand were counted as the colour "
-                             "you gave them, not the colour of the texture underneath.")
+                notes.append(i18n.t("engine.colour_service.hand_counted", count=int(hand.sum()),
+                                    faces=CW.num(int(hand.sum()), ",")))
             paint = {"slots": slots, "palette": palette, "notes": notes, "mode": mode, "priority": priority,
                      "requested": count, "min_detail_mm": detail_mm, "repainted": int(repainted),
                      "filaments": owned, "source": source,
@@ -364,8 +359,8 @@ class ColourServiceMixin:
             paint["swatches"] = self._swatch_table(paint, area)
             new = self._push_paint(st, paint, "reduce_colours",
                                    {"filaments": len(palette), "mode": mode})
-            self.log(f"State #{new.id} (colours): {len(palette)} filaments — "
-                     + ", ".join(f"{e['name']} {e['share']:.0%}" for e in palette), "ok")
+            self.log(i18n.t("engine.colour_service.log_reduced", state=new.id, count=len(palette),
+                            list=", ".join(f"{CW.name(e['name'])} {CW.pct(e['share'])}" for e in palette)), "ok")
             for note in notes:
                 self.log(note, "info")
             return self._result(new)
@@ -376,19 +371,17 @@ class ColourServiceMixin:
         from engine import picture_colours as PC
 
         if not isinstance(path, str) or not path.strip():
-            _fail("Choose a picture of the figure first: a PNG, JPG or WEBP file.")
+            _fail(i18n.t("engine.colour_service.picture_choose"))
         name = os.path.basename(path.strip())
         try:
             return V.input_path(path, set(PC.PICTURE_EXTENSIONS))
         except V.ValidationError as why:
             text = str(why)
             if text.startswith("File not found"):
-                _fail(f"Meshwright could not find the picture {name}. It may have been moved, renamed or deleted. "
-                      "Choose it again.")
+                _fail(i18n.t("engine.colour_service.picture_missing", file=name))
             if text.startswith("Unsupported"):
-                _fail(f"{name} is not a picture Meshwright can take colours from. Use a PNG, JPG or WEBP picture.")
-            _fail(f"{name} is too large to read as a picture. Save a smaller copy (2000 pixels tall is plenty), "
-                  "then try again.")
+                _fail(i18n.t("engine.colour_service.picture_kind", file=name))
+            _fail(i18n.t("engine.colour_service.picture_large", file=name))
 
     def colours_from_picture(self, path: str, count: int = 0, min_detail_mm: float = 0.8) -> dict:
         """
@@ -425,7 +418,7 @@ class ColourServiceMixin:
             detail_mm = float(V.number(min_detail_mm, "min_detail_mm", 0.0, 20.0, 0.8))
             faces = len(st.mesh.faces)
 
-            with self._job("colours", "Reading the colours of the picture", faces=faces,
+            with self._job("colours", i18n.t("engine.colour_service.job_picture"), faces=faces,
                            eta=estimate_seconds("picture_colours", faces)):
                 source = self._colour_source(st)
                 own = self._face_colours(st) if source is not None else None
@@ -486,15 +479,13 @@ class ColourServiceMixin:
                     moved = near[which]
                     kept = int(hand.sum() - moved.sum())
                     if kept:
-                        notes.append(f"{kept:,} faces you painted by hand kept their colour"
-                                     + (f"; {extra} of those colours {'is' if extra == 1 else 'are'} not in the "
-                                        f"picture, so {'it was' if extra == 1 else 'they were'} added as "
-                                        f"{'a filament' if extra == 1 else 'filaments'} of "
-                                        f"{'its' if extra == 1 else 'their'} own." if extra else "."))
+                        notes.append(i18n.t("engine.colour_service.hand_kept", count=kept, faces=CW.num(kept, ","))
+                                     + (i18n.t("engine.colour_service.hand_kept_added", count=extra)
+                                        if extra else "."))
                     if moved.any():
                         snapped = (int(moved.sum()), sorted({int(target[k]) for k in np.nonzero(near)[0]}))
                 start = (labels + 1).astype(np.uint8)
-                speck, size_note = self._detail(st, detail_mm, "take the colours from the picture again")
+                speck, size_note = self._detail(st, detail_mm, "engine.colour_service.again_picture")
                 slots, repainted = FC.despeckle(st.mesh, start, speck)
                 if detail_mm > 0:
                     slots, teeth = FC.smooth_boundaries(st.mesh, slots)
@@ -509,10 +500,9 @@ class ColourServiceMixin:
                 for g, entry in enumerate(colours):
                     entry["name"] = names[g]
                 if snapped is not None:
-                    named = ", ".join(names[g] for g in snapped[1])
-                    notes.append(f"{snapped[0]:,} faces you painted by hand in a colour close to the picture's "
-                                 f"{named} now print in the picture's {named}, so the two are one filament. Paint "
-                                 "them again if you want your own colour back.")
+                    named = CW.names(names[g] for g in snapped[1])
+                    notes.append(i18n.t("engine.colour_service.hand_snapped", count=snapped[0],
+                                        faces=CW.num(snapped[0], ","), names=named))
                 for number, hex_ in enumerate(swatch_hex, start=1):
                     rgb_ = FC.hex_to_rgb(hex_)
                     family = FC.FAMILIES[int(FC.family_of(FC.srgb_to_oklab(rgb_.reshape(1, 3)))[0])]
@@ -535,19 +525,22 @@ class ColourServiceMixin:
 
             missing = [e["name"] for e in colours if e["hex"] not in {p["hex"] for p in palette}]
             if missing:
-                notes.append(f"The picture's {', '.join(missing)} {'is' if len(missing) == 1 else 'are'} on no part "
-                             "of the model now, so the model has fewer colours than the picture. Paint "
-                             f"{'it' if len(missing) == 1 else 'them'} on by hand if needed.")
+                notes.append(i18n.t("engine.colour_service.picture_missing_colours", count=len(missing),
+                                    names=CW.names(missing)))
             if size_note:
                 notes.append(size_note)
             if repainted:
-                notes.append(f"{repainted:,} faces in specks smaller than {speck:.3g} mm, or sticking out "
-                             "of a colour's edge, were repainted to match their surroundings.")
+                notes.append(i18n.t("engine.colour_service.repainted", count=repainted, faces=CW.num(repainted, ","),
+                                    mm=CW.num(speck, ".3g")))
             agree = made.get("consistency")
             block = {"file": os.path.basename(path), "colours": colours, "fit_iou": round(made["fit"], 3),
                      "colour_consistency": None if agree is None else round(float(agree), 3),
                      "visible_share": round(made["seen_share"], 3), "method": made["method"],
-                     "pose": made["pose"].as_dict()}
+                     "pose": made["pose"].as_dict(),
+                     # Which of the notes says how the colours were put on (picture_colours puts
+                     # it first), and for placed colours what became of the part the picture does
+                     # not show: the window builds its line from these, never from the words.
+                     "note": 0 if made["notes"] else None, "placed_rest": made.get("rest")}
             paint = {"slots": slots, "palette": palette, "notes": notes, "mode": "picture", "priority": "area",
                      "requested": asked, "min_detail_mm": detail_mm, "repainted": int(repainted),
                      "filaments": [], "source": source or "picture", "picture": block,
@@ -558,8 +551,10 @@ class ColourServiceMixin:
             new = self._push_paint(st, paint, "colours_from_picture",
                                    {"filaments": len(palette), "method": made["method"],
                                     "fit_iou": block["fit_iou"]})
-            self.log(f"State #{new.id} (colours from {block['file']}): {len(palette)} filaments, by "
-                     f"{made['method']} — " + ", ".join(f"{e['name']} {e['share']:.0%}" for e in palette), "ok")
+            self.log(i18n.t("engine.colour_service.log_picture", state=new.id, file=block['file'],
+                            count=len(palette),
+                            method=i18n.t(f"engine.colour_service.method_{made['method']}"),
+                            list=", ".join(f"{CW.name(e['name'])} {CW.pct(e['share'])}" for e in palette)), "ok")
             for note in notes:
                 self.log(note, "info")
             return self._result(new, extra={"picture": dict(block, overlay_png=made["overlay"])})
@@ -623,7 +618,8 @@ class ColourServiceMixin:
             self._mix_entry(st.paint, entry)
             new = self._push_paint(st, dict(st.paint, palette=palette), "filament_colour",
                                    {"slot": slot, "hex": entry["hex"]})
-            self.log(f"Filament {slot} is now {entry['name']} ({entry['hex']})", "ok")
+            self.log(i18n.t("engine.colour_service.log_filament_now", slot=slot, name=CW.name(entry['name']),
+                            hex=entry['hex']), "ok")
             return {"success": True, "state_id": new.id, "operation": new.operation,
                     "colours": self._colour_summary(new),
                     "can_undo": len(self._states) > 1, "can_redo": False}
@@ -634,11 +630,11 @@ class ColourServiceMixin:
             st = self._painted()
             palette = st.paint["palette"]
             if len(palette) < 2:
-                _fail("There is only one filament left, so there is nothing to merge it into.")
+                _fail(i18n.t("engine.colour_service.merge_one_left"))
             slot = int(V.number(slot, "slot", 1, len(palette), 1))
             into = int(V.number(into, "into", 1, len(palette), 1))
             if slot == into:
-                _fail("Choose two different filaments to merge.")
+                _fail(i18n.t("engine.colour_service.merge_same"))
             gone, kept = palette[slot - 1], palette[into - 1]
             # Everything above the one removed moves down a place, in what is painted
             # now and in what "put back" would restore.
@@ -658,8 +654,8 @@ class ColourServiceMixin:
                 merged.append(entry)
             new = self._push_paint(st, self._measured(st, paint, merged),
                                    "merge_colours", {"merged": gone["name"], "into": kept["name"]})
-            self.log(f"{gone['name']} is now printed in {kept['name']}: "
-                     f"{len(new.paint['palette'])} filaments", "ok")
+            self.log(i18n.t("engine.colour_service.log_merged", gone=CW.name(gone['name']),
+                            kept=CW.name(kept['name']), count=len(new.paint['palette'])), "ok")
             return self._result(new)
 
     def add_filament(self, colour: str) -> dict:
@@ -674,11 +670,9 @@ class ColourServiceMixin:
             if st.paint.get("mode") == "full":
                 from engine.cmyk.fullcolour import FULL_MAX
                 if len(palette) >= FULL_MAX:
-                    _fail(f"There are already {len(palette)} colours, which is the most full colour can mix. "
-                          "Merge two of them first.")
+                    _fail(i18n.t("engine.colour_service.add_full_max", count=len(palette)))
             elif len(palette) >= MAX_COUNT:
-                _fail(f"There are already {MAX_COUNT} filaments, which is the most Meshwright can make. "
-                      "Merge two of them first.")
+                _fail(i18n.t("engine.colour_service.add_max", count=MAX_COUNT))
             try:
                 rgb = FC.hex_to_rgb(colour)
             except ValueError as why:
@@ -691,8 +685,8 @@ class ColourServiceMixin:
             palette.append(entry)
             new = self._push_paint(st, dict(st.paint, palette=palette), "add_filament",
                                    {"slot": entry["slot"], "hex": entry["hex"]})
-            self.log(f"Filament {entry['slot']} added: {entry['name']} ({entry['hex']}). "
-                     "Paint with it using the brush, a colour range or the colour list.", "ok")
+            self.log(i18n.t("engine.colour_service.log_added", slot=entry['slot'], name=CW.name(entry['name']),
+                            hex=entry['hex']), "ok")
             return {"success": True, "state_id": new.id, "operation": new.operation,
                     "colours": self._colour_summary(new),
                     "can_undo": len(self._states) > 1, "can_redo": False}
@@ -702,7 +696,7 @@ class ColourServiceMixin:
         with self.lock:
             st = self._painted()
             new = self._push_paint(st, None, "clear_colours")
-            self.log("Filament colours removed; the model shows its original colours again", "warn")
+            self.log(i18n.t("engine.colour_service.log_cleared"), "warn")
             return self._result(new)
 
     # ------------------------------------------------------------------ filament changes
@@ -721,14 +715,13 @@ class ColourServiceMixin:
         with self.lock:
             st = self._require()
             if not st.fur and st.paint is None:
-                _fail("The colours have not been reduced to filaments yet. Do that first.")
+                _fail(i18n.t("engine.colour_service.not_reduced"))
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
             layer = float(V.number(layer_mm, "layer_mm", 0.01, 2.0, 0.2))
             asked = int(V.number(holds, "holds", 0, MAX_HOLDS, 0))
             machine = P.find(str(printer_id or "")[:120]) if printer_id else None
             if machine and machine.get("technology") == "resin":
-                _fail("A resin printer prints in one material at a time, so there are no filament "
-                      "changes to count. Choose a filament printer in Print check.")
+                _fail(i18n.t("engine.colour_service.resin_no_changes"))
             count = asked or P.filament_slots(machine)
             fur = self._fur_metrics(st) if st.fur else None
             slots = fur["slots"] if fur else st.paint["slots"]
@@ -756,7 +749,7 @@ class ColourServiceMixin:
                 answers[(layer, count, unit)] = found
             out = dict(found, palette=len(palette))
             if fur:
-                out["notes"] = [*found["notes"], "Includes the applied fur areas and any removable walls."]
+                out["notes"] = [*found["notes"], i18n.t("engine.colour_service.changes_fur")]
                 if fur["first_mm"]:
                     out["first_layer_mm"] = fur["first_mm"]
             if machine:
@@ -829,9 +822,10 @@ class ColourServiceMixin:
             out = TOOLS.set_tools(machine, tools)
         except TOOLS.ToolsError as why:
             _fail(str(why))
-        who = out["printer"]["maker"] + " " + out["printer"]["model"] if out["printer"] else "the printer"
-        self.log(f"Mixing tools for {who}: {out['colour_slots']} colour tools"
-                 + (" (your own)" if out["custom"] else " (its own again)"), "ok")
+        who = out["printer"]["maker"] + " " + out["printer"]["model"] if out["printer"] else \
+            i18n.t("engine.colour_service.the_printer")
+        self.log(i18n.t("engine.colour_service.log_tools_own" if out["custom"] else "engine.colour_service.log_tools_back",
+                        who=who, count=out['colour_slots']), "ok")
         return out
 
     def _mix_layers(self, st, layer: float, unit: str = "mm", first: float | None = None):
@@ -904,17 +898,16 @@ class ColourServiceMixin:
         from engine.cmyk import tools as TOOLS
 
         first = self._first_layer(first_layer_mm)
-        for what, value in (("The filaments (inks)", inks), ("The colours", colours)):
+        for what, value in (("engine.colour_service.inks_not_list", inks),
+                            ("engine.colour_service.colours_not_list", colours)):
             if value is not None and (not isinstance(value, (list, tuple))
                                       or any(not isinstance(v, (str, dict)) for v in value)):
-                _fail(f"{what} must be a list of colours like #1F5FD0. Give them as a list, then try again.")
+                _fail(i18n.t(what))
         given = list(inks or [])
         if 0 < len(given) < MIX.MIN_INKS:
-            _fail(f"Mixing needs at least {MIX.MIN_INKS} filaments; only one was given. "
-                  "Add another, then try again.")
+            _fail(i18n.t("engine.colour_service.mix_too_few", count=MIX.MIN_INKS))
         if len(given) > MIX.MAX_INKS:
-            _fail(f"Mixing takes at most {MIX.MAX_INKS} filaments; {len(given)} were given. "
-                  "Remove some, then try again.")
+            _fail(i18n.t("engine.colour_service.mix_too_many", count=MIX.MAX_INKS, given=len(given)))
         layer = float(V.number(layer_mm, "layer_mm", 0.0, 2.0, 0.0))
         unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
         # Without a printer named, the answer is what it always was: cyan, magenta,
@@ -931,9 +924,8 @@ class ColourServiceMixin:
             given = TOOLS.colour_inks(tools)
             if len(given) < MIX.MIN_INKS:
                 if int(tools["count"]) <= 1:
-                    _fail(TOOLS.ONE_FILAMENT_WARNING)
-                _fail("This printer's tools have only one colour tool, and mixing needs at least two. "
-                      "Under Full colour, open What each tool holds, set another tool to Colour, then try again.")
+                    _fail(TOOLS.one_filament_warning())
+                _fail(i18n.t("engine.colour_service.one_colour_tool"))
         if not layer:
             layer = float(P.profile(printer_id=machine["id"])["layer_mm"]) if machine else 0.2
 
@@ -955,7 +947,7 @@ class ColourServiceMixin:
             fitted, calibration = CAL.applying(TOOLS._key(machine), [i["hex"] for i in MIX._inks(given or None)])
             found = MIX.plan(asked, given or None, shares=shares, model=fitted)
         except ValueError as why:
-            _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+            _fail(i18n.t("engine.colour_service.check_colours", why=str(why).rstrip('.')))
         if slots:
             for slot, entry in zip(slots, found["colours"]):
                 entry["slot"] = slot
@@ -1002,19 +994,19 @@ class ColourServiceMixin:
 
         if inks is not None and (not isinstance(inks, (list, tuple))
                                  or any(not isinstance(v, (str, dict)) for v in inks)):
-            _fail("The filaments (inks) must be a list of colours like #1F5FD0. Give them as a list, then try again.")
+            _fail(i18n.t("engine.colour_service.inks_not_list"))
         given = list(inks or [])
         named = str(printer_id or "").strip()
         machine = self._tools_machine(named) if named else None
         tools = TOOLS.answer(machine)["tools"]
         if given:
             if not MIX.MIN_INKS <= len(given) <= MIX.MAX_INKS:
-                _fail(f"Full colour mixes between {MIX.MIN_INKS} and {MIX.MAX_INKS} filaments; {len(given)} "
-                      f"{'was' if len(given) == 1 else 'were'} given. Change the list, then try again.")
+                _fail(i18n.t("engine.colour_service.full_ink_count", low=MIX.MIN_INKS, high=MIX.MAX_INKS,
+                             count=len(given)))
             try:
                 mix_inks = MIX._inks(given)
             except ValueError as why:
-                _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+                _fail(i18n.t("engine.colour_service.check_colours", why=str(why).rstrip('.')))
             tools = TOOLS.from_inks(mix_inks, tools["change"])
             return machine, tools, mix_inks, list(range(1, len(mix_inks) + 1))
         try:
@@ -1048,32 +1040,31 @@ class ColourServiceMixin:
             except (TypeError, ValueError):
                 asked = float("nan")
             if not (asked == 0 or (2 <= asked <= FULL.FULL_MAX)) or asked != int(asked):
-                _fail(f"Choose Auto, or a number of colours from 2 to {FULL.FULL_MAX} (16, 32 or 64 in the panel), "
-                      "then try again.")
+                _fail(i18n.t("engine.colour_service.full_count", most=FULL.FULL_MAX))
             count = int(asked)
             detail_mm = float(V.number(min_detail_mm, "min_detail_mm", 0.0, 20.0, 0.8))
             machine, _, mix_inks, numbers = self._full_inks(printer_id, inks)
 
             source = self._colour_source(st)
             if source is None and st.paint is None:
-                _fail("This model has no colours of its own. Paint it, or open a textured model, then try again.")
+                _fail(i18n.t("engine.colour_service.full_no_colours"))
             # No colours of its own and a full-colour paint already: the groups are all
             # there is to group again, so they can merge but never come back apart.
             regrouped = source is None and st.paint.get("mode") == "full"
             if len(st.mesh.faces) > FULL.MAX_FACES:
-                _fail(f"This model has {len(st.mesh.faces):,} faces, more than the {FULL.MAX_FACES:,} Full colour "
-                      "works on. Simplify it first, then make full colour again.")
+                _fail(i18n.t("engine.colour_service.full_too_many_faces", faces=CW.num(len(st.mesh.faces), ","),
+                             most=CW.num(FULL.MAX_FACES, ",")))
             st, refined, failed = self._refine_for_colour(st, source)
             if failed is not None:
                 return failed
 
-            what = f"{count} colours" if count else "as many colours as it needs"
-            with self._job("colours", f"Grouping the model's colours into {what} and mixing each",
+            what = (i18n.t("engine.colour_service.job_full", count=count) if count
+                    else i18n.t("engine.colour_service.job_full_auto"))
+            with self._job("colours", what,
                            faces=len(st.mesh.faces)):
                 face_rgb = self._face_colours(st) if source is not None else self._shown_colours(st)
                 if face_rgb is None or len(face_rgb) != len(st.mesh.faces):
-                    _fail("The colours could not be read off this model's surface. Try Unwrap UV "
-                          "again in the Textures panel, or re-open the file.")
+                    _fail(i18n.t("engine.colour_service.unreadable"))
                 area = np.asarray(st.mesh.area_faces, dtype=np.float64)
                 hand = self._hand(st)
                 if hand is not None:
@@ -1085,7 +1076,7 @@ class ColourServiceMixin:
                     made = FULL.make(face_rgb, area, mix_inks, count, model=fitted)
                 except ValueError as why:
                     _fail(f"{str(why).rstrip('.')}.")
-                speck, size_note = self._detail(st, detail_mm, "make full colour again")
+                speck, size_note = self._detail(st, detail_mm, "engine.colour_service.again_full")
                 slots, repainted = FC.despeckle(st.mesh, made["slots"], speck)
                 if detail_mm > 0:
                     slots, teeth = FC.smooth_boundaries(st.mesh, slots)
@@ -1103,24 +1094,21 @@ class ColourServiceMixin:
             out_of_reach = [e for e in palette if e["recipe"]["out_of_gamut"]]
             notes = FULL.notes(made, count, sum(e["share"] for e in out_of_reach), len(out_of_reach))
             if regrouped:
-                notes.insert(0, "This model has no colours of its own, so the colours of its last full-colour paint "
-                                "were grouped again. They can be joined but not split apart: for more colours, Undo "
-                                "back to the paint they came from.")
+                notes.insert(0, i18n.t("engine.colour_service.regrouped"))
             missing = FULL.missing_inks_note(mix_inks)
             if missing:
                 notes.append(missing)
             if size_note:
                 notes.append(size_note)
             if refined:
-                notes.append(f"The model's triangles were larger than the detail in its colours, so they were "
-                             f"split ({refined[0]:,} → {refined[1]:,} faces) to keep colour edges sharp. "
-                             "The shape is unchanged.")
+                notes.append(i18n.t("engine.colour_service.refined", before=CW.num(refined[0], ","),
+                                    after=CW.num(refined[1], ",")))
             if repainted:
-                notes.append(f"{repainted:,} faces in specks smaller than {speck:.3g} mm, or sticking out "
-                             "of a colour's edge, were repainted to match their surroundings.")
+                notes.append(i18n.t("engine.colour_service.repainted", count=repainted, faces=CW.num(repainted, ","),
+                                    mm=CW.num(speck, ".3g")))
             if hand is not None:
-                notes.append(f"{int(hand.sum()):,} faces you painted by hand were counted as the colour "
-                             "you gave them, not the colour of the texture underneath.")
+                notes.append(i18n.t("engine.colour_service.hand_counted", count=int(hand.sum()),
+                                    faces=CW.num(int(hand.sum()), ",")))
             ink_list = [{"hex": i["hex"], "name": i["name"], "code": i["code"], "tool": number,
                          "printed_hex": i.get("printed_hex", i["hex"])} for i, number in zip(made["inks"], numbers)]
             paint = {"slots": slots, "palette": palette, "notes": notes, "mode": "full", "ratios": "fine",
@@ -1134,8 +1122,8 @@ class ColourServiceMixin:
                 paint["hand"] = hand.astype(np.uint8)
             paint["swatches"] = self._swatch_table(paint, area)
             new = self._push_paint(st, paint, "full_colour", {"colours": len(palette)})
-            self.log(f"State #{new.id} (colours): full colour, {len(palette)} colour{'s' if len(palette) != 1 else ''} "
-                     f"mixed from {', '.join(i['name'] for i in ink_list)}", "ok")
+            self.log(i18n.t("engine.colour_service.log_full", state=new.id, count=len(palette),
+                            inks=CW.names(i['name'] for i in ink_list)), "ok")
             for note in notes:
                 self.log(note, "info")
             out = self._result(new)
@@ -1185,7 +1173,7 @@ class ColourServiceMixin:
                                             shares=[float(palette[i].get("share", 0.0)) for i in stale],
                                             model=fitted)
         except ValueError as why:
-            _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+            _fail(i18n.t("engine.colour_service.check_colours", why=str(why).rstrip('.')))
         for index, made in zip(stale, fresh):
             recipes[index] = made
         return recipes, found["inks"], len(stale)
@@ -1203,8 +1191,7 @@ class ColourServiceMixin:
 
         inks_now = [{k: i[k] for k in ("hex", "name", "code")} for i in paint.get("inks") or []]
         if len(inks_now) < MIX.MIN_INKS:
-            _fail("This full-colour paint does not say which filaments it was mixed from. Make full colour "
-                  "again, then try again.")
+            _fail(i18n.t("engine.colour_service.full_no_inks"))
         key = str(paint.get("printer_id") or "")
         try:
             machine = TOOLS.machine(key) if key else None
@@ -1225,15 +1212,14 @@ class ColourServiceMixin:
             try:
                 inks_now = MIX._inks(inks)
             except ValueError as why:
-                _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+                _fail(i18n.t("engine.colour_service.check_colours", why=str(why).rstrip('.')))
             key = TOOLS._key(machine)
         elif named:
             inks_now, key = TOOLS.colour_inks(tools), TOOLS._key(machine)
         else:
             machine, key, inks_now, tools = self._paint_tools(paint)
         if len(inks_now) < MIX.MIN_INKS:
-            _fail("This full-colour paint does not say which filaments it was mixed from. Make full colour "
-                  "again, then try again.")
+            _fail(i18n.t("engine.colour_service.full_no_inks"))
         fitted, calibration = CAL.applying(key, [i["hex"] for i in inks_now])
         recipes, mix_inks, replanned = self._full_recipes(st, inks_now, fitted, calibration)
         palette = paint["palette"]
@@ -1302,7 +1288,7 @@ class ColourServiceMixin:
         """The current state, refused in the Full colour path's own words when it has no full-colour paint."""
         st = self._require()
         if st.paint is None or st.paint.get("mode") != "full":
-            _fail(NOT_FULL_YET)
+            _fail(i18n.t(NOT_FULL_YET))
         return st
 
     def _full_export_plan(self, st, printer_id, method, layer_mm, first_layer_mm, backing, inks=None,
@@ -1316,16 +1302,14 @@ class ColourServiceMixin:
         from engine.cmyk import tools as TOOLS
 
         if st.paint is None or st.paint.get("mode") != "full":
-            _fail(NOT_FULL_YET)
+            _fail(i18n.t(NOT_FULL_YET))
         method = str(method or "mixed").strip().lower()
         if method not in MIXOUT.FULL_METHODS:
-            _fail(f"The method must be Bambu Studio mixed filaments (mixed), PrusaSlicer ColorMix (prusa), Layer "
-                  f"bands (bands) or Dithered patches (dither); '{method[:20]}' is not one of them.")
+            _fail(i18n.t("engine.colour_service.bad_method", method=method[:20]))
         from engine.cmyk import dither as DITHER
         segment = float(V.number(segment_mm, "segment_mm", 0.0, 50.0, 0.0)) or DITHER.SEGMENT_MM
         if method == "dither" and segment < 1.0:
-            _fail("Patches shorter than 1 mm are more start and stop marks than colour. Choose a patch length "
-                  "of 2, 4 or 8 mm, then export again.")
+            _fail(i18n.t("engine.colour_service.patch_short"))
         try:
             layer, first = MIXOUT.heights(layer_mm, first_layer_mm,
                                           MIXOUT.MIXED_LAYER_MM if method == "mixed" else MIXOUT.DEFAULT_LAYER_MM)
@@ -1342,7 +1326,7 @@ class ColourServiceMixin:
                 try:
                     given = MIX._inks(inks)
                 except ValueError as why:
-                    _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+                    _fail(i18n.t("engine.colour_service.check_colours", why=str(why).rstrip('.')))
                 machine, key = None, ""
                 tools = TOOLS.from_inks(given, TOOLS.default_tools(None)["change"])
             else:
@@ -1368,22 +1352,21 @@ class ColourServiceMixin:
                                                 shares=[float(palette[i].get("share", 0.0)) for i in long],
                                                 model=fitted, max_cycle=PALETTE.SHORT_CYCLE)
                 except ValueError as why:
-                    _fail(f"{str(why).rstrip('.')}. Check the colours, then try again.")
+                    _fail(i18n.t("engine.colour_service.check_colours", why=str(why).rstrip('.')))
                 recipes = list(recipes)
                 for index, made in zip(long, fresh):
                     recipes[index] = made
                 shortened = len(long)
         slots = st.paint["slots"].astype(np.int64)
         if len(slots) != len(st.mesh.faces) or (len(slots) and slots.max() > len(palette)):
-            _fail("The colours no longer match the model's faces. Make full colour again, then export.")
+            _fail(i18n.t("engine.colour_service.stale_full"))
         area = np.bincount(np.clip(slots, 0, len(palette)), weights=np.asarray(st.mesh.area_faces),
                            minlength=len(palette) + 1)[1:]
         matched = None
         try:
             if str(backing or "").strip().lower() == "matched":
                 if method not in MIXOUT.MATCHED_METHODS:
-                    _fail("White or black under each colour works with Bambu Studio's mixed filaments only. Choose "
-                          "the Mixed filaments method, or one backing (Auto, White, Black or None).")
+                    _fail(i18n.t("engine.colour_service.matched_method"))
                 matched = MIXOUT.matched_backing(tools, [r["printed_hex"] for r in recipes])
                 chosen, notes = None, []
             else:
@@ -1395,17 +1378,12 @@ class ColourServiceMixin:
         except MIXOUT.ExportError as why:
             _fail(str(why))
         if shortened:
-            notes = list(notes) + [
-                f"{shortened} of the {len(palette)} mixes would repeat only every 11 or more layers when printed a "
-                f"whole layer of each filament at a time, which shows as stripes, so {'it was' if shortened == 1 else 'they were'} "
-                "mixed again from shorter repeats, a little further from the colour. Bambu Studio's mixed filaments "
-                "with Mixed color sublayer on print the closer mixes."]
+            notes = list(notes) + [i18n.t("engine.colour_service.shortened", count=shortened, total=len(palette))]
         if replanned:
             notes = list(notes) + [
-                f"{replanned} of the {len(palette)} colours {'was' if replanned == 1 else 'were'} mixed again for "
-                + (f"the filaments the {_printer_name(machine)} holds" if machine else "these filaments")
-                + ", so the file's mixes differ from the ones shown before. The how-to-print notes list the "
-                "mixes in the file."]
+                i18n.t("engine.colour_service.replanned_printer", count=replanned, total=len(palette),
+                       printer=_printer_name(machine)) if machine
+                else i18n.t("engine.colour_service.replanned", count=replanned, total=len(palette))]
         patterns = [[numbers[int(i)] for i in r["pattern"]] for r in recipes]
         return {"method": method, "layer": layer, "first": first, "machine": machine, "tools": tools,
                 "numbers": numbers, "inks": mix_inks, "recipes": recipes, "palette": palette, "slots": slots,
@@ -1458,7 +1436,8 @@ class ColourServiceMixin:
             colour_mm = float(V.number(colour_skin_mm, "colour_skin_mm", 0.0, SKINS.MAX_MM, 0.0)) or SKINS.COLOUR_MM
             backing_mm = float(V.number(backing_skin_mm, "backing_skin_mm", 0.0, SKINS.MAX_MM, 0.0)) or SKINS.BACKING_MM
             if plan["matched"] is not None and (colour_mm < SKINS.MIN_MM or backing_mm < SKINS.MIN_MM):
-                _fail(f"Choose skins from {SKINS.MIN_MM:g} to {SKINS.MAX_MM:g} mm thick, then export again.")
+                _fail(i18n.t("engine.colour_service.skins_range", low=CW.num(SKINS.MIN_MM, "g"),
+                             high=CW.num(SKINS.MAX_MM, "g")))
             skins = written = None
             p = V.output_path(path, ".3mf")
             method, layer, first, machine, tools = (plan["method"], plan["layer"], plan["first"], plan["machine"],
@@ -1470,10 +1449,9 @@ class ColourServiceMixin:
             ink_patterns = [list(r["pattern"]) for r in recipes]
             parts = [r["parts"] for r in recipes]
 
-            title = {"mixed": "the mixed filaments", "prusa": "PrusaSlicer's mixed extruders",
-                     "bands": f"{layer:g} mm layer bands",
-                     "dither": f"dithered patches ({segment:g} mm on walls)"}[method]
-            with self._job("export", f"Writing full colour as {title}", faces=len(st.mesh.faces)):
+            title = i18n.t(f"engine.colour_service.job_write_{method}", layer=CW.num(layer, "g"),
+                           segment=CW.num(segment, "g"))
+            with self._job("export", title, faces=len(st.mesh.faces)):
                 mesh_mm = prepare_for_export(st.mesh, unit, True)
                 try:
                     layers = BANDS.layers_of(mesh_mm, layer, first)["count"]
@@ -1532,9 +1510,7 @@ class ColourServiceMixin:
                             chosen, said = MIXOUT.choose_backing("auto", tools, [(r["printed_hex"], a)
                                                                                 for r, a in zip(recipes, area)])
                             meta["backing_tool"] = chosen["tool"] if chosen else None
-                            notes += ["White or black under each colour needs a closed model, and this one has gaps, "
-                                      "so it was saved with Auto backing instead. To have both, run Make printable "
-                                      "(or Repair) and export again."] + list(said)
+                            notes += [i18n.t("engine.colour_service.skins_not_closed")] + list(said)
                         except SKINS.SkinsError as why:
                             _fail(str(why))
                     mixes = [{"state": row["state"], "tools": row["tools"], "parts": row["parts"],
@@ -1555,16 +1531,15 @@ class ColourServiceMixin:
                         write = (lambda: CE.write_3mf(
                             out_mesh, face_state, file_palette, p, paint_all=True, mixed=meta,
                             prusa_spectrum=spectrum, application=f"Meshwright-{__version__}"))
-                        intro = f"Before you slice, in PrusaSlicer {MIXOUT.PRUSA_MIN} or later:"
-                        ending = [f"If the mixes do not appear, check that PrusaSlicer is {MIXOUT.PRUSA_MIN} or later and "
-                                  "that the file", "was opened with File > Open Project, or use the Layer bands method."]
+                        intro = i18n.t("engine.colour_service.readme_intro_prusa", version=MIXOUT.PRUSA_MIN)
+                        ending = [i18n.t("engine.colour_service.readme_end_prusa_1", version=MIXOUT.PRUSA_MIN),
+                                  i18n.t("engine.colour_service.readme_end_prusa_2")]
                         tools_n = len(filament_list)
-                        more = (["Mixed colours (extruder number in PrusaSlicer, then the mix):", ""]
-                                + [f"  {m['state']}  {m['words']}, prints as {m['hex']}" for m in mixes] + [""]
-                                + [f"These numbers are for a printer with {tools_n} extruders in PrusaSlicer. With more, "
-                                   "the mixed extruders come after yours,",
-                                   "so each number moves up by the difference. With fewer, a mix that needs a missing "
-                                   "extruder is left out.", ""])
+                        more = ([i18n.t("engine.colour_service.readme_mixes_prusa"), ""]
+                                + [i18n.t("engine.colour_service.readme_mix_line", state=m['state'],
+                                          words=CW.mix(m['words']), hex=m['hex']) for m in mixes] + [""]
+                                + [i18n.t("engine.colour_service.readme_prusa_numbers_1", count=tools_n),
+                                   i18n.t("engine.colour_service.readme_prusa_numbers_2"), ""])
                     elif built is not None:
                         matched = dict(plan["matched"], colour_mm=colour_mm, backing_mm=backing_mm)
                         skins = {"colour_mm": colour_mm, "backing_mm": backing_mm, "white_share": built["white_share"],
@@ -1579,35 +1554,31 @@ class ColourServiceMixin:
                         # Beside the other settings to make before slicing, not after the tips.
                         steps = steps[:3] + MIXOUT.matched_steps(matched, built) + steps[3:]
                         if built["alone"] == "failed":
-                            notes.append(f"{built['other'].capitalize()} could not be cut out under the colours that "
-                                         f"want it, so {built['inside']} is behind every colour. Repairing the model "
-                                         "(Make printable) and exporting again may let it.")
+                            notes.append(i18n.t("engine.colour_service.skins_cut_failed",
+                                                other=i18n.t(f"filaments.colour.{built['other']}").capitalize(),
+                                                inside=i18n.t(f"filaments.colour.{built['inside']}")))
                         written = sum(len(x["faces"]) for x in built["parts"])
                         if written > HEAVY_SKINS * len(mesh_mm.faces):
-                            notes.append(f"The file has {written:,} triangles, {written / len(mesh_mm.faces):.0f} times "
-                                         "the model's: light and dark colours are finely mixed over it, and the edge "
-                                         "between the white and the black part follows them. Bambu Studio takes "
-                                         "longer to open it. Choose Auto backing to keep the file small.")
-                        notes.append("The colours shown are predicted without the backing behind them. How much white "
-                                     "or black shows through depends on the filament: very opaque filament (such as "
-                                     "Bambu's PLA Palette) probably changes them little behind "
-                                     f"{colour_mm:g} mm of colour, translucent filament more. Print the calibration card "
-                                     "to see it on your printer.")
-                        intro = f"Before you slice, in Bambu Studio {MIXOUT.BAMBU_MIN} or later:"
-                        ending = [f"If the mixes do not appear, check that Bambu Studio is {MIXOUT.BAMBU_MIN} or later and "
-                                  "that the file", "was opened on its own as a project, or use the Layer bands method."]
-                        more = (["Mixed colours (filament number in Bambu Studio, then the mix):", ""]
-                                + [f"  {m['state']}  {m['words']}, prints as {m['hex']}" for m in mixes] + [""])
+                            notes.append(i18n.t("engine.colour_service.skins_heavy", faces=CW.num(written, ","),
+                                                times=CW.num(written / len(mesh_mm.faces), ".0f")))
+                        notes.append(i18n.t("engine.colour_service.skins_predicted", mm=CW.num(colour_mm, "g")))
+                        intro = i18n.t("engine.colour_service.readme_intro_bambu", version=MIXOUT.BAMBU_MIN)
+                        ending = [i18n.t("engine.colour_service.readme_end_bambu_1", version=MIXOUT.BAMBU_MIN),
+                                  i18n.t("engine.colour_service.readme_end_bambu_2")]
+                        more = ([i18n.t("engine.colour_service.readme_mixes_bambu"), ""]
+                                + [i18n.t("engine.colour_service.readme_mix_line", state=m['state'],
+                                          words=CW.mix(m['words']), hex=m['hex']) for m in mixes] + [""])
                     else:
                         write = (lambda: CE.write_3mf(
                             out_mesh, face_state, file_palette, p, paint_all=True, mixed=meta,
                             project_settings=MIXOUT.project_settings(filament_list, plan["definitions"]),
                             application=f"Meshwright-{__version__}"))
-                        intro = f"Before you slice, in Bambu Studio {MIXOUT.BAMBU_MIN} or later:"
-                        ending = [f"If the mixes do not appear, check that Bambu Studio is {MIXOUT.BAMBU_MIN} or later and "
-                                  "that the file", "was opened on its own as a project, or use the Layer bands method."]
-                        more = (["Mixed colours (filament number in Bambu Studio, then the mix):", ""]
-                                + [f"  {m['state']}  {m['words']}, prints as {m['hex']}" for m in mixes] + [""])
+                        intro = i18n.t("engine.colour_service.readme_intro_bambu", version=MIXOUT.BAMBU_MIN)
+                        ending = [i18n.t("engine.colour_service.readme_end_bambu_1", version=MIXOUT.BAMBU_MIN),
+                                  i18n.t("engine.colour_service.readme_end_bambu_2")]
+                        more = ([i18n.t("engine.colour_service.readme_mixes_bambu"), ""]
+                                + [i18n.t("engine.colour_service.readme_mix_line", state=m['state'],
+                                          words=CW.mix(m['words']), hex=m['hex']) for m in mixes] + [""])
                 elif method == "dither":
                     try:
                         out_mesh, face_state, _ = DITHER.dither(mesh_mm, face_recipe, patterns, layer, first, segment)
@@ -1622,8 +1593,7 @@ class ColourServiceMixin:
                     # No "cannot mix" notes: patches mix flat tops, and every layer holds every filament.
                     steps = MIXOUT.full_steps("dither", layer, first, chosen, filament_list, 0)
                     write = lambda: MIXOUT.write(out_mesh, face_state, filament_list, p, meta)    # noqa: E731
-                    intro, ending, more = ("Before you slice, in Bambu Studio, Orca Slicer or Creality Print:",
-                                           None, [])
+                    intro, ending, more = (i18n.t("engine.colour_service.readme_intro_any"), None, [])
                 else:
                     try:
                         out_mesh, face_state = BANDS.band(mesh_mm, face_recipe, patterns, layer, first, 1.0)
@@ -1635,31 +1605,32 @@ class ColourServiceMixin:
                                                      layers, layer, first)
                     steps = MIXOUT.full_steps("bands", layer, first, chosen, filament_list, 0)
                     write = lambda: MIXOUT.write(out_mesh, face_state, filament_list, p, meta)    # noqa: E731
-                    intro, ending, more = ("Before you slice, in Bambu Studio, Orca Slicer or Creality Print:",
-                                           None, [])
+                    intro, ending, more = (i18n.t("engine.colour_service.readme_intro_any"), None, [])
                 in_use = sorted({int(t) for pattern in patterns for t in pattern})
                 try:
                     write()
                 except OSError as why:
                     _fail(_cannot_write(p, why))
                 readme = _side_readme(p, lambda: MIXOUT.write_readme(
-                    p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, list(notes),
-                    more + ["Colours and their mixes:", ""]
-                    + [f"  {r['asked']} -> {r['words']}, prints as {r['hex']} (colour difference {r['delta_e']:g})"
+                    p, i18n.t("engine.colour_service.readme_title", file=os.path.basename(p)), steps,
+                    filament_list, chosen, list(notes),
+                    more + [i18n.t("engine.colour_service.readme_colours"), ""]
+                    + [i18n.t("engine.colour_service.readme_colour_line", asked=r['asked'], words=CW.mix(r['words']),
+                              hex=r['hex'], de=CW.num(r['delta_e'], "g"))
                        for r in listed]
-                    + ["", f"Tools used: {', '.join(f'T{t}' for t in in_use)}. About {stats['changes']:,} tool "
-                       f"changes over {MIXOUT.layers_words(layers, layer, first)}."]
-                    + ([f"The colours are predicted with your calibration of {plan['calibration']['fitted']}."]
+                    + ["", i18n.t("engine.colour_service.readme_tools_about", tools=', '.join(f'T{t}' for t in in_use),
+                                  changes=CW.num(stats['changes'], ","),
+                                  layers=MIXOUT.layers_words(layers, layer, first))]
+                    + ([i18n.t("engine.colour_service.readme_calibrated", when=plan['calibration']['fitted'])]
                        if plan["fitted"] is not None else []),
                     intro=intro, ending=ending), notes)
 
             mixed_colours = sum(1 for x, a in zip(parts, area) if len(x) > 1 and a > 0)
-            said = {"mixed": "mixed filaments", "prusa": "PrusaSlicer mixed extruders", "bands": "layer bands",
-                    "dither": "dithered patches"}[method]
-            self.log(f"Full-colour 3MF saved ({said}): "
-                     f"{len(palette)} colours, {mixed_colours} of them mixed, {written or len(out_mesh.faces):,} faces", "ok")
+            self.log(i18n.t("engine.colour_service.log_full_saved", how=i18n.t(f"engine.colour_service.said_{method}"),
+                            count=len(palette), mixed=mixed_colours,
+                            faces=CW.num(written or len(out_mesh.faces), ",")), "ok")
             for step_number, step in enumerate(steps, start=1):
-                self.log(f"In the slicer, {step_number}: {step}", "info")
+                self.log(i18n.t("engine.colour_service.log_step", n=step_number, step=step), "info")
             for note in notes:
                 self.log(note, "warn")
             self.history.append({"operation": "export_full_colour_3mf", "path": p, "method": method,
@@ -1716,21 +1687,20 @@ class ColourServiceMixin:
         if st.paint.get("mode") == "full":
             # A full-colour paint has its own mixes (what the window shows); planning them
             # again here would write other ones.
-            _fail("This model is in full colour, so it is saved with Full colour's own Save, which "
-                  "keeps the mixes you see. Use export_full_colour (Layer bands or Mixed filaments) instead.")
+            _fail(i18n.t("engine.colour_service.full_own_save"))
         layer, first, machine, tools = self._mix_settings(printer_id, layer_mm, first_layer_mm)
         fitted, calibration = CAL.applying(TOOLS._key(machine), [i["hex"] for i in TOOLS.colour_inks(tools)])
         palette = st.paint["palette"]
         slots = st.paint["slots"].astype(np.int64)
         if len(slots) != len(st.mesh.faces):
-            _fail("The colours no longer match the model's faces. Reduce the colours again, then export.")
+            _fail(i18n.t("engine.colour_service.stale_reduce"))
         area = np.bincount(np.clip(slots, 0, len(palette)), weights=np.asarray(st.mesh.area_faces),
                            minlength=len(palette) + 1)[1:]
         try:
             found = MIX.plan([e["hex"] for e in palette], TOOLS.colour_inks(tools),
                              shares=[float(a) for a in area / max(float(area.sum()), 1e-12)], model=fitted)
         except ValueError as why:
-            _fail(f"{str(why).rstrip('.')}. Check What each tool holds under Full colour, then try again.")
+            _fail(i18n.t("engine.colour_service.check_tools", why=str(why).rstrip('.')))
         parts = [c["parts"] for c in found["colours"]]
         try:
             chosen, notes = MIXOUT.choose_backing(backing, tools, [(c["hex"], a) for c, a in
@@ -1765,9 +1735,9 @@ class ColourServiceMixin:
         card_mm = CARD.size(rows, cols)
         build = (machine or {}).get("build_mm")
         if machine and not CARD.fits(card_mm, build):
-            _fail(f"The card is {card_mm[0]:g} x {card_mm[1]:g} mm, larger than the plate of the "
-                  f"{_printer_name(machine)} ({float(build[0]):g} x {float(build[1]):g} mm). Mark fewer tools "
-                  "as Colour under What each tool holds, then make the card again.")
+            _fail(i18n.t("engine.colour_service.card_too_big", w=CW.num(card_mm[0], "g"), d=CW.num(card_mm[1], "g"),
+                         printer=_printer_name(machine), pw=CW.num(float(build[0]), "g"),
+                         pd=CW.num(float(build[1]), "g")))
         return {"layer": layer, "first": first, "machine": machine, "tools": tools, "inks": inks,
                 "numbers": MIXOUT.colour_tools(tools), "chosen": chosen, "notes": notes,
                 "recipes": recipes, "rows": rows, "cols": cols, "card_mm": card_mm,
@@ -1803,7 +1773,7 @@ class ColourServiceMixin:
             parts, patterns, chosen, notes = plan["parts"], plan["patterns"], plan["chosen"], plan["notes"]
             filament_list = MIXOUT.filaments(tools)
 
-            with self._job("export", f"Cutting the mixed colours into {layer:g} mm layers",
+            with self._job("export", i18n.t("engine.colour_service.job_bands", layer=CW.num(layer, "g")),
                            faces=len(st.mesh.faces)):
                 mesh_mm = prepare_for_export(st.mesh, unit, True)
                 try:
@@ -1832,21 +1802,24 @@ class ColourServiceMixin:
                 except OSError as why:
                     _fail(_cannot_write(p, why))
                 readme = _side_readme(p, lambda: MIXOUT.write_readme(
-                    p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, list(notes),
-                    ["Colours and their recipes (filament per layer, from the bed up):", ""]
-                    + [f"  {r['asked']} -> {r['label']}, prints as {r['hex']} (colour difference {r['delta_e']:g})"
+                    p, i18n.t("engine.colour_service.readme_title", file=os.path.basename(p)), steps,
+                    filament_list, chosen, list(notes),
+                    [i18n.t("engine.colour_service.readme_recipes"), ""]
+                    + [i18n.t("engine.colour_service.readme_colour_line", asked=r['asked'], words=r['label'],
+                              hex=r['hex'], de=CW.num(r['delta_e'], "g"))
                        for r in recipes]
-                    + ["", f"Tools used: {', '.join(f'T{t}' for t in in_use)}. {stats['changes']:,} tool "
-                       f"changes over {MIXOUT.layers_words(layers, layer, first)}."]
-                    + ([f"The colours are predicted with your calibration of {plan['calibration']['fitted']}."]
+                    + ["", i18n.t("engine.colour_service.readme_tools", tools=', '.join(f'T{t}' for t in in_use),
+                                  changes=CW.num(stats['changes'], ","),
+                                  layers=MIXOUT.layers_words(layers, layer, first))]
+                    + ([i18n.t("engine.colour_service.readme_calibrated", when=plan['calibration']['fitted'])]
                        if plan["fitted"] is not None else [])), notes)
 
             mixed_colours = sum(1 for parts_, a in zip(parts, area) if len(parts_) > 1 and a > 0)
-            self.log(f"Mixed 3MF saved: {len(out_mesh.faces):,} faces ({len(st.mesh.faces):,} before), "
-                     f"{mixed_colours} colour{'s' if mixed_colours != 1 else ''} mixed over {layers:,} layers "
-                     f"of {layer:g} mm", "ok")
+            self.log(i18n.t("engine.colour_service.log_mixed_saved", faces=CW.num(len(out_mesh.faces), ","),
+                            before=CW.num(len(st.mesh.faces), ","), count=mixed_colours,
+                            layers=CW.num(layers, ","), layer=CW.num(layer, "g")), "ok")
             for step_number, step in enumerate(steps, start=1):
-                self.log(f"In the slicer, {step_number}: {step}", "info")
+                self.log(i18n.t("engine.colour_service.log_step", n=step_number, step=step), "info")
             for note in notes:
                 self.log(note, "warn")
             self.history.append({"operation": "export_mixed_3mf", "path": p, "time": time.strftime("%H:%M:%S")})
@@ -1875,7 +1848,7 @@ class ColourServiceMixin:
         inks, numbers, chosen, notes = plan["inks"], plan["numbers"], plan["chosen"], plan["notes"]
         recipes, rows, cols, card_mm = plan["recipes"], plan["rows"], plan["cols"], plan["card_mm"]
 
-        with self._job("export", f"Making a calibration card of {len(recipes)} colours", faces=0):
+        with self._job("export", i18n.t("engine.colour_service.job_card", count=len(recipes)), faces=0):
             try:
                 mesh, part = CARD.geometry(len(recipes))
             except CARD.CardError as why:
@@ -1909,6 +1882,8 @@ class ColourServiceMixin:
                      "recipes": [{"pos": t["pos"], "label": t["label"], "parts": t["parts"],
                                   "hex": t["predicted_hex"], "tools": t["tools"]} for t in tiles],
                      "card": True}
+            # The legend is an HTML file of its own, written in English like the card's other
+            # files; only the how-to-print text beside it speaks the person's language.
             title = f"Meshwright mixing card: {_printer_name(machine) or 'no printer chosen'}"
             steps = MIXOUT.slicer_steps(layer, first, chosen, filament_list)
             try:
@@ -1916,15 +1891,15 @@ class ColourServiceMixin:
                 legend, data = CARD.write_side_files(p, title, tiles, rows, cols, layer, first, chosen, ink_list,
                                                      extra)
                 readme = MIXOUT.write_readme(
-                    p, f"{os.path.basename(p)}: how to print it", steps, filament_list, chosen, notes,
-                    [f"{len(tiles)} tiles in {rows} rows (A, B, ...) of {cols}. Row A is the back row, beside the "
-                     "small marker cube.", "Measure each tile on a side wall, not on its top: the top is one "
-                     "layer and shows one filament of the recipe.",
-                     f"The legend to fill in: {os.path.basename(legend)}"])
+                    p, i18n.t("engine.colour_service.readme_title", file=os.path.basename(p)), steps,
+                    filament_list, chosen, notes,
+                    [i18n.t("engine.colour_service.card_rows", count=len(tiles), rows=rows, cols=cols),
+                     i18n.t("engine.colour_service.card_measure"),
+                     i18n.t("engine.colour_service.card_legend", file=os.path.basename(legend))])
             except OSError as why:
                 _fail(_cannot_write(p, why))
-        self.log(f"Calibration card saved: {len(tiles)} colours in {rows} rows of {cols}, "
-                 f"{card_mm[0]:g} x {card_mm[1]:g} mm, with its legend", "ok")
+        self.log(i18n.t("engine.colour_service.log_card", count=len(tiles), rows=rows, cols=cols,
+                        w=CW.num(card_mm[0], "g"), d=CW.num(card_mm[1], "g")), "ok")
         for note in notes:
             self.log(note, "warn")
         self._remember_save(p, "3mf")
@@ -1954,18 +1929,17 @@ class ColourServiceMixin:
         from engine.cmyk import calibrate as CAL
 
         def listed(inks):
-            return ", ".join(CAL._ink_name(i) for i in inks) or "none"
+            return ", ".join(CAL._ink_name(i) for i in inks) or i18n.t("engine.colour_service.none")
 
         made_for = card.get("printer_id")
         if made_for and (machine is None or machine["id"] != made_for):
-            chosen = f"the {_printer_name(machine)} is chosen" if machine else "no printer is chosen"
-            return False, (f"This card was printed for the {card.get('printer') or made_for}, but {chosen}. Choose "
-                           "that printer in Print check to calibrate it, or make and measure a card on this one.")
+            return False, i18n.t("engine.colour_service.card_other_printer" if machine
+                                 else "engine.colour_service.card_no_printer",
+                                 made=card.get('printer') or made_for, chosen=_printer_name(machine))
         if [i["hex"] for i in card["inks"]] != [i["hex"] for i in inks_now]:
             numbered = [dict(i, tool=n) for n, i in enumerate(inks_now, start=1)] if inks_now else []
-            return False, (f"This card was made with other filaments ({listed(card['inks'])}) than the ones loaded now "
-                           f"({listed(numbered)}). Load the card's filaments under What each tool holds, or make and "
-                           "measure a new card.")
+            return False, i18n.t("engine.colour_service.card_other_inks", card=listed(card['inks']),
+                                 now=listed(numbered))
         return True, ""
 
     def read_mixing_card(self, path: str, printer_id: str = "") -> dict:
@@ -1985,8 +1959,8 @@ class ColourServiceMixin:
         machine, _, inks_now = self._calibration_tools(printer_id)
         matches, why = self._card_matches(card, machine, inks_now)
         mixed = sum(1 for t in card["tiles"] if len(t["parts"]) > 1)
-        self.log(f"Calibration card read: {len(card['tiles'])} tiles ({mixed} mixed) from "
-                 f"{os.path.basename(card['path'])}", "ok")
+        self.log(i18n.t("engine.colour_service.log_card_read", count=len(card['tiles']), mixed=mixed,
+                        file=os.path.basename(card['path'])), "ok")
         return {"success": True, "path": card["path"],
                 "tiles": [{"pos": t["pos"], "label": t["label"], "predicted_hex": t["predicted_hex"],
                            "inks": len(t["parts"])} for t in card["tiles"]],
@@ -2022,18 +1996,19 @@ class ColourServiceMixin:
         saved = False
         if save:
             if not result["better"]:
-                _fail("This calibration is not kept: on tiles it was not fitted to, it is no closer than the card's "
-                      "own predictions. Check the measurements against the legend, then fit again.")
+                _fail(i18n.t("engine.colour_service.calibration_not_better"))
             if not matches:
                 _fail(why)
             CAL.keep(key, card, result)
             saved = True
-            self.log(f"Calibration kept for {_printer_name(machine) or 'mixing with no printer chosen'}: predictions "
-                     f"now DE {result['after']['median']:g} off on the card (were {result['before']['median']:g}), "
-                     f"DE {result['check']['median']:g} on tiles left out of the fit", "ok")
+            self.log(i18n.t("engine.colour_service.log_calibration_kept",
+                            who=_printer_name(machine) or i18n.t("engine.colour_service.no_printer_mixing"),
+                            after=CW.num(result['after']['median'], "g"), before=CW.num(result['before']['median'], "g"),
+                            check=CW.num(result['check']['median'], "g")), "ok")
         else:
-            self.log(f"Calibration fitted to {result['tiles']} tiles: DE {result['before']['median']:g} before, "
-                     f"{result['after']['median']:g} after, {result['check']['median']:g} on tiles left out",
+            self.log(i18n.t("engine.colour_service.log_calibration_fitted", count=result['tiles'],
+                            before=CW.num(result['before']['median'], "g"), after=CW.num(result['after']['median'], "g"),
+                            check=CW.num(result['check']['median'], "g")),
                      "ok" if result["better"] else "warn")
         _, status = CAL.applying(key, [i["hex"] for i in inks_now])
         return {"success": True, "before": result["before"], "after": result["after"], "check": result["check"],
@@ -2059,8 +2034,8 @@ class ColourServiceMixin:
         had = CAL.entry(key) is not None
         CAL.forget(key)
         if had:
-            self.log(f"Calibration for {_printer_name(machine) or 'mixing with no printer chosen'} forgotten: "
-                     "predictions use the published mixing model again", "ok")
+            self.log(i18n.t("engine.colour_service.log_calibration_forgotten",
+                            who=_printer_name(machine) or i18n.t("engine.colour_service.no_printer_mixing")), "ok")
         return {"success": True, "forgotten": had, "calibration": CAL.applying(key, [i["hex"] for i in inks_now])[1]}
 
     # ------------------------------------------------------------------ a full-colour 3MF opened again
@@ -2119,8 +2094,7 @@ class ColourServiceMixin:
         inks = self._saved_inks(saved)
         recipes = [r for r in saved["mixed"]["recipes"] if isinstance(r, dict) and r.get("asked")]
         if not inks or not recipes or len(recipes) > FULL.FULL_MAX:
-            self.log("This 3MF was saved by Meshwright in full colour, but its mixes could not be read back, so it "
-                     "opens with its colours shown. Make full colour again to print them mixed.", "warn")
+            self.log(i18n.t("engine.colour_service.reopen_unreadable"), "warn")
             return None
         filament = {int(f["slot"]): str(f.get("hex", "")).upper() for f in saved["filaments"]
                     if isinstance(f, dict) and "slot" in f}
@@ -2155,8 +2129,8 @@ class ColourServiceMixin:
                  "calibration": self._stamp(fitted, calibration), "clusters": len(palette), "radius_de": None,
                  "auto_de": FULL.AUTO_DE, "reached": None}
         st.paint = self._measured(st, paint)
-        self.log(f"Full colour from the file: {len(palette)} colours mixed from "
-                 f"{', '.join(i['name'] for i in ink_list)}, ready for Export full colour or Open in slicer.", "ok")
+        self.log(i18n.t("engine.colour_service.log_reopened", count=len(palette),
+                        inks=CW.names(i['name'] for i in ink_list)), "ok")
         return st.paint
 
     # ------------------------------------------------------------------ choosing by hand
@@ -2181,8 +2155,7 @@ class ColourServiceMixin:
             return kept[3]
         face_rgb = self._face_colours(st)
         if face_rgb is None or len(face_rgb) != len(st.mesh.faces):
-            _fail("The model's own colours could not be read, so a colour range cannot be used. "
-                  "Use the brush without a colour limit instead.")
+            _fail(i18n.t("engine.colour_service.range_unreadable"))
         hsv = FC.face_hsv(face_rgb)
         self._hsv_cache = (st.mesh, st.uv, st.rgb, hsv, albedo)
         return hsv
@@ -2199,7 +2172,7 @@ class ColourServiceMixin:
         if not only:
             return None
         if not isinstance(only, dict):
-            _fail("The colour limit was not understood.")
+            _fail(i18n.t("engine.colour_service.limit_unknown"))
         paint = st.paint
         keep = np.ones(len(st.mesh.faces), dtype=bool)
 
@@ -2216,9 +2189,9 @@ class ColourServiceMixin:
                     raise TypeError
                 a, b = float(value[0]), float(value[1])
             except (TypeError, ValueError, IndexError, KeyError):
-                _fail(f"The {name} range needs a start and an end.")
+                _fail(i18n.t(f"engine.colour_service.range_needs_{name}"))
             if not (math.isfinite(a) and math.isfinite(b)):
-                _fail(f"The {name} range needs a start and an end.")
+                _fail(i18n.t(f"engine.colour_service.range_needs_{name}"))
             if name != "hue":
                 a, b = max(low, min(a, b)), min(high, max(a, b))
             return a, b
@@ -2228,17 +2201,17 @@ class ColourServiceMixin:
             keep &= FC.in_range(self._hsv(st), hue, saturation, brightness)
         if only.get("swatches") is not None:
             if "swatch" not in paint:
-                _fail("Reduce the colours again to get the colour list for this model.")
+                _fail(i18n.t("engine.colour_service.swatches_missing"))
             swatches = only["swatches"]
             if not isinstance(swatches, (list, tuple)) or not all(whole(n, 1, 255) for n in swatches):
-                _fail("Give the swatches as a list of numbers from the colour list.")
+                _fail(i18n.t("engine.colour_service.swatches_list"))
             wanted = np.zeros(256, dtype=bool)
             for number in swatches[:256]:
                 wanted[int(number)] = True
             keep &= wanted[paint["swatch"]]
         if only.get("filament") is not None:
             if not whole(only["filament"], 1, len(paint["palette"])):
-                _fail(f"Choose a filament from 1 to {len(paint['palette'])}.")
+                _fail(i18n.t("engine.colour_service.filament_range", count=len(paint['palette'])))
             keep &= paint["slots"] == int(only["filament"])
         return keep
 
@@ -2259,18 +2232,18 @@ class ColourServiceMixin:
         slots = st.paint["slots"].copy()
         if slot == 0:
             if "auto" not in st.paint:
-                _fail("There is no automatic result to put back. Reduce the colours again first.")
+                _fail(i18n.t("engine.colour_service.no_auto"))
             slots[mask] = st.paint["auto"][mask]
         else:
             slots[mask] = slot
         changed = int((slots != st.paint["slots"]).sum())
         if not changed:
             if not mask.any():
-                reason = f"Nothing on the model matches {what}, so nothing was repainted."
+                reason = i18n.t("engine.colour_service.nothing_matches", what=what)
             elif slot == 0:
-                reason = "That area is already as Meshwright first painted it."
+                reason = i18n.t("engine.colour_service.already_auto")
             else:
-                reason = f"That area is already filament {slot}."
+                reason = i18n.t("engine.colour_service.already_filament", slot=slot)
             self.log(reason, "warn")
             return {"success": True, "unchanged": True, "reason": reason, "state_id": st.id,
                     "colours": self._colour_summary(st)}
@@ -2279,9 +2252,12 @@ class ColourServiceMixin:
         hand[mask] = 0 if slot == 0 else 1
         new = self._push_paint(st, self._measured(st, dict(st.paint, slots=slots, hand=hand)), operation,
                                {"slot": slot, "faces": changed})
-        target = "put back as first painted" if slot == 0 else \
-            f"now filament {slot} ({new.paint['palette'][slot - 1]['name']})"
-        self.log(f"{changed:,} faces {target}: {what}", "ok")
+        if slot == 0:
+            self.log(i18n.t("engine.colour_service.log_put_back", count=changed, faces=CW.num(changed, ","),
+                            what=what), "ok")
+        else:
+            self.log(i18n.t("engine.colour_service.log_repainted", count=changed, faces=CW.num(changed, ","),
+                            slot=slot, name=CW.name(new.paint['palette'][slot - 1]['name']), what=what), "ok")
         out = self._result(new)
         out["repainted"] = changed
         return out
@@ -2300,7 +2276,7 @@ class ColourServiceMixin:
             slot = self._slot(st, slot)
             mask = self._only(st, only)
             if mask is None:
-                _fail("Choose a colour range or a colour from the list to repaint.")
+                _fail(i18n.t("engine.colour_service.recolour_what"))
             return self._repaint(st, mask, slot, "recolour", self._describe(only))
 
     def assign_swatch(self, swatch: int, slot: int) -> dict:
@@ -2311,18 +2287,17 @@ class ColourServiceMixin:
     def _describe(only) -> str:
         parts = []
         if not only:
-            return "the brushed area"
+            return i18n.t("engine.colour_service.what_brushed")
         if only.get("swatches") is not None:
             count = len(only["swatches"])
-            parts.append("that colour" if count == 1 else f"those {count} colours")
-        if only.get("hue") is not None:
-            parts.append(f"hue {float(only['hue'][0]):g}°–{float(only['hue'][1]):g}°")
-        if only.get("saturation") is not None:
-            parts.append(f"saturation {float(only['saturation'][0]):g}–{float(only['saturation'][1]):g}%")
-        if only.get("brightness") is not None:
-            parts.append(f"brightness {float(only['brightness'][0]):g}–{float(only['brightness'][1]):g}%")
+            parts.append(i18n.t("engine.colour_service.what_swatch") if count == 1
+                         else i18n.t("engine.colour_service.what_swatches", count=count))
+        for name in ("hue", "saturation", "brightness"):
+            if only.get(name) is not None:
+                parts.append(i18n.t(f"engine.colour_service.what_{name}", low=CW.num(float(only[name][0]), "g"),
+                                    high=CW.num(float(only[name][1]), "g")))
         if only.get("filament") is not None:
-            parts.append(f"what was filament {int(only['filament'])}")
+            parts.append(i18n.t("engine.colour_service.what_filament", n=int(only['filament'])))
         return ", ".join(parts)
 
     def _centres(self, st):
@@ -2340,9 +2315,9 @@ class ColourServiceMixin:
         try:
             array = np.asarray(points, dtype=np.float64).reshape(-1, 3)
         except (TypeError, ValueError):
-            _fail("The brush position was not understood.")
+            _fail(i18n.t("engine.colour_service.brush_unknown"))
         if not len(array) or not np.isfinite(array).all():
-            _fail("The brush did not touch the model. Click on the model itself.")
+            _fail(i18n.t("engine.colour_service.brush_missed"))
         return array[:2000]
 
     def brush_colours(self, points, radius: float, slot: int, only=None) -> dict:
@@ -2373,9 +2348,10 @@ class ColourServiceMixin:
                 if not mask.any():
                     # The colour may well be on the model, just not under this stroke.
                     filament = only.get("filament") if isinstance(only, dict) else None
-                    what = (f"any {st.paint['palette'][int(filament) - 1]['name']} (filament {int(filament)})"
-                            if filament is not None else f"anything matching {self._describe(only)}")
-                    reason = f"The stroke did not pass over {what}, so nothing changed."
+                    reason = (i18n.t("engine.colour_service.stroke_missed_filament",
+                                     name=CW.name(st.paint['palette'][int(filament) - 1]['name']), n=int(filament))
+                              if filament is not None else
+                              i18n.t("engine.colour_service.stroke_missed", what=self._describe(only)))
                     self.log(reason, "warn")
                     return {"success": True, "unchanged": True, "reason": reason, "state_id": st.id,
                             "colours": self._colour_summary(st)}
@@ -2396,13 +2372,14 @@ class ColourServiceMixin:
             seed = int(self._centres(st).query(self._points(point)[:1], k=1)[1][0])
             slots = st.paint["slots"]
             count = len(slots)
-            with self._job("colours", "Finding the edges of that patch", faces=count):
+            with self._job("colours", i18n.t("engine.colour_service.job_fill"), faces=count):
                 adjacency = np.asarray(st.mesh.face_adjacency, dtype=np.int64)
                 same = (slots[adjacency[:, 0]] == slots[seed]) & (slots[adjacency[:, 1]] == slots[seed])
                 graph = sparse.coo_matrix((np.ones(int(same.sum()), dtype=np.int8),
                                            (adjacency[same, 0], adjacency[same, 1])), shape=(count, count))
                 label = csgraph.connected_components(graph, directed=False)[1]
-            return self._repaint(st, label == label[seed], slot, "fill_colours", "the patch that was clicked")
+            return self._repaint(st, label == label[seed], slot, "fill_colours",
+                                 i18n.t("engine.colour_service.what_patch"))
 
     def tidy_colours(self, min_detail_mm: float = 0.8) -> dict:
         """
@@ -2416,18 +2393,19 @@ class ColourServiceMixin:
             speck, size_note = self._detail(st, detail_mm)
             if size_note:
                 self.log(size_note, "info")
-            with self._job("colours", "Tidying specks and ragged edges", faces=len(st.mesh.faces)):
+            with self._job("colours", i18n.t("engine.colour_service.job_tidy"), faces=len(st.mesh.faces)):
                 slots, specks = FC.despeckle(st.mesh, st.paint["slots"], speck)
                 slots, teeth = FC.smooth_boundaries(st.mesh, slots)
                 slots, again = FC.despeckle(st.mesh, slots, speck)
             changed = int((slots != st.paint["slots"]).sum())
             if not changed:
-                self.log(f"No specks smaller than {detail_mm:g} mm and no ragged edges were found", "ok")
+                self.log(i18n.t("engine.colour_service.log_tidy_none", mm=CW.num(detail_mm, "g")), "ok")
                 return {"success": True, "unchanged": True, "state_id": st.id,
-                        "reason": "There was nothing to tidy.", "colours": self._colour_summary(st)}
+                        "reason": i18n.t("engine.colour_service.tidy_nothing"), "colours": self._colour_summary(st)}
             new = self._push_paint(st, self._measured(st, dict(st.paint, slots=slots, min_detail_mm=detail_mm)),
                                    "tidy_colours", {"faces": changed})
-            self.log(f"{changed:,} faces in specks under {detail_mm:g} mm or on ragged edges repainted", "ok")
+            self.log(i18n.t("engine.colour_service.log_tidied", count=changed, faces=CW.num(changed, ","),
+                            mm=CW.num(detail_mm, "g")), "ok")
             out = self._result(new)
             out["repainted"] = changed
             return out
@@ -2453,17 +2431,17 @@ class ColourServiceMixin:
             return None
         # The unit the numbers were most likely written in: the one that makes this a
         # size people actually print. The same guess Fix scale offers (engine/units.py).
-        guesses = [(UNITS.UNITS[g["key"]][0], g["largest_mm"]) for g in UNITS.suggestions(size)
+        guesses = [(UNITS.UNITS[g["key"]][0], g["largest_mm"], g["key"]) for g in UNITS.suggestions(size)
                    if g["key"] in UNITS.UNITS]
-        likely = (f" If it was made in {guesses[0][0]}, it is {guesses[0][1]:g} mm." if guesses else "")
+        likely = (i18n.t(f"engine.colour_service.walls_likely_{guesses[0][2]}", mm=CW.num(guesses[0][1], "g"))
+                  if guesses else "")
         return {
             "size_mm": round(size, 4),
             "suggested_mm": guesses[0][1] if guesses else None,
             "suggested_unit": guesses[0][0] if guesses else None,
             "suggested_fix": UNITS.suggestions(size)[0]["key"] if guesses else None,
-            "reason": (f"This model measures only {size:.3g} mm across, so every wall on it is thinner than "
-                       f"{limit:g} mm. The walls are not the problem — the size is: the file was probably "
-                       f"made in other units.{likely} Set its real size, then check the walls again."),
+            "reason": i18n.t("engine.colour_service.walls_too_small", size=CW.num(size, ".3g"),
+                             limit=CW.num(limit, "g"), likely=likely),
         }
 
     def wall_check(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0) -> dict:
@@ -2472,7 +2450,7 @@ class ColourServiceMixin:
 
         `min_wall_mm` of 0 means two nozzle widths; `nozzle_mm` of 0 means 0.4.
         """
-        from engine import wall_thickness as W
+        from engine import wall_thickness as WT
 
         with self.lock:
             st = self._require()
@@ -2483,18 +2461,20 @@ class ColourServiceMixin:
                 return {"success": True, "state_id": st.id,
                         "walls": {"available": False, "min_wall_mm": limit, "reason": small["reason"],
                                   "too_small": small}}
-            with self._job("walls", f"Measuring walls against {limit:g} mm", faces=len(st.mesh.faces)):
-                report = W.measure(st.mesh, limit)
+            with self._job("walls", i18n.t("engine.colour_service.job_walls", mm=CW.num(limit, "g")),
+                           faces=len(st.mesh.faces)):
+                report = WT.measure(st.mesh, limit)
             report.pop("thickness", None)
             if not report.get("available"):
-                self.log(report.get("reason", "The walls could not be measured."), "warn")
+                self.log(report.get("reason", i18n.t("engine.colour_service.walls_unmeasured")), "warn")
             elif report.get("thinnest_mm") is None:
-                self.log("No wall could be measured on this model.", "warn")
+                self.log(i18n.t("engine.colour_service.walls_none"), "warn")
             elif report["thin_share"] > 0:
-                self.log(f"{report['thin_share']:.1%} of the surface is thinner than {limit:g} mm "
-                         f"(thinnest {report['thinnest_mm']:.2f} mm)", "warn")
+                self.log(i18n.t("engine.colour_service.log_walls_thin", share=CW.pct(report['thin_share'], ".1%"),
+                                mm=CW.num(limit, "g"), thinnest=CW.num(report['thinnest_mm'], ".2f")), "warn")
             else:
-                self.log(f"Every wall is at least {limit:g} mm (thinnest {report['thinnest_mm']:.2f} mm)", "ok")
+                self.log(i18n.t("engine.colour_service.log_walls_ok", mm=CW.num(limit, "g"),
+                                thinnest=CW.num(report['thinnest_mm'], ".2f")), "ok")
             return {"success": True, "state_id": st.id, "walls": report}
 
     def thicken_walls(self, min_wall_mm: float = 0.0, nozzle_mm: float = 0.0, force: bool = False) -> dict:
@@ -2502,7 +2482,7 @@ class ColourServiceMixin:
         Thicken the walls that are too thin to print, by moving the surface outward
         there. Faces are not added or removed, so colours stay exactly where they are.
         """
-        from engine import wall_thickness as W
+        from engine import wall_thickness as WT
 
         with self.lock:
             st = self._require()
@@ -2510,24 +2490,25 @@ class ColourServiceMixin:
             small = self._too_small(st, limit)
             if small:
                 _fail(small["reason"])
-            with self._job("walls", f"Thickening walls to {limit:g} mm", faces=len(st.mesh.faces),
-                           eta=estimate_seconds("thicken", len(st.mesh.faces))):
+            with self._job("walls", i18n.t("engine.colour_service.job_thicken", mm=CW.num(limit, "g")),
+                           faces=len(st.mesh.faces), eta=estimate_seconds("thicken", len(st.mesh.faces))):
                 try:
-                    mesh, report = W.thicken(st.mesh, limit)
+                    mesh, report = WT.thicken(st.mesh, limit)
                 except ValueError as why:
                     _fail(str(why))
             for note in report.get("notes", []):
                 self.log(note, "info")
             if not report.get("changed"):
-                self.log(f"No wall needed thickening to reach {limit:g} mm", "ok")
+                self.log(i18n.t("engine.colour_service.log_thicken_none", mm=CW.num(limit, "g")), "ok")
                 return {"success": True, "unchanged": True, "state_id": st.id, "walls": report}
             result = self._commit(mesh, "thicken_walls",
                                   {"min_wall_mm": limit, "vertices_moved": report["vertices_moved"]},
                                   force=V.boolean(force, False), uv=st.uv)
             result["walls"] = report
             if result.get("success"):
-                self.log(f"Thinnest wall {report['before']['thinnest_mm']:.2f} mm → "
-                         f"{report['after']['thinnest_mm']:.2f} mm; "
-                         f"{report['vertices_moved']:,} points moved, at most "
-                         f"{report['largest_move_mm']:.2f} mm", "ok")
+                self.log(i18n.t("engine.colour_service.log_thickened",
+                                before=CW.num(report['before']['thinnest_mm'], ".2f"),
+                                after=CW.num(report['after']['thinnest_mm'], ".2f"),
+                                count=report['vertices_moved'], points=CW.num(report['vertices_moved'], ","),
+                                most=CW.num(report['largest_move_mm'], ".2f")), "ok")
             return result

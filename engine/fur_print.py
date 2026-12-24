@@ -1,6 +1,21 @@
 """Measurements of the same solids and face assignments used by Save fur 3MF."""
 import numpy as np
 
+from engine import i18n
+
+
+# Every message of this module is under one id prefix (ui/locales, "engine.fur_print....").
+_IDS = "engine.fur_print."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
+
+
+def _fig(text: str) -> str:
+    """A number already written the English way ("0.4"), with the decimal comma in Russian."""
+    return text if i18n.language() == "en" else text.replace(".", ",")
+
 
 def measure_parts(st, mm, specs, plans, summary, palette, added):
     body = st.mesh.bounds * mm
@@ -60,44 +75,36 @@ def check(report, metrics, plan):
                        "severity": "critical" if critical else "warning"})
 
     if profile["technology"] == "resin":
-        issue("fur_resin", "Fur needs a filament printer",
-              "The applied fur uses a multipart filament 3MF. Choose a filament printer or remove the areas.", True)
+        issue("fur_resin", _t("resin.title"), _t("resin.detail"), True)
     else:
         nozzle = profile["unit_mm"]
         if metrics["below_mm"] > .0001:
-            issue("fur_bed", "Strands extend below the base",
-                  f'The body would stand {metrics["below_mm"]:.2f} mm above the bed. Remove bottom-facing strands.', True)
+            issue("fur_bed", _t("bed.title"), _t("bed.detail", mm=_fig(f'{metrics["below_mm"]:.2f}')), True)
         if metrics["layer_mm"] and abs(metrics["layer_mm"] - profile["layer_mm"]) > 1e-6:
-            issue("hair_layer", "Bridge layer height does not match",
-                  f'Set the printer to {metrics["layer_mm"]:g} mm layers with a {metrics["first_mm"]:g} mm first layer '
-                  "or regenerate the hair for this profile.", True)
+            issue("hair_layer", _t("layer.title"),
+                  _t("layer.detail", layer=_fig(f'{metrics["layer_mm"]:g}'), first=_fig(f'{metrics["first_mm"]:g}')), True)
         for row in metrics["rows"]:
             name = row["name"]
             if row["style"] == "hair":
-                issue("hair_bridge", f"{name} needs bridge checks",
-                      f'Check single {row["line_mm"]:g} mm lines across spans up to {row["span_mm"][1]:.1f} mm, '
-                      f'with a {nozzle:g} mm nozzle and a {row["first_layer_mm"]:g} mm first layer. '
-                      "Keep supports out of the gap and verify wall adhesion.")
+                issue("hair_bridge", _t("bridge.title", name=name),
+                      _t("bridge.detail", line=_fig(f'{row["line_mm"]:g}'), span=_fig(f'{row["span_mm"][1]:.1f}'),
+                         nozzle=_fig(f"{nozzle:g}"), first=_fig(f'{row["first_layer_mm"]:g}')))
             elif row["style"] == "fuzzy":
-                issue("fur_fuzzy", f"Check {name} in the sliced layers",
-                      "Fuzzy skin depends on the slicer. Check the painted outer walls.")
+                issue("fur_fuzzy", _t("fuzzy.title", name=name), _t("fuzzy.detail"))
             else:
                 if row["style"] == "toothbrush" and row["pitch_mm"] + 1e-8 < row["root_mm"] + nozzle:
-                    issue("fur_spacing", f"{name} has closely spaced bristles",
-                          f'Grid spacing is {row["pitch_mm"]:.2f} mm. Allow at least '
-                          f'{row["root_mm"] + nozzle:g} mm between centres for a one-nozzle gap. '
-                          "Reduce density or adjust this area for the nozzle.")
+                    issue("fur_spacing", _t("spacing.title", name=name),
+                          _t("spacing.detail", pitch=_fig(f'{row["pitch_mm"]:.2f}'),
+                             gap=_fig(f'{row["root_mm"] + nozzle:g}')))
                 if row["root_mm"] < 2 * nozzle or row["tip_mm"] < 2 * nozzle:
-                    issue("fur_thin", f"{name} has fine strands",
-                          f'Roots are {row["root_mm"]:g} mm and tips {row["tip_mm"]:g} mm. '
-                          f'Features under two nozzle widths ({2 * nozzle:g} mm) may be shortened or omitted.')
+                    issue("fur_thin", _t("thin.title", name=name),
+                          _t("thin.detail", root=_fig(f'{row["root_mm"]:g}'), tip=_fig(f'{row["tip_mm"]:g}'),
+                             two=_fig(f"{2 * nozzle:g}")))
                 if row["downward"]:
-                    issue("fur_support", f"{name} points downward",
-                          f'{row["downward"]} strands slope below horizontal. Check support placement.')
+                    issue("fur_support", _t("support.title", name=name), _t("support.detail", count=row["downward"]))
         if plan["by_hand"]:
-            issue("fur_slots", "Manual spool changes needed",
-                  f'The model uses {plan["filaments"]} filaments. The printer holds {plan["holds"]}. '
-                  f'Expect about {plan["by_hand"]} manual changes.')
+            issue("fur_slots", _t("slots.title"),
+                  _t("slots.detail", filaments=plan["filaments"], holds=plan["holds"], count=plan["by_hand"]))
     report["issues"].extend(issues)
     report["fur"] = {"areas": metrics["rows"], "size_mm": metrics["size_mm"]}
     if plan:
@@ -105,4 +112,4 @@ def check(report, metrics, plan):
     if issues:
         report["confirmed"] = False
         report["printable"] = report["printable"] and not any(i["severity"] == "critical" for i in issues)
-        report["verdict"] = "Check fur before printing" if report["printable"] else "Changes needed before printing"
+        report["verdict"] = _t("verdict.check") if report["printable"] else _t("verdict.changes")

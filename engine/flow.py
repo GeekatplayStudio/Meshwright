@@ -23,6 +23,8 @@ import time
 
 import numpy as np
 
+from engine import i18n
+
 # Walls are thickened a gentle step at a time (engine/wall_thickness.py); this many
 # steps at most, stopping early once no wall is too thin or a step changes nothing.
 WALL_PASSES = 3
@@ -46,15 +48,45 @@ STEPS = ("repair", "scale", "walls", "orient", "base", "fit", "hollow", "colours
 OPT_IN = ("orient", "fit", "hollow", "slicer")
 # Cut to fit stops short of more parts than this, and says to give the model a smaller size.
 MAX_FIT_PARTS = 8
-# Print check's title for a model too big for the printer (printability.py).
-BIGGER = "Larger than the build volume"
+# Print check's id for a model too big for the printer (printability.py): its title is in the
+# person's language, so it is told by this.
+BIGGER = "too_big"
 DEFAULT_STEPS = tuple(s for s in STEPS if s not in OPT_IN)
+# Each step's title, as the window names its card or box (the same message ids).
 TITLES = {
-    "repair": "Repair", "scale": "Size", "walls": "Walls", "orient": "Stand for printing", "base": "Flat base",
-    "fit": "Cut to fit",
-    "hollow": "Hollow", "colours": "Colours", "check": "Print check", "cost": "Cost and time",
-    "slicer": "Open in slicer",
+    "repair": "card.repair.title", "scale": "measure.size", "walls": "flow.step.walls", "orient": "card.stand.title",
+    "base": "flow.step.base", "fit": "fit.go", "hollow": "engine.flow.title.hollow", "colours": "colour.colours",
+    "check": "card.check.title", "cost": "card.cost.title", "slicer": "flow.step.slicer",
 }
+# Why a step was skipped without measuring: the model's size is plainly wrong. The window tells
+# "not measured" apart by this (flow.js rows), not by the words.
+SIZE_WRONG = "size_wrong"
+
+
+def _title(step: str) -> str:
+    return i18n.t(TITLES[step])
+
+
+# Every message of this module is under one id prefix (ui/locales, "engine.flow....").
+_IDS = "engine.flow."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
+
+
+def _fig(text: str) -> str:
+    """A number already written the English way ("0.4", "12.5"), with the decimal comma in Russian."""
+    return text if i18n.language() == "en" else text.replace(".", ",")
+
+
+def _g(x) -> str:
+    return _fig(f"{x:g}")
+
+
+def _pct(x: float) -> str:
+    """A share as f"{x:.1%}" writes it: "12.3%" ("12,3 %" in Russian)."""
+    return f"{x:.1%}" if i18n.language() == "en" else i18n.percent(100.0 * float(x), 1)
 
 
 class Cancelled(Exception):
@@ -65,8 +97,12 @@ def _share(x: float) -> str:
     """A share as a percentage that never reads 0.0% when it is not nothing: 0.000222 → "0.02%"."""
     pct = 100.0 * float(x)
     if pct >= 0.1:
-        return f"{pct:.1f}%"
-    return f"{pct:.1g}%" if pct >= 0.01 else "under 0.01%"
+        text = f"{pct:.1f}"
+    elif pct >= 0.01:
+        text = f"{pct:.1g}"
+    else:
+        return _t("share_under")
+    return f"{text}%" if i18n.language() == "en" else i18n.t("format.percent", value=_fig(text))
 
 
 def _the(profile, start=False) -> str:
@@ -74,7 +110,7 @@ def _the(profile, start=False) -> str:
     from engine import printers as P
     if str(profile.get("id") or "").lower().startswith(P.MINE_PREFIX):
         return profile["name"]
-    return ("The " if start else "the ") + profile["name"]
+    return _t("the_start" if start else "the", name=profile["name"])
 
 
 def _summary(st) -> dict:
@@ -130,7 +166,7 @@ class FlowMixin:
 
         wanted = [s for s in STEPS if s in (steps or DEFAULT_STEPS)]
         if not wanted:
-            raise ServiceError("Choose at least one step to run.")
+            raise ServiceError(_t("no_steps"))
         with self.lock:
             st = self._require()
             profile = P.profile(printer_id=str(printer_id or "")[:120],
@@ -142,13 +178,13 @@ class FlowMixin:
             report = []
             self._flow_cancel = False
             stopped = None
-            self.log(f"Make printable for {profile['name']}: {', '.join(TITLES[s] for s in wanted)}", "info")
+            self.log(_t("log.start", printer=profile["name"], steps=", ".join(_title(s) for s in wanted)), "info")
             try:
                 for step in wanted:
                     self._flow_stop_point()
                     self._flow_step = step
                     before = _summary(self.current)
-                    entry = {"id": step, "title": TITLES[step], "before": before}
+                    entry = {"id": step, "title": _title(step), "before": before}
                     try:
                         entry.update(getattr(self, f"_flow_{step}")(profile, fix_scale=V.boolean(fix_scale, False),
                                                                     longest=longest, scale_unit=scale_unit,
@@ -167,7 +203,7 @@ class FlowMixin:
             except Cancelled:
                 # The step that did not run (or did not finish: what it had done is kept).
                 stopped = wanted[len(report)] if len(report) < len(wanted) else None
-                self.log("Make printable stopped. The steps already done are kept; Undo takes them back.", "warn")
+                self.log(_t("log.stopped"), "warn")
             finally:
                 self._flow_step = None
                 self._flow_cancel = False
@@ -175,9 +211,8 @@ class FlowMixin:
             changed = [e["title"] for e in report if e.get("status") == "done" and e["before"]["state_id"] != e["after"]["state_id"]]
             # Stopped between two passes of a step (walls): what it had done is kept.
             partway = bool(stopped) and last["state_id"] != (report[-1]["after"] if report else first)["state_id"]
-            said = changed + ([f"{TITLES[stopped]} (part of it)"] if partway else [])
-            self.log("Make printable finished: " + (", ".join(said) + " changed" if said else "nothing needed changing"),
-                     "ok")
+            said = changed + ([_t("part_of", step=_title(stopped))] if partway else [])
+            self.log(_t("log.finished", steps=", ".join(said)) if said else _t("log.finished_nothing"), "ok")
             out = self._result(self.current, {
                 "flow": {"printer": profile["name"], "steps": report, "before": first, "after": last,
                          "stopped": stopped, "partway": partway, "changed": changed,
@@ -190,34 +225,32 @@ class FlowMixin:
         a = st.analysis
         if a.get("stats", {}).get("is_watertight") and not any(i.get("severity") == "critical"
                                                                for i in a.get("issues", [])):
-            return {"status": "skipped", "detail": "Already a closed solid with nothing serious to fix."}
+            return {"status": "skipped", "detail": _t("repair.fine")}
         res = self.repair()
         if res.get("rejected"):
-            return {"status": "kept", "detail": f"Repair would have made it worse ({res['reason']}), "
-                                                "so the model was kept as it was."}
+            return {"status": "kept", "detail": _t("repair.worse", reason=res["reason"])}
         fixes = (res.get("report") or {}).get("fixes") or []
-        return {"status": "done", "detail": "; ".join(f["description"] for f in fixes[:6]) or "Nothing needed changing."}
+        return {"status": "done", "detail": "; ".join(f["description"] for f in fixes[:6]) or _t("nothing_needed")}
 
     def _flow_scale(self, profile, fix_scale=False, longest=0.0, **_):
         if longest > 0:
             res = self.set_size(longest)
             if not res.get("success"):
-                return {"status": "kept", "detail": res.get("reason") or "The size was not changed."}
-            return {"status": "done", "detail": f"Scaled to {longest:g} mm on its longest side."}
+                return {"status": "kept", "detail": res.get("reason") or _t("scale.unchanged")}
+            return {"status": "done", "detail": _t("scale.scaled", mm=_g(longest))}
         info = self.scale_info()
         if not info["looks_wrong"]:
-            return {"status": "skipped", "detail": f"{info['largest_mm']:g} mm on its longest side looks right."}
+            return {"status": "skipped", "detail": _t("scale.right", mm=_g(info["largest_mm"]))}
         suggestion = (info.get("suggestions") or [None])[0]
         if not fix_scale or not suggestion:
+            made = (_t("scale.if", label=suggestion["label"][0].lower() + suggestion["label"][1:],
+                       mm=_g(suggestion["largest_mm"])) if suggestion else "")
             return {"status": "advice",
-                    "detail": f"{info['largest_mm']:.3g} mm on its longest side is probably the wrong units."
-                              + (f" If {suggestion['label'][0].lower()}{suggestion['label'][1:]}, it is "
-                                 f"{suggestion['largest_mm']:g} mm." if suggestion else "")
-                              + " Tick 'Put the size right' or use the Scale card."}
+                    "detail": _t("scale.wrong", mm=_fig(f"{info['largest_mm']:.3g}"), made=made)}
         res = self.fix_scale(fix=suggestion["key"])
         if not res.get("success"):
-            return {"status": "kept", "detail": res.get("reason") or "The size was not changed."}
-        return {"status": "done", "detail": f"{suggestion['label']}: now {suggestion['largest_mm']:g} mm on its longest side."}
+            return {"status": "kept", "detail": res.get("reason") or _t("scale.unchanged")}
+        return {"status": "done", "detail": _t("scale.fixed", label=suggestion["label"], mm=_g(suggestion["largest_mm"]))}
 
     def _wall_args(self, profile):
         if profile["technology"] == "resin":
@@ -228,18 +261,14 @@ class FlowMixin:
         args = self._wall_args(profile)
         check = self.wall_check(**args)["walls"]
         if not check.get("available"):
-            return {"status": "skipped", "detail": check.get("reason") or "The walls could not be measured."}
+            return {"status": "skipped", "detail": check.get("reason") or _t("walls.unmeasured")}
+        least, thinnest = _g(check["min_wall_mm"]), _fig(f"{check['thinnest_mm']:.2f}")
         if not check.get("thin_share"):
-            return {"status": "skipped",
-                    "detail": f"Every wall is at least {check['min_wall_mm']:g} mm (thinnest {check['thinnest_mm']:.2f} mm)."}
+            return {"status": "skipped", "detail": _t("walls.fine", least=least, thinnest=thinnest)}
         start = check["thin_share"]
         if start < WALL_TRACE:
             # Your call, not "nothing needed": a few spots can be a tip or a prong that snaps.
-            return {"status": "advice",
-                    "detail": f"Only {_share(start)} of the surface is thinner than {check['min_wall_mm']:g} mm "
-                              f"(thinnest {check['thinnest_mm']:.2f} mm), so the whole model was not thickened for "
-                              "it. Open Wall thickness to see where: a thin tip or prong there may snap, and you "
-                              "can thicken it from that card."}
+            return {"status": "advice", "detail": _t("walls.trace", share=_share(start), least=least, thinnest=thinnest)}
         passes = 0
         last = check
         for _ in range(WALL_PASSES):
@@ -258,44 +287,34 @@ class FlowMixin:
             if thicker < WALL_GAIN_MM and float(last["thin_share"]) > was * (1 - WALL_GAIN_SHARE):
                 break
         if not passes:
-            return {"status": "kept", "detail": f"{start:.1%} of the surface is thinner than {check['min_wall_mm']:g} mm, "
-                                                "and thickening could not improve it safely. See the Walls card."}
+            return {"status": "kept", "detail": _t("walls.kept", share=_pct(start), least=least)}
         end = last.get("thin_share") or 0.0
         return {"status": "done",
-                "detail": f"Thin surface {start:.1%} → {end:.1%} in {passes} step{'s' if passes > 1 else ''} "
-                          f"(walls of at least {check['min_wall_mm']:g} mm)."}
+                "detail": _t("walls.done", before=_pct(start), after=_pct(end), count=passes, least=least)}
 
     def _flow_orient(self, profile, scale_unit="mm", **_):
         parts = len(self._parts(self.current)[0])
         if parts > 1:
-            return {"status": "advice",
-                    "detail": f"Not turned: the model is in {parts} parts, and standing them together would leave "
-                              "the shorter ones in the air. To stand one part its own way, keep only that part "
-                              "(Pieces), then use Stand for printing."}
+            return {"status": "advice", "detail": _t("orient.parts", count=parts)}
         # The flow's own printer, so the angle and the layer are the ones the rest of it uses.
         args = {"printer_id": profile.get("id", ""), "scale_unit": scale_unit, "technology": profile["technology"]}
         offered = self.orient_options(**args)["orient"]
         now, best = offered["current"], offered["options"][0]
         if best.get("current"):
-            return {"status": "skipped",
-                    "detail": f"It already stands the way that needs the fewest supports "
-                              f"({now['support_area_cm2']:g} cm² to support)."}
+            return {"status": "skipped", "detail": _t("orient.already", cm2=_g(now["support_area_cm2"]))}
         if best["support_area_mm2"] >= now["support_area_mm2"] * (1 - 1e-6):
-            return {"status": "skipped",
-                    "detail": f"No other way up needs fewer supports than now ({now['support_area_cm2']:g} cm² to "
-                              "support). The Stand for printing card offers other ways."}
+            return {"status": "skipped", "detail": _t("orient.none_better", cm2=_g(now["support_area_cm2"]))}
         self.orient_for_print(1, **args)
         return {"status": "done",
-                "detail": f"Turned to need the fewest supports: {now['support_area_cm2']:g} → "
-                          f"{best['support_area_cm2']:g} cm² to support, {best['height_mm']:g} mm tall. "
-                          "The Stand for printing card offers other ways."}
+                "detail": _t("orient.turned", before=_g(now["support_area_cm2"]), after=_g(best["support_area_cm2"]),
+                             tall=_g(best["height_mm"]))}
 
     def _flow_base(self, profile, scale_unit="mm", **_):
         """A model that only touches the plate gets a flat bottom, a sliver cut off (engine/base.py)."""
         from engine import base as BASE
 
         if profile["technology"] == "resin":
-            return {"status": "skipped", "detail": "Resin prints stand on supports, so the base was left as it is."}
+            return {"status": "skipped", "detail": _t("base.resin")}
         doubt = self._size_doubt(scale_unit)
         if doubt:
             return doubt
@@ -318,17 +337,15 @@ class FlowMixin:
                 return {"status": "advice", "detail": BASE.words({**base, "level_matrix": None}), "need": "stand"}
             self.rotate(base["level_matrix"])
             return {"status": "done",
-                    "detail": f"Turned it {base['tilt_deg']:g}° so its flat base of {base['base_mm2']:.0f} mm² sits "
-                              f"on the plate, instead of one edge on {base['contact_mm2']:.1f} mm². Undo turns it "
-                              "back."}
+                    "detail": _t("base.turned", deg=_g(base["tilt_deg"]), base=f"{base['base_mm2']:.0f}",
+                                 edge=_fig(f"{base['contact_mm2']:.1f}"))}
         if base["flatten_mm"] is None:
             return {"status": "advice", "detail": BASE.words(base), "need": "stand"}
         before = base["contact_mm2"]
         self.cut_flat_bottom(base["flatten_mm"] / mm)
         return {"status": "done",
-                "detail": f"Cut {base['flatten_mm']:g} mm off the bottom, so it stands on a flat base of "
-                          f"{base['contact_after_mm2']:.0f} mm² instead of touching the plate on "
-                          f"{before:.1f} mm². Undo puts the bottom back."}
+                "detail": _t("base.cut", mm=_g(base["flatten_mm"]), base=f"{base['contact_after_mm2']:.0f}",
+                             before=_fig(f"{before:.1f}"))}
 
     def _flow_fit(self, profile, scale_unit="mm", **_):
         from engine.service import ServiceError
@@ -337,43 +354,36 @@ class FlowMixin:
         if doubt:
             return doubt
         if not all(float(v) > 0 for v in profile["build_mm"]):
-            return {"status": "advice", "need": "printer",
-                    "detail": "Not cut: Meshwright does not know how big your printer is. Choose it in Print check, "
-                              "then press Make printable again."}
+            return {"status": "advice", "need": "printer", "detail": _t("fit.no_printer")}
         try:
             plan = self.fit_plan(printer_id=profile.get("id", ""), build_mm=profile["build_mm"],
                                  scale_unit=scale_unit)
         except ServiceError as why:
             return {"status": "advice", "detail": str(why)}
         if plan["fits"]:
-            return {"status": "skipped", "detail": f"It fits {_the(profile)} as it is: nothing to cut."}
+            return {"status": "skipped", "detail": _t("fit.fits", printer=_the(profile))}
         # A model already in parts: only those too big are cut, so only what they make is counted.
         to_cut, now = plan.get("to_cut"), plan["parts_now"]
         made = sum(p["parts"] for p in to_cut) if to_cut else plan["parts"]
         if made > MAX_FIT_PARTS:
-            too_big = f" ({len(to_cut)} of its {now} parts {'is' if len(to_cut) == 1 else 'are'} too big)" \
-                if to_cut else ""
+            too_big = _t("fit.of_parts", count=len(to_cut), now=now) if to_cut else ""
             return {"status": "advice",
-                    "detail": f"Not cut: it would take {made} parts to fit {_the(profile)}{too_big}. Give it a smaller "
-                              "size (Longest side above, or the Scale card), or cut it yourself on the Cut card."}
+                    "detail": _t("fit.too_many", count=made, printer=_the(profile), too_big=too_big)}
         res = self.cut_to_fit(printer_id=profile.get("id", ""), build_mm=profile["build_mm"], scale_unit=scale_unit)
         fit = res.get("fit") or {}
         parts = fit.get("parts") or plan["parts"]
         if to_cut:
-            detail = (f"Cut {len(to_cut)} of its {now} parts, too big for {_the(profile)}: it is in {parts} parts "
-                      "now, and each fits. Every cut face is closed.")
+            detail = _t("fit.cut_some", cut=len(to_cut), now=now, printer=_the(profile), parts=parts)
         else:
-            ways = [f"{n} {word}" for n, word in zip(plan["counts"], ("side to side", "front to back",
-                                                                      "top to bottom")) if n > 1]
-            detail = (f"Cut into {parts} parts ({' × '.join(ways)}) so each fits {_the(profile)}. "
-                      "Every cut face is closed.")
+            ways = [_t("fit.way." + axis, n=n) for n, axis in zip(plan["counts"], ("x", "y", "z")) if n > 1]
+            detail = _t("fit.cut", count=parts, ways=" × ".join(ways), printer=_the(profile))
         try:
             laid = self.lay_out(printer_id=profile.get("id", ""), build_mm=profile["build_mm"], scale_unit=scale_unit)
             plates = (laid.get("layout") or {}).get("plates") or 1
             if not laid.get("unchanged"):
-                detail += " The parts are laid out on the plate" + (f"s ({plates})." if plates > 1 else ".")
+                detail += _t("fit.laid_plates", plates=plates) if plates > 1 else _t("fit.laid")
         except ServiceError:
-            detail += " Lay them out on the Cut card."
+            detail += _t("fit.lay_them")
         return {"status": "done", "detail": detail}
 
     def _flow_colours(self, profile, holds=0, **_):
@@ -382,17 +392,15 @@ class FlowMixin:
 
         st = self.current
         if profile["technology"] == "resin":
-            return {"status": "skipped", "detail": "A resin printer prints in one colour."}
+            return {"status": "skipped", "detail": _t("colours.resin")}
         source = self._colour_source(st)
         paint = st.paint
         if source is None and paint is None:
-            return {"status": "skipped", "detail": "The model has no colours of its own: it prints in one filament."}
+            return {"status": "skipped", "detail": _t("colours.none")}
         # A paint already on the model was chosen (on the Colours card, or Full colour): it stays.
         if paint is not None and paint.get("mode") == "full":
             inks = len(paint.get("inks") or [])
-            return {"status": "skipped",
-                    "detail": f"Already in full colour: {len(paint['palette'])} colours mixed from {inks} "
-                              f"filament{'s' if inks != 1 else ''}. Left as it is."}
+            return {"status": "skipped", "detail": _t("colours.full", colours=len(paint["palette"]), count=inks)}
         machine = P.find(profile.get("id", "")) if profile.get("id") else None
         try:
             asked = int(holds or 0)
@@ -401,76 +409,58 @@ class FlowMixin:
         # What the owner said it holds (Print check), else as sold.
         slots = min(asked, CS.MAX_COUNT) if asked > 0 else P.filament_slots(machine)
         if machine is None and asked <= 0:
-            return {"status": "advice", "need": "printer",
-                    "detail": "Not painted: choose your printer in Print check, so Meshwright knows how many "
-                              "filaments it holds."}
+            return {"status": "advice", "need": "printer", "detail": _t("colours.no_printer")}
         if paint is not None:
             count = len(paint["palette"])
             if count <= slots:
-                return {"status": "skipped",
-                        "detail": f"Already painted with {count} filament{'s' if count != 1 else ''}, which "
-                                  f"{_the(profile)} holds. Left as it is."}
+                return {"status": "skipped", "detail": _t("colours.painted", count=count, printer=_the(profile))}
             return {"status": "advice",
-                    "detail": f"Painted with {count} filaments, and {_the(profile)} holds {slots}, so {count - slots} "
-                              f"would be swapped by hand during the print. To use fewer, set Filaments on the "
-                              "Colours card and press Reduce colours."}
+                    "detail": _t("colours.too_many", painted=count, printer=_the(profile), slots=slots, extra=count - slots)}
         if slots < 2:
-            return {"status": "skipped",
-                    "detail": f"{_the(profile, start=True)} holds one filament at a time, so it prints in one "
-                              "colour. The model keeps its colours for a printer that holds more (Colours card)."}
+            return {"status": "skipped", "detail": _t("colours.one_slot", printer=_the(profile, start=True))}
         res = self.reduce_colours(count=slots)
         if not res.get("success"):
-            return {"status": "kept", "detail": res.get("reason") or "The colours were not changed."}
+            return {"status": "kept", "detail": res.get("reason") or _t("colours.unchanged")}
         made = len((self.current.paint or {}).get("palette") or [])
-        kept = "the texture is kept" if source == "texture" else "its own colours are kept"
-        holds_said = (f"as many as {_the(profile)} holds" if made == slots else f"{_the(profile)} holds {slots}")
-        return {"status": "done",
-                "detail": f"Painted with {made} filament{'s' if made != 1 else ''} ({holds_said}), and {kept}. "
-                          "The Colours card picks the spools and tidies the edges."}
+        kept = _t("colours.kept_texture") if source == "texture" else _t("colours.kept_own")
+        holds_said = (_t("colours.as_many", printer=_the(profile)) if made == slots
+                      else _t("colours.holds", printer=_the(profile), slots=slots))
+        return {"status": "done", "detail": _t("colours.done", count=made, holds=holds_said, kept=kept)}
 
     def _flow_slicer(self, profile, scale_unit="mm", slicer_id="", align_origin=True, report=(), **_):
         from engine import slicers as S
 
         # Another program is started only with a model worth slicing.
-        doubt = self._size_doubt(scale_unit)
-        if doubt:
-            return {"status": "advice", "detail": "Not opened in the slicer: " + doubt["detail"].split(": ", 1)[-1]}
+        wrong = self._wrong_size(scale_unit)
+        if wrong:
+            return {"status": "advice", "detail": _t("slicer.not_opened", why=wrong)}
         failed = next((e for e in report if e.get("status") == "failed"), None)
         if failed is not None:
-            return {"status": "advice",
-                    "detail": f"Not opened in the slicer: {failed['title']} did not work. Put that right, then press "
-                              "Make printable again."}
+            return {"status": "advice", "detail": _t("slicer.failed", step=failed["title"])}
         check = next((e for e in report if e.get("id") == "check"), None)
-        if check is not None and BIGGER in ((check.get("report") or {}).get("issues") or []):
-            return {"status": "advice",
-                    "detail": f"Not opened in the slicer: Print check found it larger than {_the(profile)}. Tick Cut "
-                              "to fit, or give it a smaller size, then press Make printable again."}
+        if check is not None and BIGGER in ((check.get("report") or {}).get("issue_ids") or []):
+            return {"status": "advice", "detail": _t("slicer.too_big", printer=_the(profile))}
         kind = "resin" if profile["technology"] == "resin" else "fdm"
         found = S.find()
         asked = next((s for s in found if s["id"] == str(slicer_id or "")), None)
         chosen = asked if asked is not None and asked["kind"] == kind else next((s for s in found if s["kind"] == kind), None)
         if chosen is None:
-            what = "resin" if kind == "resin" else "filament"
-            return {"status": "advice",
-                    "detail": f"No {what} slicer was found on this PC. Use Export file, then open the file in your "
-                              "slicer."}
+            return {"status": "advice", "detail": _t("slicer.none_resin" if kind == "resin" else "slicer.none_filament")}
         res = self.open_in_slicer(chosen["id"], scale_unit=scale_unit, align_origin=align_origin)
-        detail = (f"Opened in {chosen['name']}" if res.get("started") else f"Saved for {chosen['name']}") \
-            + f" as a {chosen['format'].upper()}. Save the project there; Export file keeps a copy of your own."
+        detail = _t("slicer.opened" if res.get("started") else "slicer.saved", name=chosen["name"],
+                    format=chosen["format"].upper())
         if asked is not None and asked is not chosen:
-            detail += (f" ({asked['name']} is for {'resin' if asked['kind'] == 'resin' else 'filament'} printers, "
-                       f"so {chosen['name']} was used.)")
+            detail += _t("slicer.other_kind_resin" if asked["kind"] == "resin" else "slicer.other_kind_filament",
+                         asked=asked["name"], used=chosen["name"])
         if res.get("plates_note"):
             detail += " " + res["plates_note"]
         return {"status": "done", "detail": detail, "path": res.get("path")}
 
     def _flow_hollow(self, profile, scale_unit="mm", price_l=0.0, **_):
         if profile["technology"] != "resin":
-            return {"status": "skipped",
-                    "detail": "Hollowing is for resin printers. A filament printer fills the inside with sparse "
-                              "infill by itself."}
+            return {"status": "skipped", "detail": _t("hollow.filament")}
         if self._hollowed_already():
-            return {"status": "skipped", "detail": "The model is hollow already."}
+            return {"status": "skipped", "detail": _t("hollow.already")}
         doubt = self._size_doubt(scale_unit)
         if doubt:
             return doubt
@@ -479,21 +469,25 @@ class FlowMixin:
             return {"status": "skipped", "detail": preview["note"]}
         res = self.hollow_model(scale_unit=scale_unit, price_per_litre=price_l)
         done = res["hollow"]
-        detail = (f"Hollowed to a {done['wall_mm']:g} mm wall with {done['holes']} drain hole{'s' if done['holes'] != 1 else ''}: "
-                  f"{done['solid_ml']:g} → {done['hollow_ml']:g} ml of resin. The Hollow card changes the wall "
-                  "and adds holes.")
+        detail = _t("hollow.done", wall=_g(done["wall_mm"]), count=done["holes"], solid=_g(done["solid_ml"]),
+                    hollow=_g(done["hollow_ml"]))
         if done.get("cup_warning"):
             detail += " " + done["cup_warning"]
         return {"status": "done", "detail": detail}
 
-    def _size_doubt(self, scale_unit="mm"):
-        """What to say instead of measuring a model whose size is plainly wrong, or None."""
+    def _wrong_size(self, scale_unit="mm"):
+        """Why the model's size is plainly wrong, in words ("at 0.06 mm on its longest side..."), or None."""
         from engine import units as UNITS
         largest = float(np.asarray(self.current.mesh.extents, float).max()) * self._unit_mm(scale_unit)
         if UNITS.looks_wrong(largest):
-            return {"status": "skipped",
-                    "detail": f"Not measured: at {largest:.3g} mm on its longest side the size is probably "
-                              "wrong, and the answer would mean nothing. Put the size right first."}
+            return _t("size_wrong", mm=_fig(f"{largest:.3g}"))
+        return None
+
+    def _size_doubt(self, scale_unit="mm"):
+        """What to say instead of measuring a model whose size is plainly wrong, or None."""
+        wrong = self._wrong_size(scale_unit)
+        if wrong:
+            return {"status": "skipped", "reason": SIZE_WRONG, "detail": _t("not_measured", why=wrong)}
         return None
 
     def _flow_check(self, profile, scale_unit="mm", **_):
@@ -512,13 +506,12 @@ class FlowMixin:
             if parts < 2:
                 raise
             # Cut parts laid out side by side span more than the check can take at this detail.
-            return {"status": "advice",
-                    "detail": f"Not checked: the {parts} parts lie too far apart to check together at this "
-                              "printer's detail. Keep one part (Pieces) and press Print check for it."}
+            return {"status": "advice", "detail": _t("check.apart", count=parts)}
         rep = res["report"]
         return {"status": "done" if rep["printable"] else "advice", "detail": rep["verdict"],
                 "report": {"printable": rep["printable"], "verdict": rep["verdict"],
-                           "issues": [i["title"] for i in rep["issues"]]}}
+                           "issues": [i["title"] for i in rep["issues"]],
+                           "issue_ids": [i.get("id") for i in rep["issues"]]}}
 
     def _flow_cost(self, profile, scale_unit="mm", material="PLA", infill=15.0, price_kg=0.0, price_l=0.0,
                    holds=0, **_):
@@ -531,5 +524,6 @@ class FlowMixin:
                                  nozzle_mm=profile["unit_mm"] if profile["technology"] != "resin" else 0.0,
                                  scale_unit=scale_unit)
         e = res["estimate"]
-        amount = f"{e['ml']:g} ml of resin" if e["technology"] == "resin" else f"{e.get('total_g', e['grams']):g} g of {e['material']}"
-        return {"status": "done", "detail": f"About {amount}, {e['duration']}.", "estimate": e}
+        amount = (_t("cost.resin", ml=_g(e["ml"])) if e["technology"] == "resin"
+                  else _t("cost.filament", g=_g(e.get("total_g", e["grams"])), material=e["material"]))
+        return {"status": "done", "detail": _t("cost.about", amount=amount, duration=e["duration"]), "estimate": e}

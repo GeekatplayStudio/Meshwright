@@ -27,6 +27,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from engine import i18n
 from engine.runtime import subprocess_flags
 
 BLENDER_TIMEOUT = 900          # a large project takes minutes to open and write out
@@ -57,7 +58,7 @@ def find_blender() -> str:
         executable = blender_path(override)
         if executable:
             return executable
-        raise RuntimeError("MESHWRIGHT_BLENDER does not point to a Blender executable.")
+        raise RuntimeError(i18n.t("engine.blend_import.bad_override"))
     executable = shutil.which("blender")
     if executable:
         return executable
@@ -72,10 +73,7 @@ def find_blender() -> str:
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
-    raise RuntimeError(
-        "This needs Blender, and Meshwright could not find it. Install Blender from "
-        "blender.org, or use “Find Blender…” to point at blender.exe yourself."
-    )
+    raise RuntimeError(i18n.t("engine.blend_import.not_found"))
 
 
 # Both scripts are written into a temporary folder, so this works in a frozen build
@@ -157,6 +155,7 @@ bpy.ops.export_scene.gltf(**options)
 
 
 def _run(script_body: str, arguments: list, folder: str, what: str):
+    """Run a script in Blender. `what`: "read" or "open", which of the two jobs, for the messages."""
     script = Path(folder) / "task.py"
     script.write_text(script_body, encoding="utf-8")
     command = [find_blender(), "--background", "--factory-startup", "--disable-autoexec",
@@ -166,12 +165,12 @@ def _run(script_body: str, arguments: list, folder: str, what: str):
                                 encoding="utf-8", errors="replace", timeout=BLENDER_TIMEOUT,
                                 **subprocess_flags())
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"Blender took too long to {what}.") from exc
+        raise RuntimeError(i18n.t(f"engine.blend_import.slow_{what}")) from exc
     except OSError as exc:
-        raise RuntimeError(f"Could not start Blender: {exc}") from exc
+        raise RuntimeError(i18n.t("engine.blend_import.no_start", error=exc)) from exc
     if result.returncode:
         detail = (result.stderr or result.stdout or "").strip()[-2000:]
-        raise RuntimeError(f"Blender could not {what}: {detail}")
+        raise RuntimeError(i18n.t(f"engine.blend_import.failed_{what}", detail=detail))
     return result
 
 
@@ -183,12 +182,12 @@ def list_objects(file_path: str, log=None) -> dict:
     out takes minutes, which is what makes it practical to ask before committing.
     """
     log = log or (lambda *a, **k: None)
-    log("Looking inside the Blender project")
+    log(i18n.t("engine.blend_import.looking"))
     with tempfile.TemporaryDirectory(prefix="meshwright-blend-") as folder:
         report = Path(folder) / "parts.json"
-        _run(_LIST_SCRIPT, [os.path.abspath(file_path), str(report)], folder, "read this project")
+        _run(_LIST_SCRIPT, [os.path.abspath(file_path), str(report)], folder, "read")
         if not report.is_file():
-            raise RuntimeError("Blender did not report what is in this project.")
+            raise RuntimeError(i18n.t("engine.blend_import.no_report"))
         with open(report, "r", encoding="utf-8") as handle:
             return json.load(handle)
 
@@ -203,7 +202,7 @@ def load_blend(file_path: str, log=None, keep=None):
     from engine.model_loader import load_model
 
     log = log or (lambda *a, **k: None)
-    log("Opening Blender project in the background (this may take a moment)")
+    log(i18n.t("engine.blend_import.opening"))
     with tempfile.TemporaryDirectory(prefix="meshwright-blend-") as folder:
         output = Path(folder) / "scene.glb"
         wanted = "-"
@@ -212,12 +211,12 @@ def load_blend(file_path: str, log=None, keep=None):
             with open(chosen, "w", encoding="utf-8") as handle:
                 json.dump(list(keep), handle)
             wanted = str(chosen)
-            log(f"Exporting {len(keep)} of the project's objects")
+            log(i18n.t("engine.blend_import.exporting", count=len(keep)))
         _run(_EXPORT_SCRIPT, [os.path.abspath(file_path), str(output), wanted],
-             folder, "open this project")
+             folder, "open")
         if not output.is_file():
-            raise RuntimeError("Blender exported no geometry from this project.")
+            raise RuntimeError(i18n.t("engine.blend_import.no_export"))
         mesh, _ = load_model(str(output), log=log, with_stats=False)
         if not len(mesh.faces):
-            raise ValueError("Blender project contains no mesh geometry in its active scene.")
+            raise ValueError(i18n.t("engine.blend_import.no_mesh"))
         return mesh

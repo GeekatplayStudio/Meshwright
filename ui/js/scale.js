@@ -40,11 +40,11 @@
             const f = Number(factor);
             return Array.isArray(d) && Number.isFinite(f) && f > 0 ? d.map(v => Number(v) * f) : null;
         },
-        /* An engine label as the select shows it, after "The model": short enough for the
-           narrow panel, so "likely" is never the part that gets cut off. */
-        shortLabel(label, factor, likely) {
-            let text = String(label || '').replace(/^It (was|is) /, '').replace(/\s*\([^)]*\)\s*$/, '');
-            text = `${text} (${logic.factorText(factor)})`;
+        /* A fix as the select shows it, after "The model": the engine's short words for it
+           (engine/units.py fix_words), short enough for the narrow panel, so "likely" is
+           never the part that gets cut off. */
+        shortLabel(short, factor, likely) {
+            const text = `${String(short || '')} (${logic.factorText(factor)})`;
             return likely ? t('scale.likely', { text }) : text.charAt(0).toUpperCase() + text.slice(1);
         },
         /* The list, the likeliest fix first and marked, then the rest in their usual order,
@@ -57,7 +57,7 @@
             const out = [];
             for (const f of fixes) {
                 const likely = !!best && best.key === f.key;
-                out.push({ value: f.key, factor: f.factor, label: logic.shortLabel(f.label, f.factor, likely),
+                out.push({ value: f.key, factor: f.factor, label: logic.shortLabel(f.short, f.factor, likely),
                     full: `${f.label} (${logic.factorText(f.factor)})`, likely });
             }
             out.sort((a, b) => (b.likely ? 1 : 0) - (a.likely ? 1 : 0));
@@ -79,8 +79,8 @@
             if (!info.looks_wrong) return { text: t('scale.believable', { now }), warn: false };
             const best = info.suggestions && info.suggestions[0];
             const small = Number(info.largest_mm) <= 1000;
-            // The engine's label ("It was made in metres") is its own English, for now.
-            const guess = best ? ' ' + t('scale.guess', { label: best.label.replace(/^It /, 'If it '), mm: logic.shown(best.largest_mm) }) : '';
+            // The engine says the guess in the person's language ("If it was made in metres").
+            const guess = best ? ' ' + t('scale.guess', { label: best.if_label, mm: logic.shown(best.largest_mm) }) : '';
             return { text: small ? t('scale.wrong_small', { now, guess }) : t('scale.wrong_large', { now, guess }), warn: true };
         },
     };
@@ -183,7 +183,7 @@
                     app().toast('scale-check', {
                         kind: 'warn', title: t('scale.toast_title'),
                         body: t('scale.toast_size', { dims: logic.dims(info.dimensions_mm) })
-                            + ' ' + (best ? t('scale.toast_fix', { label: best.label.replace(/^It /, 'If it '), mm: logic.shown(best.largest_mm) })
+                            + ' ' + (best ? t('scale.toast_fix', { label: best.if_label, mm: logic.shown(best.largest_mm) })
                                 : t('scale.toast_card')),
                         ms: 10000,
                     });

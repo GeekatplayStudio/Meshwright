@@ -14,7 +14,9 @@ import numpy as np
 import trimesh
 from PIL import Image
 
+from engine import colour_words as CW
 from engine import filament_colours as FC
+from engine import i18n
 from engine import model_pack as MP
 from engine import pack_brand as PB
 from engine import validation as V
@@ -32,7 +34,7 @@ class PackServiceMixin:
 
     def _pack_writer(self):
         if self._pack is None:
-            raise MP.PackError("No model pack is being made. Start it again from the Model pack card.")
+            raise MP.PackError(i18n.t("engine.pack_service.none_running"))
         return self._pack
 
     def pack_start(self, folder: str, models=True, web=True, name: str = "",
@@ -87,7 +89,7 @@ class PackServiceMixin:
             self._pack_summary = (f"{ext[0]:.1f} x {ext[1]:.1f} x {ext[2]:.1f} mm, "
                                   f"{len(st.mesh.faces):,} triangles"
                                   + (", textured" if self.materials.has_textures() and st.uv is not None else ""))
-            self.log(f"Model pack started in {writer.root}", "ok")
+            self.log(i18n.t("engine.pack_service.started", folder=writer.root), "ok")
             return {"success": True, "pack": {
                 "folder": writer.root,
                 "views": [{"name": n, "azimuth": a, "elevation": e} for n, a, e in MP.VIEWS],
@@ -125,8 +127,7 @@ class PackServiceMixin:
             raise ServiceError(str(why))
         except OSError as why:
             from engine.service import ServiceError
-            raise ServiceError(f"The picture could not be saved in Meshwright's own folder: "
-                               f"{why.strerror or why}. Check that the disk is not full, then try again.")
+            raise ServiceError(i18n.t("engine.pack_service.brand_not_saved", error=why.strerror or why))
         if done:
             self.log(done, "ok")
         return {"success": True, "brand": found}
@@ -134,7 +135,7 @@ class PackServiceMixin:
     def set_pack_background(self, source) -> dict:
         """Use a picture (a file path or data: URL) behind the model in every pack, until changed."""
         return self._brand_result(PB.set_background, source,
-                                  done="Model pack background picture set; it is kept for the next packs too")
+                                  done=i18n.t("engine.pack_service.background_set"))
 
     def set_pack_logo(self, source="", corner="", size=0, opacity=0) -> dict:
         """
@@ -146,19 +147,21 @@ class PackServiceMixin:
         """
         # Moving or resizing the logo is a slider being dragged: only a new picture is news.
         return self._brand_result(PB.set_logo, source, corner, size, opacity,
-                                  done="Model pack logo set; it is kept for the next packs too" if source else "")
+                                  done=i18n.t("engine.pack_service.logo_set") if source else "")
 
     def clear_pack_brand(self, what="both") -> dict:
         """Stop using the background picture, the logo, or both."""
-        return self._brand_result(PB.clear, what, done=f"Model pack {str(what or 'both').lower()} removed"
-                                  .replace("both removed", "background and logo removed"))
+        kind = str(what or "both").strip().lower()
+        # PB.clear refuses anything but these three before the words are used.
+        done = i18n.t(f"engine.pack_service.removed_{kind}") if kind in ("background", "logo", "both") else ""
+        return self._brand_result(PB.clear, what, done=done)
 
     def _web_preview(self, st, path: str) -> int:
         """A light copy for 3D viewers on web pages: few triangles, a small JPEG texture."""
         mesh = st.mesh
         reduced = mesh
         if len(mesh.faces) > WEB_FACES:
-            with self._job("simplify", f"Making a light copy for the web ({WEB_FACES:,} triangles)"):
+            with self._job("simplify", i18n.t("engine.pack_service.job_light", faces=CW.num(WEB_FACES, ","))):
                 reduced, _ = reduce_mesh(mesh, target_faces=WEB_FACES)
         uv, material = None, None
         if st.uv is not None and self.materials.has_textures():
@@ -166,7 +169,7 @@ class PackServiceMixin:
                 uv, maps = st.uv, self.materials.maps
             else:
                 from engine.texture import rebake as RB
-                with self._job("rebake", "Painting the light copy's texture", faces=len(reduced.faces)):
+                with self._job("rebake", i18n.t("engine.pack_service.job_paint"), faces=len(reduced.faces)):
                     uv, _ = unwrap_corner_uv(reduced)
                     maps, _ = RB.bake(mesh, st.uv, self.materials.maps, reduced, uv, size=WEB_TEXTURE)
             albedo = maps.get("albedo")
@@ -207,7 +210,7 @@ class PackServiceMixin:
 
     def pack_chunks(self, key: str, chunks) -> dict:
         if not isinstance(chunks, (list, tuple)):
-            raise MP.PackError("The turntable frames arrived damaged. Try making the pack again.")
+            raise MP.PackError(i18n.t("engine.pack_service.frames_damaged"))
         return {"success": True, "frames": self._pack_writer().add_encoded(str(key), chunks)}
 
     def pack_small_frame(self, key: str, data) -> dict:
@@ -220,17 +223,17 @@ class PackServiceMixin:
 
     def pack_finish(self, make_zip=False) -> dict:
         writer = self._pack_writer()
-        with self._job("export", "Finishing the model pack", faces=0):
+        with self._job("export", i18n.t("engine.pack_service.job_finish"), faces=0):
             result = writer.finish({"summary": getattr(self, "_pack_summary", "")}, V.boolean(make_zip, False))
         self._pack = None
-        self.log(f"Model pack saved: {result['folder']} ({result['size_mb']} MB)", "ok")
+        self.log(i18n.t("engine.pack_service.saved", folder=result['folder'], size=CW.num(result['size_mb'])), "ok")
         if result.get("zip"):
-            self.log(f"Zipped as {result['zip']} ({result['zip_mb']} MB)", "ok")
+            self.log(i18n.t("engine.pack_service.zipped", path=result['zip'], size=CW.num(result['zip_mb'])), "ok")
         return {"success": True, "result": result}
 
     def pack_cancel(self) -> dict:
         if self._pack is not None:
             self._pack.abandon()
             self._pack = None
-            self.log("Model pack cancelled; the half-made folder was removed.", "info")
+            self.log(i18n.t("engine.pack_service.cancelled"), "info")
         return {"success": True}

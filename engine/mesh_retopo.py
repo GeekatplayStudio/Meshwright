@@ -55,6 +55,7 @@ try:
 except ImportError:
     HAS_FAST_SIMPLIFY = False
 
+from engine import i18n
 from engine.indexing import unique_rows
 from engine.weld import _closest_on_triangles
 from engine.runtime import subprocess_flags, worker_argv
@@ -196,7 +197,7 @@ def _run_quadriflow(mesh: trimesh.Trimesh, quads: int, seed: int, sharp: bool, a
                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
                                         **subprocess_flags())
             except (OSError, ValueError) as exc:
-                log(f"Could not start the retopology worker ({exc}); using another engine", "warn")
+                log(_t("log.worker_failed", error=exc), "warn")
                 return None
             _end_with_meshwright(proc)
             started = time.monotonic()
@@ -211,9 +212,8 @@ def _run_quadriflow(mesh: trimesh.Trimesh, quads: int, seed: int, sharp: bool, a
                     return None
                 if time.monotonic() - started > QUADRIFLOW_TIMEOUT_S:
                     _stop_helper(proc)
-                    log(f"Smart retopology did not converge on a {len(mesh.faces):,}-face piece within "
-                        f"{QUADRIFLOW_TIMEOUT_S // 60} minutes — that happens, and waiting longer rarely "
-                        "helps. Using uniform remeshing for this piece instead.", "warn")
+                    log(_t("log.timeout", count=QUADRIFLOW_TIMEOUT_S // 60, faces=i18n.number(len(mesh.faces)),
+                           minutes=QUADRIFLOW_TIMEOUT_S // 60), "warn")
                     return None
 
         if returncode != 0 or not os.path.exists(out_path):
@@ -222,9 +222,8 @@ def _run_quadriflow(mesh: trimesh.Trimesh, quads: int, seed: int, sharp: bool, a
                     detail = handle.read().decode("utf-8", "replace").strip().splitlines()
             except OSError:
                 detail = []
-            reason = detail[-1].strip() if detail and detail[-1].strip() else "the quad field collapsed"
-            log(f"Smart retopology could not handle a {len(mesh.faces):,}-face piece "
-                f"({reason[:110]}); using uniform remeshing for it instead", "warn")
+            reason = detail[-1].strip() if detail and detail[-1].strip() else _t("log.field_collapsed")
+            log(_t("log.could_not_handle", faces=i18n.number(len(mesh.faces)), reason=reason[:110]), "warn")
             return None
 
         # Closed before the clean-up below: an .npz read lazily keeps its file open, and
@@ -243,8 +242,19 @@ def _run_quadriflow(mesh: trimesh.Trimesh, quads: int, seed: int, sharp: bool, a
             pass
 
 
-# The reduction methods that run only in MeshLab, and the label each has in the interface.
+# The reduction methods that run only in MeshLab, and the label each has in the interface
+# (said in the person's language by the window's own ids for those labels).
 NEEDS_MESHLAB = {"isotropic": "Uniform", "quadric": "Decimate"}
+_METHOD_LABEL_IDS = {"isotropic": "simplify.uniform", "quadric": "simplify.decimate"}
+
+
+def _t(key: str, **params) -> str:
+    return i18n.t(f"engine.retopo.{key}", **params)
+
+
+def _pct(pct: float) -> str:
+    """A percentage as the log has always written it ("1.25%"), the person's own way in another language."""
+    return f"{pct:g}%" if i18n.language() == "en" else i18n.t("format.percent", value=f"{pct:g}".replace(".", ","))
 
 
 def missing_engine_message(method: str) -> str | None:
@@ -256,16 +266,12 @@ def missing_engine_message(method: str) -> str | None:
     was told only "Retopology made no change" — true, and no help at all.
     """
     if method in NEEDS_MESHLAB and not HAS_PYMESHLAB:
-        instead = (" Smart retopology (quadriflow) works without it — choose that instead." if HAS_QUADRIFLOW
-                   else " Install Meshwright with the full installer (Meshwright-Setup) to get it.")
-        return (f"{NEEDS_MESHLAB[method]} ('{method}') needs MeshLab (PyMeshLab), which is not part of "
-                f"this copy of Meshwright.{instead}")
+        instead = _t("needs_meshlab_instead" if HAS_QUADRIFLOW else "needs_meshlab_install")
+        return _t("needs_meshlab", label=i18n.t(_METHOD_LABEL_IDS[method]), method=method, instead=instead)
     if method == "quadriflow" and not HAS_QUADRIFLOW and not HAS_PYMESHLAB:
         # Without QuadriFlow the piece would fall through to the MeshLab engines, and
         # without those too every piece came back unchanged: "Retopology made no change".
-        return ("Smart retopology needs QuadriFlow (pyQuadriFlow), and the engines it falls back to need "
-                "MeshLab (PyMeshLab). Neither is part of this copy of Meshwright. Install Meshwright with "
-                "the full installer (Meshwright-Setup) to get them.")
+        return _t("needs_both")
     return None
 
 
@@ -424,23 +430,23 @@ def _pre_decimate(mesh: trimesh.Trimesh, target_faces: int, log) -> trimesh.Trim
             fast = trimesh.Trimesh(reduced_v, reduced_f, process=False)
 
             if _is_manifold(fast):
-                log(f"Pre-decimated {len(mesh.faces):,} → {len(fast.faces):,} faces for the quad field")
+                log(_t("log.predecimated", before=i18n.number(len(mesh.faces)), after=i18n.number(len(fast.faces))))
                 return fast
 
             repaired = _closed_copy(fast)
             # MeshFix trims what it cannot sew; a big loss means the decimation left
             # too little to work with, and MeshLab's slower pass is the better answer.
             if _is_manifold(repaired) and len(repaired.faces) >= 0.8 * len(fast.faces):
-                log(f"Pre-decimated {len(mesh.faces):,} → {len(repaired.faces):,} faces "
-                    "and sewed the surface closed for the quad field")
+                log(_t("log.predecimated_sewn", before=i18n.number(len(mesh.faces)),
+                       after=i18n.number(len(repaired.faces))))
                 return repaired
-            log("The quick pre-decimation tore the surface; falling back to the slower one", "warn")
+            log(_t("log.quick_tore"), "warn")
         except Exception as e:
-            log(f"Quick pre-decimation failed ({e}); falling back to the slower one", "warn")
+            log(_t("log.quick_failed", error=e), "warn")
 
     slow = _quadric(mesh, target_faces)
     if slow is not None and len(slow.faces) > 0:
-        log(f"Pre-decimated {len(mesh.faces):,} → {len(slow.faces):,} faces for the quad field")
+        log(_t("log.predecimated", before=i18n.number(len(mesh.faces)), after=i18n.number(len(slow.faces))))
         return slow
     return mesh
 
@@ -535,9 +541,8 @@ def _best_quadriflow(part: trimesh.Trimesh, target_faces: int, preserve_sharp: b
     for message, level in notes:
         log(message, level)
     if len(scored) > 1:
-        others = ", ".join(f"{pct:g}%" for pct, *_ in scored[1:])
-        log(f"Smart retopology tried {len(scored)} quad layouts for piece {piece} and kept the closest "
-            f"to the original ({best_pct:g}% of its size off, against {others})")
+        others = ", ".join(_pct(pct) for pct, *_ in scored[1:])
+        log(_t("log.layouts", count=len(scored), layouts=len(scored), piece=piece, best=_pct(best_pct), others=others))
     return best
 
 
@@ -613,7 +618,7 @@ def _finalize(source: trimesh.Trimesh, cand: trimesh.Trimesh, log) -> trimesh.Tr
     if fixed is not None:
         fixed = _cleanup(fixed)
         if fixed.is_watertight:
-            log("Retopology left open edges; repaired with MeshFix")
+            log(_t("log.meshfix_closed"))
             return fixed
     return None
 
@@ -645,7 +650,7 @@ def retopologize(mesh: trimesh.Trimesh, target_faces: int, method: str = "quadri
     initial = len(mesh.faces)
     if initial <= target_faces:
         return mesh.copy(), {"method_used": "none", "initial_faces": initial, "final_faces": initial,
-                             "reason": "Already at or below the target face count."}
+                             "reason": _t("already_below")}
 
     parts = mesh.split(only_watertight=False) if mesh.body_count > 1 else [mesh]
     parts = [p for p in parts if len(p.faces) > 0]
@@ -653,9 +658,7 @@ def retopologize(mesh: trimesh.Trimesh, target_faces: int, method: str = "quadri
     results, used = [], set()
     small = 0
     if method == "quadriflow" and not HAS_QUADRIFLOW:
-        log("Smart retopology needs QuadriFlow (pyQuadriFlow), which is not part of this copy of "
-            "Meshwright; using uniform remeshing instead. The full installer (Meshwright-Setup) includes it.",
-            "warn")
+        log(_t("log.no_quadriflow"), "warn")
     for i, part in enumerate(parts):
         share = max(20, int(round(target_faces * len(part.faces) / total)))
         if len(part.faces) <= share:
@@ -690,18 +693,18 @@ def retopologize(mesh: trimesh.Trimesh, target_faces: int, method: str = "quadri
                     used.add(m)
                     break
                 if m != order[-1]:
-                    log(f"{m} could not match the source quality on piece {i + 1}; trying {order[order.index(m) + 1]}", "warn")
+                    log(_t("log.no_match", method=m, piece=i + 1, next=order[order.index(m) + 1]), "warn")
             except Exception as e:
-                log(f"{m} failed on piece {i + 1}: {e}", "warn")
+                log(_t("log.method_failed", method=m, piece=i + 1, error=e), "warn")
                 out = None
         if out is None:
-            log(f"Piece {i + 1} left unchanged (no engine succeeded)", "warn")
+            log(_t("log.piece_unchanged", piece=i + 1), "warn")
             out = part.copy()
         results.append(out)
 
     result = trimesh.util.concatenate(results) if len(results) > 1 else results[0]
     if small:
-        log(f"{small} small piece(s) decimated instead of retopologised (too few triangles for a clean quad field)")
+        log(_t("log.small_pieces", count=small, n=small))
     result = _cleanup(result)
     dev = deviation(mesh, result)
     info = {

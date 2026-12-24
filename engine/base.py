@@ -36,6 +36,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from engine import cut as CUT
+from engine import i18n
+
 # A base of this many mm² holds a print (engine/orient_print.py, the same rule).
 MIN_CONTACT_MM2 = 25.0
 # ...or this share of its outline seen from above, for a model too small to have that
@@ -250,7 +253,7 @@ def measure(mesh, unit_mm: float = 1.0, groups=None) -> dict:
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64)
     if not len(faces) or mm <= 0:
-        raise ValueError("There is no model to measure.")
+        raise ValueError(i18n.t("engine.base.no_model"))
     z = vertices[:, 2]
     low, high = float(z.min()), float(z.max())
     height_mm = (high - low) * mm
@@ -299,32 +302,27 @@ def measure(mesh, unit_mm: float = 1.0, groups=None) -> dict:
 def words(base: dict) -> str:
     """One sentence on how the model stands, for the report and the alert."""
     contact = base["contact_mm2"]
-    area = f"{contact:.1f} mm²" if contact < 10 else f"{contact:.0f} mm²"
+    area = i18n.t("engine.base.area", area=CUT.num(contact, ".1f" if contact < 10 else ".0f"))
     if base.get("loose"):
-        return (f"Its lowest point is a small loose piece, {base['gap_mm']:g} mm tall, below the rest of the model, "
-                "which would print on its own and leave the rest in the air. Remove it under Pieces, then check "
-                "again.")
+        return i18n.t("engine.base.loose", gap=CUT.num(base["gap_mm"]))
     many = base.get("parts", 1) > 1
-    it = "One of its parts" if many and base["uneven"] else "Each part" if many else "It"
+    it = i18n.t("engine.base.it_one_part" if many and base["uneven"] else "engine.base.it_each" if many
+                else "engine.base.it")
     if not base["uneven"]:
-        return (f"{it} stands on {area} of the plate or more, enough to hold it." if many
-                else f"It stands on {area} of the plate, enough to hold it.")
+        return (i18n.t("engine.base.stands_each", it=it, area=area) if many
+                else i18n.t("engine.base.stands", area=area))
     if base.get("tilt_deg") is not None:
-        lead = (f"{it} stands on a flat base of {base['base_mm2']:.0f} mm² that is tilted by {base['tilt_deg']:g}°, "
-                f"so it touches the plate on one side ({area}) and the rest of the base prints in the air.")
+        lead = i18n.t("engine.base.tilted", it=it, base=CUT.num(base["base_mm2"], ".0f"),
+                      tilt=CUT.num(base["tilt_deg"]), area=area)
         if base["flatten_mm"] is not None:
-            return (f"{lead} Cutting {base['flatten_mm']:g} mm off the bottom would level it, on "
-                    f"{base['contact_after_mm2']:.0f} mm².")
+            return i18n.t("engine.base.tilted_cut", lead=lead, cut=CUT.num(base["flatten_mm"]),
+                          after=CUT.num(base["contact_after_mm2"], ".0f"))
         if base.get("level_matrix") is not None:
-            return f"{lead} Turning it {base['tilt_deg']:g}° would set the whole base down on the plate."
-        return f"{lead} Stand it on that face (Stand for printing), or give it a plinth."
+            return i18n.t("engine.base.tilted_turn", lead=lead, tilt=CUT.num(base["tilt_deg"]))
+        return i18n.t("engine.base.tilted_stand", lead=lead)
     if base["max_cut_mm"] < 2 * STEP_MM:
-        return (f"{it} touches the plate on only {area}, so it may come loose or rock while it prints. It is too "
-                "small to cut a flat base off: stand it another way (Stand for printing), or give it a plinth.")
+        return i18n.t("engine.base.small_too_small", it=it, area=area)
     if base["flatten_mm"] is not None:
-        return (f"{it} touches the plate on only {area}, so it may come loose or rock while it prints. "
-                f"Cutting {base['flatten_mm']:g} mm off the bottom would give it a flat base of "
-                f"{base['contact_after_mm2']:.0f} mm².")
-    return (f"{it} touches the plate on only {area}, so it may come loose or rock while it prints, and a flat "
-            f"cut of up to {base['max_cut_mm']:g} mm would not give it enough to stand on. Stand it another "
-            "way (Stand for printing), or give it a plinth.")
+        return i18n.t("engine.base.small_cut", it=it, area=area, cut=CUT.num(base["flatten_mm"]),
+                      after=CUT.num(base["contact_after_mm2"], ".0f"))
+    return i18n.t("engine.base.small_no_cut", it=it, area=area, most=CUT.num(base["max_cut_mm"]))

@@ -24,9 +24,12 @@ detail's edge, and raised or carved details coloured in one step.**
 - **Russian.** About has a Language box: Same as Windows, English or Русский, used from the next
   start. The whole window is in Russian: the toolbar, every card, the dialogs, the Help guide's frame,
   and everything the window itself writes (status lines, buttons, counts with Russian plurals, numbers
-  with a decimal comma). What the engine says (errors, warnings, the readiness verdict, the log) is still
-  English and follows next. The installer speaks Russian too, and asks for a language only when Windows
-  speaks neither.
+  with a decimal comma), and what the engine says too: errors, warnings, the readiness verdict and
+  its reasons, the log, printer comparisons, cut, colour and fur advice. The filament and resin guide
+  is in Russian (all 84 kinds), and its search finds Russian words. AI assistants still get English
+  (they answer in your language themselves), and what goes into files (3MF, slicer settings, reports)
+  stays English. The installer speaks Russian too, and asks for a language only when Windows speaks
+  neither.
 - **Hair all round the shape.** Hair used to grow on one flat side only, in sparse rows, so it looked
   like a few spikes. Now paint the sides of a head, a tail or a mushroom's fringe and the strands go
   straight out from the skin all round it, one line wide and one layer tall, to a thin wall that

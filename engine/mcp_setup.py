@@ -16,6 +16,8 @@ import shutil
 import subprocess
 import sys
 
+from engine import i18n
+
 SERVER_NAME = "meshwright"
 CONFIG_NAME = "claude_desktop_config.json"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,9 +34,7 @@ def server_command() -> dict:
         if os.path.basename(python).lower() == "pythonw.exe" and os.path.isfile(windowless):
             python = windowless
     ready = importlib.util.find_spec("mcp") is not None
-    problem = None if ready else (
-        "The MCP package is not installed, so assistants cannot start Meshwright yet. "
-        f'Run install.bat again, or run:  "{python}" -m pip install "mcp>=2"')
+    problem = None if ready else i18n.t("engine.mcp_setup.no_package", python=python)
     return {"command": python, "args": [os.path.join(ROOT, "mcp_server.py")], "ready": ready, "problem": problem}
 
 
@@ -73,9 +73,7 @@ def add_to_claude_desktop(paths: list[str] | None = None, cmd: dict | None = Non
         return {"success": False, "error": cmd["problem"]}
     paths = desktop_config_paths() if paths is None else paths
     if not paths:
-        return {"success": False, "error": (
-            "Claude Desktop was not found on this PC. Install it from claude.ai/download and open it once, "
-            "then try again. For another AI app, copy the lines shown here into its MCP settings.")}
+        return {"success": False, "error": i18n.t("engine.mcp_setup.no_claude")}
     entry = {"command": cmd["command"], "args": list(cmd["args"])}
     written, unchanged, failed = [], [], []
     for path in paths:
@@ -86,12 +84,12 @@ def add_to_claude_desktop(paths: list[str] | None = None, cmd: dict | None = Non
                     text = fh.read()
                 data = json.loads(text) if text.strip() else {}
                 if not isinstance(data, dict):
-                    raise ValueError("it does not hold settings")
+                    raise ValueError(i18n.t("engine.mcp_setup.not_settings"))
             servers = data.get("mcpServers")
             if servers is None:
                 servers = data["mcpServers"] = {}
             elif not isinstance(servers, dict):
-                raise ValueError("its list of MCP servers is not in the expected form")
+                raise ValueError(i18n.t("engine.mcp_setup.odd_servers"))
             if servers.get(SERVER_NAME) == entry:
                 unchanged.append(path)
                 continue
@@ -107,10 +105,6 @@ def add_to_claude_desktop(paths: list[str] | None = None, cmd: dict | None = Non
         except (OSError, ValueError) as why:
             failed.append(f"{path}: {why}")
     if failed and not (written or unchanged):
-        return {"success": False, "error": (
-            "Claude Desktop's settings could not be changed, so they were left exactly as they were ("
-            + "; ".join(failed) + "). Open Claude Desktop > Settings > Developer > Edit Config and paste "
-            "the lines shown here instead.")}
+        return {"success": False, "error": i18n.t("engine.mcp_setup.not_changed", why="; ".join(failed))}
     return {"success": True, "written": written, "unchanged": unchanged, "failed": failed,
-            "next": "Quit Claude Desktop completely (right-click its icon by the clock > Quit) and open it again. "
-                    "Meshwright then appears in its list of connectors."}
+            "next": i18n.t("engine.mcp_setup.next")}

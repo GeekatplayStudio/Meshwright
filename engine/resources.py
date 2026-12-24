@@ -38,6 +38,8 @@ import re
 import threading
 import time
 
+from engine import i18n
+
 GIB = 1024 ** 3
 
 # A card with less dedicated memory than this is integrated graphics that borrows
@@ -59,11 +61,21 @@ _PROCESS_INSTANCE = re.compile(
     r"^pid_(\d+)_luid_(0x[0-9a-f]+)_(0x[0-9a-f]+)_phys_(\d+)(?:_eng_(\d+)_engtype_(.*))?$", re.IGNORECASE)
 _ADAPTER_INSTANCE = re.compile(r"^luid_(0x[0-9a-f]+)_(0x[0-9a-f]+)_phys_(\d+)$", re.IGNORECASE)
 
-NO_GPU_COUNTERS = ("Windows is not reporting graphics card use on this computer. This is normal "
-                   "over Remote Desktop and with some older graphics drivers.")
-NOT_WINDOWS = "Only measured on Windows."
-NO_PSUTIL = ("A part of Meshwright that measures this is missing (psutil). "
-             "Run install.bat again to put it back.")
+# The reasons a measurement is not available: NO_GPU_COUNTERS, NOT_WINDOWS, NO_PSUTIL.
+# Looked up when used (module __getattr__), so they are in the language of that moment,
+# not of whenever this module happened to be imported.
+_REASONS = {"NO_GPU_COUNTERS": "engine.resources.no_gpu_counters", "NOT_WINDOWS": "engine.resources.not_windows",
+            "NO_PSUTIL": "engine.resources.no_psutil"}
+
+
+def _reason(name: str) -> str:
+    return i18n.t(_REASONS[name])
+
+
+def __getattr__(name):
+    if name in _REASONS:
+        return _reason(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class Unavailable(Exception):
@@ -93,14 +105,14 @@ class PdhReader:
 
     def __init__(self):
         if os.name != "nt":
-            raise Unavailable(NOT_WINDOWS)
+            raise Unavailable(_reason("NOT_WINDOWS"))
         import ctypes
         from ctypes import wintypes
         self._ct, self._wt = ctypes, wintypes
         try:
             self._pdh = ctypes.WinDLL("pdh.dll")
         except OSError as exc:
-            raise Unavailable("Windows performance counters could not be opened.") from exc
+            raise Unavailable(i18n.t("engine.resources.no_counters")) from exc
 
         class _Fmt(ctypes.Structure):
             _fields_ = [("CStatus", wintypes.DWORD), ("doubleValue", ctypes.c_double)]
@@ -135,24 +147,24 @@ class PdhReader:
         query = ct.c_void_p()
         status = self._pdh.PdhOpenQueryW(None, 0, ct.byref(query))
         if status:
-            raise Unavailable("Windows performance counters could not be opened.")
+            raise Unavailable(i18n.t("engine.resources.no_counters"))
         counters = {}
         for key, path in PATHS.items():
             handle = ct.c_void_p()
             status = self._pdh.PdhAddEnglishCounterW(query, path, 0, ct.byref(handle))
             if status:
                 self._pdh.PdhCloseQuery(query)
-                raise Unavailable(NO_GPU_COUNTERS)
+                raise Unavailable(_reason("NO_GPU_COUNTERS"))
             counters[key] = handle
         self._query, self._counters = query, counters
         self._pdh.PdhCollectQueryData(query)
 
     def read(self) -> dict:
         if self._query is None:
-            raise Unavailable(NO_GPU_COUNTERS)
+            raise Unavailable(_reason("NO_GPU_COUNTERS"))
         status = self._pdh.PdhCollectQueryData(self._query)
         if status and status != self.PDH_NO_DATA:
-            raise Unavailable(NO_GPU_COUNTERS)
+            raise Unavailable(_reason("NO_GPU_COUNTERS"))
         return {key: self._array(handle) for key, handle in self._counters.items()}
 
     def _array(self, handle) -> list:
@@ -293,7 +305,7 @@ def gpu_summary(raw: dict, ours, adapters: list) -> dict:
             card_used[luid_key(int(m.group(1), 16), int(m.group(2), 16))] += value
 
     if not engine_all and not card_used and not memory_ours:
-        return {"available": False, "reason": NO_GPU_COUNTERS}
+        return {"available": False, "reason": _reason("NO_GPU_COUNTERS")}
 
     by_luid = {a["luid"]: a for a in adapters or []}
     hardware = [a for a in adapters or [] if not a.get("software")]
@@ -344,7 +356,7 @@ class GpuSampler:
         except Unavailable as exc:
             self.reason = str(exc)
         except Exception:
-            self.reason = NO_GPU_COUNTERS
+            self.reason = _reason("NO_GPU_COUNTERS")
         self._opened = clock()
 
     def adapters(self) -> list:
@@ -357,13 +369,13 @@ class GpuSampler:
 
     def sample(self, pids, tree_changed: bool = False) -> dict:
         if self.reader is None:
-            return {"available": False, "reason": self.reason or NO_GPU_COUNTERS}
+            return {"available": False, "reason": self.reason or _reason("NO_GPU_COUNTERS")}
         try:
             raw = self.reader.read()
             self._failures = 0
         except Exception as exc:
             self._failures += 1
-            reason = str(exc) if isinstance(exc, Unavailable) else NO_GPU_COUNTERS
+            reason = str(exc) if isinstance(exc, Unavailable) else _reason("NO_GPU_COUNTERS")
             if self._failures >= self.GIVE_UP_AFTER:
                 self.close()
                 self.reason = reason
@@ -401,7 +413,7 @@ class ProcessTree:
             try:
                 import psutil as psutil_module
             except ImportError as exc:
-                raise Unavailable(NO_PSUTIL) from exc
+                raise Unavailable(_reason("NO_PSUTIL")) from exc
         self.ps = psutil_module
         self._clock = clock
         self.root = psutil_module.Process(root_pid or os.getpid())
@@ -715,7 +727,7 @@ class ResourceMonitor:
                 self._publish_error(str(exc))
             except Exception:
                 tree = None
-                self._publish_error("Meshwright could not measure its own processes.")
+                self._publish_error(i18n.t("engine.resources.no_processes"))
             gpu = self._gpu_factory()
             self._wake.wait(self.FIRST_S)
             self._wake.clear()

@@ -27,8 +27,13 @@ const CMYWK = [
 const palette = n => Array.from({ length: n }, (_, i) => ({ slot: i + 1, hex: '#808080', name: 'grey', share: 1 / n }));
 const fullPaint = (n, inks = CMYWK) => ({ mode: 'full', palette: palette(n), inks });
 const filamentPaint = n => ({ mode: 'families', palette: palette(n) });
-const REFUSAL = 'This model has 41 colours, more than the 32 filaments a 3MF can hold. Use Export full colour '
-    + 'under Full colour to print them by mixing, or reduce the colours to 32 or fewer.';
+// The engine's refusal as the window gets it: known by its code and its numbers, since its
+// words are in the person's language.
+const REFUSAL = {
+    error: 'This model has 41 colours, more than the 32 filaments a 3MF can hold. Use Export full colour '
+        + 'under Full colour to print them by mixing, or reduce the colours to 32 or fewer.',
+    code: 'engine.service.too_many_filaments', params: { colours: 41, most: 32 },
+};
 const ids = ask => plain(ask.actions).map(a => a.id);
 const primary = ask => plain(ask.actions).filter(a => a.primary).map(a => a.id);
 
@@ -94,22 +99,30 @@ test('other formats never ask: OBJ keeps the colours as it did, STL and the rest
 });
 
 test('the engine refusing a 3MF asks the same question, with its own count', () => {
-    const ask = logic.exportAsk({ format: '3mf', paint: fullPaint(41), error: REFUSAL });
+    const ask = logic.exportAsk({ format: '3mf', paint: fullPaint(41), ...REFUSAL });
     assert.deepEqual(plain(ask), plain(logic.exportAsk({ format: '3mf', paint: fullPaint(41) })));
     // The panel had not caught up with the paint: the engine's numbers are used.
-    const blind = logic.exportAsk({ format: '3mf', paint: null, error: REFUSAL });
+    const blind = logic.exportAsk({ format: '3mf', paint: null, ...REFUSAL });
     assert.equal(blind.ask, true);
     assert.equal(blind.kind, 'full');
     assert.equal(blind.colours, 41);
     assert.deepEqual(ids(blind), ['full', 'reduce', 'cancel']);
     assert.match(blind.body[0], /41 colours, each mixed from your filaments\.$/, 'no inks named when none are known');
     // A paint the panel knows is not full colour: reduce only.
-    assert.deepEqual(ids(logic.exportAsk({ format: '3mf', paint: filamentPaint(41), error: REFUSAL })), ['reduce', 'cancel']);
+    assert.deepEqual(ids(logic.exportAsk({ format: '3mf', paint: filamentPaint(41), ...REFUSAL })), ['reduce', 'cancel']);
+    // engine/service.py's own id for it, with the count as its plural message names it.
+    const asIds = logic.exportAsk({ format: '3mf', paint: null, error: REFUSAL.error,
+        code: 'engine.service.export.too_many_colours', params: { count: 41, n: 41, most: 32 } });
+    assert.deepEqual(plain(asIds), plain(blind));
 });
 
 test('any other failure is not this question: it is shown as the engine said it', () => {
     assert.equal(logic.exportAsk({ format: '3mf', paint: fullPaint(41), error: 'The disk is full.' }).ask, false);
     assert.equal(logic.exportAsk({ format: '3mf', paint: fullPaint(8), error: 'Permission denied' }).ask, false);
+    // Another refusal with a code of its own, and the same words in another language: not this question.
+    assert.equal(logic.exportAsk({ format: '3mf', paint: fullPaint(41), error: 'x', code: 'engine.service.no_colours' }).ask, false);
+    assert.equal(logic.exportAsk({ format: '3mf', paint: fullPaint(8), error: REFUSAL.error }).ask, false,
+        'the words alone are not the refusal');
 });
 
 test('the filaments are named as the paint has them', () => {
@@ -134,7 +147,7 @@ test('Export asks before sending a 3MF, and again when the engine refuses', () =
     const fn = app.slice(app.indexOf('async function exportFile('), app.indexOf("$('btnExport').addEventListener('click'"));
     assert.ok(fn.length > 0, 'exportFile is wired to the button');
     assert.ok(fn.indexOf('colourExportAsk(format)') < fn.indexOf('export_model_file'), 'asked before the engine is');
-    assert.match(fn, /colourExportAsk\(format, res\.error\)/, 'the refusal brings up the same question');
+    assert.match(fn, /colourExportAsk\(format, res\)/, 'the refusal brings up the same question, by its code');
     assert.match(app, /plain: \(\) => exportFile\(true\)/, 'Save a plain 3MF does not ask again');
     assert.match(app, /focus: !!a\.primary/, 'the primary button takes the keyboard');
 });

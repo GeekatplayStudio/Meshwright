@@ -46,6 +46,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from engine import filament_colours as FC
+from engine import i18n
 
 # A block of vertices or triangles is read in pieces of about this size, so the
 # Python lists a regular expression returns never hold more than a few hundred
@@ -134,7 +135,7 @@ def _root_model(archive) -> str:
     for low, real in archive.names.items():
         if "3d/3dmodel.model" in low:
             return real
-    raise Unsupported("the package has no 3D model part")
+    raise Unsupported(i18n.t("engine.threemf.no_model_part"))
 
 
 # --------------------------------------------------------------------------- mesh bodies
@@ -155,12 +156,12 @@ def _block(data, start, end, prefix, name):
         return None
     head = data.find(b">", at, end)
     if head < 0:
-        raise Unsupported(f"an unfinished <{name.decode()}> tag")
+        raise Unsupported(i18n.t("engine.threemf.unfinished_tag", tag=name.decode()))
     if data[head - 1] == 0x2F:                        # <triangles/>: present and empty
         return head + 1, head + 1
     stop = data.find(b"</" + prefix + name + b">", head, end)
     if stop < 0:
-        raise Unsupported(f"<{name.decode()}> is never closed")
+        raise Unsupported(i18n.t("engine.threemf.never_closed", tag=name.decode()))
     return head + 1, stop
 
 
@@ -195,7 +196,7 @@ def _rows(data, start, end, tag, names, dtype):
         for lo, hi in _chunks(data, start, end):
             found = single.findall(data, lo, hi)
             if len(found) != data.count(tag, lo, hi):
-                raise Unsupported(f"some <{tag[1:].decode()}> elements lack '{name.decode()}'")
+                raise Unsupported(i18n.t("engine.threemf.lacking", tag=tag[1:].decode(), name=name.decode()))
             parts.append(np.array(found, dtype=np.bytes_).astype(dtype) if found
                          else np.zeros(0, dtype=dtype))
         columns.append(np.concatenate(parts))
@@ -230,7 +231,7 @@ def _extras(data, start, end, tag, count):
                                      dtype=np.int32, count=len(found)))
         codes = np.concatenate(codes) if codes else np.zeros(0, dtype=np.int32)
         if len(codes) != count:
-            raise Unsupported("the triangles could not be matched to their attributes")
+            raise Unsupported(i18n.t("engine.threemf.unmatched"))
         if len(table) > 1:
             out[name.decode()] = (codes, list(table))
     return out
@@ -248,7 +249,7 @@ def _read_mesh(data, start, end, prefix):
     # an XML parser would skip it. No writer puts comments in a mesh; if one does,
     # trimesh reads that file.
     if data.find(b"<!--", start, end) >= 0:
-        raise Unsupported("a mesh with comments inside it")
+        raise Unsupported(i18n.t("engine.threemf.comments"))
     vertices_at = _block(data, start, end, prefix, b"vertices")
     triangles_at = _block(data, start, end, prefix, b"triangles")
     if vertices_at is None or triangles_at is None:
@@ -257,7 +258,7 @@ def _read_mesh(data, start, end, prefix):
     tag = b"<" + prefix + b"triangle"
     faces = _rows(data, *triangles_at, tag, (b"v1", b"v2", b"v3"), np.int64)
     if len(faces) and (faces.min() < 0 or faces.max() >= len(vertices)):
-        raise Unsupported("a triangle names a corner that is not in the file")
+        raise Unsupported(i18n.t("engine.threemf.bad_corner"))
     return _Mesh(vertices, faces, _extras(data, *triangles_at, tag, len(faces)) if len(faces) else {})
 
 
@@ -287,7 +288,7 @@ def _transform(text) -> np.ndarray:
     if text is not None:
         values = np.array(str(text).split(), dtype=np.float64)
         if values.shape != (12,) or not np.isfinite(values).all():
-            raise Unsupported(f"a transform that is not twelve numbers: {text!r}")
+            raise Unsupported(i18n.t("engine.threemf.bad_transform", text=repr(text)))
         matrix[:3, :4] = values.reshape(4, 3).T
     return matrix
 
@@ -322,7 +323,7 @@ def _read_part(data: bytes) -> _Part:
 
     head = _ROOT_TAG.search(data, 0, min(len(data), 1 << 20))
     if head is None:
-        raise Unsupported("no <model> element at the top of the file")
+        raise Unsupported(i18n.t("engine.threemf.no_model"))
     prefix = (head.group(1) + b":") if head.group(1) else b""
 
     # Cut every mesh body out, keeping its opening and closing tags, so that what
@@ -340,7 +341,7 @@ def _read_part(data: bytes) -> _Part:
             continue
         head_end = data.find(b">", at)
         if head_end < 0:
-            raise Unsupported("an unfinished <mesh> tag")
+            raise Unsupported(i18n.t("engine.threemf.unfinished_tag", tag="mesh"))
         if data[head_end - 1] == 0x2F:
             pieces.append(data[pos:head_end + 1])
             spans.append((head_end + 1, head_end + 1))
@@ -348,7 +349,7 @@ def _read_part(data: bytes) -> _Part:
             continue
         stop = data.find(closing, head_end)
         if stop < 0:
-            raise Unsupported("a <mesh> that is never closed")
+            raise Unsupported(i18n.t("engine.threemf.mesh_open"))
         pieces.append(data[pos:head_end + 1])
         spans.append((head_end + 1, stop))
         pos = stop
@@ -357,17 +358,17 @@ def _read_part(data: bytes) -> _Part:
     try:
         root = etree.fromstring(b"".join(pieces), _xml_parser())
     except etree.XMLSyntaxError as why:
-        raise Unsupported(f"the model description is not well-formed XML ({why})") from None
+        raise Unsupported(i18n.t("engine.threemf.bad_xml", why=why)) from None
     core = etree.QName(root).namespace
     if etree.QName(root).localname != "model" or (root.prefix or "") != prefix.decode().rstrip(":"):
-        raise Unsupported("the top element is not the model it appeared to be")
+        raise Unsupported(i18n.t("engine.threemf.top_not_model"))
 
     def q(name):
         return f"{{{core}}}{name}" if core else name
 
     meshes = list(root.iter(q("mesh")))
     if len(meshes) != len(spans) or any(len(m) for m in meshes):
-        raise Unsupported("the meshes could not be told apart from the rest of the document")
+        raise Unsupported(i18n.t("engine.threemf.meshes_apart"))
     body = {element: span for element, span in zip(meshes, spans)}
 
     part = _Part()
@@ -449,13 +450,13 @@ def paint_state(code, prusa: bool = False) -> int:
     def take():
         nonlocal at
         if at >= len(nibbles):
-            raise ValueError(f"paint code {text!r} ends too soon")
+            raise ValueError(i18n.t("engine.threemf.paint_short", code=repr(text)))
         at += 1
         return nibbles[at - 1]
 
     def node(share, depth):
         if depth > 32:
-            raise ValueError(f"paint code {text!r} is nested too deeply")
+            raise ValueError(i18n.t("engine.threemf.paint_deep", code=repr(text)))
         first = take()
         split = first & 0b11
         if split:
@@ -494,7 +495,7 @@ def _column(extras, name, decode):
 def _index(value):
     number = int(value)
     if number < 0:
-        raise ValueError(f"a negative property index: {number}")
+        raise ValueError(i18n.t("engine.threemf.negative_index", number=number))
     return number
 
 
@@ -700,7 +701,7 @@ def _instances(archive, root_name, items=None):
         if name not in parts:
             data = archive.read(name)
             if data is None:
-                raise Unsupported(f"the model refers to '{name}', which is not in the file")
+                raise Unsupported(i18n.t("engine.threemf.missing_part", name=name))
             parts[name] = _read_part(data)
         return parts[name]
 
@@ -708,7 +709,7 @@ def _instances(archive, root_name, items=None):
 
     def visit(name, key, matrix, build_id, depth):
         if depth > 32:
-            raise Unsupported("components refer to each other in a loop")
+            raise Unsupported(i18n.t("engine.threemf.loop"))
         obj = part(name).objects.get(key)
         if obj is None:
             return                                  # trimesh skips an undefined object too
@@ -717,7 +718,7 @@ def _instances(archive, root_name, items=None):
         for child, path, transform in obj.components:
             child_part = archive.find(path) if path else name
             if child_part is None:
-                raise Unsupported(f"a component refers to '{path}', which is not in the file")
+                raise Unsupported(i18n.t("engine.threemf.missing_component", name=path))
             visit(child_part, child, matrix @ transform, build_id, depth + 1)
 
     seen_labels = {}
@@ -725,7 +726,7 @@ def _instances(archive, root_name, items=None):
     for key, path, transform in part(root_name).build:
         start = archive.find(path) if path else root_name
         if start is None:
-            raise Unsupported(f"a build item refers to '{path}', which is not in the file")
+            raise Unsupported(i18n.t("engine.threemf.missing_item", name=path))
         first = len(placed)
         visit(start, key, transform, key, 0)
         if items is not None:
@@ -862,19 +863,15 @@ def _colours(placed, parts, archive):
                 colour = FC.hex_to_rgb(STAND_IN_FILAMENTS[(number - 1) % len(STAND_IN_FILAMENTS)])
             table[number] = colour
         rgb = table[numbers]
-        where = {"project": "the colours of the slicer project's filaments",
-                 "meshwright": "the filament colours Meshwright saved with it"}.get(origin)
-        count = f"{len(used)} filament{'s' if len(used) != 1 else ''}"
+        where = i18n.t(f"engine.threemf.where_{origin}") if origin in ("project", "meshwright") else None
+        count = len(used)
         if stand_in and not where:
-            note = (f"This 3MF says which of {count} prints each triangle, but not what colour "
-                    "the filaments are, so each is shown in a stand-in colour of its own. Pick "
-                    "the real colours when you set up the filaments.")
+            note = i18n.t("engine.threemf.note_stand_ins", count=count)
         elif stand_in:
             listed = ", ".join(str(n) for n in stand_in)
-            note = (f"{count} from the 3MF, shown in {where}. Filament {listed} is not listed "
-                    "there, so it is shown in a stand-in colour.")
+            note = i18n.t("engine.threemf.note_some_stand_in", count=count, where=where, listed=listed)
         else:
-            note = f"{count} from the 3MF, shown in {where}."
+            note = i18n.t("engine.threemf.note_filaments", count=count, where=where)
         return rgb, note
 
     pieces, knowns = [], []
@@ -885,11 +882,10 @@ def _colours(placed, parts, archive):
     rgb, known = np.concatenate(pieces), np.concatenate(knowns)
     if not known.any():
         return None, None
-    note = "Colours from the 3MF's own materials."
+    note = i18n.t("engine.threemf.note_materials")
     if not known.all():
         rgb[~known] = FC.hex_to_rgb(NO_COLOUR)
-        note += (f" {int((~known).sum()):,} triangles have no colour of their own in the file "
-                 "(or only a texture, which is not read), so they are shown grey.")
+        note += i18n.t("engine.threemf.note_grey", triangles=i18n.number(int((~known).sum())))
     return rgb, note
 
 
@@ -919,10 +915,10 @@ def read(path: str, log=None, keep=None) -> Read3mf:
             wanted = {str(name) for name in keep}
             chosen = [placed[i] for label, first, end in items if label in wanted for i in range(first, end)]
             if not chosen:
-                raise NotInFile("None of the chosen objects are in this file.")
+                raise NotInFile(i18n.t("engine.threemf.none_chosen"))
             placed = chosen
         if not placed:
-            raise Unsupported("the build places no geometry")
+            raise Unsupported(i18n.t("engine.threemf.empty_build"))
 
         vertices, faces, offset = [], [], 0
         for _, obj, matrix, _ in placed:
@@ -942,8 +938,7 @@ def read(path: str, log=None, keep=None) -> Read3mf:
             before = sum(len(x) for x in vertices[:own[0]])
             return Read3mf(np.ascontiguousarray(vertices[own[0]], dtype=np.float64),
                            np.ascontiguousarray(faces[own[0]][:own[1]] - before, dtype=np.int64), None,
-                           "This 3MF holds a model in skins for several filaments. It is opened as the one whole "
-                           "model they were made from; Skins and inside makes them again.")
+                           i18n.t("engine.threemf.note_skins"))
         vertices = np.ascontiguousarray(np.concatenate(vertices), dtype=np.float64)
         faces = np.ascontiguousarray(np.concatenate(faces), dtype=np.int64)
         surface = None
@@ -961,7 +956,7 @@ def read(path: str, log=None, keep=None) -> Read3mf:
         try:
             rgb, note = _colours(placed, parts, archive)
         except Exception as why:
-            log(f"The colours in this 3MF could not be read ({why}). The model opens without them.", "warn")
+            log(i18n.t("engine.threemf.colours_failed", why=why), "warn")
             rgb, note = None, None
         if surface is not None:
             faces = faces[surface]

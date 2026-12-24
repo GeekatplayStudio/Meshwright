@@ -12,7 +12,7 @@ import numpy as np
 import trimesh
 from PIL import Image
 
-from engine import atomic_file, axes
+from engine import atomic_file, axes, i18n
 
 from . import uv_channel as UV
 from .seam_fixer import DEFAULT_PADDING_PX, dilate_map_set
@@ -149,7 +149,7 @@ class MaterialManager:
         """
         scan_dir = input_dir or self.last_export_dir
         if not scan_dir or not os.path.isdir(scan_dir):
-            raise FileNotFoundError(f"Texture directory not found: {scan_dir}")
+            raise FileNotFoundError(i18n.t("engine.texture.material_manager.no_folder", folder=scan_dir))
 
         reloaded = []
         for file in os.listdir(scan_dir):
@@ -244,7 +244,7 @@ class MaterialManager:
         which is the only place a glTF needs that form.
         """
         if not UV.is_valid(mesh, corner_uv):
-            raise ValueError("This model has no UV coordinates yet. Run Unwrap UVs first.")
+            raise ValueError(i18n.t("engine.texture.material_manager.no_uv"))
 
         # Pad the gutters before embedding: a baked GLB is what other people open,
         # and seam fringes are far harder to explain than to prevent.

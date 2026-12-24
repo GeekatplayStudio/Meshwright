@@ -207,11 +207,11 @@
         rows(flow, ctx = {}) {
             const steps = (flow && Array.isArray(flow.steps)) ? flow.steps : [];
             // A size that is plainly wrong: the measuring steps after it were skipped for
-            // that, not because nothing was needed.
+            // that, not because nothing was needed (the engine marks each such step's `reason`).
             const sizeWrong = steps.some(s => s.id === 'scale' && s.status === 'advice');
             return steps.map(step => {
                 const unmeasured = step.status === 'skipped' && ['walls', 'check', 'cost'].includes(step.id)
-                    && (sizeWrong || /^Not measured/.test(String(step.detail || '')));
+                    && (sizeWrong || step.reason === 'size_wrong');
                 const known = unmeasured ? STATUS.unmeasured : (STATUS[step.status] || STATUS.failed);
                 const row = {
                     id: step.id, title: step.title || titleOf(step.id), status: step.status,

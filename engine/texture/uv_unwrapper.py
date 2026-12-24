@@ -26,6 +26,7 @@ import numpy as np
 import trimesh
 from PIL import Image, ImageDraw
 
+from engine import i18n
 from engine.runtime import FROZEN, subprocess_flags, worker_argv
 
 from . import uv_patches as PATCH
@@ -81,20 +82,16 @@ def _run_worker(vertices, faces, groups):
                                   capture_output=True, timeout=UNWRAP_TIMEOUT_S, check=False,
                                   **subprocess_flags())
         except subprocess.TimeoutExpired:
-            raise UnwrapError(
-                f"Unwrapping this model ({len(faces):,} faces) took longer than "
-                f"{UNWRAP_TIMEOUT_S // 60} minutes and was stopped. Reduce the model first, "
-                "then unwrap — the layout will be the same shape and far quicker.") from None
+            raise UnwrapError(i18n.t("engine.texture.uv_unwrapper.too_slow", faces=_whole(len(faces)),
+                                     minutes=UNWRAP_TIMEOUT_S // 60)) from None
         except (OSError, ValueError) as exc:
             return _run_in_process(vertices, faces, groups, note=str(exc))
 
         if proc.returncode != 0 or not os.path.exists(out_path):
             detail = (proc.stderr or b"").decode("utf-8", "replace").strip().splitlines()
             if detail:
-                raise UnwrapError(f"Unwrapping failed: {detail[-1]}")
-            raise UnwrapError(
-                f"The UV unwrapper stopped unexpectedly on this model ({len(faces):,} faces). "
-                "Reducing the model first usually gets it through.")
+                raise UnwrapError(i18n.t("engine.texture.uv_unwrapper.failed", detail=detail[-1]))
+            raise UnwrapError(i18n.t("engine.texture.uv_unwrapper.stopped", faces=_whole(len(faces))))
 
         # Closed before the clean-up below: an .npz read lazily keeps its file open, and
         # Windows will not delete an open file, which left a folder in %TEMP% per unwrap.
@@ -135,12 +132,18 @@ def _run_in_process(vertices, faces, groups, note=""):
             np.asarray(offsets), np.asarray(charts), (atlas.width, atlas.height))
 
 
+def _whole(n: int) -> str:
+    """A count as f"{n:,}" writes it in English; with a narrow space between thousands in Russian."""
+    text = f"{n:,}"
+    return text.replace(",", "\u00a0") if i18n.language() == "ru" else text
+
+
 # ------------------------------------------------------------------ public API
 def _attempt(vertices, faces, cap):
     """One unwrap at a given patch cap. Returns (corner_uv, stats)."""
     groups = PATCH.split_into_patches(vertices, faces, max_faces=cap)
     if not groups:
-        raise UnwrapError("Cannot unwrap a mesh with no faces.")
+        raise UnwrapError(i18n.t("engine.texture.uv_unwrapper.no_faces"))
 
     uvs, indices, offsets, charts, atlas_size = _run_worker(vertices, faces, groups)
 
@@ -151,7 +154,7 @@ def _attempt(vertices, faces, cap):
         patch_idx = indices[cursor:cursor + len(group)]
         cursor += len(group)
         if len(patch_idx) != len(group):
-            raise UnwrapError("The unwrapper returned a different face count; cannot map UVs back.")
+            raise UnwrapError(i18n.t("engine.texture.uv_unwrapper.count_changed"))
         corner_uv[group] = patch_uv[patch_idx]
 
     stats = {
@@ -179,19 +182,17 @@ def unwrap_corner_uv(mesh: trimesh.Trimesh, max_patch_faces: int = PATCH.DEFAULT
         if FROZEN:
             # Nothing to install: the program ships its own copy, so this means the
             # installation itself is damaged.
-            raise UnwrapError("The UV unwrapper is missing from this copy of Meshwright. "
-                              "Reinstalling Meshwright will restore it.")
-        raise UnwrapError("The UV unwrapper (xatlas) is not installed. "
-                          "Run install.bat again, or: .venv\\Scripts\\python -m pip install xatlas")
+            raise UnwrapError(i18n.t("engine.texture.uv_unwrapper.missing"))
+        raise UnwrapError(i18n.t("engine.texture.uv_unwrapper.not_installed"))
     if len(mesh.faces) == 0:
-        raise UnwrapError("Cannot unwrap a mesh with no faces.")
+        raise UnwrapError(i18n.t("engine.texture.uv_unwrapper.no_faces"))
 
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int32)
 
     cap = int(max_patch_faces)
     best = None                       # (corner_uv, stats) — the least-stretched valid try
-    problem = "no attempt completed"
+    problem = i18n.t("engine.texture.uv_unwrapper.no_attempt")
 
     for attempt in range(MAX_RETRIES + 1):
         corner_uv, stats = _attempt(vertices, faces, cap)
@@ -210,9 +211,7 @@ def unwrap_corner_uv(mesh: trimesh.Trimesh, max_patch_faces: int = PATCH.DEFAULT
         cap = max(PATCH.MIN_PATCH_FACES, cap // 2)
 
     if best is None:
-        raise UnwrapError(
-            f"The UV layout could not be made usable — {problem}. This is a limit of the "
-            "unwrapper on this shape; reducing the model first usually resolves it.")
+        raise UnwrapError(i18n.t("engine.texture.uv_unwrapper.unusable", problem=problem))
 
     corner_uv, stats = best
     stats["faces"] = len(faces)

@@ -16,6 +16,8 @@ import io
 import numpy as np
 from PIL import Image
 
+from engine import i18n
+
 try:
     import cv2
     HAS_CV2 = True
@@ -41,7 +43,7 @@ class SnapshotError(ValueError):
 def camera(view: str):
     """(towards the camera, right, up) unit vectors for a named view."""
     if view not in VIEWS:
-        raise SnapshotError(f"Unknown view '{view}'. Use one of: {', '.join(VIEWS)}.")
+        raise SnapshotError(i18n.t("engine.snapshot.unknown_view", view=view, views=", ".join(VIEWS)))
     az, el = np.radians(VIEWS[view][0]), np.radians(VIEWS[view][1])
     back = np.array([np.sin(az) * np.cos(el), -np.cos(az) * np.cos(el), np.sin(el)])
     forward = -back
@@ -54,12 +56,12 @@ def camera(view: str):
 def render(vertices, faces, face_colours=None, view: str = "iso", size: int = 768) -> Image.Image:
     """Draw the triangles from `view` into a square RGB picture `size` pixels across."""
     if not HAS_CV2:
-        raise SnapshotError("Pictures need OpenCV, which is missing from this installation. Run install.bat again.")
+        raise SnapshotError(i18n.t("engine.snapshot.no_opencv"))
     size = int(min(MAX_SIZE, max(MIN_SIZE, int(size))))
     v = np.asarray(vertices, dtype=np.float64)
     f = np.asarray(faces, dtype=np.int64)
     if len(f) == 0:
-        raise SnapshotError("The model has no faces to draw.")
+        raise SnapshotError(i18n.t("engine.snapshot.no_faces"))
     back, right, up = camera(view)
 
     centre = (v.min(axis=0) + v.max(axis=0)) / 2.0

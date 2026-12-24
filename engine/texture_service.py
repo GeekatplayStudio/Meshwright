@@ -8,6 +8,8 @@ engine/texture/uv_channel.py for why that distinction matters.
 import os
 import time
 
+from engine import colour_words as CW
+from engine import i18n
 from engine import validation as V
 from engine.texture import (
     generate_pbr_material,
@@ -41,26 +43,25 @@ class TextureServiceMixin:
                     "needs_confirm": True,
                     "state_id": st.id,
                     "has_textures": self.materials.has_textures(),
-                    "reason": "This model already has UV coordinates. Unwrapping again "
-                              "replaces them with a new layout, and any texture painted "
-                              "for the old one will no longer line up.",
+                    "reason": i18n.t("engine.texture_service.already_unwrapped"),
                 }
 
             replacing = st.uv is not None
-            with self._job("unwrap", "Unwrapping UV coordinates"):
+            with self._job("unwrap", i18n.t("engine.texture_service.job_unwrap")):
                 corner_uv, stats = unwrap_corner_uv(st.mesh)
 
             if replacing and self.materials.has_textures():
-                self.log("Loaded texture maps preserved as reference for the unfolded UV layout", "info")
+                self.log(i18n.t("engine.texture_service.maps_kept"), "info")
 
             res = self._commit(st.mesh.copy(), "unwrap_uv", detail=stats, guard=False, uv=corner_uv)
-            self.log(f"UV layout: {stats['islands']} island(s), {stats['seam_edges']:,} seam edge(s), "
-                     f"{stats['atlas_size'][0]}×{stats['atlas_size'][1]} atlas", "ok")
+            self.log(i18n.t("engine.texture_service.layout", islands=stats['islands'],
+                            seams=CW.num(stats['seam_edges'], ","),
+                            width=stats['atlas_size'][0], height=stats['atlas_size'][1]), "ok")
             if stats.get("retries"):
-                self.log(f"Re-split {stats['retries']} time(s) to even out the texture density", "info")
+                self.log(i18n.t("engine.texture_service.resplit", times=stats['retries']), "info")
             if not stats.get("even", True):
-                self.log(f"Texture density varies by about {stats['texel_spread']:.1f}× across this model — "
-                         "some areas will look sharper than others. Its shape is hard to flatten.", "warn")
+                self.log(i18n.t("engine.texture_service.uneven", spread=CW.num(stats['texel_spread'], ".1f")),
+                         "warn")
             res["uv_stats"] = stats
             res["uv_layout"] = self.get_uv_layout()
             return res
@@ -71,7 +72,7 @@ class TextureServiceMixin:
                               ao_intensity: float = 1.0, tileable: bool = False) -> dict:
         with self.lock:
             st = self._require()
-            with self._job("pbr_gen", "Generating PBR texture maps"):
+            with self._job("pbr_gen", i18n.t("engine.texture_service.job_pbr")):
                 maps = generate_pbr_material(
                     image_input,
                     normal_strength=normal_strength,
@@ -90,15 +91,16 @@ class TextureServiceMixin:
                 # Without UVs there is nowhere for the maps to land, so unwrap — but
                 # say plainly that the layout is new and the artwork will not match it.
                 if 0 < len(st.mesh.faces) <= AUTO_UNWRAP_MAX_FACES:
-                    self.log("Model has no UV coordinates — unwrapping so the maps have somewhere to land", "warn")
+                    self.log(i18n.t("engine.texture_service.no_uv_unwrapping"), "warn")
                     corner_uv, stats = unwrap_corner_uv(st.mesh)
                     self._commit(st.mesh.copy(), "auto_unwrap", detail=stats, guard=False, uv=corner_uv)
                 else:
-                    self.log(f"Model has no UV coordinates and is too dense to unwrap automatically "
-                             f"({len(st.mesh.faces):,} faces). Use Unwrap UVs first.", "warn")
+                    self.log(i18n.t("engine.texture_service.no_uv_too_dense",
+                                    faces=CW.num(len(st.mesh.faces), ",")), "warn")
 
             state = self.get_texture_state()
-            self.log(f"Generated PBR maps from image ({maps['albedo'].size[0]}x{maps['albedo'].size[1]})", "ok")
+            self.log(i18n.t("engine.texture_service.pbr_made", width=maps['albedo'].size[0],
+                            height=maps['albedo'].size[1]), "ok")
             self._autosave_soon()            # new maps without a new step: the recovery copy follows
             return state
 
@@ -106,7 +108,7 @@ class TextureServiceMixin:
         with self.lock:
             st = self._require()
             res = self.materials.export_texture_pack(output_dir, st.mesh, st.uv)
-            self.log(f"Exported {res['count']} texture files to {output_dir}", "ok")
+            self.log(i18n.t("engine.texture_service.exported", count=res['count'], folder=output_dir), "ok")
             return {"success": True, "result": res}
 
     def reload_texture_pack(self, input_dir: str | None = None) -> dict:
@@ -115,7 +117,8 @@ class TextureServiceMixin:
             before = dict(self.materials.maps)
             res = self.materials.reload_texture_pack(input_dir)
             self._maps_replaced(before)
-            self.log(f"Reloaded textures ({', '.join(res['reloaded_channels'])}) from {res['directory']}", "ok")
+            self.log(i18n.t("engine.texture_service.reloaded", maps=', '.join(res['reloaded_channels']),
+                            folder=res['directory']), "ok")
             state = self.get_texture_state()
             state["reloaded"] = res
             self._autosave_soon()
@@ -163,9 +166,9 @@ class TextureServiceMixin:
         with self.lock:
             st = self._require()
             p = V.output_path(path, ".glb")
-            with self._job("bake_glb", f"Baking PBR materials to {os.path.basename(p)}"):
+            with self._job("bake_glb", i18n.t("engine.texture_service.job_bake", file=os.path.basename(p))):
                 res = self.materials.bake_and_export_glb(st.mesh, p, st.uv)
-            self.log(f"Saved baked GLB ({res['size_mb']} MB) to {p}", "ok")
+            self.log(i18n.t("engine.texture_service.baked", size=CW.num(res['size_mb'], ""), path=p), "ok")
             self.history.append({"operation": "export_glb_baked", "path": p, "time": time.strftime("%H:%M:%S")})
             self._remember_save(p, "glb_baked")
             return res
@@ -191,19 +194,18 @@ class TextureServiceMixin:
                 return mesh, corner_uv
 
             self.materials.set_material_maps(maps)
-            self.log(f"Texture maps found: {', '.join(sorted(maps))}", "ok")
+            self.log(i18n.t("engine.texture_service.maps_found", maps=', '.join(sorted(maps))), "ok")
 
             if corner_uv is None:
                 if 0 < len(mesh.faces) <= AUTO_UNWRAP_MAX_FACES:
-                    self.log("The file has textures but no UV coordinates — unwrapping one", "warn")
+                    self.log(i18n.t("engine.texture_service.file_no_uv"), "warn")
                     corner_uv, stats = unwrap_corner_uv(mesh)
-                    self.log(f"Generated a {stats['islands']}-island layout. It is a new layout, so the "
-                             "texture will not line up with the original artwork.", "warn")
+                    self.log(i18n.t("engine.texture_service.file_new_layout", islands=stats['islands']), "warn")
                 else:
-                    self.log(f"The file has textures but no UV coordinates, and at {len(mesh.faces):,} faces "
-                             "it is too dense to unwrap automatically. Use Unwrap UVs if you want one.", "warn")
+                    self.log(i18n.t("engine.texture_service.file_too_dense", faces=CW.num(len(mesh.faces), ",")),
+                             "warn")
         except Exception as e:
-            self.log(f"Texture detection: {e}", "warn")
+            self.log(i18n.t("engine.texture_service.detect_failed", error=e), "warn")
         finally:
             metadata = getattr(mesh, "metadata", None)
             if isinstance(metadata, dict):

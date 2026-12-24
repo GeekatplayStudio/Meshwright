@@ -40,6 +40,62 @@ class UpdateFailed(Exception):
     """A step failed; the message is meant for the person, not for a developer."""
 
 
+# What this helper says, in English. The Meshwright that starts it puts the same
+# sentences in the person's language into the plan ("words", from its catalogue under
+# engine.update_helper.<key>), because this file may import nothing of Meshwright's own.
+# A sentence the plan does not carry is said in English.
+WORDS = {
+    "bad_name": "The new version contains a file with an unusable name: {name}",
+    "file_for_folder": "The new version has a file where this copy has a folder: {name}. Nothing was changed.",
+    "folder_for_file": "The new version needs a folder where this copy has a file: {name}. Nothing was changed.",
+    "empty": "The downloaded update is empty. Nothing was changed.",
+    "backed_up": "Backed up {count} file(s) to {folder}",
+    "copied": "Copied {count} file(s): {replaced} replaced, {added} new",
+    "not_put_back": "Some files could not be put back:",
+    "rolled_back": "Rolled back: {restored} file(s) restored, {removed} removed",
+    "no_install": "The new version has no install.ps1, so its packages could not be installed.",
+    "installing": "Installing the packages the new version needs (install.ps1 -Update) ...",
+    "package_failed": "The package step could not run: {error}",
+    "package_stopped": "Installing the new version's packages stopped (install.ps1 ended with code {code}). Its own log, with the reason, is {log}. If Claude Desktop or another AI app uses Meshwright, quit it and try again.",
+    "no_restart": "Not restarting: {path} is missing",
+    "restarted": "Started Meshwright again",
+    "starting": "Meshwright update: {old} -> {version}, in {folder}",
+    "not_closed": "Meshwright did not close within two minutes, so nothing was changed. Close it and try the update again.",
+    "closed": "Meshwright has closed",
+    "to_write": "{count} file(s) to write",
+    "updated": "Meshwright was updated to {version}.",
+    "finished": "Update finished",
+    "failed": "FAILED: {reason}",
+    "put_back": "Meshwright was put back to {version}.",
+    "partly_back": "Some files could not be put back; the backup is in {folder}.",
+    "checking_again": "Checking the packages again for {version}",
+    "check_failed": "The package check for {version} failed too: {error}",
+    "packages_mismatch": "Meshwright's files were put back to {version}, but its Python packages may not match them any more. If Meshwright does not start, run install.bat in {folder}.",
+    "not_finished": "The update to {version} did not finish. {reason} {back}",
+    "no_start": "Could not start Meshwright again: {error}",
+    "title": "  Updating Meshwright to {version}",
+    "leave_open": "  Please leave this window open. Meshwright starts again by itself.",
+    "full_log": "  The full log is {log}",
+    "press_enter": "  Press Enter to close this window.",
+}
+_words: dict = {}
+
+
+def use_words(plan: dict) -> None:
+    """Speak the words the plan carries (the person's language), English for any it lacks."""
+    given = plan.get("words") if isinstance(plan, dict) else None
+    _words.clear()
+    if isinstance(given, dict):
+        _words.update({k: v for k, v in given.items() if k in WORDS and isinstance(v, str) and v})
+
+
+def _w(key: str, **values) -> str:
+    text = _words.get(key) or WORDS[key]
+    for name, value in values.items():
+        text = text.replace("{" + name + "}", str(value))
+    return text
+
+
 # ---------------------------------------------------------------- the plan
 def is_protected(rel: str) -> bool:
     """True for a path (relative to the Meshwright folder) the updater must never write."""
@@ -77,23 +133,21 @@ def build_plan(new_dir: str, root: str) -> list:
         for name in sorted(files):
             rel = os.path.relpath(os.path.join(folder, name), new_dir).replace("\\", "/")
             if not _is_safe_rel(rel):
-                raise UpdateFailed(f"The new version contains a file with an unusable name: {rel}")
+                raise UpdateFailed(_w("bad_name", name=rel))
             if is_protected(rel):
                 continue
             target = os.path.join(root, *rel.split("/"))
             if os.path.isdir(target):
-                raise UpdateFailed(f"The new version has a file where this copy has a folder: {rel}. "
-                                   "Nothing was changed.")
+                raise UpdateFailed(_w("file_for_folder", name=rel))
             # A parent that exists as a file would make the copy fail half-way through.
             parent = os.path.dirname(target)
             while len(parent) > len(root):
                 if os.path.isfile(parent):
-                    raise UpdateFailed(f"The new version needs a folder where this copy has a file: "
-                                       f"{os.path.relpath(parent, root)}. Nothing was changed.")
+                    raise UpdateFailed(_w("folder_for_file", name=os.path.relpath(parent, root)))
                 parent = os.path.dirname(parent)
             plan.append(rel)
     if not plan:
-        raise UpdateFailed("The downloaded update is empty. Nothing was changed.")
+        raise UpdateFailed(_w("empty"))
     return plan
 
 
@@ -146,7 +200,7 @@ class Transaction:
                 os.makedirs(os.path.dirname(keep), exist_ok=True)
                 shutil.copy2(target, keep)
                 self.replaced.append(rel)
-        self.log(f"Backed up {len(self.replaced)} file(s) to {self.backup_dir}")
+        self.log(_w("backed_up", count=len(self.replaced), folder=self.backup_dir))
 
     def copy_in(self, new_dir, plan):
         existing = set(self.replaced)
@@ -163,7 +217,7 @@ class Transaction:
             if rel not in existing:
                 self.added.append(rel)      # recorded first, so a half-written one is removed too
             _replace_file(os.path.join(new_dir, *rel.split("/")), target)
-        self.log(f"Copied {len(plan)} file(s): {len(self.replaced)} replaced, {len(self.added)} new")
+        self.log(_w("copied", count=len(plan), replaced=len(self.replaced), added=len(self.added)))
 
     def roll_back(self):
         """Put every replaced file back and remove every added one. Keeps going past errors."""
@@ -186,11 +240,11 @@ class Transaction:
             except OSError:
                 pass        # not empty: something else lives there now, so it stays
         if problems:
-            self.log("Some files could not be put back:")
+            self.log(_w("not_put_back"))
             for line in problems:
                 self.log(f"  {line}")
         else:
-            self.log(f"Rolled back: {len(self.replaced)} file(s) restored, {len(self.added)} removed")
+            self.log(_w("rolled_back", restored=len(self.replaced), removed=len(self.added)))
         return problems
 
 
@@ -229,30 +283,27 @@ def run_package_step(root: str, log=print) -> None:
     """install.ps1 -Update: installs whatever packages the new version needs. Raises UpdateFailed."""
     script = os.path.join(root, "install.ps1")
     if not os.path.isfile(script):
-        raise UpdateFailed("The new version has no install.ps1, so its packages could not be installed.")
-    log("Installing the packages the new version needs (install.ps1 -Update) ...")
+        raise UpdateFailed(_w("no_install"))
+    log(_w("installing"))
     try:
         done = subprocess.run([powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
                                "-Update"], cwd=root, timeout=PACKAGE_STEP_TIMEOUT_S, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise UpdateFailed(f"The package step could not run: {exc}") from exc
+        raise UpdateFailed(_w("package_failed", error=exc)) from exc
     if done.returncode != 0:
-        raise UpdateFailed("Installing the new version's packages stopped "
-                           f"(install.ps1 ended with code {done.returncode}). Its own log, with the reason, "
-                           f"is {os.path.join(root, 'install-log.txt')}. If Claude Desktop or another AI app "
-                           "uses Meshwright, quit it and try again.")
+        raise UpdateFailed(_w("package_stopped", code=done.returncode, log=os.path.join(root, "install-log.txt")))
 
 
 def relaunch(root: str, log=print) -> None:
     """Start Meshwright the way its shortcut does: start.bat, in a console window of its own."""
     start = os.path.join(root, "start.bat")
     if not os.path.isfile(start):
-        log(f"Not restarting: {start} is missing")
+        log(_w("no_restart", path=start))
         return
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
     comspec = os.environ.get("ComSpec", "cmd.exe")
     subprocess.Popen([comspec, "/c", start], cwd=root, creationflags=flags, close_fds=True)
-    log("Started Meshwright again")
+    log(_w("restarted"))
 
 
 # ---------------------------------------------------------------- the whole run
@@ -274,6 +325,7 @@ def run(plan: dict, package_step=None, restart=None, wait=None, say=None) -> dic
     `package_step`, `restart` and `wait` are the three steps that reach outside the folder;
     tests replace them so nothing real is installed or started.
     """
+    use_words(plan)
     root = os.path.abspath(plan["root"])
     new_dir = os.path.abspath(plan["new_dir"])
     log_path = plan.get("log")
@@ -293,7 +345,7 @@ def run(plan: dict, package_step=None, restart=None, wait=None, say=None) -> dic
                 pass
 
     version, old = plan.get("version", "?"), plan.get("from_version", "?")
-    log(f"Meshwright update: {old} -> {version}, in {root}")
+    log(_w("starting", old=old, version=version, folder=root))
     outcome = {"ok": False, "kind": "zip", "version": version, "from_version": old, "log": log_path,
                "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
     tx = None
@@ -301,40 +353,38 @@ def run(plan: dict, package_step=None, restart=None, wait=None, say=None) -> dic
     packages_touched = False
     try:
         if not wait(plan.get("pid") or 0):
-            raise UpdateFailed("Meshwright did not close within two minutes, so nothing was changed. "
-                               "Close it and try the update again.")
+            raise UpdateFailed(_w("not_closed"))
         closed = True
-        log("Meshwright has closed")
+        log(_w("closed"))
         files = build_plan(new_dir, root)
-        log(f"{len(files)} file(s) to write")
+        log(_w("to_write", count=len(files)))
         tx = Transaction(root, os.path.abspath(plan["backup_dir"]), log)
         tx.back_up(files)
         tx.copy_in(new_dir, files)
         if plan.get("package", True):
             packages_touched = True
             package_step(root, log)
-        outcome.update(ok=True, message=f"Meshwright was updated to {version}.")
-        log("Update finished")
+        outcome.update(ok=True, message=_w("updated", version=version))
+        log(_w("finished"))
         shutil.rmtree(plan["backup_dir"], ignore_errors=True)
         shutil.rmtree(new_dir, ignore_errors=True)
     except Exception as exc:                # noqa: BLE001 - whatever happened, the folder goes back as it was
         reason = str(exc) if isinstance(exc, UpdateFailed) else f"{type(exc).__name__}: {exc}"
-        log(f"FAILED: {reason}")
+        log(_w("failed", reason=reason))
         problems = tx.roll_back() if tx is not None else []
-        back = (f"Meshwright was put back to {old}." if not problems else
-                f"Some files could not be put back; the backup is in {plan['backup_dir']}.")
+        back = (_w("put_back", version=old) if not problems else
+                _w("partly_back", folder=plan["backup_dir"]))
         # The files are back, but install.ps1 -Update may already have changed .venv (which
         # is never part of the backup). The old version's own install.ps1 -Update, run now
         # that its files are back, puts the packages it needs right again.
         if packages_touched and not problems:
-            log(f"Checking the packages again for {old}")
+            log(_w("checking_again", version=old))
             try:
                 package_step(root, log)
             except Exception as again:      # noqa: BLE001 - say so plainly; the files are back
-                log(f"The package check for {old} failed too: {again}")
-                back = (f"Meshwright's files were put back to {old}, but its Python packages may not match "
-                        f"them any more. If Meshwright does not start, run install.bat in {root}.")
-        outcome.update(ok=False, message=f"The update to {version} did not finish. {reason} {back}",
+                log(_w("check_failed", version=old, error=again))
+                back = _w("packages_mismatch", version=old, folder=root)
+        outcome.update(ok=False, message=_w("not_finished", version=version, reason=reason, back=back),
                        rolled_back=not problems)
     _write_result(plan.get("result"), outcome)
     # Still running means still open on screen: a second copy would only confuse.
@@ -342,7 +392,7 @@ def run(plan: dict, package_step=None, restart=None, wait=None, say=None) -> dic
         try:
             restart(root, log)
         except Exception as exc:            # noqa: BLE001 - the result is written; say why and stop
-            log(f"Could not start Meshwright again: {exc}")
+            log(_w("no_start", error=exc))
     return outcome
 
 
@@ -352,9 +402,10 @@ def main(argv) -> int:
         return 2
     with open(argv[1], encoding="utf-8") as fh:
         plan = json.load(fh)
+    use_words(plan)
     print("=" * 60)
-    print(f"  Updating Meshwright to {plan.get('version', '')}")
-    print("  Please leave this window open. Meshwright starts again by itself.")
+    print(_w("title", version=plan.get("version", "")))
+    print(_w("leave_open"))
     print("=" * 60)
     outcome = run(plan, say=lambda text: print(f"  {text}", flush=True))
     print()
@@ -363,9 +414,9 @@ def main(argv) -> int:
         time.sleep(3)
         return 0
     print(f"  {outcome['message']}")
-    print(f"  The full log is {plan.get('log')}")
+    print(_w("full_log", log=plan.get("log")))
     try:
-        input("  Press Enter to close this window.")
+        input(_w("press_enter"))
     except (EOFError, OSError):
         pass
     return 1

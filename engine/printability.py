@@ -31,6 +31,7 @@ sliced at all.
 import numpy as np
 import trimesh
 
+from engine import i18n
 from engine.estimation import describe_duration
 
 MAX_LOCATION_POINTS = 400        # what the viewport highlights, as the diagnostics use
@@ -38,6 +39,22 @@ QUICK_LAYERS = 24                # a first answer in a couple of seconds
 THOROUGH_LAYERS = 400            # every layer that matters, for the real answer
 MAX_LAYER_PIXELS = 40_000_000    # a single layer larger than this is not rastered
 MIN_USABLE_LAYERS = 0.6          # below this share of layers readable, refuse to answer
+
+
+def _num(x, digits: int) -> str:
+    """`x` to `digits` decimals: in English exactly as this module always wrote it (no
+    thousands comma, which i18n.number would add), in another language its own way."""
+    return f"{x:.{digits}f}" if i18n.language() == "en" else i18n.number(x, digits)
+
+
+def _share(x: float, digits: int = 0) -> str:
+    """A share (0..1) as a percentage: "12.3%" in English as before, "12,3 %" in Russian."""
+    return f"{x:.{digits}%}" if i18n.language() == "en" else i18n.percent(x * 100.0, digits)
+
+
+def _size(v) -> str:
+    """A length already rounded, as str() writes it ("220.0"), with a decimal comma in Russian."""
+    return str(v) if i18n.language() == "en" else str(v).replace(".", ",")
 
 
 class NotMeasurable(Exception):
@@ -55,8 +72,7 @@ def _raster(section_2d, pixel, margin=4):
     if width < 3 or height < 3:
         return None, None
     if width * height > MAX_LAYER_PIXELS:
-        raise NotMeasurable("This model is too large to check at that printer's resolution. "
-                            "Try a coarser setting, or check a smaller model.")
+        raise NotMeasurable(i18n.t("engine.printability.too_large_coarser"))
     image = np.zeros((height, width), np.uint8)
     # Corners are placed to a sixteenth of a pixel. Rounding them to whole pixels
     # instead snaps a thin blade flat against the face it stands on, and the feature
@@ -99,14 +115,12 @@ def _scan_layers(mesh, profile, layer_count):
     affordable = np.sqrt(footprint / MAX_LAYER_PIXELS) if footprint > 0 else ideal
     pixel = max(ideal, float(affordable))
     if pixel > smallest / 1.5:
-        raise NotMeasurable(
-            "This model is too large to check at that printer's resolution. Check a smaller "
-            "model, or choose a coarser setting.")
+        raise NotMeasurable(i18n.t("engine.printability.too_large_smaller"))
     coarse = pixel > ideal * 1.05
     low, high = float(mesh.bounds[0][2]), float(mesh.bounds[1][2])
     height = high - low
     if height <= 0:
-        raise NotMeasurable("This model is flat — there is nothing to slice.")
+        raise NotMeasurable(i18n.t("engine.printability.flat"))
 
     total_layers = max(1, int(round(height / profile["layer_mm"])))
     wanted = min(layer_count, total_layers)
@@ -190,12 +204,10 @@ def _scan_layers(mesh, profile, layer_count):
                 fragile_area += area
 
     if read == 0:
-        raise NotMeasurable("None of this model's cross-sections could be read. "
-                            "Repair it first, then check it again.")
+        raise NotMeasurable(i18n.t("engine.printability.no_sections"))
     if read / max(1, read + failed) < MIN_USABLE_LAYERS:
-        raise NotMeasurable(
-            f"Only {read} of {read + failed} cross-sections could be read, so any answer would be "
-            "a guess. Repair the model first — open holes and loose pieces are what break slicing.")
+        raise NotMeasurable(i18n.t("engine.printability.few_sections", count=read + failed, read=read,
+                                   total=read + failed))
 
     return {
         "layers_read": read, "layers_failed": failed, "layers_total": total_layers,
@@ -328,7 +340,7 @@ def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
     no state to be measured, that is what comes back.
     """
     if mesh is None or not len(mesh.faces):
-        raise NotMeasurable("There is no model to check.")
+        raise NotMeasurable(i18n.t("engine.printability.no_model"))
 
     # Whether it fits on the plate is settled first, and cheaply. It is the one
     # answer that is always available, and a model too big to print is also the
@@ -348,17 +360,15 @@ def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
 
     doubts = []
     if scan is None:
-        doubts.append("the model is larger than the printer, and too large to check for fine "
-                      "detail at its resolution; scale it to fit and check it again")
+        doubts.append(i18n.t("engine.printability.doubt_oversized"))
     elif scan["coarse"]:
-        doubts.append(f"this model is large, so it was checked at {scan['raster_mm'] * 1000:.0f} µm "
-                      "rather than finer; very small details may be missed")
+        doubts.append(i18n.t("engine.printability.doubt_coarse", microns=f"{scan['raster_mm'] * 1000:.0f}"))
     if confirm is None:
-        doubts.append("the model is not a closed, consistently wound solid, so wall thickness "
-                      "could not be measured a second way")
+        doubts.append(i18n.t("engine.printability.doubt_unwound"))
     if scan and scan["layers_failed"]:
-        doubts.append(f"{scan['layers_failed']} of {scan['layers_read'] + scan['layers_failed']} "
-                      "cross-sections could not be read")
+        doubts.append(i18n.t("engine.printability.doubt_unread", failed=scan['layers_failed'],
+                             count=scan['layers_read'] + scan['layers_failed'],
+                             total=scan['layers_read'] + scan['layers_failed']))
 
     agreed = None
     if confirm is not None and scan is not None:
@@ -373,36 +383,36 @@ def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
         # do not, that is itself the finding, and it is reported rather than hidden.
         sliced_share = scan["missing_share"]
         if abs(agreed["share_of_surface"] - sliced_share) > 0.25:
-            doubts.append(
-                f"the two measurements disagree — slicing finds {sliced_share:.0%} of the model "
-                f"too fine, measuring the walls finds {agreed['share_of_surface']:.0%}")
+            doubts.append(i18n.t("engine.printability.doubt_disagree", sliced=_share(sliced_share),
+                                 walls=_share(agreed['share_of_surface'])))
 
     issues = []
     if scan is not None and (scan["missing_share"] > 0 or len(scan["missing"])):
         issues.append({
             "id": "unprintable_detail", "severity": "critical",
-            "title": f"Detail finer than this printer can make",
-            "detail": (f"{len(scan['missing']):,} places are narrower than {smallest:.3f} mm "
-                       f"({profile['basis']}), which is {scan['missing_share']:.1%} of the model. "
-                       "They will not appear in the print at all."),
+            "title": i18n.t("engine.printability.missing_title"),
+            "detail": i18n.t("engine.printability.missing_detail", count=len(scan['missing']),
+                             n=i18n.number(len(scan['missing'])), mm=_num(smallest, 3),
+                             basis=profile['basis'], share=_share(scan['missing_share'], 1)),
             "count": int(len(scan["missing"])), "location": _locate(scan["missing"]),
         })
     if scan is not None and len(scan["fragile"]):
         issues.append({
             "id": "fragile_detail", "severity": "warning",
-            "title": "Detail thin enough to break",
-            "detail": (f"{len(scan['fragile']):,} places are under {profile['fragile_below_mm']:.3f} mm. "
-                       "They will print, as a single line or column, and snap easily."),
+            "title": i18n.t("engine.printability.fragile_title"),
+            "detail": i18n.t("engine.printability.fragile_detail", count=len(scan['fragile']),
+                             n=i18n.number(len(scan['fragile'])), mm=_num(profile['fragile_below_mm'], 3)),
             "count": int(len(scan["fragile"])), "location": _locate(scan["fragile"]),
         })
 
     if oversized:
         issues.append({
-            "id": "too_big", "severity": "critical", "title": "Larger than the build volume",
-            "detail": (("The largest part is" if fit.get("parts", 1) > 1 else "The model is")
-                       + f" {fit['size_mm'][0]} × {fit['size_mm'][1]} × {fit['size_mm'][2]} mm "
-                       f"and the plate is {fit['build_mm'][0]} × {fit['build_mm'][1]} × {fit['build_mm'][2]} mm. "
-                       f"It would fit at {fit['largest_scale']:.2f}× or smaller."),
+            "id": "too_big", "severity": "critical", "title": i18n.t("engine.printability.too_big_title"),
+            "detail": i18n.t("engine.printability.too_big_part" if fit.get("parts", 1) > 1
+                             else "engine.printability.too_big_model",
+                             size=" × ".join(_size(v) for v in fit['size_mm']),
+                             plate=" × ".join(_size(v) for v in fit['build_mm']),
+                             scale=_num(fit['largest_scale'], 2)),
             "count": 1, "location": None,
         })
 
@@ -416,9 +426,9 @@ def check(mesh: trimesh.Trimesh, profile: dict, thorough: bool = False,
     printable = not any(i["severity"] == "critical" for i in issues)
     return {
         "printer": profile,
-        "verdict": ("Prints as modelled" if printable and not issues else
-                    "Prints, with fragile detail" if printable else
-                    "Some detail will be lost"),
+        "verdict": (i18n.t("engine.printability.verdict_ok") if printable and not issues else
+                    i18n.t("engine.printability.verdict_fragile") if printable else
+                    i18n.t("engine.printability.verdict_lost")),
         "printable": printable,
         "issues": issues,
         "narrowest_mm": scan["narrowest_mm"] if scan else None,

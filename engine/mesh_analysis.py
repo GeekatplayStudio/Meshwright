@@ -9,10 +9,20 @@ import numpy as np
 import trimesh
 from trimesh.grouping import group_rows
 
+from engine import i18n
 from engine.indexing import duplicate_mask, quantise, unique_rows
 from engine.orientation import bodies as body_labels, inside_out_bodies, wrong_way_faces
 
 MAX_LOCATION_POINTS = 1500
+
+
+def _t(key: str, **params) -> str:
+    return i18n.t(f"engine.analysis.{key}", **params)
+
+
+def _int(n) -> str:
+    """A count as the English has always written it here (no thousands comma); grouped in another language."""
+    return str(n) if i18n.language() == "en" else i18n.number(n)
 
 
 def _boundary_loops(mesh: trimesh.Trimesh, boundary_idx=None) -> int:
@@ -173,10 +183,10 @@ def analyze_mesh(mesh: trimesh.Trimesh, file_path: str = "", topo=None) -> dict:
     if f_count == 0:
         return {
             "stats": {"filename": os.path.basename(file_path), "vertex_count": v_count, "face_count": 0},
-            "issues": [{"id": "empty", "severity": "critical", "title": "No geometry",
-                        "detail": "The file contains no triangles.", "count": 0}],
+            "issues": [{"id": "empty", "severity": "critical", "title": _t("empty_title"),
+                        "detail": _t("empty_detail"), "count": 0}],
             "score": 0,
-            "verdict": "Nothing to print",
+            "verdict": _t("verdict_nothing"),
         }
 
     if topo is None or topo["faces"] != f_count or topo["vertices"] != v_count:
@@ -305,62 +315,57 @@ def analyze_mesh(mesh: trimesh.Trimesh, file_path: str = "", topo=None) -> dict:
                        "count": int(count), "location": location})
 
     if holes or boundary_edges:
-        add("holes", "critical", f"{holes} open hole{'s' if holes != 1 else ''}",
-            f"{boundary_edges} boundary edges are not shared by two faces. Slicers cannot tell inside from outside.", holes,
+        add("holes", "critical", _t("holes_title", count=holes, n=_int(holes)),
+            _t("holes_detail", count=boundary_edges, n=_int(boundary_edges)), holes,
             locate(mesh.vertices[boundary_verts]))
     if nonmanifold_edges:
-        add("nonmanifold", "critical", "Non-manifold edges",
-            f"{nonmanifold_edges} edges are shared by three or more faces. These create ambiguous solids.", nonmanifold_edges,
+        add("nonmanifold", "critical", _t("nonmanifold_title"),
+            _t("nonmanifold_detail", count=nonmanifold_edges, n=_int(nonmanifold_edges)), nonmanifold_edges,
             locate(mesh.vertices[nm_verts]))
     if not is_winding and f_count > 0:
         if turned_faces:
-            add("winding", "warning", f"{turned_faces:,} face{'s' if turned_faces != 1 else ''} turned the wrong way",
-                "These faces point the opposite way to the faces around them, so the slicer cannot tell "
-                "inside from outside there. Repair turns them round.", turned_faces,
+            add("winding", "warning", _t("turned_title", count=turned_faces, n=i18n.number(turned_faces)),
+                _t("turned_detail"), turned_faces,
                 locate(face_centers_of(turned_mask)))
         else:
-            add("winding", "warning", "Inconsistent face winding",
-                "Neighbouring triangles point in opposite directions; normals will flip across the surface. "
-                "Repair turns them round.")
+            add("winding", "warning", _t("winding_title"), _t("winding_detail"))
     if inverted:
-        add("inverted", "warning", "Inside-out mesh",
-            "All normals point inward. The slicer would treat the model as a cavity. Repair turns it the right way out.")
+        add("inverted", "warning", _t("inverted_title"), _t("inverted_detail"))
     if inside_out_shells:
         add("inside_out", "warning",
-            f"{inside_out_shells} piece{'s are' if inside_out_shells != 1 else ' is'} inside out",
-            f"Every face of {'these pieces' if inside_out_shells != 1 else 'this piece'} points inward, so the "
-            "slicer treats it as a hole instead of solid and may leave it out. Repair turns it the right way out.",
+            _t("inside_out_title", count=inside_out_shells, n=_int(inside_out_shells)),
+            _t("inside_out_detail", count=inside_out_shells),
             inside_out_shells, locate(face_centers_of(inside_out_mask)))
     if degenerate:
-        add("degenerate", "warning", "Degenerate triangles",
-            f"{degenerate} zero-area triangles (collapsed or collinear points).", degenerate,
+        add("degenerate", "warning", _t("degenerate_title"),
+            _t("degenerate_detail", count=degenerate, n=_int(degenerate)), degenerate,
             locate(face_centers_of(degen_mask)))
     if duplicate_faces:
-        add("dupfaces", "warning", "Duplicate faces",
-            f"{duplicate_faces} triangles are exact copies of another triangle.", duplicate_faces,
+        add("dupfaces", "warning", _t("dupfaces_title"),
+            _t("dupfaces_detail", count=duplicate_faces, n=_int(duplicate_faces)), duplicate_faces,
             locate(face_centers_of(dup_face_mask)))
     if dup_verts:
-        add("dupverts", "info", "Duplicate vertices",
-            f"{dup_verts} vertices share a position with another vertex; edges may not be connected.", dup_verts,
+        add("dupverts", "info", _t("dupverts_title"),
+            _t("dupverts_detail", count=dup_verts, n=_int(dup_verts)), dup_verts,
             locate(mesh.vertices[dup_vert_mask]))
     if unreferenced:
-        add("unref", "info", "Unused vertices",
-            f"{unreferenced} vertices are not used by any face.", unreferenced,
+        add("unref", "info", _t("unref_title"),
+            _t("unref_detail", count=unreferenced, n=_int(unreferenced)), unreferenced,
             locate(mesh.vertices[unref_mask]))
     if slivers:
-        add("slivers", "info", "Sliver triangles",
-            f"{slivers} very thin triangles (min angle < 1°) which can produce slicing artifacts. Use “Fix slivers” to merge them into their larger neighbours.", slivers,
+        add("slivers", "info", _t("slivers_title"),
+            _t("slivers_detail", count=slivers, n=_int(slivers)), slivers,
             locate(face_centers_of(sliver_mask)))
     if bodies > 1:
-        add("bodies", "info", f"{bodies} separate shells",
-            "The model consists of multiple disconnected pieces. Verify this is intended.", bodies)
+        add("bodies", "info", _t("bodies_title", count=bodies, n=_int(bodies)),
+            _t("bodies_detail"), bodies)
     # A model exactly one unit long is the signature of a file written in metres (or
     # normalised by the service that made it), so the test is "about a millimetre or
     # less", not "under one": 1.0000001 is not a different case from 0.9999999.
     if max_dim > 0 and (max_dim < TINY_MODEL_MM or max_dim > 1000.0):
-        add("scale", "info", "Unusual scale",
-            f"Largest dimension is {round(max_dim, 2)} mm. The source file may use different units. "
-            "Use Fix scale (under Fix & shape) to set its real size.")
+        size = str(round(max_dim, 2))
+        add("scale", "info", _t("scale_title"),
+            _t("scale_detail", mm=size if i18n.language() == "en" else size.replace(".", ",")))
 
     # Score
     score = 100
@@ -371,13 +376,13 @@ def analyze_mesh(mesh: trimesh.Trimesh, file_path: str = "", topo=None) -> dict:
         score = max(score, 80)
 
     if not issues:
-        verdict = "Print ready"
+        verdict = _t("verdict_ready")
     elif any(i["severity"] == "critical" for i in issues):
-        verdict = "Repair required"
+        verdict = _t("verdict_required")
     elif any(i["severity"] == "warning" for i in issues):
-        verdict = "Repair recommended"
+        verdict = _t("verdict_recommended")
     else:
-        verdict = "Printable, minor cleanup available"
+        verdict = _t("verdict_minor")
 
     return {"stats": stats, "issues": issues, "score": score, "verdict": verdict}
 
@@ -387,31 +392,24 @@ def compare_analyses(before: dict, after: dict) -> list:
     b, a = before["stats"], after["stats"]
     lines = []
 
-    def diff(key, label, good_when_zero=True):
+    def diff(key, good_when_zero=True):
         bv, av = b.get(key, 0) or 0, a.get(key, 0) or 0
         if bv != av:
-            lines.append({"label": label, "before": bv, "after": av,
+            lines.append({"label": _t("change." + key), "before": bv, "after": av,
                           "improved": (av < bv) if good_when_zero else (av > bv)})
 
-    diff("holes", "Open holes")
-    diff("boundary_edges", "Boundary edges")
-    diff("nonmanifold_edges", "Non-manifold edges")
-    diff("degenerate_faces", "Degenerate faces")
-    diff("duplicate_faces", "Duplicate faces")
-    diff("duplicate_vertices", "Duplicate vertices")
-    diff("unreferenced_vertices", "Unused vertices")
-    diff("sliver_faces", "Sliver faces")
-    diff("wrong_way_faces", "Faces turned the wrong way")
-    diff("inside_out_shells", "Pieces inside out")
+    for key in ("holes", "boundary_edges", "nonmanifold_edges", "degenerate_faces", "duplicate_faces",
+                "duplicate_vertices", "unreferenced_vertices", "sliver_faces", "wrong_way_faces", "inside_out_shells"):
+        diff(key)
     if b.get("is_watertight") != a.get("is_watertight"):
-        lines.append({"label": "Watertight", "before": b.get("is_watertight"), "after": a.get("is_watertight"),
-                      "improved": bool(a.get("is_watertight"))})
+        lines.append({"label": _t("change.is_watertight"), "before": b.get("is_watertight"),
+                      "after": a.get("is_watertight"), "improved": bool(a.get("is_watertight"))})
     if b.get("is_winding_consistent") != a.get("is_winding_consistent"):
-        lines.append({"label": "Consistent winding", "before": b.get("is_winding_consistent"),
+        lines.append({"label": _t("change.is_winding_consistent"), "before": b.get("is_winding_consistent"),
                       "after": a.get("is_winding_consistent"), "improved": bool(a.get("is_winding_consistent"))})
     if b.get("inverted_normals") != a.get("inverted_normals"):
-        lines.append({"label": "Inside-out", "before": b.get("inverted_normals"), "after": a.get("inverted_normals"),
-                      "improved": not a.get("inverted_normals")})
-    diff("face_count", "Faces", good_when_zero=False)
-    diff("vertex_count", "Vertices", good_when_zero=False)
+        lines.append({"label": _t("change.inverted_normals"), "before": b.get("inverted_normals"),
+                      "after": a.get("inverted_normals"), "improved": not a.get("inverted_normals")})
+    diff("face_count", good_when_zero=False)
+    diff("vertex_count", good_when_zero=False)
     return lines

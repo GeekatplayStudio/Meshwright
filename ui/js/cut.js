@@ -606,9 +606,11 @@
         },
 
         /* An engine refusal that Repair puts right ("the model is open where the cut
-           goes: run Repair first"). */
+           goes: run Repair first"), in English or in the person's language, where the
+           engine names the card as the window does. */
         suggestsRepair(error) {
-            return /\brepair\b/i.test(String(error || ''));
+            const e = String(error || '');
+            return /\brepair\b/i.test(e) || e.includes(t('engine.cut.repair_stem'));
         },
 
         /* What the result says: {status, lines, notes, kind}. `kind` is 'cut' or 'flat'. */
@@ -726,15 +728,17 @@
             return JSON.stringify([String(model || ''), String(printerId || '')]);
         },
 
-        /* An engine refusal that only choosing a printer puts right. */
-        needsPrinter(error) {
-            return /choose your printer/i.test(String(error || ''));
+        /* An engine refusal that only choosing a printer puts right: a failed answer
+           ({error, error_code}) with fit_plate's code for it, whatever language its words are in. */
+        needsPrinter(res) {
+            return !!res && res.error_code === 'engine.fit_plate.no_printer';
         },
 
-        /* That refusal as the window says it: the engine's "type its build size" is for
-           its other callers (the window has no box for one), so it is left out here. */
-        printerLine(error) {
-            return String(error || '').replace(/\s*A printer not in the list:[^.]*\.?/i, '').trim();
+        /* A failed answer as the window says it. That refusal in its own words: the engine's
+           "type its build size" is for its other callers (the window has no box for one). */
+        printerLine(res) {
+            if (!res) return '';
+            return logic.needsPrinter(res) ? t('engine.fit_plate.no_printer') : String(res.error || '').trim();
         },
 
         /* The line under Fit your printer, from a fit_plan answer: {text, note, kind}.
@@ -1093,7 +1097,7 @@
         if (!res || res.stale) { fit.asked = ''; return; } // its tab was left; showing it again asks again
         if (!logic.fits(key, fit.wanted)) { sendFit(); return; }   // the printer changed meanwhile
         fit.answer = res.success ? { key, res }
-            : { key, error: res.error || t('cut.plan_failed') };
+            : { key, error: res.error || t('cut.plan_failed'), error_code: res.error_code || '' };
         renderFit();
     }
 
@@ -1332,9 +1336,9 @@
         else if (missing) said = { text: MISSING_FIT(), note: '', kind: 'warn' };
         else if (record) said = logic.recordLine(record);
         else if (fit.answer && fit.answer.error) {
-            noPrinter = logic.needsPrinter(fit.answer.error);
+            noPrinter = logic.needsPrinter(fit.answer);
             // No printer chosen is not a fault: said plainly, with the way to choose one.
-            said = noPrinter ? { text: logic.printerLine(fit.answer.error), note: '', kind: '' }
+            said = noPrinter ? { text: logic.printerLine(fit.answer), note: '', kind: '' }
                 : { text: fit.answer.error, note: '', kind: 'warn' };
         } else if (fit.answer && fit.answer.res) said = logic.planLine(fit.answer.res);
         else if (isOpen()) said = { text: t('cut.fit.checking'), note: '', kind: '' };
@@ -1462,7 +1466,7 @@
         const fitting = kind === 'fit' || kind === 'layout';
         if (!res || !res.success) {
             // The window has no box to type a build size in: that sentence is for assistants.
-            const why = fitting ? (logic.printerLine(res && res.error) || how.failed) : ((res && res.error) || how.failed);
+            const why = fitting ? (logic.printerLine(res) || how.failed) : ((res && res.error) || how.failed);
             setStatus(why, 'error', 9000);
             showError(kind, why);
             return;

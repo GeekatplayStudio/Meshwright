@@ -209,7 +209,39 @@
         const n = Math.round(Number(v));
         return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
     };
+    // The colour names the engine gives (engine/filament_colours.py, picture_colours.py) are
+    // English data: kept so in the paint, matched by name, written into the 3MF. They are
+    // put into words here, by the rules of engine/colour_words.py name().
+    const FAMILIES = ['black', 'white', 'grey', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple',
+        'pink', 'brown'];
+    const SHADE = new RegExp(`^(?:(dark|light) )?(${FAMILIES.join('|')})$`);
+    const INK_CODES = { Cyan: 'c', Magenta: 'm', Yellow: 'y', White: 'w', Black: 'k' };
+    const plainColour = s => {
+        const m = SHADE.exec(s);
+        return m ? window.t(`filaments.colour.${m[1] ? `${m[1]}_${m[2]}` : m[2]}`) : null;
+    };
     const logic = {
+        /* An engine colour name in the person's language: 'dark blue' -> 'тёмно-синий',
+           'Cyan' -> 'Голубой', 'darker blue' -> 'синий потемнее', 'red 2' -> 'красный 2'.
+           English is said as the engine wrote it; a name it did not make (one a person
+           typed, a material's own name) is said as it is. */
+        colourName(value) {
+            const s = String(value == null ? '' : value);
+            const lang = I18N() && I18N().language ? I18N().language() : 'en';
+            if (lang === 'en' || !s) return s;
+            if (Object.prototype.hasOwnProperty.call(INK_CODES, s)) return window.t(`mix.ink.${INK_CODES[s]}`);
+            const plain = plainColour(s);
+            if (plain != null) return plain;
+            let m = /^(darker|lighter) (.+)$/.exec(s);
+            if (m && plainColour(m[2]) != null) {
+                return window.t(m[1] === 'darker' ? 'engine.colour_words.darker' : 'engine.colour_words.lighter',
+                    { colour: plainColour(m[2]) });
+            }
+            m = /^(.+) (\d+)$/.exec(s);
+            if (m && plainColour(m[1]) != null) return `${plainColour(m[1])} ${m[2]}`;
+            return s;
+        },
+
         /* The brush radius in model units, from a size given as a percentage of the
            model's largest side. Models come in any unit — a figure 0.15 units tall is
            common — so a size in millimetres would mean nothing. */
@@ -481,19 +513,22 @@
             const fit = Number(b.fit_iou);
             const measured = b.fit_iou != null && Number.isFinite(fit);
             const fitText = measured ? window.t('colour.picture.fit', { value: Math.round(fit * 100) }) : window.t('colour.picture.fit_unknown');
+            // The engine says which note is the one about how the colours were put on (`note`,
+            // its first) and, for placed colours, what became of the rest (`placed_rest`): its
+            // sentences are in the person's language, so they are never matched by their words.
+            const noted = Number(b.note);
+            const at = b.note != null && Number.isInteger(noted) && noted >= 0 && noted < list.length ? noted : -1;
+            const seen = Number(b.visible_share);
+            const share = b.visible_share != null && Number.isFinite(seen)
+                ? window.t('format.percent', { value: Math.round(seen * 100) }) : '';
             if (b.method === 'place') {
-                const at = list.findIndex(n => n.startsWith('Colours were placed from the picture'));
                 let detail = at >= 0 ? list[at] : '';
-                // The headline has the fit already: the rest of the engine's sentence is the news.
-                const m = /^Colours were placed from the picture: the model's outline agrees with the figure's to [\d.]+%, and the picture shows ([\d.]+%) of its surface\. ([\s\S]+)$/.exec(detail);
-                if (m) detail = window.t('colour.picture.shows_more', { share: m[1], rest: m[2] });
-                else if (!detail && Number.isFinite(Number(b.visible_share)) && b.visible_share != null) {
-                    detail = window.t('colour.picture.shows', {
-                        share: window.t('format.percent', { value: Math.round(Number(b.visible_share) * 100) }) });
-                }
+                // The headline has the fit already: the share seen and the rest are the news.
+                const rest = typeof b.placed_rest === 'string' ? b.placed_rest.trim() : '';
+                if (at >= 0 && rest && share) detail = window.t('colour.picture.shows_more', { share, rest });
+                else if (!detail && share) detail = window.t('colour.picture.shows', { share });
                 return { kind: 'place', headline: window.t('colour.picture.placed', { fit: fitText }), detail, noteIndex: at };
             }
-            const at = list.findIndex(n => n.includes('most alike colour of the picture'));
             const why = !measured ? '' : fit < PICTURE_MIN_FIT
                 ? window.t('colour.picture.too_low')
                 : window.t('colour.picture.not_lined_up');
@@ -534,7 +569,7 @@
             const list = block && Array.isArray(block.colours) ? block.colours : [];
             return list.map(c => {
                 const hex = cleanHex(c && c.hex);
-                const name = (c && c.name) || hex.toUpperCase();
+                const name = (c && c.name) ? logic.colourName(c.name) : hex.toUpperCase();
                 const share = c && c.share_of_picture != null ? pct(c.share_of_picture) : '';
                 return { hex, name, share, label: share ? window.t('colour.picture.of_figure', { name, share }) : name };
             });
@@ -868,7 +903,7 @@
                     + `${r.chip.spoolHex && r.chip.action !== 'ready' ? swatchHtml(r.chip.spoolHex, 'small') : ''}`
                     + `${text(r.chip.text)}</span>`
                 : '';
-            const title = r.name ? window.t('colour.load.row_named', { n: r.filament, name: r.name })
+            const title = r.name ? window.t('colour.load.row_named', { n: r.filament, name: logic.colourName(r.name) })
                 : window.t('colour.load.row', { n: r.filament });
             return `<li title="${text(title)}">`
                 + swatchHtml(r.hex)
@@ -895,7 +930,7 @@
         if (!purge || !FL() || !FL().describePurge) return '';
         const said = FL().describePurge(purge, palette());
         if (!said) return '';
-        const side = s => `${swatchHtml(s.hex, 'small')}${text(s.name)}`;
+        const side = s => `${swatchHtml(s.hex, 'small')}${text(logic.colourName(s.name))}`;
         const most = said.most
             ? `<p class="load-purge-most" title="${text(window.t('colour.purge.title', { from: said.most.from.filament, to: said.most.to.filament }))}">`
                 + tHtml(said.most.lead === 'All' ? 'filaments.purge.all' : 'filaments.purge.most', {},
@@ -1083,7 +1118,7 @@
                 chip.setAttribute('aria-hidden', 'true');
                 const name = document.createElement('span');
                 name.className = 'colour-name';
-                const called = entry.name || cleanHex(entry.hex).toUpperCase();
+                const called = entry.name ? logic.colourName(entry.name) : cleanHex(entry.hex).toUpperCase();
                 name.innerHTML = `<b>${text(called)}</b><span class="share">${pct(entry.share)}</span>`;
                 name.title = window.t('colour.result.colour_title', { slot, name: called, share: pct(entry.share) });
                 const readout = document.createElement('span');
@@ -1098,7 +1133,7 @@
             swatch.type = 'color';
             swatch.value = cleanHex(entry.hex);
             swatch.dataset.slot = slot;
-            swatch.setAttribute('aria-label', window.t('colour.result.swatch_aria', { slot, name: entry.name }));
+            swatch.setAttribute('aria-label', window.t('colour.result.swatch_aria', { slot, name: logic.colourName(entry.name) }));
             swatch.title = window.t('colour.result.swatch_tip');
             swatch.addEventListener('input', () => previewSwatch(slot, swatch.value));
             swatch.addEventListener('change', () => setColour(slot, swatch));
@@ -1106,23 +1141,23 @@
             const name = document.createElement('span');
             name.className = 'colour-name';
             const fams = familiesOf(entry);
-            const coversAll = fams.map(([f, s]) => `${f} ${pct(s)}`).join(', ');
+            const coversAll = fams.map(([f, s]) => `${logic.colourName(f)} ${pct(s)}`).join(', ');
             // A compact row has no second line: what it covers moves to the tooltip.
             const covers = fams.length > 1 && !compact
                 ? `<small title="${text(coversAll)}">`
-                  + `${text(window.t('colour.result.covers', { list: fams.map(([f]) => f).join(', ') }))}</small>` : '';
-            name.innerHTML = `<b>${text(entry.name)}</b><span class="share">${pct(entry.share)}</span>${covers}`;
+                  + `${text(window.t('colour.result.covers', { list: fams.map(([f]) => logic.colourName(f)).join(', ') }))}</small>` : '';
+            name.innerHTML = `<b>${text(logic.colourName(entry.name))}</b><span class="share">${pct(entry.share)}</span>${covers}`;
             if (compact) {
                 name.title = window.t(fams.length > 1 ? 'colour.result.filament_title_covers' : 'colour.result.filament_title',
-                    { slot, name: entry.name, share: pct(entry.share), list: coversAll });
+                    { slot, name: logic.colourName(entry.name), share: pct(entry.share), list: coversAll });
             }
 
             const merge = document.createElement('select');
-            merge.setAttribute('aria-label', window.t('colour.result.merge_aria', { slot, name: entry.name }));
+            merge.setAttribute('aria-label', window.t('colour.result.merge_aria', { slot, name: logic.colourName(entry.name) }));
             merge.title = window.t('colour.result.merge_tip');
             merge.innerHTML = `<option value="">${text(window.t('colour.result.merge_into'))}</option>` + list
                 .filter(o => Number(o.slot) !== slot)
-                .map(o => `<option value="${text(o.slot)}">${text(o.slot)} ${text(o.name)}</option>`).join('');
+                .map(o => `<option value="${text(o.slot)}">${text(o.slot)} ${text(logic.colourName(o.name))}</option>`).join('');
             merge.disabled = list.length < 2;
             merge.addEventListener('change', () => {
                 const into = Number(merge.value);
@@ -1246,7 +1281,7 @@
             order.textContent = FL().orderLead(list.length, printerHolds());
         } else {
             order.innerHTML = tHtml('colour.order.load', {},
-                { list: list.map(e => `<span class="mono">${text(e.slot)}</span> ${text(e.name)}`).join(', ') });
+                { list: list.map(e => `<span class="mono">${text(e.slot)}</span> ${text(logic.colourName(e.name))}`).join(', ') });
         }
         order.title = window.t('colour.order.tip');
     }
@@ -2479,11 +2514,15 @@
         if (at && at.scrollIntoView) at.scrollIntoView({ block: 'nearest' });
     }
 
-    /* Export file's question (mix.js exportAsk) about the paint on screen now. */
-    function exportAsk(format, error) {
+    /* Export file's question (mix.js exportAsk) about the paint on screen now. `failed` is
+       the engine's failed answer ({error, error_code, error_params}) when it refused, or a
+       message alone. */
+    function exportAsk(format, failed) {
         const L = MX();
         if (!L || !L.exportAsk) return { ask: false };
-        return L.exportAsk({ format, paint: hasModel() ? paint() : null, error, max: MAX_COUNT });
+        const res = failed && typeof failed === 'object' ? failed : { error: failed || '' };
+        const error = res.error || '', code = res.error_code || '', params = res.error_params || null;
+        return L.exportAsk({ format, paint: hasModel() ? paint() : null, error, code, params, max: MAX_COUNT });
     }
 
     /* "Export full colour" from Export file's question: the same save as the button
@@ -3141,7 +3180,7 @@
             follow(res);
             if (app().updateState) app().updateState(res);
             const entry = palette().find(e => Number(e.slot) === slot);
-            if (app().setStatus && entry) app().setStatus(window.t('colour.status.set', { slot, name: entry.name }), 'ok', 3000);
+            if (app().setStatus && entry) app().setStatus(window.t('colour.status.set', { slot, name: logic.colourName(entry.name) }), 'ok', 3000);
         } catch (e) {
             putBack();
             showError(window.t('colour.set.thrown', { error: e && e.message ? e.message : e }));
@@ -3159,7 +3198,7 @@
         showError('');
         const from = palette().find(e => Number(e.slot) === slot);
         const to = palette().find(e => Number(e.slot) === into);
-        if (app().setStatus && from && to) app().setStatus(window.t('colour.status.merging', { from: from.name, to: to.name }));
+        if (app().setStatus && from && to) app().setStatus(window.t('colour.status.merging', { from: logic.colourName(from.name), to: logic.colourName(to.name) }));
         return run(null, '', async () => {
             const res = await fn(slot, into);
             if (res && res.stale) return;   // finished after its tab was left: tabs.js keeps it there
@@ -3173,7 +3212,7 @@
             takeOver = true;
             show(res, PAINT_VIEW);
             if (app().setStatus && from && to) {
-                app().setStatus(window.t('colour.status.merged', { from: from.name, to: to.name }), 'ok', 5000);
+                app().setStatus(window.t('colour.status.merged', { from: logic.colourName(from.name), to: logic.colourName(to.name) }), 'ok', 5000);
             }
         });
     }
@@ -3210,7 +3249,7 @@
         if (!slot) return window.t('colour.target.first');
         const e = entryOf(slot);
         // In the form the sentence needs ('nom', 'ins' or 'gen'): English has one, Russian three.
-        return e ? window.t(`colour.target.${form}`, { n: e.slot, name: e.name })
+        return e ? window.t(`colour.target.${form}`, { n: e.slot, name: logic.colourName(e.name) })
             : window.t(`colour.target.${form}_bare`, { n: slot });
     }
 
@@ -3239,10 +3278,10 @@
                 b.type = 'button';
                 b.dataset.slot = e.slot;
                 b.setAttribute('role', 'radio');
-                b.title = window.t('colour.load.row_named', { n: e.slot, name: e.name });
+                b.title = window.t('colour.load.row_named', { n: e.slot, name: logic.colourName(e.name) });
                 if (compact) b.setAttribute('aria-label', b.title);
                 b.innerHTML = `<span class="fil-swatch" style="background:${cleanHex(e.hex)}"></span>`
-                    + `<span class="fil-num">${text(e.slot)}</span>${compact ? '' : text(e.name)}`;
+                    + `<span class="fil-num">${text(e.slot)}</span>${compact ? '' : text(logic.colourName(e.name))}`;
                 box.appendChild(b);
             }
             if (key !== 'replace') {
@@ -3352,7 +3391,7 @@
                     if (key !== 'replace' && !LEAVE.has(key)) target[key] = Number(added.slot);
                 }
                 if (app().setStatus) {
-                    app().setStatus(window.t('colour.status.added', { slot: added.slot, name: added.name }), 'ok', 6000);
+                    app().setStatus(window.t('colour.status.added', { slot: added.slot, name: logic.colourName(added.name) }), 'ok', 6000);
                 }
             }
         });
@@ -3382,9 +3421,9 @@
                 b.className = 'swatch-chip';
                 b.dataset.id = s.id;
                 const where = s.split
-                    ? (fil ? window.t('colour.swatch.spread', { n: fil.slot, name: fil.name }) : window.t('colour.swatch.spread_none'))
-                    : (fil ? window.t('colour.swatch.prints_in', { n: fil.slot, name: fil.name }) : window.t('colour.swatch.not_printed'));
-                b.title = window.t('colour.swatch.tip', { name: s.name || s.hex, share: pct(s.share), where });
+                    ? (fil ? window.t('colour.swatch.spread', { n: fil.slot, name: logic.colourName(fil.name) }) : window.t('colour.swatch.spread_none'))
+                    : (fil ? window.t('colour.swatch.prints_in', { n: fil.slot, name: logic.colourName(fil.name) }) : window.t('colour.swatch.not_printed'));
+                b.title = window.t('colour.swatch.tip', { name: s.name ? logic.colourName(s.name) : s.hex, share: pct(s.share), where });
                 b.setAttribute('aria-label', b.title);
                 b.innerHTML = `<span class="swatch-colour" style="background:${cleanHex(s.hex)}"></span>`
                     + `<span class="swatch-share">${shareText}</span>`
@@ -3506,7 +3545,7 @@
             select.innerHTML = `<option value="all">${text(window.t('colour.limit.all'))}</option>`
                 + `<option value="range">${text(window.t('colour.limit.range'))}</option>`
                 + '<option value="swatches"></option>'
-                + palette().map(e => `<option value="f:${text(e.slot)}">${text(window.t('colour.limit.filament', { n: e.slot, name: e.name }))}</option>`).join('');
+                + palette().map(e => `<option value="f:${text(e.slot)}">${text(window.t('colour.limit.filament', { n: e.slot, name: logic.colourName(e.name) }))}</option>`).join('');
             select.dataset.sig = sig;
         }
         const pick = select.querySelector('option[value="swatches"]');
@@ -3780,7 +3819,7 @@
         const sig = paletteKey();
         if (select.dataset.sig !== sig) {
             select.innerHTML = `<option value="0">${text(window.t('colour.any_colour'))}</option>`
-                + palette().map(e => `<option value="${text(e.slot)}">${text(window.t('colour.target.option', { n: e.slot, name: e.name }))}</option>`).join('');
+                + palette().map(e => `<option value="${text(e.slot)}">${text(window.t('colour.target.option', { n: e.slot, name: logic.colourName(e.name) }))}</option>`).join('');
             select.dataset.sig = sig;
         }
         if (![...select.options].some(o => o.value === String(detailOnly))) detailOnly = 0;

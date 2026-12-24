@@ -5,7 +5,7 @@ import numpy as np
 import trimesh
 from trimesh.grouping import group_rows
 
-from engine import atomic_file, axes
+from engine import atomic_file, axes, i18n
 from engine.texture import uv_channel as UV
 
 # Formats that can actually carry texture coordinates. STL, OFF and 3MF cannot, so
@@ -71,22 +71,12 @@ def solidity_report(mesh: trimesh.Trimesh, facts: dict | None = None) -> dict:
 
     warnings = []
     if not watertight:
-        warnings.append(
-            f"This mesh is not a closed solid — {boundary_edges:,} edges are open. "
-            "A slicer treats an open surface as a thin shell: one perimeter thick, "
-            "no infill. Run Repair before exporting."
-        )
+        warnings.append(i18n.t("engine.export.open", count=boundary_edges, n=i18n.number(boundary_edges)))
     elif abs(volume_mm3) < 1e-6:
-        warnings.append(
-            "This mesh encloses no volume — the surfaces sit on top of each other. "
-            "A slicer will produce a shell with nothing inside it."
-        )
+        warnings.append(i18n.t("engine.export.no_volume"))
     elif wall_mm is not None and wall_mm < THIN_WALL_MM and max_dim >= WALL_CHECK_MIN_SIZE_MM:
-        warnings.append(
-            f"The model is hollow with walls averaging {wall_mm:.2f} mm. That is thinner "
-            "than most nozzles can fill, so the slicer will print walls only and no infill. "
-            "This is correct if the model really is a hollow shell."
-        )
+        wall = f"{wall_mm:.2f}"
+        warnings.append(i18n.t("engine.export.thin_walls", mm=wall if i18n.language() == "en" else wall.replace(".", ",")))
 
     return {
         "is_solid": bool(watertight and abs(volume_mm3) > 1e-6),
@@ -302,13 +292,13 @@ def export_painted(mesh: trimesh.Trimesh, slots, palette, output_path: str, expo
 
     export_mesh, facts = _prepare(mesh, scale_unit, align_origin)
     if len(export_mesh.faces) != len(slots):
-        raise ValueError("The colours no longer match the model's faces. Reduce the colours again, then export.")
+        raise ValueError(i18n.t("engine.export.colours_stale_reduce"))
     if export_format == "3mf":
         written = colour_export.write_3mf(export_mesh, slots, palette, output_path, objects=objects)
     elif export_format == "obj":
         written = colour_export.write_obj(export_mesh, slots, palette, output_path)
     else:
-        raise ValueError(f"{export_format.upper()} cannot hold filament colours. Use 3MF or OBJ.")
+        raise ValueError(i18n.t("engine.export.no_filament_colours", format=export_format.upper()))
     out = _summary(export_mesh, output_path, EXPORT_FORMATS[export_format][0], False, None, facts)
     out["filaments"] = written["filaments"]
     out["palette"] = [{"slot": e["slot"], "hex": e["hex"], "name": e["name"]} for e in palette]
@@ -328,7 +318,7 @@ def export_coloured_stl(mesh: trimesh.Trimesh, face_rgb, output_path: str, palet
 
     export_mesh, facts = _prepare(mesh, scale_unit, align_origin)
     if len(export_mesh.faces) != len(face_rgb):
-        raise ValueError("The colours no longer match the model's faces. Reduce the colours again, then export.")
+        raise ValueError(i18n.t("engine.export.colours_stale_reduce"))
     written = colour_export.write_stl(export_mesh, face_rgb, output_path, palette_rgb)
     out = _summary(export_mesh, output_path, EXPORT_FORMATS["stl"][0], False, None, facts)
     out["stl_colours"] = written["colours"]
@@ -346,7 +336,7 @@ def export_point_colours(mesh: trimesh.Trimesh, corner_rgb, output_path: str, sc
 
     rgb = np.asarray(corner_rgb)
     if len(rgb) != len(mesh.faces):
-        raise ValueError("The colours no longer match the model's faces. Undo, then export again.")
+        raise ValueError(i18n.t("engine.export.colours_stale_undo"))
     # A few flat colours keep their edges: a point between two of them is written once for
     # each, as for a painted model. Thousands of shades are one colour a point, and shared.
     flat = rgb.ndim == 2 and len(np.unique(rgb, axis=0)) <= FLAT_COLOURS

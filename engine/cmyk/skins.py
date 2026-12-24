@@ -37,6 +37,8 @@ import time
 
 import numpy as np
 
+from engine import i18n
+
 
 COLOUR_MM = 0.8         # about two lines of a 0.4 mm nozzle: the mixes, set as the segmented width
 BACKING_MM = 0.8        # the next two lines: white or black
@@ -264,13 +266,13 @@ def build(vertices, faces, face_state, face_light, white_tool: int, black_tool: 
     state = np.asarray(face_state, dtype=np.int64).reshape(-1)
     lit = np.asarray(face_light, dtype=bool).reshape(-1)
     if len(state) != len(f) or len(lit) != len(f):
-        raise SkinsError("There must be one colour for every face. Make full colour again, then export.")
+        raise SkinsError(i18n.t("engine.cmyk.dither.face_count"))
     tri = v[f]
     area = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
     either = (np.zeros(len(lit), dtype=bool) if face_either is None
               else np.asarray(face_either, dtype=bool).reshape(-1))
     if len(either) != len(lit):
-        raise SkinsError("There must be one colour for every face. Make full colour again, then export.")
+        raise SkinsError(i18n.t("engine.cmyk.dither.face_count"))
     asked = lit                            # as the colours ask, before the islands are settled
     lit, specks = _settled(v, f, lit, either, float(colour_mm) + float(backing_mm), area)
     white_share = float(area[lit].sum() / max(float(area.sum()), 1e-12))
@@ -288,9 +290,7 @@ def build(vertices, faces, face_state, face_light, white_tool: int, black_tool: 
 
     whole = _manifold(v, f)
     if whole is None:
-        raise NotSolid("The model is not a closed solid, so it cannot be cut into a white and a black part. "
-                         "Repair it (Make printable, or Repair), or choose one backing (Auto, White or Black), then "
-                         "export again.")
+        raise NotSolid(i18n.t("engine.cmyk.skins.not_solid"))
     one = [{"vertices": v, "faces": f, "states": state, "name": NAMES[inside], "filament": tool[inside]}]
     if not wanted.any():
         # Places that wanted the other backing, all too small to have it, are not "the same".

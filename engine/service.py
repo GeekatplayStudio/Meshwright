@@ -10,6 +10,7 @@ import time
 import numpy as np
 import trimesh
 
+from engine import i18n
 from engine import validation as V
 from engine.demo_model import DEMO_NAME, build_demo_mesh
 from engine.estimation import (describe_duration, describe_estimate, estimate_repair, estimate_retopo, estimate_seconds,
@@ -117,15 +118,83 @@ _INHERIT = object()
 
 class ServiceError(Exception):
     """
-    What went wrong, in words for the person (`str(e)`, always English: logs, the MCP
-    server and the tests read it). `code`, when given, says which message it is, with
-    `params` to fill it, so the window can say it in the person's language.
+    What went wrong, in words for the person (`str(e)`), in the process's language
+    (engine/i18n.py: the window's, English in the MCP server and the tests). `code`,
+    when given, says which message it is, with `params` to fill it.
     """
 
     def __init__(self, *args, code: str | None = None, params: dict | None = None):
         super().__init__(*args)
         self.code = code
         self.params = dict(params) if params else {}
+
+
+# ---------------------------------------------------------------- words for the person
+# Every sentence below comes from ui/locales (engine.service.*). The English must read
+# exactly as it did before the catalogue, so numbers are formatted the old way in
+# English and handed in as text; Russian gets a decimal comma and grouped thousands.
+def _t(key: str, **params) -> str:
+    return i18n.t(f"engine.service.{key}", **params)
+
+
+def _ru() -> bool:
+    return i18n.language() != "en"
+
+
+def _comma(text: str) -> str:
+    return text.replace(".", ",") if _ru() else text
+
+
+def _dec(x, digits: int) -> str:
+    """f"{x:.{digits}f}" in English (no grouping, as the old messages wrote it)."""
+    return f"{float(x):.{digits}f}" if not _ru() else i18n.number(float(x), digits)
+
+
+def _pct_int(n) -> str:
+    return f"{n}%" if not _ru() else i18n.percent(n)
+
+
+def _pct0(x) -> str:
+    return f"{float(x):.0f}%" if not _ru() else i18n.percent(float(x), 0)
+
+
+def _share1(x) -> str:
+    """A fraction as f"{x:.1%}" in English."""
+    return f"{float(x):.1%}" if not _ru() else i18n.percent(float(x) * 100, 1)
+
+
+def _g(x) -> str:
+    return _comma(f"{x:g}")
+
+
+def _fmt(x, spec: str) -> str:
+    return _comma(format(x, spec))
+
+
+def _plain(x) -> str:
+    return _comma(str(x))
+
+
+def _unit_words(unit: str) -> str:
+    """"millimetres" in English, as UNIT_WORDS has it; the case Russian needs after «в»."""
+    return _t(f"unit.{unit}")
+
+
+# The connector kinds with a word of their own (engine.service.cut.kind.*); others are
+# named as the code calls them.
+CONNECTOR_KINDS = ("pin", "dowel", "snap", "ball", "posable", "tab")
+# The ways a full-colour paint can be saved, each with words (engine.service.slicer.method.*).
+FULL_METHOD_WORDS = ("mixed", "prusa", "bands", "dither")
+# cost.py's refusals that Repair puts right. The cost panel offers its Repair button by
+# these codes: matching "Repair" in the sentence stops working once it is in Russian.
+COST_REPAIR_FIRST = ("engine.cost.not_closed", "engine.cost.no_volume")
+
+
+def _cost_code(why) -> str | None:
+    """Which of cost.py's refusals `why` is, where Repair is the answer (its exact words,
+    in this process's language: cost.py gives its errors no code of their own)."""
+    said = str(why)
+    return next((code for code in COST_REPAIR_FIRST if said == i18n.t(code)), None)
 
 
 def trim_mesh_cache(mesh, keep=frozenset(), rays: bool = True) -> None:
@@ -361,7 +430,7 @@ def _field(name):
 
 def _n_ml(est: dict) -> str:
     """Resin as the report says it: 42 ml (engine/cost.py)."""
-    return f"{float(est.get('ml') or 0.0):g} ml"
+    return _t("checkup.ml", ml=_g(float(est.get('ml') or 0.0)))
 
 
 class _State:
@@ -593,7 +662,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         # caller has to remember to (see ParkMixin.park).
         self._unparked()
         if not self._states:
-            raise ServiceError("No model loaded.")
+            raise ServiceError(_t("no_model"))
         return self.current
 
     def progress(self, **kw):
@@ -616,14 +685,14 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 s.t = time.perf_counter()
                 svc.progress(state="start", operation=operation, label=label,
                              faces=int(n), eta=round(eta, 1), eta_text=eta_text)
-                svc.log(f"{label} — {int(n):,} faces, {eta_text}…")
+                svc.log(_t("log.job_start", count=int(n), label=label, faces=i18n.number(int(n)), eta=eta_text))
                 return s
 
             def __exit__(s, et, ev, tb):
                 elapsed = time.perf_counter() - s.t
                 if et is None:
                     svc.progress(state="done", operation=operation, label=label, elapsed=round(elapsed, 2))
-                    svc.log(f"{label} done in {elapsed:.2f}s", "ok")
+                    svc.log(_t("log.done_in", label=label, seconds=_dec(elapsed, 2)), "ok")
                 else:
                     svc.progress(state="error", operation=operation, label=label, error=str(ev))
         return Job()
@@ -634,11 +703,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         class T:
             def __enter__(s):
                 s.t = time.perf_counter()
-                svc.log(f"{label}…")
+                svc.log(_t("log.timer_start", label=label))
 
             def __exit__(s, et, ev, tb):
                 if et is None:
-                    svc.log(f"{label} done in {time.perf_counter() - s.t:.2f}s", "ok")
+                    svc.log(_t("log.done_in", label=label, seconds=_dec(time.perf_counter() - s.t, 2)), "ok")
         return T()
 
     # ---------------------------------------------------------------- commit
@@ -667,7 +736,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             shells = Shells(mesh, counts) if counts else []
             if counts:
                 shells.summary = self._summary_of(mesh, shells, kept["topo"])
-            with self._timer("Analysing"):
+            with self._timer(_t("timer.analysing")):
                 analysis = analyze_mesh(mesh, self.file_path or "", topo=kept["topo"])
             return mesh, analysis, shells, None
         shells = []
@@ -677,7 +746,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         except Exception:
             bodies = 1
         if bodies > 1:
-            with self._timer(f"Separating {bodies} shells"):
+            with self._timer(_t("timer.separating", count=bodies, n=bodies)):
                 groups = trimesh.graph.connected_components(
                     mesh.face_adjacency, nodes=np.arange(len(mesh.faces)), min_len=1)
                 # Each piece's faces stay in the order they already had. trimesh finds the
@@ -687,12 +756,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 # Revert's copy and for any step that had the same faces separated again.
                 groups = sorted((np.sort(g) for g in groups), key=len, reverse=True)
                 if len(groups) > MAX_SHELLS:
-                    self.log(f"Only the {MAX_SHELLS} largest shells are listed individually", "warn")
+                    self.log(_t("log.max_shells", count=MAX_SHELLS, n=MAX_SHELLS), "warn")
                     groups = groups[:MAX_SHELLS] + [np.concatenate(groups[MAX_SHELLS:])]
                 shells = mesh.submesh(groups, only_watertight=False, append=False)
                 mesh = trimesh.util.concatenate(shells)
                 face_order = np.concatenate(groups) if len(groups) > 1 else np.asarray(groups[0])
-        with self._timer("Analysing"):
+        with self._timer(_t("timer.analysing")):
             topo = MA.topology(mesh)
             analysis = analyze_mesh(mesh, self.file_path or "", topo=topo)
         # A single piece found here (only stray corners besides it) is no pieces at all
@@ -709,12 +778,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         bc = sum(1 for i in before["issues"] if i["severity"] == "critical")
         ac = sum(1 for i in after["issues"] if i["severity"] == "critical")
         if ac > bc:
-            return f"critical problems would increase from {bc} to {ac}"
+            return _t("worse.critical", count=ac, before=bc, after=ac)
         bf, af = before["stats"]["face_count"], after["stats"]["face_count"]
         if bf > 100 and af < bf * 0.05:
-            return f"{100 - round(100 * af / bf)}% of the geometry would be lost"
+            return _t("worse.lost", share=_pct_int(100 - round(100 * af / bf)))
         if af == 0:
-            return "the result is empty"
+            return _t("worse.empty")
         return None
 
     def _carry_uv(self, source_mesh, source_uv, final_mesh, matches_source: bool, face_order):
@@ -742,12 +811,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if len(source_uv) == len(final_mesh.faces):
                 return source_uv
 
-        with self._job("uv_transfer", "Carrying texture coordinates across",
+        with self._job("uv_transfer", _t("job.uv_transfer"),
                        faces=len(final_mesh.faces),
                        eta=estimate_uv_carry(len(source_mesh.faces), len(final_mesh.faces))):
             carried = UV.transfer(source_mesh, source_uv, final_mesh)
         if carried is None:
-            self.log("Texture coordinates could not be carried across this change", "warn")
+            self.log(_t("log.uv_lost"), "warn")
         return carried
 
     def _carry_faces(self, values, prev_mesh, incoming, final_mesh, face_order, given: bool):
@@ -807,7 +876,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         if guard and prev is not None and not force:
             reason = self._worse(prev.analysis, analysis)
             if reason:
-                self.log(f"{operation} rejected: {reason}. Previous state kept (use force to override).", "error")
+                self.log(_t("log.rejected", operation=operation, reason=reason), "error")
                 return {"success": False, "rejected": True, "reason": reason,
                         "would_be": {"verdict": analysis["verdict"], "score": analysis["score"]},
                         "state_id": prev.id}
@@ -847,8 +916,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if operation in FUR_KEEPING:
                 st.fur = prev_state.fur
             else:
-                self.log("The fur areas were made for the model before this change and were removed. "
-                         "Undo brings them back.", "warn")
+                self.log(_t("log.fur_removed"), "warn")
         if prev_state is not None and operation in FUR_KEEPING:
             st.place = prev_state.place or prev_state.id
         if part_of is not None and len(part_of) == len(incoming.faces):
@@ -871,8 +939,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         # The recovery copy follows from `_trim_history` (via `_result`), as for every change.
         for it in analysis["issues"]:
             self.log(f"{it['title']}: {it['detail']}", "warn" if it["severity"] != "info" else "info")
-        self.log(f"State #{st.id} ({operation}): {analysis['verdict']} (score {analysis['score']}), "
-                 f"{analysis['stats']['face_count']:,} faces", "ok" if analysis["score"] >= 80 else "warn")
+        # Its shape, a word or two then "#3 (operation)", is how a batch helper knows it
+        # (engine/_batch_worker.py _STATE_LINE); the operation stays its name in code.
+        self.log(_t("log.state", count=analysis['stats']['face_count'], id=st.id, operation=operation,
+                    verdict=analysis['verdict'], score=analysis['score'],
+                    faces=i18n.number(analysis['stats']['face_count'])), "ok" if analysis["score"] >= 80 else "warn")
         try:
             return self._result(st)
         except Exception:
@@ -937,25 +1008,24 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         from engine.texture.uv_unwrapper import UnwrapError
 
         if st.uv is None or not self.materials.has_textures():
-            self.log("Re-bake skipped: this model has no texture to bake.", "warn")
+            self.log(_t("log.rebake_no_texture"), "warn")
             return None
         if len(reduced.faces) > REBAKE_MAX_FACES:
-            self.log(f"Re-bake skipped: at {len(reduced.faces):,} faces the result is still detailed enough "
-                     f"for its texture to follow it. It is for results under {REBAKE_MAX_FACES:,} faces.", "warn")
+            self.log(_t("log.rebake_detailed", faces=i18n.number(len(reduced.faces)),
+                        limit=i18n.number(REBAKE_MAX_FACES)), "warn")
             return None
         try:
-            with self._job("unwrap", "Laying out the reduced model", faces=len(reduced.faces)):
+            with self._job("unwrap", _t("job.unwrap_reduced"), faces=len(reduced.faces)):
                 new_uv, _ = unwrap_corner_uv(reduced)
-            with self._job("rebake", "Baking the texture onto it", faces=len(st.mesh.faces)):
+            with self._job("rebake", _t("job.rebake"), faces=len(st.mesh.faces)):
                 maps, info = RB.bake(st.mesh, st.uv, self.materials.maps, reduced, new_uv)
         except (RB.BakeError, UnwrapError) as exc:
-            self.log(f"Re-bake could not be done ({exc}). The old texture coordinates were carried across instead.", "warn")
+            self.log(_t("log.rebake_failed", error=exc), "warn")
             return None
         self._use_maps(maps)
-        self.log(f"Texture re-baked at {info['size']}×{info['size']}: {', '.join(info['channels'])}", "ok")
+        self.log(_t("log.rebaked", size=info['size'], channels=", ".join(info['channels'])), "ok")
         if info["dropped_normal"]:
-            self.log("The normal map was not carried over: it only makes sense on the layout it was made for. "
-                     "Generate a new one from the baked colour in Texture & PBR if you want one.", "warn")
+            self.log(_t("log.normal_dropped"), "warn")
         return new_uv, info
 
     def _result(self, st: _State, extra: dict | None = None, preview: bool = True) -> dict:
@@ -992,7 +1062,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         except Exception as exc:
             # Never let a texture problem hide a successful mesh operation, but do
             # not let it vanish silently either.
-            self.log(f"Texture state unavailable: {exc}", "warn")
+            self.log(_t("log.texture_state", error=exc), "warn")
         if extra:
             out.update(extra)
         # Building the result is the last thing that needs the derived data of the
@@ -1231,19 +1301,17 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if keep is not None:
                 keep = [str(name) for name in keep][:5000]
                 if not keep:
-                    raise ServiceError("No objects were chosen, so there is nothing to open.")
+                    raise ServiceError(_t("load.none_chosen"))
             size_mb = os.path.getsize(p) / 1e6
-            self.progress(state="start", operation="load", label=f"Loading {os.path.basename(p)}",
+            self.progress(state="start", operation="load", label=_t("load.loading", file=os.path.basename(p)),
                           faces=0, eta=round(2 + size_mb * 0.25, 1),
                           eta_text=describe_duration(2 + size_mb * 0.25))
-            self.log(f"Opening {p} ({size_mb:.1f} MB)")
+            self.log(_t("log.opening", path=p, mb=_dec(size_mb, 1)))
             t0 = time.perf_counter()
             mesh, _ = load_model(p, log=self.log, with_stats=False, keep=keep)
             if not len(mesh.faces):
                 # Refused before anything is replaced: the model on screen stays.
-                raise ServiceError(f"{os.path.basename(p)} contains no triangles, so there is nothing to open. "
-                                   "It may be a point cloud or an empty export: export it again as a mesh "
-                                   "(STL, OBJ, GLB or 3MF).")
+                raise ServiceError(_t("load.no_triangles", file=os.path.basename(p)))
             corner_uv = mesh.metadata.pop("corner_uv", None)
             face_rgb = mesh.metadata.pop("face_rgb", None)
             self.file_path = p
@@ -1267,16 +1335,16 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._share_origin()
             self._paint_from_file(res)
             elapsed = time.perf_counter() - t0
-            self.progress(state="done", operation="load", label=f"Loaded {os.path.basename(p)}",
+            self.progress(state="done", operation="load", label=_t("load.loaded", file=os.path.basename(p)),
                           elapsed=round(elapsed, 2))
-            self.log(f"Ready in {elapsed:.2f}s total", "ok")
+            self.log(_t("log.ready", seconds=_dec(elapsed, 2)), "ok")
             return res
 
     def load_demo(self) -> dict:
         """Load the built-in test object."""
         with self.lock:
-            self.progress(state="start", operation="load", label="Loading the demo model",
-                          faces=0, eta=1.0, eta_text="a moment")
+            self.progress(state="start", operation="load", label=_t("load.demo_loading"),
+                          faces=0, eta=1.0, eta_text=describe_duration(1.0))
             t0 = time.perf_counter()
             mesh = build_demo_mesh()
             self.file_path = DEMO_NAME
@@ -1294,11 +1362,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._original_maps = dict(self.materials.maps)
             if self.store:
                 self.store.set_source(DEMO_NAME)
-            self.log("Loaded the built-in demo model: a sphere with a hole, "
-                     "flipped faces and a loose second piece. Try Repair on it.", "ok")
+            self.log(_t("log.demo"), "ok")
             res = self._commit(mesh, "load", guard=False, rgb=None)
             self._share_origin()
-            self.progress(state="done", operation="load", label="Loaded the demo model",
+            self.progress(state="done", operation="load", label=_t("load.demo_loaded"),
                           elapsed=round(time.perf_counter() - t0, 2))
             res["is_demo"] = True
             return res
@@ -1332,13 +1399,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 # offer a stale recovery on the next start.
                 self.store.reset()
             if had_model:
-                self.log(f"Closed {name or 'the model'} — workspace is empty", "ok")
+                self.log(_t("log.closed", name=name or _t("the_model")), "ok")
             return {"success": True, "cleared": had_model, "closed_file": name}
 
     def analyze(self) -> dict:
         with self.lock:
             st = self._require()
-            with self._timer("Re-analysing"):
+            with self._timer(_t("timer.reanalysing")):
                 st.analysis = analyze_mesh(st.mesh, self.file_path or "")
             self._trim_history()
             return {"success": True, "state_id": st.id, "analysis": st.analysis, "stats": st.analysis["stats"]}
@@ -1352,14 +1419,14 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             passes = int(V.number(max_passes, "max_passes", 1, 10, 3))
             stats = (st.analysis or {}).get("stats") or {}
             defects = int(stats.get("boundary_edges") or 0) + int(stats.get("nonmanifold_edges") or 0)
-            with self._job("repair", "Repairing mesh",
+            with self._job("repair", _t("job.repair"),
                            eta=estimate_repair(len(st.mesh.faces), defects, R.HAS_PYMESHLAB)):
                 repaired, report = repair_mesh(st.mesh, strict_watertight=strict, voxel_pitch=pitch,
                                                max_passes=passes, log=self.log)
             for f in report["fixes"]:
-                self.log(f"{f['stage']}: {f['description']}", "ok")
+                self.log(f"{f.get('title', f['stage'])}: {f['description']}", "ok")
             if not report["fixes"]:
-                self.log("Nothing needed changing")
+                self.log(_t("log.nothing_needed"))
             res = self._commit(repaired, "repair", {"fixes": report["fixes"], "changes": report["changes"],
                                                     "passes": report["passes"]}, force=V.boolean(force))
             res["report"] = report
@@ -1369,9 +1436,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             st = self._require()
             ang = V.number(min_angle_deg, "min_angle_deg", 0.05, 15.0, 1.0)
-            with self._job("fix_slivers", "Fixing sliver triangles"):
+            with self._job("fix_slivers", _t("job.fix_slivers")):
                 cleaned, info = fix_slivers(st.mesh, min_angle_deg=ang, log=self.log)
-            self.log(f"Slivers {info['before']} → {info['after']} (collapsed {info['collapsed']}, flipped {info['flipped']})", "ok")
+            self.log(_t("log.slivers", before=info['before'], after=info['after'], collapsed=info['collapsed'],
+                        flipped=info['flipped']), "ok")
             res = self._commit(cleaned, "fix_slivers", info, force=V.boolean(force))
             res["info"] = info
             return res
@@ -1380,14 +1448,15 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             st = self._require()
             keep = V.number(keep_fraction, "keep_fraction", 0.01, 0.99, 0.5)
-            with self._job("simplify", f"Decimating to {int(keep * 100)}% of faces"):
+            with self._job("simplify", _t("job.simplify", share=_pct_int(int(keep * 100)))):
                 reduced, info = reduce_mesh(st.mesh, target_factor=keep)
             if not info.get("final_faces"):
                 # Too few faces to reduce (a handful): nothing was done, so nothing is a new step.
-                raise ServiceError("This model has too few faces to simplify any further.")
+                raise ServiceError(_t("simplify.too_few"))
             info["deviation"] = deviation(st.mesh, reduced)
-            self.log(f"{info['initial_faces']:,} → {info['final_faces']:,} faces ({info['method_used']}); "
-                     f"deviation max {info['deviation']['max_mm']} mm", "ok")
+            self.log(_t("log.simplified", count=info['final_faces'], before=i18n.number(info['initial_faces']),
+                        after=i18n.number(info['final_faces']), method=info['method_used'],
+                        mm=_plain(info['deviation']['max_mm'])), "ok")
             # Decimation is an explicit request to drop geometry, so the regression guard is
             # advisory here: we warn if new problems appeared instead of refusing the result.
             before = st.analysis
@@ -1400,8 +1469,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             bc = sum(1 for i in before["issues"] if i["severity"] == "critical")
             ac = sum(1 for i in res["analysis"]["issues"] if i["severity"] == "critical")
             if ac > bc:
-                self.log(f"Simplify introduced {ac - bc} new critical problem type(s) — run Repair, or undo (Ctrl+Z)", "warn")
-                res["warning"] = "Simplify introduced new problems; run Repair or undo."
+                self.log(_t("log.simplify_worse", count=ac - bc, n=ac - bc), "warn")
+                res["warning"] = _t("simplify.worse")
             res["info"] = info
             return res
 
@@ -1415,22 +1484,21 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             unavailable = missing_engine_message(meth)
             if unavailable:
                 raise ServiceError(unavailable)
-            verb = {"quadriflow": "Smart retopology", "quadric": "Decimating", "isotropic": "Uniform remeshing"}[meth]
+            verb = _t("retopo.verb." + meth)
             typical, at_most = estimate_retopo(meth, current, target)
-            with self._job("retopo", f"{verb} to {target:,} faces", eta=typical,
+            with self._job("retopo", _t("job.retopo", count=target, verb=verb, faces=i18n.number(target)), eta=typical,
                            eta_text=describe_estimate(typical, at_most)):
                 out, info = retopologize(st.mesh, target, method=meth, preserve_sharp=V.boolean(preserve_sharp, True),
                                          adaptive=V.boolean(adaptive, True), log=self.log)
             if info["method_used"] == "none":
-                raise ServiceError(info.get("reason", "Retopology made no change."))
+                raise ServiceError(info.get("reason", _t("retopo.no_change")))
             dev = info["deviation"]
-            self.log(f"{info['initial_faces']:,} → {info['final_faces']:,} faces ({info['method_used']}); "
-                     f"surface deviation max {dev['max_mm']} mm ({dev['relative_pct']}% of size), mean {dev['mean_mm']} mm",
+            self.log(_t("log.retopologised", count=info['final_faces'], before=i18n.number(info['initial_faces']),
+                        after=i18n.number(info['final_faces']), method=info['method_used'], mm=_plain(dev['max_mm']),
+                        share=_plain(dev['relative_pct']), mean=_plain(dev['mean_mm'])),
                      "ok" if dev["relative_pct"] < 2 else "warn")
             if dev.get("lost_pct", 0) >= LOST_DETAIL_PCT and dev.get("lost_pct", 0) >= dev.get("strayed_pct", 0):
-                self.log(f"Detail was lost: parts of the original are up to {dev['lost_max_mm']} mm from the new "
-                         "surface. Thin parts such as fingers, claws or edges may have melted away. Undo (Ctrl+Z) "
-                         "and try a higher face count.", "warn")
+                self.log(_t("log.detail_lost", mm=_plain(dev['lost_max_mm'])), "warn")
             baked = self._rebake(st, out) if V.boolean(rebake, False) else None
             if baked:
                 info["rebake"] = baked[1]
@@ -1444,14 +1512,14 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             st = self._require()
             if not st.shells:
-                raise ServiceError("Model has a single shell.")
+                raise ServiceError(_t("pieces.single_shell"))
             drop = V.index_list(indices, "indices", len(st.shells))
             kept = [i for i in range(len(st.shells)) if i not in drop]
             if not kept:
-                raise ServiceError("Cannot remove every shell.")
+                raise ServiceError(_t("pieces.remove_all"))
             keep = st.shells.pieces(kept)
             removed = sum(st.shells.counts[i] for i in drop)
-            self.log(f"Removing {len(drop)} shell(s), {removed:,} faces")
+            self.log(_t("log.removing", count=len(drop), n=len(drop), faces=i18n.number(removed)))
             mesh = trimesh.util.concatenate(keep) if len(keep) > 1 else keep[0].copy()
             detail = {"removed": drop, "faces_removed": removed}
             # The faces kept are whole runs of the old ones, in order, so texture, colours
@@ -1488,10 +1556,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         """
         st = self._require()
         if not st.shells:
-            raise ServiceError(f"This model is a single piece, so there is nothing to {what}.")
+            raise ServiceError(_t("pieces.single." + what))
         picked = sorted(set(V.index_list(indices, "indices", len(st.shells))))
         if not picked:
-            raise ServiceError(f"No pieces were selected to {what}.")
+            raise ServiceError(_t("pieces.none." + what))
         chosen = set(picked)
         others = [i for i in range(len(st.shells)) if i not in chosen]
         return st, picked, others
@@ -1516,15 +1584,15 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             st, picked, _ = self._chosen(indices, "move")
             shift = np.asarray([V.number(v, "offset", -1e6, 1e6, 0.0) for v in list(offset)[:3]], float)
             if shift.shape != (3,):
-                raise ServiceError("A move needs three numbers: x, y and z.")
+                raise ServiceError(_t("move.three"))
             if np.allclose(shift, 0):
                 return {"success": True, "unchanged": True, "state_id": st.id}
 
             mesh = st.mesh.copy()
             vertices = self._piece_vertices(st, picked)
             mesh.vertices[vertices] += shift
-            self.log(f"Moved {len(picked)} piece(s) by "
-                     f"({shift[0]:.2f}, {shift[1]:.2f}, {shift[2]:.2f}) mm")
+            self.log(_t("log.moved", count=len(picked), n=len(picked), x=_dec(shift[0], 2), y=_dec(shift[1], 2),
+                        z=_dec(shift[2], 2)))
             # Topology, face order and vertex count are all untouched, so the UV
             # channel belongs to this mesh exactly as it stands.
             return self._commit(mesh, "move_pieces",
@@ -1543,17 +1611,17 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             st = self._require()
             target = float(V.number(longest_mm, "longest_mm", 0.0, 100000.0, 0.0))
             if target <= 0:
-                raise ServiceError("Type the size the model should be, in millimetres, along its longest side.")
+                raise ServiceError(_t("size.type"))
             size = float(np.asarray(st.mesh.extents, float).max())
             if size <= 0:
-                raise ServiceError("This model has no size to scale from.")
+                raise ServiceError(_t("size.none"))
             factor = target / size
             if abs(factor - 1.0) < 1e-6:
                 return {"success": True, "unchanged": True, "state_id": st.id,
-                        "reason": f"The model already measures {target:g} mm."}
+                        "reason": _t("size.already", mm=_g(target))}
             mesh = st.mesh.copy()
             mesh.apply_scale(factor)
-            self.log(f"Model scaled {factor:.6g}x: longest side {size:.4g} mm → {target:g} mm")
+            self.log(_t("log.scaled", factor=_fmt(factor, ".6g"), before=_fmt(size, ".4g"), after=_g(target)))
             return self._commit(mesh, "set_size",
                                 {"factor": round(factor, 6), "longest_mm": round(target, 4)},
                                 guard=False, uv=st.uv)
@@ -1573,7 +1641,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 "largest_mm": round(largest, 4),
                 "looks_wrong": UNITS.looks_wrong(largest),
                 "suggestions": UNITS.suggestions(largest),
-                "fixes": [{"key": k, "label": label, "factor": f} for k, label, f in UNITS.FIXES],
+                "fixes": UNITS.fixes(),
             }
 
     def fix_scale(self, fix: str = "", factor: float = 0.0) -> dict:
@@ -1591,25 +1659,23 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             key = str(fix or "").strip()
             if key:
                 if key not in UNITS.FIX_FACTORS:
-                    raise ServiceError("That scale fix is not one Meshwright knows. Choose one from the list.")
+                    raise ServiceError(_t("scale.unknown_fix"))
                 scale = UNITS.FIX_FACTORS[key]
             else:
                 scale = float(V.number(factor, "factor", 0.0, 10000.0, 0.0))
                 if scale < 0.0001:
-                    raise ServiceError("Type how many times larger the model should be, for example 10 "
-                                       "(or 0.1 to make it ten times smaller).")
+                    raise ServiceError(_t("scale.type_factor"))
             if abs(scale - 1.0) < 1e-9:
                 return {"success": True, "unchanged": True, "state_id": st.id,
-                        "reason": "A scale of 1 leaves the model as it is."}
+                        "reason": _t("scale.one")}
             before = float(np.asarray(st.mesh.extents, float).max())
             after = before * scale
             if after > 100000.0 or after < 0.001:
-                raise ServiceError(f"That would make the model {after:.4g} mm along its longest side, "
-                                   "which no printer can make. Check the unit you chose.")
+                raise ServiceError(_t("scale.impossible", mm=_fmt(after, ".4g")))
             mesh = st.mesh.copy()
             mesh.apply_scale(scale)
             how = UNITS.describe_factor(scale)
-            self.log(f"Scale fixed {how}: longest side {before:.4g} mm → {after:.4g} mm")
+            self.log(_t("log.scale_fixed", how=how, before=_fmt(before, ".4g"), after=_fmt(after, ".4g")))
             return self._commit(mesh, "fix_scale",
                                 {"factor": round(scale, 8), "fix": key or None,
                                  "longest_mm_before": round(before, 4), "longest_mm": round(after, 4)},
@@ -1627,28 +1693,25 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             st, picked, others = self._chosen(indices, "merge")
             if len(picked) < 2:
-                raise ServiceError("Merging needs at least two pieces.")
+                raise ServiceError(_t("merge.two"))
             parts = [p.copy() for p in st.shells.pieces(picked)]
             others = st.shells.pieces(others)
             before = sum(len(p.faces) for p in parts)
-            with self._job("merge_pieces", f"Merging {len(picked)} pieces", faces=before):
+            with self._job("merge_pieces", _t("job.merge", count=len(picked), n=len(picked)), faces=before):
                 try:
                     fused = trimesh.boolean.union(parts)
                 except Exception as exc:
-                    raise ServiceError(
-                        "These pieces could not be fused — a boolean union needs each of them to "
-                        f"be a closed solid. Repair the model first, then try again. ({exc})")
+                    raise ServiceError(_t("merge.failed", error=exc))
             if fused is None or not len(fused.faces):
-                raise ServiceError("Merging produced nothing; the pieces may not be closed solids.")
+                raise ServiceError(_t("merge.nothing"))
             try:
                 bodies = int(fused.body_count)
             except Exception:
                 bodies = 1
             if bodies > 1:
-                self.log(f"{len(picked)} pieces are now one object, but {bodies} of them do not "
-                         "touch, so they remain separate bodies", "warn")
+                self.log(_t("log.merged_apart", count=bodies, n=len(picked), bodies=bodies), "warn")
             else:
-                self.log(f"{len(picked)} pieces fused into one solid", "ok")
+                self.log(_t("log.merged", count=len(picked), n=len(picked)), "ok")
             mesh = trimesh.util.concatenate([fused] + others) if others else fused
             return self._commit(mesh, "merge_pieces",
                                 {"merged": picked, "bodies_after": bodies,
@@ -1674,8 +1737,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             st, picked, _ = self._chosen(indices, "weld")
             if len(picked) < 2:
-                raise ServiceError("Welding needs two pieces: select the loose detail and the piece it "
-                                   "belongs to, then press Weld selected.")
+                raise ServiceError(_t("weld.two"))
             counts = st.shells.counts
             summary = self._shell_summary(st)
             try:
@@ -1693,8 +1755,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             floor = W.min_diameter(nozzle)
             diameter = float(V.number(diameter_mm, "diameter_mm", 0.0, 20.0, 0.0)) or W.default_diameter(nozzle)
             if diameter < floor - 1e-9:
-                raise ServiceError(f"A weld thinner than {floor:g} mm would not print with a {nozzle:g} mm "
-                                   f"nozzle, so it would not hold. Choose {floor:g} mm or more.")
+                raise ServiceError(_t("weld.too_thin", floor=_g(floor), nozzle=_g(nozzle)))
             spots = int(V.number(spots, "spots", 1, W.MAX_SPOTS, 1))
             details = [i for i in picked if i != into]
 
@@ -1706,9 +1767,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 if piece.is_watertight and area > 0:
                     thick = 2.0 * abs(float(piece.volume)) / area
                     if thick < nozzle:
-                        notes.append(f"Piece {d + 1} is only about {thick:.2g} mm thick, thinner than a "
-                                     f"{nozzle:g} mm nozzle can print. It is attached now, but it may still "
-                                     "not come out: Thicken thin walls in the Wall thickness card can help.")
+                        notes.append(_t("weld.thin_note", piece=d + 1, mm=_fmt(thick, ".2g"), nozzle=_g(nozzle)))
 
             mesh, uv = st.mesh, st.uv
             labels = np.empty(len(mesh.faces), np.int32)
@@ -1722,7 +1781,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 values["paint"] = layers
 
             welded = []
-            with self._job("weld_pieces", f"Welding {len(details)} piece(s) to piece {into + 1}",
+            with self._job("weld_pieces", _t("job.weld", count=len(details), n=len(details), into=into + 1),
                            faces=len(mesh.faces)):
                 for d in details:
                     try:
@@ -1730,8 +1789,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                      mode=mode, diameter_mm=diameter, spots=spots, corner_uv=uv,
                                      face_values=values or None, min_mm=floor)
                     except W.WeldError as why:
-                        raise ServiceError(f"Piece {d + 1} could not be welded: {why} "
-                                           "Nothing was changed.")
+                        raise ServiceError(_t("weld.failed", piece=d + 1, why=why))
                     mesh, uv = out["mesh"], out["corner_uv"]
                     values = out["face_values"] or {}
                     added = len(mesh.faces) - len(out["kept"])
@@ -1748,11 +1806,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
                 for entry in welded:
                     made = entry.get("spots") or []
-                    widths = ", ".join(f"{s['width_mm']:.2g} mm wide and {s['length_mm']:.2g} mm long"
+                    widths = ", ".join(_t("weld.size", wide=_fmt(s['width_mm'], ".2g"), long=_fmt(s['length_mm'], ".2g"))
                                        for s in made)
-                    moved = f", moved {entry['moved_mm']:.2g} mm closer first" if entry.get("moved_mm") else ""
-                    self.log(f"Piece {entry['piece'] + 1} welded to piece {into + 1} with {len(made)} weld"
-                             f"{'' if len(made) == 1 else 's'} ({widths}){moved}", "ok")
+                    moved = _t("weld.moved", mm=_fmt(entry['moved_mm'], ".2g")) if entry.get("moved_mm") else ""
+                    self.log(_t("log.welded", count=len(made), piece=entry['piece'] + 1, into=into + 1, n=len(made),
+                                widths=widths, moved=moved), "ok")
                     for reason in entry.get("skipped") or []:
                         self.log(reason, "info")
                 for note in notes:
@@ -1773,7 +1831,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             st, picked, _ = self._chosen(indices, "reduce")
             keep = V.number(keep_fraction, "keep_fraction", 0.01, 0.99, 0.5)
             before = sum(st.shells.counts[i] for i in picked)
-            with self._job("simplify", f"Simplifying {len(picked)} piece(s)", faces=before):
+            with self._job("simplify", _t("job.simplify_pieces", count=len(picked), n=len(picked)), faces=before):
                 rebuilt, after = [], 0
                 for index, shell in enumerate(st.shells):
                     if index not in set(picked):
@@ -1783,8 +1841,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     rebuilt.append(reduced)
                     after += len(reduced.faces)
             mesh = trimesh.util.concatenate(rebuilt) if len(rebuilt) > 1 else rebuilt[0]
-            self.log(f"{before:,} → {after:,} faces across {len(picked)} piece(s); "
-                     "the rest of the model is untouched", "ok")
+            self.log(_t("log.simplified_pieces", count=len(picked), before=i18n.number(before), after=i18n.number(after),
+                        n=len(picked)), "ok")
             res = self._commit(mesh, "optimize_pieces",
                                {"pieces": picked, "faces_before": before, "faces_after": after},
                                guard=False)
@@ -1871,14 +1929,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             keep = V.choice(keep, "keep", CUT.KEEPS, "both")
             gap = float(V.number(gap_mm, "gap_mm", 1.0, 200.0, CUT.GAP_MM))
             if not 0.0 < offset < length:
-                raise ServiceError(f"The cut must pass through the model: choose a place between 0 and "
-                                   f"{length:.4g} mm along it.")
+                raise ServiceError(_t("cut.through", mm=_fmt(length, ".4g")))
             spec = self._connector_spec(connectors)
             if spec and keep != "both":
-                raise ServiceError("Pins, dowels and joints join two parts: choose Keep both parts to add them.")
+                raise ServiceError(_t("cut.pins_both"))
             label = self._label_spec(labels)
             if label and keep != "both":
-                raise ServiceError("Labels mark the two faces that go together: choose Keep both parts to add them.")
+                raise ServiceError(_t("cut.labels_both"))
             detail = {"offset_mm": round(offset, 4), **({"at": [round(float(v), 4) for v in near]}
                                                         if near is not None else {})}
             return self._cut(st, n, origin, keep, gap, "cut_plane", detail, connectors=spec, labels=label,
@@ -1892,9 +1949,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         try:
             point = np.asarray(value, dtype=np.float64).reshape(3)
         except (TypeError, ValueError):
-            raise ServiceError(f"{name} needs to be a point: three numbers, x, y and z.")
+            raise ServiceError(_t("point", name=name))
         if not np.isfinite(point).all():
-            raise ServiceError(f"{name} needs to be a point: three numbers, x, y and z.")
+            raise ServiceError(_t("point", name=name))
         return point
 
     def _letters_used(self) -> set:
@@ -1922,16 +1979,15 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         if labels is True:
             labels = {}
         if not isinstance(labels, dict):
-            raise ServiceError("Labels need a text, or none for the next letter.")
+            raise ServiceError(_t("labels.text"))
         profile = P.profile(printer_id=printer_id or getattr(self, "_panel_printer", "") or "")
         least = LB.MIN_HEIGHT_MM.get(profile["technology"], 5.0)
         try:
             height = float(labels.get("height_mm") or 0.0)
         except (TypeError, ValueError):
-            raise ServiceError("Type the letter size in millimetres, or leave it on Auto.")
+            raise ServiceError(_t("labels.size"))
         if not np.isfinite(height) or height < 0 or height > LB.MAX_HEIGHT_MM or (height and height < least):
-            raise ServiceError(f"Choose letters from {least:g} to {LB.MAX_HEIGHT_MM:g} mm tall for the "
-                               f"{profile['name']}, or leave the size on Auto: smaller ones do not print clearly.")
+            raise ServiceError(_t("labels.range", least=_g(least), most=_g(LB.MAX_HEIGHT_MM), printer=profile['name']))
         typed = str(labels.get("text") or "").strip()
         try:
             if typed:
@@ -1959,7 +2015,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         if not connectors:
             return None
         if not isinstance(connectors, dict):
-            raise ServiceError("Joins need a kind: pin, dowel, snap or ball.")
+            raise ServiceError(_t("joins.kind"))
         kind = str(connectors.get("kind") or "none").lower()
         if kind in ("none", "off", ""):
             return None
@@ -1991,8 +2047,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             height = 1.0 if height_mm is None else height_mm
             n, origin, offset, length = self._cut_plane(st, (0, 0, 1), height)
             if not 0.0 < offset < length:
-                raise ServiceError(f"Choose a height between 0 and {length:.4g} mm: the cut must pass "
-                                   "through the model.")
+                raise ServiceError(_t("cut.height", mm=_fmt(length, ".4g")))
             return self._cut(st, n, origin, "above", 0.0, "cut_flat_bottom", {"height_mm": round(offset, 4)})
 
     def check_base(self, scale_unit: str = "mm") -> dict:
@@ -2013,8 +2068,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             largest = float(np.asarray(st.mesh.extents, float).max()) * mm
             if UNITS.looks_wrong(largest):
                 return {"success": True, "base": None, "state_id": st.id,
-                        "why": f"Not measured: at {largest:.3g} mm on its longest side the size is probably wrong. "
-                               "Put the size right first."}
+                        "why": _t("base.size_wrong", mm=_fmt(largest, ".3g"))}
             try:
                 base = BASE.measure(st.mesh, mm, groups=self._parts(st)[0])
             except ValueError as why:
@@ -2073,7 +2127,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     out = posable.split_off(out, origin, n, ball, gap, fixed, later=near is not None)
             except CUT.CutError as why:
                 where = f"{names[k]}: " if names else ""
-                raise ServiceError(f"{where}{why} Nothing was changed.") from why
+                raise ServiceError(_t("cut.failed", where=where, why=why)) from why
             if part_of is not None:
                 source, side = out["source"], out["part"]
                 kept = np.where(source >= 0, part_of[np.maximum(source, 0)], 0)
@@ -2156,7 +2210,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 spec = dict(labels, texts=labels["texts"][used_texts:used_texts + len(planes)])
                 used_texts += len(planes)
             vertices, faces, uv, colours, paint, info, count = self._cuts(
-                take(rows[i]), planes, "both", gap, labels=spec, names=[f"Part {i + 1}"] * len(planes))
+                take(rows[i]), planes, "both", gap, labels=spec, names=[_t("part_n", n=i + 1)] * len(planes))
             all_labels += info["all_labels"]
             cut_faces += count
             lo, hi = vertices.min(axis=0), vertices.max(axis=0)
@@ -2183,7 +2237,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 {"all_labels": all_labels, "part_of": np.concatenate([piece[5] for piece in done])}, cut_faces)
 
     def _cut(self, st, n, origin, keep, gap, operation, detail, connectors=None, labels=None, near=None) -> dict:
-        with self._job(operation, "Cutting the model", faces=len(st.mesh.faces)):
+        with self._job(operation, _t("job.cut"), faces=len(st.mesh.faces)):
             plane = (n, origin) if near is None else (n, origin, near, connectors)
             vertices, faces, uv, rgb, paint, info, _ = self._cuts(st, [plane], keep, gap, connectors, labels)
             labelled = info.get("labels")
@@ -2194,23 +2248,24 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 gap = made["gap_mm"]
                 made = dict(made, printer=connectors["printer"])
                 what = made["kind"]
-                sizes = f"{made['diameter_mm']:g} mm" + (f" and {made['key_diameter_mm']:g} mm"
-                                                         if made["key_diameter_mm"] else "")
-                self.log(f"Added {made['count']} {what}{'' if made['count'] == 1 else 's'} ({sizes} across, "
-                         f"{made['depth_mm']:g} mm deep, {made['clearance_mm']:g} mm clearance)", "ok")
+                sizes = _t("cut.mm", mm=_g(made['diameter_mm'])) + (_t("cut.and_mm", mm=_g(made['key_diameter_mm']))
+                                                                    if made["key_diameter_mm"] else "")
+                known = what in CONNECTOR_KINDS
+                words = (_t("cut.kind." + what, count=made['count']) if known
+                         else f"{what}{'' if made['count'] == 1 else 's'}")
+                self.log(_t("log.joins_added", count=made['count'], n=made['count'], what=words, sizes=sizes,
+                            depth=_g(made['depth_mm']), clearance=_g(made['clearance_mm'])), "ok")
                 if made["outlines_without"]:
-                    many = made["outlines_without"] != 1
-                    self.log(f"{made['outlines_without']} part{'s' if many else ''} of the cut face had no room for a "
-                             f"{what} and {'have' if many else 'has'} none: glue {'them' if many else 'it'} there.",
-                             "warn")
+                    self.log(_t("log.no_room", count=made['outlines_without'], n=made['outlines_without'],
+                                what=_t("cut.kind_one." + what) if known else what), "warn")
                 for note in made["notes"]:
                     self.log(note, "warn")
                 detail = dict(detail, connectors={k: made[k] for k in ("kind", "count", "diameter_mm", "depth_mm",
                                                                          "clearance_mm")})
             area = info["cap_area"][1 if keep == "above" else 0]
-            parts = {"both": "both parts", "above": "the part above", "below": "the part below"}[keep]
-            self.log(f"Cut the model across {info['faces_cut']:,} faces, keeping {parts}; the cut face is "
-                     f"{area:,.1f} mm² ({info['loops']} outline{'' if info['loops'] == 1 else 's'})", "ok")
+            parts = _t("cut.keep." + keep)
+            self.log(_t("log.cut", count=info['loops'], faces=i18n.number(info['faces_cut']), parts=parts,
+                        area=i18n.number(area, 1), outlines=info['loops']), "ok")
             cut_mesh = trimesh.Trimesh(vertices, faces, process=False)
             res = self._commit(cut_mesh, operation,
                                {"keep": keep, "normal": [round(float(v), 6) for v in n], **detail},
@@ -2238,8 +2293,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
             placed = [label for made in all_labels for label in made["labels"]]
             sizes = sorted({label["height_mm"] for label in placed})
-            self.log(f"Labelled the cut face{'s' if len(texts) > 1 else ''} {LB._names(texts, 6)} on both sides "
-                     f"({'/'.join(f'{h:g}' for h in sizes)} mm letters, {placed[0]['depth_mm']:g} mm deep)", "ok")
+            self.log(_t("log.labelled", count=len(texts), names=LB._names(texts, 6), sizes="/".join(_g(h) for h in sizes),
+                        depth=_g(placed[0]['depth_mm'])), "ok")
         # The base letters, so a later cut does not repeat one ("A" for A1 and A2).
         return sorted({made["text"] for made in all_labels if made["labels"]})
 
@@ -2317,15 +2372,18 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         pid = str(printer_id or "")[:120] or getattr(self, "_panel_printer", "") or ""
         build = None
         if isinstance(build_mm, (str, bytes)):
-            raise ServiceError("A build size needs three numbers above 0: width, depth and height in mm.")
+            raise ServiceError(_t("build.three"))
         if build_mm is not None and len(list(build_mm)):
             build = [V.number(v, "build_mm", 0.0, 10000.0, 0.0) for v in list(build_mm)[:3]]
             if len(build) != 3 or not all(build):
-                raise ServiceError("A build size needs three numbers above 0: width, depth and height in mm.")
+                raise ServiceError(_t("build.three"))
         profile = P.profile(printer_id=pid, build_mm=build)
         if not all(profile["build_mm"]):
-            raise ServiceError("Choose your printer in Print check first, so Meshwright knows the size of its "
-                               "plate. A printer not in the list: type its build size.")
+            # The code tells the window it is this refusal (cut.js needsPrinter): it says only the
+            # first sentence, having no box to type a build size in.
+            from engine import fit_plate as FP
+            from engine import i18n
+            raise ServiceError(i18n.t("engine.fit_plate.no_printer_or_size"), code=FP.NO_PRINTER)
         return profile
 
     def _parts(self, st):
@@ -2420,7 +2478,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                 "cuts": sum(p["cuts"] for p in to_cut), "fits": False,
                                 "build_mm": plan["build_mm"], "to_cut": to_cut}
         except FP.FitError as why:
-            raise ServiceError(str(why))
+            raise ServiceError(str(why), code=why.code)
         return plan, parts_now
 
     def fit_plan(self, printer_id: str = "", build_mm=None, margin_mm=None, scale_unit: str = "mm") -> dict:
@@ -2494,10 +2552,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             low = np.asarray(st.mesh.vertices, dtype=np.float64).min(axis=0)
             plan, parts_now = self._fit_plan(st, profile, margin, mm)
             if plan["fits"]:
-                already = (f"Each of its {parts_now} parts already fits the {profile['name']}"
-                           if parts_now > 1 else f"The model already fits the {profile['name']}")
+                already = (_t("fit.parts_fit", count=parts_now, n=parts_now, printer=profile['name'])
+                           if parts_now > 1 else _t("fit.model_fits", printer=profile['name']))
                 return {"success": True, "unchanged": True, "state_id": st.id,
-                        "reason": f"{already}: nothing to cut.",
+                        "reason": _t("fit.nothing_to_cut", already=already),
                         "fit": {"printer": profile["name"], **plan}}
             to_cut = plan.get("to_cut")                  # in parts already: those too big, each on its own
             if to_cut:
@@ -2510,9 +2568,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             elif labels:
                 labels = {"scale_unit": scale_unit}
             label_spec = self._label_spec(labels, count=plan["cuts"])
-            what = f"{len(to_cut)} of the model's {parts_now} parts" if to_cut else "the model"
-            label = f"Cutting {what}, into {plan['parts']} in all" if to_cut \
-                else f"Cutting the model into {plan['parts']} parts"
+            label = (_t("job.fit_parts", count=plan['parts'], k=len(to_cut), total=parts_now, n=plan['parts']) if to_cut
+                     else _t("job.fit_model", count=plan['parts'], n=plan['parts']))
             with self._job("cut_to_fit", label, faces=len(st.mesh.faces)):
                 detail = {"printer": profile["name"], "parts": plan["parts"]}
                 if to_cut:
@@ -2525,10 +2582,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     detail["counts"] = plan["counts"]
                 if label_spec:
                     detail["labels"] = self._log_labels(info["all_labels"])
-                self.log(f"Cut {what}{',' if to_cut else ''} into {plan['parts']} {'in all' if to_cut else 'parts'} "
-                         f"with {plan['cuts']} cut"
-                         f"{'' if plan['cuts'] == 1 else 's'} ({cut_faces:,} faces cut) so each fits the "
-                         f"{profile['name']}", "ok")
+                said = dict(count=plan['cuts'], n=plan['parts'], cuts=plan['cuts'], faces=i18n.number(cut_faces),
+                            printer=profile['name'])
+                self.log(_t("log.fit_parts", k=len(to_cut), total=parts_now, **said) if to_cut
+                         else _t("log.fit_model", **said), "ok")
                 res = self._commit(trimesh.Trimesh(vertices, faces, process=False), "cut_to_fit", detail,
                                    guard=False, uv=uv, rgb=rgb, paint=paint, part_of=info.get("part_of"))
         res["fit"] = {"printer": profile["name"], "gap_mm": gap, "margin_mm": margin, **plan}
@@ -2566,15 +2623,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             try:
                 packed = FP.pack(size[:, :2], bed[:2], spacing)
             except FP.FitError as why:
-                raise ServiceError(str(why))
+                raise ServiceError(str(why), code=why.code)
             tall = [i for i in range(len(rows)) if size[i, 2] > bed[2] * (1 + 1e-9)]
             if packed["too_big"] or tall:
                 which = sorted(set(packed["too_big"]) | set(tall))
                 names = ", ".join(str(i + 1) for i in which[:6]) + ("…" if len(which) > 6 else "")
-                raise ServiceError(f"Part{'s' if len(which) > 1 else ''} {names} "
-                                   f"{'are' if len(which) > 1 else 'is'} too big for the {profile['name']} "
-                                   f"({bed[0]:g} × {bed[1]:g} × {bed[2]:g} mm). Use Cut to fit first. "
-                                   "Nothing was changed.")
+                raise ServiceError(_t("layout.too_big", count=len(which), names=names, printer=profile['name'],
+                                      bed=" × ".join(_g(v) for v in bed[:3])))
             faces = np.asarray(st.mesh.faces, dtype=np.int64)
             vertices = np.array(st.mesh.vertices, dtype=np.float64)
             quarter = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
@@ -2592,13 +2647,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             plates = packed["plates"]
             if not moved:
                 return {"success": True, "unchanged": True, "state_id": st.id,
-                        "reason": "The parts are already laid out.",
+                        "reason": _t("layout.already"),
                         "layout": {"printer": profile["name"], "parts": len(rows), "plates": plates}}
             mesh = trimesh.Trimesh(vertices, faces, process=False)
             turned = sum(1 for spot in packed["placed"] if spot["turned"])
-            self.log(f"Laid {len(rows)} part{'' if len(rows) == 1 else 's'} on "
-                     f"{plates} plate{'' if plates == 1 else 's'} of the {profile['name']}"
-                     + (f", {turned} turned a quarter" if turned else ""), "ok")
+            self.log(_t("log.laid", count=len(rows), n=len(rows), plates=_t("plates_n", count=plates, n=plates),
+                        printer=profile['name'], turned=_t("log.laid_turned", count=turned, n=turned) if turned else ""), "ok")
             # Same faces in the same order: texture, colours and filaments stay as they are.
             where = {"bed_mm": [float(bed[0]), float(bed[1])], "gap_mm": FP.PLATE_GAP_MM, "unit_mm": float(mm)}
             res = self._commit(mesh, "lay_out", {"printer": profile["name"], "parts": len(rows), "plates": plates,
@@ -2645,8 +2699,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             new.plates = st.plates
             if st.fur:
                 # Its sides and brush points belong to the old position.
-                self.log("The fur areas were made for the model before it was turned and were removed. "
-                         "Undo brings them back.", "warn")
+                self.log(_t("log.fur_removed_turn"), "warn")
             self._next_id += 1
             self._states.append(new)
             self._turn_display(st, new, m)
@@ -2656,7 +2709,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.history.append({"state_id": new.id, "operation": "rotate", "matrix": r.round(6).tolist(),
                                  "time": time.strftime("%H:%M:%S")})
             ext = mesh.extents
-            self.log(f"State #{new.id} (rotate): size now {ext[0]:.1f} × {ext[1]:.1f} × {ext[2]:.1f} mm", "ok")
+            self.log(_t("log.state_rotate", id=new.id, size=" × ".join(_dec(v, 1) for v in ext[:3])), "ok")
             b = mesh.bounds
             # A turn sends back no result to build, so this is where it is trimmed.
             self._trim_history()
@@ -2668,13 +2721,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             self._unparked()
             if len(self._states) < 2:
-                raise ServiceError("Nothing to undo.")
+                raise ServiceError(_t("undo.nothing"))
             # Read the step back before anything moves, so a step whose file cannot
             # be read leaves the history exactly as it was.
             self._bring_back(self._states[-2])
             st = self._states.pop()
             self._redo.append(st)
-            self.log(f"Undo: back to state #{self.current.id} ({self.current.operation})", "warn")
+            self.log(_t("log.undo", id=self.current.id, operation=self.current.operation), "warn")
             self.history.append({"operation": "undo", "to_state": self.current.id, "time": time.strftime("%H:%M:%S")})
             self._use_maps(self._maps_at(self.current))
             return self._result(self.current)
@@ -2683,11 +2736,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             self._unparked()
             if not self._redo:
-                raise ServiceError("Nothing to redo.")
+                raise ServiceError(_t("redo.nothing"))
             self._bring_back(self._redo[-1])
             st = self._redo.pop()
             self._states.append(st)
-            self.log(f"Redo: forward to state #{st.id} ({st.operation})", "ok")
+            self.log(_t("log.redo", id=st.id, operation=st.operation), "ok")
             self.history.append({"operation": "redo", "to_state": st.id, "time": time.strftime("%H:%M:%S")})
             self._use_maps(self._maps_at(st))
             return self._result(st)
@@ -2698,8 +2751,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if self._origin is not None:
                 self._bring_back(self._origin)
             if self.original is None:
-                raise ServiceError("No model loaded.")
-            self.log("Reverting to the original file (explicit request)", "warn")
+                raise ServiceError(_t("no_model"))
+            self.log(_t("log.revert"), "warn")
             self._use_maps(getattr(self, "_original_maps", None))
             res = self._commit(self.original.copy(), "revert", guard=False, uv=self._original_uv,
                                rgb=self._original_rgb)
@@ -2721,8 +2774,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 if "preview" in res:
                     res["preview"] = self._build_preview(st)
         except Exception as why:  # noqa: BLE001 — the model opens whatever its paint does
-            self.log(f"The full-colour paint in this file could not be put back ({why}). The model opens "
-                     "with its colours shown: Make full colour again to print them mixed.", "warn")
+            self.log(_t("log.paint_back_failed", error=why), "warn")
         return res
 
     def state_list(self) -> list:
@@ -2738,7 +2790,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         with self.lock:
             mesh, info = SessionStore.restore_session(session)
             if mesh is None:
-                raise ServiceError("Snapshot could not be read or session no longer recoverable.")
+                raise ServiceError(_t("recover.failed"))
             self.file_path = info.get("source_file")
             self.original = mesh.copy()
             # Snapshots hold geometry only, so anything the previous model had loaded
@@ -2752,7 +2804,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self._drop_caches()
             self._park_reset()
             self._original_maps = dict(self.materials.maps)
-            self.log(f"Recovered state #{info['last']['id']} ({info['last']['operation']}) from session {session}", "ok")
+            self.log(_t("log.recovered", id=info['last']['id'], operation=info['last']['operation'], session=session), "ok")
             res = self._commit(mesh, "recover", guard=False, uv=None, rgb=None)
             self._share_origin()
             SessionStore.discard(session)
@@ -2776,13 +2828,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             st = self._require()
             fmt = V.choice(export_format, "export_format", tuple(EXPORT_FORMATS) + (QUAD_FORMAT, COLOUR_FORMAT), "stl")
             if st.fur:
-                self.log("This file holds the model without its fur. Save fur 3MF in Fur and hair "
-                         "saves it with the fur.", "warn")
+                self.log(_t("log.no_fur_in_file"), "warn")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
             objects = plates = None
             if V.boolean(parts, False):
                 if fmt != "3mf":
-                    raise ServiceError("Each part its own object works for 3MF only. Choose 3MF, then save again.")
+                    raise ServiceError(_t("export.parts_3mf"))
                 objects, lows, highs = self._parts(st)
                 if len(objects) < 2:
                     objects = None                       # one part: an ordinary 3MF
@@ -2792,8 +2843,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 return self._export_quads(st, V.output_path(path, ".obj"), unit, V.boolean(align_origin, True))
             source = self._colour_source(st)
             if fmt == COLOUR_FORMAT and st.paint is None and source is None:
-                raise ServiceError("This model has no colours to put in the file: no texture, no colours of its own and "
-                                   "no paint. Choose OBJ for the shape alone, or colour it under Colour printing first.")
+                raise ServiceError(_t("export.no_colours"))
             # A model that came with colours and no texture keeps them in an ordinary OBJ too.
             if st.paint is None and (fmt == COLOUR_FORMAT or (fmt == "obj" and source == "model")):
                 return self._export_point_colours(st, V.output_path(path, ".obj"), unit,
@@ -2805,20 +2855,21 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if painted and fmt == "3mf" and len(st.paint["palette"]) > FC.MAX_FILAMENTS:
                 # A full-colour paint of up to 64 colours is still just paint, but a
                 # plain 3MF holds 32 filaments; past that the colours print only as mixes.
-                raise ServiceError(f"This model has {len(st.paint['palette'])} colours, more than the "
-                                   f"{FC.MAX_FILAMENTS} filaments a 3MF can hold. Use Export full colour under Full "
-                                   "colour to print them by mixing, or reduce the colours to "
-                                   f"{FC.MAX_FILAMENTS} or fewer.")
+                colours = len(st.paint['palette'])
+                # The window knows this refusal by its code and offers full colour or fewer colours.
+                raise ServiceError(_t("export.too_many_colours", count=colours, n=colours, most=FC.MAX_FILAMENTS),
+                                   code="engine.service.export.too_many_colours",
+                                   params={"count": colours, "most": FC.MAX_FILAMENTS})
             if plates is not None and max(plates) > 0:
                 return self._export_plates(st, p, unit, V.boolean(align_origin, True), objects, plates, painted)
             moved_off = None
             if objects is not None and plates is None:
                 where = self._plate_layout(st)
                 if where is not None:
-                    moved_off = PLATES_MOVED_NOTE
+                    moved_off = _t("plates.moved")
                     laid = {v: k for k, v in UNIT_MM.items()}.get(where.get("unit_mm"))
                     if laid and laid != unit and self._plates_of(st, lows, highs) is not None:
-                        moved_off = PLATES_UNIT_NOTE.format(laid=UNIT_WORDS[laid], now=UNIT_WORDS[unit])
+                        moved_off = _t("plates.unit", laid=_unit_words(laid), now=_unit_words(unit))
             # STL has no colour of its own, but there is room in it to remember one per
             # triangle. Slicers do not read that; Meshwright does, when the file comes back.
             stl_rgb = stl_palette = None
@@ -2831,9 +2882,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     if stl_rgb is not None and len(stl_rgb) != len(st.mesh.faces):
                         stl_rgb = None
             if st.paint is not None and not painted and stl_rgb is None:
-                self.log(f"{fmt.upper()} cannot hold filament colours, so this file is the shape only. "
-                         "Choose 3MF (Bambu Studio, Orca Slicer) or OBJ to keep the colours.", "warn")
-            with self._job("export", f"Exporting {os.path.basename(p)}"):
+                self.log(_t("log.shape_only", format=fmt.upper()), "warn")
+            with self._job("export", _t("job.export", file=os.path.basename(p))):
                 try:
                     if stl_rgb is not None:
                         res = export_coloured_stl(st.mesh, stl_rgb, p, stl_palette, scale_unit=unit,
@@ -2852,19 +2902,18 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     # Said as the mixed export says it, not as "[Errno 13] Permission denied".
                     raise ServiceError(_cannot_write(p, why)) from why
             if stl_rgb is not None:
-                self.log("The STL remembers its colours: open it in Meshwright again and they are there. "
-                         "Slicers do not read colour from an STL — for a multi-colour print export 3MF.",
-                         "warn" if st.paint is not None else "info")
+                self.log(_t("log.stl_colours"), "warn" if st.paint is not None else "info")
             elif painted:
-                self.log(f"Wrote {res['filaments']} filament colours into the {fmt.upper()}: "
-                         + ", ".join(f"{e['slot']} {e['name']}" for e in res["palette"]), "ok")
+                self.log(_t("log.wrote_filaments", count=res['filaments'], n=res['filaments'], format=fmt.upper(),
+                            colours=", ".join(f"{e['slot']} {e['name']}" for e in res["palette"])), "ok")
             if res.get("has_uv"):
-                self.log(f"Wrote UV coordinates and {res['texture_channels']} texture map(s) into the {fmt.upper()}", "ok")
-            self.log(f"Saved {res['file_size_mb']} MB, {res['face_count']:,} faces", "ok")
+                self.log(_t("log.wrote_uv", count=res['texture_channels'], n=res['texture_channels'],
+                            format=fmt.upper()), "ok")
+            self.log(_t("log.saved", count=res['face_count'], mb=_plain(res['file_size_mb']),
+                        faces=i18n.number(res['face_count'])), "ok")
             if objects is not None:
                 res["parts"] = len(objects)
-                self.log(f"Each of the {len(objects)} parts is an object of its own: in the slicer, "
-                         "Arrange places them on the plate.", "ok")
+                self.log(_t("log.objects", count=len(objects), n=len(objects)), "ok")
             if moved_off:
                 res["plates_note"] = moved_off
                 self.log(moved_off, "warn")
@@ -2889,7 +2938,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         vertices = np.asarray(st.mesh.vertices, dtype=np.float64)
         # A 3MF here carries filaments, not a texture, so no UVs or material go with it.
         written = []
-        with self._job("export", f"Exporting {count} plates as {os.path.basename(stem)}"):
+        with self._job("export", _t("job.export_plates", count=count, n=count, name=os.path.basename(stem))):
             for k in range(count):
                 mine = [np.asarray(objects[i], dtype=np.int64) for i in range(len(objects)) if plates[i] == k]
                 rows = np.concatenate(mine)
@@ -2907,27 +2956,26 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                         res = export_to_format(mesh, target, "3mf", scale_unit=unit, align_origin=align,
                                                objects=local)
                 except OSError as why:
-                    done = ("" if not k else f" Plate 1 of {count} was saved." if k == 1
-                            else f" Plates 1 to {k} of {count} were saved.")
+                    done = ("" if not k else _t("plates.one_saved", count=count) if k == 1
+                            else _t("plates.some_saved", k=k, count=count))
                     raise ServiceError(_cannot_write(target, why) + done) from why
                 res["plate"], res["parts"] = k + 1, len(mine)
                 written.append(res)
-                self.log(f"Plate {k + 1} of {count}: saved {res['filename']}, {len(mine)} "
-                         f"part{'' if len(mine) == 1 else 's'}, {res['file_size_mb']} MB", "ok")
+                self.log(_t("log.plate_saved", count=len(mine), k=k + 1, total=count, file=res['filename'],
+                            n=len(mine), mb=_plain(res['file_size_mb'])), "ok")
                 self.history.append({"operation": "export_3mf", "path": target, "plate": k + 1,
                                      "time": time.strftime("%H:%M:%S")})
                 self._remember_save(target, "3mf")
         if painted:
-            self.log(f"Wrote {written[0]['filaments']} filament colours into each plate's 3MF: "
-                     + ", ".join(f"{e['slot']} {e['name']}" for e in written[0]["palette"]), "ok")
-        self.log(f"Saved {count} files, one per plate: open each in your slicer and print it on its own. "
-                 "Each opens on the printer and filaments you have set up there.", "ok")
+            self.log(_t("log.wrote_plate_filaments", count=written[0]['filaments'], n=written[0]['filaments'],
+                        colours=", ".join(f"{e['slot']} {e['name']}" for e in written[0]["palette"])), "ok")
+        self.log(_t("log.plates_saved", count=count, n=count), "ok")
         warnings = []
         for res in written:
             for w in res.get("warnings", []):
                 if w not in warnings:
                     warnings.append(w)
-                    self.log(f"Plate {res['plate']}: {w}", "warn")
+                    self.log(_t("log.plate_warning", plate=res['plate'], warning=w), "warn")
         out = dict(written[0])
         out.update({
             "parts": len(objects),
@@ -2947,9 +2995,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         out["output_paths"] = [res["output_path"] for res in written]
         if os.path.isfile(p) and p not in out["output_paths"]:
             # The Save dialog asked about the name chosen; the plates went beside it.
-            out["plates_note"] = (f"{os.path.basename(p)} itself was not written: an older file of that name "
-                                  "is still in the folder. The plates are in the files named "
-                                  f"{os.path.basename(stem)} - plate 1 of {count} and so on.")
+            out["plates_note"] = _t("plates.name_kept", file=os.path.basename(p),
+                                    first=f"{os.path.basename(stem)} - plate 1 of {count}")
             self.log(out["plates_note"], "warn")
         return {"success": True, "result": out}
 
@@ -2981,7 +3028,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
     def _export_point_colours(self, st: _State, p: str, unit: str, align: bool, source: str, fmt: str) -> dict:
         """One OBJ with the model's own colours, or its texture's, on its points: no texture beside it."""
-        with self._job("export", f"Exporting {os.path.basename(p)}"):
+        with self._job("export", _t("job.export", file=os.path.basename(p))):
             mesh, levels = st.mesh, 0
             if source == "texture":
                 # A colour sits on each point, so it can be no finer than the triangles. Where
@@ -3000,11 +3047,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             except OSError as why:
                 raise ServiceError(_cannot_write(p, why)) from why
         if levels:
-            self.log(f"Split the triangles so the colours stay sharp: {len(st.mesh.faces):,} to {len(mesh.faces):,} "
-                     "in the file. The model here is as it was.", "info")
-        self.log(f"Wrote {res['point_colours']:,} colours into the OBJ, on the model's points: there is no texture "
-                 "to keep beside it", "ok")
-        self.log(f"Saved {res['file_size_mb']} MB, {res['face_count']:,} faces", "ok")
+            self.log(_t("log.split_for_colours", before=i18n.number(len(st.mesh.faces)),
+                        after=i18n.number(len(mesh.faces))), "info")
+        self.log(_t("log.point_colours", count=res['point_colours'], n=i18n.number(res['point_colours'])), "ok")
+        self.log(_t("log.saved", count=res['face_count'], mb=_plain(res['file_size_mb']),
+                    faces=i18n.number(res['face_count'])), "ok")
         for w in res.get("warnings", []):
             self.log(w, "warn")
         self.history.append({"operation": f"export_{fmt}", "path": p, "time": time.strftime("%H:%M:%S")})
@@ -3013,25 +3060,23 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
     def _export_quads(self, st: _State, p: str, unit: str, align: bool) -> dict:
         """An OBJ of four-sided faces, for a modelling program rather than a slicer."""
-        with self._job("export", f"Exporting {os.path.basename(p)} as quads"):
+        with self._job("export", _t("job.export_quads", file=os.path.basename(p))):
             try:
                 res = export_quads(st.mesh, p, scale_unit=unit, align_origin=align, corner_uv=st.uv,
                                    material=self.materials.as_trimesh_material(corner_uv=st.uv))
             except OSError as why:
                 raise ServiceError(_cannot_write(p, why)) from why
         q = res["quads"]
-        share = f"{q['quad_share']:.0%}"
-        self.log(f"Wrote {q['quads']:,} quads and {q['triangles']:,} triangles ({share} quads)",
+        share = f"{q['quad_share']:.0%}" if i18n.language() == "en" else i18n.percent(q['quad_share'] * 100)
+        self.log(_t("log.quads", quads=i18n.number(q['quads']), triangles=i18n.number(q['triangles']), share=share),
                  "ok" if q["quad_share"] >= 0.9 else "warn")
         if q["quad_share"] < 0.9:
-            self.log("Triangles were joined only where two of them make a flat, square-cornered face. "
-                     "For a model that is nearly all quads, run Simplify with Smart retopo first, then export again.",
-                     "warn")
+            self.log(_t("log.quads_few"), "warn")
         if st.paint is not None:
-            self.log("Filament colours are not written into a quad OBJ. Export 3MF for the printer.", "warn")
+            self.log(_t("log.quads_no_filaments"), "warn")
         if q["texture_written"]:
-            self.log("Wrote the texture beside it as a PNG, with an MTL file that names it", "ok")
-        self.log(f"Saved {res['file_size_mb']} MB", "ok")
+            self.log(_t("log.quads_texture"), "ok")
+        self.log(_t("log.saved_mb", mb=_plain(res['file_size_mb'])), "ok")
         self.history.append({"operation": "export_obj_quads", "path": p, "time": time.strftime("%H:%M:%S")})
         self._remember_save(p, "obj_quads")
         return {"success": True, "result": res}
@@ -3068,7 +3113,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if kept is None or kept[0] is not st:
                 mesh, colours = st.mesh, self._shown_colours(st)
                 if len(mesh.faces) > SN.MAX_FACES:
-                    with self._job("snapshot", "Making a light copy to draw", faces=len(mesh.faces)):
+                    with self._job("snapshot", _t("job.snapshot"), faces=len(mesh.faces)):
                         light, _ = reduce_mesh(mesh, target_faces=SN.MAX_FACES)
                     colours = FC.carry(mesh, colours, light) if colours is not None else None
                     mesh = light
@@ -3094,7 +3139,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     json.dump(doc, fh, indent=2)
             except OSError as why:
                 raise ServiceError(_cannot_write(p, why)) from why
-            self.log(f"Report saved to {p}", "ok")
+            self.log(_t("log.report_saved", path=p), "ok")
             return {"success": True, "path": p}
 
     UNIT_WORDS = {"mm": "millimetres", "cm": "centimetres", "in": "inches"}
@@ -3123,25 +3168,25 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             size = [round(float(v) * mm, 2) for v in np.asarray(st.mesh.extents, float)]
             if st.paint is not None:
                 n = len(st.paint.get("palette") or [])
-                colours = (f"Full colour, mixed from its filaments ({n} colours)" if st.paint.get("mode") == "full"
-                           else f"Painted with {n} filament{'s' if n != 1 else ''}")
+                colours = (_t("checkup.colours_full", count=n, n=n) if st.paint.get("mode") == "full"
+                           else _t("checkup.colours_painted", count=n, n=n))
             elif self._colour_source(st) is not None:
-                colours = "Has colours of its own (texture or painted in the file)"
+                colours = _t("checkup.colours_own")
             else:
-                colours = "None: one colour"
+                colours = _t("checkup.colours_none")
             issues = sorted(({k: it[k] for k in ("id", "severity", "title", "detail")} for it in a.get("issues", [])),
                             key=lambda it: {"critical": 0, "warning": 1}.get(it["severity"], 2))
             crit = sum(1 for it in issues if it["severity"] == "critical")
             warn = sum(1 for it in issues if it["severity"] == "warning")
-            counted = [f"{k} {w}" for k, w in ((crit, "to fix"), (warn, "worth fixing"),
-                                                 (len(issues) - crit - warn, "to note")) if k]
-            summary = ("A closed solid, every face the right way: ready for the slicer." if not issues else
-                       ", ".join(counted).capitalize() + ".")
+            counted = [_t("checkup.count_" + w, count=k, n=k) for k, w in ((crit, "fix"), (warn, "worth"),
+                                                                           (len(issues) - crit - warn, "note")) if k]
+            joined = ", ".join(counted)
+            summary = (_t("checkup.clean") if not issues else joined[:1].upper() + joined[1:] + ".")
             doc = {
                 "file": os.path.basename(self.file_path) if self.file_path else "model",
                 "generated": CK.now(), "version": __version__, "state_id": st.id,
                 "score": a.get("score"), "verdict": a.get("verdict"), "summary": summary,
-                "model": {"size_mm": size, "unit": unit_name, "unit_words": self.UNIT_WORDS[unit_name],
+                "model": {"size_mm": size, "unit": unit_name, "unit_words": _unit_words(unit_name),
                           "volume_cm3": round(float(s.get("volume_cm3") or 0.0) * mm ** 3, 3),
                           "area_cm2": round(float(s.get("surface_area_cm2") or 0.0) * mm ** 2, 2),
                           "faces": int(s.get("face_count") or len(st.mesh.faces)),
@@ -3151,15 +3196,14 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             }
             largest = max(size) if size else 0.0
             wrong_size = UNITS.looks_wrong(largest)
-            doubt = (f"Not measured: at {largest:.3g} mm on its longest side the size is probably wrong. "
-                     "Put the size right (Fix scale), or choose what it was made in under Export file.")
+            doubt = _t("checkup.size_wrong", mm=_fmt(largest, ".3g"))
 
             profile = P.profile(printer_id=str(printer_id or "")[:120])
             # The base.
             if wrong_size:
                 doc["base"] = {"ok": False, "why": doubt}
             elif profile["technology"] == "resin":
-                doc["base"] = {"ok": True, "words": "Resin prints stand on supports, so the base is not a concern.",
+                doc["base"] = {"ok": True, "words": _t("checkup.resin_base"),
                                "uneven": False}
             else:
                 try:
@@ -3168,7 +3212,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                    **{k: base[k] for k in ("contact_mm2", "needed_mm2", "uneven", "flatten_mm",
                                                            "tilt_deg")}}
                 except Exception as why:                     # noqa: BLE001 - a section, not the report
-                    doc["base"] = {"ok": False, "why": f"Not measured: {why}"}
+                    doc["base"] = {"ok": False, "why": _t("checkup.not_measured", why=why)}
             # Overhangs, at the printer's own angle.
             if wrong_size:
                 doc["overhangs"] = {"ok": False, "why": doubt}
@@ -3180,12 +3224,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                         "support_area_cm2": round(over["projected_mm2"] / 100.0, 2),
                                         "islands": int(over.get("island_count", 0))}
                 except Exception as why:                     # noqa: BLE001
-                    doc["overhangs"] = {"ok": False, "why": f"Not measured: {why}"}
+                    doc["overhangs"] = {"ok": False, "why": _t("checkup.not_measured", why=why)}
             # The printer and the cost.
             if not profile["id"]:
-                doc["printer"] = {"ok": False, "why": "No printer chosen. Choose yours in Print check to see whether "
-                                                      "it fits and prints, and what it costs."}
-                doc["cost"] = {"ok": False, "why": "No printer chosen."}
+                doc["printer"] = {"ok": False, "why": _t("checkup.no_printer")}
+                doc["cost"] = {"ok": False, "why": _t("checkup.no_printer_short")}
             elif wrong_size:
                 doc["printer"] = {"ok": False, "why": doubt}
                 doc["cost"] = {"ok": False, "why": doubt}
@@ -3198,23 +3241,24 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                                                                     st.mesh.faces, process=False)
                     _, lows, highs = self._parts(st)
                     sizes = (highs - lows) * mm if len(lows) > 1 else None
-                    with self._job("printability", f"Checking against {profile['name']}", faces=len(st.mesh.faces)):
+                    with self._job("printability", _t("job.check_against", printer=profile['name']), faces=len(st.mesh.faces)):
                         rep = PA.check(sized, profile, thorough=False, part_sizes=sizes)
                     fit = rep.get("fit") or {}
                     wall = rep.get("wall") or {}
                     doc["printer"] = {
                         "ok": True, "name": profile["name"], "verdict": rep.get("verdict"),
                         "printable": bool(rep.get("printable")),
-                        "fits": ("Yes" if fit.get("fits") else "No") + (
-                            f" ({' × '.join(f'{v:g}' for v in fit.get('build_mm') or [])} mm)" if fit.get("build_mm") else ""),
-                        "narrowest": f"{rep['narrowest_mm']:.2f} mm (the printer makes {profile['min_feature_mm']:g} mm)"
+                        "fits": _t("checkup.yes" if fit.get("fits") else "checkup.no") + (
+                            _t("checkup.build", size=" × ".join(_g(v) for v in fit.get('build_mm') or []))
+                            if fit.get("build_mm") else ""),
+                        "narrowest": _t("checkup.narrowest", mm=_dec(rep['narrowest_mm'], 2), least=_g(profile['min_feature_mm']))
                         if rep.get("narrowest_mm") else None,
-                        "thinnest": f"{wall['thinnest_mm']:.2f} mm" if wall.get("thinnest_mm") else None,
+                        "thinnest": _t("checkup.mm", mm=_dec(wall['thinnest_mm'], 2)) if wall.get("thinnest_mm") else None,
                         "issues": [{k: i[k] for k in ("severity", "title", "detail")} for i in rep.get("issues", [])],
                         "doubts": list(rep.get("doubts") or []),
                     }
                 except PA.NotMeasurable as why:
-                    doc["printer"] = {"ok": False, "why": f"Not checked: {why}"}
+                    doc["printer"] = {"ok": False, "why": _t("checkup.not_checked", why=why)}
                 try:
                     est = self.estimate_cost(printer_id=profile["id"], material=material,
                                              infill_percent=infill_percent, price_per_kg=price_per_kg,
@@ -3223,25 +3267,26 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     band = est.get("band") or {}
                     sign = str(currency or "")[:4]
                     if est.get("technology") == "resin":
-                        amount = f"{_n_ml(est)} of resin"
+                        amount = _t("checkup.resin", ml=_n_ml(est))
                     else:
-                        amount = f"{est.get('total_g', est.get('grams', 0)):g} g ({est.get('metres', 0):g} m of filament)"
+                        amount = _t("checkup.filament", g=_g(est.get('total_g', est.get('grams', 0))),
+                                    m=_g(est.get('metres', 0)))
                     doc["cost"] = {
                         "ok": True, "material": est.get("material"),
-                        "amount": amount + f", ± {round(100 * band.get('material', 0))} %",
-                        "cost": (f"{sign}{est['cost']:.2f}" if est.get("cost") is not None
-                                 else "No price given: set one in Cost and time"),
-                        "time": f"{est.get('duration')}, ± {round(100 * band.get('time', 0))} %",
+                        "amount": _t("checkup.give_or_take", what=amount, pct=round(100 * band.get('material', 0))),
+                        "cost": (f"{sign}{_dec(est['cost'], 2)}" if est.get("cost") is not None
+                                 else _t("checkup.no_price")),
+                        "time": _t("checkup.give_or_take", what=est.get('duration'), pct=round(100 * band.get('time', 0))),
                         "notes": list(est.get("notes") or []),
                     }
                 except ServiceError as why:
-                    doc["cost"] = {"ok": False, "why": f"Not estimated: {why}"}
+                    doc["cost"] = {"ok": False, "why": _t("checkup.not_estimated", why=why)}
             # The states that lead to the model as it is (not undo, redo or a save).
             doc["changes"] = [{"words": CK.operation_words({"operation": s.operation}), "score": s.analysis.get("score")}
                               for s in self._states if s.id <= st.id]
             shots = []
             if pictures:
-                for view, caption in (("iso", "From the front, above"), ("iso-back", "From the back, above")):
+                for view, caption in (("iso", _t("checkup.front")), ("iso-back", _t("checkup.back"))):
                     try:
                         shot = self.snapshot(view, 480)
                         shots.append({"caption": caption, "png_base64": CK.png_b64(shot["png_base64"])})
@@ -3268,7 +3313,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 CK.write(doc, p)
             except OSError as why:
                 raise ServiceError(_cannot_write(p, why)) from why
-            self.log(f"Checkup report saved to {p}", "ok")
+            self.log(_t("log.checkup_saved", path=p), "ok")
             return {"success": True, "path": p, "verdict": doc.get("verdict"), "score": doc.get("score")}
 
     def default_export_name(self, suffix: str, ext: str) -> str:
@@ -3319,14 +3364,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             else:
                 self.preview_detail = float(V.number(fraction, "detail", 0.01, 1.0, 1.0))
 
-            with self._job("preview", "Rebuilding the viewport", faces=len(st.mesh.faces)):
+            with self._job("preview", _t("job.preview"), faces=len(st.mesh.faces)):
                 preview = self._build_preview(st)
             self._trim_history()
 
             detail = preview["detail"]
-            self.log(f"Viewport now drawing {detail['faces_shown']:,} of "
-                     f"{detail['faces_total']:,} triangles "
-                     f"({detail['fraction'] * 100:.0f}%)", "ok")
+            self.log(_t("log.viewport", count=detail['faces_total'], shown=i18n.number(detail['faces_shown']),
+                        total=i18n.number(detail['faces_total']), share=_pct0(detail['fraction'] * 100)), "ok")
             out = {"success": True, "state_id": st.id, "preview": preview, "detail": detail,
                    "gpu_key": self.gpu_key(st)}
             if "shell_face_counts" in preview:
@@ -3359,10 +3403,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         from engine.blend_import import blender_path
         wanted = str(path or "").strip().strip('"')
         if wanted and not blender_path(wanted):
-            raise ServiceError("That is not a Blender executable. Pick blender.exe itself, "
-                               "usually in Program Files\\Blender Foundation.")
+            raise ServiceError(_t("blender.not_exe"))
         settings.put("blender_path", wanted or None)
-        self.log(f"Blender: {wanted}" if wanted else "Blender: back to searching for it")
+        self.log(f"Blender: {wanted}" if wanted else _t("log.blender_search"))
         return self.blender_status()
 
     def measure_ring(self) -> dict:
@@ -3375,8 +3418,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             except jewellery.NotARing as why:
                 raise ServiceError(str(why))
             found["rules"] = jewellery.CASTING
-            self.log(f"Ring: bore {found['bore_min_mm']}–{found['bore_max_mm']} mm, "
-                     f"size ISO {found['iso_size']} (US {found['us_size']})",
+            self.log(_t("log.ring", low=_plain(found['bore_min_mm']), high=_plain(found['bore_max_mm']),
+                        iso=_plain(found['iso_size']), us=_plain(found['us_size'])),
                      "warn" if found["out_of_round"] or found["too_thin"] else "ok")
             return {"success": True, "state_id": st.id, "ring": found}
 
@@ -3403,7 +3446,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             scale = V.number(scale_percent, "scale_percent", 90.0, 115.0, 100.0)
 
             if repair_first:
-                self.log("Repairing the mesh before the ring is corrected")
+                self.log(_t("log.ring_repair"))
                 repaired = self.repair(strict_watertight=True, force=True)
                 if not repaired.get("success"):
                     return repaired
@@ -3422,7 +3465,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 if shortfall > 0.01:
                     thicken = round(shortfall, 3)
 
-            with self._job("fix_ring", "Correcting the ring in Blender",
+            with self._job("fix_ring", _t("job.fix_ring"),
                            faces=len(st.mesh.faces)):
                 try:
                     fixed, report = jewellery.fix(
@@ -3436,11 +3479,9 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 # Cutting a bore can only take metal away, so a bore already wider
                 # than the size asked for stays where it is. Say so; do not let a
                 # ring that is still oval pass as corrected.
-                self.log(
-                    f"The bore is still {after['ovality_mm']:.2f} mm out of round: it was already "
-                    f"wider than ISO {after['iso_size']:.0f} in places, and rounding those would "
-                    f"mean adding metal. Size ISO {after['round_from_iso']:.0f} "
-                    f"(US {after['round_from_us']:.1f}) or larger comes out truly round.", "warn")
+                self.log(_t("log.ring_oval", oval=_dec(after['ovality_mm'], 2), iso=_dec(after['iso_size'], 0),
+                            round_iso=_dec(after['round_from_iso'], 0), round_us=_dec(after['round_from_us'], 1)),
+                         "warn")
 
             detail = {"iso_size": after["iso_size"], "us_size": after["us_size"],
                       "ovality_mm": after["ovality_mm"], "thickened_mm": thicken,
@@ -3471,7 +3512,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             out = MY.save(printer, merge=bool(merge))
         except MY.MyPrinterError as why:
             raise ServiceError(str(why))
-        self.log(f"My printers: kept {out['printer']['nickname']}", "ok")
+        self.log(_t("log.my_kept", name=out['printer']['nickname']), "ok")
         return {"success": True, **out}
 
     def remove_my_printer(self, printer_ref: str) -> dict:
@@ -3481,7 +3522,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             out = MY.remove(printer_ref)
         except MY.MyPrinterError as why:
             raise ServiceError(str(why))
-        self.log("My printers: removed one", "ok")
+        self.log(_t("log.my_removed"), "ok")
         return {"success": True, **out}
 
     # ---------------------------------------------------------------- cost and time
@@ -3509,7 +3550,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         resin = profile["technology"] == "resin"
         changes, change = 0, C.change_kind(machine)
         if resin and st.fur:
-            raise ServiceError("The applied fur is for filament printing. Choose a filament printer to estimate it.")
+            raise ServiceError(_t("cost.fur_resin"))
         fur = self._fur_metrics(st) if st.fur else None
         if fur:
             unit = st.fur["scale_unit"]
@@ -3537,18 +3578,16 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 speed=C.speed_class(machine), changes=changes, change=change,
                 purge_g=None if purge < 0 else purge, calibration=calibration, fur=fur)
         except C.NotEstimable as why:
-            raise ServiceError(str(why))
+            raise ServiceError(str(why), code=_cost_code(why))
         found["printer"] = profile["name"]
         if fur:
             found["fur"]["load"] = plan["load"]
             found["fur"]["by_hand"] = plan["by_hand"]
-            found["notes"].append(f"Includes applied fur at the saved model unit ({unit}). "
-                                  "Use Save fur 3MF for this print.")
+            found["notes"].append(_t("cost.fur_note", unit=unit))
             if fur["layer_mm"]:
-                found["notes"].append(f'Bridge hair uses {fur["layer_mm"]:g} mm layers with a '
-                                      f'{fur["first_mm"]:g} mm first layer.')
+                found["notes"].append(_t("cost.bridge_layers", layer=_g(fur["layer_mm"]), first=_g(fur["first_mm"])))
             if plan["by_hand"]:
-                found["notes"].append(f'Allow for about {plan["by_hand"]} manual filament changes.')
+                found["notes"].append(_t("cost.by_hand", count=plan["by_hand"], n=plan["by_hand"]))
         return found, profile
 
     def estimate_cost(self, printer_id: str = "", material: str = "PLA", infill_percent: float = 15.0,
@@ -3588,15 +3627,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if not ids:
                 ids = list(P.catalogue().get("mine") or [])
                 if len(ids) > CMP.MAX_PRINTERS:
-                    notes.append(f"You have {len(ids)} printers in My printers; the first {CMP.MAX_PRINTERS} "
-                                 "are compared. Choose the printers to compare others.")
+                    notes.append(_t("compare.first_n", count=len(ids), n=len(ids), most=CMP.MAX_PRINTERS))
                     ids = ids[:CMP.MAX_PRINTERS]
             ids = list(dict.fromkeys(ids))
             if not ids:
-                raise ServiceError("Choose the printers to compare, or add your own printers to My printers "
-                                   "(Print check, ☆ Add to My printers) and they are compared for you.")
+                raise ServiceError(_t("compare.none_chosen"))
             if len(ids) > CMP.MAX_PRINTERS:
-                raise ServiceError(f"Compare up to {CMP.MAX_PRINTERS} printers at a time.")
+                raise ServiceError(_t("compare.too_many", count=CMP.MAX_PRINTERS, n=CMP.MAX_PRINTERS))
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
             if st.fur:
                 unit = st.fur["scale_unit"]
@@ -3604,13 +3641,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             prices = (float(V.number(price_per_kg, "price_per_kg", 0.0, 100000.0, 0.0)),
                       float(V.number(price_per_litre, "price_per_litre", 0.0, 100000.0, 0.0)))
             remembered = self._panel_printer
-            with self._job("compare", f"Comparing {len(ids)} printer{'s' if len(ids) != 1 else ''}", faces=len(st.mesh.faces)):
+            with self._job("compare", _t("job.compare", count=len(ids), n=len(ids)), faces=len(st.mesh.faces)):
                 # Shared by every printer: the parts' sizes and one measurement of wall thickness.
                 _, lows, highs = self._parts(st)
                 sizes = (highs - lows) * mm
                 if st.fur:
                     sizes = [self._fur_metrics(st)["size_mm"]]
-                    notes.append("Fit and cost include applied fur. Wall detail percentages describe the body.")
+                    notes.append(_t("compare.fur_note"))
                 raw = self._measured_walls(st)
                 walls = None if raw is None else raw * mm
                 rows = []
@@ -3622,9 +3659,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     self._panel_printer = remembered       # comparing is not choosing
             best = CMP.recommend(rows)
             if walls is None:
-                notes.append("Detail could not be measured: the model is not a closed solid. Press Repair, "
-                             "then compare again.")
-            self.log(f"Compared {len(rows)} printers: {best['why']}", "ok" if best["best"] else "warn")
+                notes.append(_t("compare.no_detail"))
+            # The window offers Repair from this, not from the words of the note.
+            best["repair_first"] = walls is None
+            self.log(_t("log.compared", count=len(rows), n=len(rows), why=best['why']),
+                     "ok" if best["best"] else "warn")
             return {"success": True, "state_id": st.id, "rows": rows, **best, "notes": notes}
 
     def _compare_row(self, st, printer_id, material, infill_percent, unit, sizes, walls, prices=(0.0, 0.0)) -> dict:
@@ -3638,10 +3677,10 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         machine = P.find(printer_id) or {}
         if not machine:
             return {"id": printer_id, "name": printer_id,
-                    "error": "That printer is not in the list. Choose it again in Print check."}
+                    "error": _t("compare.not_listed")}
         if st.fur and profile["technology"] == "resin":
             return {"id": printer_id, "name": profile["name"],
-                    "error": "The applied fur requires a filament printer."}
+                    "error": _t("compare.fur_filament")}
         row = {"id": machine["id"], "name": profile["name"], "technology": profile["technology"],
                "mine": bool(machine.get("mine")), "fit": CMP.fit(sizes, profile.get("build_mm")),
                "detail": CMP.detail(walls, profile)}
@@ -3656,7 +3695,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 row["colours"] = {"note": str(why)}
         elif st.paint is not None:
             row["colours"] = {"used": 1, "holds": 1, "by_hand": 0, "changes": 0,
-                              "note": "A resin printer prints one colour: paint it afterwards."}
+                              "note": _t("compare.resin_one_colour")}
         try:
             # The printer's own price first (one of My printers), else the one given.
             per_kg = float(machine.get("price_per_kg") or 0.0) or prices[0]
@@ -3686,7 +3725,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             grams = float(V.number(slicer_grams, "slicer_grams", 0.0, 100000.0, 0.0))
             minutes = float(V.number(slicer_minutes, "slicer_minutes", 0.0, 100000.0, 0.0))
             if not grams and not minutes:
-                raise ServiceError("Type the grams or the print time your slicer shows for this model.")
+                raise ServiceError(_t("cost.type_slicer"))
             args = (printer_id, material, infill_percent, price_per_kg, price_per_litre, holds,
                     layer_mm, nozzle_mm, scale_unit, purge_g)
             current, profile = self._cost(st, *args)
@@ -3700,7 +3739,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             SETTINGS.put("cost_calibration", saved)
             found, _ = self._cost(st, *args, calibration=factors)
             self._last_cost = (st.id, found)
-            self.log(f"Cost estimate for {profile['name']} calibrated to your slicer", "ok")
+            self.log(_t("log.calibrated", printer=profile['name']), "ok")
             return {"success": True, "state_id": st.id, "estimate": found, "calibration": factors}
 
     def reset_cost_calibration(self, printer_id: str = "") -> dict:
@@ -3740,8 +3779,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
         slicer = S.get(str(slicer_id or "")[:60])
         if slicer is None:
-            raise ServiceError("That slicer was not found on this PC. It may have been uninstalled: "
-                               "install it again, or use Export file and open the file yourself.")
+            raise ServiceError(_t("slicer.not_found"))
         with self.lock:
             st = self._require()
             fmt = slicer["format"]
@@ -3767,12 +3805,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             note = None
             if self._plate_layout(self.current) is not None and \
                     self._plates_used(self.current, UNIT_MM.get(scale_unit)) > 1:
-                note = OPEN_PLATES_NOTE
+                note = _t("plates.open")
                 self.log(note, "info")
             if started.get("started"):
-                self.log(f"Opened in {slicer['name']}: {os.path.basename(path)}", "ok")
+                self.log(_t("log.opened", slicer=slicer['name'], file=os.path.basename(path)), "ok")
             else:
-                self.log(f"Would open {os.path.basename(path)} in {slicer['name']} (trial run, nothing started)", "info")
+                self.log(_t("log.would_open", slicer=slicer['name'], file=os.path.basename(path)), "info")
             self.history.append({"operation": "open_in_slicer", "slicer": slicer["name"], "path": path,
                                  "time": time.strftime("%H:%M:%S")})
             out = {"success": True, "slicer": {k: slicer[k] for k in ("id", "name", "kind", "format")},
@@ -3782,9 +3820,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if full_colour is not None:
                 out["full_colour"] = full_colour
             if unpainted:
-                out["colour_note"] = (f"{slicer['name']} gets this model in one filament: its colours are shown "
-                                      "but not painted yet. To print them, Make full colour (or Reduce colours) "
-                                      "under Colour printing, then open it in the slicer again.")
+                out["colour_note"] = _t("slicer.unpainted", slicer=slicer['name'])
                 self.log(out["colour_note"], "warn")
             return out
 
@@ -3809,14 +3845,12 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         if backing == "matched" and not self._has_white_and_black(chosen):
             # White or black under each colour needs a tool of each; one backing is the next best.
             backing = "auto"
-            notes.append("White or black under each colour needs a tool holding white and one holding black, "
-                         "so one backing was used.")
+            notes.append(_t("slicer.one_backing"))
         res = save(backing)
         if asked and asked != method:
-            words = {"mixed": "Bambu Studio's mixed filaments", "prusa": "PrusaSlicer's ColorMix",
-                     "bands": "layer bands", "dither": "dithered patches"}
-            notes.append(f"Saved as {words[method]}, the way {slicer['name']} mixes colours, not as "
-                         f"{words.get(asked, asked)}.")
+            def words(m):
+                return _t(f"slicer.method.{m}") if m in FULL_METHOD_WORDS else m
+            notes.append(_t("slicer.saved_as", method=words(method), slicer=slicer['name'], asked=words(asked)))
         for line in notes:
             self.log(line, "info")
         return dict(res, notes=notes + list(res["notes"]), backing_asked=backing)
@@ -3865,7 +3899,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 layer_mm=V.number(layer_mm, "layer_mm", 0.0, 2.0, 0.0))
             if profile["id"]:
                 self._panel_printer = profile["id"]     # what an empty cmyk_tools(printer_id) means
-            label = f"Checking against {profile['name']}"
+            label = _t("job.check_against", printer=profile['name'])
             with self._job("printability", label, faces=len(st.mesh.faces)):
                 try:
                     # A model in separate parts fits when each part does: they can go on plates of their own.
@@ -3892,11 +3926,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     raise ServiceError(str(why))
             lost = report.get("missing_share")
             self.log(f"{profile['name']}: {report['verdict']}"
-                     + (f" — {lost:.1%} of the model is finer than {profile['min_feature_mm']:.3f} mm"
+                     + (_t("log.finer_than", share=_share1(lost), size=_dec(profile['min_feature_mm'], 3))
                         if lost else ""),
                      "warn" if not report["printable"] else "ok")
             for doubt in report["doubts"]:
-                self.log(f"Not confirmed: {doubt}", "warn")
+                self.log(_t("log.not_confirmed", doubt=doubt), "warn")
             return {"success": True, "state_id": st.id, "report": report}
 
     def close(self, keep_recovery: bool = False, reason: str = "update"):
@@ -3918,8 +3952,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             # Not waited for longer than this: an operation still running when the window
             # closes is not part of the model yet, and the copy before it is whole.
             if not store.flush(timeout=10.0):
-                self.log("The very last change to this model could not be saved before closing; "
-                         "the one before it was, and comes back next time.", "warn")
+                self.log(_t("log.last_change_lost"), "warn")
             # Never waits on an operation still running: the pictures are only a head start.
             if self.lock.acquire(timeout=1.0):
                 try:

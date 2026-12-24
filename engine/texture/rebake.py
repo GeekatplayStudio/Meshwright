@@ -21,6 +21,7 @@ import trimesh
 from PIL import Image
 from scipy.spatial import cKDTree
 
+from engine import i18n
 from engine.texture.seam_fixer import dilate_map_set, dilate_texture_gutters
 from engine.texture.uv_channel import _barycentric
 
@@ -88,14 +89,14 @@ def bake(source: trimesh.Trimesh, source_uv, maps: dict, target: trimesh.Trimesh
     others are None.
     """
     if not HAS_CV2:
-        raise BakeError("Re-baking needs OpenCV, which is missing from this copy of Meshwright.")
+        raise BakeError(i18n.t("engine.texture.rebake.no_opencv"))
     if source_uv is None or len(source_uv) != len(source.faces):
-        raise BakeError("The detailed model has no texture coordinates to bake from.")
+        raise BakeError(i18n.t("engine.texture.rebake.no_source_uv"))
     if target_uv is None or len(target_uv) != len(target.faces):
-        raise BakeError("The reduced model has no layout to bake onto.")
+        raise BakeError(i18n.t("engine.texture.rebake.no_target_uv"))
     size = int(size) or bake_size(maps)
     if not size:
-        raise BakeError("There is no texture to bake.")
+        raise BakeError(i18n.t("engine.texture.rebake.no_texture"))
 
     # Reading between pixels at the edge of an island would pull in the empty
     # gutter beside it, so the old maps are padded before they are read.
@@ -106,7 +107,7 @@ def bake(source: trimesh.Trimesh, source_uv, maps: dict, target: trimesh.Trimesh
     ys, xs = np.nonzero(owner >= 0)
     faces_at = owner[ys, xs].astype(np.int64)
     if len(faces_at) == 0:
-        raise BakeError("The new layout covers no pixels at this texture size.")
+        raise BakeError(i18n.t("engine.texture.rebake.no_pixels"))
 
     tgt_uv = np.asarray(target_uv, dtype=np.float64)
     tgt_tris = np.asarray(target.vertices, dtype=np.float64)[np.asarray(target.faces)]

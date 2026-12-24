@@ -39,7 +39,7 @@ from xml.sax.saxutils import quoteattr
 
 import numpy as np
 
-from engine import atomic_file
+from engine import atomic_file, i18n
 from engine import colour_export as CE
 from engine import filament_colours as FC
 from engine import hollow as H
@@ -68,16 +68,52 @@ COAT_KEEP = (0.15, 0.35, 0.6)
 
 
 class MaterialError(Exception):
-    """The model cannot be given these skins; the message says why, in words."""
+    """
+    The model cannot be given these skins; the message says why, in words. `code` (an id
+    in ui/locales) says which message it is, so the window can tell one that Repair puts
+    right without reading the words, which are in the person's language.
+    """
+
+    def __init__(self, message: str = "", code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
+# Why the inside cannot be found, by HollowError's `why`; each is the id of its message.
 _WHY = {
-    "open": "This model is not a closed solid, so its inside cannot be found. Press Repair first.",
-    "hollow": "This model is hollow: it has a closed space within it, so there is no solid inside to print in "
-              "another filament. Use the model as it was before it was hollowed.",
-    "inside-out": "Part of this model is inside out (its faces point inwards), so its inside cannot be found. "
-                  "Press Repair first.",
+    "open": "engine.materials.why.open",
+    "hollow": "engine.materials.why.hollow",
+    "inside-out": "engine.materials.why.inside_out",
 }
+
+
+def why_error(why: str) -> MaterialError:
+    """The MaterialError for one of _WHY's reasons, its message and its code."""
+    return MaterialError(i18n.t(_WHY[why]), code=_WHY[why])
+
+
+# The units a number asked for may be in, as _number is given them.
+_UNIT_IDS = {" mm": "engine.materials.unit.mm", " %": "engine.materials.unit.percent"}
+
+
+def _g(x) -> str:
+    """A number as f"{x:g}" writes it, with a decimal comma in Russian."""
+    text = f"{x:g}"
+    return text if i18n.language() == "en" else text.replace(".", ",")
+
+
+def _part_key(name: str) -> str:
+    """The window's key for a part's name (ui/js/materials.js partKey), or ""."""
+    if name in ("Inside", "Coat", "Skin"):
+        return name.lower()
+    return "skin_n" if re.fullmatch(r"Skin \d+", str(name)) else ""
+
+
+def _say(name: str, form: str) -> str:
+    """A part's name in words: `form` "part" as a name ("Skin 2"), "of" in a sentence ("the skin").
+    The names themselves ('Coat', 'Skin 2', 'Inside') stay English: they are written into the 3MF."""
+    key = _part_key(name)
+    return i18n.t(f"materials.{form}.{key}", n=str(name).replace("Skin ", "")) if key else str(name)
 
 
 # ---------------------------------------------------------------------- what was asked
@@ -91,7 +127,9 @@ def _number(value, what: str, low: float, high: float, unit: str = "", usual=Non
     except (TypeError, ValueError, OverflowError):
         v = float("nan")
     if not low <= v <= high or (whole and v != int(v)):         # not a number at all lands here too
-        raise MaterialError(f"Choose {what} from {low:g} to {high:g}{unit}{', a whole number' if whole else ''}.")
+        raise MaterialError(i18n.t("engine.materials.choose", what=what, low=_g(low), high=_g(high),
+                                   unit=i18n.t(_UNIT_IDS[unit]) if unit else "",
+                                   whole=i18n.t("engine.materials.whole") if whole else ""))
     return v
 
 
@@ -110,26 +148,27 @@ def asked(skins, inside=None, add_outside: bool = False) -> list[dict]:
     """
     skins = [{}] if skins is None else skins
     if not isinstance(skins, (list, tuple)) or not all(isinstance(s, dict) for s in skins):
-        raise MaterialError("The skins are a list, from the outside in, each with its thickness in mm.")
+        raise MaterialError(i18n.t("engine.materials.skins_list"))
     if not 1 <= len(skins) <= MAX_SKINS:
-        raise MaterialError(f"Choose from 1 to {MAX_SKINS} skins.")
+        raise MaterialError(i18n.t("engine.materials.skins_count", count=MAX_SKINS, most=MAX_SKINS))
     if inside is not None and not isinstance(inside, dict):
-        raise MaterialError("The inside is given like a skin, without a thickness.")
+        raise MaterialError(i18n.t("engine.materials.inside_given"))
     parts = []
     for k, said in enumerate([*skins, inside or {}]):
         last = k == len(skins)
         coats = 1 if add_outside else 0
         name = "Inside" if last else "Coat" if k < coats else "Skin" if len(skins) - coats == 1 else f"Skin {k + 1 - coats}"
-        of = "the inside" if last else f"the {name.lower()}" if name in ("Coat", "Skin") else name
-        filament = _number(said.get("filament"), f"a filament number for {of}", 1, MAX_FILAMENT, usual=k + 1,
-                           whole=True)
-        nozzle = _number(said.get("nozzle_mm"), f"a nozzle for {of}", 0.1, 2.0, " mm")
+        of = _say(name, "of")
+        filament = _number(said.get("filament"), i18n.t("engine.materials.what.filament", of=of), 1, MAX_FILAMENT,
+                           usual=k + 1, whole=True)
+        nozzle = _number(said.get("nozzle_mm"), i18n.t("engine.materials.what.nozzle", of=of), 0.1, 2.0, " mm")
         colour = str(said.get("colour") or "").strip()
         parts.append({
             "name": name, "filament": int(filament), "material": material(said.get("material")),
-            "mm": None if last else round(_number(said.get("mm"), f"a thickness for {of}", SKIN_MIN_MM, SKIN_MAX_MM,
-                                                  " mm", SKIN_MM), 3),
-            "infill": _number(said.get("infill"), f"an infill for {of}", 0, 100, " %"), "nozzle_mm": nozzle,
+            "mm": None if last else round(_number(said.get("mm"), i18n.t("engine.materials.what.thickness", of=of),
+                                                  SKIN_MIN_MM, SKIN_MAX_MM, " mm", SKIN_MM), 3),
+            "infill": _number(said.get("infill"), i18n.t("engine.materials.what.infill", of=of), 0, 100, " %"),
+            "nozzle_mm": nozzle,
             "colour": colour.upper() if re.fullmatch(r"#[0-9A-Fa-f]{6}", colour) else COLOURS[k % len(COLOURS)]})
     sizes: dict[int, set] = {}
     for p in parts:
@@ -137,9 +176,8 @@ def asked(skins, inside=None, add_outside: bool = False) -> list[dict]:
             sizes.setdefault(p["filament"], set()).add(p["nozzle_mm"])
     for filament, found in sizes.items():
         if len(found) > 1:
-            raise MaterialError(f"Filament {filament} is given two nozzle sizes ({' and '.join(f'{n:g}' for n in sorted(found))} "
-                                "mm). A filament prints from one nozzle: use another filament number for one of them, "
-                                "even if both spools are the same plastic.")
+            raise MaterialError(i18n.t("engine.materials.two_nozzles", filament=filament,
+                                       sizes=i18n.t("engine.materials.and").join(_g(n) for n in sorted(found))))
     return parts
 
 
@@ -166,8 +204,7 @@ def _tree(points):
 def _even(h: float, skin: float) -> None:
     """Refuse a skin too thin for a grid of `h`, before any of the work."""
     if skin < SKIN_CELLS * h:
-        raise MaterialError("These skins are too thin to be made evenly on a model this big. Choose thicker skins: "
-                            f"{np.ceil(SKIN_CELLS * h * 10) / 10:g} mm or more.")
+        raise MaterialError(i18n.t("engine.materials.too_thin_at_least", mm=_g(np.ceil(SKIN_CELLS * h * 10) / 10)))
 
 
 def _voxels(extents_mm, skins, add_outside: bool) -> list[float]:
@@ -358,7 +395,7 @@ def split(vertices, faces, skins_mm, *, add_outside: bool = False, unit_mm: floa
             surfaces.append((np.asarray(found["inner_vertices"]), np.asarray(found["inner_faces"])[:, ::-1],
                              found["wall"]["min_mm"]))
         if not inner and not H._closed(f):
-            raise MaterialError(_WHY["open"])
+            raise why_error("open")
         if not inner and H._components(f, len(v))[1] > 1:          # a coat alone: which pieces lie in others
             check = H._grid(v * unit, f, max(H.voxel_for(extents, SKIN_MM), float(extents.max()) / 300), say)
             f, buried_parts = check["faces"], check["buried_parts"]
@@ -366,7 +403,7 @@ def split(vertices, faces, skins_mm, *, add_outside: bool = False, unit_mm: floa
     except H.HollowError as why:
         # Closed, yet nothing of it lies clear of its surface: it is only very thin.
         if why.why != "open" or not H._closed(f):
-            raise MaterialError(_WHY.get(why.why) or str(why)) from why
+            raise (why_error(why.why) if why.why in _WHY else MaterialError(str(why))) from why
     if buried_parts:
         own_v = _used_only(own_v, f)[0]
         v, f = _used_only(v, f)
@@ -386,7 +423,7 @@ def split(vertices, faces, skins_mm, *, add_outside: bool = False, unit_mm: floa
         thinnest.insert(0, coat["thinnest_mm"])
         closed = coat["closed"]
     if any(t < 0.5 * s for t, s in zip(thinnest, skins)):
-        raise MaterialError("These skins are too thin to be made evenly on a model this big. Choose thicker skins.")
+        raise MaterialError(i18n.t("engine.materials.too_thin"))
 
     parts, own = [], 1 if add_outside else 0
     placed = [(own_v if k == own else rv + middle, rf) for k, (rv, rf) in enumerate(rounds)]   # its own corners as they are
@@ -455,30 +492,33 @@ def shape(part, most: int = SHOWN_FACES) -> dict:
 
 # ---------------------------------------------------------------------- the words
 def part_name(part: dict) -> str:
-    """ "Skin 1 (TPU)", "Inside": the part's name in the slicer's list."""
+    """ "Skin 1 (TPU)", "Inside": the part's name in the slicer's list (English: it is written into the file)."""
     return part["name"] if part["material"] in ("", "Other") else f"{part['name']} ({part['material']})"
+
+
+def part_words(part: dict) -> str:
+    """part_name in the person's language, for what is said rather than written ("Оболочка 1 (TPU)")."""
+    name = _say(part["name"], "part")
+    return name if part["material"] in ("", "Other") else f"{name} ({part['material']})"
 
 
 def advice(parts) -> list[str]:
     """What to do in the slicer that the file cannot do by itself, a sentence or two each."""
-    out = ["Check that each part has the filament you meant: the slicer lists the parts under the model, in its "
-           "Objects list."]
+    out = [i18n.t("engine.materials.advice.check")]
     if any(p["infill"] is not None for p in parts):
-        out.append("Set the infill: click each part in the Objects list and set its sparse infill density. "
-                   + ", ".join(f"{p['name']} {p['infill']:g} %" for p in parts if p["infill"] is not None) + ".")
+        out.append(i18n.t("engine.materials.advice.infill", parts=", ".join(
+            i18n.t("engine.materials.advice.infill_part", name=_say(p["name"], "part"), infill=_g(p["infill"]))
+            for p in parts if p["infill"] is not None)))
     nozzles = {p["filament"]: p["nozzle_mm"] for p in parts if p["nozzle_mm"]}
     if nozzles:
-        out.append("Set the nozzles: " + ", ".join(f"filament {n} on {mm:g} mm" for n, mm in sorted(nozzles.items())) + "."
-                   + (" Two nozzle sizes in one print work only on a printer and slicer that can mix them, and it has "
-                      "to be switched on there." if len(set(nozzles.values())) > 1 else ""))
+        out.append(i18n.t("engine.materials.advice.nozzles", nozzles=", ".join(
+            i18n.t("engine.materials.advice.nozzle", filament=n, mm=_g(mm)) for n, mm in sorted(nozzles.items())))
+                   + (i18n.t("engine.materials.advice.two_sizes") if len(set(nozzles.values())) > 1 else ""))
     kinds = {p["material"] for p in parts}
     if len(kinds) > 1:
-        out.append("Different plastics may not stick to each other. In Bambu Studio and Orca Slicer, turn on "
-                   "Use beam interlocking for the model: it locks them together where they meet. It is off "
-                   "until you turn it on.")
+        out.append(i18n.t("engine.materials.advice.interlock"))
     if "TPU" in kinds:
-        out.append("Check in your printer's guide which nozzle or head can print your TPU, and how to feed it: "
-                   "softer TPU often cannot go through a filament changer.")
+        out.append(i18n.t("engine.materials.advice.tpu"))
     return out
 
 
@@ -488,11 +528,10 @@ def doubts(parts) -> list[str]:
     for p in parts:
         nozzle = p["nozzle_mm"]
         if nozzle and p["material"] == "TPU" and nozzle < 0.4:
-            out.append(f"{p['name']}: TPU rarely prints through a {nozzle:g} mm nozzle, and some printer makers do not "
-                       "allow it. Use 0.4 mm or bigger for TPU.")
+            out.append(i18n.t("engine.materials.doubt.tpu", name=_say(p["name"], "part"), nozzle=_g(nozzle)))
         if nozzle and p["mm"] is not None and p["mm"] < 2 * nozzle - 1e-9:
-            out.append(f"{p['name']} is {p['mm']:g} mm thick, less than two lines of a {nozzle:g} mm nozzle. It may "
-                       "print with gaps.")
+            out.append(i18n.t("engine.materials.doubt.thin", name=_say(p["name"], "part"), mm=_g(p["mm"]),
+                              nozzle=_g(nozzle)))
     return out
 
 

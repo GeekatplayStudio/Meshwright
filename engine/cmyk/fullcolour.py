@@ -31,7 +31,9 @@ on bin averages would quietly hide that spread.
 import numpy as np
 
 from engine import colour_math as CM
+from engine import colour_words as CW
 from engine import filament_colours as FC
+from engine import i18n
 from engine.cmyk import gamut as GAMUT
 from engine.cmyk import plan as MIX
 
@@ -79,7 +81,7 @@ class Colours:
         rgb = np.asarray(face_rgb, dtype=np.uint8).reshape(-1, 3)
         area = np.asarray(face_area, dtype=np.float64).reshape(-1)
         if len(area) != len(rgb):
-            raise FullColourError("There must be one colour for every face. Open the model again, then try again.")
+            raise FullColourError(i18n.t("engine.cmyk.fullcolour.face_count"))
         area = np.where(area > 0, area, 1e-12)
         packed = (rgb[:, 0].astype(np.int64) << 16) | (rgb[:, 1].astype(np.int64) << 8) | rgb[:, 2]
         unique, self.face_colour = np.unique(packed, return_inverse=True)
@@ -279,10 +281,10 @@ def make(face_rgb, face_area, inks, count: int = 0, model=None) -> dict:
     """
     rgb = np.asarray(face_rgb, dtype=np.uint8).reshape(-1, 3)
     if not len(rgb):
-        raise FullColourError("There are no coloured faces to work from.")
+        raise FullColourError(i18n.t("engine.filament_colours.no_faces"))
     if len(rgb) > MAX_FACES:
-        raise FullColourError(f"This model has {len(rgb):,} faces, more than the {MAX_FACES:,} Full colour works on. "
-                              "Simplify it first, then make full colour again.")
+        raise FullColourError(i18n.t("engine.colour_service.full_too_many_faces", faces=CW.num(len(rgb), ","),
+                                     most=CW.num(MAX_FACES, ",")))
     colours = Colours(rgb, face_area)
     grouped = group(colours, count)
     centres = grouped["centres"]
@@ -342,36 +344,26 @@ def notes(made: dict, count: int, total_share_out: float, out_count: int) -> lis
     # DE is a colour difference: about 2 is the least most people notice side by side,
     # 8 a clearly related shade. Said in words first, the figure after in brackets.
     if made["auto"] and made["reached"]:
-        out.append(f"Auto found that {made['clusters']} colour{'s are' if made['clusters'] != 1 else ' is'} enough "
-                   f"for this model: all but its rarest 1 % of colours are a close shade of one of "
-                   f"{'them' if made['clusters'] != 1 else 'it'} (colour difference {made['radius']:g}; "
-                   f"the aim is {AUTO_DE:g} or less).")
+        out.append(i18n.t("engine.cmyk.fullcolour.auto_reached", count=made['clusters'],
+                          de=CW.num(made['radius'], "g"), aim=CW.num(AUTO_DE, "g")))
     elif made["auto"]:
-        out.append(f"Even {made['clusters']} colours leave some of this model's colours a visibly different shade "
-                   f"from all of them (colour difference {made['radius']:g} for all but the rarest 1 %; the aim is "
-                   f"{AUTO_DE:g}). Small details may print in a nearby colour.")
+        out.append(i18n.t("engine.cmyk.fullcolour.auto_short", count=made['clusters'],
+                          de=CW.num(made['radius'], "g"), aim=CW.num(AUTO_DE, "g")))
     elif count and made["clusters"] < count:
-        out.append(f"This model shows only {made['clusters']} different colours, so {made['clusters']} are used "
-                   f"rather than {count}.")
+        out.append(i18n.t("engine.cmyk.fullcolour.fewer", count=made['clusters'], asked=count))
     rescued = int(made.get("rescued") or 0)
     if rescued == 1:
-        out.append("1 small colour unlike any other (a thin line or a small patch) was kept as a colour of its own "
-                   "rather than printed in the nearest one.")
+        out.append(i18n.t("engine.cmyk.fullcolour.rescued_one"))
     elif rescued:
-        out.append(f"{rescued} small colours unlike any other (a thin line or a small patch) were kept as colours "
-                   "of their own rather than printed in the nearest one.")
+        out.append(i18n.t("engine.cmyk.fullcolour.rescued", count=rescued))
     apart = int(made.get("kept_apart") or 0)
     if apart:
-        out.append(f"{apart} colour{'s' if apart != 1 else ''} would have printed with the same mix as a visibly "
-                   f"different colour, so {'they were' if apart != 1 else 'it was'} given the nearest mix of "
-                   f"{'their' if apart != 1 else 'its'} own, to keep shading and nearby shades apart.")
+        out.append(i18n.t("engine.cmyk.fullcolour.kept_apart", count=apart))
     if made["joined"]:
-        out.append(f"{made['joined']} of the {made['clusters']} colours came out with the same mix as another, so they "
-                   "were joined.")
+        out.append(i18n.t("engine.cmyk.fullcolour.joined", count=made['joined'], total=made['clusters']))
     if out_count:
-        out.append(f"{out_count} colour{'s are' if out_count != 1 else ' is'} out of reach of these filaments "
-                   f"({total_share_out:.0%} of the surface): {'they print' if out_count != 1 else 'it prints'} as the "
-                   f"nearest mix, a visibly different shade (colour difference over {GAMUT.OUT_OF_GAMUT:g}).")
+        out.append(i18n.t("engine.cmyk.fullcolour.out_of_reach", count=out_count, share=CW.pct(total_share_out),
+                          de=CW.num(GAMUT.OUT_OF_GAMUT, "g")))
     return out
 
 
@@ -395,14 +387,11 @@ def missing_inks_note(inks) -> str | None:
     white = 0 if _has_white(inks) else None
     black = MIX.black_ink(inks)
     if white is None and black is None:
-        return ("No filament is white or black, so the colours will be weaker: no light tints and no deep darks. "
-                "Load white and black on two of the tools for the full range.")
+        return i18n.t("engine.cmyk.fullcolour.no_white_black")
     if white is None:
-        return ("No filament is white, so the colours will be weaker: no light tints or pastels. Load white on one "
-                "of the tools for the full range.")
+        return i18n.t("engine.cmyk.fullcolour.no_white")
     if black is None:
-        return ("No filament is black, so the colours will be weaker: no deep darks. Load black on one of the "
-                "tools for the full range.")
+        return i18n.t("engine.cmyk.fullcolour.no_black")
     return None
 
 

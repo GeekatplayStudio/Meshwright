@@ -183,7 +183,7 @@ test('a model in the wrong units: the size is pointed out, the box and the Scale
             { id: 'scale', title: 'Size', status: 'advice',
                 detail: "0.06 mm on its longest side is probably the wrong units. If it was made in metres, it is 60 mm. Tick 'Put the size right' or use the Scale card.",
                 before: summary(1), after: summary(1) },
-            { id: 'check', title: 'Print check', status: 'skipped', detail: 'Not measured: ...', before: summary(1), after: summary(1) },
+            { id: 'check', title: 'Print check', status: 'skipped', reason: 'size_wrong', detail: 'Not measured: ...', before: summary(1), after: summary(1) },
         ],
     };
     const rows = logic.rows(flow);

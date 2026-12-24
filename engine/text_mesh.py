@@ -23,6 +23,8 @@ from functools import lru_cache
 
 import numpy as np
 
+from engine import i18n
+
 FONT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fonts",
                          "AtkinsonHyperlegible-Bold.ttf")
 MAX_CHARACTERS = 8
@@ -32,7 +34,18 @@ CLOSE_MM = 0.2                  # a wall between letters thinner than twice this
 
 
 class TextError(ValueError):
-    """A refusal written for the person."""
+    """
+    A refusal written for the person. `code` and `params`: which message it is, so a plinth
+    can say the same of its name (plinth.name_words) in the person's language.
+    """
+
+    def __init__(self, message, code: str | None = None, params: dict | None = None):
+        super().__init__(message)
+        self.code, self.params = code, dict(params or {})
+
+
+def _refusal(code: str, **params) -> TextError:
+    return TextError(i18n.t(code, **params), code, params)
 
 
 @lru_cache(maxsize=1)
@@ -40,16 +53,14 @@ def _font():
     try:
         from fontTools.ttLib import TTFont
     except ImportError as why:                                     # an install that missed it
-        raise TextError("Labels need the fontTools package, which this copy of Meshwright is missing. "
-                        "Run install.bat again (or reinstall Meshwright), then try again.") from why
+        raise _refusal("engine.text_mesh.no_fonttools") from why
     try:
         # Read whole, so the file is not held open while Meshwright runs (an update or a
         # reinstall replaces it).
         with open(FONT_FILE, "rb") as handle:
             font = TTFont(io.BytesIO(handle.read()), lazy=True)
     except OSError as why:
-        raise TextError("The label font is missing from Meshwright's folder. Reinstall Meshwright, "
-                        "then try again.") from why
+        raise _refusal("engine.text_mesh.no_font") from why
     glyphs = font.getGlyphSet()
     cmap = font.getBestCmap()
     units = float(font["head"].unitsPerEm)
@@ -70,14 +81,13 @@ def clean(text, limit: int = MAX_CHARACTERS) -> str:
     """The label as it will be cut: trimmed, at most `limit` characters, every letter in the font."""
     text = " ".join(str(text or "").split())
     if not text:
-        raise TextError("Type the label to cut, or leave it on Auto.")
+        raise _refusal("engine.text_mesh.empty")
     if len(text) > limit:
-        raise TextError(f"A label can be up to {limit} characters, so it stays big enough to read: "
-                        "shorten it.")
+        raise _refusal("engine.text_mesh.too_long", limit=limit)
     _, _, cmap, _, _ = _font()
     missing = sorted({ch for ch in text if ch != " " and ord(ch) not in cmap})
     if missing:
-        raise TextError(f"The label font has no {' '.join(missing)}: use letters, numbers and simple marks.")
+        raise _refusal("engine.text_mesh.no_glyph", missing=" ".join(missing))
     return text
 
 
@@ -171,7 +181,7 @@ def _shape(text: str, height_mm: float, tolerance: float):
         contours += [(c + [x, 0.0]) * scale for c in mine]
         x += width + TRACKING_EM * units
     if not contours:
-        raise TextError("A label needs at least one letter or number.")
+        raise _refusal("engine.text_mesh.no_letters")
     shape = filled(contours, "non_zero")
     # Fill walls between letters too thin to print: grow, then shrink back.
     shape = shape.offset(CLOSE_MM, manifold3d.JoinType.Round).offset(-CLOSE_MM, manifold3d.JoinType.Round)

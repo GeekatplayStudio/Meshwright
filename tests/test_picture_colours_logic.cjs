@@ -20,6 +20,10 @@ const plain = v => JSON.parse(JSON.stringify(v));
 // What colours_from_picture sends back for the raccoon (engine/colour_service.py).
 const PLACED = {
     file: 'raccoon.jpeg', method: 'place', fit_iou: 0.953, colour_consistency: 0.74, visible_share: 0.412,
+    // Which note says how the colours were put on, and what became of the rest: the window
+    // reads these, never the note's words, which are in the person's language.
+    note: 0,
+    placed_rest: 'The rest (59%: its back and whatever is hidden) took the colour of the part of the model it belongs to.',
     colours: [
         { hex: '#24C7DB', name: 'Cyan', share_of_picture: 0.41 },
         { hex: '#141416', name: 'Black', share_of_picture: 0.27 },
@@ -74,16 +78,16 @@ test('placed colours say so with the outline fit beside, and the rest of the eng
     assert.equal(how.noteIndex, 0, 'that note is not said twice in the list');
 });
 
-test('a placing note worded otherwise is shown whole, and with none the share seen is said', () => {
+test('a placing note with no rest sent beside it is shown whole, and with none the share seen is said', () => {
     const other = ['Colours were placed from the picture, somehow differently.'];
-    assert.equal(logic.pictureMethod(PLACED, other).detail, other[0]);
+    assert.equal(logic.pictureMethod({ ...PLACED, placed_rest: null }, other).detail, other[0]);
     const none = logic.pictureMethod(PLACED, []);
     assert.equal(none.detail, 'The picture shows 41% of the model.');
     assert.equal(none.noteIndex, -1);
 });
 
 test('matched by likeness says why beside the fit, and keeps the engine\'s advice', () => {
-    const how = logic.pictureMethod(LIKENESS, ['A note before it.', ...LIKENESS_NOTES]);
+    const how = logic.pictureMethod({ ...LIKENESS, note: 1 }, ['A note before it.', ...LIKENESS_NOTES]);
     assert.equal(how.kind, 'likeness');
     assert.equal(how.headline, 'Matched by likeness, not by place — outline fit 62%, too low to place them by where they are');
     assert.equal(how.detail, LIKENESS_NOTES[0]);
@@ -201,4 +205,25 @@ test('in a narrow panel the result stacks, and a long file name never widens it'
     assert.match(rule('.colour-picture-colours li'), /minmax\(0, 1fr\)/);
     const colour = read('ui/js/colour.js');
     assert.match(colour, /used\.title = block && block\.file \?/, 'the whole name is in the tooltip');
+});
+
+/* The colour names the engine gives are English data (kept in the paint, matched by name,
+   written into the 3MF); the window says them in the person's language. */
+test('engine colour names are said in Russian, and English and a person\'s own names are left as they are', () => {
+    assert.equal(logic.colourName('dark blue'), 'dark blue');
+    assert.equal(logic.colourName('Cyan'), 'Cyan');
+    delete require.cache[require.resolve('../ui/js/i18n.js')];
+    const ru = require('../ui/js/i18n.js');
+    ru.setCatalogue('ru', require('../ui/locales/ru.json'), require('../ui/locales/en.json'));
+    const box = vm.createContext({ window: { t: ru.t, meshwrightI18n: ru }, document: { addEventListener() {} }, console });
+    vm.runInContext(read('ui/js/colour.js'), box);
+    const said = box.window.meshwrightColour.logic;
+    assert.equal(said.colourName('dark blue'), 'тёмно-синий');
+    assert.equal(said.colourName('Cyan'), 'Голубой');
+    assert.equal(said.colourName('darker red'), 'красный потемнее');
+    assert.equal(said.colourName('green 2'), 'зелёный 2');
+    assert.equal(said.colourName('Galaxy Black PLA'), 'Galaxy Black PLA');
+    assert.equal(said.colourName(''), '');
+    const shown = plain(said.pictureColours(PLACED)).map(c => c.name);
+    assert.deepEqual(shown, ['Голубой', 'Чёрный', 'Белый']);
 });

@@ -27,6 +27,7 @@ import glob
 import json
 import os
 
+from engine import i18n
 from engine.runtime import resource_path
 
 # A single lit resin pixel bleeds into its neighbours and cures unreliably, so two
@@ -178,6 +179,9 @@ def display_name(machine: dict) -> str:
 
 
 MINE_PREFIX = "my|"
+# The maker every one of My printers is listed under: a marker the window compares (the Maker
+# box's value, ui/js/myprinters.js HEADING), never words, so it stays as it is in every
+# language. The window shows its own "My printers" in the person's language.
 MINE_MAKER = "My printers"
 
 
@@ -207,7 +211,6 @@ class PrinterGone(ValidationError):
     """A my|… printer id that is no longer in My printers (shown to the person as it is)."""
 
 
-GONE = "That printer is no longer in My printers. Choose it again in Print check."
 
 
 def own_machine(entry: dict, base: dict | None) -> dict:
@@ -280,7 +283,7 @@ def find_or_refuse(printer_id: str) -> dict | None:
     """find(), but a my|… id that has gone is refused in words (not a generic printer)."""
     machine = find(printer_id) if printer_id else None
     if machine is None and str(printer_id or "").lower().startswith(MINE_PREFIX):
-        raise PrinterGone(GONE)
+        raise PrinterGone(i18n.t("engine.printers.gone"))
     return machine
 
 
@@ -317,15 +320,15 @@ def profile(printer_id: str = "", technology: str = "", pixel_um: float = 0.0,
     if technology == "resin":
         pitch = float(pixel_um or machine.get("pixel_um") or 35.0) / 1000.0
         smallest = pitch * RESIN_MIN_PIXELS
-        basis = f"{pitch * 1000:.0f} µm pixel × {RESIN_MIN_PIXELS:g}"
+        basis = i18n.t("engine.printers.basis_pixel", um=f"{pitch * 1000:.0f}", n=f"{RESIN_MIN_PIXELS:g}")
     else:
         nozzle = float(nozzle_mm or machine.get("nozzle_mm") or 0.4)
         pitch = nozzle
         smallest = nozzle * FDM_MIN_NOZZLES
-        basis = f"{nozzle:g} mm nozzle"
+        basis = i18n.t("printer.spec.nozzle", mm=f"{nozzle:g}" if i18n.language() == "en" else f"{nozzle:g}".replace(".", ","))
 
-    name = display_name(machine) or (
-        "Resin printer" if technology == "resin" else "Filament printer")
+    name = display_name(machine) or i18n.t(
+        "engine.printers.resin_printer" if technology == "resin" else "engine.printers.filament_printer")
     return {
         "id": machine.get("id", ""), "name": name, "technology": technology,
         "unit_mm": round(pitch, 4),

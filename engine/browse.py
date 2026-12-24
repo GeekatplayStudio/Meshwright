@@ -29,6 +29,7 @@ import tempfile
 import threading
 import time
 
+from engine import i18n
 from engine.quicklook import READERS, size_text
 from engine.validation import LOAD_EXTENSIONS
 
@@ -46,9 +47,14 @@ REMOTE_WAIT = 0.4           # seconds a network drive gets to say whether a file
 
 GROUPS = ("opened", "saved")
 
-# What the person chose in the Export card, in the words they chose it by.
+# What the person chose in the Export card, in the words they chose it by. The key is
+# what browser.json keeps; the words with a comma in them are said in the person's
+# language when shown (_SAVE_WORDS).
 SAVE_KINDS = {"stl": "STL", "obj": "OBJ", "obj_quads": "OBJ, quads", "obj_colours": "OBJ, colours inside", "ply": "PLY", "off": "OFF",
               "glb": "GLB", "gltf": "glTF", "3mf": "3MF", "glb_baked": "GLB, textures baked in"}
+
+_SAVE_WORDS = {"obj_quads": "engine.browse.kind_obj_quads", "obj_colours": "engine.browse.kind_obj_colours",
+               "glb_baked": "engine.browse.kind_glb_baked"}
 
 _FILE_ATTRIBUTE_HIDDEN = 0x2
 _FILE_ATTRIBUTE_SYSTEM = 0x4
@@ -370,7 +376,7 @@ def _describe(entry: dict, group: str, stats: dict, thumbs: set) -> dict:
         out["model"] = entry["model"]
     if group == "saved":
         fmt = str(entry.get("format") or "")
-        out["format"] = SAVE_KINDS.get(fmt, ext[1:].upper())
+        out["format"] = i18n.t(_SAVE_WORDS[fmt]) if fmt in _SAVE_WORDS else SAVE_KINDS.get(fmt, ext[1:].upper())
         out["source_name"] = entry.get("source_name") or (
             os.path.basename(entry["source"]) if entry.get("source") else "")
     return out
@@ -581,13 +587,15 @@ def _drives() -> list[dict]:
 def places() -> dict:
     """The shortcuts down the left-hand side, and where the dialog should open."""
     home = os.path.expanduser("~")
-    wanted = [("Desktop", "Desktop"), ("Documents", "Documents"), ("Downloads", "Downloads"),
-              ("3D Objects", "3D Objects"), ("Pictures", "Pictures")]
+    # (label, folder name): the folder is named in English on every Windows; the label
+    # is what Windows itself calls it in the person's language.
+    wanted = [("desktop", "Desktop"), ("documents", "Documents"), ("downloads", "Downloads"),
+              ("objects", "3D Objects"), ("pictures", "Pictures")]
     folders = []
     for label, name in wanted:
         path = os.path.join(home, name)
         if os.path.isdir(path):
-            folders.append({"label": label, "path": path, "kind": "folder"})
+            folders.append({"label": i18n.t(f"engine.browse.place.{label}"), "path": path, "kind": "folder"})
     state = _read_state()
     last = state.get("folder")
     if last and os.path.isdir(last):
@@ -687,18 +695,18 @@ def listing(path: str, show_all: bool = False) -> dict:
                 except OSError:
                     continue                     # one unreadable entry is not a broken folder
     except PermissionError:
-        result["error"] = "Windows will not let Meshwright look inside this folder."
+        result["error"] = i18n.t("engine.browse.no_access")
         return result
     except FileNotFoundError:
-        result["error"] = "This folder is not there any more."
+        result["error"] = i18n.t("engine.browse.gone")
         return result
     except NotADirectoryError:
-        result["error"] = "This is a file, not a folder."
+        result["error"] = i18n.t("engine.browse.a_file")
         return result
     except OSError as trouble:
         # A drive that is not ready (an empty card reader, a disconnected share)
         # lands here, and the reason is worth showing rather than swallowing.
-        result["error"] = f"This folder could not be opened ({trouble.strerror or 'unknown reason'})."
+        result["error"] = i18n.t("engine.browse.unopened", why=trouble.strerror or i18n.t("engine.browse.unknown_reason"))
         return result
 
     folders.sort(key=lambda e: e["name"].lower())

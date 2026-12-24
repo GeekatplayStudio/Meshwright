@@ -3,7 +3,7 @@ import os
 import numpy as np
 import trimesh
 
-from engine import axes, filament_colours, text_numbers
+from engine import axes, filament_colours, i18n, text_numbers
 from engine.indexing import duplicate_mask
 from engine.validation import ValidationError
 from engine.texture.companion_detector import (
@@ -15,6 +15,12 @@ from engine.texture.uv_channel import from_vertex_uv
 
 
 text_numbers.teach_trimesh()             # or a large OBJ or text STL never finishes opening
+
+
+def _n(x, spec: str) -> str:
+    """A number as the English has always written it (`spec`); with a decimal comma in Russian."""
+    text = format(x, spec)
+    return text if i18n.language() == "en" else text.replace(".", ",")
 
 
 def _as_array(index_list, count: int) -> np.ndarray:
@@ -97,6 +103,10 @@ class FbxReaderCrashed(RuntimeError):
     """The FBX reader died on this file — in its own process, so Meshwright did not."""
 
 
+class FbxTookTooLong(RuntimeError):
+    """The FBX helper was stopped for taking too long. Like FbxReaderCrashed, its words say what to do."""
+
+
 class UnreadableModel(ValidationError, RuntimeError):
     """
     A file Meshwright cannot open, with a message written for the person, saying
@@ -141,7 +151,7 @@ def _check_stl(file_path: str) -> bool:
     name = os.path.basename(file_path)
     size = os.path.getsize(file_path)
     if size == 0:
-        raise UnreadableModel(f"{name} is empty: it holds no model at all. Download or export it again.")
+        raise UnreadableModel(i18n.t("engine.model_loader.empty", name=name))
     with open(file_path, "rb") as handle:
         head = handle.read(84)
     if len(head) == 84 and 84 + 50 * int.from_bytes(head[80:84], "little") == size:
@@ -151,8 +161,7 @@ def _check_stl(file_path: str) -> bool:
     # bytes in its triangle count or its first triangle.
     if head.lstrip()[:5].lower() == b"solid" and b"\x00" not in head:
         return True
-    raise UnreadableModel(f"This STL is incomplete (the file stops part-way): {name}. "
-                          "Download or export it again.")
+    raise UnreadableModel(i18n.t("engine.model_loader.stl_cut_short", name=name))
 
 
 def _text_source(file_path: str, ext: str):
@@ -242,9 +251,7 @@ def _load_fbx(file_path: str) -> tuple[trimesh.Trimesh | None, dict, str | None]
                                   capture_output=True, timeout=FBX_TIMEOUT_S, check=False,
                                   **subprocess_flags())
         except subprocess.TimeoutExpired:
-            raise RuntimeError(
-                f"Reading this FBX took longer than {FBX_TIMEOUT_S // 60} minutes and was "
-                "stopped. Re-export it as GLB or OBJ and open that instead.") from None
+            raise FbxTookTooLong(i18n.t("engine.model_loader.fbx_too_long", minutes=FBX_TIMEOUT_S // 60)) from None
         except (OSError, ValueError):
             return _read_fbx(file_path)
 
@@ -252,10 +259,7 @@ def _load_fbx(file_path: str) -> tuple[trimesh.Trimesh | None, dict, str | None]
             detail = (proc.stderr or b"").decode("utf-8", "replace").strip().splitlines()
             if proc.returncode in (1, 2) and detail:
                 raise RuntimeError(detail[-1])      # an ordinary Python error, reported as one
-            raise FbxReaderCrashed(
-                "The FBX reader crashed on this file. Meshwright is fine; the file is not "
-                "opened. Re-export it from the program that made it — as GLB or OBJ if "
-                "that program offers them — and open that instead.")
+            raise FbxReaderCrashed(i18n.t("engine.model_loader.fbx_crashed"))
         return _unpack_fbx(out_path)
     finally:
         for name in os.listdir(work) if os.path.isdir(work) else ():
@@ -450,11 +454,11 @@ def _read_fbx_scene(scene, file_path: str, pin) -> tuple[trimesh.Trimesh | None,
 def _fbx_failure(file_path: str, error: Exception) -> str:
     """What to tell the person when the FBX reader could not read their file."""
     name, reason = os.path.basename(file_path), str(error).strip()
-    if "Re-export" in reason:            # the helper's own messages already say what to do
-        return f"Could not open '{name}': {reason}"
-    return (f"Could not open '{name}': the FBX reader could not read it ({reason or type(error).__name__}). "
-            "The file may be damaged, or written in a way Meshwright cannot follow. Re-export it from the "
-            "program that made it — as GLB or OBJ if that program offers them — and open that instead.")
+    # The helper's own messages already say what to do. Told by their kind, not their
+    # words: in another language "Re-export" is not in them.
+    if isinstance(error, (FbxReaderCrashed, FbxTookTooLong)):
+        return i18n.t("engine.model_loader.not_opened", name=name, reason=reason)
+    return i18n.t("engine.model_loader.fbx_unreadable", name=name, reason=reason or type(error).__name__)
 
 
 def _keep_point_colours(scene) -> None:
@@ -494,7 +498,7 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     wasted on a caller that is about to run the full diagnostics anyway.
     """
     if not os.path.exists(file_path):
-        raise FileNotFoundError(f"File not found: {file_path}")
+        raise FileNotFoundError(i18n.t("engine.model_loader.not_found", path=file_path))
 
     ext = os.path.splitext(file_path)[1].lower()
     mesh = None
@@ -504,7 +508,8 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     # Every log call in here passes a level, so the stand-in has to accept one too —
     # otherwise load_model() without a logger dies on the first message it writes.
     log = log or (lambda *a, **k: None)
-    log(f"Reading {os.path.basename(file_path)} ({os.path.getsize(file_path) / 1e6:.1f} MB)")
+    log(i18n.t("engine.model_loader.reading", name=os.path.basename(file_path),
+               mb=_n(os.path.getsize(file_path) / 1e6, ".1f")))
 
     if ext == ".blend":
         from engine.blend_import import load_blend
@@ -517,10 +522,10 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     # Strategy 1: For FBX files, use fast native ufbx parser with full UV support
     if ext == ".fbx" and HAS_UFBX:
         try:
-            log("Parsing FBX with ufbx (fast native)")
+            log(i18n.t("engine.model_loader.parsing_ufbx"))
             mesh, fbx_blobs, declared_up = _load_fbx(file_path)
         except Exception as e:
-            log(f"ufbx parser error: {e}", "warn")
+            log(i18n.t("engine.model_loader.ufbx_error", error=e), "warn")
             # Nothing after this reads FBX safely: trimesh cannot read it at all, and
             # handing a file the FBX reader choked on to MeshLab, in this process, ended
             # in an access violation that closed the window. So it stops here, plainly.
@@ -549,7 +554,7 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
         if ext == ".3mf":
             from engine import threemf
             try:
-                log("Parsing 3MF (the chosen objects)")
+                log(i18n.t("engine.model_loader.parsing_3mf_chosen"))
                 read = threemf.read(file_path, log, keep=keep)
                 mesh = trimesh.Trimesh(vertices=read.vertices, faces=read.faces, process=False)
                 file_rgb = read.face_rgb
@@ -559,8 +564,7 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
                 raise
             except Exception as e:
                 reader_trouble = e
-                log(f"Meshwright's 3MF reader could not follow this file ({e}); opening the chosen "
-                    "objects the standard way, without their colours.", "warn")
+                log(i18n.t("engine.model_loader.3mf_chosen_fallback", error=e), "warn")
                 mesh = None
         if mesh is None:
             from engine.scene_parts import assemble
@@ -572,10 +576,8 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
                 # The list came from Meshwright's reader, so the names chosen are its names,
                 # which the standard reader does not use. Say what to do instead of
                 # "not in this file" about objects the person can see in the list.
-                raise ValueError(
-                    "Meshwright could not open just the chosen objects from this 3MF "
-                    f"({reader_trouble}). Open the whole file instead (tick every object), "
-                    "then remove what you do not need.") from reader_trouble
+                raise ValueError(i18n.t("engine.model_loader.3mf_chosen_failed", error=reader_trouble)) \
+                    from reader_trouble
 
     # 3MF is read by Meshwright's own reader, because trimesh drops every colour a 3MF
     # can carry — a model painted in Bambu Studio would open grey — and reading the
@@ -585,15 +587,14 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     if mesh is None and ext == ".3mf":
         from engine import threemf
         try:
-            log("Parsing 3MF")
+            log(i18n.t("engine.model_loader.parsing_3mf"))
             read = threemf.read(file_path, log)
             mesh = trimesh.Trimesh(vertices=read.vertices, faces=read.faces, process=False)
             file_rgb = read.face_rgb
             if read.note:
                 log(read.note)
         except Exception as e:
-            log(f"Meshwright's 3MF reader could not follow this file ({e}). Reading it the "
-                "standard way instead, which opens the shape but not its colours.", "warn")
+            log(i18n.t("engine.model_loader.3mf_fallback", error=e), "warn")
             mesh = None
 
     # Strategy 2: Standard Trimesh loader (handles STL, OBJ, GLB, GLTF, PLY, 3MF, DAE, OFF, etc.)
@@ -603,11 +604,11 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
         # (see _text_source). Errors from this are the person's answer, not a fallback.
         source = _text_source(file_path, ext) if ext in TEXT_FORMATS else None
         try:
-            log("Parsing with trimesh")
+            log(i18n.t("engine.model_loader.parsing_trimesh"))
             # An OBJ's material file is found the usual way, but decoded the way the OBJ is.
             extra = {"resolver": _TextResolver(file_path)} if ext == ".obj" else {}
             if source is not None:
-                log("The file is not UTF-8 text; reading it in the Windows code page", "info")
+                log(i18n.t("engine.model_loader.code_page"), "info")
                 stream, file_type = source
                 loaded = trimesh.load(stream, file_type=file_type, force='mesh', skip_materials=False,
                                       process=False, **extra)
@@ -623,17 +624,17 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
                 if len(geometries) > 0:
                     mesh = trimesh.util.concatenate(geometries)
                 else:
-                    raise ValueError("Scene contains no 3D geometry.")
+                    raise ValueError(i18n.t("engine.model_loader.no_geometry"))
             elif isinstance(loaded, trimesh.Trimesh):
                 mesh = loaded
         except Exception as e:
-            log(f"trimesh loader failed: {e}", "warn")
+            log(i18n.t("engine.model_loader.trimesh_failed", error=e), "warn")
             mesh = None
 
     # Strategy 3: PyMeshLab, for the formats nothing above reads (see MESHLAB_FORMATS)
     if mesh is None and HAS_PYMESHLAB and ext in MESHLAB_FORMATS:
         try:
-            log("Parsing with MeshLab")
+            log(i18n.t("engine.model_loader.parsing_meshlab"))
             ms = ml.MeshSet()
             ms.load_new_mesh(file_path)
             current = ms.current_mesh()
@@ -641,23 +642,22 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
             f = current.face_matrix()
             mesh = trimesh.Trimesh(vertices=v, faces=f, process=True)
         except Exception as e:
-            log(f"PyMeshLab loader failed: {e}", "warn")
+            log(i18n.t("engine.model_loader.meshlab_failed", error=e), "warn")
             mesh = None
 
     if mesh is None:
-        raise UnreadableModel(
-            f"Meshwright could not read {os.path.basename(file_path)}. The file may be damaged, only partly "
-            f"downloaded, or not really a {ext.lstrip('.').upper()} file. Download or export it again; if the "
-            "program that made it offers GLB, OBJ or STL, try one of those.")
+        raise UnreadableModel(i18n.t("engine.model_loader.unreadable", name=os.path.basename(file_path),
+                                     format=ext.lstrip(".").upper()))
 
-    log(f"Geometry: {len(mesh.faces):,} faces, {len(mesh.vertices):,} vertices")
+    log(i18n.t("engine.model_loader.geometry", faces=i18n.number(len(mesh.faces)),
+               vertices=i18n.number(len(mesh.vertices))))
 
     # Stand the model up if its own format says which way that is. Meshwright works
     # in Z-up throughout — viewport, build plate, reported height — and glTF, GLB and
     # FBX do not. See engine/axes.py for why nothing else is touched.
     if axes.needs_standing_up(ext, declared_up):
         axes.to_z_up(mesh)
-        log(f"Turned upright: {ext[1:].upper()} files are Y-up, Meshwright works in Z-up")
+        log(i18n.t("engine.model_loader.stood_up", format=ext[1:].upper()))
 
     # Texture data is lifted off the mesh before any welding happens, because both
     # pieces are about to be invalidated by it: UVs move to a per-corner array (which
@@ -686,10 +686,10 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     if face_rgb is None and file_rgb is not None and len(file_rgb) == len(mesh.faces):
         face_rgb = file_rgb             # a 3MF's own colours, read with its geometry above
     if face_rgb is not None:
-        log(f"Keeping the model's own colours: one per face, {len(face_rgb):,} faces")
+        log(i18n.t("engine.model_loader.own_colours", faces=i18n.number(len(face_rgb))))
 
     if corner_uv is not None:
-        log(f"Carrying {len(corner_uv):,} face UVs beside the geometry, seams intact")
+        log(i18n.t("engine.model_loader.carrying_uvs", faces=i18n.number(len(corner_uv))))
 
     # Now the mesh can be welded properly. Merging by position alone used to tear a
     # textured model into one shell per UV chart; with UVs held per corner it is
@@ -719,7 +719,7 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
     mesh.remove_unreferenced_vertices()
 
     if corner_uv is not None and len(corner_uv) != len(mesh.faces):
-        log("UV channel no longer matches the geometry after cleanup; dropping it", "warn")
+        log(i18n.t("engine.model_loader.uv_dropped"), "warn")
         corner_uv = None
 
     # Handed over in metadata so every existing caller of load_model() keeps working.

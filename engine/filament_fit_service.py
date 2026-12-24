@@ -8,6 +8,7 @@ import weakref
 from contextlib import nullcontext
 
 from engine import filament_fit as FF
+from engine import i18n
 
 
 class FilamentFitMixin:
@@ -22,7 +23,7 @@ class FilamentFitMixin:
         kept = getattr(self, "_compare_walls", None)
         if kept is not None and kept[0]() is st.mesh:
             return kept[1]
-        with self._job("compare", "Measuring walls", faces=len(st.mesh.faces)) if tell else nullcontext():
+        with self._job("compare", i18n.t("engine.filament_fit_service.measuring_walls"), faces=len(st.mesh.faces)) if tell else nullcontext():
             found = PA._wall_thickness(st.mesh)
         raw = None if found is None else found["thickness"]
         self._compare_walls = (weakref.ref(st.mesh), raw)      # without keeping the model alive once it is gone

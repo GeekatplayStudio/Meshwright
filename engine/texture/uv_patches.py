@@ -28,6 +28,8 @@ import trimesh
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
+from engine import i18n
+
 # Faces per patch to start from. This is a starting point, not a fixed rule: the
 # unwrapper measures the layout it gets back and halves the cap if the texel density
 # came out uneven, because xatlas's own chart segmentation is unreliable at size and
@@ -164,12 +166,14 @@ def texel_spread(vertices: np.ndarray, faces: np.ndarray, corner_uv: np.ndarray)
 def validate(corner_uv: np.ndarray) -> str | None:
     """The reason this UV layout is unusable, or None if it is fine."""
     if corner_uv is None or len(corner_uv) == 0:
-        return "no UV coordinates were produced"
+        return i18n.t("engine.texture.uv_patches.no_uv")
     if not np.isfinite(corner_uv).all():
-        return "the layout contains invalid numbers"
+        return i18n.t("engine.texture.uv_patches.bad_numbers")
     if corner_uv.min() < -0.01 or corner_uv.max() > 1.01:
-        return "the layout falls outside the texture area"
+        return i18n.t("engine.texture.uv_patches.outside")
     covered = uv_area(corner_uv)
     if covered > MAX_VALID_UV_AREA:
-        return f"the charts overlap each other (UV coverage {covered:.2f})"
+        cover = f"{covered:.2f}"
+        return i18n.t("engine.texture.uv_patches.overlap",
+                      coverage=cover.replace(".", ",") if i18n.language() == "ru" else cover)
     return None

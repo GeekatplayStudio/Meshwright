@@ -27,6 +27,7 @@ import math
 
 import numpy as np
 
+from engine import i18n
 from engine import units as UNITS
 
 # g/cm³, the values on the spool label of common filaments (PLA 1.24 is Prusament's
@@ -78,6 +79,19 @@ class NotEstimable(ValueError):
     """The model cannot be estimated as it is; the message says what to do."""
 
 
+# Every message of this module is under one id prefix (ui/locales, "engine.cost....").
+_IDS = "engine.cost."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
+
+
+def _fig(text: str) -> str:
+    """A number already written the English way ("1.5", "0.123"), with the decimal comma in Russian."""
+    return text if i18n.language() == "en" else text.replace(".", ",")
+
+
 def speed_class(machine: dict | None) -> str:
     """'fast' or 'classic', from the printer's own `speed` or what is known about it."""
     if not machine:
@@ -117,14 +131,16 @@ def _shell_volume(mesh, scale: float, walls: int, line_mm: float, layer_mm: floa
 
 
 def _duration(seconds: float) -> str:
+    """"7 min", "1 h 05 min", "2 d 3 h", in the units' own words (the window's: cost.js duration)."""
     minutes = int(round(seconds / 60.0))
+    m, h, d = i18n.t("unit.min"), i18n.t("unit.h"), i18n.t("unit.d")
     if minutes < 60:
-        return f"{max(1, minutes)} min"
+        return f"{max(1, minutes)} {m}"
     hours, minutes = divmod(minutes, 60)
     if hours >= 24:
         days, hours = divmod(hours, 24)
-        return f"{days} d {hours} h"
-    return f"{hours} h {minutes:02d} min"
+        return f"{days} {d} {hours} {h}"
+    return f"{hours} {h} {minutes:02d} {m}"
 
 
 def _fur_usage(rows, material, price, factor, notes):
@@ -133,7 +149,7 @@ def _fur_usage(rows, material, price, factor, notes):
     volume = grams = cost = 0.0
     for row in rows:
         if row["style"] == "fuzzy":
-            notes.append(f'{row["name"]} changes the body paint. Extra fuzzy skin plastic depends on the slicer.')
+            notes.append(_t("fur_fuzzy", name=row["name"]))
             continue
         kind = row["material"] or material
         rate = row["price_per_kg"] or price
@@ -146,8 +162,11 @@ def _fur_usage(rows, material, price, factor, notes):
         areas.append({"name": row["name"], "filament": row["filament"], "material": kind,
                       "grams": round(g, 4), "wall_g": round(wall_g, 4),
                       "price_per_kg": rate or None, "cost": round(g * rate / 1000, 4) if rate else None})
-        wall = f", including {wall_g:.3g} g for the removable wall" if wall_g else ""
-        notes.append(f'{row["name"]} uses about {g:.3g} g of {kind} on filament {row["filament"]}{wall}.')
+        if wall_g:
+            notes.append(_t("fur_uses_wall", name=row["name"], g=_fig(f"{g:.3g}"), material=kind,
+                            filament=row["filament"], wall=_fig(f"{wall_g:.3g}")))
+        else:
+            notes.append(_t("fur_uses", name=row["name"], g=_fig(f"{g:.3g}"), material=kind, filament=row["filament"]))
     return volume, grams, cost, areas
 
 
@@ -165,15 +184,13 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
     estimate with what the slicer said; 1.0 when there is none.
     """
     if mesh is None or not len(mesh.faces):
-        raise NotEstimable("There is no model to estimate.")
+        raise NotEstimable(_t("no_model"))
     if not mesh.is_watertight:
-        raise NotEstimable("This model is not a closed solid, so it has no volume to weigh. "
-                           "Press Repair first, then estimate again.")
+        raise NotEstimable(_t("not_closed"))
     scale = float(mm_per_unit)
     volume = abs(float(mesh.volume)) * scale ** 3                      # mm³
     if volume <= 0:
-        raise NotEstimable("This model encloses no volume, so there is nothing to print. "
-                           "Repair it, or give it thickness where it was made.")
+        raise NotEstimable(_t("no_volume"))
     span = np.ptp(np.asarray(mesh.vertices, dtype=np.float64), axis=0) * scale
     height, largest = float(span[2]), float(span.max())
     layer_mm = float(layer_mm)
@@ -188,7 +205,7 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
         ml = volume / 1000.0 * (1.0 + RESIN_SUPPORT_SHARE) * grams_factor
         seconds = layers * RESIN_SECONDS_PER_LAYER * time_factor
         band = (BAND_CALIBRATED if calibrated else BAND)["resin"]
-        notes.append("Printed solid. Hollowing a large model saves most of this resin.")
+        notes.append(_t("resin_solid"))
         out = {
             "technology": "resin", "volume_cm3": round(volume / 1000.0, 2),
             "ml": round(ml, 1), "grams": round(ml * RESIN_DENSITY, 1),
@@ -199,8 +216,7 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
     else:
         density = MATERIALS.get(str(material).upper())
         if density is None:
-            raise NotEstimable(f"Meshwright does not know the material {material!r}. "
-                               f"Choose one of {', '.join(MATERIALS)}.")
+            raise NotEstimable(_t("material", material=repr(material), known=", ".join(MATERIALS)))
         line = float(nozzle_mm) * LINE_WIDTH_FACTOR
         shell = min(volume, _shell_volume(mesh, scale, int(walls), line, layer_mm,
                                           int(top_layers), int(bottom_layers)))
@@ -230,8 +246,8 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
         seconds = printing + swapping
         band = (BAND_CALIBRATED if calibrated else BAND)["fdm"]
         if shell >= volume:
-            notes.append("The model is thin enough that it prints solid all through.")
-        notes.append("Supports are not counted: an overhanging model takes more.")
+            notes.append(_t("solid_through"))
+        notes.append(_t("no_supports"))
         total_g = grams + purge
         out = {
             "technology": "fdm", "material": str(material).upper(), "density": density,
@@ -250,7 +266,7 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
             out["fur"] = {"areas": areas, "grams": round(added_g, 4), "volume_mm3": round(added, 4),
                           "size_mm": fur["size_mm"], "first_layer_mm": fur["first_mm"]}
             if any(a["material"] != out["material"] or a["price_per_kg"] != out["price_per_kg"] for a in areas):
-                notes.append("Fur uses its own material and price where specified. Purge uses the body rate.")
+                notes.append(_t("fur_own"))
     out.update({
         "height_mm": round(height, 2), "layer_mm": layer_mm, "layers": layers,
         "seconds": round(seconds), "duration": _duration(seconds),
@@ -260,8 +276,7 @@ def estimate(mesh, *, technology: str = "fdm", nozzle_mm: float = 0.4, layer_mm:
     # Judged on the largest side, the line Diagnostics and Fix scale draw: a flat 0.3 mm
     # tag 40 mm across is a few layers tall but made in millimetres all the same.
     if layers < 5 and UNITS.looks_wrong(largest):
-        notes.append(f"This model measures only {largest:.3g} mm across, so it is probably in metres or "
-                     "inches. Set its real size (Scale) and estimate again.")
+        notes.append(_t("tiny", mm=_fig(f"{largest:.3g}")))
     return out
 
 
@@ -279,23 +294,20 @@ def calibration_from(estimate_out: dict, slicer_grams: float = 0.0, slicer_minut
     if slicer_grams and estimate_out.get("grams"):
         # The model's own material: a slicer lists flushing/purge on a line of its own.
         base = estimate_out["grams"] / float(before.get("grams") or 1.0)
-        out["grams"] = _sane(float(slicer_grams) / base, "weight")
+        out["grams"] = _sane(float(slicer_grams) / base, "far_weight")
     if slicer_minutes and estimate_out.get("seconds"):
         fixed = float(estimate_out.get("swap_seconds") or 0.0)
         varying = (estimate_out["seconds"] - fixed) / float(before.get("time") or 1.0)
         if varying <= 0:
-            raise NotEstimable("This estimate has no printing time to compare.")
+            raise NotEstimable(_t("no_time"))
         if fixed and float(slicer_minutes) * 60.0 <= fixed:
-            raise NotEstimable(
-                f"The slicer's time is shorter than the filament changes alone (about {_duration(fixed)} here). "
-                "Type the slicer's total print time, with the changes in it. If that is what you typed, "
-                "check that the slicer uses the same filaments as Meshwright, then try again.")
-        out["time"] = _sane((float(slicer_minutes) * 60.0 - fixed) / varying, "time")
+            raise NotEstimable(_t("time_too_short", duration=_duration(fixed)))
+        out["time"] = _sane((float(slicer_minutes) * 60.0 - fixed) / varying, "far_time")
     return out
 
 
 def _sane(factor: float, what: str) -> float:
+    """`what`: which figure is off, as the end of its message id (far_weight, far_time)."""
     if not (0.25 <= factor <= 4.0):
-        raise NotEstimable(f"The slicer's {what} is more than four times off this estimate. Check that "
-                           "it is for this model at this size and layer height, and type it again.")
+        raise NotEstimable(_t(what))
     return round(factor, 4)

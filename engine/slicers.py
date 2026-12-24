@@ -28,6 +28,8 @@ import sys
 import time
 from dataclasses import dataclass
 
+from engine import i18n
+
 
 class SlicerError(Exception):
     """A slicer could not be found or started; the message says what to do."""
@@ -243,10 +245,10 @@ def launch(slicer: dict, path: str) -> dict:
     """Start `slicer` with the file at `path`. Returns {started, command}."""
     exe = slicer.get("exe", "")
     if not os.path.isfile(exe):
-        raise SlicerError(f"{slicer.get('name', 'The slicer')} is no longer at {exe}. It may have been "
-                          "uninstalled or moved: install it again, or export the file and open it yourself.")
+        raise SlicerError(i18n.t("engine.slicers.gone", name=slicer["name"] if "name" in slicer else i18n.t("engine.slicers.the_slicer"),
+                                 exe=exe))
     if not os.path.isfile(path):
-        raise SlicerError("The file for the slicer was not written. Export it with Export file instead.")
+        raise SlicerError(i18n.t("engine.slicers.not_written"))
     command = [exe, path]
     if os.environ.get("MESHWRIGHT_SLICER_DRY_RUN") == "1":
         return {"started": False, "dry_run": True, "command": command}
@@ -258,6 +260,6 @@ def launch(slicer: dict, path: str) -> dict:
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          close_fds=True, creationflags=flags)
     except OSError as why:
-        raise SlicerError(f"{slicer.get('name', 'The slicer')} could not be started ({why.strerror or why}). "
-                          f"The file is saved at {path}: open it from the slicer's own File menu.") from why
+        raise SlicerError(i18n.t("engine.slicers.not_started", name=slicer["name"] if "name" in slicer else i18n.t("engine.slicers.the_slicer"),
+                                 why=why.strerror or why, path=path)) from why
     return {"started": True, "command": command}

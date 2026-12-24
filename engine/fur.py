@@ -6,6 +6,8 @@ import math
 import numpy as np
 from scipy.spatial import cKDTree
 
+from engine import i18n
+
 DEFAULTS = {"bumps": (1, 1.6, .6), "porcupine": (6, .8, .4), "toothbrush": (5, 1, 1)}
 # Placement from 0 (even) to 1 (random): bumps start random, spikes nearly even (no clumps or bald
 # patches), bristles even.
@@ -37,6 +39,19 @@ def fitting_density(remaining, cm2):
     return float(f"{math.floor(exact / step + 1e-9) * step:.2g}")
 
 
+# Every message of this module is under one id prefix (ui/locales, "engine.fur....").
+_IDS = "engine.fur."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
+
+
+def _fig(text: str) -> str:
+    """A number already written the English way ("0.2", "25,000"), in the language's own way."""
+    return text if i18n.language() == "en" else text.replace(",", "\u00a0").replace(".", ",")
+
+
 class TooManyStrands(ValueError):
     """An area asks for more strands than the other areas leave it. `density` is the most it
     may have (None when nothing fits), so a preview can start from settings that work."""
@@ -44,21 +59,23 @@ class TooManyStrands(ValueError):
     def __init__(self, area, requested, remaining, cm2, limit):
         self.area_id = area["id"]
         self.density = fitting_density(remaining, cm2)
-        name = area.get("name") or "This area"
+        name = area.get("name") or _t("this_area")
         if self.density is not None:
-            advice = f"Lower How dense to {self.density:g} or less, or paint a smaller area."
+            advice = _t("advice.lower", density=_fig(f"{self.density:g}"))
         elif remaining < 1:
-            advice = "The areas before it use them all: lower their density first."
+            advice = _t("advice.others")
         else:
-            advice = "Paint a smaller area."
-        super().__init__(f"Too many strands: {name} would have {requested:,}, and the limit is "
-                         f"{limit:,} across all areas. {advice}")
+            advice = _t("advice.smaller")
+        super().__init__(_t("too_many", name=name, requested=_fig(f"{requested:,}"), limit=_fig(f"{limit:,}"),
+                            advice=advice))
 
 
 def _number(value, label, low, high):
+    """`value` as a float, or a ValueError in words. `label`: which setting, as the end of its
+    message id (engine.fur.field.<label>)."""
     if (isinstance(value, bool) or not isinstance(value, (float, int))
             or not low <= value <= high):
-        raise ValueError(f"{label} must be between {low} and {high}.")
+        raise ValueError(_t("between", label=_t("field." + label), low=_fig(str(low)), high=_fig(str(high))))
     return float(value)
 
 
@@ -69,7 +86,7 @@ def _grid(triangles, normals, spacing, budget, jitter=0.0, rng=None):
 
     n = normals[0]
     if np.min(normals @ n) < .999999 or np.max(np.abs((triangles - triangles[0, 0]) @ n)) > .001:
-        raise ValueError("Toothbrush needs a flat patch. Select one flat side or use Porcupine.")
+        raise ValueError(_t("toothbrush_flat"))
     u = np.cross(n, np.eye(3)[np.argmin(abs(n))])
     u /= np.linalg.norm(u)
     basis = np.stack((u, np.cross(n, u)))
@@ -77,7 +94,7 @@ def _grid(triangles, normals, spacing, budget, jitter=0.0, rng=None):
     lo, hi = xy.min(axis=(0, 1)), xy.max(axis=(0, 1))
     nx, ny = [max(1, math.floor(x + 1e-8)) for x in (hi - lo) / spacing]
     if nx * ny > budget * 8:
-        raise ValueError("The grid covers too much empty space. Select a smaller patch.")
+        raise ValueError(_t("grid_empty"))
     grid = np.indices((nx, ny)).reshape(2, -1).T
     points = (grid - (np.array([nx, ny]) - 1) / 2) * spacing + (hi + lo) / 2
     if jitter:
@@ -186,14 +203,14 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=None):
     `max_strands` defaults to MAX_STRANDS as it is when called."""
     if max_strands is None:
         max_strands = MAX_STRANDS
-    unit = _number(unit_mm, "Model scale", 1e-6, 1e6)
+    unit = _number(unit_mm, "scale", 1e-6, 1e6)
     owners = np.asarray(owners)
     if owners.shape != (len(mesh.faces),) or owners.dtype.kind not in "iu":
-        raise ValueError("Give each face one integer fur area ID.")
+        raise ValueError(_t("owners"))
     ids = [a["id"] for a in areas]
     if (any(type(i) is not int or i <= 0 for i in ids) or len(set(ids)) != len(ids)
             or not set(np.unique(owners)).issubset({0, *ids})):
-        raise ValueError("Check the fur area IDs and face assignments.")
+        raise ValueError(_t("ids"))
     jobs = []
     hair, fuzzy = [], []
     remaining = max_strands
@@ -216,18 +233,18 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=None):
                 hair.append(patch)
             continue
         if not isinstance(style, str) or style not in DEFAULTS:
-            raise ValueError("Choose bumps, porcupine, toothbrush, hair or fuzzy.")
+            raise ValueError(_t("style"))
         length, root, tip = DEFAULTS[style]
-        length = _number(a.get("length_mm", length), "Length (mm)", .2, 30)
-        root = _number(a.get("root_mm", root), "Root diameter (mm)", .2, 10)
-        tip = _number(a.get("tip_mm", min(root, tip)), "Tip diameter (mm)", .1, root)
-        density = _number(a.get("density", DENSITY), "Strands per square cm", .01, 1000)
-        spread = _number(a.get("spread", SPREAD[style]), "Placement (0 even to 1 random)", 0, 1)
-        vary = _number(a.get("vary", 0), "Length variation (0 same to 1 varied)", 0, 1)
-        lift = _number(a.get("lift", 0), "Stand up (0 straight out to 1 up)", 0, 1)
+        length = _number(a.get("length_mm", length), "length", .2, 30)
+        root = _number(a.get("root_mm", root), "root", .2, 10)
+        tip = _number(a.get("tip_mm", min(root, tip)), "tip", .1, root)
+        density = _number(a.get("density", DENSITY), "density", .01, 1000)
+        spread = _number(a.get("spread", SPREAD[style]), "spread", 0, 1)
+        vary = _number(a.get("vary", 0), "vary", 0, 1)
+        lift = _number(a.get("lift", 0), "lift", 0, 1)
         seed = a.get("seed", 0)
         if type(seed) is not int or not 0 <= seed < 2**32:
-            raise ValueError("Use a non-negative 32-bit integer seed.")
+            raise ValueError(_t("seed"))
         indices = np.flatnonzero(owners == a["id"])
         weights = mesh.area_faces[indices]
         total = float(weights.sum())
@@ -259,7 +276,7 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=None):
         rng = np.random.default_rng(seed)
         if style == "toothbrush":
             if len(indices) > 200000:
-                raise ValueError("This patch is too finely detailed to fill. Brush a smaller patch, or Simplify the model first (the fur is kept).")
+                raise ValueError(_t("too_detailed"))
             points, normals = _grid(mesh.vertices[mesh.faces[indices]] * unit, mesh.face_normals[indices],
                                     pitch, max_strands, spread, rng)
         else:
@@ -304,14 +321,14 @@ def plan(mesh, owners, areas, *, unit_mm=1.0, max_strands=None):
             placed.append((cKDTree(points[keep]), gap))
         if not keep:
             if not above.any():
-                raise ValueError("Strands here would reach below the plate. Choose a side that faces up or sideways.")
-            raise ValueError("No strands fit here. Increase the area or reduce the root diameter.")
+                raise ValueError(_t("below_plate"))
+            raise ValueError(_t("none_fit"))
         roots = points[keep]
         result.append({"id": a["id"], "requested": count, "roots": roots,
                        "tips": roots + normals[keep] * lengths[keep, None],
                        "root_mm": root, "tip_mm": tip, "style": style, "under": not above.all()})
     if len({(p["layer_mm"], p["first_layer_mm"]) for p in hair}) > 1:
-        raise ValueError("Use the same layer and first-layer heights for all hair areas.")
+        raise ValueError(_t("same_layers"))
     return sorted(result + hair + fuzzy, key=lambda p: ids.index(p["id"]))
 
 
@@ -345,10 +362,9 @@ def body_solid(mesh, unit_mm):
     try:
         import manifold3d as m
     except ImportError as exc:
-        raise ValueError("A part Meshwright needs for fur is missing (manifold3d). Run install.bat again.") from exc
+        raise ValueError(_t("no_manifold")) from exc
 
-    refused = ("This model is not a closed solid yet, and strands can only be joined to a closed one. "
-               "Press Repair first, then add the fur.")
+    refused = _t("not_closed")
     try:
         # Manifold 4 raises here for an open model, where Manifold 3 returns a status.
         body = m.Manifold(m.Mesh(vert_properties=np.ascontiguousarray(mesh.vertices * unit_mm, dtype=np.float32),
@@ -381,7 +397,7 @@ def solid_parts(body, plans):
         grown = m.Manifold.batch_boolean(strands, m.OpType.Add)
         exposed = grown - occupied
         if exposed.status() != m.Error.NoError or exposed.is_empty() or exposed.volume() <= 0:
-            raise ValueError("The fur is buried or could not be joined. Try another area.")
+            raise ValueError(_t("buried"))
         parts.append(exposed)
         if len(parts) < len(plans):
             occupied = occupied + exposed
@@ -409,7 +425,7 @@ def printable_parts(mesh, plans, unit_mm):
         parts[p["id"]] = [solid]
         if hair:
             if solid.bounding_box()[2] < mesh.bounds[0, 2] * unit_mm - .0001:
-                raise ValueError("Fur extends below the bed and would shift the hair layers. Change the selection.")
+                raise ValueError(_t("below_bed"))
             occupied = occupied + solid
     # Hair areas side by side share one wall, printed by the first of them (bridge_hair.share): the
     # others' strands end in it, so for them it is not in the way.

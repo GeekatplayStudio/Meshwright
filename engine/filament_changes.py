@@ -27,6 +27,8 @@ import math
 
 import numpy as np
 
+from engine import colour_words as CW
+from engine import i18n
 from engine import units as UNITS
 
 # Four metres of 0.2 mm layers. A model taller than that is in the wrong units;
@@ -205,13 +207,13 @@ def plan(mesh, slots, layer_mm: float, holds: int, mm_per_unit: float = 1.0, *,
     how many of those are swaps by hand, and at what heights the swaps fall.
     """
     if mesh is None or not len(mesh.faces):
-        raise ValueError("There is no model to work out filament changes for.")
+        raise ValueError(i18n.t("engine.filament_changes.no_model"))
     slots = np.asarray(slots)
     if len(slots) != len(mesh.faces):
-        raise ValueError("The filament paint does not match the model. Reduce the colours again.")
+        raise ValueError(i18n.t("engine.filament_changes.paint_mismatch"))
     layer_mm = float(layer_mm)
     if not layer_mm > 0:
-        raise ValueError("The layer height must be more than 0 mm.")
+        raise ValueError(i18n.t("engine.filament_changes.layer_zero"))
     holds = max(1, int(holds))
 
     present, used_layer, height = colours_per_layer(mesh, slots, layer_mm, mm_per_unit, first_mm, extra_spans)
@@ -230,14 +232,14 @@ def plan(mesh, slots, layer_mm: float, holds: int, mm_per_unit: float = 1.0, *,
     tower_layers = int(layers[-1]) + 1 if len(sequence) > 1 else 0
     notes = []
     if used_layer > layer_mm * 1.0001:
-        notes.append(f"This model is {height:,.0f} mm tall, which is probably the wrong units, so it was "
-                     f"counted in {MAX_LAYERS:,} layers of {used_layer:.2f} mm instead of {layer_mm:g} mm.")
+        notes.append(i18n.t("engine.filament_changes.too_tall", height=CW.num(height, ",.0f"),
+                            layers=CW.num(MAX_LAYERS, ","), used=CW.num(used_layer, ".2f"),
+                            asked=CW.num(layer_mm, "g")))
     elif present.shape[1] < FEW_LAYERS and UNITS.looks_wrong(
             float(np.ptp(np.asarray(mesh.vertices, dtype=np.float64), axis=0).max()) * float(mm_per_unit)):
         # Judged on the largest side, as Diagnostics does: a flat tag a few layers tall
         # but 40 mm across is made in millimetres.
-        notes.append(f"This model is only {height:.3g} mm tall, a few layers, so it is probably in "
-                     "metres or inches. Fix its size (Scale) and the count will mean something.")
+        notes.append(i18n.t("engine.filament_changes.too_flat", height=CW.num(height, ".3g")))
     return {
         "filaments": len(used),
         "used": used,

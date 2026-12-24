@@ -8,6 +8,7 @@ from __future__ import annotations
 import numpy as np
 
 from engine import curved_face as FACE
+from engine import i18n
 
 OFF_MODEL = 0.05                 # a point further from the model than this share of its size was not clicked on it
 WAY_MM = 0.15                    # the least between the lines looked along for something in the way
@@ -50,8 +51,7 @@ def settled(V, F, points, size: float) -> np.ndarray:
             left.append(i)
         todo = np.array(left, dtype=np.int64)
     if len(todo):
-        raise FACE.LoopError(f"Point {todo[0] + 1} of this loop is not on the model. Click on the model itself.",
-                             "loop_points")
+        raise FACE.LoopError(i18n.t("engine.drawn_loop.point_off", n=todo[0] + 1), "loop_points")
     return out
 
 

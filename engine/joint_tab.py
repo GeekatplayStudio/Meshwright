@@ -32,6 +32,8 @@ from __future__ import annotations
 import numpy as np
 
 from engine import connectors as CON
+from engine import cut as CUT
+from engine import i18n
 
 # What a tab may be. Below the least it has neither the width to stay straight nor the
 # depth to hold; the most are only there to catch a slip of the keyboard.
@@ -145,9 +147,8 @@ def levels(width: float, thick: float, depth: float, clearance: float, ridge: bo
     crest = None
     if ridge:
         if depth < least_depth(thick, clearance, True, technology) - 0.1 - 1e-9:
-            raise CON.ConnectorError(f"A tab {depth:g} mm deep has no room for its click ridge. Make it at least "
-                                     f"{least_depth(thick, clearance, True, technology):g} mm deep, or turn the "
-                                     "click off.")
+            raise CON.ConnectorError(i18n.t("engine.joint_tab.no_ridge_room", depth=CUT.num(depth),
+                                            least=CUT.num(least_depth(thick, clearance, True, technology))))
         crest = float(min(max(low + groove + 0.2, 0.6 * depth), depth - bump - 0.3))
         tab += [(crest - bump, 0.0 * every), (crest, bump * _WIDE), (crest + bump, 0.0 * every)]
         slot += [(crest - groove, flat * every), (crest, flat * (1 - _WIDE) + (bump + steep) * _WIDE),

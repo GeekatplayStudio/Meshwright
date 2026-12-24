@@ -193,8 +193,7 @@ def _guarded(fn):
         except Exception as e:
             log(f"{fn.__name__} failed: {e}", "error")
             traceback.print_exc()
-            return {"success": False, "error": f"Something went wrong there ({type(e).__name__}: {e}). "
-                    "The Console button at the top shows the details."}
+            return {"success": False, "error": _i18n.t("engine.app.went_wrong", kind=type(e).__name__, why=e)}
         finally:
             if outer:
                 _call.bound, _call.tab_id = False, None
@@ -204,16 +203,14 @@ def _guarded(fn):
 
 def _plain_os_error(e: OSError) -> str:
     """An OSError in plain words: which file, and what to try."""
-    name = os.path.basename(e.filename) if getattr(e, "filename", None) else "a file"
+    name = os.path.basename(e.filename) if getattr(e, "filename", None) else _i18n.t("engine.app.os.a_file")
     if isinstance(e, FileNotFoundError):
-        return f"Meshwright could not find {name}. It may have been moved, renamed or deleted. Choose it again."
+        return _i18n.t("engine.app.os.not_found", name=name)
     if isinstance(e, PermissionError):
-        return (f"Windows did not let Meshwright use {name}. It may be open in another program, or the "
-                "folder may not allow it. Close it there or choose another folder, then try again.")
+        return _i18n.t("engine.app.os.denied", name=name)
     if e.errno == 28 or getattr(e, "winerror", None) in (112, 39):
-        return "There is not enough room left on that drive. Free some space or choose another drive, then try again."
-    return (f"Meshwright could not read or write {name} ({e.strerror or e}). Check the file is not open "
-            "elsewhere and the folder can be saved to, then try again.")
+        return _i18n.t("engine.app.os.no_room")
+    return _i18n.t("engine.app.os.other", name=name, why=e.strerror or e)
 
 
 def _deliver_preview(server: PreviewServer, ws, result):
@@ -365,8 +362,7 @@ class AppApi:
         if bound is not None:
             tab = self.ws.tabs.get(bound)
             if tab is None:
-                raise ServiceError("That model was closed before this could finish. "
-                                   "Open it again and try once more.")
+                raise ServiceError(_i18n.t("engine.app.closed_before"))
             return tab.svc
         return self.ws.active_service()
 
@@ -415,12 +411,12 @@ class AppApi:
         """
         window = self._window
         if window is None:
-            log(f"Cannot open the {what} dialog yet — the window is still starting.", "warn")
+            log(_i18n.t("engine.app.dialog.not_yet", what=_dialog_words(what)), "warn")
             return None
         try:
             result = window.create_file_dialog(mode, **kwargs)
         except Exception as exc:
-            log(f"The {what} dialog could not be opened: {exc}", "error")
+            log(_i18n.t("engine.app.dialog.failed", what=_dialog_words(what), why=exc), "error")
             traceback.print_exc()
             return None
         if isinstance(result, (list, tuple)):
@@ -784,9 +780,9 @@ class AppApi:
         from scripts.install_comfyui_nodes import install_nodes
         res = install_nodes(target_path)
         if res.get("success"):
-            log(f"Installed ComfyUI custom nodes to: {res['destination']}")
+            log(_i18n.t("engine.app.log.comfy_installed", folder=res['destination']))
         else:
-            log(f"Failed to install ComfyUI custom nodes: {res.get('error')}", "error")
+            log(_i18n.t("engine.app.log.comfy_failed", why=res.get('error')), "error")
         return res
 
     @_guarded
@@ -802,11 +798,11 @@ class AppApi:
         res = M.add_to_claude_desktop()
         if res.get("success"):
             for path in res["written"]:
-                log(f"Added Meshwright to Claude Desktop's settings: {path}", "ok")
+                log(_i18n.t("engine.app.log.claude_added", path=path), "ok")
             for problem in res.get("failed", []):
-                log(f"Could not change {problem}", "warn")
+                log(_i18n.t("engine.app.log.claude_failed", what=problem), "warn")
         else:
-            log(res.get("error", "Claude Desktop's settings were not changed"), "warn")
+            log(res.get("error", _i18n.t("engine.app.log.claude_unchanged")), "warn")
         return res
 
     # ------------------------------------------------------------------ operations
@@ -895,8 +891,7 @@ class AppApi:
         with svc.lock:                      # re-entrant: nothing changes the model between the look and the cut
             step = svc._require().id
             if (tab_id and str(tab_id) != str(_bound_tab())) or (state_id is not None and state_id != step):
-                raise ServiceError("Another model, or another step of this one, was open by the time the cuts were to be "
-                                   "made. Nothing was cut. Go back to the model you drew them on and press Make again.")
+                raise ServiceError(_i18n.t("engine.app.cuts.moved_on"))
             return svc.make_cuts(cuts, gap_mm, labels, scale_unit, printer_id)
 
     # Drawn cuts kept as a small file without the model, for this model again or another like it. The
@@ -912,8 +907,7 @@ class AppApi:
                 return {"success": False, "canceled": True}
         with svc.lock:                      # the dialog can stay open a while: the cuts are of the model as it was
             if svc._require().id != step:
-                raise ServiceError("The model changed while you chose where to save, so the cuts were not saved. Save them "
-                                   "again.")
+                raise ServiceError(_i18n.t("engine.app.cuts.changed"))
             return svc.save_cut_recipe(path, cuts, scale_unit)
 
     @_guarded
@@ -1137,9 +1131,9 @@ class AppApi:
         model. Progress goes out as the "download" operation; fetch_cancel stops it.
         """
         stop = self._fetch_stop = threading.Event()
-        label = "Downloading the model"
+        label = _i18n.t("engine.app.download.job")
         self.svc.progress(state="start", operation="download", label=label, faces=0, eta=10.0,
-                          eta_text="depends on the connection")
+                          eta_text=_i18n.t("engine.app.download.eta"))
         last = [0.0]
         started = time.monotonic()
 
@@ -1148,14 +1142,15 @@ class AppApi:
             if now - last[0] < 0.2:
                 return
             last[0] = now
-            body = (f"{received / 1e6:.1f} of {total / 1e6:.1f} MB" if total
-                    else f"{received / 1e6:.1f} MB so far")
+            body = (_i18n.t("engine.app.download.of", got=_mb(received), total=_mb(total)) if total
+                    else _i18n.t("engine.app.download.so_far", got=_mb(received)))
             self.svc.progress(state="progress", operation="download", label=label,
                               percent=round(100 * received / total, 1) if total else None, body=body)
         try:
             got = fetch.download(url, progress=progress, cancelled=stop.is_set)
             if got["path"].lower().endswith(".zip"):
-                self.svc.progress(state="progress", operation="download", label=label, body="Unpacking…")
+                self.svc.progress(state="progress", operation="download", label=label,
+                                  body=_i18n.t("engine.app.download.unpacking"))
                 try:
                     found = fetch.unpack(got["path"])
                 finally:
@@ -1173,11 +1168,12 @@ class AppApi:
                 self.svc.progress(state="cancelled", operation="download", label=label)
             else:
                 self.svc.progress(state="error", operation="download", label=label,
-                                  error=str(exc) if isinstance(exc, ValidationError) else "Download failed")
+                                  error=str(exc) if isinstance(exc, ValidationError)
+                                  else _i18n.t("engine.app.download.failed"))
             raise
-        self.svc.progress(state="done", operation="download", label=f"Downloaded {got['name']}",
+        self.svc.progress(state="done", operation="download", label=_i18n.t("engine.app.download.done", name=got['name']),
                           elapsed=round(time.monotonic() - started, 1))
-        log(f"Downloaded {got['name']} ({got['size'] / 1e6:.1f} MB) from {got['url']}", "ok")
+        log(_i18n.t("engine.app.log.downloaded", name=got['name'], mb=_mb(got['size']), url=got['url']), "ok")
         return out
 
     def fetch_cancel(self) -> dict:
@@ -1191,7 +1187,7 @@ class AppApi:
         return self._watch
 
     def _watch_found(self, paths):
-        log(f"New in the watched folder: {', '.join(os.path.basename(p) for p in paths)}")
+        log(_i18n.t("engine.app.log.watch_new", files=", ".join(os.path.basename(p) for p in paths)))
         incoming(paths, "watch")
         _bring_forward()
 
@@ -1226,7 +1222,8 @@ class AppApi:
         """Open every model that appears in `folder` from now on, in a tab of its own."""
         status = self._watcher().start(folder, bool(subfolders))
         self._remember_watch(folder=status["folder"], subfolders=status["subfolders"], on=True)
-        log(f"Watching {status['folder']}{' and its subfolders' if status['subfolders'] else ''} for new models")
+        log(_i18n.t("engine.app.log.watching_sub" if status['subfolders'] else "engine.app.log.watching",
+                    folder=status['folder']))
         return {"success": True, **status}
 
     @_guarded
@@ -1235,7 +1232,7 @@ class AppApi:
         status = self._watcher().stop()
         self._remember_watch(on=False)
         if was:
-            log(f"Stopped watching {was}")
+            log(_i18n.t("engine.app.log.watch_stopped", folder=was))
         return {"success": True, **status}
 
     def _resume_watch(self):
@@ -1248,17 +1245,17 @@ class AppApi:
             return
         try:
             self._watcher().start(kept["folder"], bool(kept.get("subfolders")))
-            self._watch_note(f"Watching {kept['folder']} for new models, as last time.", "info")
+            self._watch_note(_i18n.t("engine.app.watch.resumed", folder=kept['folder']), "info")
         except WatchedElsewhere as exc:
             # Another window has it: said once, and remembered as it is for the next start.
             log(str(exc), "info")
             _push("window.meshwright && window.meshwright.incomingNote && "
                             f"window.meshwright.incomingNote({json.dumps({'text': str(exc), 'kind': 'info', 'watch': self._watcher().status()})})")
         except _VE as exc:
-            self._watch_note(f"The watched folder could not be watched again: {exc}", "error")
+            self._watch_note(_i18n.t("engine.app.watch.failed", why=exc), "error")
 
     def _inbox_open(self, path: str, source: str):
-        log(f"Sent to Meshwright{_SOURCE_WORDS.get(source, '')}: {os.path.basename(path)}")
+        log(_i18n.t("engine.app.log.sent", source=_source_words(source), file=os.path.basename(path)))
         incoming([path], source)
         _bring_forward()
 
@@ -1278,12 +1275,11 @@ class AppApi:
                 return
             except OSError as exc:
                 failure = exc
-        text = ("Send to Meshwright (from ComfyUI and AI assistants) is not available this time: Windows "
-                f"did not allow Meshwright to listen ({failure.strerror or failure}). Restart Meshwright to try "
-                "again; a security program may be blocking it.")
+        text = _i18n.t("engine.app.inbox.off", why=failure.strerror or failure)
+        title = _i18n.t("engine.app.inbox.off_title")
         log(text, "warn")
         _push("window.meshwright && window.meshwright.incomingNote && "
-                        f"window.meshwright.incomingNote({json.dumps({'text': text, 'kind': 'info', 'title': 'Send to Meshwright is off'})})")
+                        f"window.meshwright.incomingNote({json.dumps({'text': text, 'kind': 'info', 'title': title})})")
 
     def _stop_inbox(self, closing: bool = False):
         from engine import inbox
@@ -1539,8 +1535,7 @@ class AppApi:
     def _update_blocker(self):
         """Why an update cannot start now, or None. Closing would stop a batch half-way through."""
         if self.ws.batch_running():
-            return ("A batch fix is running. Let it finish, or stop it, then choose Update again. "
-                    "Closing Meshwright now would leave the model it is working on unfinished.")
+            return _i18n.t("engine.app.update.batch_running")
         return None
 
     def _close_for_update(self):
@@ -1601,7 +1596,7 @@ class AppApi:
         self.svc._require()
         if parts and str(export_format).lower() != "3mf":
             # Said before the Save dialog, not after the person has chosen a name.
-            raise ValidationError("Each part its own object works for 3MF only. Choose 3MF, then save again.")
+            raise ValidationError(_i18n.t("engine.app.export.parts_3mf_only"))
         export_formats = {
             "stl": ("STL", "*.stl"), "obj": ("Wavefront OBJ", "*.obj"),
             "ply": ("PLY", "*.ply"), "off": ("OFF", "*.off"),
@@ -1611,7 +1606,7 @@ class AppApi:
         }
         fmt = str(export_format).lower()
         if fmt not in export_formats:
-            raise ValidationError("Export format is not supported.")
+            raise ValidationError(_i18n.t("engine.app.export.unsupported"))
         label, pattern = export_formats[fmt]
         extension = ".obj" if fmt.startswith("obj") else f".{fmt}"
         path = self._save_dialog(self.svc.default_fixed_export_name(extension),
@@ -1819,7 +1814,7 @@ class AppApi:
         ours = " - model pack" in os.path.basename(path or "") or (
             batch and os.path.normcase(os.path.abspath(path or "")) == os.path.normcase(batch))
         if not path or not os.path.isdir(path) or not ours:
-            return {"success": False, "error": "That folder is not there any more."}
+            return {"success": False, "error": _i18n.t("engine.app.folder_gone")}
         os.startfile(path)                      # Windows Explorer, on a folder we made
         return {"success": True}
 
@@ -1918,8 +1913,7 @@ class AppApi:
             _focus_tab_window(tab_id)
             return {"success": True, "tab_id": tab_id, "active": self.ws.active_id, "already": True}
         if len(_tab_windows) >= MAX_TAB_WINDOWS:
-            raise ServiceError(f"{MAX_TAB_WINDOWS} models already have windows of their own. "
-                               "Put one back first (its Back to main window button).")
+            raise ServiceError(_i18n.t("engine.app.tabs.too_many", count=MAX_TAB_WINDOWS, n=MAX_TAB_WINDOWS))
         res = self.ws.detach(tab_id)
         at = None
         with contextlib.suppress(TypeError, ValueError):
@@ -1941,7 +1935,7 @@ class AppApi:
     def tab_focus_window(self, tab_id: str) -> dict:
         """Bring a model's own window to the front (its tab was clicked in the main window)."""
         if str(tab_id) not in _tab_windows:
-            raise ServiceError("That model is not in a window of its own any more.")
+            raise ServiceError(_i18n.t("engine.app.tabs.not_detached"))
         _focus_tab_window(str(tab_id))
         return {"success": True, "tab_id": str(tab_id)}
 
@@ -1981,8 +1975,7 @@ class AppApi:
             try:
                 server.start()
             except OSError as exc:
-                log(f"The quick way of sending models to the view could not start ({exc}). "
-                    "Meshwright uses the usual way instead; nothing else changes.", "warn")
+                log(_i18n.t("engine.app.log.preview_fallback", why=exc), "warn")
                 return {"success": True, "binary": False}
             self._preview = server
             return {"success": True, "binary": True}
@@ -2022,6 +2015,29 @@ class AppApi:
 
 
 _SOURCE_WORDS = {"comfyui": " from ComfyUI", "assistant": " by an AI assistant", "open-with": ""}
+
+
+def _source_words(source: str) -> str:
+    """" from ComfyUI", as _SOURCE_WORDS has it in English, in the window's language."""
+    return _i18n.t(f"engine.app.source.{source}") if _SOURCE_WORDS.get(source) else ""
+
+
+# The native dialogs `_dialog` names in its log lines ("open model", "save"...), each with
+# words of its own (engine.app.dialog.kind.*); a name without any is said as it is.
+_DIALOG_KINDS = ("open model", "choose folder", "choose image", "save", "find Blender", "picture",
+                 "open calibration card", "open saved cuts")
+
+
+def _dialog_words(what: str) -> str:
+    if what not in _DIALOG_KINDS:
+        return what
+    return _i18n.t(f"engine.app.dialog.kind.{what.lower().replace(' ', '_')}")
+
+
+def _mb(size_bytes) -> str:
+    """Bytes as megabytes to one decimal: "3.2" (as the download messages always wrote it), "3,2"."""
+    text = f"{size_bytes / 1e6:.1f}"
+    return text if _i18n.language() == "en" else _i18n.number(size_bytes / 1e6, 1)
 
 
 def _own_window():
@@ -2186,7 +2202,7 @@ def _open_tab_window(api, tab_id: str, at=None):
     """
     main = _state['window']
     if main is None:
-        raise ServiceError("The window is still starting. Try again in a moment.")
+        raise ServiceError(_i18n.t("engine.app.tabs.starting"))
     tab = api.ws._tab(tab_id)
     base = ""
     with contextlib.suppress(Exception):
@@ -2194,7 +2210,7 @@ def _open_tab_window(api, tab_id: str, at=None):
     if not base.startswith(("http://", "https://")):
         base = getattr(main, "real_url", "") or ""
     if not base.startswith(("http://", "https://")):
-        raise ServiceError("A window of its own needs the page served by Meshwright, and it is not.")
+        raise ServiceError(_i18n.t("engine.app.tabs.needs_served"))
     url = base.split("#", 1)[0] + "#detached=" + urllib.parse.quote(tab.id)
     proxy = _TabWindowApi(api, tab.id)
     kwargs = {}
@@ -2204,7 +2220,7 @@ def _open_tab_window(api, tab_id: str, at=None):
                                 width=1200, height=820, min_size=(1024, 700),
                                 background_color='#111315', **kwargs)
     if win is None:
-        raise ServiceError("Windows did not open a new window.")
+        raise ServiceError(_i18n.t("engine.app.tabs.no_window"))
     proxy._win = win
     _tab_windows[tab.id] = win
     place = _WindowPlace(win, key="window.detached",
@@ -2268,7 +2284,7 @@ class _TabWindowApi:
 
     def tab_switch(self, tab_id: str, gpu_key=None) -> dict:
         if str(tab_id) != self._tab:
-            return {"success": False, "error": "This window shows one model. Use the main window for the others."}
+            return {"success": False, "error": _i18n.t("engine.app.tabs.one_model")}
         return self._in_here(self._api.tab_view, self._tab, gpu_key)
 
     def tab_close(self, tab_id: str = "") -> dict:
@@ -2292,7 +2308,7 @@ def _bind_to_tab_window(name: str):
     @functools.wraps(fn)
     def call(self, *args, **kwargs):
         if name in _MAIN_ONLY:
-            return {"success": False, "error": "Do this in the main window. This window shows one model."}
+            return {"success": False, "error": _i18n.t("engine.app.tabs.main_only")}
         return self._in_here(getattr(self._api, name), *args, **kwargs)
     return call
 
@@ -2387,18 +2403,16 @@ def _webview2_missing() -> bool:
 def _explain_window_failure(reason: str, detail: str = "") -> None:
     """Tell the person what is missing and offer to open the page that fixes it."""
     print(flush=True)
-    print(f"Meshwright could not open its window: {reason}", flush=True)
-    print("Meshwright draws its window with the Microsoft Edge WebView2 runtime.", flush=True)
-    print(f"It is free from Microsoft: {WEBVIEW2_URL}", flush=True)
+    print(_i18n.t("engine.app.webview.no_window", why=reason), flush=True)
+    print(_i18n.t("engine.app.webview.draws"), flush=True)
+    print(_i18n.t("engine.app.webview.free", url=WEBVIEW2_URL), flush=True)
     text = (
-        "Meshwright draws its window with the Microsoft Edge WebView2 runtime, and this "
-        "computer does not have a working copy.\n\n"
-        "It is free from Microsoft and already part of Windows 11. Installing it takes under "
-        "a minute, and then Meshwright will start normally.\n\n"
-        + (f"Technical detail: {detail}\n\n" if detail else "")
-        + "Open the download page now?"
+        _i18n.t("engine.app.webview.missing") + "\n\n"
+        + _i18n.t("engine.app.webview.install") + "\n\n"
+        + (_i18n.t("engine.app.webview.detail", detail=detail) + "\n\n" if detail else "")
+        + _i18n.t("engine.app.webview.ask")
     )
-    if _show_message("Meshwright cannot open its window", text, ask=True):
+    if _show_message(_i18n.t("engine.app.webview.title"), text, ask=True):
         import webbrowser
         webbrowser.open(WEBVIEW2_URL)
 
@@ -2516,7 +2530,7 @@ def main(open_paths=()):
         restored = api.ws.restore_previous()
     except Exception as exc:                    # noqa: BLE001 - a failed restore must not stop the window
         traceback.print_exc()
-        log(f"The models from last time could not be brought back ({exc}). Their files are kept.", "warn")
+        log(_i18n.t("engine.app.log.restore_failed", why=exc), "warn")
         restored = None
     ui_dir = resource_path('ui')
 
@@ -2581,7 +2595,7 @@ def main(open_paths=()):
                                    f"'dropped', {json.dumps(dict(got['note'], kind='warn', ms=14000))})")
         except Exception as exc:                # noqa: BLE001 - a drop must never take the window down
             traceback.print_exc()
-            log(f"The dropped file could not be opened ({exc}). Use Open model instead.", "error")
+            log(_i18n.t("engine.app.log.drop_failed", why=exc), "error")
 
     _state['on_drop'] = on_drop                 # a model's own window takes drops too
 
@@ -2590,7 +2604,7 @@ def main(open_paths=()):
         # panel or the toolbar opens as well (ui/js/app.js shows where it will go).
         window.dom.document.on('drop', on_drop)
         _set_window_icon(window.title, os.path.join(ui_dir, 'assets', 'icon.ico'))
-        log("Meshwright™ Studio ready — © 2026 Geekatplay Studio")
+        log(_i18n.t("engine.app.log.ready"))
         sessions = MeshService.recoverable_sessions()
         if sessions:
             window.evaluate_js(f"window.meshwright.offerRecovery({json.dumps(sessions)})")
@@ -2630,7 +2644,7 @@ def main(open_paths=()):
         storage = _page_storage()
         try:
             if _forget_stale_page_cache(storage, ui_dir):
-                log("The window's files changed since last time; its cached copies were cleared")
+                log(_i18n.t("engine.app.log.cache_cleared"))
         except Exception:                        # noqa: BLE001 - a cache left alone is not a reason to stop
             traceback.print_exc()
         webview.start(debug=False, private_mode=False, storage_path=storage,

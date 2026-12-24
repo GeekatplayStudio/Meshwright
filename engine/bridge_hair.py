@@ -12,7 +12,8 @@ import math
 
 import numpy as np
 
-from engine.fur import MAX_STRANDS, TooManyStrands, _number
+from engine import i18n
+from engine.fur import MAX_STRANDS, TooManyStrands, _fig, _number
 
 # Skin whose normal points up or down by more than this share is a top or an underside: a bar
 # laid flat on a layer would run along it instead of away from it.
@@ -69,8 +70,12 @@ CRUMB_SHARE = .05
 _KEPT = {}
 _KEEP = 2
 
-NO_SIDES = ("Hair grows sideways from upright sides of the model, and only tops or undersides are painted "
-            "here. Paint the sides of the shape, not its top.")
+# Every message of this module is under one id prefix (ui/locales, "engine.bridge_hair....").
+_IDS = "engine.bridge_hair."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
 
 
 def _kept(key, make):
@@ -111,13 +116,13 @@ def _draft(mesh, indices, area, unit, budget, limit, schedule=None):
     `schedule` (step, phase) puts the rows on the layers another area uses, every `step` layers
     from `phase`: areas sharing a wall must not lay rows one layer apart."""
     # The shortest strand: strands run further where the wall has to go round something below.
-    length = _number(area.get("length_mm", 20), "Hair length (mm)", 10, 60)
-    density = _number(area.get("density", 150), "Strands per square cm", .01, 1000)
-    height = _number(area.get("layer_mm", .2), "Layer height (mm)", .05, .6)
-    first = _number(area.get("first_layer_mm", height), "First layer (mm)", .05, .8)
-    width = _number(area.get("line_mm", .45), "Line width (mm)", .2, 1.5)
+    length = _number(area.get("length_mm", 20), "hair_length", 10, 60)
+    density = _number(area.get("density", 150), "density", .01, 1000)
+    height = _number(area.get("layer_mm", .2), "layer", .05, .6)
+    first = _number(area.get("first_layer_mm", height), "first", .05, .8)
+    width = _number(area.get("line_mm", .45), "line", .2, 1.5)
     if width <= height:
-        raise ValueError("Hair line width must exceed the layer height.")
+        raise ValueError(_t("line_vs_layer"))
     vertices = np.asarray(mesh.vertices, dtype=np.float64) * unit
     faces = np.asarray(mesh.faces, dtype=np.int64)
     normals = np.asarray(mesh.face_normals, dtype=np.float64)
@@ -130,7 +135,7 @@ def _draft(mesh, indices, area, unit, budget, limit, schedule=None):
              & (np.abs(normals[:, 2]) <= UPRIGHT))
     cm2 = float(areas[sides].sum()) / 100
     if cm2 <= 0:
-        raise ValueError(NO_SIDES)
+        raise ValueError(_t("no_sides"))
     # One empty layer at least between rows, and one line of air at least between bars.
     pitch = math.sqrt(100 / density)
     step = schedule[0] if schedule else max(2, round(pitch / height))
@@ -154,15 +159,12 @@ def _draft(mesh, indices, area, unit, budget, limit, schedule=None):
     stop = math.floor((high - bed - first) / height + 1e-7) - 2
     if stop < start:
         if high - bed < MIN_ROW_MM + 3 * height:
-            raise ValueError(f"Hair starts {MIN_ROW_MM:g} mm above the plate, so a bridge cannot sag onto it, "
-                             "and this area is lower than that. Paint higher up the sides.")
-        raise ValueError("The hair area needs more room for one complete bridge line above the first layer. "
-                         "Paint a taller area.")
+            raise ValueError(_t("too_low", mm=_fig(f"{MIN_ROW_MM:g}")))
+        raise ValueError(_t("too_short"))
     if schedule:
         layers = np.arange(start + (schedule[1] - start) % step, stop + 1, step)
         if not len(layers):
-            raise ValueError("The hair area needs more room for one complete bridge line above the first layer. "
-                             "Paint a taller area.")
+            raise ValueError(_t("too_short"))
     else:
         # Centred in the room the area has.
         count = 1 + (stop - start) // step
@@ -174,7 +176,7 @@ def _draft(mesh, indices, area, unit, budget, limit, schedule=None):
     own = np.flatnonzero(sides[cut["face"]])
     roots, face, level = _place(cut, own, gap, width)
     if not len(roots):
-        raise ValueError("No bridge line fits on the painted skin. Paint a larger area of the sides.")
+        raise ValueError(_t("no_line"))
     out = normals[face, :2] / np.linalg.norm(normals[face, :2], axis=1)[:, None]
     direction = _smooth(roots, level, out)
     # A bar leaves the skin at an angle where the direction is smoothed, and sloping skin reaches
@@ -302,10 +304,8 @@ def share(plans):
         for i in members[1:]:
             b = drafts[i]
             if (b["length"], b["width"], b["height"], b["first"]) != (a["length"], a["width"], a["height"], a["first"]):
-                names = " and ".join(_name(drafts[k]["area"]) for k in (members[0], i))
-                raise ValueError(f"{names} are hair areas next to each other, so they share one cut-away wall, and "
-                                 "that needs the same hair length, line width and layers in both. Give them the "
-                                 "same settings, make them one area, or leave a gap between them.")
+                names = _t("and").join(_name(drafts[k]["area"]) for k in (members[0], i))
+                raise ValueError(_t("shared_differ", names=names))
         schedule = (a["step"], int(a["layers"][0]) % a["step"])
         for i in members[1:]:
             d = drafts[i]
@@ -349,7 +349,7 @@ def _cross_between(group, strands):
 
 
 def _name(area):
-    return area.get("name") or f"Hair area {area['id']}"
+    return area.get("name") or _t("area", n=area["id"])
 
 
 def _meet(p, dp, q, dq):
@@ -378,22 +378,9 @@ def _filled(region):
 def _nothing_left(dropped):
     reasons = ("long", "body", "crossing", "wall", "areas")
     if not any(dropped.get(k) for k in reasons):
-        return "No bridge line fits on the painted skin. Paint a larger area of the sides."
+        return _t("no_line")
     reason = max(reasons, key=lambda k: dropped.get(k, 0))
-    return {
-        "long": "Every strand here would reach more than 60 mm to its wall. The wall stands on the bed, so it "
-                "has to go round everything below the hair as well. Paint hair where the model below it is "
-                "no wider, or cut the hairy part off and print it on its own.",
-        "body": "Every strand here would run into another part of the model, or lie a layer above or below it "
-                "and be printed onto it. Paint skin that faces open space, or make the hair shorter.",
-        "crossing": "The strands here would cross each other, where the skin curves inwards. Paint a larger, "
-                    "more rounded area, or lower How dense.",
-        "wall": "The cut-away wall for these strands would be too short to stand on its own. Paint a larger "
-                "area, so the wall is longer.",
-        "areas": "Every strand here is blocked on its way to the wall by another fur area (spikes or hair in "
-                 "front of it). Leave a gap between the areas, make the spikes shorter, or paint the hair "
-                 "where nothing stands in front of it.",
-    }[reason]
+    return _t("none_left." + reason)
 
 
 def _slice(vertices, faces, zmin, zmax, heights):
@@ -1045,16 +1032,15 @@ def build(p, body, occupied, wall=None):
     def common(a, b):
         both = a ^ b
         if both.status() != m.Error.NoError:
-            raise ValueError("Could not check the hair path. Repair the model first.")
+            raise ValueError(_t("path"))
         return both
 
     if wall is None:
         wall = wall_solid(p)
         if wall.status() != m.Error.NoError or wall.is_empty():
-            raise ValueError("Could not make the hair wall. Paint a larger area or change the hair length.")
+            raise ValueError(_t("wall"))
         if common(wall, occupied).volume() > 1e-7:
-            raise ValueError("The removable wall runs into the model or another fur area. Make the hair longer "
-                             "or shorter, or leave more room between this area and the others.")
+            raise ValueError(_t("wall_hits"))
     width, height = p["line_mm"], p["layer_mm"]
     others = occupied is not body
 
@@ -1097,7 +1083,7 @@ def build(p, body, occupied, wall=None):
     bars = _boxes(roots - axes * embed, axes, span + embed + INTO_WALL * width, width / 2, height)
     exposed = bars - body
     if exposed.status() != m.Error.NoError or exposed.is_empty():
-        raise ValueError("Could not attach the hair to this body.")
+        raise ValueError(_t("attach"))
     # Each strand must be one piece from the skin all the way into the wall: a second surface in
     # the gap splits it or cuts one of its ends short, and two bars that meet outside the body are
     # one piece. Crumbs, where a bar's embedded start pokes out through uneven skin, are no strand
@@ -1124,7 +1110,7 @@ def build(p, body, occupied, wall=None):
     if not kept_piece.all():
         exposed = _solid(vertices, tri[kept_piece[piece]])
         if exposed.status() != m.Error.NoError or exposed.is_empty():
-            raise ValueError("Could not attach the hair to this body.")
+            raise ValueError(_t("attach"))
     if others:
         # Near its root a bar is not covered by the path check: another area's spike rooted
         # beside it would run into it there.

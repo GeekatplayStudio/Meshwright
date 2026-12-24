@@ -38,6 +38,8 @@ from __future__ import annotations
 import numpy as np
 
 from engine import connectors as CON
+from engine import cut as CUT
+from engine import i18n
 
 KIND = "posable"
 FITS = ("hold", "free")
@@ -97,8 +99,25 @@ class JointError(ValueError):
 
 # The outline of the cut crosses itself: each part's face is then closed with triangles of its own and some
 # of them lie over each other, which a flat joint never notices. Repair does not unfold a surface.
-FOLDED = ("The model's surface folds over itself where this cut goes, so a posable ball cannot be made here. Move the "
-          "cut a little along the limb, or use a locking tab or pins.")
+# FOLDED and TEST_PRINT are the words, looked up when read (module __getattr__), so they are in the
+# language of that moment: a note is compared with TEST_PRINT said in the language it was written in.
+_SAID = {"FOLDED": "engine.joint_ball.folded", "TEST_PRINT": "engine.joint_ball.test_print"}
+
+
+def __getattr__(name):
+    if name in _SAID:
+        return i18n.t(_SAID[name])
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _part(which: str, of: bool = False) -> str:
+    """"lower" or "upper" (data) as the person reads it: on its own, or `of` a part (Russian declines it)."""
+    return i18n.t(f"engine.joint_ball.part_{which}" + ("_of" if of else ""))
+
+
+def _capital(text: str) -> str:
+    """A sentence that may start with a word put in ("нижняя деталь..."), with its capital."""
+    return text[:1].upper() + text[1:]
 
 
 # ------------------------------------------------------------------ the plan
@@ -120,10 +139,7 @@ def _edge_gaps(reach, end, hollow, half_neck, theta):
 def _gap_words(most, joint):
     """The gap at the edge, why it is there and what to do. `joint`: how wide the limb is each way."""
     oval = joint["reach_mm"] > OVAL * joint["thickness_mm"] / 2
-    return (f"A gap of up to about {most:.1f} mm will show at this joint's edge, "
-            + ("because the limb is wider one way than the other here. Cut where it is rounder, or choose a locking "
-               "tab." if oval else
-               "because the limb leans or changes shape here. Turn the cut square to the limb, or choose a locking tab."))
+    return i18n.t("engine.joint_ball.gap_oval" if oval else "engine.joint_ball.gap_leans", most=CUT.num(most, ".1f"))
 
 
 def rim_gap(points, faces, frame, joint, start, mm: float = 1.0):
@@ -281,13 +297,12 @@ def plan(rings, depth_room, technology: str = "fdm", fit: str = "hold", ball_mm=
     Returns the joint, as `shape`, `tilt`, `pull_out` and `peg` take it.
     """
     if fit not in FITS:
-        raise JointError("Choose Poseable or Free for this joint.")
+        raise JointError(i18n.t("engine.joint_ball.choose_fit"))
     if technology not in CON.BALL_GRIP_MM:
-        raise JointError("The joint needs to know whether the printer uses filament or resin.")
+        raise JointError(i18n.t("engine.joint_ball.choose_tech"))
     c = CLEARANCE_MM[technology, fit] if clearance_mm is None else float(clearance_mm)
     if not 0.0 <= c <= CLEARANCE_MAX_MM:
-        raise JointError(f"Choose a clearance from 0 to {CLEARANCE_MAX_MM:g} mm for a posable ball: with more, the "
-                         "ball would leave its socket.", "posable_size")
+        raise JointError(i18n.t("engine.joint_ball.clearance_range", most=CUT.num(CLEARANCE_MAX_MM)), "posable_size")
     wall, grip = float(wall), GRIP_MM[technology]
     lower, upper = depth_room if isinstance(depth_room, (tuple, list)) else (depth_room, depth_room)
     ball_side, socket_side = (upper, lower) if flip else (lower, upper)
@@ -295,24 +310,22 @@ def plan(rings, depth_room, technology: str = "fdm", fit: str = "hold", ball_mm=
     rings = [np.asarray(r, dtype=np.float64) for r in rings]
     groups = CON.outline_groups(rings)
     if not groups:
-        raise JointError("The cut has no face to put a joint on. Move the cut so it passes through the model.")
+        raise JointError(i18n.t("engine.joint_ball.no_face"))
     if len(groups) > 1:
-        raise JointError(f"A posable ball joins one limb, and this cut passes through {len(groups)} separate places. "
-                         "Move the cut so it crosses one arm, leg or neck only, or use pins.")
+        raise JointError(i18n.t("engine.joint_ball.one_limb", count=len(groups)))
     area, own = groups[0]
     if len(own) > 1:
-        raise JointError("The model is hollow where this cut goes, so there is no solid middle to hold a ball. Join "
-                         "the parts before hollowing the model, or use pins.")
+        raise JointError(i18n.t("engine.joint_ball.hollow"))
     p, near, far = _place(own, area, at)
     if near <= 0:
-        raise JointError("The ball is outside the cut face. Move it in, or let its place be worked out.", "posable_room")
+        raise JointError(i18n.t("engine.joint_ball.outside"), "posable_room")
 
     # The largest ball with its clearance and a wall round it.
     most = min(2.0 * (near - wall - c), BALL_MAX_MM)
     if most < BALL_MIN_MM - 1e-9:
-        raise JointError(f"This cut is too narrow for a posable ball: a {BALL_MIN_MM:g} mm ball with {wall:g} mm of wall "
-                         f"round it needs a limb {2 * (BALL_MIN_MM / 2 + wall + c):.1f} mm thick, and this one is "
-                         f"{2 * near:.1f} mm. Move the cut to a thicker place, or use a pin.", "posable_size")
+        raise JointError(i18n.t("engine.joint_ball.too_narrow", ball=CUT.num(BALL_MIN_MM), wall=CUT.num(wall),
+                                need=CUT.num(2 * (BALL_MIN_MM / 2 + wall + c), ".1f"),
+                                have=CUT.num(2 * near, ".1f")), "posable_size")
 
     ring = own[0]
     along = [ring]                                       # the outline, and points along its long edges
@@ -355,19 +368,18 @@ def plan(rings, depth_room, technology: str = "fdm", fit: str = "hold", ball_mm=
         (bad, _), h, end, hollow, fits_socket, fits_hollow, neck_long, gaps = best
         why = None
         if bad:
-            side = "behind the ball" if not fits_hollow else "for the socket"
+            behind = not fits_hollow                     # else: no room for the socket
             need = hollow - h + wall if not fits_hollow else low * far + Rs + wall
             have = hollow_room if not fits_hollow else highest + Rs + wall
-            part = ("lower" if (side == "behind the ball") != bool(flip) else "upper")
-            why = JointError(f"There is not enough material {side}: a {d:g} mm ball needs {need:.1f} mm of the "
-                             f"{part} part next to the cut, and there is {max(have, 0.0):.1f} mm. Move the cut to "
-                             "a thicker place, " + ("choose a smaller ball, " if d > BALL_MIN_MM else "")
-                             + "put the ball on the other part, or use a pin.", "posable_room")
+            part = ("lower" if behind != bool(flip) else "upper")
+            why = JointError(i18n.t(("engine.joint_ball.room_behind" if behind else "engine.joint_ball.room_socket")
+                                    + ("_smaller" if d > BALL_MIN_MM else ""),
+                                    ball=CUT.num(d), need=CUT.num(need, ".1f"), part=_part(part, True),
+                                    have=CUT.num(max(have, 0.0), ".1f")), "posable_room")
         elif neck_long > NECK_TOO_LONG:
-            why = JointError(f"This cut is too wide for a {d:g} mm ball: its neck would be {2 * half_neck:.1f} mm "
-                             f"thick and {neck_long * 2 * half_neck:.0f} mm long. "
-                             + ("Choose a bigger ball, move" if d + 0.5 <= most else "Move")
-                             + " the cut to a narrower place, or use a locking tab or pins.", "posable_size")
+            why = JointError(i18n.t("engine.joint_ball.too_wide_bigger" if d + 0.5 <= most else "engine.joint_ball.too_wide",
+                                    ball=CUT.num(d), thick=CUT.num(2 * half_neck, ".1f"),
+                                    long=CUT.num(neck_long * 2 * half_neck, ".0f")), "posable_size")
         tried[d] = why, (d, R, Rs, half_neck, mouth, theta, h, end, hollow, neck_long, gaps)
         return tried[d]
 
@@ -397,11 +409,12 @@ def plan(rings, depth_room, technology: str = "fdm", fit: str = "hold", ball_mm=
     if ball_mm:
         d = float(ball_mm)
         if not BALL_MIN_MM <= d <= BALL_MAX_MM:
-            refuse(JointError(f"Choose a ball between {BALL_MIN_MM:g} and {BALL_MAX_MM:g} mm across.", "posable_size"))
+            refuse(JointError(i18n.t("engine.joint_ball.ball_range", least=CUT.num(BALL_MIN_MM),
+                                     most=CUT.num(BALL_MAX_MM)), "posable_size"))
         if d > most + 1e-9:
             fits = next((x for x in reversed(half) if size(x)[0] is None), half[-1])
-            refuse(JointError(f"A {d:g} mm ball does not fit this limb with {wall:g} mm of wall round it. The largest "
-                              f"that fits is {fits:g} mm: choose that, or leave the size on Auto.", "posable_size"))
+            refuse(JointError(i18n.t("engine.joint_ball.too_big", ball=CUT.num(d), wall=CUT.num(wall),
+                                     fits=CUT.num(fits)), "posable_size"))
         why, facts = size(d)
         if why is not None:
             refuse(why)
@@ -421,15 +434,14 @@ def plan(rings, depth_room, technology: str = "fdm", fit: str = "hold", ball_mm=
 
     notes = []
     if neck_long > NECK_LONG:
-        notes.append(f"The neck is long for its width ({neck_long * 2 * half_neck:.0f} mm by {2 * half_neck:.1f} mm), "
-                     "so it is easier to snap. A cut at a narrower place gives a shorter neck.")
+        notes.append(i18n.t("engine.joint_ball.neck_long", long=CUT.num(neck_long * 2 * half_neck, ".0f"),
+                            thick=CUT.num(2 * half_neck, ".1f")))
     if technology == "fdm" and 2 * half_neck < 3.0:
-        notes.append(f"The neck is {2 * half_neck:.1f} mm thick. Printed standing up in filament it can snap along its "
-                     "layers.")
+        notes.append(i18n.t("engine.joint_ball.neck_thin", thick=CUT.num(2 * half_neck, ".1f")))
     wide = {"thickness_mm": 2 * near, "reach_mm": far}
     if gaps.max() > GAP_TOLD_MM:
         notes.append(_gap_words(gaps.max(), wide))
-    notes.append("Print one joint first to check the fit on your printer.")
+    notes.append(i18n.t(_SAID["TEST_PRINT"]))
     return {"kind": KIND, "fit": fit, "technology": technology, "flip": bool(flip),
             "u": float(p[0]), "v": float(p[1]), "diameter_mm": float(d), "clearance_mm": c, "wall_mm": wall,
             "height_mm": float(h), "depth_mm": float(h + Rs), "neck_mm": float(2 * half_neck),
@@ -536,7 +548,7 @@ class _Frame:
         u, v, n = (np.asarray(frame[k], dtype=np.float64).reshape(3) for k in "uvn")
         if not np.allclose(np.stack([u, v, n]) @ np.stack([u, v, n]).T, np.eye(3), atol=1e-6) \
                 or np.dot(_cross(u, v), n) < 0:
-            raise JointError("The cut's directions are not square to each other, so the joint cannot be placed.")
+            raise JointError(i18n.t("engine.joint_ball.not_square"))
         s = -1.0 if flip else 1.0
         self.turn = np.stack([u, s * v, s * n])
         self.origin = np.asarray(frame["origin"], dtype=np.float64).reshape(3)
@@ -554,14 +566,14 @@ def _checked(part, name):
     v = np.asarray(part["vertices"], dtype=np.float64).reshape(-1, 3)
     f = np.asarray(part["faces"], dtype=np.int64).reshape(-1, 3)
     if not len(f) or not np.isfinite(v).all():
-        raise JointError(f"The {name} part is empty, so there is nothing to join.")
+        raise JointError(_capital(i18n.t("engine.joint_ball.part_empty", part=_part(name))))
     uv = part.get("corner_uv")
     if uv is not None and np.shape(uv)[:2] != (len(f), 3):
-        raise JointError("The texture coordinates do not match this model. Reload it, then cut again.")
+        raise JointError(i18n.t("engine.cut.uv_mismatch"))
     values = {k: np.asarray(x) for k, x in (part.get("face_values") or {}).items() if x is not None}
     for k, x in values.items():
         if len(x) != len(f):
-            raise JointError(f"The {k} data does not match this model. Reload it, then cut again.")
+            raise JointError(i18n.t("engine.cut.data_mismatch", name=k))
     return v, f, None if uv is None else np.asarray(uv), values
 
 
@@ -604,14 +616,14 @@ def _cut_faces(low, up, frame, mm):
     if len(a) and len(b):
         b = b[_rows(uv_[uf[b]].reshape(-1, 3), lv[lf[a]].reshape(-1, 3)).reshape(-1, 3).all(axis=1)]
     if not len(a) or not len(b):
-        raise JointError("The two parts do not meet on a flat cut here, so the joint cannot be made.")
+        raise JointError(i18n.t("engine.joint_ball.no_flat_cut"))
 
     def size(v, f):
         return np.linalg.norm(_cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1).sum() / 2
 
     areas = size(lv, lf[a]), size(uv_, uf[b])
     if abs(areas[0] - areas[1]) > 1e-6 * max(areas):
-        raise JointError(FOLDED, "folded")
+        raise JointError(i18n.t(_SAID["FOLDED"]), "folded")
     return a, b
 
 
@@ -658,8 +670,7 @@ def _solid(v, f, first_id):
     except Exception:                                    # noqa: BLE001 - its own error type only exists in 4.0
         ok = False
     if not ok:
-        raise JointError("The model is not a clean closed solid near this cut, so a posable ball cannot be made here. "
-                         "Run Repair first, then cut again, or use a locking tab or pins.")
+        raise JointError(i18n.t("engine.joint_ball.not_clean"))
     return out
 
 
@@ -673,7 +684,7 @@ def _out(solid, ids):
     for k, rid in enumerate(np.asarray(mesh.run_original_id, dtype=np.int64)):
         who[at[k]:at[k + 1]] = ids.get(int(rid), -1)
     if (who < 0).any():
-        raise JointError("The joint could not be made here. Move the cut a little, then try again.")
+        raise JointError(i18n.t("engine.joint_ball.not_made"))
     return v, f, who, np.asarray(mesh.face_id, dtype=np.int64)
 
 
@@ -747,8 +758,7 @@ def _finish(out, home, model, local, frame, tags):
         mine = who == w
         code[mine] = tag[fid[mine]]
     if np.isin(code, (_INNER, _STRAY)).any():
-        raise JointError("Part of the limb bends back over the cut, so the joint cannot be made here. Move the cut, "
-                         "or use a pin.")
+        raise JointError(i18n.t("engine.joint_ball.bends_back"))
 
     # Which corners are the model's own: an untouched corner comes back with its very numbers.
     came = np.full(len(nv), -1, dtype=np.int64)          # corner of the model: part * big + number
@@ -854,8 +864,7 @@ def shape(lower, upper, frame, joint, flip=None, mm: float = 1.0):
     for key in (2, 3):
         a, b = model[0][key], model[1][key]
         if (a is None) != (b is None) or (key == 3 and set(a) != set(b)):
-            raise JointError("The two parts do not carry the same texture and colours, so they cannot be joined. "
-                             "Reload the model, then cut again.")
+            raise JointError(i18n.t("engine.joint_ball.not_same_texture"))
     caps = _cut_faces(model[0][:2], model[1][:2], frame, mm)
     fr = _Frame(frame, joint, flip, mm)
     h, wall = joint["height_mm"], joint["wall_mm"]
@@ -869,7 +878,7 @@ def shape(lower, upper, frame, joint, flip=None, mm: float = 1.0):
     P, S = (1, 0) if flip else (0, 1)                    # the ball part, the socket part
     t = local[P][model[P][1][caps[P]]][:, :, :2]
     if not _holds_middle(t):
-        raise JointError("The ball is outside the cut face. Move it in, or let its place be worked out.")
+        raise JointError(i18n.t("engine.joint_ball.outside"))
 
     # Only the piece the cut goes through is worked on; eyes, buttons and the like stay as they are.
     working, aside = [None, None], [None, None]
@@ -883,8 +892,7 @@ def shape(lower, upper, frame, joint, flip=None, mm: float = 1.0):
             if k == P:
                 near &= tri[:, :, 2].min(axis=1) < -h + joint["face_gap_mm"]
             if near.any():
-                raise JointError("Another piece of the model lies where this joint goes. Join the pieces into one "
-                                 "first (Weld pieces, or Make printable), or move the cut.")
+                raise JointError(i18n.t("engine.joint_ball.piece_in_way"))
 
     first = M.Manifold.reserve_ids(7)
     ids = {first + k: k for k in range(7)}               # 0, 1 the parts; 2 to 6 the tools
@@ -911,9 +919,7 @@ def shape(lower, upper, frame, joint, flip=None, mm: float = 1.0):
     ball_word = "upper" if flip else "lower"
     sphere = (who == tag["walled"][0]) & (tag["walled"][1][np.minimum(fid, len(tag["walled"][1]) - 1)] == HOLLOW)
     found = _rim(v, f, sphere & (piece == middle))
-    thin = JointError(f"There is not enough material behind this joint: the hollow in the {ball_word} part would come "
-                      f"within {wall:g} mm of its far side, or through it. Move the cut to a thicker place, choose a "
-                      "smaller ball, or put the ball on the other part.")
+    thin = JointError(i18n.t("engine.joint_ball.thin_behind", part=_part(ball_word, True), wall=CUT.num(wall)))
     if found is None or found[1] > max(wall, SPECK_MM):
         raise thin
     if np.linalg.norm(v[found[0]][:, :, :2], axis=2).min() < joint["neck_mm"] / 2 + wall / 2:
@@ -928,16 +934,14 @@ def shape(lower, upper, frame, joint, flip=None, mm: float = 1.0):
         volume = np.abs(np.bincount(sizes, weights=np.einsum("ij,ij->i", v[f[:, 0]],
                                                             _cross(v[f[:, 1]], v[f[:, 2]])) / 6))
         if np.sort(volume)[:-1].sum() > SPECK_MM ** 3:
-            raise JointError("The hollow for this joint would cut into another part of the model beside the limb. "
-                             "Move the cut further out along the limb, or choose a smaller ball.")
+            raise JointError(i18n.t("engine.joint_ball.hollow_cuts_other"))
         parts = taken.decompose()
         taken = max(parts, key=lambda m: m.volume())
     body = solids[P] - tools["hollow"]
     limb = solids[S] + taken
     whole, sum_of = limb.volume(), solids[S].volume() + taken.volume()
     if abs(whole - sum_of) > 1e-6 * max(sum_of, 1.0):
-        raise JointError("The model's surface runs through itself next to this cut, so a posable ball cannot be made "
-                         "here. Move the cut a little along the limb, or use a locking tab or pins.", "folded")
+        raise JointError(i18n.t("engine.joint_ball.runs_through"), "folded")
     body = _out(body + tools["peg"], ids)
     limb = _out(limb - tools["socket"], ids)
 
@@ -946,7 +950,7 @@ def shape(lower, upper, frame, joint, flip=None, mm: float = 1.0):
             mine = raw[2] == part
             raw[3][mine] = working[part][raw[3][mine]]
             if np.isin(raw[3][mine], caps[part]).any():
-                raise JointError(FOLDED, "folded")
+                raise JointError(i18n.t(_SAID["FOLDED"]), "folded")
     tags = dict(tag.values())
     context = (local[0], local[1], caps)
     done = [None, None]
@@ -986,40 +990,33 @@ def _verify(done, P, S, fr, joint):
     wall, ball_word, limb_word = joint["wall_mm"], ("upper" if P else "lower"), ("upper" if S else "lower")
     for k in (P, S):
         if not _closed(done[k]["faces"]):
-            raise JointError("The joint could not be closed here. Move the cut a little along the limb, or use a "
-                             "locking tab or pins.", "folded")
+            raise JointError(i18n.t("engine.joint_ball.not_closed"), "folded")
         if len(np.unique(_pieces(done[k]["vertices"], done[k]["faces"]))) != 1:
             # Most often a limb that leans: the opening comes out through its side, and leaves a
             # crescent of its edge joined to nothing.
-            raise JointError("The joint would leave a loose piece at the edge of the "
-                             f"{ball_word if k == P else limb_word} part. Turn the cut square to the limb, move it "
-                             "to a thicker place, or choose a smaller ball.")
+            raise JointError(i18n.t("engine.joint_ball.loose_piece", part=_part(ball_word if k == P else limb_word, True)))
     body, limb = fr.to(done[P]["vertices"]), fr.to(done[S]["vertices"])
     bf, lf = done[P]["faces"], done[S]["faces"]
     # The hollow and the socket are each one patch with one edge: another edge is a hole.
     hollow = _rim(body, bf, done[P]["made"] != SKIN)
     if hollow is None or hollow[1] > SPECK_MM or hollow[2] != 1:
-        raise JointError(f"The hollow for this joint would break through the side of the {ball_word} part. Move the "
-                         "cut to a thicker place, choose a smaller ball, or put the ball on the other part.")
+        raise JointError(i18n.t("engine.joint_ball.hollow_breaks", part=_part(ball_word, True)))
     end = _rim(limb, lf, done[S]["made"] != SKIN)
     skin = limb[lf[done[S]["made"] == SKIN]]
     round_socket = float(_origin_distance(skin).min()) - joint["socket_radius_mm"]
     if end is None or end[1] > SPECK_MM or end[2] != 1:
-        raise JointError(f"The joint would break through the side of the {limb_word} part. Move the cut to a thicker "
-                         "place, choose a smaller ball, or put the ball on the other part.")
+        raise JointError(i18n.t("engine.joint_ball.joint_breaks", part=_part(limb_word, True)))
     if round_socket < wall - 2 * SAG_MM:
-        raise JointError(f"The socket would come within {max(round_socket, 0):.1f} mm of the surface of the "
-                         f"{limb_word} part, and it needs {wall:g} mm of wall. Move the cut to a thicker place, "
-                         "choose a smaller ball, or put the ball on the other part.")
+        raise JointError(i18n.t("engine.joint_ball.socket_near", near=CUT.num(max(round_socket, 0), ".1f"),
+                                part=_part(limb_word, True), wall=CUT.num(wall)))
     # The gap at the edge: from the body's rim to the nearest of the limb's.
     t = np.linspace(0, 1, 17)[:, None, None]
     a = (body[hollow[0][:, 0]] * (1 - t) + body[hollow[0][:, 1]] * t).reshape(-1, 3)
     b = (limb[end[0][:, 0]] * (1 - t) + limb[end[0][:, 1]] * t).reshape(-1, 3)
     gaps = cKDTree(b).query(a)[0]
     if gaps.min() > GAP_SHARE * joint["diameter_mm"]:
-        raise JointError(f"The {limb_word} part curves away from this cut so fast that the joint would show a gap of "
-                         f"{gaps.min():.0f} mm all the way round. Move the cut further along the limb, or put the ball "
-                         "on the other part.")
+        raise JointError(_capital(i18n.t("engine.joint_ball.curves_away", part=_part(limb_word),
+                                         gap=CUT.num(gaps.min(), ".0f"))))
     notes = [n for n in joint.get("notes") or [] if n != _gap_words(joint["edge_gap_mm"][1], joint)]
     if gaps.max() > GAP_TOLD_MM:
         notes.append(_gap_words(gaps.max(), joint))
@@ -1666,7 +1663,7 @@ def _moving_parts(lower, upper, frame, joint, flip, mm):
     S, P = (lower, upper) if flip else (upper, lower)
     for part in (S, P):
         if part.get("made") is None:
-            raise JointError("Make the joint first (shape): how far it moves is measured on the finished parts.")
+            raise JointError(i18n.t("engine.joint_ball.make_first"))
     out = []
     for part in (S, P):
         out += [fr.to(part["vertices"]), np.asarray(part["faces"], dtype=np.int64), np.asarray(part["made"]),
@@ -1768,26 +1765,26 @@ def tilt(lower, upper, frame, joint, flip=None, mm: float = 1.0, directions: int
     return {"directions": rows, "smallest_deg": least, "largest_deg": largest, "any_turn_deg": any_turn,
             "turns_all_round": all_round, "turn_deg": turn, "neck_deg": round(float(np.degrees(neck_at)), 2),
             "beyond_deg": round(float(np.degrees(beyond)), 2), "faces_asked": asked,
-            "message": _tilt_words(rows, least, largest, any_turn, all_round)}
+            **dict(zip(("message", "message_about"), _tilt_words(rows, least, largest, any_turn, all_round)))}
 
 
 def _tilt_words(rows, least, largest, any_turn, all_round):
+    """
+    (What to say about how far it moves, or None; which thing it is about: "touch", "neck", "turn" or
+    "own_length", so a caller can tell without reading the words.)
+    """
+    deg = lambda x: int(np.floor(x))                     # noqa: E731 - whole degrees, as "{:.0f}" of the floor
     if least < GOOD_TILT_DEG:
         if any(r["stops"] == "model" for r in rows):
             if largest - least < 5:
-                return (f"This joint will tilt about {np.floor(least):.0f} degrees before the parts touch. Put the "
-                        "ball on the other part, or move the cut further out along the limb.")
-            return (f"This joint will tilt between about {np.floor(least):.0f} and {np.floor(largest):.0f} degrees, "
-                    "depending on the direction, before the parts touch. For more, turn the cut square to the limb, or "
-                    "move it further out, clear of what is beside it.")
-        return (f"This joint will tilt about {np.floor(least):.0f} degrees before its neck stops it. A bigger ball or "
-                "a smaller clearance gives more.")
+                return i18n.t("engine.joint_ball.tilt_touch", count=deg(least)), "touch"
+            return i18n.t("engine.joint_ball.tilt_between", least=deg(least), count=deg(largest)), "touch"
+        return i18n.t("engine.joint_ball.tilt_neck", count=deg(least)), "neck"
     if not all_round:
-        return "The limb will not turn all the way round: another part of the model is in its way."
+        return i18n.t("engine.joint_ball.no_turn"), "turn"
     if any_turn < GOOD_TILT_DEG:
-        return (f"Turned about its own length, this limb may tilt only about {np.floor(any_turn):.0f} degrees before "
-                "the parts touch.")
-    return None
+        return i18n.t("engine.joint_ball.tilt_own_length", count=deg(any_turn)), "own_length"
+    return None, None
 
 
 def ball_on_upper(lower, upper, frame, mm: float = 1.0) -> bool:
@@ -1867,9 +1864,7 @@ def pull_out(lower, upper, frame, joint, flip=None, mm: float = 1.0) -> dict:
         if flip:
             at = at - np.array([0.0, 0.0, free])
         out["at"] = fr.back(at[None])[0].tolist()
-        out["message"] = (f"The limb cannot be pulled straight off: after {free:.1f} mm it meets another part of the "
-                          f"model, and it needs {needed:.1f} mm to free the ball. Turn the cut so the limb comes away "
-                          "from what is beside it, or move the cut further out.")
+        out["message"] = i18n.t("engine.joint_ball.stuck", free=CUT.num(free, ".1f"), needed=CUT.num(needed, ".1f"))
     return out
 
 

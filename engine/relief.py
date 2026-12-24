@@ -34,6 +34,8 @@ from scipy import sparse
 from scipy.sparse import csgraph
 from scipy.spatial import cKDTree
 
+from engine import i18n
+
 STEEP_DEG = 40.0        # a face this far off the smoothed surface is a detail's side
 RADIUS_EDGES = 12.0     # smoothing radius, in median edge lengths
 NEIGHBOURS = 48         # sample faces within that radius, on average
@@ -409,9 +411,15 @@ def analyse(vertices, faces, adjacency, steep_deg: float = STEEP_DEG, log=None,
     clear = peak > 2 * LEVEL_EDGES * edge
     kind[has_parent & (kind == 0) & (piece_level == 1) & (step >= 0) & clear] = 1
     kind[has_parent & (kind == 0) & (piece_level == -1) & (step <= 0) & clear] = -1
-    log(f"Surface split into {pieces:,} pieces: {(kind == 1).sum():,} raised, {(kind == -1).sum():,} carved")
+    log(i18n.t("engine.relief.split", count=int(pieces), pieces=_whole(pieces), raised=_whole((kind == 1).sum()),
+               carved=_whole((kind == -1).sum())))
     return Relief(segment.astype(np.int32), wall, side.astype(np.int32), kind, parent.astype(np.int32),
                   seg_faces, seg_area, step, edge, float(steep_deg))
+
+
+def _whole(n) -> str:
+    """A count as f"{n:,}" writes it in English; with a narrow space between thousands in Russian."""
+    return f"{n:,}".replace(",", "\u00a0") if i18n.language() == "ru" else f"{n:,}"
 
 
 def main_colour(segment, slots, weights, count: int) -> np.ndarray:

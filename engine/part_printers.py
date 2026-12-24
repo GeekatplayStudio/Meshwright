@@ -31,6 +31,7 @@ import time
 import numpy as np
 import trimesh
 
+from engine import i18n
 from engine import printers as P
 from engine.colour_service import _cannot_write
 from engine.mesh_exporter import export_painted, export_to_format
@@ -41,6 +42,14 @@ MAX_PARTS = 64          # parts listed one by one; past that, a model is not "pa
 
 class PartPrinterError(ValidationError):
     """The export cannot be made as asked; the message says what to change."""
+
+
+# Every message of this module is under one id prefix (ui/locales, "engine.part_printers....").
+_IDS = "engine.part_printers."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
 
 
 def parts_key(objects, lows=(), highs=()) -> str:
@@ -126,14 +135,11 @@ class PartPrinterMixin:
             align = V.boolean(align_origin, True)
             objects, lows, highs = self._parts(st)
             if key and key != parts_key(objects, lows, highs):
-                raise PartPrinterError("The model's parts have changed since the printers were chosen. "
-                                       "Choose a printer for each part again, then save.")
+                raise PartPrinterError(_t("changed"))
             if len(objects) > MAX_PARTS:
-                raise PartPrinterError(f"This model is in {len(objects)} pieces, more than {MAX_PARTS} parts to "
-                                       "give printers one by one. Join the small pieces first (Separate pieces), "
-                                       "or export the whole model to one printer.")
+                raise PartPrinterError(_t("too_many", count=len(objects), most=MAX_PARTS))
             if not isinstance(printers, (list, tuple)) or len(printers) != len(objects):
-                raise PartPrinterError(f"Choose a printer for each of the {len(objects)} parts.")
+                raise PartPrinterError(_t("each", count=len(objects)))
             machines, chosen = {}, []                     # resolved id -> profile; each part's resolved id
             for pid in printers:
                 pid = str(pid or "")
@@ -142,8 +148,7 @@ class PartPrinterMixin:
                 except P.PrinterGone as why:
                     raise PartPrinterError(str(why)) from why
                 if machine is None:
-                    raise PartPrinterError("One of the parts has no printer chosen, or one that is no longer in "
-                                           "the list. Choose a printer for every part.")
+                    raise PartPrinterError(_t("one_missing"))
                 mid = str(machine.get("id") or pid).lower()
                 if mid not in machines:
                     machines[mid] = P.profile(printer_id=mid)
@@ -154,9 +159,7 @@ class PartPrinterMixin:
             painted = st.paint is not None
             colours = len(st.paint["palette"]) if painted else 0
             if colours > FC.MAX_FILAMENTS and any(machines[m]["technology"] != "resin" for m in groups):
-                raise PartPrinterError(f"This model has {colours} colours, more than the {FC.MAX_FILAMENTS} "
-                                       "filaments a 3MF can hold. Reduce the colours to "
-                                       f"{FC.MAX_FILAMENTS} or fewer under Colours, then save again.")
+                raise PartPrinterError(_t("colours", count=colours, most=FC.MAX_FILAMENTS))
 
             stem = file_stem(V.output_path(path, ".3mf")) if not check else "model"
             plan, taken = [], set()
@@ -176,7 +179,7 @@ class PartPrinterMixin:
             faces = np.asarray(st.mesh.faces, dtype=np.int64)
             vertices = np.asarray(st.mesh.vertices, dtype=np.float64)
             written, notes, replaced = [], [], []
-            with self._job("export", f"Exporting {len(plan)} files, one per printer"):
+            with self._job("export", _t("job", count=len(plan))):
                 for mid, parts, prof, ext, count, target in plan:
                     resin = ext == ".stl"
                     mine = [np.asarray(objects[k], dtype=np.int64) for k in parts]
@@ -196,44 +199,40 @@ class PartPrinterMixin:
                             res = export_to_format(mesh, target, "3mf", scale_unit=unit, align_origin=align,
                                                    objects=local)
                     except OSError as why:
-                        done = f" {len(written)} of the files were saved." if written else ""
+                        done = _t("saved_some", count=len(written)) if written else ""
                         raise PartPrinterError(_cannot_write(target, why) + done) from why
                     except ValueError as why:
-                        done = f" {len(written)} of the files were saved." if written else ""
-                        raise PartPrinterError(f"{os.path.basename(target)} could not be made: {why}{done}") from why
+                        done = _t("saved_some", count=len(written)) if written else ""
+                        raise PartPrinterError(_t("not_made", name=os.path.basename(target), why=why, done=done)) from why
                     if existed:
                         replaced.append(res["filename"])
                     too_big = []
                     for k in parts:
                         size = (np.asarray(highs[k], float) - np.asarray(lows[k], float)) * mm
                         if not fits(size, prof["build_mm"]):
-                            too_big.append(f"part {k + 1} ({dims(size)} mm)")
+                            too_big.append(_t("part", n=k + 1, size=dims(size)))
                     if too_big:
-                        one = len(too_big) == 1
-                        notes.append(f"{', '.join(too_big).capitalize()} {'is' if one else 'are'} bigger "
-                                     f"than the {prof['name']}'s plate ({dims(prof['build_mm'])} mm), even turned: "
-                                     f"choose a bigger printer for {'it' if one else 'them'}, scale the model down, "
-                                     f"or cut {'it' if one else 'them'} smaller (Cut card).")
+                        listed = ", ".join(too_big)
+                        notes.append(_t("too_big", count=len(too_big), parts=listed[:1].upper() + listed[1:],
+                                        printer=prof["name"], plate=dims(prof["build_mm"])))
                     if resin and painted:
-                        notes.append(f"Resin prints one colour, so {os.path.basename(target)} has the shape only: "
-                                     "paint those parts after printing.")
+                        notes.append(_t("resin_shape", name=os.path.basename(target)))
                     written.append({"printer": prof["name"], "printer_id": mid, "technology": prof["technology"],
                                     "parts": [k + 1 for k in parts], "filename": res["filename"],
                                     "output_path": res["output_path"], "file_size_mb": res["file_size_mb"],
                                     "face_count": res["face_count"], "fits": not too_big})
-                    self.log(f"{prof['name']}: saved {res['filename']} with {count}, {res['file_size_mb']} MB", "ok")
+                    self.log(_t("log.saved", printer=prof["name"], name=res["filename"], count=len(parts),
+                                mb=str(res["file_size_mb"]) if i18n.language() == "en"
+                                else str(res["file_size_mb"]).replace(".", ",")), "ok")
                     self.history.append({"operation": f"export_{ext[1:]}", "path": target, "printer": prof["name"],
                                          "time": time.strftime("%H:%M:%S")})
                     self._remember_save(target, ext[1:])
             asked = os.path.basename(V.output_path(path, ".3mf"))
             if asked.lower() not in {f["filename"].lower() for f in written}:
-                notes.append(f"{asked} itself was not written: the files are named after it and the printer, "
-                             "in the same folder.")
+                notes.append(_t("asked_not_written", name=asked))
             if replaced:
-                notes.append(f"Replaced the earlier {'file' if len(replaced) == 1 else 'files'} of the same name: "
-                             f"{', '.join(replaced)}.")
+                notes.append(_t("replaced", count=len(replaced), names=", ".join(replaced)))
             for note in notes:
                 self.log(note, "warn")
-            self.log(f"Saved {len(written)} file{'' if len(written) == 1 else 's'}, one per printer: open each in "
-                     "that printer's slicer.", "ok")
+            self.log(_t("log.done", count=len(written)), "ok")
             return {"success": True, "files": written, "notes": notes, "replaced": replaced, "parts": len(objects)}

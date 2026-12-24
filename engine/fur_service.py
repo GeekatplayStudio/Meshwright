@@ -7,9 +7,22 @@ import re
 
 import numpy as np
 
-from engine import colour_export, filament_colours, fur, fur_slicer
+from engine import colour_export, filament_colours, fur, fur_slicer, i18n
 from engine import validation as V
 from engine.version import __version__
+
+
+# Every message of this module is under one id prefix (ui/locales, "engine.fur_service....").
+_IDS = "engine.fur_service."
+
+
+def _t(_id: str, **params) -> str:
+    return i18n.t(_IDS + _id, **params)
+
+
+def _g(x) -> str:
+    """A number as f"{x:g}" writes it, with the decimal comma in Russian."""
+    return fur._fig(f"{x:g}")
 
 
 class FurMixin:
@@ -18,28 +31,28 @@ class FurMixin:
         if "side" in a:
             side = a["side"]
             if side not in ("+x", "-x", "+y", "-y", "+z", "-z"):
-                raise ValueError("Choose an axis such as +z for the fur side.")
-            threshold = np.cos(np.radians(fur._number(a.get("angle", 45), "Angle", 0, 89)))
+                raise ValueError(_t("side"))
+            threshold = np.cos(np.radians(fur._number(a.get("angle", 45), "angle", 0, 89)))
             mask &= st.mesh.face_normals[:, "xyz".index(side[1])] * (1 if side[0] == "+" else -1) >= threshold - 1e-9
         if "part" in a:
             rows = self._parts(st)[0]
             if type(a["part"]) is not int or not 1 <= a["part"] <= len(rows):
-                raise ValueError("Choose an existing part, numbered from 1.")
+                raise ValueError(_t("part"))
             part = np.zeros_like(mask)
             part[rows[a["part"] - 1]] = True
             mask &= part
         if "only" in a:
             only = a["only"]
             if not isinstance(only, dict) or not only or None in only.values() or set(only) - {"hue", "brightness", "saturation", "filament", "swatches"}:
-                raise ValueError("Choose a colour range, swatches or a filament.")
+                raise ValueError(_t("only"))
             if not st.paint and ("filament" in only or "swatches" in only):
-                raise ValueError("Apply filament colours before selecting a filament or swatch.")
+                raise ValueError(_t("paint_first"))
             mask &= self._only(st, only)
         if "points" in a:
             points = self._points(a["points"])
             if np.size(a["points"]) != points.size:
-                raise ValueError("Use at most 2,000 brush points.")
-            radius = fur._number(a.get("radius_mm", 3), "Brush radius (mm)", .01, 1000) / mm
+                raise ValueError(_t("points", most=fur._fig("2,000")))
+            radius = fur._number(a.get("radius_mm", 3), "radius", .01, 1000) / mm
             tree = self._centres(st)
             # Small strokes can use the cached face tree. For large, overlapping
             # discs, reverse the query to bound memory to one distance per face.
@@ -60,12 +73,10 @@ class FurMixin:
             mask &= stroke
         if not mask.any():
             if a.get("filled"):
-                raise ValueError(f'No part of the model is filament {a["only"]["filament"]} now. '
-                                 "Pick another colour under On colour and grow the fur again.")
+                raise ValueError(_t("filament_gone", filament=a["only"]["filament"]))
             if "only" in a:
-                raise ValueError("Nothing in this fur area is on the colour it keeps to. Paint over that colour, "
-                                 "or choose Any colour under On colour.")
-            raise ValueError("No faces matched this fur area. Try another selection.")
+                raise ValueError(_t("off_colour"))
+            raise ValueError(_t("no_faces"))
         return mask
 
     def apply_fur(self, areas, scale_unit="mm", state_id=None):
@@ -75,9 +86,9 @@ class FurMixin:
         with self.lock:
             st = self._require()
             if state_id is not None and st.id != state_id:
-                raise ServiceError("The model changed. Check the fur areas and apply them again.")
+                raise ServiceError(_t("changed"))
             if not isinstance(areas, list):
-                raise ServiceError("Give between 1 and 31 fur areas.")
+                raise ServiceError(_t("how_many"))
             # Kept as Cost, Print check and Save look it up: "MM" or " cm" are read the same way.
             scale_unit = self._unit_name(scale_unit)
             # Build what Cost, Print check and Save will build, so what they would refuse
@@ -98,7 +109,7 @@ class FurMixin:
             rows = []
             for i, area in enumerate(recipe["areas"], 1):
                 info = {k: v for k, v in area.items() if k not in ("points", "strokes")}
-                info.setdefault("name", f"Fur {i}")
+                info.setdefault("name", i18n.t("fur.default_name", n=i))
                 info.setdefault("style", "porcupine")
                 rows.append({**info, "index": i, "strokes": len(area.get("strokes", []))})
             return {"success": True, "state_id": st.id, "scale_unit": recipe["scale_unit"], "areas": rows}
@@ -109,7 +120,7 @@ class FurMixin:
         with self.lock:
             recipe = self._require().fur
             if recipe and scale_unit and self._unit_name(scale_unit) != recipe["scale_unit"]:
-                raise ServiceError("Use the model unit shown by list_fur.")
+                raise ServiceError(_t("unit"))
             areas = list(recipe["areas"]) if recipe else []
             areas.append(area)
             self.apply_fur(areas, recipe["scale_unit"] if recipe else scale_unit or "mm")
@@ -121,7 +132,7 @@ class FurMixin:
         with self.lock:
             recipe = self._require().fur
             if not recipe or type(index) is not int or not 1 <= index <= len(recipe["areas"]):
-                raise ServiceError("Choose an area number from list_fur.")
+                raise ServiceError(_t("index"))
             areas = list(recipe["areas"])
             areas.pop(index - 1)
             self.apply_fur(areas, recipe["scale_unit"])
@@ -155,28 +166,23 @@ class FurMixin:
         from engine.service import ServiceError
         found = SL.get(slicer_id) if slicer_id else None
         if found is None:
-            raise ServiceError("Choose the slicer you print with. Meshwright looks for its own settings "
-                               "for your printer there.")
+            raise ServiceError(_t("preset.no_slicer"))
         if found["slicer"] not in fur_slicer.PRESET_SLICERS:
-            raise ServiceError(f"{found['name']} does not read a settings file of this kind. Set the settings "
-                               "listed under Slicer settings by hand.")
+            raise ServiceError(_t("preset.not_read", name=found["name"]))
         out = fur_slicer.settings(self._fur_run(areas, scale_unit, False, None)["areas"], found["slicer"])
         if out["conflict"]:
             raise ServiceError(out["conflict"])
         if not out["rows"]:
-            raise ServiceError("These fur areas need no special slicer settings: print with your usual ones.")
+            raise ServiceError(_t("preset.none_needed"))
         machine = printers.find_or_refuse(printer_id) if printer_id else None
         if not machine or (machine.get("technology") or "fdm") != "fdm":
-            raise ServiceError("Choose your filament printer under Print check first: the settings are made "
-                               "for its own process in the slicer.")
+            raise ServiceError(_t("preset.no_printer"))
         maker, model = str(machine.get("maker") or ""), str(machine.get("model") or "")
         nozzle = float(machine.get("nozzle_mm") or 0.4)
         layer = next((float(r["value"]) for r in out["rows"] if r["key"] == "layer_height"), None)
         base = fur_slicer.find_base(fur_slicer.profile_roots(found["exe"]), maker, model, nozzle, layer)
         if base is None:
-            raise ServiceError(f"{found['name']} has no settings of its own for the {maker} {model} with a "
-                               f"{nozzle:g} mm nozzle. Add the printer in {found['name']} first, or set the "
-                               "settings listed under Slicer settings by hand.")
+            raise ServiceError(_t("preset.no_base", name=found["name"], printer=f"{maker} {model}", nozzle=_g(nozzle)))
         name = fur_slicer.preset_name(base["name"])
         return {"success": True, "preset": fur_slicer.preset(base, out["rows"], name), "name": name,
                 "base": base["name"], "slicer": found["name"], "rows": out["rows"], "notes": out["notes"]}
@@ -194,11 +200,11 @@ class FurMixin:
         except OSError as exc:
             with contextlib.suppress(OSError):
                 os.remove(temp)
-            raise ServiceError(f"The settings file could not be saved ({exc}). Choose another folder.") from exc
+            raise ServiceError(_t("settings_not_saved", why=exc)) from exc
         slicer = built["slicer"]
-        steps = [f"In {slicer}: File > Import > Import Configs…, and choose {os.path.basename(path)}.",
-                 f"Pick \"{built['name']}\" as the process (it is listed under your own presets).",
-                 "Open the fur 3MF and slice. The settings it changes are listed in the Fur card."]
+        steps = [_t("step.import", slicer=slicer, name=os.path.basename(path)),
+                 _t("step.pick", preset=built["name"]),
+                 _t("step.slice")]
         return {"success": True, "output_path": path, "name": built["name"], "base": built["base"],
                 "slicer": slicer, "steps": steps, "rows": built["rows"]}
 
@@ -225,8 +231,7 @@ class FurMixin:
                 measurements = self._fur_run(None, st.fur["scale_unit"], False, None, measure=True)
             except ServiceError as exc:
                 # Fur kept through a repair or a simplify can stop fitting the changed model.
-                raise ServiceError(f"The applied fur does not fit the model as it is now: {exc} "
-                                   "Open Fur and hair to change the areas, or Undo.") from exc
+                raise ServiceError(_t("no_longer_fits", why=exc)) from exc
             self._fur_measured = (st.id, st.fur, measurements)
         return self._fur_measured[2]
 
@@ -238,13 +243,13 @@ class FurMixin:
             st = self._require()
             if areas is None:
                 if not st.fur:
-                    raise ServiceError("No fur is applied to this model. Give the fur areas, or add some first.")
+                    raise ServiceError(_t("none_applied"))
                 areas, scale_unit = st.fur["areas"], st.fur["scale_unit"]
             mm = self._unit_mm(scale_unit)
             if st.paint and st.paint.get("mode") == "full":
-                raise ServiceError("Full colour mixes are not supported by solid fur yet.")
+                raise ServiceError(_t("full_colour"))
             if not isinstance(areas, list) or not 1 <= len(areas) <= 31:
-                raise ServiceError("Give between 1 and 31 fur areas.")
+                raise ServiceError(_t("how_many"))
             palette = list(st.paint["palette"]) if st.paint else [{"name": "Body", "hex": "#B9BEC6"}]
             owners = np.zeros(len(st.mesh.faces), dtype=np.uint8)
             specs = []
@@ -256,46 +261,46 @@ class FurMixin:
                 passes = []
                 def queue(order, owner, selection):
                     if type(order) is not int or order < 0:
-                        raise ValueError("Give each stroke a non-negative paint order.")
+                        raise ValueError(_t("order"))
                     passes.append((order, owner, selection))
 
                 for i, a in enumerate(areas, 1):
                     if not isinstance(a, dict) or set(a) - allowed:
-                        raise ValueError("Unknown fur area settings. Check the field names.")
+                        raise ValueError(_t("unknown_settings"))
                     colour = a.get("colour", "#975D3B")
-                    name = a.get("name", f"Fur {i}")
+                    name = a.get("name", i18n.t("fur.default_name", n=i))
                     if not isinstance(colour, str) or not re.fullmatch("#[0-9A-Fa-f]{6}", colour):
-                        raise ValueError("Use a fur colour such as #975D3B.")
+                        raise ValueError(_t("colour"))
                     if not isinstance(name, str) or not name.strip() or len(name) > 80 or not name.isprintable():
-                        raise ValueError("Use a short name for each fur area.")
+                        raise ValueError(_t("name"))
                     if a.get("material", "") not in ("", *cost.MATERIALS):
-                        raise ValueError("Choose a known filament material or leave it empty to use the body material.")
-                    fur._number(a.get("price_per_kg", 0), "Price per kg", 0, 100000)
+                        raise ValueError(_t("material"))
+                    fur._number(a.get("price_per_kg", 0), "price", 0, 100000)
                     if "fuzz" in a and (a.get("style") != "fuzzy" or not isinstance(a["fuzz"], str)
                                         or a["fuzz"] not in fur_slicer.FUZZ):
-                        raise ValueError("Fuzz is for fuzzy areas: felt, fur or shaggy.")
+                        raise ValueError(_t("fuzz"))
                     # All of one filament, kept as the area's own: brush strokes add to it.
                     fill = a.get("fill")
                     if fill is not None:
                         if (not isinstance(fill, dict) or set(fill) != {"filament"} or type(fill["filament"]) is not int
                                 or any(key in a for key in ("side", "part", "points"))):
-                            raise ValueError('Give a fill as {"filament": n}, alone or with brush strokes.')
+                            raise ValueError(_t("fill"))
                         queue(a.get("order", i), i, {"only": fill, "filled": True})
                     if "strokes" in a:
                         strokes = a["strokes"]
                         if (not isinstance(strokes, list) or not strokes or len(strokes) > 2000
                                 or "points" in a):
-                            raise ValueError("Paint at least one stroke in each brush area.")
+                            raise ValueError(_t("strokes"))
                         count = 0
                         for stroke in strokes:
                             if (not isinstance(stroke, dict) or not isinstance(stroke.get("points"), list)
                                     or set(stroke) - {"points", "radius_mm", "order"}):
-                                raise ValueError("Invalid brush stroke.")
+                                raise ValueError(_t("stroke_bad"))
                             if not stroke["points"]:
-                                raise ValueError("A stroke must contain at least one point.")
+                                raise ValueError(_t("stroke_empty"))
                             count += len(stroke["points"])
                             if count > 2000:
-                                raise ValueError("Use at most 2,000 points per brush area.")
+                                raise ValueError(_t("stroke_points", most=fur._fig("2,000")))
                             queue(stroke.get("order", i), i, {**a, **stroke})
                     elif fill is None:
                         queue(a.get("order", i), i, a)
@@ -322,28 +327,26 @@ class FurMixin:
                             raise
                         specs[exc.area_id - 1]["density"] = fitted[exc.area_id] = exc.density
                 if not plans:
-                    raise ValueError("Select faces with a non-zero surface area.")
+                    raise ValueError(_t("zero_area"))
                 # Said at the first preview, not after the areas are painted and applied:
                 # Save, Cost and Print check all need a closed body to join the strands to.
                 if any(p["style"] != "fuzzy" for p in plans) and not st.mesh.is_watertight:
-                    raise ValueError("This model is not a closed solid yet, and strands can only be joined to a "
-                                     "closed one. Press Repair first, then add the fur.")
+                    raise ValueError(i18n.t("engine.fur.not_closed"))
                 if len(plans) + len(palette) > filament_colours.MAX_FILAMENTS:
-                    raise ValueError("Too many filaments. Reduce the body palette or the number of fur areas.")
+                    raise ValueError(_t("too_many_filaments"))
                 summary, shapes, warnings = [], [], []
                 for i, density in fitted.items():
-                    warnings.append(f'{specs[i - 1]["name"]} is set to {density:g} strands per cm\u00b2, the most '
-                                    f'that fits the {fur.MAX_STRANDS:,}-strand limit. Paint a smaller area to allow more.')
+                    warnings.append(_t("w.fitted", name=specs[i - 1]["name"], density=_g(density),
+                                       limit=fur._fig(f"{fur.MAX_STRANDS:,}")))
                 has_hair = any(p["style"] == "hair" for p in plans)
                 if has_hair:
-                    warnings.append("Keep the exported orientation and scale. Check bridge cooling, continuous single "
-                                    "lines and wall adhesion in the slicer. Disable adaptive layers.")
+                    warnings.append(_t("w.hair"))
                 if path or has_hair or measure:
                     added = fur.printable_parts(st.mesh, plans, mm)
                 if len(plans) < len(areas):
-                    warnings.append("Fully covered areas have no visible strands and use no filament.")
+                    warnings.append(_t("w.covered"))
                 if not st.paint and self._colour_source(st):
-                    warnings.append("The body uses one filament. Reduce its colours first to retain them.")
+                    warnings.append(_t("w.one_filament"))
                 for p in plans:
                     spec = specs[p["id"] - 1]
                     palette.append({"name": spec["name"], "hex": spec["colour"]})
@@ -352,10 +355,9 @@ class FurMixin:
                     if p["style"] == "fuzzy":
                         summary[-1].update(faces=len(p["faces"]), area_mm2=p["area_mm2"],
                                            fuzz=spec.get("fuzz", "fur"))
-                        warnings.append("Check fuzzy skin in the sliced layers. If the marks are missing, use the "
-                                        "slicer's fuzzy skin brush over the indicated filament colour.")
+                        warnings.append(_t("w.fuzzy"))
                         if np.all(np.abs(st.mesh.face_normals[p["faces"], 2]) > .95):
-                            warnings.append(f'{spec["name"]} is nearly horizontal. Try a side wall for visible texture.')
+                            warnings.append(_t("w.flat_fuzzy", name=spec["name"]))
                         if shape:
                             from engine import material_areas
                             patch = material_areas._used_only(st.mesh.vertices, st.mesh.faces[p["faces"]])
@@ -363,55 +365,43 @@ class FurMixin:
                         continue
                     summary[-1].update(count=len(p["roots"]), requested=p["requested"])
                     if np.any(p["tips"][:, 2] < p["roots"][:, 2] - 1e-6):
-                        warnings.append("Downward strands may need supports.")
+                        warnings.append(_t("w.downward"))
                     if p["style"] == "hair":
                         summary[-1].update({k: p[k] for k in ("span_mm", "line_mm", "layer_mm", "first_layer_mm")})
                         # The wall follows the shape: its outline's area times its height, not its box.
                         summary[-1]["wall_mm3"] = float(p["wall_area_mm2"] * (p["wall"][1, 2] - p["wall"][0, 2]))
                         summary[-1].update(rows=p["rows"], per_cm2=p["per_cm2"], dropped=dict(p["dropped"]),
                                            wall_closed=p["wall_closed"])
-                        warnings.append(f'{spec["name"]} needs {p["layer_mm"]:g} mm layers, '
-                                        f'{p["first_layer_mm"]:g} mm first layer and {p["line_mm"]:g} mm lines.')
+                        warnings.append(_t("w.hair_needs", name=spec["name"], layer=_g(p["layer_mm"]),
+                                           first=_g(p["first_layer_mm"]), line=_g(p["line_mm"])))
                         left = p["dropped"]
 
-                        def strands(n):
-                            return "1 strand was" if n == 1 else f"{n:,} strands were"
+                        def dropped(why, n):
+                            # Written with its thousands; the plural form follows the number itself.
+                            return _t("w.left." + why, name=spec["name"], count=n, n=fur._fig(f"{n:,}"))
                         if left["crossing"]:
-                            warnings.append(f'{spec["name"]}: {strands(left["crossing"])} left out where they '
-                                            "would cross each other, where the skin curves inwards.")
+                            warnings.append(dropped("crossing", left["crossing"]))
                         if left["body"]:
-                            warnings.append(f'{spec["name"]}: {strands(left["body"])} left out because they '
-                                            "would run into the model on the way to the wall, or lie a layer "
-                                            "above or below it and be printed onto it.")
+                            warnings.append(dropped("body", left["body"]))
                         if left.get("areas"):
-                            warnings.append(f'{spec["name"]}: {strands(left["areas"])} left out because another '
-                                            "fur area is in their way to the wall.")
+                            warnings.append(dropped("areas", left["areas"]))
                         if left.get("wall"):
-                            warnings.append(f'{spec["name"]}: {strands(left["wall"])} left out where their stretch '
-                                            "of the cut-away wall would be too short to stand on its own.")
+                            warnings.append(dropped("wall", left["wall"]))
                         if not p["wall_closed"]:
-                            warnings.append(f'{spec["name"]}: the cut-away wall goes only part of the way round, '
-                                            "with a leg at each end so it stands. Print with a brim so it stays "
-                                            "on the plate.")
+                            warnings.append(_t("w.wall_open", name=spec["name"]))
                         if p.get("wall_with") and not p["wall_rings"]:
                             owner = specs[p["wall_with"][0] - 1]["name"]
-                            warnings.append(f'{spec["name"]} is next to {owner}, so their strands share one cut-away '
-                                            f'wall, printed in {owner}\'s colour.')
+                            warnings.append(_t("w.shared_wall", name=spec["name"], owner=owner))
                         if left["long"]:
-                            warnings.append(f'{spec["name"]}: {strands(left["long"])} left out because they would '
-                                            "reach more than 60 mm. The wall stands on the bed, so it goes round "
-                                            "anything wider below the hair.")
+                            warnings.append(dropped("long", left["long"]))
                         if left["flat"]:
-                            worth = "1 strand's" if left["flat"] == 1 else f"{left['flat']:,} strands'"
-                            warnings.append(f'{spec["name"]}: some of the painted area faces up or down (about '
-                                            f"{worth} worth) and has no hair. Hair grows only from the upright sides.")
+                            warnings.append(dropped("flat", left["flat"]))
                     elif p["tip_mm"] < .8:
-                        warnings.append("Tips below 0.8 mm may be shortened with a 0.4 mm nozzle.")
+                        warnings.append(_t("w.tips"))
                     if p.get("under"):
-                        warnings.append("Strands that would reach below the plate were left off, "
-                                        "so the model still stands on it.")
+                        warnings.append(_t("w.under"))
                     if len(p["roots"]) < p["requested"] and p["style"] != "hair":
-                        warnings.append("Spacing limited the number of strands.")
+                        warnings.append(_t("w.spacing"))
                     if shape:
                         item = {"roots": (p["roots"] / mm).tolist(), "tips": (p["tips"] / mm).tolist(),
                                 "colour": spec["colour"]}
@@ -438,7 +428,7 @@ class FurMixin:
                 if shape:
                     result["shape"] = shapes
                 if path:
-                    with self._job("export", f"Saving {os.path.basename(path)}"):
+                    with self._job("export", _t("job.saving", name=os.path.basename(path))):
                         states = st.paint["slots"].copy() if st.paint else np.zeros(len(owners), dtype=np.uint8)
                         parts = [{"name": "Body", "vertices": st.mesh.vertices * mm, "faces": st.mesh.faces,
                                       "states": states, "filament": 1}]
