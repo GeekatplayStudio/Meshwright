@@ -250,7 +250,7 @@ test('every element the card uses is on the page, in Fix & shape right after Pli
     const hollowScript = html.indexOf('<script src="js/hollow.js"></script>');
     assert.ok(plinthScript > 0 && hollowScript > plinthScript, 'hollow.js after plinth.js');
     // Make printable offers the step, unticked.
-    assert.match(html, /<input type="checkbox" id="flowStep_hollow"><span>/);
+    assert.match(html, /<input type="checkbox" id="flowStep_hollow"><span[^>]*>/);
 });
 
 test('the app tells the card about every model: shown, closed and turned', () => {

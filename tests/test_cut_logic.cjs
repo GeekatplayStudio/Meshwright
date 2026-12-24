@@ -785,7 +785,7 @@ test('every element the card uses is on the page, and Fit your printer sits unde
     const split = card.slice(card.indexOf('id="cutSplitPart"'), card.indexOf('id="cutFlatPart"'));
     const inSplit = s => { const i = split.indexOf(s); assert.ok(i >= 0, s); return i; };
     assert.ok(inSplit('id="cutGapRow"') < inSplit('id="cutJoin"') && inSplit('id="cutJoin"') < inSplit('id="btnCut"'));
-    assert.match(split, /<span id="cutJoinLabel">Join the parts with<\/span>/);
+    assert.match(split, /<span id="cutJoinLabel"[^>]*>Join the parts with<\/span>/);
     for (const [join, text] of [['none', 'None'], ['pin', 'Pins'], ['dowel', 'Dowels']]) {
         assert.match(split, new RegExp(`data-join="${join}"[^>]*disabled[^>]*>${text}<`), join);
     }
@@ -796,20 +796,20 @@ test('every element the card uses is on the page, and Fit your printer sits unde
     // Label both cut faces: under Join, before the Cut button; unticked and shut until a
     // model is open, its boxes put away until it is ticked.
     assert.ok(inSplit('id="cutJoinRow"') < inSplit('id="cutLabelRow"') && inSplit('id="cutLabelRow"') < inSplit('id="btnCut"'));
-    assert.match(split, /<input type="checkbox" id="cutLabel" disabled[^>]*><span>Label both cut faces<\/span>/);
+    assert.match(split, /<input type="checkbox" id="cutLabel" disabled[^>]*><span[^>]*>Label both cut faces<\/span>/);
     assert.match(split, /id="cutLabelHint">The same letters are cut into both faces, so you can tell which go together\. They are cut in, not raised, so the faces still meet flat\.</);
     assert.match(split, /class="cut-label-more hidden" id="cutLabelMore"/);
-    assert.match(split, /<span>Label<\/span>\s*<input type="text" id="cutLabelText" maxlength="8" placeholder="Auto: A, B, C…" disabled/);
-    assert.match(split, /<span>Letter size \(mm\)<\/span>\s*<input type="number" id="cutLabelSize"[^>]*placeholder="Auto" disabled/);
+    assert.match(split, /<span[^>]*>Label<\/span>\s*<input type="text" id="cutLabelText" maxlength="8" placeholder="Auto: A, B, C…" disabled/);
+    assert.match(split, /<span[^>]*>Letter size \(mm\)<\/span>\s*<input type="number" id="cutLabelSize"[^>]*placeholder="Auto" disabled/);
     // Fit your printer: its own box, unticked, before Cut to fit.
     const fitPart = card.slice(card.indexOf('id="cutFitPart"'), card.indexOf('id="cutResult"'));
-    assert.match(fitPart, /<input type="checkbox" id="cutFitLabel" disabled><span>Label the cut faces A, B, C… so you know which go together<\/span>/);
+    assert.match(fitPart, /<input type="checkbox" id="cutFitLabel" disabled><span[^>]*>Label the cut faces A, B, C… so you know which go together<\/span>/);
     assert.ok(fitPart.indexOf('id="cutFitLabel"') < fitPart.indexOf('id="btnCutFit"'));
     for (const id of ['cutLabel', 'cutLabelHint', 'cutLabelMore', 'cutLabelText', 'cutLabelSize', 'cutLabelMoreHint', 'cutFitLabel']) {
         assert.ok(source.includes(`$('${id}')`), `cut.js drives #${id}`);
     }
     // Export: the box is hidden and unticked until wanted, and app.js sends it only then.
-    assert.match(html, /<label class="check hidden" id="exportPartsRow"[\s\S]*?<input type="checkbox" id="chkExportParts"><span>Each part its own object<\/span>/);
+    assert.match(html, /<label class="check hidden" id="exportPartsRow"[\s\S]*?<input type="checkbox" id="chkExportParts"><span[^>]*>Each part its own object<\/span>/);
     const app = fs.readFileSync(path.join(__dirname, '../ui/js/app.js'), 'utf8');
     assert.match(app, /if \(exportParts\(\)\.send\) args\.push\(true\);/, 'unticked, export is called exactly as before');
     assert.match(app, /api\(\)\.export_model_file\(\.\.\.args\)/);

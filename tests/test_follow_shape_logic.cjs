@@ -115,7 +115,7 @@ test('the fold sits after the brush, before Tidy, with every control colour.js r
     const shape = html.indexOf('id="colourShapeFold"');
     const tidy = html.indexOf('id="btnColourTidy"');
     assert.ok(brush > 0 && shape > brush && tidy > shape, 'Brush, then Follow the shape, then Tidy');
-    assert.match(html, /<details class="colour-sub" id="colourShapeFold">\s*<summary>Follow the shape<\/summary>/);
+    assert.match(html, /<details class="colour-sub" id="colourShapeFold">\s*<summary[^>]*>Follow the shape<\/summary>/);
     for (const id of ['colourShapeSteep', 'colourShapeSteepValue', 'colourStrayMax', 'chkStrayFollow', 'chkStraySides',
         'btnColourStray', 'colourDetailOnly', 'colourDetailRaised', 'colourDetailCarved', 'btnColourDetails',
         'colourDetailPickRow', 'btnColourDetailPick']) {

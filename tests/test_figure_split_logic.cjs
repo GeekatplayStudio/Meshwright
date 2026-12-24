@@ -229,7 +229,7 @@ test('the page: shut until wanted and remembered, in the Cut card under Cut into
     assert.match(card, /<p class="hint fs-state" id="figureState" role="status"><\/p>/);
     assert.match(card, /id="figureError" role="alert"/);
     assert.match(card, /class="cut-error print-doubt hidden" id="figureError"/, 'the card\'s own alert style');
-    assert.match(card, /id="figureHint">Each cut goes through that limb only, and the limb moves a little away so the parts stand apart\. A ball joint lets an arm or the head turn\. A posable ball tilts further, for a limb you want to pose\. Pins suit legs, which carry the figure's weight\.</);
+    assert.match(card, /id="figureHint"[^>]*>Each cut goes through that limb only, and the limb moves a little away so the parts stand apart\. A ball joint lets an arm or the head turn\. A posable ball tilts further, for a limb you want to pose\. Pins suit legs, which carry the figure's weight\.</);
     assert.ok(/id="figureResult"(?![^>]*aria-live)/.test(card), 'the result box is not read out whole');
     assert.ok(html.indexOf('js/cut.js') < html.indexOf('js/figure_split.js'));
 });

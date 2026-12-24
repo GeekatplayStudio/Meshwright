@@ -412,7 +412,7 @@ test('the unit kept is put back before the model is asked for, kept when chosen,
     assert.match(adopt, /await refreshList\(\);\s*saveUnits\(\);/);
     assert.match(part('function sayUnit(', '/* ---------- what the strip'), /box\.value === 'mm'\) return;[\s\S]*`Opened as \$\{label\.trim\(\)\.toLowerCase\(\)\}, like the last model`/);
     const html = fs.readFileSync(path.join(__dirname, '../ui/index.html'), 'utf8');
-    assert.match(html, />Model made in\s*<select id="selUnit">/, 'the box is called what the message calls it');
+    assert.match(html, />Model made in(?:<\/span>)?\s*<select id="selUnit">/, 'the box is called what the message calls it');
     assert.match(html, /<h2 data-i18n="card\.export\.title">Export file<\/h2>/);
     const app = fs.readFileSync(path.join(__dirname, '../ui/js/app.js'), 'utf8');
     const demo = app.slice(app.indexOf("$('btnDemo')"), app.indexOf("title: 'Built-in demo model'"));

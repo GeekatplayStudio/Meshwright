@@ -210,9 +210,11 @@ class _Untagged(HTMLParser):
 
 # The ratchet: how many of the page's words are not yet tagged for translation. Tag more
 # and lower these to the new counts; they may never go up, so nothing new arrives in
-# English only. (Phase 1a tagged the page's chrome, About, and every card's title.)
-UNTAGGED_TEXT = 803
-UNTAGGED_ATTRS = 184
+# English only. (Phase 1a tagged the page's chrome, About, and every card's title; phase 1b
+# the card bodies, the resource panel and the banners. What is left is mostly text the
+# scripts write themselves, and the dialogs.)
+UNTAGGED_TEXT = 268
+UNTAGGED_ATTRS = 49
 
 
 def test_the_untagged_words_in_the_page_only_ever_go_down():
