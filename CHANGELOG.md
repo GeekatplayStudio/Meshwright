@@ -65,6 +65,11 @@ strands, strands that stand up, and fuzzy skin you can turn up. And colours foll
 triangles fixed along a detail's edge, and raised or carved details coloured in one step.**
 
 ### Added
+- **Smooth** (under Repair). One button evens out the bumps and ripples of an AI-made surface, at a
+  strength you choose. The model does not shrink (a closed one keeps its volume), sharp edges and open
+  edges stay where they are unless you untick them, and the texture and painted colours stay where
+  they were: only the corners move, across the surface. The line under the button says how far the
+  surface moved; Undo takes it back. For AI assistants: `smooth` (124 tools).
 - **Fix stray colours** (colour card, *Follow the shape*). A texture's colour edge rarely sits on the
   model's edge: purple triangles creep up the sides of a grey letter, grey teeth stick out onto the flat
   purple. Set how many triangles together count as a stray patch (20 to start) and press *Fix stray

@@ -41,6 +41,19 @@ def test_app_api_workflow(tmp_path):
     assert res_reduce["info"]["final_faces"] < res_fix["stats"]["face_count"]
 
 
+def test_the_window_smooths_a_bumpy_model_and_undo_takes_it_back(tmp_path):
+    api = _api()
+    ball = trimesh.creation.icosphere(subdivisions=3, radius=10)
+    v = np.asarray(ball.vertices)
+    ball.vertices = v + v / 10 * np.random.default_rng(5).normal(0, 0.1, (len(v), 1))
+    opened = _load_mesh(api, ball, tmp_path)
+    res = api.smooth_surface(0.5, True, True)
+    assert res["success"] and res["state_id"] == opened["state_id"] + 1 and res["can_undo"]
+    assert res["preview"]["face_count"] == opened["preview"]["face_count"]
+    assert res["info"]["max_mm"] > 0 and res["info"]["passes"] == 30
+    assert api.undo()["state_id"] == opened["state_id"]
+
+
 def test_shells_listed_and_removed(tmp_path):
     api = _api()
     a = trimesh.creation.box(extents=[10, 10, 10])

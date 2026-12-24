@@ -18,6 +18,7 @@ from engine.estimation import (describe_duration, describe_estimate, estimate_re
 from engine import mesh_analysis as MA
 from engine.mesh_analysis import analyze_mesh
 from engine.mesh_cleanup import fix_slivers
+from engine.mesh_smooth import smooth_mesh
 from engine import filament_colours as FC
 from engine import units as UNITS
 from engine.colour_service import ColourServiceMixin, _cannot_write
@@ -54,7 +55,7 @@ REBAKE_MAX_FACES = 400_000      # past this a reduced model's texture follows it
 UNDO_DEPTH = 30
 # Edits that leave the model where it is and the same size, so applied fur still fits it.
 FUR_KEEPING = frozenset({"repair", "fix_slivers", "simplify", "retopo", "refine_for_colour",
-                         "auto_unwrap", "unwrap_uv", "thicken_walls"})
+                         "auto_unwrap", "unwrap_uv", "thicken_walls", "smooth"})
 # How much wider (in mm) than its plate one plate's parts may spread and still be saved
 # as that plate's 3MF: corners land within a rounding of the layout's edges. The layout
 # itself keeps half its spacing (at least 0.5 mm) clear at every edge.
@@ -1441,6 +1442,28 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             self.log(_t("log.slivers", before=info['before'], after=info['after'], collapsed=info['collapsed'],
                         flipped=info['flipped']), "ok")
             res = self._commit(cleaned, "fix_slivers", info, force=V.boolean(force))
+            res["info"] = info
+            return res
+
+    def smooth(self, strength=0.5, keep_sharp=True, keep_borders=True, sharp_angle_deg=40.0,
+               force=False) -> dict:
+        """
+        Even out a bumpy surface (engine/mesh_smooth.py). `strength` 0.01..1. The model
+        keeps its size and volume; only corners move, so faces, their order, texture
+        coordinates, colours and paint stay exactly as they were. `info` says how far the
+        surface moved (`max_mm`, `mean_mm`, `relative_pct`). Undo takes it back.
+        """
+        with self.lock:
+            st = self._require()
+            amount = V.number(strength, "strength", 0.01, 1.0, 0.5)
+            angle = V.number(sharp_angle_deg, "sharp_angle_deg", 5.0, 170.0, 40.0)
+            sharp, borders = V.boolean(keep_sharp, True), V.boolean(keep_borders, True)
+            with self._job("smooth", _t("job.smooth", share=_pct_int(round(amount * 100)))):
+                smoothed, info = smooth_mesh(st.mesh, strength=amount, keep_sharp=sharp, sharp_angle_deg=angle,
+                                             keep_borders=borders, log=self.log)
+            self.log(_t("log.smoothed", max=_plain(info["max_mm"]), mean=_plain(info["mean_mm"])), "ok")
+            # Same faces in the same order: the texture layout belongs to the new corners as it is.
+            res = self._commit(smoothed, "smooth", info, force=V.boolean(force), uv=st.uv)
             res["info"] = info
             return res
 

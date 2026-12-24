@@ -11,6 +11,7 @@ print(svc.current.analysis["verdict"])  # 'Repair required'
 
 svc.repair()                            # measured, verified, undoable
 svc.fix_slivers(min_angle_deg=1.0)
+svc.smooth(strength=0.5)              # even out bumps; keeps size, sharp edges and texture
 svc.retopo(20000, method="quadriflow")
 result = svc.export_model("miniature_print_ready.stl", "stl", scale_unit="mm", align_origin=True)
 for warning in result["result"]["warnings"]:
@@ -50,6 +51,7 @@ MeshService(log=None, autosave=True, progress=None)
 | `analyze()` | Fresh diagnostics for the current mesh |
 | `repair(strict_watertight=True, force=False)` | Result + `report` with `fixes`, `changes`, `passes` |
 | `fix_slivers(min_angle_deg=1.0, force=False)` | Result + `info` (`before`, `after`, `collapsed`, `flipped`, `skipped`) |
+| `smooth(strength=0.5, keep_sharp=True, keep_borders=True, sharp_angle_deg=40.0, force=False)` | Result + `info`: how far the surface moved (`max_mm`, `mean_mm`, `relative_pct` of the longest side), `passes`, `roughness_before_mm` / `roughness_after_mm`, `volume_before` / `volume_after` / `volume_change_pct` (None for an open model), `sharp_edges`, `border_edges`, `held_vertices`. Faces, texture coordinates, colours and paint are unchanged |
 | `simplify(keep_fraction=0.5, force=False)` | Result + `info` including `deviation` |
 | `retopo(target_faces, method="quadriflow", preserve_sharp=True, adaptive=True)` | Result + `info` |
 | `remove_shells(indices)` | Result for the remaining geometry |

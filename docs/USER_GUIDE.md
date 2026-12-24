@@ -304,6 +304,29 @@ their larger neighbours and flips cap triangles, leaving surrounding geometry in
 If a repair would make things worse, Meshwright refuses it, keeps your previous state and offers
 **Apply anyway**. That is deliberate — see [Safety](#safety).
 
+## Smooth — even out a bumpy surface
+
+A model made by AI often comes out lumpy: a surface that should be smooth is covered in small
+ripples and dents. Open the **Smooth** card under Repair, choose a **Strength** (50% to start; 100%
+is strongest) and press **Smooth surface**.
+
+- The model **keeps its size**. Each pass takes the bumps down and then puts back what that took off,
+  and whatever shrinking is left is measured and put back too: a closed model ends with the volume it
+  had, an open one with its surface where it was on average.
+- **Keep sharp edges** (on by default) leaves creases and corners where the surface really turns,
+  more than 40°, sharp: their corners slide only along the edge. Ordinary bumps are not taken for
+  edges, but on a very rough surface the steepest are, and stay as small nicks. Untick it to round
+  everything: best for a rough figure that has no real edges.
+- **Keep open edges where they are** (on by default) holds the rim of a model that is not closed
+  still. Untick it to even out a ragged rim instead.
+- Only the corners of the triangles move, and only across the surface, never along it, so a
+  **texture and painted filament colours stay where they were**. The number of triangles does not change.
+- The line under the button says **how far the surface moved**: the most and on average, in mm, and
+  for a closed model how much the volume changed. **Undo** takes it back.
+
+Smoothing does not close holes or fix broken edges: Repair first. A strong smooth softens fine detail
+such as engraved letters along with the bumps; if it went too far, Undo and try a lower strength.
+
 ## Separate pieces
 
 Click a piece in the viewport to select it. **Shift-click** toggles pieces in the selection; click empty space to clear it. Selected pieces turn red and the list updates automatically. Drag to orbit as usual.

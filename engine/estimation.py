@@ -18,6 +18,8 @@ def estimate_seconds(operation: str, faces: int) -> float:
         # MeshFix on a whole figure, measured 2026-12-18: 94 s at 1.5 M faces, 317 s at 5 M.
         "repair": 60 * f + 2.0,
         "fix_slivers": 30 * f + 0.3,
+        # Measured 2026-12-24 on a 1.3 M-face sphere: 16 s at half strength, 24 s at full.
+        "smooth": 18 * f + 0.5,
         "simplify": 6 * f + 0.3,
         "retopo": 45 * f + 3,
         "unwrap": 12 * f + 1.5,

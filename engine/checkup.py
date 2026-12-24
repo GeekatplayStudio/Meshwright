@@ -39,7 +39,7 @@ from engine import i18n
 # person's language (the operation names themselves are data and stay as they are).
 OPERATIONS = {
     "load": "Opened", "repair": "Repaired", "fix_slivers": "Fixed thin triangles", "fix_scale": "Size put right",
-    "scale": "Resized", "reduce": "Simplified", "retopo": "Rebuilt the surface", "rotate": "Turned",
+    "smooth": "Smoothed", "scale": "Resized", "reduce": "Simplified", "retopo": "Rebuilt the surface", "rotate": "Turned",
     "orient_for_print": "Stood for printing", "cut_plane": "Cut", "cut_flat_bottom": "Cut a flat base",
     "cut_to_fit": "Cut to fit the printer", "lay_out": "Laid out on the plate", "thicken_walls": "Thickened walls",
     "hollow": "Hollowed", "plinth": "Added a plinth", "weld_pieces": "Welded pieces", "reduce_colours": "Painted with filaments",

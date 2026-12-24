@@ -167,6 +167,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('.rot').forEach(b => b.disabled = false);
         if (window.meshwrightRing) window.meshwrightRing.refresh();
         if (window.meshwrightScale) window.meshwrightScale.refresh(res);
+        if (window.meshwrightSmooth) window.meshwrightSmooth.refresh(res);
         if (window.meshwrightCut) window.meshwrightCut.refresh(res);
         // The cuts drawn on this model come with it (draw_cuts.js); `view` tells a tab shown from a file opened.
         if (window.meshwrightDrawCuts) window.meshwrightDrawCuts.refresh(res, view);
@@ -1173,6 +1174,8 @@ document.addEventListener('DOMContentLoaded', () => {
         updateStateUI(res);
         // Turning swaps which side is which; the Fix scale card shows the sides.
         if (window.meshwrightScale) window.meshwrightScale.refresh(res);
+        // ...and the line under Smooth surface was about the model before it turned...
+        if (window.meshwrightSmooth) window.meshwrightSmooth.refresh(res);
         // ...and which way is up, so the cut sheet is measured again...
         if (window.meshwrightCut) window.meshwrightCut.refresh(res);
         // ...and the cuts drawn on it were for how it stood before...
@@ -1588,6 +1591,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (walker()) walker().reset();
         }
         if (window.meshwrightScale) window.meshwrightScale.refresh(null);
+        if (window.meshwrightSmooth) window.meshwrightSmooth.refresh(null);
 
         if (window.viewer) window.viewer.reset();
         if (window.meshwrightCut) window.meshwrightCut.refresh(null);

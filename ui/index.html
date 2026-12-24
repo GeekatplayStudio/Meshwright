@@ -681,6 +681,21 @@
                     </details>
                 </section>
 
+                <!-- Smooth: smooth.js. Evens out a bumpy surface; shut until wanted -->
+                <section class="card card-fold" id="cardSmooth">
+                    <details id="smoothFold" data-fold="smooth">
+                        <summary><h2><span data-i18n="card.smooth.title">Smooth</span> <span class="card-sub" data-i18n="card.smooth.sub">even out bumps</span></h2></summary>
+                        <div class="fold-body">
+                            <p class="hint" data-i18n="smooth.hint">Evens out a bumpy, rippled surface. The model keeps its size, and its texture and colours stay where they were. The line under the button says how far the surface moved. Undo takes it back.</p>
+                            <div class="row"><label for="sliderSmooth" data-i18n="smooth.strength">Strength</label><input type="range" id="sliderSmooth" min="1" max="100" step="1" value="50" disabled><span class="mono" id="smoothVal"></span></div>
+                            <label class="check"><input type="checkbox" id="chkSmoothSharp" checked><span data-i18n="smooth.sharp">Keep sharp edges</span></label>
+                            <label class="check"><input type="checkbox" id="chkSmoothBorders" checked><span data-i18n="smooth.borders">Keep open edges where they are</span></label>
+                            <button id="btnSmooth" class="btn btn-primary wide" disabled data-i18n="smooth.go">Smooth surface</button>
+                            <div class="hint" id="smoothResult" aria-live="polite"></div>
+                        </div>
+                    </details>
+                </section>
+
                 <!-- Orientation -->
                 <section class="card card-fold" id="cardOrient">
                     <details id="orientFold" data-fold="orient">
@@ -2856,6 +2871,7 @@
 <script src="js/link.js"></script>
 <script src="js/incoming.js"></script>
 <script src="js/weld.js"></script>
+<script src="js/smooth.js"></script>
 <script src="js/cut.js"></script>
 <script src="js/figure_split.js"></script>
 <script src="js/draw_cuts.js"></script>

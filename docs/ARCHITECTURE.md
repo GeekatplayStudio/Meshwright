@@ -63,6 +63,8 @@ expectations, never to decide anything.
 | `engine/mesh_analysis.py` | The 12 checks, issue locations, readiness score, before/after diffs |
 | `engine/mesh_repair.py` | Six-stage repair pipeline, repeated until stable, then verified |
 | `engine/mesh_cleanup.py` | Sliver removal: needle collapse and cap flipping |
+| `engine/mesh_smooth.py` | Smoothing: Taubin lambda/mu passes moving corners only across the surface, sharp edges (found past the bumps) and open borders kept or smoothed along, the volume put back |
+| `ui/js/smooth.js` | The Smooth card: strength, keep sharp edges, keep open edges, and how far the surface moved |
 | `engine/mesh_retopo.py` | QuadriFlow / isotropic / quadric reduction, per piece, verified |
 | `engine/mesh_reducer.py` | Ratio-based quadric decimation with topology-safe fallback |
 | `engine/mesh_exporter.py` | Unit scaling, winding fix, build-plate alignment, solidity check, seven output formats |

@@ -62,6 +62,7 @@ A good order of work:
 3. repair, then fix what is left: fix_slivers, remove_shells / keep_shells, scale_info + fix_scale
    (a file made in cm, m or inches) or set_size,
    check_walls + thicken_walls, check_printer for one machine.
+   A bumpy or rippled surface: smooth (strength 0.01..1; it does not shrink the model).
 4. For a lighter model: simplify (by fraction) or retopologize (to a face count); rebake=true keeps the texture.
 5. For multi-colour printing: colour_info, reduce_colours, then recolour / merge_colours / set_filament_colour.
    To print a textured model in many colours by mixing cyan, magenta, yellow, white and black:
@@ -675,6 +676,17 @@ async def repair(ctx: Context, strict_watertight: bool = True, force: bool = Fal
 async def fix_slivers(ctx: Context, min_angle_deg: float = 1.0, force: bool = False) -> str:
     """Collapse needle triangles and flip cap triangles thinner than min_angle_deg degrees."""
     return await _run(ctx, service.fix_slivers, min_angle_deg, force, heavy="fix_slivers")
+
+
+@mcp.tool(**_hints("Smooth the surface", **EDIT))
+async def smooth(ctx: Context, strength: float = 0.5, keep_sharp: bool = True, keep_borders: bool = True,
+                 sharp_angle_deg: float = 40.0, force: bool = False) -> str:
+    """Even out a bumpy surface without shrinking it. strength 0.01..1 (1 = strongest). keep_sharp keeps
+    edges sharper than sharp_angle_deg degrees; keep_borders holds open edges still. Only corners move, so
+    texture and colours stay where they were. info.max_mm / mean_mm say how far the surface moved; undo
+    takes it back."""
+    return await _run(ctx, service.smooth, strength, keep_sharp, keep_borders, sharp_angle_deg, force,
+                      heavy="smooth")
 
 
 @mcp.tool(**_hints("Simplify", **EDIT))
