@@ -4,6 +4,12 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+- **Thicken walls is faster on big figures, and reaches a little more of the model.** Where thickening
+  would fold a corner over, that corner is now put right on its own, without measuring the whole model
+  again. On a 4.8-million-triangle Tripo figure Thicken walls measured the model 55 times instead of 91,
+  and the surface left too thin went from 2.9% to 2.6%.
+
 ## [2.32.1] - 2026-12-24
 
 **Big AI-made figures get through Make printable: far less memory, ZIPs with long names open, and Print

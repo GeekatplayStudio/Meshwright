@@ -25,7 +25,7 @@ def test_collects_only_once_there_is_enough_to_matter(monkeypatch):
 
 
 def test_a_dropped_mesh_is_freed(monkeypatch):
-    monkeypatch.setattr(MEM, "GROWN", 0)
+    monkeypatch.setattr(MEM, "GROWN", -2**60)           # always
     gc.disable()
     try:
         mesh = trimesh.creation.box()
@@ -64,7 +64,7 @@ def test_thickening_keeps_no_more_than_two_meshes(monkeypatch):
         return whole(mesh, limit)
 
     monkeypatch.setattr(WT, "_state", watched)
-    monkeypatch.setattr(MEM, "GROWN", 0)
+    monkeypatch.setattr(MEM, "GROWN", -2**60)           # always
     gc.disable()
     try:
         _, report = WT.thicken(shell, 0.8)

@@ -134,8 +134,12 @@ def _step(mesh):
     return max(1e-4, float(mesh.scale) * 1e-5)
 
 
-def _face_geometry(mesh, rows=slice(None)):
-    corners = np.asarray(mesh.vertices, np.float64)[np.asarray(mesh.faces, np.int64)[rows]]
+def _face_geometry(mesh):
+    return _triangles(np.asarray(mesh.vertices, np.float64)[np.asarray(mesh.faces, np.int64)])
+
+
+def _triangles(corners):
+    """(corners, unit normals, areas, which have an area) of triangles given by their corners."""
     cross = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     length = np.linalg.norm(cross, axis=1)
     usable = length > 1e-14
@@ -563,48 +567,73 @@ def _displacement(mesh, thickness, far_face, thin, target, limit):
     return move, knife, cramped
 
 
-def _turned_faces(before, after):
-    """Mask of faces whose orientation reversed, or that collapsed to nothing, in the move."""
-    turned = np.zeros(len(before.faces), bool)
-    for at in range(0, len(turned), BLOCK):
-        rows = slice(at, at + BLOCK)
-        _, n0, a0, _ = _face_geometry(before, rows)
-        _, n1, a1, _ = _face_geometry(after, rows)
+def _turned_faces(faces, before, after):
+    """Which of `faces` reversed, or collapsed to nothing, between two sets of corner positions."""
+    turned = np.zeros(len(faces), bool)
+    for at in range(0, len(faces), BLOCK):
+        block = faces[at:at + BLOCK]
+        _, n0, a0, _ = _triangles(before[block])
+        _, n1, a1, _ = _triangles(after[block])
         dot = np.einsum("ij,ij->i", n0, n1)
-        turned[rows] = (dot <= 0) & (a0 > 0) | (a1 < a0 * 1e-6)
+        turned[at:at + BLOCK] = (dot <= 0) & (a0 > 0) | (a1 < a0 * 1e-6)
     return turned
 
 
-def _turned_over(before, after):
-    """How many faces the move turned over or collapsed."""
-    return int(_turned_faces(before, after).sum())
+def _with_neighbours(faces, hold):
+    """Those vertices and every one an edge joins to them, which lean on them."""
+    wider = hold.copy()
+    wider[faces[hold[faces].any(axis=1)].ravel()] = True
+    return wider
 
 
-def _harmed(current, trial, new, old, tolerance):
+def _settle(faces, vertices, move, scale):
+    """
+    Hold still, in `move`, the corners of every face the move would turn over, and their
+    neighbours, until none is turned. Returns the vertices held.
+
+    Holding one place can turn a face beside it, so it takes a few rounds, but only the
+    faces next to what was just held can have changed: on five million faces the first
+    look takes seconds and the rest next to nothing. A face whose corners all stay is as
+    it was, so this always ends.
+    """
+    held = np.zeros(len(vertices), bool)
+    look = faces
+    while len(look):
+        turned = look[_turned_faces(look, vertices, vertices + move * scale)]
+        if not len(turned):
+            break
+        hold = np.zeros(len(vertices), bool)
+        hold[turned.ravel()] = True
+        hold = _with_neighbours(faces, hold) & (move != 0).any(axis=1)
+        move[hold] = 0.0
+        held |= hold
+        look = faces[hold[faces].any(axis=1)]
+    return held
+
+
+def _harmed(current, new, old, tolerance):
     """
     Vertices to hold still so the rest of a pass can be kept: those of every face the
-    trial turned over, made thin when it was not, or made thinner than it was — and of
-    the face on the far side of each such wall, which is as likely to be the culprit.
+    trial made thin when it was not, or made thinner than it was — and of the face on
+    the far side of each such wall, which is as likely to be the culprit.
 
     On a sculpted model of millions of faces some corner always objects. Throwing the
     whole pass away for it meant that such a model was never thickened at all.
     """
-    bad = _turned_faces(current, trial)
-    if new["summary"] is not None:
-        was, now = old["thickness"], new["thickness"]
-        bad |= new["summary"]["thin"] & ~old["summary"]["thin"]
-        with np.errstate(invalid="ignore"):
-            bad |= new["summary"]["thin"] & (now < was - tolerance)
+    if new["summary"] is None:
+        return np.zeros(0, np.int64)
+    was, now = old["thickness"], new["thickness"]
+    with np.errstate(invalid="ignore"):
+        bad = new["summary"]["thin"] & (~old["summary"]["thin"] | (now < was - tolerance))
     rows = np.flatnonzero(bad)
     if not len(rows):
         return np.zeros(0, np.int64)
-    far = new["far"][rows] if new["summary"] is not None else np.zeros(0, np.int64)
+    far = new["far"][rows]
     rows = np.unique(np.concatenate([rows, far[far >= 0]]))
     hold = np.zeros(len(current.vertices), bool)
-    hold[np.asarray(current.faces, np.int64)[rows].ravel()] = True
-    graph, _ = _adjacency(current)
-    hold |= (graph @ hold.astype(np.float64)) > 0      # and their neighbours, which lean on them
-    return np.flatnonzero(hold)
+    faces = np.asarray(current.faces, np.int64)
+    hold[faces[rows].ravel()] = True
+    return np.flatnonzero(_with_neighbours(faces, hold))
 
 
 def _state(mesh, limit):
@@ -726,15 +755,18 @@ def thicken(mesh, min_wall_mm: float, max_passes: int = 6, most_mm=None) -> tupl
             trial = trial_state = None
             _lighten(current)
             MEM.let_go()
+            held |= _settle(faces, np.asarray(current.vertices, np.float64), move, scale)
+            if not np.any(move):
+                break
             trial = trimesh.Trimesh(vertices=np.asarray(current.vertices) + move * scale,
                                     faces=faces, process=False)
             trial_state = _state(trial, limit)
-            if not _turned_over(current, trial) and _no_worse(trial_state, state, tolerance):
+            if _no_worse(trial_state, state, tolerance):
                 accepted = (trial, trial_state)
                 break
             # First hold still the places that object and keep the rest; only when that
             # has not been enough is the whole pass made smaller.
-            hold = _harmed(current, trial, trial_state, state, tolerance) if attempt < MAX_HOLDS else ()
+            hold = _harmed(current, trial_state, state, tolerance) if attempt < MAX_HOLDS else ()
             if len(hold) and np.any(move[hold]):
                 move[hold] = 0.0
                 held[hold] = True

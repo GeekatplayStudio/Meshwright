@@ -20,6 +20,12 @@ from engine import wall_thickness as W
 LIMIT = 0.8                  # two lines of a 0.4 mm nozzle — printers.profile()'s fragile_below_mm
 
 
+def _turned_over(before, after):
+    """How many faces point the other way, or have all but vanished, worked out apart from the engine."""
+    dot = np.einsum("ij,ij->i", before.triangles_cross, after.triangles_cross)
+    return int(((dot <= 0) & (before.area_faces > 0)).sum())
+
+
 def _without_array(report):
     return {k: v for k, v in report.items() if k != "thickness"}
 
@@ -297,7 +303,7 @@ def test_an_uneven_thin_shell_is_thickened_smoothly():
     shell = trimesh.util.concatenate([outer, inner])
 
     thicker, info = W.thicken(shell, LIMIT)
-    assert info["changed"] and W._turned_over(shell, thicker) == 0
+    assert info["changed"] and _turned_over(shell, thicker) == 0
     shift = thicker.vertices - shell.vertices
     edges = outer.edges_unique                                   # the outer surface, as seen
     step = np.linalg.norm(shift[edges[:, 0]] - shift[edges[:, 1]], axis=1)
@@ -324,7 +330,7 @@ def test_a_hollow_shell_with_a_0_3_mm_wall_is_thickened_and_stays_closed(shell):
     assert np.array_equal(thicker.faces, shell.faces)
     assert thicker.is_watertight and thicker.is_winding_consistent
     assert thicker.volume > shell.volume
-    assert W._turned_over(shell, thicker) == 0
+    assert _turned_over(shell, thicker) == 0
     after = W.measure(thicker, LIMIT)
     assert after["thinnest_mm"] >= LIMIT
     # Half the growth outward, half into the hollow.
@@ -342,7 +348,7 @@ def test_only_the_thin_side_of_an_off_centre_shell_moves_and_without_a_ledge(off
     edges = off_centre_shell.edges_unique
     shift = thicker.vertices - off_centre_shell.vertices
     assert np.linalg.norm(shift[edges[:, 0]] - shift[edges[:, 1]], axis=1).max() < 0.25 * moved.max()
-    assert W._turned_over(off_centre_shell, thicker) == 0
+    assert _turned_over(off_centre_shell, thicker) == 0
 
 
 def test_a_slot_between_two_thin_walls_is_left_open():
@@ -360,7 +366,7 @@ def test_a_slot_between_two_thin_walls_is_left_open():
     thicker, info = W.thicken(comb, LIMIT, most_mm=0)
     assert info["changed"] is True
     assert info["after"]["thinnest_mm"] >= LIMIT
-    assert W._turned_over(comb, thicker) == 0
+    assert _turned_over(comb, thicker) == 0
     slot_side = np.isclose(comb.vertices[:, 2], 0.2) | np.isclose(comb.vertices[:, 2], 0.4)
     assert np.array_equal(thicker.vertices[slot_side], comb.vertices[slot_side])
 
@@ -404,7 +410,7 @@ def test_a_wall_still_thin_after_the_last_pass_is_reported():
 
 
 def test_a_pass_that_would_turn_faces_over_is_refused_and_the_original_kept(plate, monkeypatch):
-    monkeypatch.setattr(W, "_turned_over", lambda before, after: 1)
+    monkeypatch.setattr(W, "_turned_faces", lambda faces, before, after: np.ones(len(faces), bool))
     same, info = W.thicken(plate, LIMIT)
     assert info["changed"] is False
     assert np.array_equal(same.vertices, plate.vertices)
@@ -418,3 +424,40 @@ def test_thickening_keeps_per_face_colours_where_they_were(plate):
     plate.visual.face_colors = colours
     thicker, _ = W.thicken(plate, LIMIT)
     assert np.array_equal(thicker.visual.face_colors, colours)
+
+
+def test_faces_are_settled_by_looking_only_beside_what_was_held():
+    """Points pushed past their neighbours are held still, the rest keep their move, and the look narrows."""
+    flat = trimesh.creation.box((40, 40, 1)).subdivide_to_size(1.2)
+    vertices, faces = np.asarray(flat.vertices), np.asarray(flat.faces, np.int64)
+    move = np.tile([0.0, 0.0, 0.05], (len(vertices), 1))
+    rogue = np.flatnonzero((np.abs(vertices[:, :2]) < 15).all(axis=1) & (vertices[:, 2] > 0.4))[::25]
+    move[rogue, 0] = 4.0                                   # over the top of the points beside it
+    looked, whole = [], W._turned_faces
+
+    def watched(some, before, after):
+        looked.append(len(some))
+        return whole(some, before, after)
+
+    W._turned_faces = watched
+    try:
+        held = W._settle(faces, vertices, move, 1.0)
+    finally:
+        W._turned_faces = whole
+    after = trimesh.Trimesh(vertices + move, faces, process=False)
+    assert _turned_over(flat, after) == 0
+    assert held[rogue].all() and not move[held].any()
+    assert (move[~held] != 0).any(axis=1).all() and held.mean() < 0.5
+    assert looked[0] == len(faces) and all(n < len(faces) for n in looked[1:])
+
+
+def test_a_rough_shell_is_thickened_without_one_fold():
+    """Points a little out of line with their neighbours, as sculpted figures have them everywhere."""
+    ball = trimesh.creation.icosphere(subdivisions=4, radius=30.0)
+    rng = np.random.default_rng(3)
+    size = ball.edges_unique_length.mean()
+    v = np.vstack([ball.vertices, ball.vertices * (29.5 / 30.0)]) + rng.normal(0, 0.03 * size, (2 * len(ball.vertices), 3))
+    shell = trimesh.Trimesh(v, np.vstack([ball.faces, ball.faces[:, ::-1] + len(ball.vertices)]), process=False)
+    thicker, info = W.thicken(shell, LIMIT)
+    assert info["changed"] and info["after"]["thin_share"] < info["before"]["thin_share"]
+    assert _turned_over(shell, thicker) == 0 and thicker.is_watertight
