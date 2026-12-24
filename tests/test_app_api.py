@@ -54,6 +54,25 @@ def test_the_window_smooths_a_bumpy_model_and_undo_takes_it_back(tmp_path):
     assert api.undo()["state_id"] == opened["state_id"]
 
 
+def test_the_window_paints_an_area_and_smooths_only_it(tmp_path):
+    api = _api()
+    ball = trimesh.creation.icosphere(subdivisions=4, radius=10)
+    v = np.asarray(ball.vertices)
+    ball.vertices = v + v / 10 * np.random.default_rng(5).normal(0, 0.06, (len(v), 1))
+    opened = _load_mesh(api, ball, tmp_path)
+    before = np.array(api.svc.current.mesh.vertices)
+    area = api.smooth_area([[0, 0, 10]], 4.0, None, False)
+    assert area["success"] and area["count"] > 50 and area["shape"]["count"] == area["count"]
+    res = api.smooth_surface(0.8, True, True, False, area["faces"])
+    assert res["success"] and res["state_id"] == opened["state_id"] + 1
+    assert res["info"]["area_faces"] == area["count"]
+    inside = np.zeros(len(before), dtype=bool)
+    inside[api.svc.current.mesh.faces[area["faces"]].ravel()] = True
+    assert np.array_equal(api.svc.current.mesh.vertices[~inside], before[~inside])
+    assert not api.smooth_area(None, 0, [10 ** 6], False)["success"]
+    assert api.undo()["state_id"] == opened["state_id"]
+
+
 def test_shells_listed_and_removed(tmp_path):
     api = _api()
     a = trimesh.creation.box(extents=[10, 10, 10])

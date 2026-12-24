@@ -1445,22 +1445,70 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             res["info"] = info
             return res
 
+    def _smooth_faces(self, st, faces) -> np.ndarray:
+        """`faces` as sorted, distinct face numbers of this model; none is refused."""
+        picked = np.asarray(V.index_list(faces, "faces", len(st.mesh.faces)), dtype=np.int64)
+        if not len(picked):
+            raise V.ValidationError(_t("smooth.no_faces"))
+        return picked
+
+    def smooth_area(self, points=None, radius=0.0, faces=None, erase=False) -> dict:
+        """
+        The area Smooth is to keep to, as the brush paints it: `faces` (what is painted
+        so far, or None) with the faces within `radius` of the stroke `points` (model
+        coordinates, as the colour brush sends them) added, or taken away with `erase`.
+        Changes nothing on the model. Answers the area's `faces`, their `count`, and its
+        `shape` for the window to draw over the model (material_areas.shape).
+        """
+        from engine import material_areas
+
+        with self.lock:
+            st = self._require()
+            count = len(st.mesh.faces)
+            mask = np.zeros(count, dtype=bool)
+            if faces is not None:
+                mask[np.asarray(V.index_list(faces, "faces", count), dtype=np.int64)] = True
+            if points is not None:
+                points = self._points(points)
+                size = float(np.asarray(st.mesh.extents, dtype=np.float64).max())
+                radius = float(V.number(radius, "radius", 0.0, size, size * 0.02)) or size * 0.02
+                tree = self._centres(st)
+                stroke = np.zeros(count, dtype=bool)
+                for hit in tree.query_ball_point(points, r=radius, workers=-1):
+                    stroke[hit] = True
+                # A brush smaller than the triangle under it still takes that triangle.
+                stroke[tree.query(points, k=1, workers=-1)[1]] = True
+                mask = mask & ~stroke if V.boolean(erase) else mask | stroke
+            picked = np.nonzero(mask)[0]
+            shape = (material_areas.shape(material_areas._used_only(st.mesh.vertices, st.mesh.faces[picked]))
+                     if len(picked) else None)
+            return {"success": True, "state_id": st.id, "faces": picked.tolist(), "count": len(picked),
+                    "shape": shape}
+
     def smooth(self, strength=0.5, keep_sharp=True, keep_borders=True, sharp_angle_deg=40.0,
-               force=False) -> dict:
+               force=False, faces=None) -> dict:
         """
         Even out a bumpy surface (engine/mesh_smooth.py). `strength` 0.01..1. The model
         keeps its size and volume; only corners move, so faces, their order, texture
         coordinates, colours and paint stay exactly as they were. `info` says how far the
         surface moved (`max_mm`, `mean_mm`, `relative_pct`). Undo takes it back.
+        `faces` (face numbers) smooths only that area: it fades out towards the area's
+        edge, and nothing outside it moves.
         """
         with self.lock:
             st = self._require()
             amount = V.number(strength, "strength", 0.01, 1.0, 0.5)
             angle = V.number(sharp_angle_deg, "sharp_angle_deg", 5.0, 170.0, 40.0)
             sharp, borders = V.boolean(keep_sharp, True), V.boolean(keep_borders, True)
-            with self._job("smooth", _t("job.smooth", share=_pct_int(round(amount * 100)))):
-                smoothed, info = smooth_mesh(st.mesh, strength=amount, keep_sharp=sharp, sharp_angle_deg=angle,
-                                             keep_borders=borders, log=self.log)
+            area = None if faces is None else self._smooth_faces(st, faces)
+            job = (_t("job.smooth", share=_pct_int(round(amount * 100))) if area is None else
+                   _t("job.smooth_area", share=_pct_int(round(amount * 100)), faces=i18n.number(len(area))))
+            with self._job("smooth", job):
+                try:
+                    smoothed, info = smooth_mesh(st.mesh, strength=amount, keep_sharp=sharp, sharp_angle_deg=angle,
+                                                 keep_borders=borders, faces=area, log=self.log)
+                except ValueError as exc:
+                    raise ServiceError(str(exc)) from exc
             self.log(_t("log.smoothed", max=_plain(info["max_mm"]), mean=_plain(info["mean_mm"])), "ok")
             # Same faces in the same order: the texture layout belongs to the new corners as it is.
             res = self._commit(smoothed, "smooth", info, force=V.boolean(force), uv=st.uv)

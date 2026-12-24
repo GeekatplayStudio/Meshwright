@@ -70,6 +70,11 @@ triangles fixed along a detail's edge, and raised or carved details coloured in 
   edges stay where they are unless you untick them, and the texture and painted colours stay where
   they were: only the corners move, across the surface. The line under the button says how far the
   surface moved; Undo takes it back. For AI assistants: `smooth` (124 tools).
+- **Smooth only a painted area.** Press *Paint an area* on the Smooth card and paint the lumpy part
+  with the same brush as filament colours and fur; *Smooth the painted area* then changes that area
+  alone. It fades out towards the area's edge so no step shows, and the rest of the model does not
+  move at all. The area stays through Undo and Redo, so it can be smoothed again. For AI assistants:
+  `smooth(faces=[...])`, and `smooth_area` finds the faces round a point (125 tools).
 - **Fix stray colours** (colour card, *Follow the shape*). A texture's colour edge rarely sits on the
   model's edge: purple triangles creep up the sides of a grey letter, grey teeth stick out onto the flat
   purple. Set how many triangles together count as a stray patch (20 to start) and press *Fix stray

@@ -8,6 +8,13 @@
  * colours stay where they were. The line under the button says how far the surface
  * moved, and stays only while that result is the one on screen. Undo takes it back.
  *
+ * To smooth only part of the model, the person paints it with the viewer's brush (the one
+ * the colour and fur cards paint with). Each stroke goes to smooth_area, which answers
+ * the faces painted so far and their outline, drawn over the model. Smooth then sends
+ * those faces, and the engine changes that area alone, fading out towards its edge. The
+ * area belongs to the model as it was painted and as Smooth left it (the same faces);
+ * any other change of the model clears it.
+ *
  * The rules and the words are in `logic`, apart from the page, so they can be tested
  * (tests/test_smooth_logic.cjs).
  *
@@ -54,15 +61,131 @@
             if (info.volume_change_pct == null || !Number.isFinite(change)) return moved;
             return `${moved} · ${t('app.smooth.volume', { change: pct(logic.mm(Math.abs(change))) })}`;
         },
+        /* The faces to send: the painted area, or null (the whole model) when none is painted. */
+        faces(area) {
+            return area && Array.isArray(area.faces) && area.faces.length ? area.faces.slice() : null;
+        },
+        /* The line under the brush: how big the painted area is, or that there is none. */
+        areaLine(area) {
+            const n = logic.faces(area) ? area.faces.length : 0;
+            if (!n) return t('smooth.area_none');
+            const faces = window.meshwrightI18n ? window.meshwrightI18n.number(n) : String(n);
+            return t('smooth.area_count', { count: n, faces });
+        },
+        /* Which model, and which state of it, an answer is about: a tab's states are numbered
+           on their own, so the number alone could be another model's. */
+        key(res) {
+            return res && res.state_id != null ? `${res.tab_id == null ? '' : res.tab_id}:${res.state_id}` : null;
+        },
+        /* Whether a painted area still fits the model as `key` has it: the state it was
+           painted on, or one Smooth made from it (the same faces, in the same order). */
+        fits(area, key) {
+            return !!area && key != null && area.states.includes(key);
+        },
+        /* The brush size, a share of the model's largest side, as the colour brush has it. */
+        brushSize(value) {
+            const v = Number(value);
+            return Number.isFinite(v) && v > 0 ? Math.min(15, Math.max(0.5, v)) : 2;
+        },
     };
 
     let busy = false;
     let lineState = null;          // the state the line under the button describes
+    // The painted area: {faces, states (where it fits), shape (its outline)}, or null.
+    let area = null;
+    let shown = false;             // its outline is on the model
+    let painting = false;
+    let current = null;            // logic.key of the model on screen
+    let drawnFor = null;           // the key the outline was drawn for
+    let size = 2;
+    try { size = logic.brushSize(localStorage.getItem('meshwright.smoothBrushSize')); } catch (e) { /* no storage */ }
+
+    const viewer = () => window.viewer || null;
+    function radius() {
+        const s = viewer()?.modelSize?.() || 0;
+        const colour = window.meshwrightColour?.logic;
+        return colour?.brushRadius ? colour.brushRadius(size, s) : s * size / 100;
+    }
+    const mine = () => !!viewer()?.brush && viewer().brush.onStroke === stroke;
 
     function updateButton() {
         const ready = !!app().hasModel && !!api();
         $('btnSmooth').disabled = busy || !ready;
         $('sliderSmooth').disabled = !ready;
+        // Another brush (colour, fur) took the viewer's: this one is not painting any more.
+        if (painting && !mine()) painting = false;
+        $('btnSmoothPaint').disabled = busy || !ready;
+        $('btnSmoothPaint').textContent = t(painting ? 'smooth.area_stop' : 'smooth.area_paint');
+        $('btnSmoothPaint').setAttribute('aria-pressed', String(painting));
+        $('btnSmoothClear').disabled = busy || !logic.faces(area);
+        $('smoothArea').textContent = logic.areaLine(area);
+        $('btnSmooth').textContent = t(logic.faces(area) ? 'smooth.go_area' : 'smooth.go');
+    }
+
+    function showArea() {
+        const v = viewer();
+        if (!v?.showArea || !area?.shape) return;
+        shown = v.showArea(area.shape, () => { shown = false; });
+    }
+
+    function hideArea() {
+        if (shown && viewer()?.hideParts) viewer().hideParts();
+        shown = false;
+    }
+
+    function clearArea() {
+        hideArea();
+        area = null;
+        updateButton();
+    }
+
+    function stopPainting() {
+        if (mine()) viewer().setBrush(null);
+        painting = false;
+        updateButton();
+    }
+
+    function startPainting() {
+        const v = viewer();
+        if (!v?.setBrush || !(radius() > 0)) return;
+        // The viewer has one brush: the colour and fur cards' buttons must stop saying Stop painting.
+        window.meshwrightColour?.stopBrush?.();
+        window.meshwrightFur?.stopBrush?.();
+        v.setBrush({ mode: 'paint', radius: radius(), colour: '#22d3ee', onStroke: stroke });
+        painting = true;
+        if (app().setStatus) app().setStatus(t('app.smooth.painting'), 'ok', 6000);
+        if (area && !shown) showArea();
+        updateButton();
+    }
+
+    /* One stroke of the brush: the engine adds its faces to the area (or rubs them out). */
+    async function stroke(points) {
+        const before = current;
+        try {
+            const res = await api().smooth_area(points, radius(), logic.faces(area), $('chkSmoothErase').checked);
+            viewer()?.clearBrushTrail?.();
+            if (!res || !res.success) {
+                if (app().setStatus) app().setStatus(t('app.smooth.area_failed', { error: (res && res.error) || '?' }), 'error', 6000);
+                return;
+            }
+            const key = logic.key(res);
+            if (key !== before || key !== current) return;           // the model changed meanwhile
+            const states = area && logic.fits(area, key) ? area.states : [key];
+            area = res.count ? { faces: res.faces, states, shape: res.shape } : null;
+            drawnFor = key;
+            if (area) showArea(); else hideArea();
+        } catch (e) {
+            viewer()?.clearBrushTrail?.();
+            if (app().setStatus) app().setStatus(t('app.smooth.area_failed', { error: e && e.message ? e.message : e }), 'error', 6000);
+        }
+        updateButton();
+    }
+
+    function setSize(value) {
+        size = logic.brushSize(value);
+        $('smoothBrushSize').value = size;
+        $('smoothBrushSizeValue').textContent = `${local(size)}%`;
+        if (mine()) viewer().setBrush({ radius: radius() });
     }
 
     function showValue() {
@@ -77,7 +200,30 @@
             $('smoothResult').textContent = '';
             lineState = null;
         }
+        current = logic.key(res);
+        if (area && !logic.fits(area, current)) {
+            // Another shape, another model, or none: its faces may be other faces now.
+            if (current != null && app().setStatus) app().setStatus(t('app.smooth.area_gone'), 'ok', 5000);
+            clearArea();
+        } else if (area && drawnFor !== current) {
+            redraw();
+        }
+        if (!res && painting) stopPainting();
         updateButton();
+    }
+
+    /* The same faces, where they are now (after Smooth, Undo or Redo moved them). */
+    async function redraw() {
+        const key = current, faces = logic.faces(area);
+        if (!faces) return;
+        hideArea();
+        drawnFor = key;
+        try {
+            const res = await api().smooth_area(null, 0, faces, false);
+            if (!res || !res.success || logic.key(res) !== current || !area) return;
+            area.shape = res.shape;
+            showArea();
+        } catch (e) { /* the outline is only a guide: the faces are still the area */ }
     }
 
     async function smooth(force) {
@@ -86,9 +232,12 @@
         updateButton();
         const [strength, sharp, borders] = logic.request($('sliderSmooth').value, $('chkSmoothSharp').checked,
             $('chkSmoothBorders').checked);
+        const faces = logic.faces(area), painted = area;
         if (app().setStatus) app().setStatus(t('app.smooth.busy', { strength: $('smoothVal').textContent }));
         try {
-            const res = await api().smooth_surface(strength, sharp, borders, !!force);
+            const res = await api().smooth_surface(strength, sharp, borders, !!force, faces);
+            // Smoothing keeps the faces: the area fits what it made, before the window hears of it.
+            if (res && res.success && faces && painted === area) area.states.push(logic.key(res));
             if (res && res.stale) return;          // finished after its tab was left: tabs.js keeps it there
             // The guard refused it (a smoothed model with new problems): the app's dialog offers it anyway.
             if (res && !force && app().handleRejected && app().handleRejected(res, () => smooth(true))) return;
@@ -114,9 +263,21 @@
         if (!$('cardSmooth')) return;
         $('sliderSmooth').addEventListener('input', showValue);
         $('btnSmooth').addEventListener('click', () => smooth(false));
+        $('btnSmoothPaint').addEventListener('click', () => (painting && mine() ? stopPainting() : startPainting()));
+        $('btnSmoothClear').addEventListener('click', clearArea);
+        $('smoothBrushSize').addEventListener('input', () => setSize($('smoothBrushSize').value));
+        $('smoothBrushSize').addEventListener('change', () => {
+            try { localStorage.setItem('meshwright.smoothBrushSize', String(size)); } catch (e) { /* no storage */ }
+        });
+        // Shut, the card puts its brush and its outline away; open again, the outline comes back.
+        $('smoothFold')?.addEventListener('toggle', () => {
+            if ($('smoothFold').open) { if (area) showArea(); } else { stopPainting(); hideArea(); }
+        });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && painting && mine()) stopPainting(); });
+        setSize(size);
         showValue();
         updateButton();
     });
 
-    window.meshwrightSmooth = { logic, refresh };
+    window.meshwrightSmooth = { logic, refresh, stopBrush: stopPainting };
 })();

@@ -3646,6 +3646,7 @@
         if (!bridge('brush_colours')) { showError(MISSING()); return; }
         // The viewer has one brush: the fur card's button must stop saying Stop painting.
         if (window.meshwrightFur && window.meshwrightFur.stopBrush) window.meshwrightFur.stopBrush();
+        if (window.meshwrightSmooth && window.meshwrightSmooth.stopBrush) window.meshwrightSmooth.stopBrush();
         showError('');
         stopPick();
         brushOn = true;
@@ -3903,6 +3904,7 @@
         // The viewer has one brush: painting, here or in the fur card, stops first.
         stopPaintBrush();
         if (window.meshwrightFur && window.meshwrightFur.stopBrush) window.meshwrightFur.stopBrush();
+        if (window.meshwrightSmooth && window.meshwrightSmooth.stopBrush) window.meshwrightSmooth.stopBrush();
         showError('');
         pickOn = true;
         // The details have to be on screen to be clicked, over any piece colours.

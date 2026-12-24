@@ -63,6 +63,7 @@ A good order of work:
    (a file made in cm, m or inches) or set_size,
    check_walls + thicken_walls, check_printer for one machine.
    A bumpy or rippled surface: smooth (strength 0.01..1; it does not shrink the model).
+   Only one part of it: smooth_area (the faces round a point), then smooth(faces=...).
 4. For a lighter model: simplify (by fraction) or retopologize (to a face count); rebake=true keeps the texture.
 5. For multi-colour printing: colour_info, reduce_colours, then recolour / merge_colours / set_filament_colour.
    To print a textured model in many colours by mixing cyan, magenta, yellow, white and black:
@@ -680,13 +681,24 @@ async def fix_slivers(ctx: Context, min_angle_deg: float = 1.0, force: bool = Fa
 
 @mcp.tool(**_hints("Smooth the surface", **EDIT))
 async def smooth(ctx: Context, strength: float = 0.5, keep_sharp: bool = True, keep_borders: bool = True,
-                 sharp_angle_deg: float = 40.0, force: bool = False) -> str:
+                 sharp_angle_deg: float = 40.0, force: bool = False, faces: list[int] | None = None) -> str:
     """Even out a bumpy surface without shrinking it. strength 0.01..1 (1 = strongest). keep_sharp keeps
     edges sharper than sharp_angle_deg degrees; keep_borders holds open edges still. Only corners move, so
     texture and colours stay where they were. info.max_mm / mean_mm say how far the surface moved; undo
-    takes it back."""
-    return await _run(ctx, service.smooth, strength, keep_sharp, keep_borders, sharp_angle_deg, force,
+    takes it back. faces (face numbers, e.g. from smooth_area) smooths only that area: it fades out towards
+    the area's edge and nothing outside it moves; info.area_faces says how many faces it had."""
+    return await _run(ctx, service.smooth, strength, keep_sharp, keep_borders, sharp_angle_deg, force, faces,
                       heavy="smooth")
+
+
+@mcp.tool(**_hints("Find the faces of an area to smooth", **LOOK))
+async def smooth_area(points: list[list[float]], radius: float, ctx: Context) -> str:
+    """The face numbers within radius of points ([[x, y, z], ...], the model's own coordinates and units,
+    as its bounds are reported), for smooth(faces=...). Changes nothing. Answers faces and count."""
+    def pick():
+        # The window's outline of the area is geometry: of no use to an assistant.
+        return {k: v for k, v in service.smooth_area(points, radius).items() if k != "shape"}
+    return await _run(ctx, pick)
 
 
 @mcp.tool(**_hints("Simplify", **EDIT))

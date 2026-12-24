@@ -32,7 +32,7 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
     names = {t.name for t in tools.tools}
     assert names >= {
         "inspect_file", "load_model", "load_demo", "close_model", "analyze", "snapshot", "list_printers",
-        "check_printer", "check_walls", "measure_ring", "colour_info", "states", "repair", "fix_slivers", "smooth",
+        "check_printer", "check_walls", "measure_ring", "colour_info", "states", "repair", "fix_slivers", "smooth", "smooth_area",
         "simplify", "retopologize", "remove_shells", "keep_shells", "merge_shells", "simplify_shells",
         "move_shells", "rotate", "set_size", "thicken_walls", "fix_ring", "unwrap_uvs", "make_textures",
         "reload_textures", "reduce_colours", "colours_from_picture", "recolour", "set_filament_colour", "add_filament",
@@ -50,7 +50,7 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
     for tool in tools.tools:
         assert tool.description and tool.annotations is not None, tool.name
     # docs/MCP.md and the README give this count; change them with it.
-    assert len(tools.tools) == 124
+    assert len(tools.tools) == 125
     looks = {t.name for t in tools.tools if t.annotations.read_only_hint}
     assert {"analyze", "snapshot", "check_printer", "check_walls", "colour_info", "states"} <= looks
     assert "list_fur" in looks and not looks & {"add_fur", "remove_fur"}
@@ -58,6 +58,7 @@ def test_every_engine_feature_an_assistant_needs_is_a_tool():
     assert "fur_preview" in looks and "export_fur" not in looks
     assert "material_preview" in looks and "export_materials" not in looks
     assert not looks & {"repair", "export_model", "thicken_walls", "close_model", "smooth"}
+    assert "smooth_area" in looks
 
 
 def test_an_assistant_can_show_a_saved_model_in_the_persons_window(tmp_path):
@@ -139,6 +140,30 @@ def test_an_assistant_can_smooth_a_bumpy_surface_and_undo_it(tmp_path):
         assert back["success"] and back["state_id"] == opened["state_id"]
         strongest = await _json(client, "smooth", {"strength": 5})        # clamped to 1, as every number is
         assert strongest["success"] and strongest["info"]["strength"] == 1.0
+
+    _session(work)
+
+
+def test_an_assistant_can_name_faces_and_smooth_only_them(tmp_path):
+    import numpy as np
+    import trimesh
+    ball = trimesh.creation.icosphere(subdivisions=4, radius=10)
+    v = np.asarray(ball.vertices)
+    ball.vertices = v + v / 10 * np.random.default_rng(4).normal(0, 0.06, (len(v), 1))
+    ball.export(str(tmp_path / "bumpy.stl"))
+
+    async def work(client):
+        opened = await _json(client, "load_model", {"path": str(tmp_path / "bumpy.stl")})
+        assert opened["success"]
+        area = await _json(client, "smooth_area", {"points": [[0, 0, 10]], "radius": 4})
+        assert area["success"] and area["count"] == len(area["faces"]) > 50
+        assert "shape" not in area and area["state_id"] == opened["state_id"]
+        smoothed = await _json(client, "smooth", {"strength": 0.8, "faces": area["faces"]})
+        assert smoothed["success"] and smoothed["state_id"] == opened["state_id"] + 1
+        assert smoothed["info"]["area_faces"] == area["count"] and smoothed["info"]["max_mm"] > 0
+        assert smoothed["info"]["moved_vertices"] <= smoothed["info"]["area_vertices"] < len(ball.vertices) / 4
+        refused = await _json(client, "smooth", {"faces": [10 ** 6]})
+        assert not refused["success"] and "faces" in refused["error"]
 
     _session(work)
 

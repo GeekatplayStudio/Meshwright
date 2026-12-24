@@ -27,6 +27,12 @@ Four things decide how it is done:
     `keep_borders`) every corner of an open border do not move at all.
   * **No new folds.** Where moving the corners would turn a face over against the faces round
     it, they stay where they were.
+  * **Only an area, when one is given.** With `faces`, only the corners of those faces move,
+    and not all of them equally: a corner on the area's edge stays where it is, and how much a
+    corner is smoothed grows with its distance from that edge (along the surface) until, a
+    `FADE` share of the way to the area's middle, it is smoothed in full. So no step shows at
+    the edge, and the rest of the model does not move at all. What shrinking is left is put
+    back inside the area, in the same proportions.
 
 Written for Meshwright from the published description of the filter (G. Taubin,
 "A signal processing approach to fair surface design", SIGGRAPH 1995).
@@ -50,6 +56,10 @@ SHARP_ANGLE_DEG = 40.0
 # Averaging more widely (0.35) lost half of a cylinder's rim.
 FILTER_PASSES = 10
 FILTER_SIGMA = 0.2
+# Smoothing an area: how far in from its edge, as a share of the way to the corner furthest
+# from that edge, the smoothing reaches full strength. Half: an area painted with one dab of
+# the brush is smoothed in full in the inner half of the dab and fades out over the outer half.
+FADE = 0.5
 
 
 def passes_for(strength: float) -> int:
@@ -178,6 +188,42 @@ def _classify(mesh: trimesh.Trimesh, keep_sharp: bool, sharp_angle_deg: float, k
                                       "nonmanifold_edges": len(nonmanifold), "flipped_edges": len(flipped)}
 
 
+def area_weights(mesh: trimesh.Trimesh, faces) -> np.ndarray:
+    """
+    How much of the smoothing each corner gets when only the faces `faces` are smoothed:
+    0 outside the area and on its edge (a corner the area shares with a face outside it),
+    rising smoothly with the distance from that edge, measured along the area's own edges,
+    to 1 at `FADE` of the greatest such distance. An area with no edge (the whole of a
+    closed model) is 1 throughout.
+    """
+    from scipy.sparse import csgraph
+
+    f = np.asarray(mesh.faces, dtype=np.int64)
+    v = np.asarray(mesh.vertices, dtype=np.float64)
+    inside = np.zeros(len(f), dtype=bool)
+    inside[np.asarray(faces, dtype=np.int64)] = True
+    weight = np.zeros(len(v))
+    touched = np.zeros(len(v), dtype=bool)
+    touched[f[inside].ravel()] = True
+    edge = np.zeros(len(v), dtype=bool)
+    edge[f[~inside].ravel()] = True
+    edge &= touched
+    if not edge.any():
+        weight[touched] = 1.0
+        return weight
+    pairs = np.unique(np.sort(f[inside][:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1), axis=0)
+    length = np.linalg.norm(v[pairs[:, 0]] - v[pairs[:, 1]], axis=1)
+    length[length == 0] = 1e-300          # two corners in one place are still neighbours
+    graph = sp.csr_matrix((length, (pairs[:, 0], pairs[:, 1])), shape=(len(v), len(v)))
+    distance = csgraph.dijkstra(graph, directed=False, indices=np.nonzero(edge)[0], min_only=True)
+    distance[~touched | ~np.isfinite(distance)] = 0.0
+    reach = FADE * float(distance.max())
+    if reach <= 0:
+        return weight
+    x = np.clip(distance / reach, 0.0, 1.0)
+    return x * x * (3.0 - 2.0 * x)        # smoothstep: no kink where the fade begins or ends
+
+
 def _folded(v: np.ndarray, f: np.ndarray, corner: sp.csr_matrix) -> np.ndarray:
     """The faces that face away from the faces round them (all that share a corner)."""
     fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
@@ -196,14 +242,17 @@ def _roughness(v, normals, average, free) -> float:
 
 
 def smooth_mesh(mesh: trimesh.Trimesh, strength: float = 0.5, keep_sharp: bool = True,
-                sharp_angle_deg: float = SHARP_ANGLE_DEG, keep_borders: bool = True, log=None):
+                sharp_angle_deg: float = SHARP_ANGLE_DEG, keep_borders: bool = True, faces=None, log=None):
     """
     The mesh smoothed at `strength` (0..1), and what was done. Faces, their order and
-    the number of corners are unchanged; only corner positions move.
+    the number of corners are unchanged; only corner positions move. `faces` (indices)
+    smooths only that area, fading out towards its edge (see `area_weights`); None, the
+    whole model.
 
     The report gives how far the surface moved (`max_mm`, `mean_mm`, and `relative_pct`
     of the model's longest side), its volume before and after for a closed model, and
-    how bumpy it was before and after (`roughness_before_mm`, `roughness_after_mm`).
+    how bumpy it was before and after (`roughness_before_mm`, `roughness_after_mm`). For
+    an area, `area_faces` and `mean_mm` and the roughness are of the area alone.
     """
     log = log or (lambda *a, **k: None)
     v0 = np.asarray(mesh.vertices, dtype=np.float64)
@@ -213,6 +262,12 @@ def smooth_mesh(mesh: trimesh.Trimesh, strength: float = 0.5, keep_sharp: bool =
     count = len(v0)
     passes = passes_for(strength)
     kind, edges, lines, counts = _classify(mesh, keep_sharp, sharp_angle_deg, keep_borders)
+    weight = np.ones(count)
+    if faces is not None:
+        weight = area_weights(mesh, faces)
+        kind[weight <= 0] = 2
+        if (kind != 2).sum() == 0:
+            raise ValueError(i18n.t("engine.mesh_smooth.area_small"))
     free, on_line = kind == 0, kind == 1
     moving = kind != 2
 
@@ -255,6 +310,10 @@ def smooth_mesh(mesh: trimesh.Trimesh, strength: float = 0.5, keep_sharp: bool =
                 t /= tl[:, None]
                 step[li] = d - np.einsum("ij,ij->i", d, t)[:, None] * t
             v += factor * step
+    # An area fades out towards its edge by taking each corner only its share of the way. Weighting
+    # the passes instead does not fade: half the strength still takes nearly the whole bump out, and
+    # the change from bumpy to smooth came within two rings of triangles of the edge.
+    v = v0 + weight[:, None] * (v - v0)
 
     # Put back what shrinking is left, along the normals of the corners that moved. Among
     # uneven triangles a corner can be moved past its neighbours and fold a face over. Where
@@ -265,21 +324,24 @@ def smooth_mesh(mesh: trimesh.Trimesh, strength: float = 0.5, keep_sharp: bool =
     while True:
         v = np.where(moving[:, None], smoothed, v0)
         normals = _vertex_normals(v, f, corner)
+        # Each moving corner takes its share of what is put back as it took its share of the
+        # smoothing: all alike for the whole model, fading out towards an area's edge.
+        w = weight[moving]
         for _ in range(3 if moving.any() else 0):
             if closed and volume0:
                 area = _area(v, f)
                 if area <= 0:
                     break
                 # The share of the surface that can move carries the whole difference.
-                weight = np.linalg.norm(corner @ np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]),
-                                        axis=1) / 6.0
-                movable = float(weight[moving].sum()) or area
+                share = np.linalg.norm(corner @ np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]),
+                                       axis=1) / 6.0
+                movable = float((share[moving] * w).sum()) or area
                 # Inside out, the volume is negative and the normals point in: the sign of h
                 # follows both, so it still pushes the surface back to where it was.
                 h = (volume0 - _signed_volume(v, f)) / movable
             else:
-                h = -float(np.einsum("ij,ij->i", (v - v0)[moving], normals[moving]).mean())
-            v[moving] += h * normals[moving]
+                h = -float((w * np.einsum("ij,ij->i", (v - v0)[moving], normals[moving])).sum() / (w * w).sum())
+            v[moving] += h * w[:, None] * normals[moving]
             normals = _vertex_normals(v, f, corner)
         new = _folded(v, f, corner) & ~folded0
         if not new.any():
@@ -292,6 +354,11 @@ def smooth_mesh(mesh: trimesh.Trimesh, strength: float = 0.5, keep_sharp: bool =
 
     moved = np.linalg.norm(v - v0, axis=1)
     size = float(np.max(np.ptp(v0, axis=0))) or 1.0
+    # How far the area moved on average, not diluted by the rest of the model, which did not.
+    in_area = weight > 0
+    if faces is not None:
+        counts["area_faces"] = len(np.unique(np.asarray(faces, dtype=np.int64)))
+        counts["area_vertices"] = int(in_area.sum())
     out = mesh.copy()
     out.vertices = v
     volume1 = _signed_volume(v, f) if closed else None
@@ -301,7 +368,7 @@ def smooth_mesh(mesh: trimesh.Trimesh, strength: float = 0.5, keep_sharp: bool =
         "sharp_angle_deg": round(float(sharp_angle_deg), 2),
         "moved_vertices": int((moved > 1e-12).sum()), "held_vertices": int((~moving).sum()),
         "line_vertices": int(on_line.sum()), **counts,
-        "max_mm": round(float(moved.max()), 5), "mean_mm": round(float(moved.mean()), 5),
+        "max_mm": round(float(moved.max()), 5), "mean_mm": round(float(moved[in_area].mean()), 5),
         "relative_pct": round(100.0 * float(moved.max()) / size, 4),
         "roughness_before_mm": round(rough_before, 6),
         "roughness_after_mm": round(_roughness(v, normals, everyone, free), 6),

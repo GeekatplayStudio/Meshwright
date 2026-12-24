@@ -327,6 +327,26 @@ is strongest) and press **Smooth surface**.
 Smoothing does not close holes or fix broken edges: Repair first. A strong smooth softens fine detail
 such as engraved letters along with the bumps; if it went too far, Undo and try a lower strength.
 
+### Smooth only part of the model
+
+To smooth a lumpy cheek and leave the eyes and the lettering alone, paint the part first:
+
+1. Press **Paint an area** on the Smooth card and drag on the model. It is the same brush as in
+   *Filament colours* and *Fur and hair*: **Brush size** is a share of the model's largest side, a
+   ring shows it under the pointer, and a drag on empty space still turns the view. The painted part
+   shows in light blue. **Esc** or **Stop painting** puts the brush away.
+2. Tick **Rub out instead of painting** to take part of the area away again; **Clear area** takes all
+   of it away. The line under the brush says how many triangles are painted.
+3. Press **Smooth the painted area**. Only that area changes: the corners on its edge stay where
+   they are, and the smoothing fades in from there, reaching full strength about halfway to the middle
+   of the area, so no step shows where it ends. **The rest of the model does not move at all.**
+   A closed model still keeps its volume, made up inside the area.
+
+The area stays painted after smoothing, after Undo and after Redo, so you can smooth it again at
+another strength. Any other change of the model (Repair, Simplify, turning it) clears it, as its
+triangles may then be other triangles. An area so thin that every corner of it lies on its edge (a
+single line of triangles) cannot be smoothed: paint a wider one.
+
 ## Separate pieces
 
 Click a piece in the viewport to select it. **Shift-click** toggles pieces in the selection; click empty space to clear it. Selected pieces turn red and the list updates automatically. Drag to orbit as usual.

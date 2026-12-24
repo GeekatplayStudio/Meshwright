@@ -12,6 +12,7 @@ print(svc.current.analysis["verdict"])  # 'Repair required'
 svc.repair()                            # measured, verified, undoable
 svc.fix_slivers(min_angle_deg=1.0)
 svc.smooth(strength=0.5)              # even out bumps; keeps size, sharp edges and texture
+svc.smooth(0.5, faces=svc.smooth_area([[0, 0, 10]], 3.0)["faces"])   # only the faces round that point
 svc.retopo(20000, method="quadriflow")
 result = svc.export_model("miniature_print_ready.stl", "stl", scale_unit="mm", align_origin=True)
 for warning in result["result"]["warnings"]:
@@ -52,6 +53,8 @@ MeshService(log=None, autosave=True, progress=None)
 | `repair(strict_watertight=True, force=False)` | Result + `report` with `fixes`, `changes`, `passes` |
 | `fix_slivers(min_angle_deg=1.0, force=False)` | Result + `info` (`before`, `after`, `collapsed`, `flipped`, `skipped`) |
 | `smooth(strength=0.5, keep_sharp=True, keep_borders=True, sharp_angle_deg=40.0, force=False)` | Result + `info`: how far the surface moved (`max_mm`, `mean_mm`, `relative_pct` of the longest side), `passes`, `roughness_before_mm` / `roughness_after_mm`, `volume_before` / `volume_after` / `volume_change_pct` (None for an open model), `sharp_edges`, `border_edges`, `held_vertices`. Faces, texture coordinates, colours and paint are unchanged |
+| `smooth(..., faces=[...])` | Only those faces (numbers, 0 to faces - 1) are smoothed: the corners on the area's edge are held, the smoothing fades in from there (in full from `mesh_smooth.FADE`, half the way to the area's middle), nothing outside moves, and a closed model's volume is put back inside the area. `info` adds `area_faces` and `area_vertices`, and `mean_mm` is the area's. An empty list, or an area with every corner on its edge, is refused |
+| `smooth_area(points=None, radius=0, faces=None, erase=False)` | The faces within `radius` (model units) of `points` (model coordinates) added to `faces`, or with `erase` taken from them; changes nothing. Returns `faces`, `count` and `shape` (the area's outline, as `material_areas.shape` gives it, for the viewer) |
 | `simplify(keep_fraction=0.5, force=False)` | Result + `info` including `deviation` |
 | `retopo(target_faces, method="quadriflow", preserve_sharp=True, adaptive=True)` | Result + `info` |
 | `remove_shells(indices)` | Result for the remaining geometry |
