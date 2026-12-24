@@ -130,7 +130,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const SOURCE = fs.readFileSync(path.join(__dirname, '../ui/js/i18n.js'), 'utf8');
 
-function runInPage({ served = true, answer = null, ready = false } = {}) {
+function runInPage({ served = true, answer = null, ready = false, search = '', store = undefined, failing = 0 } = {}) {
+    const reloads = { count: 0 };
     const listeners = {};
     const asked = [];
     const win = { addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); } };
@@ -139,11 +140,11 @@ function runInPage({ served = true, answer = null, ready = false } = {}) {
     class XMLHttpRequest {
         open(method, url, async) { this.url = url; this.async = async; }
         send() {
-            if (!served) throw new Error('not served');
-            assert.equal(this.url, 'locales/en.json');
+            if (!served || failing-- > 0) throw new Error('not served');
+            assert.match(this.url, /^locales\/(en|ru)\.json$/);
             assert.equal(this.async, false, 'read before the next script runs');
             this.status = 200;
-            this.responseText = JSON.stringify(en);
+            this.responseText = JSON.stringify(this.url.includes('ru') ? ru : en);
         }
     }
     const tagged = fakeElement({ 'data-i18n': 'language.label' }, 'Language');
@@ -151,12 +152,12 @@ function runInPage({ served = true, answer = null, ready = false } = {}) {
     document.documentElement = fakeElement({ lang: 'en' });
     const timers = [];
     const context = vm.createContext({
-        window: win, document, XMLHttpRequest, console, Intl, Promise,
+        window: win, document, location: { search, reload: () => { reloads.count++; } }, sessionStorage: store, XMLHttpRequest, console, Intl, Promise,
         setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     });
     vm.runInContext(SOURCE, context);
     const start = () => { win.pywebview = { api: bridge }; for (const fn of listeners.pywebviewready || []) fn(); };
-    return { win, asked, tagged, start, timers, html: document.documentElement, i18n: win.meshwrightI18n };
+    return { win, reloads, asked, tagged, start, timers, html: document.documentElement, i18n: win.meshwrightI18n };
 }
 
 test('in the window: English at once, before the engine is ready', () => {
@@ -221,4 +222,39 @@ test('in the window: a failed call, or no engine, stays English and does not han
     missing.start();
     assert.equal(await missing.i18n.ready, 'ru');
     assert.equal(missing.i18n.t('common.close'), 'common.close', 'no English anywhere: the id');
+});
+
+test('in the window: the language in the page address is there before any other script, on the very first start', async () => {
+    const page = runInPage({ search: '?lang=ru', answer: { success: true, language: 'ru', catalogue: ru, fallback: en } });
+    assert.equal(page.win.t('language.label'), 'Язык', 'nothing kept, no answer yet');
+    assert.equal(page.tagged.textContent, 'Язык');
+    page.tagged.textContent = 'changed by a script';
+    page.start();
+    assert.equal(await page.i18n.ready, 'ru');
+    assert.equal(page.tagged.textContent, 'changed by a script', 'the answer is the same words: nothing is put back');
+
+    assert.equal(runInPage({ search: '?lang=en' }).win.t('language.label'), 'Language');
+    assert.equal(runInPage({ search: '?lang=../../x' }).win.t('language.label'), 'Language', 'only a language id');
+});
+
+test('in the window: words that could not be read are asked for again, then the page is read again once', async () => {
+    const memory = new Map();
+    const store = { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
+    const answer = { success: true, language: 'ru', catalogue: ru, fallback: en };
+
+    const slow = runInPage({ search: '?lang=ru', failing: 2, store, answer });
+    assert.equal(slow.win.t('language.label'), 'Язык', 'the third try');
+    slow.start();
+    await slow.i18n.ready;
+    assert.equal(slow.reloads.count, 0);
+
+    const never = runInPage({ search: '?lang=ru', served: false, store, answer });
+    never.start();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(never.reloads.count, 1);
+
+    const again = runInPage({ search: '?lang=ru', served: false, store, answer });
+    again.start();
+    assert.equal(await again.i18n.ready, 'ru', 'never a second time');
+    assert.equal(again.reloads.count, 0);
 });

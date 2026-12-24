@@ -2486,6 +2486,12 @@ def _forget_stale_page_cache(storage: str, ui_dir: str) -> bool:
 PAGE_PORTS = range(42001, 42011)
 
 
+def _page_url(ui_dir: str) -> str:
+    """The window's page, told its language in its address: its scripts write their text long
+    before they can ask the engine, and the first start has no words kept from the last one."""
+    return os.path.join(ui_dir, "index.html") + "?lang=" + _i18n.language()
+
+
 def _page_port(ports=PAGE_PORTS) -> int | None:
     """
     The first port in `ports` nothing is listening on (None: let pywebview choose).
@@ -2536,7 +2542,7 @@ def main(open_paths=()):
 
     window = webview.create_window(
         title='Meshwright™ Studio — Geekatplay Studio',
-        url=os.path.join(ui_dir, 'index.html'),
+        url=_page_url(ui_dir),
         js_api=api,
         width=1380,
         height=860,

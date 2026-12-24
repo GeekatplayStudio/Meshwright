@@ -129,7 +129,8 @@
 
     /* The language and its words, kept in the page's storage for the next start: the
        engine answers only once pywebview is ready, and the scripts write their text long
-       before that. With this they write it in the right language from the first moment.
+       before that. The page's address says the language too (told, below) and comes first;
+       these serve a page opened without it.
        set_language's answer brings the next start's words, so a change is right at once. */
     const KEPT = 'mw.i18n';
     function kept() {
@@ -148,25 +149,42 @@
 
     const api = { t, number, mm, percent, pluralForm, language, has, choices, setCatalogue, applyStatic, remember, ready: null };
 
+    /* The language the engine put in the page's address (app.py _page_url): index.html?lang=ru.
+       Null when the page was opened some other way. */
+    function told() {
+        const found = /[?&]lang=([a-z]{2,3})(?:&|$)/.exec(typeof location !== 'undefined' ? location.search || '' : '');
+        return found ? found[1] : null;
+    }
+
     /* English, from the page's own folder, before anything else runs: the scripts after
        this one can say things at once, long before pywebview is ready. A small file from
        the local server, read in a moment; without it (the page opened some other way)
        English comes with the engine's answer, and until then t() gives the ids. */
-    function readEnglish() {
+    function readWords(lang) {
         if (typeof XMLHttpRequest === 'undefined') return null;
-        try {
-            const xhr = new XMLHttpRequest();
-            xhr.open('GET', 'locales/en.json', false);
-            xhr.send(null);
-            if ((xhr.status === 200 || xhr.status === 0) && xhr.responseText) return JSON.parse(xhr.responseText);
-        } catch { /* not served: the engine's answer brings it */ }
+        // Seen once, on a computer nearly out of memory: both files failed at the first start
+        // and were there a moment later. The window then showed ids, so it asks again.
+        for (let tries = 0; tries < 3; tries++) {
+            try {
+                const xhr = new XMLHttpRequest();
+                xhr.open('GET', `locales/${lang}.json`, false);
+                xhr.send(null);
+                if ((xhr.status === 200 || xhr.status === 0) && xhr.responseText) return JSON.parse(xhr.responseText);
+                if (xhr.status === 404) break;
+            } catch { /* not served: the engine's answer brings it */ }
+        }
         return null;
     }
 
     if (typeof window !== 'undefined') {
-        const base = readEnglish();
+        const base = readWords(EN);
         if (base) setCatalogue(EN, base);
-        const before = typeof localStorage !== 'undefined' ? kept() : null;
+        // The language in the page's address decides, read fresh from its file: right on the
+        // very first start, and after an update. The kept words serve when it is not there.
+        const lang = told();
+        const words = lang && lang !== EN ? readWords(lang) : null;
+        const before = words ? { language: lang, catalogue: words }
+            : lang === EN || typeof localStorage === 'undefined' ? null : kept();
         if (before && before.language !== EN) {
             setCatalogue(before.language, before.catalogue, base || {});
             if (typeof document !== 'undefined' && document.documentElement) {
@@ -176,6 +194,14 @@
                 applyStatic(document);
             }
         }
+        // True the first time only in this window's life, so a page can never reload for ever.
+        const onceMore = () => {
+            try {
+                if (typeof location === 'undefined' || sessionStorage.getItem(KEPT)) return false;
+                sessionStorage.setItem(KEPT, '1');
+                return true;
+            } catch { return false; }
+        };
         let settle;
         api.ready = new Promise((resolve) => { settle = resolve; });
         let asked = false;
@@ -189,6 +215,12 @@
                     const fallback = res.fallback && Object.keys(res.fallback).length ? res.fallback : base;
                     setCatalogue(res.language, res.catalogue, fallback);
                     remember(res.language, res.catalogue);
+                    if (((!base && !before) || (lang && lang !== EN && !before)) && onceMore()) {
+                        // The words' own file could not be read, so the scripts have written ids (or
+                        // English) by now: read the page again, once.
+                        location.reload();
+                        return;
+                    }
                     if (before && before.language !== EN && state.language === EN && typeof location !== 'undefined') {
                         // Kept words of another language, but this start is in English (Windows
                         // changed language under "Same as Windows"): the page has its English back

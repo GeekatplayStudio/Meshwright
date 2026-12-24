@@ -44,6 +44,18 @@ OPERATIONS = {
     "cut_to_fit": "Cut to fit the printer", "lay_out": "Laid out on the plate", "thicken_walls": "Thickened walls",
     "hollow": "Hollowed", "plinth": "Added a plinth", "weld_pieces": "Welded pieces", "reduce_colours": "Painted with filaments",
     "full_colour": "Made full colour", "split_figure": "Split the figure", "make_cuts": "Made the drawn cuts", "revert": "Went back to the file as opened",
+    "simplify": "Simplified", "set_size": "Resized", "add_plinth": "Added a plinth",
+    "add_drain": "Added a drain hole", "remove_shells": "Removed pieces", "move_pieces": "Moved pieces",
+    "merge_pieces": "Merged pieces", "optimize_pieces": "Simplified pieces", "recover": "Recovered",
+    "fix_ring": "Fixed the ring", "unwrap_uv": "Unwrapped for textures", "auto_unwrap": "Unwrapped for textures",
+    "refine_for_colour": "Split large triangles for colour",
+    "colours_from_picture": "Took the colours from a picture", "filament_colour": "Changed a filament's colour",
+    "add_filament": "Added a filament", "clear_colours": "Removed the filament colours",
+    "fill_colours": "Filled an area with colour", "brush_colours": "Painted with the brush",
+    "recolour": "Changed one colour for another", "tidy_colours": "Tidied the colours", "merge_colours": "Merged colours",
+    "colour_details": "Coloured the details", "fix_stray_colours": "Fixed stray colours",
+    "leave_detail": "Left a detail out", "add_detail": "Coloured a detail", "apply_fur": "Changed the fur",
+    "original": "As opened",
 }
 SEVERITY_WORD = {"critical": "Must fix", "warning": "Should fix", "info": "Note"}
 

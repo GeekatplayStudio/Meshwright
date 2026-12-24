@@ -194,7 +194,7 @@
                 return b;
             };
             box.replaceChildren(...(list.length ? [chip(0, '', t('fur.any_colour'), t('fur.any_colour_tip'))] : []),
-                ...list.map(e => chip(Number(e.slot), e.hex, e.name, t('fur.filament_tip', { slot: e.slot, name: colourWord(e.name) }))),
+                ...list.map(e => chip(Number(e.slot), e.hex, colourWord(e.name), t('fur.filament_tip', { slot: e.slot, name: colourWord(e.name) }))),
                 ...(slot === -1 ? [chip(-1, '', t('fur.side.assistant'), t('fur.assistant_tip'))] : []));
             box.dataset.sig = sig;
         }

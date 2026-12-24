@@ -47,6 +47,8 @@ triangles fixed along a detail's edge, and raised or carved details coloured in 
   Strands are placed about 50 times faster.
 - A new spike area starts as a thick coat: 40 strands per cm², 0.8 mm roots, nearly even placement,
   varied lengths and leaning up, instead of 10 thick spikes per cm² scattered at random.
+- **Undo and Redo say what they took back** in words, such as *Painted with filaments*, instead of the
+  engine's own name for it. The checkup report names every change in words too.
 
 ## [2.31.0] - 2026-12-23
 

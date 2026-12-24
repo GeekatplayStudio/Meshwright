@@ -536,7 +536,7 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .nav { position: absolute; top: 12px; right: 12px; z-index: 3; width: var(--nav-w); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 #compass { width: 72px; height: 72px; border-radius: 50%; background: rgba(23,25,28,.75); border: 1px solid var(--line); }
 .views { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: rgba(23,25,28,.9); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px; }
-.views button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 10px; padding: 3px 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.views button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 10px; padding: 3px 2px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
 .views button:hover { color: var(--text); background: var(--bg-3); }
 .card h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; }
 .card h2 .links { display: flex; gap: 12px; }
