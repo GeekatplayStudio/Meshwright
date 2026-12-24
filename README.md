@@ -9,7 +9,7 @@
 **Mesh analysis, repair, texturing and STL preparation for 3D printing**
 by [Geekatplay Studio](https://www.geekatplay.com) · Vladimir Chopine
 
-[![Version](https://img.shields.io/badge/version-2.31.0-6ea8fe.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.32.0-6ea8fe.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-d9a441.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://python.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-6ea8fe.svg)](#quick-start)
@@ -530,6 +530,10 @@ he turns round from wherever he happens to be standing.
 #### See what it costs your computer
 
 A thin **Resources** tab on the left edge, under the top bar, turns green, amber or red with how hard Meshwright is working your computer, and its tooltip says why and what helps. Click it and a panel slides out — the 3D view moves over, nothing is covered — with Meshwright's processor, memory (RAM), graphics card (GPU) and graphics memory (VRAM) use and a one-minute graph of each, the same figures for the whole computer, and the open model's faces, vertices and roughly how much memory it holds. Where Windows does not report graphics use (Remote Desktop, some older drivers) it says so instead of showing zero. Measuring costs a few milliseconds a second and stops when nothing is looking.
+
+#### English or Russian
+
+The window, its messages, and the filament guide come in English and Russian (по-русски). Meshwright follows the language of Windows; **About → Language** changes it from the next start.
 
 #### Keeps itself up to date
 

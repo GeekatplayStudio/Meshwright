@@ -2015,6 +2015,15 @@ When Meshwright starts again it tells you whether the update worked.
 **Automatically check for updates** switch. With the switch off, Meshwright never asks GitHub on its
 own; the button still works.
 
+## Language
+
+Meshwright speaks English and Russian. It starts in the language Windows uses, and in English when
+Windows uses any other language. To choose yourself, open **About** and pick one under **Language**:
+the new language is used the next time Meshwright starts.
+
+Some words stay in English on purpose: the names of filaments, printers and slicers, and the text
+inside the files you export for a slicer. This guide is in English only.
+
 ## Safety
 
 Every change creates a **numbered state**, shown in the top bar.

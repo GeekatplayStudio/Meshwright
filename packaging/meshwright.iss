@@ -79,8 +79,18 @@ VersionInfoProductName={#ProductName}
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
+[CustomMessages]
+english.DesktopIcon=Create a &desktop shortcut
+english.Shortcuts=Shortcuts:
+english.InstallingWebView2=Installing the Microsoft Edge WebView2 runtime (needed to draw Meshwright's window)...
+english.StartProgram=Start {#ProductName}
+russian.DesktopIcon=Создать &ярлык на рабочем столе
+russian.Shortcuts=Ярлыки:
+russian.InstallingWebView2=Устанавливается Microsoft Edge WebView2 (нужен, чтобы показывать окно Meshwright)...
+russian.StartProgram=Запустить {#ProductName}
+
 [Tasks]
-Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Shortcuts}"
 
 [Files]
 Source: "..\dist\Meshwright\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -95,10 +105,10 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Run]
 #ifexist WebView2Setup
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; \
-  StatusMsg: "Installing the Microsoft Edge WebView2 runtime (needed to draw Meshwright's window)..."; \
+  StatusMsg: "{cm:InstallingWebView2}"; \
   Check: NeedsWebView2; Flags: waituntilterminated
 #endif
-Filename: "{app}\{#AppExe}"; Description: "Start {#ProductName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "{cm:StartProgram}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; Only what is certainly disposable. The crash-recovery snapshots in sessions\ can be the

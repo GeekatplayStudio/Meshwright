@@ -4,9 +4,11 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
-**Fur that looks like fur: hair all round the shape, five times as many strands, strands that stand
-up, and fuzzy skin you can turn up. And colours that follow the shape: stray triangles fixed along a
-detail's edge, and raised or carved details coloured in one step.**
+## [2.32.0] - 2026-12-24
+
+**Meshwright™ Studio speaks Russian. Fur looks like fur: hair all round the shape, five times as many
+strands, strands that stand up, and fuzzy skin you can turn up. And colours follow the shape: stray
+triangles fixed along a detail's edge, and raised or carved details coloured in one step.**
 
 ### Added
 - **Fix stray colours** (colour card, *Follow the shape*). A texture's colour edge rarely sits on the
