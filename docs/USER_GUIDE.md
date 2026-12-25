@@ -785,7 +785,7 @@ example *cut into 4 parts (2 side to side × 2 front to back)*.
   Pieces that touch or sit inside each other (an eye in a head) stay together as one part.
   It also works on any model made of several pieces, not only one you cut.
 
-Both are one Undo step each. To keep the parts apart in your slicer, export **3MF** with **Each
+Both are one Undo step each. To keep the parts apart in your slicer, export **3MF** (or use **Open in slicer**) with **Each
 part its own object** ticked (it shows when the model has more than one piece): each part arrives
 as an object of its own.
 
@@ -796,7 +796,14 @@ printer and filaments you already have set up in the slicer. (A single file with
 would have to be a slicer project, and opening one replaces your printer and filament settings
 with the ones inside it, so Meshwright does not make one.) If parts have been moved off their
 plates since, or you save with a different **Model made in** setting, they are saved together in
-one file instead, and Meshwright says why. **Open in slicer** always sends one file.
+one file instead, and Meshwright says why. **Open in slicer** always sends one file; with the box
+ticked, each part is its own object in that file.
+
+When every piece of the model touches another (the hair, body and clothes of a figure), there are
+no parts to keep apart on the plate, so the box saves **each piece as an object where it is**, and
+Meshwright says so. If your slicer then asks whether to load them as one object with several parts,
+answer **Yes**, or it moves each piece down to the plate. A model of more than 64 such pieces is
+saved as one object; remove or join the small pieces first in **Separate pieces**.
 
 The cuts follow the model as it stands now: turn it first if it would fit better lying down.
 Parts are told apart by the boxes round them, so the two halves of a slanted cut, whose boxes

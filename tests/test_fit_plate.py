@@ -529,3 +529,46 @@ def test_a_model_in_one_piece_is_cut_as_before():
     # The grid where it stood, each cut opening a 5 mm gap.
     _, lows, _ = svc._parts(svc.current)
     assert sorted(map(tuple, lows.round(6))) == [(-250, -150, 0), (-250, 5, 0), (5, -150, 0), (5, 5, 0)]
+
+
+def _stacked(count=2):
+    """Boxes one on another, each a piece of its own: their boxes touch, so one part to lay out."""
+    boxes = [trimesh.creation.box(extents=(20, 20, 10), transform=trimesh.transformations.translation_matrix((0, 0, 10 * k)))
+             for k in range(count)]
+    svc = MeshService(autosave=False)
+    svc._commit(trimesh.util.concatenate(boxes), "init", guard=False)
+    return svc
+
+
+def test_pieces_that_touch_are_still_saved_as_objects_and_it_says_so(tmp_path):
+    svc = _stacked(3)
+    out = tmp_path / "stack.3mf"
+    res = svc.export_model(str(out), "3mf", parts=True)["result"]
+    assert res["parts"] == 3
+    assert "touch each other" in res["parts_note"] and "answer Yes" in res["parts_note"]
+    assert "plates_note" not in res
+    text = zipfile.ZipFile(out).read("3D/3dmodel.model").decode()
+    assert text.count("<object ") == 3
+    again = MeshService(autosave=False)
+    again.load(str(out))
+    assert len(again.current.mesh.faces) == len(svc.current.mesh.faces)
+    # Unticked, nothing changes: one object and no note.
+    res = svc.export_model(str(tmp_path / "plain.3mf"), "3mf")["result"]
+    assert "parts" not in res and "parts_note" not in res
+
+
+def test_too_many_touching_pieces_are_one_object_with_the_reason(tmp_path):
+    from engine import service as S
+
+    svc = _stacked(S.MAX_PIECE_OBJECTS + 1)
+    out = tmp_path / "crumbs.3mf"
+    res = svc.export_model(str(out), "3mf", parts=True)["result"]
+    assert "parts" not in res
+    assert str(S.MAX_PIECE_OBJECTS) in res["parts_note"] and "one object" in res["parts_note"]
+    assert zipfile.ZipFile(out).read("3D/3dmodel.model").decode().count("<object ") == 1
+
+
+def test_one_piece_ticked_says_it_is_one_object(tmp_path):
+    svc = _stacked(1)
+    res = svc.export_model(str(tmp_path / "one.3mf"), "3mf", parts=True)["result"]
+    assert "parts" not in res and "one piece" in res["parts_note"]

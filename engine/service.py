@@ -59,6 +59,9 @@ FUR_KEEPING = frozenset({"repair", "fix_slivers", "simplify", "retopo", "refine_
 # as that plate's 3MF: corners land within a rounding of the layout's edges. The layout
 # itself keeps half its spacing (at least 0.5 mm) clear at every edge.
 PLATE_SLACK_MM = 0.01
+# "Each part its own object" on a model whose pieces all touch saves each piece as an
+# object, up to this many: past it they are crumbs of a scan, not parts someone made.
+MAX_PIECE_OBJECTS = 64
 # Said when "Each part its own object" is saved after the parts have left the plates
 # Lay out on plates put them on.
 PLATES_MOVED_NOTE = ("The parts have been moved off the plates Lay out on the plate put them on, so they were "
@@ -2386,11 +2389,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             raise ServiceError(i18n.t("engine.fit_plate.no_printer_or_size"), code=FP.NO_PRINTER)
         return profile
 
-    def _parts(self, st):
+    def _parts(self, st, grouped=True):
         """
         The model's parts: its pieces grouped where their boxes touch (fit_plate.groups).
         Returns (lists of face numbers, one per part; the lowest corner of each part;
-        the highest).
+        the highest). `grouped` False: every piece on its own, touching or not.
         """
         from engine import fit_plate as FP
 
@@ -2423,8 +2426,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         corners = vertices[faces if order is None else faces[order]]
         lows = np.minimum.reduceat(corners.min(axis=1), starts, axis=0)
         highs = np.maximum.reduceat(corners.max(axis=1), starts, axis=0)
-        found = FP.groups(lows, highs)
-        if st.part_of is not None and len(st.part_of) == len(faces):
+        found = FP.groups(lows, highs) if grouped else [[i] for i in range(len(starts))]
+        if grouped and st.part_of is not None and len(st.part_of) == len(faces):
             # Split off by a cut through one place: never grouped back with what it was cut from.
             label = np.asarray(st.part_of)[starts if order is None else order[starts]]
             found = sorted((sorted(int(i) for i in np.flatnonzero(label == lab)[g])
@@ -2838,14 +2841,27 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if st.fur:
                 self.log(_t("log.no_fur_in_file"), "warn")
             unit = V.choice(scale_unit, "scale_unit", ("mm", "cm", "in"), "mm")
-            objects = plates = None
+            objects = plates = parts_note = None
+            one_file = getattr(self, "_one_file", False)     # Open in slicer: never plate by plate
             if V.boolean(parts, False):
                 if fmt != "3mf":
                     raise ServiceError(_t("export.parts_3mf"))
                 objects, lows, highs = self._parts(st)
                 if len(objects) < 2:
-                    objects = None                       # one part: an ordinary 3MF
-                else:
+                    # Its pieces all touch, so they are one part to lay out. The person
+                    # still asked for objects: each piece where it is, while they are few
+                    # enough to be parts and not crumbs. Otherwise an ordinary 3MF, said.
+                    objects = self._parts(st, grouped=False)[0]
+                    if 2 <= len(objects) <= MAX_PIECE_OBJECTS:
+                        parts_note = _t("export.pieces_touch", count=len(objects), n=len(objects))
+                    else:
+                        if len(objects) > MAX_PIECE_OBJECTS:
+                            parts_note = _t("export.pieces_many", count=len(objects),
+                                            n=i18n.number(len(objects)), most=MAX_PIECE_OBJECTS)
+                        else:
+                            parts_note = _t("export.one_piece")
+                        objects = None
+                elif not one_file:
                     plates = self._plates_of(st, lows, highs, UNIT_MM[unit])
             if fmt == QUAD_FORMAT:
                 return self._export_quads(st, V.output_path(path, ".obj"), unit, V.boolean(align_origin, True))
@@ -2871,7 +2887,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             if plates is not None and max(plates) > 0:
                 return self._export_plates(st, p, unit, V.boolean(align_origin, True), objects, plates, painted)
             moved_off = None
-            if objects is not None and plates is None:
+            if objects is not None and plates is None and parts_note is None and not one_file:
                 where = self._plate_layout(st)
                 if where is not None:
                     moved_off = _t("plates.moved")
@@ -2921,7 +2937,11 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                         faces=i18n.number(res['face_count'])), "ok")
             if objects is not None:
                 res["parts"] = len(objects)
-                self.log(_t("log.objects", count=len(objects), n=len(objects)), "ok")
+                if parts_note is None:
+                    self.log(_t("log.objects", count=len(objects), n=len(objects)), "ok")
+            if parts_note:
+                res["parts_note"] = parts_note
+                self.log(parts_note, "info")
             if moved_off:
                 res["plates_note"] = moved_off
                 self.log(moved_off, "warn")
@@ -3767,7 +3787,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         return {"success": True, "slicers": S.find()}
 
     def open_in_slicer(self, slicer_id: str, scale_unit: str = "mm", align_origin: bool = True,
-                       full=None) -> dict:
+                       full=None, parts=False) -> dict:
         """
         Save a copy of the model for a slicer and start that slicer with it.
 
@@ -3781,7 +3801,8 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
         filaments, white or black under each colour where they can be, and the default
         heights. The copy goes in Meshwright's own "For slicer" folder, cleared after
         two weeks: saving the project is the slicer's job, and Export file is there for
-        a copy to keep.
+        a copy to keep. `parts`: each part its own object, as `export_model` does it,
+        in one file (a 3MF only; a full-colour paint and an STL go as one object).
         """
         from engine import slicers as S
 
@@ -3803,7 +3824,7 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                     full_colour = self._full_for_slicer(slicer, path, scale_unit, full)
                     saved = {"result": None}
                 else:
-                    saved = self.export_model(path, fmt, scale_unit, align_origin)
+                    saved = self._export_for_slicer(path, fmt, scale_unit, align_origin, parts)
             finally:
                 self.remember_saves = remembering
             try:
@@ -3831,6 +3852,20 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
                 out["colour_note"] = _t("slicer.unpainted", slicer=slicer['name'])
                 self.log(out["colour_note"], "warn")
             return out
+
+    def _export_for_slicer(self, path, fmt, scale_unit, align_origin, parts) -> dict:
+        """
+        The copy Open in slicer sends (the lock is held). With `parts` each part is its
+        own object, all in the one file a slicer is started with: parts laid out over
+        several plates are not saved plate by plate here (open_in_slicer says so).
+        """
+        if not (V.boolean(parts, False) and fmt == "3mf"):
+            return self.export_model(path, fmt, scale_unit, align_origin)
+        self._one_file = True
+        try:
+            return self.export_model(path, fmt, scale_unit, align_origin, parts=True)
+        finally:
+            self._one_file = False
 
     def _full_for_slicer(self, slicer, path, scale_unit, chosen) -> dict:
         """Write a full-colour paint for `slicer` (the lock is held): open_in_slicer's half of it."""

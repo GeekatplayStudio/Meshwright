@@ -175,3 +175,23 @@ def test_open_in_slicer_keeps_the_file_out_of_the_saved_list(tmp_path, fake_slic
     svc = MeshService(autosave=False)
     svc.load_demo()
     assert svc.open_in_slicer("bambu")["success"] and remembered == [] and svc.remember_saves
+
+
+def test_open_in_slicer_sends_each_part_as_its_own_object_in_one_file(tmp_path, fake_slicers):
+    import zipfile
+
+    from tests.test_plate_files import _three_parts
+    svc = _three_parts()                       # laid out over two plates
+
+    def objects(path):
+        return zipfile.ZipFile(path).read("3D/3dmodel.model").decode().count("<object ")
+
+    plain = svc.open_in_slicer("bambu")
+    assert objects(plain["path"]) == 1 and "parts" not in plain["result"]
+    split = svc.open_in_slicer("bambu", parts=True)
+    # One file, the one the slicer is started with: never plate by plate here.
+    assert os.path.isfile(split["path"]) and objects(split["path"]) == 3
+    assert split["result"]["parts"] == 3 and "plates" not in split["result"]
+    assert "plates_note" in split              # and it still says the plates went in one file
+    resin = svc.open_in_slicer("chitubox", parts=True)
+    assert resin["path"].endswith(".stl")      # an STL has no objects: sent as ever

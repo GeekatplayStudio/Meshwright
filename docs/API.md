@@ -58,7 +58,7 @@ MeshService(log=None, autosave=True, progress=None)
 | `state_list()` | `[{id, operation, verdict, score, faces}, …]` |
 | `park(folder=None)` | Puts the whole model away on disk and lets go of its memory: `{folder, files, bytes, seconds}`. Anything that needs the model brings it back by itself |
 | `unpark()` | Brings a parked model back (undo and redo history included) and returns the result for its current state |
-| `export_model(path, export_format="stl", scale_unit="mm", align_origin=True)` | `{"result": {...}}` — format is stl, obj, ply, off, glb, gltf or 3mf |
+| `export_model(path, export_format="stl", scale_unit="mm", align_origin=True, parts=False)` | `{"result": {...}}` — format is stl, obj, ply, off, glb, gltf or 3mf. `parts` (3MF): each part its own object; `parts_note` when the pieces all touch |
 | `export_stl(path, scale_unit="mm", align_origin=True)` | The same, fixed to STL |
 | `report()` / `export_report(path)` | The full JSON report |
 | `snapshot(view="iso", size=768)` | `png_base64`: a picture of the model from front, back, left, right, top, bottom, iso or iso-back, in the colours it would print in. Changes nothing |

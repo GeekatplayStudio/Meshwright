@@ -160,7 +160,9 @@
             // A full-colour paint is saved for mixing, with the settings chosen under Export full colour.
             const colour = window.meshwrightColour;
             const full = colour && colour.fullForSlicer ? colour.fullForSlicer() : null;
-            const res = await fn(id, $('selUnit').value, $('chkAlign').checked, full);
+            // "Each part its own object" goes with it, as Export file sends it.
+            const parts = !!(app().exportParts && app().exportParts().send);
+            const res = await fn(id, $('selUnit').value, $('chkAlign').checked, full, parts);
             if (res && res.stale) return;      // finished after its tab was left: tabs.js says so
             if (!res || !res.success) {
                 showError((res && res.error) || t('slicer.open_failed', { name: slicer.name }));
@@ -181,6 +183,7 @@
             }
             if (res.result && app().exportWarnings) app().exportWarnings(res.result);
             if (app().platesNote) app().platesNote(res.plates_note || '');   // clears an earlier note too
+            if (app().partsNote) app().partsNote((res.result && res.result.parts_note) || '');
         } catch (e) {
             showError(t('slicer.open_failed_why', { name: slicer.name, why: e && e.message ? e.message : e }));
         } finally {

@@ -820,6 +820,13 @@ test('every element the card uses is on the page, and Fit your printer sits unde
     const app = fs.readFileSync(path.join(__dirname, '../ui/js/app.js'), 'utf8');
     assert.match(app, /if \(exportParts\(\)\.send\) args\.push\(true\);/, 'unticked, export is called exactly as before');
     assert.match(app, /api\(\)\.export_model_file\(\.\.\.args\)/);
+    // Open in slicer sends the same box, and both say what the engine said of the parts.
+    const slicer = fs.readFileSync(path.join(__dirname, '../ui/js/slicer.js'), 'utf8');
+    assert.match(slicer, /const parts = !!\(app\(\)\.exportParts && app\(\)\.exportParts\(\)\.send\);/);
+    assert.match(slicer, /fn\(id, \$\('selUnit'\)\.value, \$\('chkAlign'\)\.checked, full, parts\)/);
+    assert.match(slicer, /app\(\)\.partsNote\(\(res\.result && res\.result\.parts_note\) \|\| ''\)/);
+    assert.match(app, /exportParts: \(\) => exportParts\(\),/);
+    assert.match(app, /showPartsNote\(res\.result\.parts_note\);/);
 });
 
 test('snap pins and a ball joint: chosen, sent and described', () => {

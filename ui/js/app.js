@@ -1853,6 +1853,9 @@ document.addEventListener('DOMContentLoaded', () => {
         // The "check this before printing" toast for a saved copy (Open in slicer).
         exportWarnings: result => { if (result) showExportWarnings(result); },
         platesNote: note => { dismissToast('export-plates'); showPlatesNote(note); },
+        // "Each part its own object", as Export file has it now, and what the engine said of it.
+        exportParts: () => exportParts(),
+        partsNote: note => { dismissToast('export-parts'); showPartsNote(note); },
         // The "change rejected" dialog, offering to apply anyway through `retry`.
         handleRejected,
         // Take the piece colours off the model so another view (filament paint) can show.
@@ -2147,6 +2150,13 @@ document.addEventListener('DOMContentLoaded', () => {
         toast('export-plates', { kind: 'warn', title: window.t('app.export.plates'), body: String(note), sticky: true });
     }
 
+    /* What "Each part its own object" came to when the pieces all touch: each piece an
+       object where it is, or one object after all, and why. */
+    function showPartsNote(note) {
+        if (!note) return;
+        toast('export-parts', { kind: 'info', title: window.t('app.export.parts_title'), body: String(note), sticky: true });
+    }
+
     /* ---------- export ---------- */
     /* "Each part its own object": for 3MF, when the model is in more than one piece
        (the rule is cut.js's, next to Lay out on the plate, which leads here). */
@@ -2209,6 +2219,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (ask.ask) { offerColourExport(ask); return; }
         }
         dismissToast('export-plates');                     // a note about an earlier save
+        dismissToast('export-parts');
         setStatus(window.t('app.export.busy', { format: format.split('_')[0].toUpperCase() }));
         $('btnExport').disabled = true;
         try {
@@ -2233,6 +2244,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 setStatus(window.t('app.export.saved', { file: res.result.filename, mb: asSent(res.result.file_size_mb), parts }), 'ok', 4000);
             }
             showPlatesNote(res.result.plates_note);
+            showPartsNote(res.result.parts_note);
             showExportWarnings(res.result);
             // A picture of the whole layout would be wrong for one plate's file.
             if (window.meshwrightBrowser && plates.length < 2) window.meshwrightBrowser.pictureOfSaved(res.result.output_path);

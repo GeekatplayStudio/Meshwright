@@ -4,9 +4,24 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [2.32.2] - 2026-12-25
+
+**Each part its own object works on figures whose pieces touch, colour edges follow the shape's edges,
+mesh lines come in five colours, and Thicken walls is faster.**
+
 ### Added
 - **Choose the colour of the mesh lines.** With Wire on, five swatches appear beside it: white, grey,
   black, red and green. Grey lines on a grey or purple model were hard to see. The choice is remembered.
+
+### Fixed
+- **Each part its own object now does what it says on a figure.** When every piece of a model
+  touched another (hair, body, clothes), the box was shown but the 3MF arrived in the slicer as one
+  object, without a word. Now each piece is saved as its own object where it is, and Meshwright
+  tells you to answer Yes when the slicer asks to load them as one object with parts. A model of more
+  than 64 such pieces is still one object, and Meshwright says why.
+  ([#5](https://github.com/GeekatplayStudio/Meshwright/issues/5))
+- **Open in slicer honours Each part its own object.** It used to send one object whatever the box
+  said.
 
 ### Changed
 - **Fix stray colours puts colour edges on the shape's edges.** A texture rarely sits exactly on the
