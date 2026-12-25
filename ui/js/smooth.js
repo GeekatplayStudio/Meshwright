@@ -97,8 +97,13 @@
     let painting = false;
     let current = null;            // logic.key of the model on screen
     let drawnFor = null;           // the key the outline was drawn for
-    let size = 2;
-    try { size = logic.brushSize(localStorage.getItem('meshwright.smoothBrushSize')); } catch (e) { /* no storage */ }
+    let size = logic.brushSize(remembered());
+
+    /* The brush size of the last time, or null: a page without storage starts at the usual one. */
+    function remembered() {
+        try { return localStorage.getItem('meshwright.smoothBrushSize'); } catch { return null; }
+    }
+    const remember = value => { try { localStorage.setItem('meshwright.smoothBrushSize', value); } catch { return false; } return true; };
 
     const viewer = () => window.viewer || null;
     function radius() {
@@ -218,12 +223,22 @@
         if (!faces) return;
         hideArea();
         drawnFor = key;
+        let trouble;
         try {
             const res = await api().smooth_area(null, 0, faces, false);
-            if (!res || !res.success || logic.key(res) !== current || !area) return;
-            area.shape = res.shape;
-            showArea();
-        } catch (e) { /* the outline is only a guide: the faces are still the area */ }
+            if (res && res.success) {
+                if (logic.key(res) !== current || !area) return;
+                area.shape = res.shape;
+                showArea();
+                return;
+            }
+            if (res && res.stale) return;
+            trouble = res && res.error;
+        } catch (e) {
+            trouble = e && e.message ? e.message : e;
+        }
+        // The faces are still the area, and Smooth would change them: not drawn, it has to be said.
+        if (app().setStatus) app().setStatus(t('app.smooth.area_hidden', { error: trouble || '?' }), 'error', 6000);
     }
 
     async function smooth(force) {
@@ -266,9 +281,7 @@
         $('btnSmoothPaint').addEventListener('click', () => (painting && mine() ? stopPainting() : startPainting()));
         $('btnSmoothClear').addEventListener('click', clearArea);
         $('smoothBrushSize').addEventListener('input', () => setSize($('smoothBrushSize').value));
-        $('smoothBrushSize').addEventListener('change', () => {
-            try { localStorage.setItem('meshwright.smoothBrushSize', String(size)); } catch (e) { /* no storage */ }
-        });
+        $('smoothBrushSize').addEventListener('change', () => remember(String(size)));
         // Shut, the card puts its brush and its outline away; open again, the outline comes back.
         $('smoothFold')?.addEventListener('toggle', () => {
             if ($('smoothFold').open) { if (area) showArea(); } else { stopPainting(); hideArea(); }

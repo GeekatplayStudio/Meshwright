@@ -1144,6 +1144,7 @@
     "app.smooth.painting": "Painting the area to smooth: drag on the model, or on empty space to turn the view. Esc stops.",
     "app.smooth.area_failed": "Could not paint the area: {error}",
     "app.smooth.area_gone": "The model changed shape, so the painted area was cleared.",
+    "app.smooth.area_hidden": "The painted area could not be drawn on the model, but Smooth still changes it: {error}",
     "app.reduce.quadriflow": "Smart retopology",
     "app.reduce.quadric": "Decimating",
     "app.reduce.isotropic": "Uniform remeshing",

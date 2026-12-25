@@ -118,14 +118,15 @@ function card() {
             return { success: true, tab_id: 't1', state_id: state, info: { max_mm: 0.2, mean_mm: 0.05, relative_pct: 1 } };
         },
     } };
-    window.meshwright = { hasModel: true, setStatus() {}, showModel(res) { window.meshwrightSmooth.refresh(res); return true; } };
+    const said = [];
+    window.meshwright = { hasModel: true, setStatus(text) { said.push(text); }, showModel(res) { window.meshwrightSmooth.refresh(res); return true; } };
     const document = { getElementById: element, addEventListener(type, fn) { listeners[type] = fn; } };
     const page = vm.createContext({ window, document, console, setTimeout, localStorage: { getItem: () => null, setItem() {} } });
     vm.runInContext(source, page);
     listeners.DOMContentLoaded();
     window.meshwrightSmooth.refresh({ tab_id: 't1', state_id: 2 });
     const settle = () => new Promise(resolve => setTimeout(resolve, 0));
-    return { element, calls, viewer, listeners, window, settle };
+    return { element, calls, viewer, listeners, window, settle, said };
 }
 
 test('painting with the brush makes the area, Smooth sends it, and the area stays with the faces', async () => {
@@ -155,6 +156,26 @@ test('painting with the brush makes the area, Smooth sends it, and the area stay
     assert.equal(element('smoothArea').textContent, 'No area painted: Smooth evens out the whole model.');
     assert.equal(viewer.shown, null);
     assert.equal(element('btnSmooth').textContent, 'Smooth surface');
+});
+
+test('an area that cannot be drawn again is said, not left invisible', async () => {
+    const { element, viewer, window, settle, said } = card();
+    element('btnSmoothPaint').handlers.click();
+    await viewer.brush.onStroke([[0, 0, 10]]);
+    element('btnSmooth').handlers.click();
+    await settle(); await settle(); await settle();
+    for (const answer of [async () => ({ success: false, error: 'No memory' }), async () => { throw new Error('No memory'); }]) {
+        window.pywebview.api.smooth_area = answer;
+        window.meshwrightSmooth.refresh({ tab_id: 't1', state_id: 2 });          // Undo: the outline is fetched again
+        await settle(); await settle();
+        assert.equal(viewer.shown, null);
+        assert.match(said.at(-1), /No memory/);
+        said.length = 0;
+        window.pywebview.api.smooth_area = async () => ({ success: true, stale: true });
+        window.meshwrightSmooth.refresh({ tab_id: 't1', state_id: 3 });
+        await settle(); await settle();
+    }
+    assert.equal(element('smoothArea').textContent, 'Painted area: 3 faces. Smooth changes only this area.');
 });
 
 test('rubbing out, clearing, and the whole model when nothing is painted', async () => {
@@ -187,7 +208,7 @@ test('the area controls are in the page and in both languages', () => {
     for (const lang of ['en', 'ru']) {
         const words = JSON.parse(fs.readFileSync(path.join(root, `ui/locales/${lang}.json`), 'utf8'));
         for (const key of ['smooth.area_hint', 'smooth.area_paint', 'smooth.area_stop', 'smooth.area_count', 'smooth.go_area',
-            'app.smooth.painting', 'app.smooth.area_gone', 'engine.mesh_smooth.area_small', 'engine.service.smooth.no_faces']) {
+            'app.smooth.painting', 'app.smooth.area_gone', 'app.smooth.area_hidden', 'engine.mesh_smooth.area_small', 'engine.service.smooth.no_faces']) {
             assert.ok(words[key], `${lang}: ${key}`);
         }
     }
