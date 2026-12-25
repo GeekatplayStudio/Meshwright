@@ -5,6 +5,16 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Added
+- **Smooth** (under Repair). One button evens out the bumps and ripples of an AI-made surface, at a
+  strength you choose. The model does not shrink (a closed one keeps its volume), sharp edges and open
+  edges stay where they are unless you untick them, and the texture and painted colours stay where
+  they were: only the corners move, across the surface. The line under the button says how far the
+  surface moved; Undo takes it back. For AI assistants: `smooth` (124 tools).
+- **Smooth only a painted area.** Press *Paint an area* on the Smooth card and paint the lumpy part
+  with the same brush as filament colours and fur; *Smooth the painted area* then changes that area
+  alone. It fades out towards the area's edge so no step shows, and the rest of the model does not
+  move at all. The area stays through Undo and Redo, so it can be smoothed again. For AI assistants:
+  `smooth(faces=[...])`, and `smooth_area` finds the faces round a point (125 tools).
 - **Choose the colour of the mesh lines.** With Wire on, five swatches appear beside it: white, grey,
   black, red and green. Grey lines on a grey or purple model were hard to see. The choice is remembered.
 

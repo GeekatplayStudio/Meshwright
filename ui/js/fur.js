@@ -434,6 +434,7 @@
         if (painting()) { stop(); return; }
         if (!(brushRadius() > 0)) { note(t('fur.note.open_model')); return; }
         window.meshwrightColour?.stopBrush();
+        window.meshwrightSmooth?.stopBrush?.();
         window.viewer.setBrush({ mode: 'paint', radius: brushRadius(), colour: current().colour, onStroke: stroke });
         $('furBrush').textContent = t('fur.stop_painting');
         $('furBrush').setAttribute('aria-pressed', 'true');

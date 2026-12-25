@@ -446,6 +446,12 @@ select option { background-color: var(--bg-2); color: var(--text); }
 .weld-field > span:first-child { color: var(--muted); }
 .weld-field select { width: 100%; }
 .weld-field .hint { margin: 0; }
+/* Smoothing a painted area: the line that says what is painted takes the room beside its button. */
+#cardSmooth .check + .hint { margin-top: 10px; }
+#cardSmooth .colour-brush-size { margin: 10px 0 4px; }
+#cardSmooth .smooth-area { margin-top: 8px; }
+#cardSmooth .smooth-area .hint { flex: 1; width: auto; min-width: 0; }
+#cardSmooth .smooth-area .btn { flex: none; }
 .weld-field .check.weld-own { align-items: center; }
 .weld-field .check.weld-own input[type=radio] { margin-top: 0; }
 .weld-unit { color: var(--muted) !important; }

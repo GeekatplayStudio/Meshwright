@@ -1332,6 +1332,16 @@ class AppApi:
         return self.svc.fix_slivers(min_angle_deg, force)
 
     @_guarded
+    @_heavy("smooth")
+    def smooth_surface(self, strength: float = 0.5, keep_sharp: bool = True, keep_borders: bool = True,
+                       force: bool = False, faces=None) -> dict:
+        return self.svc.smooth(strength, keep_sharp, keep_borders, force=force, faces=faces)
+
+    @_guarded
+    def smooth_area(self, points=None, radius: float = 0.0, faces=None, erase: bool = False) -> dict:
+        return self.svc.smooth_area(points, radius, faces, erase)
+
+    @_guarded
     @_heavy("simplify")
     def reduce_mesh_quality(self, reduction_factor: float = 0.5, force: bool = False, rebake: bool = False) -> dict:
         return self.svc.simplify(reduction_factor, force, rebake)

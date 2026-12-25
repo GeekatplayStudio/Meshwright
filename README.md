@@ -44,6 +44,7 @@ Most "mesh repair" tools give you a spinner and a green tick. Meshwright tells y
 | Dense models | Freezes, or crashes | Viewport draws a simplified copy; **native crashes are contained, never fatal** |
 | Mistakes | Overwrites your model | Numbered states, **Ctrl+Z / Ctrl+Y**, explicit revert |
 | Crash | Work lost | Every change saved in the background; **every tab comes back on the next start**, with its undo history |
+| Bumpy AI surfaces | Smoothing that shrinks the model and smears the texture | **Smooth** at the strength you choose: the size kept, sharp edges and open edges kept, texture and colours where they were, and how far the surface moved; or **only the part you paint**, fading out at its edge while the rest does not move |
 | Reduction | One decimation slider | **QuadriFlow smart retopology**, uniform remesh, or quadric collapse — with measured surface deviation |
 | Export | "Here is your STL" | Seven formats, and it **says when the file is not a solid** — the shell that slices with no infill |
 | AI-generated rings | An oval nobody can wear | **Measured and corrected to a real finger size**, comfort-fit bore, edges softened |
@@ -652,7 +653,7 @@ the installed program is its own server:
 } }
 ```
 
-123 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
+125 tools cover everything the app does except drawing the Model pack's pictures and videos: open (or part of
 a scene, or several models at once, from a ZIP or a web link), check, **`snapshot`** (the assistant gets a picture of the model from any side), repair, simplify,
 retopologize, pieces, cutting, size, walls, overhangs and which way up to print, a plinth with a name, hollowing for resin, skins and an inside in filaments of their own, printer check and your own printers, a filament and resin guide, colour painting and mixing, textures, rings, undo, and saving in every
 format or as a model pack. Long steps report progress; two ready-made prompts walk through printing and

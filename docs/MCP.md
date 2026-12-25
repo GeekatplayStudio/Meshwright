@@ -56,7 +56,7 @@ and press **Add to Claude Desktop** again, so the assistant is given the new pat
 
 ## Tools
 
-123 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
+125 tools. Each is marked for the assistant as *looking* (changes nothing), *editing* (a new numbered state
 that `undo` takes back) or *saving* (writes a file).
 
 ### Opening and looking
@@ -103,6 +103,8 @@ that `undo` takes back) or *saving* (writes a file).
 | `repair` | `strict_watertight=true`, `force=false`, `voxel_pitch=0`, `max_passes=3` | Staged repair pipeline, verified afterwards. `voxel_pitch` is the cube size of the last-resort rebuild (0 = chosen for the model) |
 | `make_printable` | `printer_id`, `steps`, `fix_scale=false`, `longest_mm`, `material`, `infill_percent`, `price_per_kg`, `price_per_litre`, `slicer_id`, `holds` | Repair, size, walls, flat base, colours, print check and cost in order (`steps` picks some, always run in the order repair, scale, walls, orient, base, fit, hollow, colours, check, cost, slicer). `base` cuts a sliver (at most 2 mm) off the bottom of a filament model that only touches the bed, so it stands flat (see `check_base`). Run only when listed: `orient` turns the model the way up that needs the fewest supports; `fit` cuts a model too big for the printer into parts that fit and lays them out; `hollow` hollows it for resin; `slicer` opens it in a slicer of the printer's kind (`slicer_id` from `list_slicers`, else the first found). `colours` (run by default) paints a coloured model that is not painted yet with as many filaments as the printer holds (`holds`: as its owner set it; 0 for as sold); a paint already on the model stays. `slicer` does not open a model after a failed step, a size that looks wrong, or a check that found it too big. Each change is its own state, and each step reports `changes`, the presses of Undo it takes; reports each step's status and before/after. The size changes only with `fix_scale` (wrong units) or `longest_mm`. `flow.partway` is true when it was stopped between two passes of a step and kept what that step had done |
 | `fix_slivers` | `min_angle_deg=1.0`, `force=false` | Collapse needles, flip caps |
+| `smooth` | `strength=0.5`, `keep_sharp=true`, `keep_borders=true`, `sharp_angle_deg=40`, `force=false` | Even out a bumpy surface without shrinking it (strength 0.01–1). Only corners move, across the surface, so texture and colours stay; `info.max_mm` / `mean_mm` say how far the surface moved, `volume_change_pct` how much the volume changed. Undo takes it back. `faces` (face numbers) smooths only that area: it fades out towards the area's edge, nothing outside it moves, and `info.area_faces` says how many faces it had |
+| `smooth_area` | `points`, `radius` | *Looking.* The face numbers within `radius` of `points` (`[[x, y, z], ...]`, the model's own coordinates and units, as its bounds are reported), for `smooth(faces=...)`. Answers `faces` and `count` |
 | `simplify` | `keep_fraction=0.5`, `force`, `rebake` | Quadric decimation by ratio; `rebake` re-paints the texture onto a fresh layout |
 | `retopologize` | `target_faces`, `method="quadriflow"`, `preserve_sharp`, `adaptive`, `rebake` | Smart retopology to a face count; deviation measured both ways (`lost_pct` is detail that melted away) |
 | `remove_shells` / `keep_shells` | `indices` | Delete the listed pieces / keep only them (0 is the largest) |

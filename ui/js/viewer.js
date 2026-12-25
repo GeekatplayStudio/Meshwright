@@ -1975,6 +1975,26 @@ class ModelViewer {
         return true;
     }
 
+    /* The area Smooth keeps to (smooth.js), laid over the model in a see-through accent colour.
+       `shape`: {vertices, faces} (engine coordinates, base64), as material_areas.shape gives it.
+       It takes the parts' place, so whatever puts them away (another look, another shape) puts
+       it away too, and `onHidden` hears of it. Returns whether it is on screen. */
+    showArea(shape, onHidden) {
+        this.hideParts();
+        if (!this.mesh || !this.modelGroup || this.capture || !shape || !shape.faces) return false;
+        const geometry = ModelViewer.partGeometry(shape);
+        geometry.rotateX(-Math.PI / 2);
+        if (this.modelOffset) geometry.translate(this.modelOffset.x, this.modelOffset.y, this.modelOffset.z);
+        const group = new THREE.Group();
+        group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: linear(0x22d3ee), transparent: true,
+            opacity: 0.35, depthWrite: false, side: THREE.DoubleSide,
+            polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
+        this.parts = { group, onHidden };
+        this.modelGroup.add(group);
+        this.requestRender();
+        return true;
+    }
+
     /* The parts on screen in other colours, in the order they were given. Whether there were any. */
     colourParts(colours) {
         if (!this.parts) return false;

@@ -76,7 +76,7 @@
     // What a finished call was, in words, for the "finished in another tab" toast.
     // Calls not listed here finish silently unless they changed the model.
     const DOING = {
-        auto_fix_mesh: 'Repair', fix_sliver_faces: 'Fixing slivers', retopologize: 'Simplify',
+        auto_fix_mesh: 'Repair', fix_sliver_faces: 'Fixing slivers', smooth_surface: 'Smoothing', retopologize: 'Simplify',
         reduce_mesh_quality: 'Simplify', remove_shells: 'Removing pieces', merge_pieces: 'Merging pieces',
         optimize_pieces: 'Simplifying pieces', isolate_pieces: 'Keeping the chosen pieces',
         weld_pieces: 'Welding pieces', cut_plane: 'Cutting', cut_flat_bottom: 'Cutting a flat bottom',

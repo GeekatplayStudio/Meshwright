@@ -235,7 +235,7 @@ class HeavyGate:
 # retopology and Reduce by % are all the Simplify card. The English here is the key
 # set; what the person reads is engine.workspace.doing.<operation> (see _doing).
 _DOING = {
-    "load": "Opening", "repair": "Repair", "fix_slivers": "Fix slivers",
+    "load": "Opening", "repair": "Repair", "fix_slivers": "Fix slivers", "smooth": "Smooth",
     "simplify": "Simplify", "retopo": "Simplify", "optimize_pieces": "Simplify pieces",
     "merge_pieces": "Merge pieces", "thicken_walls": "Thicken walls", "wall_check": "Wall check",
     "printability": "Print check", "reduce_colours": "Colour reduction", "colours_from_picture": "Colours from a picture",
