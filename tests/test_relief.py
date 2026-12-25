@@ -211,7 +211,10 @@ def test_fix_stray_colours_is_one_undo_step(painted_plate):
     svc, purple, grey = painted_plate
     before = svc.current.paint["slots"].copy()
     result = svc.fix_stray_colours(max_faces=20)
-    assert result["success"] and result["stray"]["sides"] > 0
+    assert result["success"] and result["stray"]["moved"] > 0
+    found = svc._relief(svc.current, R.STEEP_DEG)
+    block = found.segment[_face_at(svc.current.mesh, 22, 22)]
+    assert (svc.current.paint["slots"][found.segment == block] == grey).all()      # sides and all
     assert svc.fix_stray_colours(max_faces=20).get("unchanged")
     svc.undo()
     assert (svc.current.paint["slots"] == before).all()
@@ -377,3 +380,66 @@ def test_without_following_the_shape_through_the_service(painted_plate):
     svc, purple, grey = painted_plate
     result = svc.fix_stray_colours(max_faces=20, follow_shape=False)
     assert result["success"]
+
+
+# ---------------------------------------------------------------------------- colour edges onto the shape's edges
+def _shifted_paint(mesh, shift):
+    """The block's grey as a texture lying `shift` mm off to +x: on the plate beside it, short of its other side."""
+    centres = mesh.triangles_center
+    slots = np.full(len(mesh.faces), PURPLE, dtype=np.uint8)
+    grey = ((centres[:, 0] > RAISED[0] + shift) & (centres[:, 0] < RAISED[1] + shift)
+            & (centres[:, 1] > RAISED[2]) & (centres[:, 1] < RAISED[3]))
+    slots[grey] = GREY
+    return slots
+
+
+def test_a_colour_lying_off_its_detail_is_moved_onto_it(plate):
+    mesh, found = plate
+    slots = _shifted_paint(mesh, 2.0)
+    centres = mesh.triangles_center
+    fixed, stats = R.snap_to_shape(mesh.vertices, mesh.faces, mesh.face_adjacency, slots, found)
+    block = np.isin(found.segment, [found.segment[_face_at(mesh, 22, 22)], found.segment[_face_at(mesh, 32, 32)]])
+    assert (fixed[block] == GREY).all()                       # tops and sides, the strip that was purple too
+    assert (fixed[~block & ~found.wall] == PURPLE).all()      # the strip of grey out on the plate is gone
+    assert stats["moved"] == int((fixed != slots).sum()) > 0
+
+
+def test_sides_off_leaves_a_side_to_what_the_texture_gave_it(plate):
+    mesh, found = plate
+    slots = _painted_plate(mesh, found)                       # grey tops, purple sides
+    with_sides, _ = R.snap_to_shape(mesh.vertices, mesh.faces, mesh.face_adjacency, slots, found, sides=True)
+    block = found.segment == found.segment[_face_at(mesh, 22, 22)]
+    assert (with_sides[block] == GREY).all()
+    without, _ = R.snap_to_shape(mesh.vertices, mesh.faces, mesh.face_adjacency, slots, found, sides=False)
+    assert (without[block & found.wall] == PURPLE).all()
+
+
+def test_a_colour_edge_with_no_crease_near_stays_where_it_is(plate):
+    mesh, found = plate
+    slots = np.full(len(mesh.faces), PURPLE, dtype=np.uint8)
+    centres = mesh.triangles_center
+    slots[centres[:, 1] > 60] = GREY                          # straight across the plate, far from block and pit
+    slots[_face_at(mesh, 8, 70)] = PURPLE                     # and one face of the other colour out on the flat
+    fixed, stats = R.snap_to_shape(mesh.vertices, mesh.faces, mesh.face_adjacency, slots, found)
+    assert (fixed == slots).all() and stats["moved"] == 0
+
+
+def test_a_thin_detail_does_not_lose_its_colour():
+    mesh = plate_with(60, [(20, 40, 29, 31, 2.0)])            # a ridge two cells wide
+    found = R.analyse(mesh.vertices, mesh.faces, mesh.face_adjacency)
+    ridge = found.segment == found.segment[_face_at(mesh, 30, 30)]
+    assert found.kind[found.segment[_face_at(mesh, 30, 30)]] == 1
+    slots = np.full(len(mesh.faces), PURPLE, dtype=np.uint8)
+    slots[ridge & ~found.wall] = GREY
+    fixed, stats = R.snap_to_shape(mesh.vertices, mesh.faces, mesh.face_adjacency, slots, found, reach=30.0)
+    assert (fixed[ridge & ~found.wall] == GREY).all()
+
+
+def test_snapping_needs_neither_the_shape_nor_two_colours():
+    mesh = relief_plate()
+    slots = _shifted_paint(mesh, 2.0)
+    fixed, stats = R.snap_to_shape(mesh.vertices, mesh.faces, mesh.face_adjacency, slots)
+    assert stats["moved"] > 0 and fixed[_face_at(mesh, 45.5, 30)] == PURPLE and fixed[_face_at(mesh, 21.5, 30)] == GREY
+    plain = np.full(len(mesh.faces), PURPLE, dtype=np.uint8)
+    same, stats = R.snap_to_shape(mesh.vertices, mesh.faces, mesh.face_adjacency, plain)
+    assert (same == plain).all() and stats == {"moved": 0, "kept": 0}

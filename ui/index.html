@@ -443,6 +443,14 @@
                     <button id="btnGizmo" title="Rotate with gizmo" data-i18n-title="view.rotate_tip" data-i18n="view.rotate">Rotate</button>
                     <button id="btnFit" title="Fit view" data-i18n-title="view.fit_tip" data-i18n="view.fit">Fit</button>
                 </div>
+                <!-- Shown while Wire is on (app.js); the swatches take their colours from viewer.js -->
+                <div class="seg wire-colours hidden" id="wireColours" role="radiogroup" aria-label="Mesh line colour" data-i18n-aria-label="view.wire_colour">
+                    <input type="radio" name="wireColour" value="white" title="White" data-i18n-title="view.wire_colour.white" aria-label="White" data-i18n-aria-label="view.wire_colour.white">
+                    <input type="radio" name="wireColour" value="grey" checked title="Grey" data-i18n-title="view.wire_colour.grey" aria-label="Grey" data-i18n-aria-label="view.wire_colour.grey">
+                    <input type="radio" name="wireColour" value="black" title="Black" data-i18n-title="view.wire_colour.black" aria-label="Black" data-i18n-aria-label="view.wire_colour.black">
+                    <input type="radio" name="wireColour" value="red" title="Red" data-i18n-title="view.wire_colour.red" aria-label="Red" data-i18n-aria-label="view.wire_colour.red">
+                    <input type="radio" name="wireColour" value="green" title="Green" data-i18n-title="view.wire_colour.green" aria-label="Green" data-i18n-aria-label="view.wire_colour.green">
+                </div>
             </div>
 
             <!-- Shown while the colour brush is on, so it is clear why a drag paints -->

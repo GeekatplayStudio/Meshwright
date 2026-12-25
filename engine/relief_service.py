@@ -10,6 +10,9 @@ from engine import relief as R
 from engine import validation as V
 
 
+FOLLOW_SECONDS_PER_MILLION = 19.0     # Fix stray colours with the shape followed, measured on a 5M-face figure
+
+
 def _fail(message: str):
     from engine.service import ServiceError
     raise ServiceError(message)
@@ -184,10 +187,11 @@ class ReliefMixin:
         """
         Repaint stray patches of colour of up to `max_faces` triangles together.
 
-        `follow_shape`: a patch on a detail's top or on the body takes the colour round
-        it on that same surface, never the colour over the edge, so colour edges come to
-        sit on the shape's edges. `sides`: the steep side of a detail takes the colour of
-        the detail itself (a grey letter gets grey sides). Without `follow_shape`, a
+        `follow_shape`: colour edges move onto the creases of the shape next to them (a
+        strip of the body's colour on a raised letter goes, and the letter's colour on the
+        body beside it), and a patch on a detail's top or on the body takes the colour
+        round it on that same surface. `sides`: the steep side of a detail takes the
+        colour of the detail itself (a grey letter gets grey sides). Without `follow_shape`, a
         patch takes the colour it shares the most edge with.
         """
         with self.lock:
@@ -197,14 +201,27 @@ class ReliefMixin:
             sides = V.boolean(sides, True)
             steep = self._steep(steep_deg)
             found = self._relief(st, steep) if follow else None
-            with self._job("colours", i18n.t("engine.relief_service.job_stray"), faces=len(st.mesh.faces)):
-                slots, stats = R.fix_strays(st.mesh.face_adjacency, st.paint["slots"], max_faces, found,
-                                            sides=sides and follow, areas=st.mesh.area_faces)
+            faces = len(st.mesh.faces)
+            # Moving the edges onto the shape took 85 to 96 s on five million faces.
+            eta = FOLLOW_SECONDS_PER_MILLION * faces / 1e6 if follow else None
+            with self._job("colours", i18n.t("engine.relief_service.job_stray"), faces=faces, eta=eta):
+                mesh = st.mesh
+                slots, moved = st.paint["slots"], {"moved": 0, "kept": 0}
+                if follow:
+                    # First the colour edges go onto the creases next to them (sides
+                    # included), then what small patches are left are tidied on each top.
+                    slots, moved = R.snap_to_shape(mesh.vertices, mesh.faces, mesh.face_adjacency, slots, found,
+                                                   sides=sides, centres=mesh.triangles_center,
+                                                   normals=mesh.face_normals, areas=mesh.area_faces)
+                slots, stats = R.fix_strays(mesh.face_adjacency, slots, max_faces, found, sides=False,
+                                            areas=mesh.area_faces)
+                stats.update(moved=moved["moved"], kept=moved["kept"])
             # Like Tidy: a repair, not a choice made by hand, so the hand layer stays as it was.
             hand = st.paint["hand"] if "hand" in st.paint else np.zeros(len(slots), dtype=np.uint8)
             out = self._paint_step(st, slots, hand, "fix_stray_colours",
                                    {"max_faces": max_faces, "follow_shape": follow, "sides": sides and follow},
                                    "engine.relief_service.stray_sides" if sides and follow
+                                   else "engine.relief_service.stray_shape" if follow
                                    else "engine.relief_service.stray", most=CW.num(max_faces, ","))
             if out is None:
                 return self._unchanged(st, i18n.t("engine.relief_service.no_stray", most=CW.num(max_faces, ","), count=max_faces))

@@ -11,6 +11,25 @@ function linear(hex) {
     return new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 }
 
+/* The mesh lines' colours, as the person picks them. Grey is the colour they always had,
+   tuned by eye like the rest. The others are drawn as the swatch shows them (no tone
+   mapping) and a little stronger, since they are picked when grey is hard to see. */
+const WIRE_LOOKS = {
+    white: { colour: () => new THREE.Color(0xffffff), opacity: 0.6, toneMapped: false },
+    grey: { colour: () => linear(0x6b7280), opacity: 0.35, toneMapped: true },
+    black: { colour: () => new THREE.Color(0x000000), opacity: 0.6, toneMapped: false },
+    red: { colour: () => new THREE.Color(0xff2d2d), opacity: 0.6, toneMapped: false },
+    green: { colour: () => new THREE.Color(0x2ee65c), opacity: 0.6, toneMapped: false },
+};
+/* A colour's name as kept from an earlier run: anything unknown is grey. */
+function wireColourName(kept) {
+    return typeof kept === 'string' && Object.prototype.hasOwnProperty.call(WIRE_LOOKS, kept) ? kept : 'grey';
+}
+/* The same colour for the page's swatch. */
+function wireSwatch(name) {
+    return `#${WIRE_LOOKS[wireColourName(name)].colour().getHexString()}`;
+}
+
 /* Model pack mesh pictures: the model and its edge lines (sRGB). */
 const MESH_BODY = 0x4a4f57, MESH_LINE = 0xe8ebf0;
 /* How far the lines go from the model's grey towards white, from how many pixels each
@@ -324,6 +343,7 @@ class ModelViewer {
         this.edgeLines = null;
         this.mode = 'shaded';
         this.showWire = false;
+        this.wireColour = 'grey';
         this.showEdges = true;
         this.lightAz = 45;
         this.lightEl = 55;
@@ -3529,9 +3549,28 @@ class ModelViewer {
     buildWire() {
         if (this.wire || !this.mesh) return;
         this.wire = new THREE.LineSegments(new THREE.WireframeGeometry(this.mesh.geometry),
-            new THREE.LineBasicMaterial({ color: linear(0x6b7280), transparent: true, opacity: 0.35 }));
+            new THREE.LineBasicMaterial({ transparent: true }));
+        this.colourWire();
         this.modelGroup.add(this.wire);
         this.requestRender();
+    }
+
+    /* The mesh lines on screen, in the colour chosen. */
+    colourWire() {
+        if (!this.wire) return;
+        const look = WIRE_LOOKS[wireColourName(this.wireColour)], m = this.wire.material;
+        m.color.copy(look.colour());
+        m.opacity = look.opacity;
+        if (m.toneMapped !== look.toneMapped) { m.toneMapped = look.toneMapped; m.needsUpdate = true; }
+        this.requestRender();
+    }
+
+    /* Choose the mesh lines' colour; what was chosen comes back (unknown: grey). */
+    setWireColour(name) {
+        this.wireColour = wireColourName(name);
+        this.colourWire();
+        this.requestRender();
+        return this.wireColour;
     }
 
     toggleWire() {
@@ -4021,7 +4060,7 @@ class ModelViewer {
         // The viewer's own switches may have changed while this model was away.
         if (this.paintActive()) this.applyPaint();
         else this.mesh.material = this.overhang ? this.overhangMaterial() : this.materials[this.mode];
-        if (this.wire) this.wire.visible = this.showWire;
+        if (this.wire) { this.wire.visible = this.showWire; this.colourWire(); }
         else if (this.showWire) this.buildWire();
         if (this.edgeLines) this.edgeLines.visible = this.showEdges;
         if (this.gizmoOn) this.attachGizmo(true);
@@ -4116,5 +4155,6 @@ class ModelViewer {
 // A class at the top of a script is not a property of window; tabs.js frees kept
 // slots through it (ModelViewer.disposeSlot).
 window.ModelViewer = ModelViewer;
+window.meshwrightWireSwatch = wireSwatch;
 window.viewer = null;
 document.addEventListener('DOMContentLoaded', () => { window.viewer = new ModelViewer('webgl'); });

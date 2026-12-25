@@ -438,7 +438,7 @@
             const stray = r.stray || {};
             const faces = Number(r.repainted) || Number(stray.faces) || 0;
             const said = window.t('colour.n_faces', { count: faces, n: whole(faces) });
-            return window.t(Number(stray.sides) > 0 ? 'colour.stray_done_sides' : 'colour.stray_done', { faces: said });
+            return window.t(Number(stray.moved) > 0 ? 'colour.stray_done_sides' : 'colour.stray_done', { faces: said });
         },
 
         /* What Colour the details says when it changed something. */

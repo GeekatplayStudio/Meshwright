@@ -199,6 +199,14 @@ body.resizing #webgl { pointer-events: none; }
 }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button:hover { color: var(--text); background: var(--bg-3); }
+/* The mesh lines' colour, beside Wire: a swatch each, ringed when chosen. */
+.wire-colours { align-items: center; gap: 7px; padding: 0 9px; min-height: 28px; }
+.wire-colours input {
+    appearance: none; width: 14px; height: 14px; margin: 0; flex-shrink: 0; cursor: pointer;
+    border: 1px solid var(--muted); border-radius: 3px;
+}
+.wire-colours input:checked { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+.wire-colours input:focus-visible { outline-offset: 4px; }
 /* The chosen option: gold text and a gold bar under it, so it shows by more than colour. */
 .seg button.active, .seg button[aria-checked="true"] {
     color: var(--accent-2); background: color-mix(in srgb, var(--accent) 12%, var(--bg-3));

@@ -4,7 +4,19 @@ All notable changes to Meshwright. Format based on [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+- **Choose the colour of the mesh lines.** With Wire on, five swatches appear beside it: white, grey,
+  black, red and green. Grey lines on a grey or purple model were hard to see. The choice is remembered.
+
 ### Changed
+- **Fix stray colours puts colour edges on the shape's edges.** A texture rarely sits exactly on the
+  model: along a raised letter a strip of the body's colour lay on the letter, and a strip of the letter's
+  colour on the body beside it. Those strips were too big to count as stray patches, so they stayed. Now,
+  with "Keep colour edges on the shape's edges" on, every colour edge within a few triangles of a crease
+  moves onto it, teeth along an edge are cut straight, and a letter's sides take the letter's colour down
+  to its foot. A colour edge with no crease near stays where it is, and no raised or carved detail loses
+  its colour. On a 5-million-triangle figure, the share of colour edges lying on a fold of the shape went
+  from 14% to 59%; it takes about two minutes there.
 - **Thicken walls is faster on big figures, and reaches a little more of the model.** Where thickening
   would fold a corner over, that corner is now put right on its own, without measuring the whole model
   again. On a 4.8-million-triangle Tripo figure Thicken walls measured the model 55 times instead of 91,

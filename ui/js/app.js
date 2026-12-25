@@ -2257,11 +2257,32 @@ document.addEventListener('DOMContentLoaded', () => {
         if (heavy && !window.viewer.showWire) setStatus(window.t('app.wire.building'), 'busy');
         const on = window.viewer.toggleWire();
         e.currentTarget.classList.toggle('active', on);
+        $('wireColours').classList.toggle('hidden', !on);
         if (heavy) {
             if (on) setStatus(window.t('app.wire.on', { count: current.stats.face_count, n: fmt(current.stats.face_count) }), 'rejected', 5000);
             else status.classList.add('hidden');
         }
     });
+    // The mesh lines' colour: offered while the lines are on, kept between runs, and the
+    // same in every window (a model in its own window has a page of its own).
+    const WIRE_COLOUR = 'meshwright.wireColour';
+    const wireRadios = [...document.querySelectorAll('#wireColours input')];
+    const useWireColour = name => {
+        const used = window.viewer.setWireColour(name);
+        wireRadios.forEach(r => { r.checked = r.value === used; });
+        return used;
+    };
+    wireRadios.forEach(r => {
+        r.style.backgroundColor = window.meshwrightWireSwatch(r.value);
+        r.addEventListener('change', () => {
+            const used = useWireColour(r.value);
+            try { localStorage.setItem(WIRE_COLOUR, used); } catch { /* ignore */ }
+        });
+    });
+    let keptWireColour = null;
+    try { keptWireColour = localStorage.getItem(WIRE_COLOUR); } catch { /* ignore */ }
+    useWireColour(keptWireColour);
+    window.addEventListener('storage', e => { if (e.key === WIRE_COLOUR) useWireColour(e.newValue); });
     $('btnIssues').addEventListener('click', e => e.currentTarget.classList.toggle('active', window.viewer.toggleEdges()));
     $('btnGrid').addEventListener('click', e => e.currentTarget.classList.toggle('active', window.viewer.toggleGrid()));
     $('btnFit').addEventListener('click', () => window.viewer.fit());

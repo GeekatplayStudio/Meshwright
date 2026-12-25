@@ -91,8 +91,8 @@ test('a new painting, or none, ends clicking the old details out; hand edits and
 
 /* ---------------------------------------------------------------- what it says */
 test('Fix stray colours says how many faces, and the sides only when some moved', () => {
-    assert.equal(logic.strayDone({ repainted: 12345, stray: { patches: 830, faces: 12345, sides: 4000 } }),
-        'Fixed 12,345 faces in stray patches and on detail sides. Undo takes it back.');
+    assert.equal(logic.strayDone({ repainted: 12345, stray: { patches: 830, faces: 830, sides: 0, moved: 11515, kept: 3 } }),
+        "Moved the colour edges onto the shape's edges and fixed stray patches: 12,345 faces. Undo takes it back.");
     assert.equal(logic.strayDone({ repainted: 1, stray: { patches: 1, faces: 1, sides: 0 } }),
         'Fixed 1 face in stray patches. Undo takes it back.');
     assert.equal(logic.strayDone({ stray: { faces: 40 } }), 'Fixed 40 faces in stray patches. Undo takes it back.');

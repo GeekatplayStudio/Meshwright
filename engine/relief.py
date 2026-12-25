@@ -43,6 +43,12 @@ LEVEL_EDGES = 0.5       # a top this far (in median edges) above or below the sm
 STEP_EDGES = 0.5        # a detail stands at least this far above or below the piece it is on
 CHUNK = 200_000         # faces per nearest-neighbour query, to keep memory flat on 5M faces
 LARGEST_SHARE = 0.10   # a piece over this share of the surface is a part of the figure, not a detail on it
+REACH_EDGES = 6.0       # a colour edge moves at most about this far (in median edges) to reach a crease
+CREASE_FROM_DEG, CREASE_FULL_DEG = 10.0, 35.0   # a fold between two faces counts as a crease from..., fully at...
+CREASE_IN, CREASE_OUT = 0.05, 0.30              # what a colour edge costs along a crease folding in / out (flat: 1)
+SIDE_COST = 0.10        # a steep side changes colour for this share of what a top pays
+KEEP_SHARE = 0.75       # a detail keeps at least this share of a colour of its own
+CAPACITY = 200          # whole-number scale of the costs for the flow solver
 
 
 @dataclass
@@ -520,6 +526,162 @@ def fix_strays(adjacency, slots, max_faces: int, relief: Relief | None = None,
     changed = out != slots
     stats["faces"] = int(changed.sum())
     stats["patches"] = stats["faces"] - stats["sides"]
+    return out, stats
+
+
+def _shared_edge_lengths(vertices, faces, a, b) -> np.ndarray:
+    """The length of the edge each pair of neighbouring faces shares."""
+    out = np.empty(len(a), dtype=np.float64)
+    for start in range(0, len(a), CHUNK):
+        fa, fb = faces[a[start:start + CHUNK]], faces[b[start:start + CHUNK]]
+        shared = (fa[:, :, None] == fb[:, None, :]).any(2)
+        row = np.arange(len(fa))
+        first = np.argmax(shared, axis=1)
+        shared[row, first] = False
+        second = np.argmax(shared, axis=1)
+        out[start:start + len(fa)] = np.linalg.norm(vertices[fa[row, first]] - vertices[fa[row, second]], axis=1)
+    return out
+
+
+def _spread(mask, a, b, rings: int) -> np.ndarray:
+    """`mask` grown by `rings` rings of neighbouring faces."""
+    mask = mask.copy()
+    for _ in range(rings):
+        touch = mask[a] | mask[b]
+        mask[a[touch]] = True
+        mask[b[touch]] = True
+    return mask
+
+
+def _switch_to(colour, now, first, cost, pa, pb, pw, hp, hl, hw):
+    """
+    Which faces do best to take `colour`, the others staying as they are (`now`): one
+    cut of a flow graph, which finds the cheapest such choice of all at once. A face
+    pays `cost` for leaving its `first` colour; two neighbours of different colours pay
+    the weight of their edge (`pa`, `pb`, `pw` between free faces; `hp`, `hl`, `hw` from
+    a free face to a fixed one of colour `hl`).
+    """
+    count = len(now)
+    stay = cost * (now != first) + np.bincount(hp, weights=hw * (now[hp] != hl), minlength=count)
+    move = cost * (colour != first) + np.bincount(hp, weights=hw * (colour != hl), minlength=count)
+    both_stay = pw * (now[pa] != now[pb])
+    b_moves = pw * (now[pa] != colour)
+    a_moves = pw * (colour != now[pb])
+    move += np.bincount(pa, weights=a_moves - both_stay, minlength=count) - np.bincount(pb, weights=a_moves, minlength=count)
+    link = b_moves + a_moves - both_stay            # paid when a stays and b moves; never negative
+    least = np.minimum(stay, move)
+    stay, move = stay - least, move - least
+    source, sink = count, count + 1
+    rows = np.concatenate([np.full(count, source), np.arange(count), pa])
+    cols = np.concatenate([np.arange(count), np.full(count, sink), pb])
+    capacity = np.round(np.concatenate([move, stay, link]) * CAPACITY).astype(np.int32)
+    keep = capacity > 0
+    graph = sparse.csr_matrix((capacity[keep], (rows[keep], cols[keep])), shape=(count + 2, count + 2), dtype=np.int32)
+    left = graph - csgraph.maximum_flow(graph, source, sink).flow
+    left.data[left.data < 0] = 0
+    left.eliminate_zeros()
+    stays = np.zeros(count + 2, dtype=bool)
+    stays[csgraph.breadth_first_order(left, source, directed=True, return_predecessors=False)] = True
+    return ~stays[:count] & (now != colour)
+
+
+def snap_to_shape(vertices, faces, adjacency, slots, relief: Relief | None = None, reach: float = REACH_EDGES,
+                  sides: bool = True, centres=None, normals=None, areas=None) -> tuple[np.ndarray, dict]:
+    """
+    Move the colour edges onto the creases of the shape next to them.
+
+    A texture rarely sits exactly on the model: along a raised letter a strip of the
+    body's colour lies on the letter's top on one side, and a strip of the letter's
+    colour on the body on the other. Here every face near both a colour edge and a
+    crease may change colour. Changing costs the face's area over `reach` (in median
+    edges); a colour edge costs its length, but next to nothing along a crease that
+    folds in (the foot of a letter's side), and little along one that folds out (the rim
+    of a groove). The cheapest painting is found exactly for each colour in turn. So a colour edge up to about `reach` edges from a crease moves onto it,
+    teeth along an edge are cut straight, and a colour edge with no crease near, or a
+    face far from any colour edge, stays as it is.
+
+    With `relief` and `sides`, a steep side changes colour for a tenth of that cost: a
+    texture is least to be trusted there, and so a letter's side takes the letter's
+    colour down to its foot, not the body's up to its rim.
+    With `relief`, no detail loses a colour of its own (one covering a third of its
+    top): a detail that would lose over a quarter of it is left exactly as it was, or,
+    when that colour covered half its top, takes it all over, sides included.
+    Returns the new slots and {"moved": faces changed, "kept": details kept from vanishing}.
+    """
+    slots = np.asarray(slots)
+    vertices = np.asarray(vertices, dtype=np.float64)
+    faces = np.asarray(faces, dtype=np.int64)
+    adjacency = np.asarray(adjacency, dtype=np.int64).reshape(-1, 2)
+    a, b = adjacency[:, 0], adjacency[:, 1]
+    count = len(faces)
+    stats = {"moved": 0, "kept": 0}
+    edge = relief.edge if relief is not None else median_edge(vertices, faces)
+    differ = slots[a] != slots[b]
+    if not count or edge <= 0 or reach <= 0 or not differ.any():
+        return slots.copy(), stats
+    if centres is None or normals is None or areas is None or len(centres) != count:
+        centres, normals, areas = _face_data(vertices, faces)
+    areas = np.nan_to_num(np.asarray(areas, dtype=np.float64))
+    fold = np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", normals[a], normals[b]), -1.0, 1.0)))
+    inward = np.einsum("ij,ij->i", centres[b] - centres[a], normals[a]) > 0
+    sharp = np.clip((np.nan_to_num(fold) - CREASE_FROM_DEG) / (CREASE_FULL_DEG - CREASE_FROM_DEG), 0.0, 1.0)
+    weight = (_shared_edge_lengths(vertices, faces, a, b) / edge) * (1.0 - sharp * (1.0 - np.where(inward, CREASE_IN, CREASE_OUT)))
+    del fold, inward
+    crease = sharp > 0.5
+    by_crease = np.zeros(count, dtype=bool)
+    by_crease[a[crease]] = True
+    by_crease[b[crease]] = True
+    by_colour = np.zeros(count, dtype=bool)
+    by_colour[a[differ]] = True
+    by_colour[b[differ]] = True
+    free = _spread(by_crease, a, b, int(math.ceil(2 * reach))) & _spread(by_colour, a, b, int(math.ceil(1.5 * reach)))
+    del by_crease, by_colour, crease, sharp
+    ids = np.flatnonzero(free)
+    if not len(ids):
+        return slots.copy(), stats
+    local = np.full(count, -1, dtype=np.int64)
+    local[ids] = np.arange(len(ids))
+    cost = areas[ids] / (0.433 * edge * edge) / reach              # 0.433 e²: a face with all edges the median
+    if relief is not None and sides:
+        cost = cost * np.where(relief.wall[ids], SIDE_COST, 1.0)
+    first = slots[ids].astype(np.int64)
+    now = first.copy()
+    inner = free[a] & free[b]
+    pa, pb, pw = local[a[inner]], local[b[inner]], weight[inner]
+    rim = free[a] != free[b]
+    mine = np.where(free[a[rim]], a[rim], b[rim])
+    theirs = np.where(free[a[rim]], b[rim], a[rim])
+    hp, hl, hw = local[mine], slots[theirs].astype(np.int64), weight[rim]
+    del weight, inner, rim, mine, theirs, local, free
+    # Once round the colours: a second round moved one face in two thousand on a
+    # five-million-face figure, for as long again.
+    for colour in np.unique(first):
+        switch = _switch_to(int(colour), now, first, cost, pa, pb, pw, hp, hl, hw)
+        now[switch] = colour
+    out = slots.copy()
+    out[ids] = now.astype(slots.dtype)
+    if relief is not None and relief.count:
+        segment = relief.segment
+        worth = details(relief)
+        lost = np.zeros(relief.count, dtype=bool)
+        whole = np.zeros(relief.count, dtype=np.int64)
+        # A detail's own colours are those well present on its top; what only its sides
+        # were painted in may leave it altogether: that is the point.
+        on_top = areas * ~relief.wall
+        top_area = np.bincount(segment, weights=on_top, minlength=relief.count)
+        for colour in np.unique(slots):
+            was_top = np.bincount(segment, weights=on_top * (slots == colour), minlength=relief.count)
+            was = np.bincount(segment, weights=areas * (slots == colour), minlength=relief.count)
+            is_now = np.bincount(segment, weights=areas * (out == colour), minlength=relief.count)
+            gone = worth & (was_top > 0) & (was_top >= top_area / 3.0) & (is_now < KEEP_SHARE * was)
+            lost |= gone
+            whole[gone & (was_top >= top_area / 2.0)] = int(colour)
+        back = lost[segment]
+        out[back] = slots[back]
+        all_over = whole[segment] > 0
+        out[all_over] = whole[segment][all_over].astype(slots.dtype)
+        stats["kept"] = int(lost.sum())
+    stats["moved"] = int((out != slots).sum())
     return out, stats
 
 
