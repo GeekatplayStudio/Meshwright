@@ -998,18 +998,19 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
 
     def _rebake(self, st: _State, reduced: trimesh.Trimesh):
         """
-        A fresh layout for `reduced` and the texture baked onto it from `st`.
+        A fresh layout for `reduced` and the texture baked onto it from `st`, with a
+        normal map that keeps the light on the detail `reduced` no longer has.
 
-        Returns (corner_uv, info), having put the new maps in use, or None when there
-        is nothing to bake or it could not be done — the caller then carries the old
-        coordinates across as it always has.
+        Returns (corner_uv, info), having put the new maps in use, or None when the
+        bake could not be done — the caller then carries the old coordinates across
+        as it always has. A model with no texture gets the normal map alone, or with
+        its own colours painted into a colour map, so a file keeps them.
         """
         from engine.texture import rebake as RB
         from engine.texture.uv_unwrapper import UnwrapError
 
-        if st.uv is None or not self.materials.has_textures():
-            self.log(_t("log.rebake_no_texture"), "warn")
-            return None
+        maps = self.materials.maps if st.uv is not None else {}
+        rgb = st.rgb if st.rgb is not None and len(st.rgb) == len(st.mesh.faces) else None
         if len(reduced.faces) > REBAKE_MAX_FACES:
             self.log(_t("log.rebake_detailed", faces=i18n.number(len(reduced.faces)),
                         limit=i18n.number(REBAKE_MAX_FACES)), "warn")
@@ -1018,14 +1019,13 @@ class MeshService(TextureServiceMixin, ColourServiceMixin, PackServiceMixin, Bat
             with self._job("unwrap", _t("job.unwrap_reduced"), faces=len(reduced.faces)):
                 new_uv, _ = unwrap_corner_uv(reduced)
             with self._job("rebake", _t("job.rebake"), faces=len(st.mesh.faces)):
-                maps, info = RB.bake(st.mesh, st.uv, self.materials.maps, reduced, new_uv)
+                baked, info = RB.bake(st.mesh, st.uv, maps, reduced, new_uv, face_rgb=rgb)
         except (RB.BakeError, UnwrapError) as exc:
             self.log(_t("log.rebake_failed", error=exc), "warn")
             return None
-        self._use_maps(maps)
+        self._use_maps(baked)
         self.log(_t("log.rebaked", size=info['size'], channels=", ".join(info['channels'])), "ok")
-        if info["dropped_normal"]:
-            self.log(_t("log.normal_dropped"), "warn")
+        self.log(_t("log.rebaked_normal", deg=_plain(info["detail_deg"])), "ok")
         return new_uv, info
 
     def _result(self, st: _State, extra: dict | None = None, preview: bool = True) -> dict:

@@ -3622,6 +3622,9 @@ class ModelViewer {
         // Configure PBR material
         const pbr = this.materials.pbr;
         pbr.map = albedoTex;
+        // A set with no colour map (the normal map baked for a model that had no texture)
+        // keeps the model's own grey rather than turning it white.
+        pbr.color.copy(albedoTex ? new THREE.Color(0xffffff) : this.materials.shaded.color);
         pbr.normalMap = normalTex;
         if (normalTex) pbr.normalScale = new THREE.Vector2(1.2, 1.2);
         pbr.roughnessMap = roughnessTex;

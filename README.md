@@ -268,9 +268,22 @@ moved — this is not a remesh. Only OBJ can hold quads; STL, 3MF and glTF are t
 the new faces. That is exact for a light reduction and smears on a heavy one, where one large new
 face covers several islands of the old layout. Tick **Re-bake the texture** and the reduced model is
 given a fresh layout of its own, and a new texture is painted for it pixel by pixel from the detailed
-model. Colour, roughness, metallic and occlusion maps are baked; a normal map is not, because its
-colours only mean something on the layout it was made for. It adds under a minute on a five-million
-face model, and Undo brings the old texture back with the old model.
+model. Colour, roughness, metallic and occlusion maps are baked, and so is a **normal map made from
+the shape**: at every pixel it records which way the detailed surface faced, so light falls on the few
+large faces of the reduced model as it fell on the many small ones, in the 3D view, in a game engine
+or on a web page. A normal map the detailed model already had is baked into it as well. A model with
+no texture at all gets the normal map alone (2048 × 2048), and one with colours but no texture gets
+its colours painted into a colour map, so a saved file keeps them. A GLB saved afterwards carries the
+map and the surface normals it was baked against (without them a viewer draws the model faceted). The
+log says how far, on average, the map leans the light. It adds under a minute on a five-million face
+model (about seven seconds for a 40,000-face AI model reduced to 4,000), and Undo brings the old
+texture back with the old model.
+
+On an AI-made model reduced from 40,000 to 4,000 faces, the light model lit with its map is within
+0.6° of the detailed one on average (1.3° for 95 % of the surface), against 8.5° without it. Where one
+face of the new layout meets the next a pixel can be read in its neighbour's frame; about one point in
+three hundred is lit a little worse there than with no map. Blender works out a map's directions in its
+own way: rendered there, the saved GLB is within 1.9° on average, against 6.3° without the map.
 
 > Remeshers can open holes on topologically complex shapes. Meshwright checks the result of every piece and repairs it with MeshFix — or falls back to a different engine — so a reduction never hands back a worse mesh than it was given. QuadriFlow itself runs in a child process on a two-minute budget: it is native code that can abort or stall unpredictably, and neither should ever take your session with it.
 

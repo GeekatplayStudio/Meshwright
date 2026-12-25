@@ -134,8 +134,9 @@ def test_a_baked_texture_shows_the_same_colours_in_the_same_places():
     target_uv, _ = unwrap_corner_uv(target)
     maps, info = RB.bake(source, source_uv, {"albedo": albedo, "normal": albedo}, target, target_uv, size=512)
 
-    assert info["channels"] == ["albedo"] and info["dropped_normal"]
-    assert maps["normal"] is None and maps["albedo"].size == (512, 512)
+    # The old normal map is no longer dropped: it is baked in, with the shape, as a new one.
+    assert info["channels"] == ["albedo", "normal"] and not info["dropped_normal"] and info["old_normal_baked_in"]
+    assert maps["normal"].size == (512, 512) and maps["albedo"].size == (512, 512)
     points = target.triangles_center
     expected = np.clip((source.vertices[0] * 0 + points / 20.0 * 0.5 + 0.5) * 255.0, 0, 255)
     got = _colour_at(target, target_uv, maps["albedo"], points)
@@ -155,23 +156,29 @@ def test_simplify_with_a_bake_gives_new_maps_and_undo_gives_the_old_ones_back():
     svc._commit(source, "init", guard=False, uv=source_uv)
     before = svc.materials.albedo
 
+    old_normal = svc.materials.normal
     res = svc.simplify(0.05, rebake=True)
-    assert res["success"] and res["info"]["rebake"]["channels"] == ["albedo"]
-    assert svc.materials.albedo is not before and svc.materials.normal is None
+    assert res["success"] and res["info"]["rebake"]["channels"] == ["albedo", "normal"]
+    assert svc.materials.albedo is not before and svc.materials.normal is not None
+    assert svc.materials.normal is not old_normal
     assert svc.current.uv is not None and len(svc.current.uv) == len(svc.mesh.faces)
     version = res["textures"]["texture_version"]
 
+    baked_normal = svc.materials.normal
     back = svc.undo()
-    assert svc.materials.albedo is before and svc.materials.normal is not None
+    assert svc.materials.albedo is before and svc.materials.normal is old_normal
     assert back["textures"]["texture_version"] != version
     svc.redo()
-    assert svc.materials.albedo is not before and svc.materials.normal is None
+    assert svc.materials.albedo is not before and svc.materials.normal is baked_normal
 
 
-def test_a_bake_is_skipped_plainly_when_there_is_no_texture():
+def test_a_model_with_no_texture_is_baked_a_normal_map_and_told_so():
+    # It used to be skipped ("no texture to bake"); the shape alone is now something to bake.
     said = []
     svc = MeshService(autosave=False, log=lambda m, level="info": said.append(m))
     svc._commit(trimesh.creation.icosphere(subdivisions=4, radius=10.0), "init", guard=False)
     res = svc.simplify(0.2, rebake=True)
-    assert res["success"] and "rebake" not in res["info"]
-    assert any("no texture to bake" in line for line in said)
+    assert res["success"] and res["info"]["rebake"]["channels"] == ["normal"]
+    assert svc.materials.normal is not None and svc.materials.albedo is None
+    assert any("Normal map baked from the shape" in line for line in said)
+    assert not any("no texture to bake" in line for line in said)
