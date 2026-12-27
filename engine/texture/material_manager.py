@@ -14,6 +14,7 @@ from PIL import Image
 
 from engine import atomic_file, axes, i18n
 
+from . import shading as SH
 from . import uv_channel as UV
 from .seam_fixer import DEFAULT_PADDING_PX, dilate_map_set
 from .uv_unwrapper import export_uv_wireframe_image
@@ -64,7 +65,9 @@ class MaterialManager:
         self._touch()
 
     def has_textures(self) -> bool:
-        return self.albedo is not None
+        # Any map, not the colour map alone: a model with no texture that was re-baked
+        # has a normal map and nothing else, and it is to be shown and saved all the same.
+        return any(img is not None for img in self.maps.values())
 
     @property
     def maps(self) -> dict:
@@ -254,6 +257,10 @@ class MaterialManager:
         # is laid back down for the file, as every other GLB export does (engine/axes.py).
         # out_mesh is a new mesh built for this file; the model held is not turned.
         axes.to_y_up(out_mesh)
+        if SH.has_normal_map(pbr):
+            # A normal map is read against the normals it was baked for; without any a
+            # GLB is drawn faceted, and the map's light with it.
+            out_mesh = SH.with_lit_normals(out_mesh)
 
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         glb_data = trimesh.exchange.gltf.export_glb(out_mesh)

@@ -76,6 +76,8 @@ expectations, never to decide anything.
 | `engine/texture/material_manager.py` | The active PBR map set, Photoshop round-trip, GLB baking |
 | `engine/texture/pbr_generator.py` | Normal / roughness / metallic / AO / height derived from one image |
 | `engine/texture/seam_fixer.py` | UV mask rasterisation, gutter dilation, tileable edge blending |
+| `engine/texture/rebake.py` | Re-bake: a reduced model's maps painted pixel by pixel from the detailed one, and a normal map from its shape |
+| `engine/texture/shading.py` | The corner normals the window lights a model by (the same rule as `ModelViewer.creased`), the tangent frame three.js reads a normal map in, and the normals a GLB with a normal map carries |
 | `engine/drawn_cut.py` | Drawn cuts planned on the model as it is: each cut's section, its joints placed or checked, all the planes separated at once, the parts assembled and set apart |
 | `engine/drawn_loop.py`, `engine/curved_face.py` | Curved cuts: the loop of points moved onto the model, the smooth face through it, the level pad under each joint, and the model divided along it |
 | `engine/cap_mesh.py` | The triangles of a flat cut face: fine at its outline, larger inside, the outline itself never changed |

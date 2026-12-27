@@ -6,6 +6,7 @@ import trimesh
 from trimesh.grouping import group_rows
 
 from engine import atomic_file, axes, i18n
+from engine.texture import shading as SH
 from engine.texture import uv_channel as UV
 
 # Formats that can actually carry texture coordinates. STL, OFF and 3MF cannot, so
@@ -214,9 +215,13 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
     if laid_down:
         axes.to_y_up(export_mesh)
 
-    coloured = None
+    coloured = lit = None
     if face_rgb is not None and not textured and export_format in POINT_COLOURS and len(face_rgb) == len(export_mesh.faces):
         coloured = _coloured_points(export_mesh, face_rgb)
+    if textured and export_format in ("glb", "gltf") and SH.has_normal_map(material):
+        # A normal map is read against the normals it was baked for, and a glTF with no
+        # normals is drawn faceted: the file carries the ones the window lights it by.
+        lit = SH.with_lit_normals(export_mesh)
 
     out_dir = os.path.dirname(output_path)
     if out_dir and not os.path.isdir(out_dir):
@@ -226,13 +231,13 @@ def export_to_format(mesh: trimesh.Trimesh, output_path: str, export_format: str
         if export_format == "gltf":
             # A glTF is several files written by name beside each other; it cannot be
             # swapped in as one, so it is written in place.
-            (coloured or export_mesh).export(output_path, file_type=file_type)
+            (lit or coloured or export_mesh).export(output_path, file_type=file_type)
         else:
             with atomic_file.replacing(output_path) as part:
                 if objects is not None and export_format == "3mf":
                     _parts_scene(export_mesh, objects, output_path).export(part, file_type=file_type)
                 else:
-                    written = coloured or export_mesh
+                    written = lit or coloured or export_mesh
                     if file_type == "stl":
                         from engine.colour_export import lost_in_stl
 

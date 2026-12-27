@@ -1115,7 +1115,7 @@
                                 <button data-faces="50000">50k</button>
                             </div>
                             <label class="check" id="rowSharp"><input type="checkbox" id="chkSharp" checked><span data-i18n="simplify.sharp">Preserve sharp edges</span></label>
-                            <label class="check" id="rowRebake" title="Gives the reduced model a fresh texture layout and paints a new texture for it from the detailed model, pixel by pixel. Use it for a heavy reduction of a textured model. The normal map is not carried over. Undo brings the old texture back." data-i18n-title="simplify.rebake_tip"><input type="checkbox" id="chkRebake"><span><span data-i18n="simplify.rebake">Re-bake the texture</span> <span class="hint" data-i18n="simplify.rebake_note">for a textured model reduced a lot</span></span></label>
+                            <label class="check" id="rowRebake" title="Gives the reduced model a fresh texture layout and paints new maps for it from the detailed model, pixel by pixel: its texture, and a normal map that keeps the light on the detail the reduction took away. A model with no texture gets the normal map alone. Undo brings the old maps back." data-i18n-title="simplify.rebake_tip"><input type="checkbox" id="chkRebake"><span><span data-i18n="simplify.rebake">Re-bake the texture</span> <span class="hint" data-i18n="simplify.rebake_note">for a model reduced a lot</span></span></label>
                             <button id="btnReduce" class="btn btn-primary wide" disabled data-i18n="simplify.go">Reduce polygons</button>
                             <div class="hint" id="reduceResult"></div>
                         </div>
