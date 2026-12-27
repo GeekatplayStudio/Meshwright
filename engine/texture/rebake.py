@@ -9,8 +9,8 @@ from. Whatever lay between them in the old atlas is stretched across it.
 
 Baking does not have that limit. The reduced model is given a fresh layout of its
 own, and every pixel of a new texture is filled by standing on the reduced model at
-that pixel, finding the nearest point of the detailed model, and reading the old
-texture there. Each pixel is answered separately, so the picture is as fine as the
+that pixel, looking straight out of and into the surface for the detailed model, and
+reading the old texture there. Each pixel is answered separately, so the picture is as fine as the
 old texture, whatever the faces underneath have become.
 
 The same walk also gives the reduced model a normal map, made from the shape: at
@@ -27,6 +27,7 @@ from PIL import Image
 from scipy.spatial import cKDTree
 
 from engine import i18n
+from engine.mesh_retopo import deviation
 from engine.texture import shading as SH
 from engine.texture.seam_fixer import dilate_map_set, dilate_texture_gutters
 from engine.texture.uv_channel import _barycentric, split_for_gpu
@@ -43,6 +44,8 @@ MAX_SIZE = 4096
 MIN_SIZE = 256
 SHAPE_SIZE = 2048           # the side of a normal map made for a model with no texture to go by
 CANDIDATES = 8              # nearest source triangles tried for each pixel
+REACH = 1.5                 # how much further than the two models lie apart at worst a ray may look
+CROSSED = 4                 # surfaces a ray may go through before it gives up
 CHUNK = 400_000             # pixels answered at a time, to bound memory
 
 
@@ -96,6 +99,35 @@ def _nearest(tree, src_tris, src_facing, points, facing):
         best_d[closer], best_away[closer] = d[closer], away[closer]
         best_f[closer], best_p[closer] = fid[closer], cp[closer]
     return best_p, best_f
+
+
+def _straight(rays, src_facing, points, ahead, reach: float):
+    """
+    The source face straight out of or into the reduced surface at each point: face ids, -1 for none.
+
+    The nearest surface is not always the one a point stands for. Over a narrow groove the
+    rim is nearer than the floor, and between a finger and a thigh the other part can be. So
+    this looks along `ahead`, the way the reduced surface faces, first out and then in, for a
+    face that looks the same way, no further than `reach`; of the two, the closer one counts.
+    """
+    found = np.full(len(points), -1, dtype=np.int64)
+    closest = np.full(len(points), float(reach))
+    back = reach * 1e-3                 # start a little behind, or a surface right here is missed
+    for way in (1.0, -1.0):
+        face, ray, place = rays.intersects_id(points - ahead * (way * back), ahead * way, multiple_hits=True,
+                                              max_hits=CROSSED, return_locations=True)
+        if not len(ray):
+            continue
+        same = np.einsum("ij,ij->i", src_facing[face], ahead[ray]) > 0
+        face, ray, place = face[same], ray[same], place[same]
+        d = np.linalg.norm(place - points[ray], axis=1)
+        order = np.argsort(-d, kind="stable")       # the closest is written last, and stays
+        nearest = np.full(len(points), np.inf)
+        which = np.full(len(points), -1, dtype=np.int64)
+        nearest[ray[order]], which[ray[order]] = d[order], face[order]
+        closer = nearest < closest
+        closest[closer], found[closer] = nearest[closer], which[closer]
+    return found
 
 
 def _read(pixels: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -163,6 +195,9 @@ def bake(source: trimesh.Trimesh, source_uv, maps: dict, target: trimesh.Trimesh
     tree = cKDTree(src_tris.mean(axis=1))
     src_facing = np.cross(src_tris[:, 1] - src_tris[:, 0], src_tris[:, 2] - src_tris[:, 0])
     tgt_facing = np.cross(tgt_tris[:, 1] - tgt_tris[:, 0], tgt_tris[:, 2] - tgt_tris[:, 0])
+    # The way the whole reduced surface faces, without a step from face to face or at a seam: two
+    # rays from the two sides of an edge then never leave a strip between them that nobody read.
+    ahead_at = SH.corner_normals(target.vertices, target.faces, 180.0).astype(np.float32)
     if shape:
         # Each model lit as the window and a GLB light it: the reduced one split at
         # its new seams as it will be drawn, the detailed one as it was drawn.
@@ -177,7 +212,8 @@ def bake(source: trimesh.Trimesh, source_uv, maps: dict, target: trimesh.Trimesh
     read_uv = np.zeros((len(xs), 2), dtype=np.float32)
     normal_px = np.zeros((len(xs), 3), dtype=np.uint8) if shape else None
     colour_px = np.zeros((len(xs), 3), dtype=np.uint8) if colours is not None else None
-    far, lean_sum = 0.0, 0.0
+    far, lean_sum, straight = 0.0, 0.0, 0
+    reach = REACH * deviation(source, target)["relative_pct"] / 100.0 * float(max(source.extents))
     for start in range(0, len(xs), CHUNK):
         part = slice(start, start + CHUNK)
         f = faces_at[part]
@@ -192,6 +228,12 @@ def bake(source: trimesh.Trimesh, source_uv, maps: dict, target: trimesh.Trimesh
         # ...the nearest place on the detailed one, and what the old texture says there.
         on_source, sf = _nearest(tree, src_tris, src_facing, point, tgt_facing[f])
         far = max(far, float(np.linalg.norm(on_source - point, axis=1).max()))
+        ahead = SH.unit(np.einsum("nk,nkj->nj", bary, ahead_at[f]))
+        met = _straight(source.ray, src_facing, point, ahead, reach) if reach > 0 else np.full(len(f), -1)
+        hit = met >= 0
+        sf[hit] = met[hit]
+        on_source[hit] = trimesh.triangles.closest_point(src_tris[met[hit]], point[hit])
+        straight += int(hit.sum())
         sb = np.clip(_barycentric(src_tris[sf], on_source), 0.0, 1.0)
         sb /= np.maximum(sb.sum(axis=1, keepdims=True), 1e-12)
         if src_uv is not None:
@@ -240,6 +282,8 @@ def bake(source: trimesh.Trimesh, source_uv, maps: dict, target: trimesh.Trimesh
         "size": size, "channels": channels, "pixels": int(len(xs)),
         "coverage": round(float(len(xs)) / float(size * size), 3),
         "furthest_mm": round(far, 4),
+        # The share of pixels answered by looking straight ahead; the others took the nearest face.
+        "straight_pct": round(100.0 * straight / len(xs), 2),
         # The old normal map used to be left out; it is now baked in, unless `shape` is off.
         "dropped_normal": bool(not shape and maps.get("normal") is not None),
         "normal_from_shape": bool(shape),

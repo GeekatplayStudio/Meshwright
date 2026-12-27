@@ -397,3 +397,49 @@ def test_a_thin_wall_is_read_from_its_own_side():
     assert (lean[:, 2] < 0.2).mean() < 0.0005, "the map leans the light round to the other side"
     red = _sample(svc.materials.albedo, at)[:, 0] > 125
     assert (red != (light.face_normals[face][flat][:, 2] > 0)).mean() < 0.0005, "the other side's colour shows"
+
+
+def _grooved_plate(wide=1.0, deep=1.6, side=20.0, n=160):
+    """A plate with a narrow groove whose floor is purple, and the flat plate it is reduced to."""
+    half = wide / 2
+    x = np.concatenate([np.linspace(-side / 2, -half, n), np.linspace(-half, half, 24), np.linspace(half, side / 2, n)])
+    z = np.concatenate([np.zeros(n), np.full(24, -deep), np.zeros(n)])
+    y = np.linspace(-side / 2, side / 2, n)
+    points = np.stack([np.repeat(x, n), np.tile(y, len(x)), np.repeat(z, n)], 1)
+    i = np.arange(len(x) * n).reshape(len(x), n)
+    a, b, c, d = i[:-1, :-1].ravel(), i[1:, :-1].ravel(), i[1:, 1:].ravel(), i[:-1, 1:].ravel()
+    dense = trimesh.Trimesh(points, np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)]), process=False)
+    dense.update_faces(dense.nondegenerate_faces())
+    s = side / 2
+    light = trimesh.Trimesh([[-s, -s, 0], [s, -s, 0], [s, s, 0], [-s, s, 0]], [[0, 1, 2], [0, 2, 3]], process=False)
+    floor = dense.triangles_center[:, 2] < -deep * 0.99
+    return dense, light, np.where(floor[:, None], [[150, 90, 230]], [[60, 60, 60]]).astype(np.uint8)
+
+
+def test_the_floor_of_a_narrow_groove_shows_where_the_reduction_closed_it():
+    """The rim of a groove is nearer to the closed surface than its floor, but it is the floor one looks at."""
+    dense, light, rgb = _grooved_plate()
+    assert dense.face_normals[:, 2].min() > -1e-6 and light.face_normals[:, 2].min() > 0.99
+    uv = light.vertices[light.faces][:, :, :2] / 20.0 + 0.5
+    maps, info = RB.bake(dense, None, {}, light, uv, size=1024, face_rgb=rgb)
+    purple = np.asarray(maps["albedo"].convert("RGB")).astype(int)[20:-20, :, 2] > 160
+    where = (np.arange(1024) + 0.5) / 1024 * 20.0 - 10.0
+    assert purple[:, np.abs(where) < 0.45].mean() > 0.999, "the rim's colour covers the floor"
+    assert not purple[:, np.abs(where) > 0.6].any(), "the floor's colour runs over the rim"
+    # The floor lies as flat as the plate, so nothing there leans the light.
+    normal = np.asarray(maps["normal"].convert("RGB")).astype(int)[20:-20][:, np.abs(where) < 0.45]
+    assert np.abs(normal - SH.FLAT).max() <= 1
+    assert info["straight_pct"] > 99.0
+
+
+def test_a_pixel_with_nothing_straight_ahead_takes_the_nearest_face():
+    """A hole in the detailed model: a ray goes through it, and the colour beside it is still the best answer."""
+    dense, light, rgb = _grooved_plate(deep=0.0)
+    middle = np.abs(dense.triangles_center[:, :2]).max(axis=1) < 2.0
+    dense.update_faces(~middle)
+    rgb = rgb[~middle]
+    rgb[:] = (200, 40, 40)
+    uv = light.vertices[light.faces][:, :, :2] / 20.0 + 0.5
+    maps, info = RB.bake(dense, None, {}, light, uv, size=256, face_rgb=rgb)
+    assert (np.asarray(maps["albedo"].convert("RGB"))[4:-4, 4:-4] == (200, 40, 40)).all()
+    assert info["straight_pct"] < 98.0
