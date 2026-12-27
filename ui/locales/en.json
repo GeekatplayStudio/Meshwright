@@ -5100,6 +5100,8 @@
     "engine.model_loader.own_colours": "Keeping the model's own colours: one per face, {faces} faces",
     "engine.model_loader.carrying_uvs": "Carrying {faces} face UVs beside the geometry, seams intact",
     "engine.model_loader.uv_dropped": "UV channel no longer matches the geometry after cleanup; dropping it",
+    "engine.packed_gltf.unpacking": "Unpacking the compressed geometry",
+    "engine.packed_gltf.damaged": "The compressed geometry in this file does not unpack to what the file describes.",
     "engine.park.not_packed": "not a compressed Meshwright array",
     "engine.park.bad_kind": "an array of {kind} cannot be in this format",
     "engine.park.bad_header": "its header does not describe it",
