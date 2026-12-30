@@ -106,9 +106,7 @@ def _unpack(doc: dict, buffers: _Buffers) -> tuple[dict, list]:
         packed = (view.get("extensions") or {}).get(MESHOPT)
         plain = {k: v for k, v in view.items() if k in ("name", "target", "byteStride")}
         if packed:
-            content = _read_list(packed, buffers)
-            if packed["mode"] == "ATTRIBUTES":
-                plain["byteStride"] = packed["byteStride"]
+            content = _read_list(packed, buffers)          # its own byteStride only says how it was packed
         else:
             content = buffers.part(view["buffer"], view.get("byteOffset", 0), view["byteLength"])
         views.append(plain)

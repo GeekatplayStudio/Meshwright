@@ -125,6 +125,8 @@ class Model:
             data += content
             if packing:
                 here = {"buffer": 1, "byteOffset": spare, "byteLength": unpacked, "extensions": {MESHOPT: {**here, **packing}}}
+                if packing["mode"] == "ATTRIBUTES":
+                    here["byteStride"] = packing["byteStride"]      # as Tripo and gltfpack write it
                 spare += unpacked
             accessors.append({"bufferView": len(views), **accessor})
             views.append(here)
@@ -236,6 +238,20 @@ def test_one_object_of_a_packed_file_can_be_opened_alone(model, tmp_path):
     second = scene_parts.assemble(path, ["Second"])
     assert len(second.faces) == len(model.faces)
     np.testing.assert_allclose(second.bounds[:, 0], [4.5, 5.5], atol=1e-4)
+
+
+def test_a_list_packed_two_points_at_a_time_keeps_its_own_spacing(model, tmp_path):
+    """How the bytes were grouped to pack them says nothing about where the next point begins."""
+    doc, data = model.like_tripo()
+    n = len(model.points)
+    assert n % 2 == 0
+    two = pack_points(exponential(model.points).reshape(n // 2, 6))
+    view = doc["bufferViews"][1]
+    del view["byteStride"]                                          # so a point begins where the last one ends
+    view["extensions"][MESHOPT] |= {"byteOffset": len(data), "byteLength": len(two), "count": n // 2, "byteStride": 24}
+    wanted, _ = load_model(save_glb(tmp_path / "plain.glb", *model.plain()))
+    found, _ = load_model(save_glb(tmp_path / "two.glb", doc, data + two))
+    same_model(found, wanted, 1e-4)
 
 
 def test_an_ordinary_file_is_left_to_the_usual_reader(model, tmp_path):
