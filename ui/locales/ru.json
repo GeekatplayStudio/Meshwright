@@ -5100,6 +5100,8 @@
     "engine.model_loader.own_colours": "Собственные цвета модели сохранены: по одному на треугольник, треугольников — {faces}",
     "engine.model_loader.carrying_uvs": "UV-координаты {faces} треугольников хранятся рядом с геометрией, швы не тронуты",
     "engine.model_loader.uv_dropped": "После очистки UV-канал больше не совпадает с геометрией; он отброшен",
+    "engine.packed_gltf.unpacking": "Распаковка сжатой геометрии",
+    "engine.packed_gltf.damaged": "Сжатая геометрия в этом файле распаковывается не в то, что описано в файле.",
     "engine.park.not_packed": "это не сжатый массив Meshwright",
     "engine.park.bad_kind": "массив типа {kind} не может быть в этом формате",
     "engine.park.bad_header": "его заголовок ему не соответствует",

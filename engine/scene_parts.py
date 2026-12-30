@@ -249,7 +249,10 @@ def assemble(path: str, keep):
     """
     import trimesh
 
-    scene = trimesh.load(path, process=False)
+    from engine import packed_gltf
+
+    packable = os.path.splitext(path)[1].lower() in (".glb", ".gltf")
+    scene = (packed_gltf.load if packable else trimesh.load)(path, process=False)
     if isinstance(scene, trimesh.Trimesh):
         return scene
 

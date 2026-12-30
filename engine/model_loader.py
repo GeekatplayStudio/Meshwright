@@ -3,7 +3,7 @@ import os
 import numpy as np
 import trimesh
 
-from engine import axes, filament_colours, i18n, text_numbers
+from engine import axes, filament_colours, i18n, packed_gltf, text_numbers
 from engine.indexing import duplicate_mask
 from engine.validation import ValidationError
 from engine.texture.companion_detector import (
@@ -613,7 +613,7 @@ def load_model(file_path: str, log=None, with_stats: bool = True,
                 loaded = trimesh.load(stream, file_type=file_type, force='mesh', skip_materials=False,
                                       process=False, **extra)
             elif ext in (".glb", ".gltf"):
-                loaded = trimesh.load(file_path, skip_materials=False, process=False)
+                loaded = packed_gltf.load(file_path, log, skip_materials=False, process=False)
                 _keep_point_colours(loaded)
                 if isinstance(loaded, trimesh.Scene):
                     loaded = loaded.to_mesh()
